@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ayudante de TDP de Ally Advisor: el único código del plugin que funciona como root.
+"""Ayudante de TDP de SweetSpot: el único código del plugin que funciona como root.
 
 Solo sabe leer y escribir los tres límites de potencia de la ROG Ally (interfaz asus-armoury del kernel),
 siempre con un número entero de vatios y dentro del mínimo y máximo que da el propio sistema. Los tres se

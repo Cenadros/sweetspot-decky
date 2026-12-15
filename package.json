@@ -1,7 +1,7 @@
 {
-  "name": "ally-advisor",
+  "name": "sweetspot",
   "version": "0.1.0",
-  "description": "Configuración óptima por juego para la ROG Ally X",
+  "description": "Encuentra el punto dulce de cada juego entre FPS, batería y temperatura: ajustes gráficos, Proton, TDP y límite de FPS con un clic. Probado en ROG Ally X.",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -35,7 +35,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Cenadros/ally-advisor"
+    "url": "https://github.com/Cenadros/sweetspot-decky"
   },
-  "homepage": "https://github.com/Cenadros/ally-advisor"
+  "homepage": "https://github.com/Cenadros/sweetspot-decky"
 }

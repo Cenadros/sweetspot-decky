@@ -51,7 +51,7 @@ def main():
         src = Path(args[0])
     else:
         src = Path(tempfile.mkdtemp(prefix="ally-ludusavi-")) / "manifest.yaml"
-        req = urllib.request.Request(URL, headers={"User-Agent": "ally-advisor"})
+        req = urllib.request.Request(URL, headers={"User-Agent": "sweetspot"})
         with urllib.request.urlopen(req, timeout=120) as r, open(src, "wb") as f:
             f.write(r.read())
     data = yaml.load(src.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
