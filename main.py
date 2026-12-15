@@ -74,6 +74,8 @@ _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
 from advisor import autoprofile, discovery, engines, ludusavi, research  # noqa: E402
+from advisor import i18n  # noqa: E402
+from advisor.i18n import tr  # noqa: E402
 
 PLUGIN_DIR = Path(decky.DECKY_PLUGIN_DIR)
 PROFILES_DIR = PLUGIN_DIR / "profiles"
@@ -239,26 +241,26 @@ def _live_warnings(ses: dict, now: float, fps, temp, bat: dict) -> list:
             avg = sum(ring) / len(ring)  # mayoría de muestras por debajo: no una bajada suelta
             if avg < T * 0.9:
                 warned.append("fps")
-                out.append({"kind": "fps", "title": f"Va a {round(avg)} FPS (objetivo {T})",
-                            "body": "Lleva unos minutos por debajo. Pulsa y te propongo qué cambiar: menos gráficos, más W u otro objetivo."})
+                out.append({"kind": "fps", "title": tr("warn.fps.title", fps=round(avg), target=T),
+                            "body": tr("warn.fps.body")})
     if temp is not None:
         ses["hot_n"] = ses.get("hot_n", 0) + 1 if temp >= LIVE_TEMP_C else 0
         if ses["hot_n"] >= LIVE_TEMP_N and "temp" not in warned:
             warned.append("temp")
-            out.append({"kind": "temp", "title": f"Procesador a {round(temp)} °C",
-                        "body": "Lleva un rato muy caliente y puede empezar a frenarse. Bajar el TDP unos W o los gráficos lo alivia; revisa que las rejillas no estén tapadas."})
+            out.append({"kind": "temp", "title": tr("warn.temp.title", temp=round(temp)),
+                        "body": tr("warn.temp.body")})
     if bat.get("status") == "Discharging" and bat.get("power_w") and bat.get("now_wh"):
         left = bat["now_wh"] / bat["power_w"]
         gh = ses.get("goal_h")
         played = el / 3600
         if gh and "goal" not in warned and played > 0.25 and played + left < gh - 0.25:
             warned.append("goal")
-            out.append({"kind": "goal", "title": f"No llegarás a las {gh:g} h",
-                        "body": f"A este ritmo quedan {_fmt_h(left)} (llevas {_fmt_h(played)}). Pulsa para ver una opción que gaste menos."})
+            out.append({"kind": "goal", "title": tr("warn.goal.title", hours=f"{gh:g}"),
+                        "body": tr("warn.goal.body", left=_fmt_h(left), played=_fmt_h(played))})
         elif (bat.get("pct") or 100) <= LIVE_BAT_PCT and "bat" not in warned:
             warned.append("bat")
-            out.append({"kind": "bat", "title": f"Batería al {round(bat['pct'])} %",
-                        "body": f"A este ritmo quedan unos {_fmt_h(left)}."})
+            out.append({"kind": "bat", "title": tr("warn.bat.title", pct=round(bat["pct"])),
+                        "body": tr("warn.bat.body", left=_fmt_h(left))})
     return out
 
 
@@ -512,7 +514,7 @@ def _load_profile(appid: int):
             cfg = cur or engines.UE_PRESETS[preset]
             pr["files"] = engines.unreal_files(spec, preset, cfg)
             if cur:
-                pr["engine_auto"] = "Unreal Engine · perfil incluido"
+                pr["engine_auto"] = tr("engine.unrealCurated")
                 pr["settings"] = {**engines.unreal_display(preset, cfg),
                                   **{k: v for k, v in (pr.get("settings") or {}).items()
                                      if k.lower() not in engines._CURATED_GROUP and k != "Display Resolution"}}
@@ -520,7 +522,7 @@ def _load_profile(appid: int):
             else:
                 pr["settings"] = engines.unreal_display(preset)
                 pr["engine_auto"] = "Unreal Engine"
-                pr["summary"] = cfg["summary"]
+                pr["summary"] = tr(f"summary.unreal.{preset}")
                 pr["target_fps"] = cfg["fps"] or pr.get("target_fps") or 90
                 pr["resolution"] = "{}x{}".format(*cfg["res"])
             pr.setdefault("tdp_w", DEFAULT_TDP[preset])
@@ -786,7 +788,7 @@ def _xml_attr_pattern(key: str):
 def _set_xml_attr(text: str, key: str, value) -> str:
     pat = _xml_attr_pattern(key)
     if not pat.search(text):
-        raise ValueError(f"No se encontró {key}")
+        raise ValueError(tr("err.keyNotFound", key=key))
     return pat.sub(lambda m: f"{m.group(1)}{value}{m.group(3)}", text, count=1)
 
 
@@ -831,7 +833,7 @@ def _get_xml_elem(text: str, key: str):
 def _set_xml_elem(text: str, key: str, value) -> str:
     pat = re.compile(rf"(<{re.escape(key)}>)([^<>\n]*)(</{re.escape(key)}>)")
     if not pat.search(text):
-        raise ValueError(f"No se encontró {key}")
+        raise ValueError(tr("err.keyNotFound", key=key))
     return pat.sub(lambda m: f"{m.group(1)}{value}{m.group(3)}", text, count=1)
 
 
@@ -978,12 +980,13 @@ def _capture_info(profile):
 
 
 # Procesos que solo aparecen cuando un juego falla (informe de errores de Unreal, depurador de Wine…)
+# Valor: clave de i18n del motivo (se traduce al registrar el cierre)
 CRASH_PROCS = {
-    "crashreportclient": "se abrió el informe de errores de Unreal",
-    "winedbg": "Wine detectó un fallo del programa",
-    "werfault": "se abrió el informe de errores de Windows",
-    "crashsender": "se abrió el informe de errores del juego",
-    "bugsplat": "se abrió el informe de errores del juego",
+    "crashreportclient": "crash.unrealReport",
+    "winedbg": "crash.wineDebugger",
+    "werfault": "crash.windowsReport",
+    "crashsender": "crash.gameReport",
+    "bugsplat": "crash.gameReport",
 }
 
 
@@ -1033,9 +1036,9 @@ def _engine_crash(appid: int, since: float) -> str | None:
     inst = Path(loc.get("install_dir") or "/nonexistent")
     checks = [
         (list(pfx.glob("AppData/LocalLow/*/*/Player.log")), ("Crash!!!", "Received signal SIGSEGV", "Unhandled exception"),
-         "Unity registró un cierre por error"),
+         tr("crash.unityLog")),
         (list(pfx.glob("AppData/Local/*/Saved/Logs/*.log")) + list(inst.glob("*/Saved/Logs/*.log")),
-         ("=== Critical error: ===", "Fatal error!", "LowLevelFatalError"), "Unreal registró un error crítico"),
+         ("=== Critical error: ===", "Fatal error!", "LowLevelFatalError"), tr("crash.unrealLog")),
     ]
     for files, needles, why in checks:
         for f in files:
@@ -1052,7 +1055,7 @@ def _engine_crash(appid: int, since: float) -> str | None:
     for d in list(pfx.glob("AppData/Local/*/Saved/Crashes/*")) + list(inst.glob("*/Saved/Crashes/*")):
         try:
             if d.stat().st_mtime >= since:
-                return "Unreal guardó un informe de fallo"
+                return tr("crash.unrealCrashDir")
         except OSError:
             pass
     return None
@@ -1105,6 +1108,10 @@ def _check_values(appid: int, changes: list) -> dict:
 
 class Plugin:
     _tdp_base = None  # TDP de antes de que lo cambiara el TDP propio
+
+    async def set_lang(self, lang: str) -> str:
+        """Idioma de la interfaz (el de Steam): "es" o "en" (cualquier otro → "en")."""
+        return i18n.set_lang(str(lang or "").lower())
     async def get_game(self, appid: int) -> dict:
         """Perfil + datos de ProtonDB + estado de copias de seguridad."""
         profile = _load_profile(appid)
@@ -1151,23 +1158,24 @@ class Plugin:
             "diffs": await asyncio.to_thread(
                 lambda: {k: _diff_rows(appid, v) for k, v in ((profile or {}).get("presets") or {}).items()
                          if v.get("files")}),
+            "i18n": await asyncio.to_thread(i18n.display_map, profile),
         }
 
     async def research_game(self, appid: int, name: str) -> dict:
         """Lanza en segundo plano la investigación con Claude Code; avisa con el evento «research»."""
         appid = int(appid)
         if not RESEARCH_LOCAL.exists():  # solo en la consola del dueño (ver RESEARCH_LOCAL)
-            return {"ok": False, "error": "Investigar no está activado en esta consola"}
+            return {"ok": False, "error": tr("err.researchDisabled")}
         self._research = getattr(self, "_research", {})
         if appid in self._research:
-            return {"ok": False, "error": "Ya se está investigando"}
+            return {"ok": False, "error": tr("err.researchRunning")}
         prof = _load_profile(appid)
         spec = (prof or {}).get("capture")
         if not spec:
-            return {"ok": False, "error": "Aún no conozco el archivo de ajustes de este juego"}
+            return {"ok": False, "error": tr("err.noSettingsFileKnown")}
         values = research.safe_values(await asyncio.to_thread(_read_values, appid, spec))
         if not values:
-            return {"ok": False, "error": "No pude leer el archivo de ajustes"}
+            return {"ok": False, "error": tr("err.cantReadSettings")}
 
         async def job():
             t0 = time.time()
@@ -1175,7 +1183,7 @@ class Plugin:
                 data = await asyncio.to_thread(research.run, name, spec.get("engine"), spec["format"], values, str(HOME))
                 newp, dropped = research.to_profile(appid, name, spec, values, data)
                 if not newp["presets"]:
-                    raise RuntimeError("La propuesta no tenía cambios válidos")
+                    raise RuntimeError(tr("err.research.noValidChanges"))
                 USER_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
                 f = USER_PROFILES_DIR / f"{appid}.json"
                 if f.exists():
@@ -1239,17 +1247,17 @@ class Plugin:
     async def apply_graphics(self, appid: int, preset: str) -> dict:
         """Aplica los ajustes gráficos de un preset. Copia de seguridad previa."""
         if preset not in PRESETS:
-            return {"ok": False, "error": f"Preset desconocido: {preset}"}
+            return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         profile = _load_profile(appid)
         pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
                                or pr_data.get("engine_auto")):
-            return {"ok": False, "error": "Este juego no tiene adaptador de ajustes verificado."}
+            return {"ok": False, "error": tr("err.noVerifiedAdapter")}
         if await asyncio.to_thread(_game_running, appid):
-            return {"ok": False, "error": "Cierra el juego antes de aplicar ajustes gráficos."}
+            return {"ok": False, "error": tr("err.closeGameToApply")}
         changes = (profile["presets"].get(preset) or {}).get("files") or []
         if not changes:
-            return {"ok": False, "error": "Este preset no cambia archivos."}
+            return {"ok": False, "error": tr("err.presetNoFiles")}
 
         # Agrupar por archivo y calcular el contenido nuevo antes de escribir nada
         by_file: dict[Path, list] = {}
@@ -1259,7 +1267,7 @@ class Plugin:
         try:
             for path, cs in by_file.items():
                 if not path.exists() and not all(c.get("create") for c in cs):
-                    return {"ok": False, "error": f"No existe {path.name}. Abre el juego una vez y cambia algún ajuste gráfico para que lo cree."}
+                    return {"ok": False, "error": tr("err.fileMissingOpenOnce", name=path.name)}
                 raw = _read_raw(path) if path.exists() else ""
                 # Respetar el fin de línea original (los juegos de Windows usan CRLF)
                 nl = "\r\n" if "\r\n" in raw else "\n"
@@ -1268,7 +1276,7 @@ class Plugin:
                     text = SETTERS[c["format"]](text, c["key"], c["value"])
                 new_contents[path] = text.replace("\n", nl) if nl != "\n" else text
         except Exception as e:
-            return {"ok": False, "error": f"No se pudo preparar el cambio: {e}"}
+            return {"ok": False, "error": tr("err.prepareFailed", error=e)}
 
         # Copia de seguridad
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -1313,10 +1321,10 @@ class Plugin:
         root = BACKUP_DIR / str(appid)
         stamps = sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []
         if not stamps:
-            return {"ok": False, "error": "No hay copias de seguridad."}
+            return {"ok": False, "error": tr("err.noBackups")}
         stamp = stamp if stamp in stamps else stamps[0]
         if await asyncio.to_thread(_game_running, appid):
-            return {"ok": False, "error": "Cierra el juego antes de restaurar."}
+            return {"ok": False, "error": tr("err.closeGameToRestore")}
         manifest = json.loads((root / stamp / "manifest.json").read_text())
         for entry in manifest["files"]:
             path = Path(entry["path"])
@@ -1335,16 +1343,16 @@ class Plugin:
     async def capture_preset(self, appid: int, preset: str) -> dict:
         """Guarda los ajustes gráficos actuales del juego como un preset."""
         if preset not in PRESETS:
-            return {"ok": False, "error": f"Preset desconocido: {preset}"}
+            return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         profile = _load_profile(appid)
         spec = (profile or {}).get("capture")
         if not spec:
-            return {"ok": False, "error": "Este juego no permite guardar ajustes."}
+            return {"ok": False, "error": tr("err.captureUnsupported")}
         if await asyncio.to_thread(_game_running, appid):
             return {"ok": False, "error": "Cierra el juego primero: guarda sus ajustes al salir."}
         path = _expand(spec["file"], appid)
         if not path.exists():
-            return {"ok": False, "error": f"No existe {path.name}. Abre el juego y cambia algún ajuste gráfico."}
+            return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
         text = _read_raw(path).replace("\r\n", "\n")
         get = GETTERS[spec["format"]]
         files = []
@@ -1356,7 +1364,7 @@ class Plugin:
             if val is not None:
                 files.append({"file": spec["file"], "format": spec["format"], "key": key, "value": val})
         if not files:
-            return {"ok": False, "error": "No se encontró ningún ajuste gráfico en el archivo."}
+            return {"ok": False, "error": tr("err.noSettingsInFile")}
         caps = _load_captures(appid)
         caps[preset] = {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}
         CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -1369,7 +1377,7 @@ class Plugin:
         loc = _find_app(appid)
         prefix = Path(loc["prefix"])
         if not prefix.exists():
-            return {"ok": False, "error": "Este juego aún no tiene prefijo de Proton: ábrelo una vez primero."}
+            return {"ok": False, "error": tr("err.noPrefix")}
         snap = await asyncio.to_thread(discovery.snapshot, prefix, loc["install_dir"])
         LEARN_DIR.mkdir(parents=True, exist_ok=True)
         (LEARN_DIR / f"{appid}.json").write_text(json.dumps(snap))
@@ -1378,7 +1386,7 @@ class Plugin:
     async def learn_finish(self, appid: int) -> dict:
         f = LEARN_DIR / f"{appid}.json"
         if not f.exists():
-            return {"ok": False, "error": "No se había empezado la detección."}
+            return {"ok": False, "error": tr("err.learnNotStarted")}
         if await asyncio.to_thread(_game_running, appid):
             return {"ok": False, "error": "Cierra el juego primero: guarda sus ajustes al salir."}
         before = json.loads(f.read_text())
@@ -1386,7 +1394,7 @@ class Plugin:
         res = await asyncio.to_thread(discovery.learn, before, Path(loc["prefix"]), loc["install_dir"])
         f.unlink()
         if not res:
-            return {"ok": False, "error": "No cambió ningún archivo de ajustes legible. El juego puede guardarlos en la nube o en un formato binario."}
+            return {"ok": False, "error": tr("err.learnNothing")}
         spec = _save_discovered(appid, res[0], "aprendizaje")
         return {"ok": True, "file": spec["file"], "count": len(spec["keys"])}
 
@@ -1559,7 +1567,7 @@ class Plugin:
         if not ses:
             return None
         dur = time.time() - ses["t0"]
-        reasons = [CRASH_PROCS[k] for k in sorted(ses.get("marks", ()))]
+        reasons = list(dict.fromkeys(tr(CRASH_PROCS[k]) for k in sorted(ses.get("marks", ()))))
         why = _engine_crash(appid, ses["t0"])
         if why:
             reasons.append(why)
@@ -1571,7 +1579,7 @@ class Plugin:
         prev = g["history"][-1] if g["history"] else None
         short = dur < SHORT_S
         if short and not reasons and prev and prev.get("short") and not prev.get("reasons"):
-            reasons.append(f"se cerró a los {round(dur)} s dos veces seguidas")
+            reasons.append(tr("crash.shortTwice", s=round(dur)))
         rec = {"at": time.strftime("%Y-%m-%d %H:%M"), "dur": round(dur), "tool": ses.get("tool"),
                "launch": ses.get("launch"), "short": short, "reasons": reasons}
         g["history"] = (g["history"] + [rec])[-20:]
@@ -1852,7 +1860,8 @@ class Plugin:
         if not pr or not pr.get("files"):
             return
         rows = [r for r in await asyncio.to_thread(_diff_rows, appid, pr) if not r.get("manual")]
-        changed = [r["label"] for r in rows if r["changed"]]
+        m = i18n.display_map(_read_profile_file(appid))
+        changed = [i18n.tx(r["label"], m) for r in rows if r["changed"]]
         await decky.emit("ally_event", "status", appid, json.dumps({
             "preset": last["preset"], "total": len(rows), "kept": len(rows) - len(changed),
             "changed": changed[:3], "by": "user", "first": False}))
@@ -1878,9 +1887,10 @@ class Plugin:
                 (DISCOVERED_DIR / f"{appid}.json").write_text(json.dumps(disc, indent=2, ensure_ascii=False))
                 decky.logger.info(f"Descartadas {len(keys)} claves que {appid} revierte")
         last = _get_last(appid) or {}
+        m = i18n.display_map(_read_profile_file(appid))
         await decky.emit("ally_event", "status", appid, json.dumps({
             "preset": last.get("preset"), "total": r["total"], "kept": r["total"] - len(r["reverted"]),
-            "changed": [x["label"] for x in r["reverted"]][:3], "learned": learned, "by": "game", "first": True}))
+            "changed": [i18n.tx(x["label"], m) for x in r["reverted"]][:3], "learned": learned, "by": "game", "first": True}))
         return True
 
     async def _main(self):

@@ -327,5 +327,23 @@
       "VIDEO                       MODEL_DETAIL",
       "VIDEO                       DRAWDISTANCE"
     ]
+  },
+  "i18n": {
+    "en": {
+      "No se conocen opciones necesarias.": "No known options needed.",
+      "Líneas «VIDEO CLAVE=VALOR» en la carpeta del juego.": "«VIDEO KEY=VALUE» lines in the game folder.",
+      "media": "medium",
+      "Juego de 1999: con VSync y 60 FPS apenas gasta. Lo que más ahorra es limitar los FPS: al aplicar lo limito a 60 mientras juegas.": "1999 game: with V-Sync and 60 FPS it barely uses any power. Limiting FPS saves the most: when applying, I cap it to 60 while you play.",
+      "VSync": "V-Sync",
+      "Activado": "On",
+      "Reflejos": "Reflections",
+      "Destellos de lente": "Lens flares",
+      "Escape de motores": "Engine exhaust",
+      "Iluminación dinámica": "Dynamic lighting",
+      "Desactivado": "Off",
+      "Todo activado a 60 FPS con VSync: sobra potencia incluso a 8 W.": "Everything on at 60 FPS with V-Sync: plenty of power even at 8 W.",
+      "120 FPS con VSync (pantalla del Ally X a 120 Hz).": "120 FPS with V-Sync (Ally X screen at 120 Hz).",
+      "Todo al máximo con VSync a 60 FPS.": "Everything maxed out with V-Sync at 60 FPS."
+    }
   }
 }

@@ -40,7 +40,7 @@ import {
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { LabResult, LabState, cancelLab, labState, onLab, fpsWindows, runTdpSearch } from "./lab";
-import { lang, locale, t } from "./i18n";
+import { lang, locale, setDynamic, t, tx } from "./i18n";
 import {
   FaBalanceScale,
   FaBatteryHalf,
@@ -118,11 +118,14 @@ interface GameInfo {
   last_applied?: { preset: string; at: string; total: number; verified: number | null } | null;
   diffs?: Record<string, { label: string; now: string; new: string; changed: boolean; manual?: boolean }[]>;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
+  /** Spanish → UI-language map for this game's profile/setting text (empty in Spanish). */
+  i18n?: Record<string, string>;
 }
 
 // --------------------------------------------------------------- backend
 
 const getGame = callable<[appid: number], GameInfo>("get_game");
+const setBackendLang = callable<[lang: string], string>("set_lang");
 // Límite de FPS (gamescope): el backend lo pone al abrir el juego y lo quita al cerrarlo
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
 const setGoal = callable<[appid: number, fps: number | null, hours: number | null], boolean>("set_goal");
@@ -291,6 +294,12 @@ function labFailText(preset: PresetKey, w: number, target: number, fps: number, 
 }
 
 // "2026-12-14 17:54" → "14/12 17:54"
+/** "DD/MM HH:MM" (how applies are stored) in the UI language. */
+function dmDate(s: string): string {
+  const m = /^(\d{2})\/(\d{2})( .*)?$/.exec(s ?? "");
+  return m && lang !== "es" ? `${m[2]}/${m[1]}${m[3] ?? ""}` : s;
+}
+
 function shortDate(s: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(s);
   if (!m) return s;
@@ -378,6 +387,7 @@ function Content() {
       listCustomTools(),
       hasLaunchOriginal(id),
     ]);
+    setDynamic(g.i18n);
     setInfo(g);
     if (!userPicked || fresh) {
       const m = PRESETS.findIndex((k) => {
@@ -881,7 +891,7 @@ function Content() {
       <ConfirmModal
         strTitle={t("modal.capture.title", { preset: PRESET_LABEL[preset] })}
         strDescription={
-          (pr?.captured_at ? `${t("modal.capture.replace", { at: pr.captured_at })} ` : "") + t("modal.capture.desc")
+          (pr?.captured_at ? `${t("modal.capture.replace", { at: shortDate(pr.captured_at) })} ` : "") + t("modal.capture.desc")
         }
         strOKButtonText={t("common.save")}
         strCancelButtonText={t("common.cancel")}
@@ -1050,7 +1060,7 @@ function Content() {
   const statusOld = info.running
     ? t("status.closeGame")
     : last?.preset
-    ? t("status.applied", { preset: PRESET_LABEL[last.preset as PresetKey] ?? last.preset, at: last.at }) +
+    ? t("status.applied", { preset: PRESET_LABEL[last.preset as PresetKey] ?? last.preset, at: dmDate(last.at) }) +
       (last.verified != null
         ? ` · ${t("status.verified", { n: last.verified, total: last.total })}`
         : ` · ${t("status.willVerify")}`)
@@ -1125,7 +1135,7 @@ function Content() {
             <Chip tone={gfxChip[1]}>{gfxChip[0]}</Chip>
           )}
           {pr?.engine_auto && !pr.captured_at && (
-            <Chip tone="info">{pr.engine_auto === "Automático" ? t("chip.autoProfile") : pr.engine_auto}</Chip>
+            <Chip tone="info">{pr.engine_auto === "Automático" ? t("chip.autoProfile") : tx(pr.engine_auto)}</Chip>
           )}
         </div>
       </div>
@@ -1169,9 +1179,9 @@ function Content() {
           {pr ? (
             <>
               <div className="aa-stats">
-                <Stat k={t("profile.stat.resolution")} v={shortRes(pr.resolution)} />
+                <Stat k={t("profile.stat.resolution")} v={shortRes(tx(pr.resolution))} />
                 <Stat k="FPS" v={pr.target_fps ? String(pr.target_fps) : "—"} />
-                <Stat k={t("profile.stat.upscaling")} v={pr.upscaling ? pr.upscaling.replace(/^AMD\s+/, "") : "—"} />
+                <Stat k={t("profile.stat.upscaling")} v={pr.upscaling ? tx(pr.upscaling).replace(/^AMD\s+/, "") : "—"} />
               </div>
               {hoursFor(preset) != null && (
                 <div className="aa-batt">
@@ -1188,8 +1198,8 @@ function Content() {
               {(pr.summary || pr.captured_at) && (
                 <div className="aa-note">
                   {pr.captured_at
-                    ? t("profile.captured", { n: pr.captured_count, at: pr.captured_at })
-                    : pr.summary}
+                    ? t("profile.captured", { n: pr.captured_count, at: shortDate(pr.captured_at) })
+                    : tx(pr.summary)}
                 </div>
               )}
             </>
@@ -1262,10 +1272,10 @@ function Content() {
                 ) : (
                   <FaCheck size={11} className="aa-ico" />
                 )}
-                {r.label}
+                {tx(r.label)}
               </span>
-              <span className="aa-diff-now">{r.manual ? t("diff.setManually") : r.now}</span>
-              <span className="aa-diff-new">{r.new}</span>
+              <span className="aa-diff-now">{r.manual ? t("diff.setManually") : tx(r.now)}</span>
+              <span className="aa-diff-new">{tx(r.new)}</span>
             </div>
           ))}
           <div className="aa-legend">
@@ -1559,7 +1569,7 @@ function Content() {
                     {h.min < 2
                       ? t("history.atSec", { n: Math.round(h.min * 60) })
                       : t("history.atMin", { n: Math.round(h.min) })}
-                    {h.tool ? ` ${t("history.withTool", { tool: toolLabel(h.tool) })}` : ""} · {(h.reasons ?? []).join("; ")}
+                    {h.tool ? ` ${t("history.withTool", { tool: toolLabel(h.tool) })}` : ""} · {(h.reasons ?? []).map((x) => tx(x)).join("; ")}
                   </div>
                 </Focusable>
               ) : (
@@ -1594,7 +1604,7 @@ function Content() {
                   date: shortDate(crashes.last.at),
                   n: crashes.last.dur < 120 ? crashes.last.dur : Math.round(crashes.last.dur / 60),
                   tool: toolLabel(crashes.last.tool ?? ""),
-                  reasons: crashes.last.reasons.join("; "),
+                  reasons: crashes.last.reasons.map((x) => tx(x)).join("; "),
                 })}
               </Notice>
               {tryTools.length > 0 ? (
@@ -1646,7 +1656,7 @@ function Content() {
               <div className="aa-sub">Proton</div>
               <Row k={t("game.proton.current")} v={toolLabel(details.compat)} />
               <Row k={t("game.proton.recommended")} v={p.proton.use ? toolLabel(rec) : t("game.proton.none")} />
-              {p.proton.reason && <div className="aa-note aa-pad">{p.proton.reason}</div>}
+              {p.proton.reason && <div className="aa-note aa-pad">{tx(p.proton.reason)}</div>}
               {recMissing && <Notice tone="warn">{t("game.proton.missing", { tool: toolLabel(rec) })}</Notice>}
               {!protonOk && !recMissing && (
                 <DialogButton className="aa-secondary" onClick={doProton}>
@@ -1664,7 +1674,7 @@ function Content() {
                   {t("game.launch.pdcKept", { tokens: pdcTokens.join(" ") })}
                 </div>
               )}
-              {p?.launch_options?.reason && <div className="aa-note aa-pad">{p.launch_options.reason}</div>}
+              {p?.launch_options?.reason && <div className="aa-note aa-pad">{tx(p.launch_options.reason)}</div>}
               {!launchOk && (
                 <DialogButton className="aa-secondary" onClick={doLaunch}>
                   {t("game.launch.apply")}
@@ -1680,9 +1690,9 @@ function Content() {
           {p?.proton?.known_issues && p.proton.known_issues.length > 0 && (
             <>
               <div className="aa-sub">{t("game.knownIssues")}</div>
-              {p.proton.known_issues.map((t, i) => (
+              {p.proton.known_issues.map((issue, i) => (
                 <div key={i} className="aa-note aa-pad">
-                  · {t}
+                  · {tx(issue)}
                 </div>
               ))}
             </>
@@ -1720,7 +1730,7 @@ function Content() {
           <>
             {info.capture_info && (
               <>
-                <Row k={t("game.file.engine")} v={info.capture_info.engine ?? info.capture_info.format} />
+                <Row k={t("game.file.engine")} v={tx(info.capture_info.engine ?? info.capture_info.format)} />
                 <div className="aa-code">{info.capture_info.file.split("/").slice(-3).join("/")}</div>
               </>
             )}
@@ -1738,7 +1748,7 @@ function Content() {
                 .slice(0, 2)
                 .map((f) => (
                   <div key={f.file} className="aa-code">
-                    {f.file.split("/").slice(-3).join("/")} · {f.format}
+                    {f.file.split("/").slice(-3).join("/")} · {tx(f.format)}
                   </div>
                 ))}
             {pr?.captured_at && (
@@ -1776,7 +1786,7 @@ function Content() {
             <>
               <div className="aa-note aa-pad">
                 {info.research.done
-                  ? t("research.done", { date: shortDate(info.research.done.at), confidence: info.research.confidence }) +
+                  ? t("research.done", { date: shortDate(info.research.done.at), confidence: tx(info.research.confidence) }) +
                     (info.research.sources?.length
                       ? ` · ${t("research.sources", {
                           list: info.research.sources
@@ -1840,14 +1850,14 @@ function Editor({ appid, preset, onChange }: { appid: number; preset: PresetKey;
           <div key={r.key} className="aa-edit">
             <span className="aa-edit-k">
               {r.changed && <span className="aa-dot" />}
-              {r.label}
+              {tx(r.label)}
             </span>
             <div className="aa-edit-v">
               <Dropdown
-                rgOptions={r.options.map((o, i) => ({ data: i, label: o.text }))}
+                rgOptions={r.options.map((o, i) => ({ data: i, label: tx(o.text) }))}
                 selectedOption={sel}
                 strDefaultLabel={sel < 0 ? String(r.value).replace(/"/g, "") : undefined}
-                menuLabel={r.label}
+                menuLabel={tx(r.label)}
                 onChange={async (o: any) => {
                   await setOverride(appid, preset, r.key, r.options[o.data].value);
                   await load();
@@ -2238,7 +2248,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       kept: d.kept,
       total: d.total,
       n: d.total - d.kept,
-      list: d.changed?.length ? ` (${d.changed.join(", ")})` : "",
+      list: d.changed?.length ? ` (${d.changed.map((x: string) => tx(x)).join(", ")})` : "",
     };
     const body = ok
       ? t("event.status.ok", v)
@@ -2388,6 +2398,7 @@ function patchLibraryApp() {
 }
 
 export default definePlugin(() => {
+  setBackendLang(lang).catch(() => {});
   const listener = addEventListener<[kind: string, appid: number, detail: string]>("ally_event", onAllyEvent);
   const libraryPatch = patchLibraryApp();
   // La pestaña se añade cuando Decky ya ha montado su gancho del menú rápido

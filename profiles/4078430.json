@@ -149,5 +149,35 @@
     "https://gamingonlinux.com/2026/10/star-wars-galactic-racer-is-out-now-running-quite-nicely-on-steamos-linux",
     "https://twistedvoxel.com/star-wars-galactic-racer-best-settings-guide-pc-steam-deck/",
     "https://www.pcgamingwiki.com/wiki/Star_Wars:_Galactic_Racer"
-  ]
+  ],
+  "i18n": {
+    "en": {
+      "Deck Verified de lanzamiento y ProtonDB Gold; las pruebas de GamingOnLinux en SteamOS se hicieron con Proton 11.": "Deck Verified at launch and ProtonDB Gold; GamingOnLinux's tests on SteamOS were done with Proton 11.",
+      "El overlay social del juego no funciona en Proton (abre pero no muestra nada; B devuelve el control)": "The game's social overlay doesn't work on Proton (it opens but shows nothing; B returns control)",
+      "Caídas a un dígito de fps que no se recuperan al cambiar el foco entre apps; evitar overlay de Steam/capturas/monitor de rendimiento": "Drops to single-digit fps that don't recover when switching focus between apps; avoid the Steam overlay/screenshots/performance monitor",
+      "Tirones de compilación de shaders en las primeras carreras": "Shader compilation stutter in the first races",
+      "Usa Denuvo: cambiar mucho de versión de Proton puede contar como activaciones": "Uses Denuvo: switching Proton versions a lot may count as activations",
+      "UE5 con Lumen por hardware: muy exigente en APUs": "UE5 with hardware Lumen: very demanding on APUs",
+      "No se conocen opciones necesarias.": "No known options needed.",
+      "PCGamingWiki solo indica %LOCALAPPDATA%\\StarWarsGalacticRacer\\Saved\\; la subruta Config\\Windows\\GameUserSettings.ini (o WinGDK) es la convención de Unreal Engine 5, no verificada. Steam Cloud activo para partidas.": "PCGamingWiki only lists %LOCALAPPDATA%\\StarWarsGalacticRacer\\Saved\\; the Config\\Windows\\GameUserSettings.ini (or WinGDK) subpath is the Unreal Engine 5 convention, not verified. Steam Cloud enabled for saves.",
+      "baja": "low",
+      "Todo en Bajo a 720p con FSR Rendimiento y límite de 30 fps; el Steam Deck apenas sostiene 30 a 20 W, extrapolado al Ally X a 15 W.": "Everything Low at 720p with FSR Performance and a 30 fps cap; the Steam Deck barely sustains 30 at 20 W, extrapolated to the Ally X at 15 W.",
+      "FSR Rendimiento": "FSR Performance",
+      "Bajo": "Low",
+      "Rendimiento": "Performance",
+      "Desactivado": "Off",
+      "VSync": "V-Sync",
+      "Activado": "On",
+      "Calidad Media (texturas Alto) a 1080p con FSR Rendimiento, objetivo 45 FPS. Medido en la Ally X a 25 W: 48 FPS en prueba corta, 43 en una partida de 12 min; está justo.": "Medium quality (textures High) at 1080p with FSR Performance, 45 FPS target. Measured on the Ally X at 25 W: 48 FPS in a short test, 43 in a 12-min session; it's tight.",
+      "Medio": "Medium",
+      "Alto": "High",
+      "Sin límite (limitar a 45 desde Steam)": "Unlimited (cap to 45 from Steam)",
+      "Bajo a 720p con FSR Rendimiento y FSR Frame Generation (base ~50-60 fps) hacia 90 fps con VRR; mayor latencia.": "Low at 720p with FSR Performance and FSR Frame Generation (base ~50-60 fps) toward 90 fps with VRR; higher latency.",
+      "FSR Rendimiento + Frame Generation": "FSR Performance + Frame Generation",
+      "Medio a 1080p con FSR Equilibrado, limitado a 40 fps; estimación sin datos del Ally X.": "Medium at 1080p with FSR Balanced, capped to 40 fps; estimate without Ally X data.",
+      "FSR Equilibrado": "FSR Balanced",
+      "Sin límite (limitar a 40 desde Steam)": "Unlimited (cap to 40 from Steam)",
+      "Equilibrado": "Balanced"
+    }
+  }
 }

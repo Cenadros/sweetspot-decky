@@ -28,3 +28,17 @@ export function t(key: Key, vars?: Record<string, string | number | null | undef
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? "") : m));
   return s;
 }
+
+// Spanish display text coming from the backend/profiles (setting names, values, summaries…) stays Spanish
+// internally; the backend sends a Spanish → UI-language map with each game (empty in Spanish).
+let dyn: Record<string, string> = {};
+
+/** Map for the game currently loaded (from get_game's `i18n`). */
+export function setDynamic(map: Record<string, string> | null | undefined): void {
+  dyn = map ?? {};
+}
+
+/** Display text of a backend/profile string. Only for rendering, never for comparisons. */
+export function tx<T extends string | null | undefined>(s: T): T | string {
+  return (s && dyn[s]) || s;
+}

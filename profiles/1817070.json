@@ -147,5 +147,38 @@
     "https://www.laptopmag.com/news/spider-man-remastered-steam-deck-performance-review-best-settings",
     "https://www.gamingonlinux.com/2022/08/spider-man-remastered-is-awesome-on-steam-deck/page=1/",
     "https://www.pcgamingwiki.com/wiki/Marvel%27s_Spider-Man_Remastered"
-  ]
+  ],
+  "i18n": {
+    "en": {
+      "Juego Deck Verified con ProtonDB Platinum; funciona con el Proton estable más reciente sin ajustes. Experimental como alternativa si aparece una regresión.": "Deck Verified game with ProtonDB Platinum; works with the latest stable Proton without tweaks. Experimental as an alternative if a regression appears.",
+      "Puede cerrarse al cambiar muchos ajustes gráficos seguidos (sobre todo calidad de texturas en partida): cambiar y reiniciar": "May crash when changing many graphics settings in a row (especially texture quality in-game): change and restart",
+      "A más de ~30-60 fps las animaciones de ragdoll/destrucción se aceleran (bug del motor)": "Above ~30-60 fps ragdoll/destruction animations speed up (engine bug)",
+      "Uso de CPU irregular con SMT en escenas exigentes; sin solución práctica en Ally X": "Uneven CPU usage with SMT in demanding scenes; no practical fix on the Ally X",
+      "Texturas que cargan tarde en algunos elementos": "Late-loading textures on some elements",
+      "No hace falta ninguna opción en GPUs AMD; PROTON_ENABLE_NVAPI/VKD3D_CONFIG=dxr11 solo aplicaban a NVIDIA/RT en 2022.": "No options needed on AMD GPUs; PROTON_ENABLE_NVAPI/VKD3D_CONFIG=dxr11 only applied to NVIDIA/RT in 2022.",
+      "Según PCGamingWiki también hay preferencias en %USERPROFILE%\\Documents\\Marvel's Spider-Man Remastered\\<uid>\\-userprefs.save y en el registro HKCU\\Software\\Insomniac Games\\Marvel's Spider-Man Remastered\\ (en Proton: user.reg del prefijo 1817070). Steam Cloud sincroniza partidas y la mayoría de ajustes, lo que puede sobrescribir cambios locales.": "According to PCGamingWiki there are also preferences in %USERPROFILE%\\Documents\\Marvel's Spider-Man Remastered\\<uid>\\-userprefs.save and in the registry HKCU\\Software\\Insomniac Games\\Marvel's Spider-Man Remastered\\ (on Proton: user.reg in prefix 1817070). Steam Cloud syncs saves and most settings, which can overwrite local changes.",
+      "media": "medium",
+      "Preajuste Bajo con FSR Rendimiento limitado a 40 fps; extrapolado de la guía de ASUS para el Ally (Z1E) y del 'golden 40' de SteamDeckHQ.": "Low preset with FSR Performance capped to 40 fps; extrapolated from ASUS's guide for the Ally (Z1E) and SteamDeckHQ's 'golden 40'.",
+      "FSR 3 Rendimiento": "FSR 3 Performance",
+      "Medio": "Medium",
+      "Desactivado": "Off",
+      "Bajo": "Low",
+      "Preajuste": "Preset",
+      "Rendimiento": "Performance",
+      "Muy bajo": "Very low",
+      "Ajustes optimizados de ASUS con FSR Equilibrado: ~55-60 fps en misiones, bajadas a los 40 en mundo abierto (dato Ally Z1E; el Ally X rinde algo más por la RAM 7500).": "ASUS optimized settings with FSR Balanced: ~55-60 fps in missions, dips to 40 in the open world (Ally Z1E data; the Ally X performs a bit better thanks to 7500 RAM).",
+      "FSR 3 Equilibrado": "FSR 3 Balanced",
+      "Alto": "High",
+      "Equilibrado": "Balanced",
+      "Activado": "On",
+      "Guía de ASUS con FSR 3 Calidad y Frame Generation: 80+ fps en Ally (Z1E); con VRR a 120 Hz se nota muy fluido. Añade algo de latencia.": "ASUS guide with FSR 3 Quality and Frame Generation: 80+ fps on Ally (Z1E); with VRR at 120 Hz it feels very smooth. Adds some latency.",
+      "FSR 3 Calidad + Frame Generation": "FSR 3 Quality + Frame Generation",
+      "Calidad": "Quality",
+      "Sin límite": "Unlimited",
+      "VSync": "V-Sync",
+      "Texturas Altas, sombras y LOD medios con FSR Calidad, limitado a 45 fps con VRR; extrapolado de datos del Ally Z1E.": "High textures, medium shadows and LOD with FSR Quality, capped to 45 fps with VRR; extrapolated from Ally Z1E data.",
+      "FSR 3 Calidad": "FSR 3 Quality",
+      "Sin límite (limitar a 45 desde Steam)": "Unlimited (cap to 45 from Steam)"
+    }
+  }
 }

@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import time
 
+from .i18n import tr
+
 PRESETS = ["bateria", "equilibrado", "rendimiento", "calidad"]
 
 PRESET_GOALS = {
@@ -121,7 +123,7 @@ Devuelve solo el JSON pedido."""
 def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeout: int = 600) -> dict:
     exe = claude_bin(home)
     if not exe:
-        raise RuntimeError("Claude Code no está instalado")
+        raise RuntimeError(tr("err.research.noClaude"))
     cwd = tempfile.mkdtemp(prefix="ally-research-")
     try:
         cmd = [exe, "-p", "--safe-mode", "--no-session-persistence", "--model", "sonnet",
@@ -136,7 +138,7 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
     try:
         out = json.loads(r.stdout)
     except json.JSONDecodeError:
-        raise RuntimeError((r.stderr or r.stdout or "sin respuesta").strip()[:300])
+        raise RuntimeError((r.stderr or r.stdout or tr("err.research.noResponse")).strip()[:300])
     if out.get("is_error"):
         raise RuntimeError(str(out.get("result") or out.get("subtype"))[:300])
     data = out.get("structured_output")
@@ -144,7 +146,7 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
         txt = out.get("result") or ""
         m = re.search(r"\{.*\}", txt, re.S)
         if not m:
-            raise RuntimeError("La respuesta no traía el perfil")
+            raise RuntimeError(tr("err.research.noProfile"))
         data = json.loads(m.group(0))
     return data
 

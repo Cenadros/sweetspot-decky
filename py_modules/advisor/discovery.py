@@ -12,6 +12,8 @@ import os
 import re
 from pathlib import Path
 
+from .i18n import tr
+
 GFX = re.compile(
     r"(quality|shadow|textur|resol|fps|framerate|frame_?rate|frame_?limit|vsync|v_sync|antialias|anti_?alias|"
     r"(^|[^a-z])(aa|msaa|fxaa|taa|smaa|tsr|dof|gi|ssr|ao)([^a-z]|$)|fsr|dlss|xess|upscal|sharpen|reflect|lod|detail|"
@@ -188,7 +190,7 @@ def set_reg(text: str, key: str, value) -> str:
     lines = text.split("\n")
     start = next((i for i, l in enumerate(lines) if re.match(rf"^\[{re.escape(sec)}\](\s+\d+)?\s*$", l)), None)
     if start is None:
-        raise ValueError(f"No existe la sección {sec}")
+        raise ValueError(tr("err.sectionMissing", section=sec))
     i = start + 1
     qname = '"' + name + '"='
     while i < len(lines) and not lines[i].startswith("["):
