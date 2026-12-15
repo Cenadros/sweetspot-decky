@@ -40,6 +40,7 @@ import {
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { LabResult, LabState, cancelLab, labState, onLab, fpsWindows, runTdpSearch } from "./lab";
+import { lang, locale, t } from "./i18n";
 import {
   FaBalanceScale,
   FaBatteryHalf,
@@ -58,10 +59,10 @@ import {
 type PresetKey = "bateria" | "equilibrado" | "rendimiento" | "calidad";
 const PRESETS: PresetKey[] = ["bateria", "equilibrado", "rendimiento", "calidad"];
 const PRESET_LABEL: Record<PresetKey, string> = {
-  bateria: "Batería",
-  equilibrado: "Equilibrado",
-  rendimiento: "Rendimiento",
-  calidad: "Calidad",
+  bateria: t("preset.bateria"),
+  equilibrado: t("preset.equilibrado"),
+  rendimiento: t("preset.rendimiento"),
+  calidad: t("preset.calidad"),
 };
 
 interface Preset {
@@ -127,7 +128,9 @@ const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fp
 const setGoal = callable<[appid: number, fps: number | null, hours: number | null], boolean>("set_goal");
 const setTarget = callable<[appid: number, preset: string, fps: number | null], boolean>("set_target");
 // Decimales a la española
-const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("es-ES", { maximumFractionDigits: 1 }));
+const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 1 }));
+// Número tal cual, con la coma decimal en español
+const decStr = (n: number) => (lang === "es" ? String(n).replace(".", ",") : String(n));
 const TARGET_CHOICES = [30, 40, 45, 60, 90];
 const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
   "apply_graphics"
@@ -283,34 +286,32 @@ const OFFICIAL_TOOL_NAMES: Record<string, string> = {
 // Qué hacer cuando ni con el TDP máximo se llega al objetivo: el techo real y las dos salidas posibles
 function labFailText(preset: PresetKey, w: number, target: number, fps: number, low: number): string {
   const f = Math.round(fps);
-  const head = `ni con ${w} W (el máximo) llega a ${target} FPS: da ${f} (mínimos ${Math.round(low)}).`;
-  return preset === "bateria"
-    ? `${head} Con los gráficos más bajos, ese es el techo del juego en la Ally X: pon el objetivo en ${f} FPS o menos.`
-    : `${head} Con los gráficos de «${PRESET_LABEL[preset]}» no da más: acepta unos ${f} FPS, ` +
-        `o elige «Batería» (gráficos más bajos) y repite la prueba.`;
+  const v = { w, target, f, low: Math.round(low), preset: PRESET_LABEL[preset], battery: PRESET_LABEL.bateria };
+  return preset === "bateria" ? t("lab.fail.battery", v) : t("lab.fail.other", v);
 }
 
 // "2026-12-14 17:54" → "14/12 17:54"
 function shortDate(s: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(s);
-  return m ? `${m[2]}/${m[1]} ${m[3]}` : s;
+  if (!m) return s;
+  return lang === "es" ? `${m[2]}/${m[1]} ${m[3]}` : `${m[1]}/${m[2]} ${m[3]}`;
 }
 
 function toolLabel(name: string): string {
-  if (!name) return "Por defecto de Steam";
-  if (name.startsWith("steamlinuxruntime")) return "Nativo (Linux)";
+  if (!name) return t("tool.steamDefault");
+  if (name.startsWith("steamlinuxruntime")) return t("tool.native");
   if (OFFICIAL_TOOL_NAMES[name]) return OFFICIAL_TOOL_NAMES[name];
   const m = name.match(/^proton_(\d+)$/);
   return m ? `Proton ${m[1]}.0` : name;
 }
 
 const TIER_LABEL: Record<string, string> = {
-  platinum: "Platino",
-  gold: "Oro",
-  silver: "Plata",
-  bronze: "Bronce",
-  borked: "No funciona",
-  pending: "Pendiente",
+  platinum: t("tier.platinum"),
+  gold: t("tier.gold"),
+  silver: t("tier.silver"),
+  bronze: t("tier.bronze"),
+  borked: t("tier.borked"),
+  pending: t("tier.pending"),
 };
 
 const small: React.CSSProperties = { fontSize: "12px", lineHeight: "16px", opacity: 0.85 };
@@ -450,9 +451,7 @@ function Content() {
     return (
       <PanelSection title="SweetSpot">
         <PanelSectionRow>
-          <div style={small}>
-            Abre la ficha de un juego en la biblioteca (o lánzalo) y vuelve a abrir este menú.
-          </div>
+          <div style={small}>{t("noGame")}</div>
         </PanelSectionRow>
       </PanelSection>
     );
@@ -552,28 +551,28 @@ function Content() {
   const gfx = !!info.can_apply_graphics;
   const QUALITY_ORDER: PresetKey[] = gfx ? ["calidad", "equilibrado", "rendimiento", "bateria"] : [applied ?? preset];
   const hasK = (k: PresetKey) => !!p?.presets?.[k] && (!gfx || !!p.presets[k]!.files?.length);
-  const gName = (k: PresetKey) => (gfx ? `gráficos de «${PRESET_LABEL[k]}»` : "tus gráficos de ahora");
+  const gName = (k: PresetKey) => (gfx ? t("goal.gfx.preset", { preset: PRESET_LABEL[k] }) : t("goal.gfx.current"));
   // ¿llega el perfil k a G FPS? con los pasos del laboratorio (FPS a cada TDP) y las partidas
   const canDo = (k: PresetKey): { yes: boolean; w?: number; fps?: number; src: string } | null => {
     if (!G || !hasK(k)) return null;
     const L = lab[k];
     if (L?.steps?.length) {
       const good = L.steps.filter((st) => st.fps >= G * 0.97 && st.low >= G * 0.85).map((st) => st.watts);
-      if (good.length) return { yes: true, w: Math.min(...good), src: "laboratorio" };
+      if (good.length) return { yes: true, w: Math.min(...good), src: t("goal.src.lab") };
       const top = L.steps.reduce((a, b) => (b.watts > a.watts ? b : a));
-      if (top.watts >= (pdc?.max ?? 25) - 1) return { yes: false, fps: top.fps, src: "laboratorio" };
+      if (top.watts >= (pdc?.max ?? 25) - 1) return { yes: false, fps: top.fps, src: t("goal.src.lab") };
     }
     const S = ses?.presets?.[k] ?? (gfx ? undefined : (ses?.presets as any)?.sin_perfil);
     const capT = p!.presets![k]!.target_fps ?? 999; // el perfil tenía su propio límite de FPS
     if (S && S.min >= 5) {
       if (S.fps >= G * 0.95 && S.low >= G * 0.8) {
         // el APU suele gastar algo más que el TDP fijado: si cuadra con el TDP del perfil, ese es el TDP
-        const t = p!.presets![k]!.tdp_w;
-        const w = t && S.w <= t + 3 ? t : Math.ceil(S.w);
-        return { yes: true, w, src: `${S.min} min jugados` };
+        const tdp = p!.presets![k]!.tdp_w;
+        const w = tdp && S.w <= tdp + 3 ? tdp : Math.ceil(S.w);
+        return { yes: true, w, src: t("goal.src.played", { min: S.min }) };
       }
       if (S.fps < G * 0.9 && capT >= G && S.w >= (pdc?.max ?? 25) - 2)
-        return { yes: false, fps: S.fps, src: `${S.min} min jugados` };
+        return { yes: false, fps: S.fps, src: t("goal.src.played", { min: S.min }) };
     }
     return null;
   };
@@ -619,25 +618,25 @@ function Content() {
   // Autonomía por perfil: batería + consumo medido/estimado (no necesita Panel)
   const autonUi = () => (battery?.full_wh && PRESETS.some((k) => drawFor(k)) && (
                 <div className="aa-auton">
-                  <div className="aa-sub">Autonomía · carga completa ({Math.round(battery.full_wh)} Wh)</div>
+                  <div className="aa-sub">{t("energy.autonomy.title", { wh: Math.round(battery.full_wh) })}</div>
                   {PRESETS.map((k) => {
                     const d = drawFor(k);
                     return d ? (
                       <div key={k} className={"aa-auton-r" + (k === preset ? " aa-sel" : "")}>
                         <span>{PRESET_LABEL[k]}</span>
-                        <span>{String(d.w).replace(".", ",")} W{d.measured ? " · medido" : ""}</span>
+                        <span>{decStr(d.w)} W{d.measured ? ` · ${t("common.measured")}` : ""}</span>
                         <span>{fmtHours(battery.full_wh! / d.w)}</span>
                       </div>
                     ) : null;
                   })}
                   {pdc && PRESETS.some((k) => (tdpFor(k) ?? 0) > pdc.max) && (
-                    <div className="aa-note">Con batería no pasa de {pdc.max} W: los perfiles que piden más gastan lo mismo.</div>
+                    <div className="aa-note">{t("energy.autonomy.capNote", { max: pdc.max })}</div>
                   )}
                 </div>
               ));
   const goalUi = () => goalPick ? (
     <div className="aa-card aa-pane">
-      <div className="aa-sub">¿Qué quieres?</div>
+      <div className="aa-sub">{t("goal.title")}</div>
       <Focusable className="aa-goal" flow-children="row">
         <span className="aa-goal-k">FPS</span>
         {TARGET_CHOICES.map((f) => (
@@ -649,18 +648,18 @@ function Content() {
       </Focusable>
       {battery?.full_wh && (
         <Focusable className="aa-goal" flow-children="row">
-          <span className="aa-goal-k">Con batería</span>
+          <span className="aa-goal-k">{t("goal.onBattery")}</span>
           {[null, 2, 3, 4].map((h) => (
             <Focusable key={String(h)} className={"aa-chip" + (goalH === h ? " aa-chip-on" : "")}
               onActivate={() => doGoal(G, h)} onClick={() => doGoal(G, h)}>
-              {h ? `${h} h` : "Da igual"}
+              {h ? `${h} h` : t("goal.anyHours")}
             </Focusable>
           ))}
         </Focusable>
       )}
-      <div className="aa-sub">¿Se puede?</div>
+      <div className="aa-sub">{t("goal.canDo")}</div>
       {!G ? (
-        <div className="aa-note aa-pad">Elige cuántos FPS quieres.</div>
+        <div className="aa-note aa-pad">{t("goal.pickFps")}</div>
       ) : goalAnswer?.kind === "yes" ? (() => {
         const { pick, alt, better } = goalAnswer;
         const h = hoursAt(pick.r.w);
@@ -668,32 +667,36 @@ function Content() {
         return (
           <>
             <div className="aa-note aa-pad">
-              <b>Sí.</b> {G} FPS con {gName(pick.k)} a {pick.r.w} W
-              {h ? ` (≈ ${fmtHours(h)} de batería)` : ""}. Medido: {pick.r.src}.
-              {goalH && h != null && h < goalH - 0.1 ? ` No llega a ${goalH} h: es lo que menos gasta de lo medido.` : ""}
+              <b>{t("goal.yes")}</b>{" "}
+              {t(h ? "goal.yes.bodyHours" : "goal.yes.body", {
+                fps: G, gfx: gName(pick.k), w: pick.r.w, h: h ? fmtHours(h) : null, src: pick.r.src,
+              })}
+              {goalH && h != null && h < goalH - 0.1 ? ` ${t("goal.yes.short", { h: goalH })}` : ""}
             </div>
             {capOk && (
               <div className="aa-note aa-pad aa-dim">
                 {(info as any).fps_cap?.value === G
-                  ? `Limitado a ${G} FPS mientras juegas: fotogramas más regulares y menos consumo.`
-                  : `Al aplicar, también limito a ${G} FPS mientras juegas (fotogramas más regulares y menos consumo).`}
+                  ? t("goal.cap.active", { fps: G })
+                  : t("goal.cap.willApply", { fps: G })}
               </div>
             )}
             {isOn ? (
-              <div className="aa-done"><FaCheckCircle size={16} /><span>Ya lo tienes aplicado</span></div>
+              <div className="aa-done"><FaCheckCircle size={16} /><span>{t("goal.alreadyApplied")}</span></div>
             ) : (
               <DialogButton className="aa-primary" disabled={busy} onClick={() => doApplyGoal(pick.k, pick.r.w)}>
-                {gfx ? `Aplicar «${PRESET_LABEL[pick.k]}» a ${pick.r.w} W` : `Aplicar ${pick.r.w} W y límite de ${G} FPS`}
+                {gfx
+                  ? t("goal.apply.preset", { preset: PRESET_LABEL[pick.k], w: pick.r.w })
+                  : t("goal.apply.noGfx", { w: pick.r.w, fps: G })}
               </DialogButton>
             )}
             {alt && (
               <DialogButton className="aa-secondary" disabled={busy} onClick={() => doApplyGoal(alt.k, alt.r.w)}>
-                {onBattery ? "Mejor imagen" : "Menos consumo"}: «{PRESET_LABEL[alt.k]}» a {alt.r.w} W
+                {t(onBattery ? "goal.alt.betterImage" : "goal.alt.lessPower", { preset: PRESET_LABEL[alt.k], w: alt.r.w })}
               </DialogButton>
             )}
             {better && (
               <DialogButton className="aa-secondary" disabled={busy} onClick={() => doApplyGoal(better, pdc?.max ?? null)}>
-                ¿Mejor imagen? Probar «{PRESET_LABEL[better]}» a {G} FPS (sin medir)
+                {t("goal.better", { preset: PRESET_LABEL[better], fps: G })}
               </DialogButton>
             )}
           </>
@@ -701,30 +704,32 @@ function Content() {
       })() : goalAnswer?.kind === "unknown" ? (
         <>
           <div className="aa-note aa-pad">
-            <b>Aún no lo sé.</b>{" "}
+            <b>{t("goal.unknown")}</b>{" "}
             {goalAnswer.no.length
-              ? `${goalAnswer.no.map((x) => `«${PRESET_LABEL[x.k]}» no llega (da ${Math.round((x.r as any).fps)})`).join("; ")}. `
+              ? `${goalAnswer.no
+                  .map((x) => t("goal.unknown.short", { preset: PRESET_LABEL[x.k], fps: Math.round((x.r as any).fps) }))
+                  .join("; ")}. `
               : ""}
             {!gfx
-              ? "Juega 5 min o, con el juego abierto, busca el TDP mínimo en Medir: te diré cuántos W necesita."
-              : goalAnswer.mine
-              ? `Mide «${PRESET_LABEL[goalAnswer.tryK]}», el que tienes: juega 5 min, o abre el juego y busca el TDP mínimo en Medir.`
-              : `Prueba con gráficos de «${PRESET_LABEL[goalAnswer.tryK]}» y mide: juega 5 min o busca el TDP mínimo en Medir.`}
+              ? t("goal.unknown.noGfx")
+              : t(goalAnswer.mine ? "goal.unknown.mine" : "goal.unknown.try", { preset: PRESET_LABEL[goalAnswer.tryK] })}
           </div>
           {goalAnswer.mine || !gfx ? (
             p?.presets?.[goalAnswer.tryK]?.target_fps !== G || (capOk && (info as any).fps_cap?.value !== G) ? (
               <DialogButton className="aa-primary" disabled={busy} onClick={() => doApplyGoal(goalAnswer.tryK, null)}>
-                {gfx ? `Poner «${PRESET_LABEL[goalAnswer.tryK]}» a ${G} FPS para medirlo` : `Poner objetivo de ${G} FPS para medirlo`}
+                {gfx
+                  ? t("goal.setToMeasure.preset", { preset: PRESET_LABEL[goalAnswer.tryK], fps: G })
+                  : t("goal.setToMeasure.noGfx", { fps: G })}
               </DialogButton>
             ) : (
               <DialogButton className="aa-secondary" onClick={() => setTab("medir")}>
-                Ir a Medir
+                {t("goal.goMeasure")}
               </DialogButton>
             )
           ) : (
             <DialogButton className="aa-primary" disabled={busy}
               onClick={() => doApplyGoal(goalAnswer.tryK, pdc?.max ?? null)}>
-              Probar «{PRESET_LABEL[goalAnswer.tryK]}» a {G} FPS
+              {t("goal.tryPreset", { preset: PRESET_LABEL[goalAnswer.tryK], fps: G })}
             </DialogButton>
           )}
         </>
@@ -733,12 +738,14 @@ function Content() {
         return (
           <>
             <div className="aa-note aa-pad">
-              <b>No.</b> {gfx ? "Con todos los gráficos probados, lo" : "Lo"} máximo medido es {Math.round(goalAnswer.maxFps)} FPS
-              ({gfx ? `«${PRESET_LABEL[goalAnswer.best]}» ` : ""}al TDP máximo).{gfx ? "" : " Baja los gráficos en el menú del juego o elige menos FPS."}
+              <b>{t("goal.no")}</b>{" "}
+              {gfx
+                ? t("goal.no.gfx", { fps: Math.round(goalAnswer.maxFps), preset: PRESET_LABEL[goalAnswer.best] })
+                : t("goal.no.noGfx", { fps: Math.round(goalAnswer.maxFps) })}
             </div>
             {lower && (
               <DialogButton className="aa-secondary" disabled={busy} onClick={() => doGoal(lower, goalH)}>
-                Quedarme con {lower} FPS
+                {t("goal.settle", { fps: lower })}
               </DialogButton>
             )}
           </>
@@ -763,10 +770,10 @@ function Content() {
       setPresetIdx(PRESETS.indexOf(k));
       if (info.can_apply_graphics && (k !== applied || matching !== k)) {
         if (info.running) {
-          toaster.toast({ title: "SweetSpot", body: `Cierra el juego para cambiar los gráficos a «${PRESET_LABEL[k]}»; el TDP lo aplico ya.` });
+          toaster.toast({ title: "SweetSpot", body: t("toast.closeForGfx", { preset: PRESET_LABEL[k] }) });
         } else if (info.can_apply_graphics) {
           const r = await applyGraphics(appid, k);
-          if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? "No se pudieron aplicar los gráficos" });
+          if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? t("toast.gfxFailed") });
         }
       }
       if (w) await doSaveTdp(w, null, true);
@@ -774,8 +781,8 @@ function Content() {
       toaster.toast({
         title: "SweetSpot",
         body:
-          `«${PRESET_LABEL[k]}»${w && pdc ? ` a ${w} W` : ""} aplicado a ${appName(appid)}.` +
-          (w && !pdc ? ` Pon ${w} W en tu herramienta de energía (sin Panel de Control no cambio los vatios).` : ""),
+          t(w && pdc ? "toast.appliedW" : "toast.applied", { preset: PRESET_LABEL[k], w, game: appName(appid) }) +
+          (w && !pdc ? ` ${t("toast.applied.noPdc", { w })}` : ""),
       });
     } finally {
       setBusy(false);
@@ -789,7 +796,7 @@ function Content() {
     if (!p?.proton) return;
     const target = p.proton.use ? rec : "";
     SteamClient.Apps.SpecifyCompatTool(appid, target);
-    toaster.toast({ title: "SweetSpot", body: `Compatibilidad: ${toolLabel(target)}` });
+    toaster.toast({ title: "SweetSpot", body: t("toast.compat", { tool: toolLabel(target) }) });
     await reload(appid);
   };
 
@@ -800,9 +807,9 @@ function Content() {
     toaster.toast({
       title: "SweetSpot",
       body:
-        "Opciones de arranque aplicadas" +
-        (m.kept.length ? ` · se conservan ${m.kept.length} tuyas o de otros plugins` : "") +
-        (m.conflicts.length ? ` · ${m.conflicts.join(", ")} ya tenía otro valor: no se toca` : ""),
+        t("toast.launch.applied") +
+        (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
+        (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : ""),
     });
     await reload(appid);
   };
@@ -811,7 +818,7 @@ function Content() {
     const orig = await popLaunchOriginal(appid);
     if (orig === null) return;
     SteamClient.Apps.SetAppLaunchOptions(appid, launchMerge.restore(details.launch, orig, knownLaunch, pdcTokens));
-    toaster.toast({ title: "SweetSpot", body: "Opciones de arranque originales restauradas" });
+    toaster.toast({ title: "SweetSpot", body: t("toast.launch.restored") });
     await reload(appid);
   };
 
@@ -819,7 +826,7 @@ function Content() {
     const r = await applyGraphics(appid, preset);
     toaster.toast({
       title: "SweetSpot",
-      body: r.ok ? `Ajustes «${PRESET_LABEL[preset]}» aplicados (${r.files} archivo/s)` : r.error ?? "Error",
+      body: r.ok ? t("toast.gfx.applied", { preset: PRESET_LABEL[preset], n: r.files }) : r.error ?? t("common.error"),
     });
     return r.ok;
   };
@@ -827,24 +834,24 @@ function Content() {
   const doAll = () =>
     showModal(
       <ConfirmModal
-        strTitle={`Optimizar ${appName(appid)}`}
-        strDescription={
-          `Se aplicará el perfil «${PRESET_LABEL[preset]}»: ` +
-          [
-            !protonOk && p?.proton && `compatibilidad → ${toolLabel(p.proton.use ? rec : "")}`,
-            !launchOk && "opciones de arranque",
-            info.can_apply_graphics && "ajustes gráficos del juego",
+        strTitle={t("modal.optimize.title", { game: appName(appid) })}
+        strDescription={t("modal.optimize.desc", {
+          preset: PRESET_LABEL[preset],
+          items: [
+            !protonOk && p?.proton && t("modal.optimize.compat", { tool: toolLabel(p.proton.use ? rec : "") }),
+            !launchOk && t("modal.optimize.launch"),
+            info.can_apply_graphics && t("modal.optimize.gfx"),
             tdpTodo &&
-              `TDP → ${useAuto ? `Auto-TDP ${recFps} FPS` : `${recTdp} W`}${pdc?.native ? " mientras juegas" : " en Panel de Control"}` +
-                (pdc!.running ? "" : " (al abrir el juego)"),
-            capTodo && `límite de ${recFps} FPS mientras juegas`,
+              t(pdc?.native ? "modal.optimize.tdp.native" : "modal.optimize.tdp.pdc", {
+                val: useAuto ? `Auto-TDP ${recFps} FPS` : `${recTdp} W`,
+              }) + (pdc!.running ? "" : ` ${t("modal.optimize.tdp.onOpen")}`),
+            capTodo && t("modal.optimize.cap", { fps: recFps }),
           ]
             .filter(Boolean)
-            .join(", ") +
-          ". Se guarda una copia de lo que tienes ahora para poder volver atrás."
-        }
-        strOKButtonText="Optimizar"
-        strCancelButtonText="Cancelar"
+            .join(", "),
+        })}
+        strOKButtonText={t("common.optimize")}
+        strCancelButtonText={t("common.cancel")}
         onOK={async () => {
           setBusy(true);
           try {
@@ -866,19 +873,18 @@ function Content() {
       const r = await capturePreset(appid, preset);
       toaster.toast({
         title: "SweetSpot",
-        body: r.ok ? `Guardados ${r.count} ajustes como «${PRESET_LABEL[preset]}»` : r.error ?? "Error",
+        body: r.ok ? t("toast.capture.saved", { n: r.count, preset: PRESET_LABEL[preset] }) : r.error ?? t("common.error"),
       });
       await reload(appid);
     };
     showModal(
       <ConfirmModal
-        strTitle={`Guardar como «${PRESET_LABEL[preset]}»`}
+        strTitle={t("modal.capture.title", { preset: PRESET_LABEL[preset] })}
         strDescription={
-          (pr?.captured_at ? `Sustituirá los ajustes que guardaste el ${pr.captured_at}. ` : "") +
-          "Se leerán los ajustes gráficos que tiene ahora el juego y, desde entonces, «Optimizar» los aplicará tal cual en este perfil."
+          (pr?.captured_at ? `${t("modal.capture.replace", { at: pr.captured_at })} ` : "") + t("modal.capture.desc")
         }
-        strOKButtonText="Guardar"
-        strCancelButtonText="Cancelar"
+        strOKButtonText={t("common.save")}
+        strCancelButtonText={t("common.cancel")}
         onOK={run}
       />
     );
@@ -886,7 +892,7 @@ function Content() {
 
   const doClearCapture = async () => {
     await clearCapture(appid, preset);
-    toaster.toast({ title: "SweetSpot", body: `Borrados tus ajustes de «${PRESET_LABEL[preset]}»` });
+    toaster.toast({ title: "SweetSpot", body: t("toast.capture.cleared", { preset: PRESET_LABEL[preset] }) });
     await reload(appid);
   };
 
@@ -899,7 +905,7 @@ function Content() {
 
   const doLearnStart = async () => {
     const r = await learnStart(appid);
-    if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? "Error" });
+    if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? t("common.error") });
     await reload(appid);
   };
   const doLearnFinish = async () => {
@@ -908,7 +914,7 @@ function Content() {
     setBusy(false);
     toaster.toast({
       title: "SweetSpot",
-      body: r.ok ? `Encontrados ${r.count} ajustes gráficos` : r.error ?? "Error",
+      body: r.ok ? t("toast.learn.found", { n: r.count }) : r.error ?? t("common.error"),
     });
     await reload(appid);
   };
@@ -920,13 +926,13 @@ function Content() {
   const doRestoreGraphics = async () => {
     const r = await restoreBackup(appid, "");
     if (r.ok) await doFpsCap(null); // el límite de FPS también lo pusimos nosotros
-    toaster.toast({ title: "SweetSpot", body: r.ok ? "Ajustes originales restaurados" : r.error ?? "Error" });
+    toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
     await reload(appid);
   };
 
   const doSaveTdp = async (w: number, fps: number | null = null, quiet = false) => {
     if (!pdc) return;
-    const what = fps ? `Auto-TDP a ${fps} FPS` : `${w} W`;
+    const what = fps ? t("tdp.what.auto", { fps }) : `${w} W`;
     if (pdc.running || pdc.native) {
       const ok = fps ? await pdcWriteAuto(pdc.key, fps, w) : await pdcWriteTdp(pdc.key, w);
       if (ok) await setTdpPending(appid, null, null);
@@ -934,15 +940,15 @@ function Content() {
         toaster.toast({
           title: "SweetSpot",
           body: pdc.native
-            ? ok ? `${what} para ${appName(appid)}: lo aplico mientras juegas y lo devuelvo al cerrar` : "No se pudo guardar el TDP"
-            : ok ? `${what} guardado en Panel de Control para ${appName(appid)}` : "Panel de Control no ha aceptado el cambio",
+            ? ok ? t("toast.tdp.native", { what, game: appName(appid) }) : t("toast.tdp.saveFailed")
+            : ok ? t("toast.tdp.savedPdc", { what, game: appName(appid) }) : t("toast.tdp.pdcRejected"),
         });
     } else {
       await setTdpPending(appid, pdc.key, w, fps);
       if (!quiet)
         toaster.toast({
           title: "SweetSpot",
-          body: `${what}: se guardará en Panel de Control en cuanto abras ${appName(appid)}`,
+          body: t("toast.tdp.pending", { what, game: appName(appid) }),
         });
     }
     setTdpDraft(null);
@@ -956,14 +962,15 @@ function Content() {
     const presetNow = preset;
     const modal = showModal(
       <ConfirmModal
-        strTitle="Buscar el TDP mínimo"
-        strDescription={
-          `Bajaré el TDP de ${start} W a ${pdc.min} W poco a poco y mediré los FPS en cada paso (unos 20 s por paso, ` +
-          `máximo ${Math.ceil(((start - pdc.min) / 2 + 1) * 18 / 60)} min). Objetivo: ${target} FPS. ` +
-          "Tendrás 15 s para volver al juego y quitar la pausa; después juega con normalidad en una zona típica. Al terminar dejo el TDP como estaba y te digo el resultado."
-        }
-        strOKButtonText="Empezar"
-        strCancelButtonText="Cancelar"
+        strTitle={t("lab.find")}
+        strDescription={t("lab.modal.desc", {
+          start,
+          min: pdc.min,
+          mins: Math.ceil(((start - pdc.min) / 2 + 1) * 18 / 60),
+          fps: target,
+        })}
+        strOKButtonText={t("common.start")}
+        strCancelButtonText={t("common.cancel")}
         onOK={() => {
           // Cerrar ya y volver al juego; la búsqueda sigue sola (si se esperase aquí, la ventana quedaría abierta minutos)
           modal.Close();
@@ -973,8 +980,8 @@ function Content() {
           } catch {}
           void (async () => {
           toaster.toast({
-            title: "Laboratorio",
-            body: `Vuelve a ${appName(appid)}, quita la pausa y juega con normalidad: empiezo a medir en 15 s.`,
+            title: t("lab.toastTitle"),
+            body: t("lab.toast.start", { game: appName(appid) }),
             duration: 8000,
           } as any);
           await setLabActive(appid, true).catch(() => {});
@@ -992,11 +999,11 @@ function Content() {
           await setLabActive(appid, false).catch(() => {});
           if (r.steps.length) await saveLab(appid, presetNow, r);
           toaster.toast({
-            title: "Laboratorio",
+            title: t("lab.toastTitle"),
             body: r.best
-              ? `${appName(appid)}: ${target} FPS se mantienen hasta ${r.best} W. Ábreme para guardarlo.`
+              ? t("lab.toast.best", { game: appName(appid), fps: target, w: r.best })
               : r.aborted
-              ? `${appName(appid)}: prueba interrumpida (${r.aborted}).`
+              ? t("lab.toast.aborted", { game: appName(appid), reason: r.aborted })
               : `${appName(appid)}: ${labFailText(presetNow, start, target, r.steps[0]?.fps ?? 0, r.steps[0]?.low ?? 0)}`,
             duration: 10000,
           } as any);
@@ -1020,12 +1027,12 @@ function Content() {
   const binary = !info.capture_info && !!loc?.files.length && loc.files.every((f) => f.format === "binario");
   const pending = !info.capture_info && !binary && !!loc?.expected.length;
   const gfxChip: [string, Tone] = info.capture_info
-    ? ["Ajustes detectados", "ok"]
+    ? [t("chip.gfx.detected"), "ok"]
     : binary
-    ? ["Ajustes no editables", "warn"]
+    ? [t("chip.gfx.binary"), "warn"]
     : pending
-    ? ["Juega una vez", "info"]
-    : ["Ajustes sin localizar", "muted"];
+    ? [t("chip.gfx.playOnce"), "info"]
+    : [t("chip.gfx.notFound"), "muted"];
 
   const diff = (pr && !pr.captured_at && info.diffs?.[preset]) || [];
   const last = info.last_applied;
@@ -1041,24 +1048,28 @@ function Content() {
   const drifted = !!last && last.preset === preset && nChanged > 0 && nAuto > 0;
 
   const statusOld = info.running
-    ? "Cierra el juego para aplicar"
+    ? t("status.closeGame")
     : last?.preset
-    ? `Aplicado «${PRESET_LABEL[last.preset as PresetKey] ?? last.preset}» el ${last.at}` +
-      (last.verified != null ? ` · verificado ${last.verified}/${last.total}` : " · se verificará al jugar")
+    ? t("status.applied", { preset: PRESET_LABEL[last.preset as PresetKey] ?? last.preset, at: last.at }) +
+      (last.verified != null
+        ? ` · ${t("status.verified", { n: last.verified, total: last.total })}`
+        : ` · ${t("status.willVerify")}`)
     : info.backups.length
-    ? "Hay una copia de tus ajustes anteriores"
-    : "Se guarda una copia antes de cambiar nada";
+    ? t("status.hasBackup")
+    : t("status.backupFirst");
 
   const changesCount = !protonOk || !launchOk || info.can_apply_graphics || tdpTodo;
   const status = info.running
-    ? "Cierra el juego para aplicar"
+    ? t("status.closeGame")
     : optimized
-    ? `El juego ya tiene «${PRESET_LABEL[preset]}»` +
-      (last?.preset === preset && last.verified != null ? ` · verificado ${last.verified}/${last.total}` : "")
+    ? t("status.already", { preset: PRESET_LABEL[preset] }) +
+      (last?.preset === preset && last.verified != null
+        ? ` · ${t("status.verified", { n: last.verified, total: last.total })}`
+        : "")
     : drifted
-    ? `El juego cambió ${nChanged} ajuste${nChanged > 1 ? "s" : ""} desde que lo aplicaste`
+    ? t(nChanged > 1 ? "status.drifted.other" : "status.drifted.one", { n: nChanged })
     : nChanged
-    ? `${nChanged > 1 ? `Se cambiarán ${nChanged} ajustes` : "Se cambiará 1 ajuste"} · con copia de seguridad`
+    ? `${t(nChanged > 1 ? "status.willChange.other" : "status.willChange.one", { n: nChanged })} · ${t("status.withBackup")}`
     : statusOld;
 
   const crashed = !!crashes?.last?.reasons?.length;
@@ -1078,17 +1089,17 @@ function Content() {
   const doResearch = async () => {
     const r = await researchGame(appid, appName(appid));
     if (!r.ok) {
-      toaster.toast({ title: "SweetSpot", body: r.error ?? "No se pudo empezar" });
+      toaster.toast({ title: "SweetSpot", body: r.error ?? t("toast.research.failed") });
       return;
     }
-    toaster.toast({ title: "SweetSpot", body: `Investigando ${appName(appid)} (${r.keys} ajustes)… te aviso al terminar.` });
+    toaster.toast({ title: "SweetSpot", body: t("toast.research.started", { game: appName(appid), n: r.keys }) });
     await reload(appid);
   };
-  const doTryTool = async (t: string) => {
-    SteamClient.Apps.SpecifyCompatTool(appid, t);
+  const doTryTool = async (tool: string) => {
+    SteamClient.Apps.SpecifyCompatTool(appid, tool);
     toaster.toast({
       title: "SweetSpot",
-      body: `${appName(appid)}: ahora con ${toolLabel(t)}. Si aguanta 10 min sin cerrarse, lo recordaré como la buena.`,
+      body: t("toast.tryTool", { game: appName(appid), tool: toolLabel(tool) }),
     });
     await reload(appid);
   };
@@ -1109,12 +1120,12 @@ function Content() {
           <Chip tone="muted">{toolLabel(details.compat)}</Chip>
           {tier && <Chip tone="gold">ProtonDB {TIER_LABEL[tier] ?? tier}</Chip>}
           {matching ? (
-            <Chip tone="ok">Optimizado · {PRESET_LABEL[matching]}</Chip>
+            <Chip tone="ok">{t("chip.optimized", { preset: PRESET_LABEL[matching] })}</Chip>
           ) : (
             <Chip tone={gfxChip[1]}>{gfxChip[0]}</Chip>
           )}
           {pr?.engine_auto && !pr.captured_at && (
-            <Chip tone="info">{pr.engine_auto === "Automático" ? "Perfil automático" : pr.engine_auto}</Chip>
+            <Chip tone="info">{pr.engine_auto === "Automático" ? t("chip.autoProfile") : pr.engine_auto}</Chip>
           )}
         </div>
       </div>
@@ -1126,7 +1137,7 @@ function Content() {
       {tab === "perfil" && (<>
       {p?.presets || info.can_apply_graphics ? (
         <div className="aa-card">
-          {goalPick && <div className="aa-sub aa-sub-in">O elige a mano</div>}
+          {goalPick && <div className="aa-sub aa-sub-in">{t("profile.pickManually")}</div>}
           <Focusable className="aa-presets" flow-children="column">
             {[0, 2].map((start) => (
             <Focusable key={start} className="aa-preset-row" flow-children="row">
@@ -1158,47 +1169,47 @@ function Content() {
           {pr ? (
             <>
               <div className="aa-stats">
-                <Stat k="Resolución" v={shortRes(pr.resolution)} />
+                <Stat k={t("profile.stat.resolution")} v={shortRes(pr.resolution)} />
                 <Stat k="FPS" v={pr.target_fps ? String(pr.target_fps) : "—"} />
-                <Stat k="Escalado" v={pr.upscaling ? pr.upscaling.replace(/^AMD\s+/, "") : "—"} />
+                <Stat k={t("profile.stat.upscaling")} v={pr.upscaling ? pr.upscaling.replace(/^AMD\s+/, "") : "—"} />
               </div>
               {hoursFor(preset) != null && (
                 <div className="aa-batt">
                   <FaBatteryHalf size={14} />
                   <span>
-                    <b>≈ {fmtHours(hoursFor(preset)!)}</b> de batería
+                    <b>≈ {fmtHours(hoursFor(preset)!)}</b> {t("profile.battery.of")}
                     {battery?.status === "Discharging" && battery.now_wh && drawFor(preset)
-                      ? ` · ${fmtHours(battery.now_wh / drawFor(preset)!.w)} con lo que queda`
+                      ? ` · ${t("profile.battery.left", { h: fmtHours(battery.now_wh / drawFor(preset)!.w) })}`
                       : ""}
                   </span>
-                  <span className="aa-batt-src">{drawFor(preset)!.measured ? "medido" : "estimado"}</span>
+                  <span className="aa-batt-src">{drawFor(preset)!.measured ? t("common.measured") : t("common.estimated")}</span>
                 </div>
               )}
               {(pr.summary || pr.captured_at) && (
                 <div className="aa-note">
                   {pr.captured_at
-                    ? `Tus ${pr.captured_count} ajustes guardados el ${pr.captured_at}.`
+                    ? t("profile.captured", { n: pr.captured_count, at: pr.captured_at })
                     : pr.summary}
                 </div>
               )}
             </>
           ) : (
             <div className="aa-note">
-              Aún no hay recomendación para «{PRESET_LABEL[preset]}».
-              {info.can_capture && " Pon los gráficos a tu gusto en el juego y guárdalos aquí."}
+              {t("profile.noRec", { preset: PRESET_LABEL[preset] })}
+              {info.can_capture && ` ${t("profile.noRec.capture")}`}
             </div>
           )}
           {!info.can_apply_graphics && (binary || pending) && (
             <Notice tone={binary ? "warn" : "info"}>
               {binary
-                ? "Ajustes en formato binario: el juego no deja cambiarlos desde fuera. Pon a mano lo de «Hazlo tú en el juego»."
-                : "Juega una vez: al cerrar el juego detectaré sus ajustes y «Optimizar» también cambiará los gráficos."}
+                ? t("profile.binary")
+                : t("profile.playOnce")}
             </Notice>
           )}
           {optimized ? (
             <div className="aa-done">
               <FaCheckCircle size={18} />
-              <span>Optimizado · {PRESET_LABEL[preset]}</span>
+              <span>{t("chip.optimized", { preset: PRESET_LABEL[preset] })}</span>
             </div>
           ) : (
             <DialogButton
@@ -1206,7 +1217,9 @@ function Content() {
               disabled={busy || info.running || !changesCount}
               onClick={doAll}
             >
-              {busy ? "Aplicando…" : drifted ? `Volver a aplicar · ${PRESET_LABEL[preset]}` : `Optimizar · ${PRESET_LABEL[preset]}`}
+              {busy
+                ? t("profile.applying")
+                : t(drifted ? "profile.reapply" : "profile.optimize", { preset: PRESET_LABEL[preset] })}
             </DialogButton>
           )}
           <div className={"aa-status" + (drifted ? " aa-warn-t" : "")}>{status}</div>
@@ -1215,10 +1228,10 @@ function Content() {
         <div className="aa-card">
           <Notice tone={binary ? "warn" : "info"}>
             {binary
-              ? "Este juego guarda sus ajustes en formato binario: no se pueden cambiar desde fuera."
+              ? t("profile.binaryGame")
               : pending
-              ? "Juega una vez: al cerrar el juego detectaré sus ajustes y prepararé los perfiles automáticamente."
-              : "Aún no hay perfil para este juego. Lo detectaré cuando cambies algún ajuste gráfico."}
+              ? t("profile.playOnceAuto")
+              : t("profile.none")}
           </Notice>
         </div>
       )}
@@ -1226,14 +1239,14 @@ function Content() {
       {diff.length > 0 && (
         <Section
           id="cambios"
-          title="Qué cambia"
-          hint={nChanged ? `${nChanged} de ${nAuto} por cambiar` : "Todo optimizado"}
+          title={t("diff.title")}
+          hint={nChanged ? t("diff.hint", { n: nChanged, total: nAuto }) : t("diff.allDone")}
           open={open}
           setOpen={setOpen}
         >
           <div className="aa-diff-head">
             <span />
-            <span>Ahora</span>
+            <span>{t("diff.now")}</span>
             <span>{PRESET_LABEL[preset]}</span>
           </div>
           {diff.map((r) => (
@@ -1251,15 +1264,15 @@ function Content() {
                 )}
                 {r.label}
               </span>
-              <span className="aa-diff-now">{r.manual ? "ponlo tú" : r.now}</span>
+              <span className="aa-diff-now">{r.manual ? t("diff.setManually") : r.now}</span>
               <span className="aa-diff-new">{r.new}</span>
             </div>
           ))}
           <div className="aa-legend">
-            <span><FaCheck size={10} className="aa-l-ok" /> Optimizado</span>
-            <span><span className="aa-ico-bad aa-l-dot" /> Se cambiará</span>
+            <span><FaCheck size={10} className="aa-l-ok" /> {t("diff.legend.ok")}</span>
+            <span><span className="aa-ico-bad aa-l-dot" /> {t("diff.legend.change")}</span>
             {diff.some((r) => r.manual) && (
-              <span><FaHandPaper size={10} className="aa-l-man" /> En el juego</span>
+              <span><FaHandPaper size={10} className="aa-l-man" /> {t("diff.legend.manual")}</span>
             )}
           </div>
         </Section>
@@ -1268,8 +1281,8 @@ function Content() {
       {info.can_apply_graphics && pr && !pr.captured_at && (
         <Section
           id="editor"
-          title="Editar ajustes"
-          hint={pr.overridden ? `${pr.overridden} cambiados por ti` : PRESET_LABEL[preset]}
+          title={t("editor.title")}
+          hint={pr.overridden ? t("editor.changedByYou", { n: pr.overridden }) : PRESET_LABEL[preset]}
           open={open}
           setOpen={setOpen}
         >
@@ -1287,44 +1300,63 @@ function Content() {
                 v={
                   pdc.auto
                     ? `Auto-TDP${pdc.targetFps ? ` · ${pdc.targetFps} FPS` : ""}`
-                    : `${pdc.watts} W${pdc.own ? "" : pdc.native ? " (el del sistema)" : " (sigue el global)"}`
+                    : `${pdc.watts} W${pdc.own ? "" : ` ${t(pdc.native ? "energy.tdp.system" : "energy.tdp.global")}`}`
                 }
               />
               {recTdp != null && (
                 <Row
-                  k={`Perfil «${PRESET_LABEL[preset]}»`}
-                  v={useAuto && recFps ? `${recFps} FPS` : `${recTdp} W${keepMine && !measured?.suggest ? " (el tuyo)" : tdpMeasuredApplies || keepMine ? " (medido)" : ""}`}
+                  k={t("energy.profileRow", { preset: PRESET_LABEL[preset] })}
+                  v={
+                    useAuto && recFps
+                      ? `${recFps} FPS`
+                      : `${recTdp} W${
+                          keepMine && !measured?.suggest
+                            ? ` ${t("energy.tdp.yours")}`
+                            : tdpMeasuredApplies || keepMine
+                            ? ` (${t("common.measured")})`
+                            : ""
+                        }`
+                  }
                 />
               )}
               {measured && (
-                <Row k="Medido" v={`${String(measured.watts).replace(".", ",")} de ${measured.pl1} W · GPU ${measured.gpu}\u00a0%`} />
+                <Row
+                  k={t("energy.measured.k")}
+                  v={t("energy.measured.v", { w: decStr(measured.watts), pl1: measured.pl1, gpu: measured.gpu })}
+                />
               )}
               {autonUi()}
               {measured?.suggest != null && (
                 <div className="aa-note aa-pad">
-                  En {measured.minutes} min a {measured.pl1} W solo gastó {String(measured.watts).replace(".", ",")} W y la
-                  GPU apenas trabajó: con {measured.suggest} W debería ir igual y gastar menos batería.
+                  {t("energy.suggest", {
+                    min: measured.minutes,
+                    pl1: measured.pl1,
+                    w: decStr(measured.watts),
+                    s: measured.suggest,
+                  })}
                 </div>
               )}
               {tdpOk && recTdp != null && (
                 <div className="aa-done aa-done-s">
                   <FaCheckCircle size={14} />
                   <span>
-                    {pdcPending ? "Pendiente: " : "Coincide con "}«{PRESET_LABEL[preset]}»
+                    {t(pdcPending ? "energy.pendingMatch" : "energy.matches", { preset: PRESET_LABEL[preset] })}
                   </span>
                 </div>
               )}
               {pdcPending && (
                 <Notice tone="info">
-                  {`${pdcPending.fps ? `Auto-TDP a ${pdcPending.fps} FPS` : `${pdcPending.watts} W`} pendiente: se guardará en Panel de Control en cuanto abras el juego (Panel solo deja cambiar el TDP de un juego mientras está abierto).`}
+                  {t("energy.pendingNotice", {
+                    what: pdcPending.fps ? t("tdp.what.auto", { fps: pdcPending.fps }) : `${pdcPending.watts} W`,
+                  })}
                 </Notice>
               )}
               {!pdc.native && <ToggleField
-                label="Auto-TDP de Panel"
+                label={t("energy.auto.label")}
                 description={
                   useAuto
-                    ? `Panel ajusta los vatios solo para mantener ${recFps ?? pdc.targetFps ?? 40} FPS.`
-                    : "Desactivado: TDP fijo."
+                    ? t("energy.auto.on", { fps: recFps ?? pdc.targetFps ?? 40 })
+                    : t("energy.auto.off")
                 }
                 checked={useAuto}
                 onChange={(v) => setAutoMode(v)}
@@ -1340,7 +1372,7 @@ function Content() {
                   <>
                     <div className="aa-slider">
                       <SliderField
-                        label={useAuto ? "TDP inicial" : "TDP para este juego"}
+                        label={useAuto ? t("energy.slider.initial") : t("energy.slider.game")}
                         value={v}
                         min={pdc.min}
                         max={pdc.maxAc}
@@ -1352,21 +1384,22 @@ function Content() {
                       />
                     </div>
                     {v > pdc.max && (
-                      <div className="aa-note aa-pad">Con batería se limitará a {pdc.max} W.</div>
+                      <div className="aa-note aa-pad">{t("energy.batteryCap", { max: pdc.max })}</div>
                     )}
                     {!pdc.writable ? (
-                      <Notice tone="warn">El control de TDP de Panel de Control está desactivado.</Notice>
+                      <Notice tone="warn">{t("energy.pdcDisabled")}</Notice>
                     ) : (
                       !same && (
                         <DialogButton className="aa-secondary" disabled={pendSame} onClick={() => doSaveTdp(v, fps)}>
-                          {(useAuto ? `Guardar Auto-TDP ${fps} FPS` : `Guardar ${v} W`) +
-                            (pdc.native ? "" : pdc.running ? " en Panel" : " al abrir el juego")}
+                          {t(pdc.native ? "energy.save" : pdc.running ? "energy.save.panel" : "energy.save.onOpen", {
+                            what: useAuto ? `Auto-TDP ${fps} FPS` : `${v} W`,
+                          })}
                         </DialogButton>
                       )
                     )}
                     {pdcPending && (
                       <DialogButton className="aa-secondary" onClick={doCancelTdp}>
-                        Cancelar el cambio pendiente
+                        {t("energy.cancelPending")}
                       </DialogButton>
                     )}
                   </>
@@ -1375,12 +1408,12 @@ function Content() {
             </>
           ) : (
             <>
-              <Row k={`Perfil «${PRESET_LABEL[preset]}»`} v={`${recTdp} W`} />
+              <Row k={t("energy.profileRow", { preset: PRESET_LABEL[preset] })} v={`${recTdp} W`} />
               {autonUi()}
               <div className="aa-note aa-pad">
                 {pdcInstalled()
-                  ? "Panel de Control no responde ahora mismo."
-                  : `Sin Panel de Control no cambio los vatios: pon ${recTdp} W en tu herramienta de energía. Con Panel instalado lo guardaría para este juego y lo mediría.`}
+                  ? t("energy.pdcNoResponse")
+                  : t("energy.noPdc", { w: recTdp })}
               </div>
             </>
           )}
@@ -1405,7 +1438,7 @@ function Content() {
                       {done.length > 0 && (
                         <Focusable className="aa-cmp aa-read" onActivate={() => {}}>
                           <div className="aa-cmp-r aa-cmp-h">
-                            <span>Tus partidas</span><span>FPS</span><span>W</span><span>FPS/W</span>
+                            <span>{t("measure.sessions")}</span><span>FPS</span><span>W</span><span>FPS/W</span>
                           </div>
                           {done.map(({ k, d }) => (
                             <div key={k} className={"aa-cmp-r" + (best?.k === k && done.length > 1 ? " aa-sel" : "")}>
@@ -1419,20 +1452,22 @@ function Content() {
                       )}
                       {done.length > 1 && best && (
                         <div className="aa-note aa-pad">
-                          Con tus datos, «{PRESET_LABEL[best.k]}» es el que más rinde por vatio
-                          {meets.length ? " y cumple su objetivo de FPS" : ""}.
+                          {t(meets.length ? "measure.bestEffMeets" : "measure.bestEff", { preset: PRESET_LABEL[best.k] })}
                         </div>
                       )}
                       {ses?.live && (
                         <div className="aa-note aa-pad">
-                          Midiendo esta partida con «{PRESET_LABEL[ses.live.preset as PresetKey] ?? "sin perfil"}»
-                          ({ses.live.min} min). Cuenta a partir de 5 min.
+                          {t("measure.live", {
+                            preset: PRESET_LABEL[ses.live.preset as PresetKey] ?? t("measure.noProfileLower"),
+                            min: ses.live.min,
+                          })}
                         </div>
                       )}
                       {!ses?.live && next && (
                         <div className="aa-note aa-pad">
-                          {done.length ? `Para comparar, juega una partida de 5 min o más con «${PRESET_LABEL[next.k]}».`
-                            : "Juega al menos 5 min con un perfil aplicado y aquí verás sus FPS reales y su consumo."}
+                          {done.length
+                            ? t("measure.compareNext", { preset: PRESET_LABEL[next.k] })
+                            : t("measure.playFirst")}
                         </div>
                       )}
                     </>
@@ -1440,13 +1475,13 @@ function Content() {
                 })()}
                 {!pdc ? (
                   <div className="aa-note aa-pad">
-                    Para buscar el TDP mínimo hace falta Panel de Control: es quien cambia los vatios. Tus partidas se miden igual sin él.
+                    {t("measure.needPdc")}
                   </div>
                 ) : labSt.running && labSt.appid === appid ? (
                   <>
-                    <div className="aa-note aa-pad">{labSt.progress || "Midiendo…"} Juega con normalidad.</div>
+                    <div className="aa-note aa-pad">{labSt.progress || t("measure.measuring")} {t("measure.playNormally")}</div>
                     <DialogButton className="aa-secondary" onClick={cancelLab}>
-                      Cancelar la prueba
+                      {t("measure.cancelTest")}
                     </DialogButton>
                   </>
                 ) : (
@@ -1455,7 +1490,7 @@ function Content() {
                       <>
                         <div className="aa-note aa-pad">
                           {lab[preset].best
-                            ? `${lab[preset].at}: ${lab[preset].target} FPS se mantienen hasta ${lab[preset].best} W.`
+                            ? t("lab.result.best", { at: lab[preset].at, fps: lab[preset].target, w: lab[preset].best })
                             : lab[preset].aborted
                             ? `${lab[preset].at}: ${lab[preset].aborted}.`
                             : `${lab[preset].at}: ` +
@@ -1471,19 +1506,21 @@ function Content() {
                         </div>
                         {lab[preset].best != null && !(pdc.own && !pdc.auto && pdc.watts === lab[preset].best) && (
                           <DialogButton className="aa-secondary" onClick={() => doSaveTdp(lab[preset].best!, null)}>
-                            Guardar {lab[preset].best} W{pdc.native ? "" : pdc.running ? " en Panel" : " al abrir el juego"}
+                            {t(pdc.native ? "energy.save" : pdc.running ? "energy.save.panel" : "energy.save.onOpen", {
+                              what: `${lab[preset].best} W`,
+                            })}
                           </DialogButton>
                         )}
                       </>
                     )}
                     {pdc.running ? (
                       <DialogButton className="aa-secondary" disabled={labSt.running} onClick={doLab}>
-                        {lab[preset] ? "Repetir" : "Buscar el TDP mínimo"} · {recFps ?? 60} FPS
+                        {lab[preset] ? t("lab.repeat") : t("lab.find")} · {recFps ?? 60} FPS
                       </DialogButton>
                     ) : (
                       !lab[preset] && (
                         <div className="aa-note aa-pad">
-                          Con el juego abierto puedo buscar el TDP más bajo que mantiene {recFps ?? 60} FPS.
+                          {t("measure.canFind", { fps: recFps ?? 60 })}
                         </div>
                       )
                     )}
@@ -1495,13 +1532,17 @@ function Content() {
 
       {tab === "medir" && (ses?.history?.length || ses?.regress) && (
         <div className="aa-card aa-pane">
-          <div className="aa-sub">Historial</div>
+          <div className="aa-sub">{t("history.title")}</div>
           {ses?.regress && (
             <Notice tone="warn">
-              Desde la última actualización, «{PRESET_LABEL[ses.regress.preset as PresetKey] ?? ses.regress.preset}» da{" "}
-              {ses.regress.fps_after} FPS (antes {ses.regress.fps_before}
-              {ses.regress.w_after !== ses.regress.w_before ? `, ${ses.regress.w_before} → ${ses.regress.w_after} W` : ""}).
-              Puede ser la actualización: prueba otro perfil u otra versión de Proton.
+              {t(ses.regress.w_after !== ses.regress.w_before ? "history.regressW" : "history.regress", {
+                preset: PRESET_LABEL[ses.regress.preset as PresetKey] ?? ses.regress.preset,
+                after: ses.regress.fps_after,
+                before: ses.regress.fps_before,
+                wb: ses.regress.w_before,
+                wa: ses.regress.w_after,
+              })}{" "}
+              {t("history.regressHint")}
             </Notice>
           )}
           <div className="aa-hist">
@@ -1512,11 +1553,13 @@ function Content() {
                 <Focusable key={i} className="aa-hist-r aa-hist-bad aa-read" onActivate={() => {}}>
                   <div className="aa-hist-t">
                     <span>{shortDate(h.at)}</span>
-                    <span>⚠ Se cerró</span>
+                    <span>⚠ {t("history.crashed")}</span>
                   </div>
                   <div className="aa-hist-d">
-                    {h.min < 2 ? `A los ${Math.round(h.min * 60)} s` : `A los ${Math.round(h.min)} min`}
-                    {h.tool ? ` con ${toolLabel(h.tool)}` : ""} · {(h.reasons ?? []).join("; ")}
+                    {h.min < 2
+                      ? t("history.atSec", { n: Math.round(h.min * 60) })
+                      : t("history.atMin", { n: Math.round(h.min) })}
+                    {h.tool ? ` ${t("history.withTool", { tool: toolLabel(h.tool) })}` : ""} · {(h.reasons ?? []).join("; ")}
                   </div>
                 </Focusable>
               ) : (
@@ -1524,65 +1567,73 @@ function Content() {
                   <div className="aa-hist-t">
                     <span>{shortDate(h.at)}</span>
                     <span>
-                      {PRESET_LABEL[h.preset as PresetKey] ?? "Sin perfil"} · {h.min} min
+                      {PRESET_LABEL[h.preset as PresetKey] ?? t("measure.noProfile")} · {h.min} min
                     </span>
                   </div>
                   <div className="aa-hist-d">
-                    {dec(h.fps)} FPS (mín. {dec(h.low)}) · {dec(h.w)} W
-                    {h.temp ? ` · ${h.temp} °C (máx. ${h.tmax})` : ""}
-                    {h.bat != null ? ` · ${h.bat} % batería` : " · enchufada"}
-                    {updated ? " · tras actualizar" : ""}
+                    {t("history.fps", { fps: dec(h.fps), low: dec(h.low), w: dec(h.w) })}
+                    {h.temp ? ` · ${t("history.temp", { t: h.temp, max: h.tmax })}` : ""}
+                    {h.bat != null ? ` · ${t("history.battery", { pct: h.bat })}` : ` · ${t("history.pluggedIn")}`}
+                    {updated ? ` · ${t("history.afterUpdate")}` : ""}
                   </div>
                 </Focusable>
               );
             })}
           </div>
-          <div className="aa-note">Se registran las partidas de 5 min o más.</div>
+          <div className="aa-note">{t("history.note")}</div>
         </div>
       )}
 
       {tab === "juego" && (crashed || crashes?.works) && (
         <div className="aa-card aa-pane">
-          <div className="aa-sub">Estabilidad</div>
+          <div className="aa-sub">{t("game.stability")}</div>
           {crashed && crashes?.last && (
             <>
               <Notice tone="warn">
-                La última vez ({shortDate(crashes.last.at)}) se cerró{" "}
-                {crashes.last.dur < 120 ? `a los ${crashes.last.dur} s` : `a los ${Math.round(crashes.last.dur / 60)} min`} con{" "}
-                {toolLabel(crashes.last.tool ?? "")}: {crashes.last.reasons.join("; ")}.
+                {t(crashes.last.dur < 120 ? "game.lastCrash.sec" : "game.lastCrash.min", {
+                  date: shortDate(crashes.last.at),
+                  n: crashes.last.dur < 120 ? crashes.last.dur : Math.round(crashes.last.dur / 60),
+                  tool: toolLabel(crashes.last.tool ?? ""),
+                  reasons: crashes.last.reasons.join("; "),
+                })}
               </Notice>
               {tryTools.length > 0 ? (
                 <>
                   <div className="aa-note aa-pad">
                     {details.compat.startsWith("steamlinuxruntime") || (p?.proton && !p.proton.use)
-                      ? "Prueba la versión de Windows con Proton."
-                      : "Prueba otra versión de Proton."}{" "}
-                    Cuando una aguante 10 min, la recordaré.
+                      ? t("game.tryWindows")
+                      : t("game.tryOther")}{" "}
+                    {t("game.remember")}
                   </div>
-                  {tryTools.slice(0, 2).map((t) => (
-                    <DialogButton key={t} className="aa-secondary" disabled={info.running} onClick={() => doTryTool(t)}>
-                      Probar con {toolLabel(t)}
+                  {tryTools.slice(0, 2).map((tool) => (
+                    <DialogButton key={tool} className="aa-secondary" disabled={info.running} onClick={() => doTryTool(tool)}>
+                      {t("game.tryWith", { tool: toolLabel(tool) })}
                     </DialogButton>
                   ))}
                 </>
               ) : (
                 <div className="aa-note aa-pad">
-                  Ya se han probado las versiones disponibles. Instala la última GE-Proton con Wine Cellar (menú de Decky) y vuelve aquí.
+                  {t("game.allTried")}
                 </div>
               )}
             </>
           )}
           {!crashed && crashes?.works && (
             <div className="aa-note aa-pad">
-              ✓ Funciona bien con {toolLabel(crashes.works.tool)} ({crashes.works.min} min seguidos, {shortDate(crashes.works.at)}).
+              {t("game.works", {
+                tool: toolLabel(crashes.works.tool),
+                min: crashes.works.min,
+                date: shortDate(crashes.works.at),
+              })}
             </div>
           )}
           {Object.keys(crashes?.bad_tools ?? {}).length > 0 && (
             <div className="aa-note aa-pad">
-              Cierres registrados:{" "}
-              {Object.entries(crashes!.bad_tools)
-                .map(([t, n]) => `${toolLabel(t)} ×${n}`)
-                .join(" · ")}
+              {t("game.crashes", {
+                list: Object.entries(crashes!.bad_tools)
+                  .map(([tool, n]) => `${toolLabel(tool)} ×${n}`)
+                  .join(" · "),
+              })}
             </div>
           )}
         </div>
@@ -1593,42 +1644,42 @@ function Content() {
           {p?.proton && (
             <>
               <div className="aa-sub">Proton</div>
-              <Row k="Actual" v={toolLabel(details.compat)} />
-              <Row k="Recomendado" v={p.proton.use ? toolLabel(rec) : "Sin Proton (nativo)"} />
+              <Row k={t("game.proton.current")} v={toolLabel(details.compat)} />
+              <Row k={t("game.proton.recommended")} v={p.proton.use ? toolLabel(rec) : t("game.proton.none")} />
               {p.proton.reason && <div className="aa-note aa-pad">{p.proton.reason}</div>}
-              {recMissing && <Notice tone="warn">{toolLabel(rec)} no está instalado. Instálalo con Wine Cellar (en el menú de Decky) y vuelve aquí.</Notice>}
+              {recMissing && <Notice tone="warn">{t("game.proton.missing", { tool: toolLabel(rec) })}</Notice>}
               {!protonOk && !recMissing && (
                 <DialogButton className="aa-secondary" onClick={doProton}>
-                  Usar {p.proton.use ? toolLabel(rec) : "versión nativa"}
+                  {p.proton.use ? t("game.proton.use", { tool: toolLabel(rec) }) : t("game.proton.useNative")}
                 </DialogButton>
               )}
             </>
           )}
           {recLaunch && (
             <>
-              <div className="aa-sub">Opciones de arranque</div>
+              <div className="aa-sub">{t("game.launch.title")}</div>
               <div className="aa-code">{recLaunch}</div>
               {pdcTokens.length > 0 && (
                 <div className="aa-note aa-pad">
-                  Se conservan las de Panel de Control: {pdcTokens.join(" ")}
+                  {t("game.launch.pdcKept", { tokens: pdcTokens.join(" ") })}
                 </div>
               )}
               {p?.launch_options?.reason && <div className="aa-note aa-pad">{p.launch_options.reason}</div>}
               {!launchOk && (
                 <DialogButton className="aa-secondary" onClick={doLaunch}>
-                  Aplicar opciones de arranque
+                  {t("game.launch.apply")}
                 </DialogButton>
               )}
             </>
           )}
           {launchSaved && (
             <DialogButton className="aa-secondary" onClick={doRestoreLaunch}>
-              Restaurar mis opciones originales
+              {t("game.launch.restore")}
             </DialogButton>
           )}
           {p?.proton?.known_issues && p.proton.known_issues.length > 0 && (
             <>
-              <div className="aa-sub">Problemas conocidos</div>
+              <div className="aa-sub">{t("game.knownIssues")}</div>
               {p.proton.known_issues.map((t, i) => (
                 <div key={i} className="aa-note aa-pad">
                   · {t}
@@ -1642,43 +1693,48 @@ function Content() {
       {tab === "juego" && (
       <Section
         id="archivo"
-        title="Archivo de ajustes"
-        hint={info.learning ? "Detectando…" : info.capture_info ? `${info.capture_info.count} claves` : gfxChip[0]}
+        title={t("game.file.title")}
+        hint={
+          info.learning
+            ? t("game.file.detecting")
+            : info.capture_info
+            ? t("game.file.keys", { n: info.capture_info.count })
+            : gfxChip[0]
+        }
         open={open}
         setOpen={setOpen}
       >
         {info.learning ? (
           <>
             <div className="aa-note aa-pad">
-              Abre el juego, cambia cualquier ajuste gráfico (por ejemplo las sombras), aplícalo, sal y pulsa «He
-              terminado».
+              {t("game.learn.steps")}
             </div>
             <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doLearnFinish}>
-              {info.running ? "Cierra el juego para terminar" : "He terminado"}
+              {info.running ? t("game.learn.closeToFinish") : t("game.learn.done")}
             </DialogButton>
             <DialogButton className="aa-secondary" disabled={busy} onClick={doLearnCancel}>
-              Cancelar
+              {t("common.cancel")}
             </DialogButton>
           </>
         ) : (
           <>
             {info.capture_info && (
               <>
-                <Row k="Motor" v={info.capture_info.engine ?? info.capture_info.format} />
+                <Row k={t("game.file.engine")} v={info.capture_info.engine ?? info.capture_info.format} />
                 <div className="aa-code">{info.capture_info.file.split("/").slice(-3).join("/")}</div>
               </>
             )}
             {!info.capture_info && (
               <div className="aa-note aa-pad">
                 {binary
-                  ? "Este juego guarda sus ajustes en un formato que no se puede editar."
+                  ? t("game.file.binary")
                   : pending
-                  ? "Aún no existe: juega una vez y, al cerrar el juego, lo detectaré solo y prepararé los perfiles."
-                  : "No sé dónde guarda sus ajustes. Juega y cambia algún ajuste gráfico: al cerrar el juego lo detectaré solo."}
+                  ? t("game.file.notYet")
+                  : t("game.file.unknown")}
               </div>
             )}
             {!info.capture_info &&
-              (loc?.files.length ? loc.files : loc?.expected.map((f) => ({ file: f, format: "aún no existe" })) ?? [])
+              (loc?.files.length ? loc.files : loc?.expected.map((f) => ({ file: f, format: t("game.file.missingFormat") })) ?? [])
                 .slice(0, 2)
                 .map((f) => (
                   <div key={f.file} className="aa-code">
@@ -1687,20 +1743,20 @@ function Content() {
                 ))}
             {pr?.captured_at && (
               <DialogButton className="aa-secondary" disabled={busy} onClick={doClearCapture}>
-                Borrar mis ajustes de «{PRESET_LABEL[preset]}»
+                {t("game.file.clear", { preset: PRESET_LABEL[preset] })}
               </DialogButton>
             )}
             <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doRescan}>
-              {busy ? "Buscando…" : "Buscar ahora"}
+              {busy ? t("game.file.searching") : t("game.file.search")}
             </DialogButton>
             {!info.capture_info && !binary && (
               <>
-                <div className="aa-sub">¿No lo encuentra?</div>
+                <div className="aa-sub">{t("game.file.notFound")}</div>
                 <div className="aa-note aa-pad">
-                  Detección guiada: pulsa el botón, abre el juego, cambia un ajuste gráfico, ciérralo y vuelve aquí.
+                  {t("game.file.guidedHint")}
                 </div>
                 <DialogButton className="aa-secondary" disabled={busy} onClick={doLearnStart}>
-                  Empezar detección guiada
+                  {t("game.file.guidedStart")}
                 </DialogButton>
               </>
             )}
@@ -1711,26 +1767,28 @@ function Content() {
 
       {tab === "perfil" && info.research?.available && (
         <div className="aa-card aa-pane">
-          <div className="aa-sub">Perfil a medida</div>
+          <div className="aa-sub">{t("research.title")}</div>
           {info.research.running ? (
             <div className="aa-note aa-pad">
-              Investigando en la web qué hace cada ajuste… Tarda unos minutos; te aviso al terminar. Puedes cerrar el menú.
+              {t("research.running")}
             </div>
           ) : (
             <>
               <div className="aa-note aa-pad">
                 {info.research.done
-                  ? `Perfiles creados con IA el ${shortDate(info.research.done.at)} · confianza ${info.research.confidence}` +
+                  ? t("research.done", { date: shortDate(info.research.done.at), confidence: info.research.confidence }) +
                     (info.research.sources?.length
-                      ? ` · fuentes: ${info.research.sources
-                          .map((u) => u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0])
-                          .filter((v, i, a) => a.indexOf(v) === i)
-                          .join(", ")}`
+                      ? ` · ${t("research.sources", {
+                          list: info.research.sources
+                            .map((u) => u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0])
+                            .filter((v, i, a) => a.indexOf(v) === i)
+                            .join(", "),
+                        })}`
                       : "")
-                  : "Claude busca en guías y wikis qué hace cada ajuste de este juego y crea los 4 perfiles para la Ally X. Nada se aplica hasta que pulses «Optimizar»."}
+                  : t("research.intro")}
               </div>
               <DialogButton className="aa-secondary" disabled={busy} onClick={doResearch}>
-                {info.research.done ? "Volver a investigar" : "Investigar este juego"}
+                {info.research.done ? t("research.again") : t("research.start")}
               </DialogButton>
             </>
           )}
@@ -1741,20 +1799,18 @@ function Content() {
         <Focusable className="aa-pair" flow-children="horizontal">
           {info.backups.length > 0 && (
             <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doRestoreGraphics}>
-              Restaurar copia
+              {t("profile.restoreBackup")}
             </DialogButton>
           )}
           {info.can_capture && (
             <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doCapture}>
-              Guardar mis ajustes
+              {t("profile.saveMine")}
             </DialogButton>
           )}
         </Focusable>
       )}
 
-      <div className="aa-foot">
-        Solo afecta a este juego
-      </div>
+      <div className="aa-foot">{t("footer.onlyThisGame")}</div>
     </div>
   );
 }
@@ -1771,12 +1827,12 @@ function Editor({ appid, preset, onChange }: { appid: number; preset: PresetKey;
     load();
   }, [appid, preset]);
   if (!rows) return <Spinner style={{ width: "24px", margin: "8px auto" }} />;
-  if (!rows.length) return <div className="aa-note">Este perfil no tiene ajustes editables.</div>;
+  if (!rows.length) return <div className="aa-note">{t("editor.empty")}</div>;
   const anyChanged = rows.some((r) => r.changed);
   return (
     <>
       <div className="aa-note aa-pad">
-        Cambia lo que quieras: se guarda en «{PRESET_LABEL[preset]}» y se aplica al pulsar «Optimizar».
+        {t("editor.hint", { preset: PRESET_LABEL[preset] })}
       </div>
       {rows.map((r) => {
         const sel = r.options.findIndex((o) => same(o.value, r.value));
@@ -1811,7 +1867,7 @@ function Editor({ appid, preset, onChange }: { appid: number; preset: PresetKey;
             onChange();
           }}
         >
-          Volver a la recomendación
+          {t("editor.reset")}
         </DialogButton>
       )}
     </>
@@ -1870,10 +1926,10 @@ function Notice({ tone, children }: { tone: "warn" | "info"; children: React.Rea
 type TabKey = "perfil" | "energia" | "medir" | "juego";
 let lastTab: TabKey = "perfil"; // se recuerda mientras Steam esté abierto
 const TABS: [TabKey, string][] = [
-  ["perfil", "Perfil"],
-  ["energia", "Energía"],
-  ["medir", "Medir"],
-  ["juego", "Juego"],
+  ["perfil", t("tab.profile")],
+  ["energia", t("tab.power")],
+  ["medir", t("tab.measure")],
+  ["juego", t("tab.game")],
 ];
 
 function Tabs(props: { tab: TabKey; setTab: (t: TabKey) => void; marks: Partial<Record<TabKey, boolean>> }) {
@@ -2059,7 +2115,10 @@ async function pushPendingTdp(appid: number) {
       await setTdpPending(appid, null, null);
       toaster.toast({
         title: "SweetSpot",
-        body: `${appName(appid)}: ${e.fps ? `Auto-TDP a ${e.fps} FPS` : `${e.watts} W`} guardado en Panel de Control`,
+        body: t("toast.tdp.pushed", {
+          game: appName(appid),
+          what: e.fps ? t("tdp.what.auto", { fps: e.fps }) : `${e.watts} W`,
+        }),
         icon: <AllyIcon size={28} />,
       } as any);
       return;
@@ -2123,9 +2182,9 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } catch {}
     researchListeners.forEach((f) => f(appid));
     toaster.toast({
-      title: d.ok ? `✓ ${name}: perfil investigado` : `⚠ ${name}: no pude investigarlo`,
+      title: d.ok ? t("event.research.ok", { game: name }) : t("event.research.fail", { game: name }),
       body: d.ok
-        ? `${d.presets} perfiles creados (confianza ${d.confidence}). Pulsa para revisarlos antes de aplicar.`
+        ? t("event.research.body", { n: d.presets, confidence: d.confidence })
         : d.error,
       icon: <AllyIcon size={28} />,
       duration: 8000,
@@ -2143,10 +2202,11 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       d = JSON.parse(detail);
     } catch {}
     toaster.toast({
-      title: `⚠ ${name} se cerró`,
+      title: t("event.crash.title", { game: name }),
       body:
-        `${d.dur != null && d.dur < 120 ? `A los ${d.dur} s` : `A los ${Math.round((d.dur ?? 0) / 60)} min`}: ` +
-        `${(d.reasons ?? []).join("; ")}. Pulsa para ver qué probar.`,
+        d.dur != null && d.dur < 120
+          ? t("event.crash.bodySec", { n: d.dur, reasons: (d.reasons ?? []).join("; ") })
+          : t("event.crash.bodyMin", { n: Math.round((d.dur ?? 0) / 60), reasons: (d.reasons ?? []).join("; ") }),
       icon: <AllyIcon size={28} />,
       duration: 10000,
       onClick: () => {
@@ -2160,28 +2220,31 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
   if (kind === "detected") {
     toaster.toast({
       title: "SweetSpot",
-      body: `He encontrado los ajustes gráficos de ${name} (${detail}). Ya puedes guardarlos como perfil.`,
+      body: t("event.detected", { game: name, detail }),
     });
   } else if (kind === "status") {
     let d: any = {};
     try {
       d = JSON.parse(detail);
     } catch {}
-    const label = PRESET_LABEL[d.preset as PresetKey] ?? "tu perfil";
+    const label = PRESET_LABEL[d.preset as PresetKey] ?? t("event.status.yourProfile");
     const ok = d.kept === d.total;
     const open = () => {
       Navigation.Navigate(`/library/app/${appid}`);
       setTimeout(openAllyTab, 400);
     };
+    const v = {
+      label,
+      kept: d.kept,
+      total: d.total,
+      n: d.total - d.kept,
+      list: d.changed?.length ? ` (${d.changed.join(", ")})` : "",
+    };
     const body = ok
-      ? `«${label}» respetado · ${d.kept}/${d.total} ajustes`
+      ? t("event.status.ok", v)
       : d.by === "game"
-      ? `El juego ignoró ${d.total - d.kept} de ${d.total} ajustes de «${label}»` +
-        (d.changed?.length ? ` (${d.changed.join(", ")})` : "") +
-        (d.learned ? ". Los quito del perfil automático para la próxima vez." : ".")
-      : `Cambiaste ${d.total - d.kept} ajuste${d.total - d.kept > 1 ? "s" : ""} de «${label}» en el juego` +
-        (d.changed?.length ? ` (${d.changed.join(", ")})` : "") +
-        ". Pulsa para volver a aplicarlo o guardarlo.";
+      ? t(d.learned ? "event.status.ignoredLearned" : "event.status.ignored", v)
+      : t(d.total - d.kept > 1 ? "event.status.changed.other" : "event.status.changed.one", v);
     toaster.toast({
       title: `${ok ? "✓" : "⚠"} ${name}`,
       body,
@@ -2192,7 +2255,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
   } else if (kind === "changed") {
     toaster.toast({
       title: "SweetSpot",
-      body: `Has cambiado los gráficos de ${name}. Ábreme si quieres guardarlos como perfil.`,
+      body: t("event.changed", { game: name }),
     });
   }
 }
@@ -2272,7 +2335,7 @@ function LibraryButton({ appid }: { appid: number }) {
   const label = last?.preset
     ? `${PRESET_LABEL[last.preset as PresetKey] ?? last.preset}` + (last.verified != null ? " ✓" : "")
     : st?.has_profile
-    ? "Optimizar"
+    ? t("common.optimize")
     : "SweetSpot";
   return (
     <div style={{ position: "absolute", top: "60px", right: "20px", zIndex: 7 }}>
