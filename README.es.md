@@ -11,7 +11,9 @@
 [![Descargas](https://img.shields.io/github/downloads/Cenadros/sweetspot-decky/total?label=descargas)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Decky Loader](https://img.shields.io/badge/Decky%20Loader-plugin-1a9fff)](https://github.com/SteamDeckHomebrew/decky-loader)
 
-<img src="assets/portada.png" alt="SweetSpot en el menú rápido" width="800">
+[English](README.md) · **Español**
+
+<img src="assets/cover.es.png" alt="SweetSpot en el menú rápido" width="800">
 
 </div>
 
@@ -50,19 +52,20 @@ de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones co
 - **Autonomía estimada** por perfil con tu batería real.
 - **Avisos durante la partida**: FPS por debajo del objetivo, temperatura alta o batería que no llegará.
 - **Botón en la ficha del juego** con el perfil aplicado.
+- **En español e inglés**, según el idioma de Steam.
 
 ## Capturas
 
 <table>
   <tr>
-    <td align="center"><img src="assets/screenshots/perfil.png" alt="Perfil" width="200"><br><sub><b>Perfil</b>: qué quieres y si se puede</sub></td>
-    <td align="center"><img src="assets/screenshots/energia.png" alt="Energía" width="200"><br><sub><b>Energía</b>: TDP y autonomía</sub></td>
-    <td align="center"><img src="assets/screenshots/medir.png" alt="Medir" width="200"><br><sub><b>Medir</b>: partidas y laboratorio</sub></td>
-    <td align="center"><img src="assets/screenshots/juego.png" alt="Juego" width="200"><br><sub><b>Juego</b>: Proton y estabilidad</sub></td>
+    <td align="center"><img src="assets/screenshots/es/profile.png" alt="Perfil" width="200"><br><sub><b>Perfil</b>: qué quieres y si se puede</sub></td>
+    <td align="center"><img src="assets/screenshots/es/power.png" alt="Energía" width="200"><br><sub><b>Energía</b>: TDP y autonomía</sub></td>
+    <td align="center"><img src="assets/screenshots/es/measure.png" alt="Medir" width="200"><br><sub><b>Medir</b>: partidas y laboratorio</sub></td>
+    <td align="center"><img src="assets/screenshots/es/game.png" alt="Juego" width="200"><br><sub><b>Juego</b>: Proton y estabilidad</sub></td>
   </tr>
 </table>
 
-<p align="center"><img src="assets/screenshots/biblioteca.png" alt="Botón en la ficha del juego" width="260"><br>
+<p align="center"><img src="assets/screenshots/es/library.png" alt="Botón en la ficha del juego" width="260"><br>
 <sub>Botón en la ficha del juego: perfil aplicado y verificado</sub></p>
 
 ## Consolas compatibles
@@ -120,7 +123,9 @@ bash scripts/package.sh    # crea out/sweetspot.zip
 ```
 
 `scripts/actualizar.sh` compila e instala en la consola en un paso (necesita Steam con la depuración CEF activa en el
-puerto 8080). Los perfiles de cada juego están en [`profiles/`](profiles).
+puerto 8080). Los perfiles de cada juego están en [`profiles/`](profiles); los textos de la interfaz, en
+[`src/i18n/`](src/i18n), y los del backend, en [`py_modules/advisor/i18n.py`](py_modules/advisor/i18n.py). Las notas de
+diseño y el registro de pruebas (en inglés) están en [`docs/`](docs).
 
 ## Créditos y licencia
 

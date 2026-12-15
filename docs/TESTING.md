@@ -1,91 +1,91 @@
-# Plan de pruebas — Ally Advisor (14-dic-2026)
+# Test plan — SweetSpot (Dec 14, 2026)
 
-Estado: ⬜ pendiente · ✅ bien · ❌ fallo (con nota) · ➖ no aplica
+Status: ⬜ pending · ✅ OK · ❌ failure (with note) · ➖ not applicable
 
-## Juegos disponibles y qué cubre cada uno
+## Available games and what each one covers
 
-| Juego | Perfil | Gráficos | Sirve para probar |
+| Game | Profile | Graphics | Useful for testing |
 |---|---|---|---|
-| Fields of Mistria (2142790) | automático (aprendido) | ✓ 2 archivos | Ligero y rápido: laboratorio, partidas, avisos, límite Steam, cierres |
-| Forza Horizon 6 (2483190) | incluido, medido | ✓ 22 ajustes | Juego exigente: partidas, límite Steam 60 en juego, aviso de FPS |
-| STAR WARS: Galactic Racer (4078430) | incluido (Unreal) | ✓ 32 ajustes | Unreal; medir Equilibrado a 45 FPS |
-| STAR WARS Episode I Racer (808910) | incluido | ✓ 5 ajustes | Juego antiguo, TDP muy bajo (7–10 W) |
-| Moonlighter 2 (no Steam) | investigado con IA | ✓ 1 ajuste | Perfil hecho por IA |
-| Diablo IV (Battle.net, no Steam) | incluido | ✓ 28 ajustes | Necesita tu sesión de Battle.net → lo juegas tú |
-| Diablo IV (Steam) | incluido | sin archivo | Solo Proton/TDP |
-| NFS Hot Pursuit R., REPLACED, Spider-Man R., Metro 2033 R. | incluido | sin archivo | Optimizar sin gráficos: Proton + opciones de arranque + TDP |
-| BALL x PIT (2062430) | ninguno | — | Juego desconocido: qué muestra, aprender ajustes |
+| Fields of Mistria (2142790) | automatic (learned) | ✓ 2 files | Light and fast: lab, sessions, warnings, Steam limit, crashes |
+| Forza Horizon 6 (2483190) | bundled, measured | ✓ 22 settings | Demanding game: sessions, Steam limit 60 in-game, FPS warning |
+| STAR WARS: Galactic Racer (4078430) | bundled (Unreal) | ✓ 32 settings | Unreal; measure Balanced at 45 FPS |
+| STAR WARS Episode I Racer (808910) | bundled | ✓ 5 settings | Old game, very low TDP (7–10 W) |
+| Moonlighter 2 (non-Steam) | researched with AI | ✓ 1 setting | AI-made profile |
+| Diablo IV (Battle.net, non-Steam) | bundled | ✓ 28 settings | Needs your Battle.net login → you play it |
+| Diablo IV (Steam) | bundled | no file | Proton/TDP only |
+| NFS Hot Pursuit R., REPLACED, Spider-Man R., Metro 2033 R. | bundled | no file | Optimize without graphics: Proton + launch options + TDP |
+| BALL x PIT (2062430) | none | — | Unknown game: what it shows, learning settings |
 
-## A. Sin abrir juegos (lo hago yo)
-| # | Prueba | Juegos | Estado |
+## A. Without opening games (I do these)
+| # | Test | Games | Status |
 |---|---|---|---|
-| A1 | El panel abre sin errores en las 4 pestañas | todos (12) | ✅ sin errores. Arreglado: al cambiar de juego se veían unos segundos datos de Panel del juego anterior. Diablo IV (Steam) ➖: Steam no lo tiene en la biblioteca |
-| A2 | Textos legibles: sin «Nivel N», sin claves internas, sin undefined/NaN | todos | ✅ tras arreglar: decimales con coma, «Preajuste 8» → «Personalizado», Ep I Racer ya no dice «ponlo en Steam» |
-| A3 | «¿Qué quieres? / ¿Se puede?» da una respuesta coherente con lo medido | Forza, GR, Mistria | ✅ Forza «Sí, Equilibrado 25 W»; GR/Ep I «Aún no lo sé, mide el que tienes» |
-| A4 | Optimizar: el diálogo dice exactamente lo que va a cambiar | NFS, Metro, Ep I Racer | ✅ (añadido: también menciona el límite de FPS) |
-| A5 | Aplicar gráficos → copia de seguridad → «Deshacer» deja el archivo idéntico | Ep I Racer | ✅ mismo hash. Ahora «Restaurar» también quita el límite de FPS |
-| A6 | Proton recomendado y opciones de arranque se aplican y se ven en Steam | juegos sin archivo | ⏸ solo NFS cambiaría (GE-Proton10-34 → Experimental): pendiente de tu permiso |
-| A7 | TDP pendiente: se guarda y se envía a Panel al abrir el juego | Ep I Racer | ✅ 8 W en Panel al arrancar |
-| A8 | Navegación con mando (flechas/A) en las 4 pestañas y en los chips | GR | ✅ todo alcanzable (detalle: al bajar se enfoca «30», no el elegido) |
-| A9 | Juego sin perfil (BALL x PIT): qué ofrece, sin errores | BALL x PIT | ✅ sin errores. Mejora apuntada: «¿Qué quieres?» también en juegos sin archivo (TDP + límite) |
-| A10 | Investigar con IA | — | ➖ ya probado con Moonlighter 2; no repito para no gastar tu uso |
+| A1 | The panel opens without errors in all 4 tabs | all (12) | ✅ no errors. Fixed: when switching games, Panel data from the previous game showed for a few seconds. Diablo IV (Steam) ➖: Steam doesn't have it in the library |
+| A2 | Readable texts: no "Level N", no internal keys, no undefined/NaN | all | ✅ after fixing: decimals with comma, "Preset 8" → "Custom", Ep I Racer no longer says "set it in Steam" |
+| A3 | "What do you want? / Can it be done?" gives an answer consistent with what was measured | Forza, GR, Mistria | ✅ Forza "Yes, Balanced 25 W"; GR/Ep I "Don't know yet, measure the one you have" |
+| A4 | Optimize: the dialog states exactly what it is going to change | NFS, Metro, Ep I Racer | ✅ (added: it also mentions the FPS limit) |
+| A5 | Apply graphics → backup → "Undo" leaves the file identical | Ep I Racer | ✅ same hash. "Restore" now also removes the FPS limit |
+| A6 | Recommended Proton and launch options are applied and show up in Steam | games without a file | ⏸ only NFS would change (GE-Proton10-34 → Experimental): waiting for your permission |
+| A7 | Pending TDP: saved and sent to Panel when the game opens | Ep I Racer | ✅ 8 W in Panel at launch |
+| A8 | Controller navigation (D-pad/A) in all 4 tabs and in the chips | GR | ✅ everything reachable (detail: moving down focuses "30", not the selected one) |
+| A9 | Game without a profile (BALL x PIT): what it offers, no errors | BALL x PIT | ✅ no errors. Improvement noted: "What do you want?" also in games without a file (TDP + limit) |
+| A10 | Research with AI | — | ➖ already tested with Moonlighter 2; not repeating it to avoid using up your quota |
 
-## B. Con el juego abierto (lo hago yo con tu permiso para usar la consola)
-| # | Prueba | Juego | Estado |
+## B. With the game open (I do these with your permission to use the console)
+| # | Test | Game | Status |
 |---|---|---|---|
-| B1 | Al abrir: TDP pendiente aplicado, comprobación «el juego respetó los ajustes» | Ep I Racer | ✅ 8 W enviados; «5/5 ajustes respetados» |
-| B2 | Laboratorio «Buscar TDP mínimo» y que el resultado pase a «¿Se puede?» | Forza | ✅ el resultado del laboratorio (Batería 17 W) aparece como «Menos consumo» y, pidiendo 3 h, como propuesta principal |
-| B3 | Registro de partida ≥5 min con FPS | Forza | ✅ 15 min registrados con FPS, W y temperatura (borrada después: tenía 4 min forzados a 10 W) |
-| B4 | Límite de FPS en juego | Mistria, Ep I, Forza | ❌→✅ El de Steam NO funciona en la Ally (Steam no gestiona su pantalla). Rehecho con gamescope: Mistria 120 → 45 FPS clavados; se pone al abrir y se quita al cerrar; admite cualquier valor (40, 45…) |
-| B5 | Aviso de FPS bajo (forzando poco TDP a propósito) | Forza | ✅ «⚠ Forza Horizon 6: Va a 52 FPS (objetivo 60)». Salió demasiado pronto (una sola muestra baja): ahora exige 4 de 6 muestras por debajo |
-| B6 | Aviso de cierre inesperado y tarjeta Estabilidad | Mistria | ➖ ya probado el 14-dic con un fallo simulado; sin cierres reales hoy |
-| B7 | Medir Equilibrado a 45 FPS → respuesta «Sí/No» | Galactic Racer | ⏸ te toca: juega 5 min con Equilibrado |
-| B8 | Ep I Racer: medir y fijar el TDP mínimo real | Ep I Racer | ⏸ el juego no aceptó teclas simuladas en el menú; menú a 60 FPS con 8 W |
+| B1 | On open: pending TDP applied, check "the game kept the settings" | Ep I Racer | ✅ 8 W sent; "5/5 settings kept" |
+| B2 | "Find minimum TDP" lab and its result feeding into "Can it be done?" | Forza | ✅ the lab result (Battery 17 W) shows up as "Lower power" and, when asking for 3 h, as the main proposal |
+| B3 | Session log ≥5 min with FPS | Forza | ✅ 15 min logged with FPS, W and temperature (deleted afterwards: it had 4 min forced to 10 W) |
+| B4 | In-game FPS limit | Mistria, Ep I, Forza | ❌→✅ Steam's does NOT work on the Ally (Steam doesn't manage its screen). Redone with gamescope: Mistria 120 → locked at 45 FPS; set on open and removed on close; accepts any value (40, 45…) |
+| B5 | Low FPS warning (forcing low TDP on purpose) | Forza | ✅ "⚠ Forza Horizon 6: Running at 52 FPS (target 60)". It fired too early (a single low sample): it now requires 4 of 6 samples below |
+| B6 | Unexpected exit warning and Stability card | Mistria | ➖ already tested on Dec 14 with a simulated crash; no real crashes today |
+| B7 | Measure Balanced at 45 FPS → "Yes/No" answer | Galactic Racer | ⏸ your turn: play 5 min with Balanced |
+| B8 | Ep I Racer: measure and set the real minimum TDP | Ep I Racer | ⏸ the game didn't accept simulated keys in the menu; menu at 60 FPS with 8 W |
 
-## C. Te necesito a ti
-| # | Prueba | Estado |
+## C. I need you
+| # | Test | Status |
 |---|---|---|
-| C1 | Jugar con batería (sin enchufar) 20–30 min: autonomía medida, sugerencia de situación, aviso de horas | ⬜ |
-| C2 | Diablo IV (Battle.net): aplicar perfil y jugar un rato (tu sesión) | ⬜ |
-| C3 | TV/dock: detectar TV y sugerencia «Calidad» (si tienes dock o cable) | ⬜ |
-| C4 | Aviso de temperatura: solo aparece si de verdad se calienta; no lo fuerzo | ⬜ |
+| C1 | Play on battery (unplugged) for 20–30 min: measured battery life, situation suggestion, hours warning | ⬜ |
+| C2 | Diablo IV (Battle.net): apply profile and play for a while (your login) | ⬜ |
+| C3 | TV/dock: detect TV and "Quality" suggestion (if you have a dock or cable) | ⬜ |
+| C4 | Temperature warning: only appears if it really heats up; I don't force it | ⬜ |
 
-## Optimización final (lo que dejamos aplicado)
-| Juego | Gráficos | TDP (Panel) | Límite FPS |
+## Final optimization (what we left applied)
+| Game | Graphics | TDP (Panel) | FPS limit |
 |---|---|---|---|
-| Forza Horizon 6 | Equilibrado | 25 W | 60 |
-| Galactic Racer | Equilibrado (Media, texturas Alto) | 25 W | 45 |
-| Episode I Racer | Equilibrado | 8 W | 60 |
-| Diablo IV (Battle.net) | Equilibrado | tus 17 W (no lo toco) | 60 |
-| Moonlighter 2 | Equilibrado (IA: límite del juego 300 → 60) | tus 17 W (no lo toco) | 60 |
-| REPLACED | sin archivo | 15 W al abrirlo | 60 |
-| Spider-Man Remastered | sin archivo | 25 W al abrirlo | 60 |
-| Metro 2033 Redux | sin archivo | 20 W al abrirlo | 60 |
-| NFS Hot Pursuit R. | — | — | — (pendiente: cambiar Proton, te pregunto) |
-| Fields of Mistria, BALL x PIT | sin cambios | — | — |
+| Forza Horizon 6 | Balanced | 25 W | 60 |
+| Galactic Racer | Balanced (Medium, textures High) | 25 W | 45 |
+| Episode I Racer | Balanced | 8 W | 60 |
+| Diablo IV (Battle.net) | Balanced | your 17 W (not touched) | 60 |
+| Moonlighter 2 | Balanced (AI: in-game limit 300 → 60) | your 17 W (not touched) | 60 |
+| REPLACED | no file | 15 W on open | 60 |
+| Spider-Man Remastered | no file | 25 W on open | 60 |
+| Metro 2033 Redux | no file | 20 W on open | 60 |
+| NFS Hot Pursuit R. | — | — | — (pending: change Proton, I'll ask you) |
+| Fields of Mistria, BALL x PIT | no changes | — | — |
 
-Hallazgo: «Optimizar» sustituía un TDP que ya pusiste en Panel por el estimado del perfil, aunque Panel hubiera medido que el tuyo basta
-(Diablo IV 17 → 22 W, Moonlighter 17 → 15 W). Cancelados y arreglado: si tienes TDP propio en Panel medido con ese perfil,
-se respeta («17 W (el tuyo)») y solo se baja si Panel vio que sobra potencia o el laboratorio midió algo mejor.
+Finding: "Optimize" replaced a TDP you had already set in Panel with the profile's estimate, even when Panel had measured that yours was enough
+(Diablo IV 17 → 22 W, Moonlighter 17 → 15 W). Cancelled and fixed: if you have your own TDP in Panel measured with that profile,
+it is kept ("17 W (yours)") and only lowered if Panel saw there is spare power or the lab measured something better.
 
-Después de las pruebas:
-- «¿Qué quieres? / ¿Se puede?» también en juegos sin archivo de ajustes (NFS, REPLACED, Spider-Man, Metro): objetivo, medir,
-  y «Aplicar N W y límite de G FPS». Probado en pantalla; sin partidas medidas aún.
-- Arreglado «Aplicado «undefined»» en esos juegos (panel y botón de la biblioteca).
-- Repaso final: 11 juegos × 4 pestañas sin errores ni textos raros.
-- NFS: sin tocar Proton (esperando tu decisión).
+After the tests:
+- "What do you want? / Can it be done?" also in games without a settings file (NFS, REPLACED, Spider-Man, Metro): target, measure,
+  and "Apply N W and G FPS limit". Tested on screen; no measured sessions yet.
+- Fixed "Applied "undefined"" in those games (panel and library button).
+- Final pass: 11 games × 4 tabs with no errors or odd texts.
+- NFS: Proton untouched (waiting for your decision).
 
-## Resultados
-Otros arreglos durante las pruebas:
-- La selección de perfil se «heredaba» del juego anterior (Ep I Racer mostraba «Batería» por venir de Mistria).
-- Si un juego se aplicó antes de existir el límite de FPS, ahora sale el botón para ponerlo (y «Optimizar» no dice «Optimizado» sin él).
-- Probando con teclas simuladas, el salvapantallas de Panel quita el foco al juego y deja de dar FPS (con mando real no pasa).
+## Results
+Other fixes during testing:
+- The profile selection was "inherited" from the previous game (Ep I Racer showed "Battery" because it came from Mistria).
+- If a game was applied before the FPS limit existed, the button to set it now shows up (and "Optimize" doesn't say "Optimized" without it).
+- When testing with simulated keys, Panel's screensaver takes focus away from the game and it stops reporting FPS (doesn't happen with a real controller).
 
-## Diablo IV: «no hay datos de FPS» (14-dic, 22:00)
-- Causa: Panel lee el foco de gamescope por un canal (stats.pipe) que también lee Steam; si Steam se lleva las líneas,
-  Panel no sabe qué juego hay. Con juegos de Steam tiene respaldo (número del juego); con no-Steam (Diablo IV de Battle.net) no.
-  Explica también los cortes intermitentes de FPS que vimos con Forza.
-- Arreglo: el plugin pide los FPS a gamescope con el número del juego (reutiliza el lector de Panel) cuando Panel no los da.
-  Probado con Diablo abierto: ~45 FPS a 17 W.
-- 14-dic 22:15: lector de FPS propio (`fpsprobe.py`) validado en Mistria: 120 FPS sin límite y 45,0 con límite 45 (igual que Panel).
-  Modo sin Panel probado en Forza: Perfil, Energía (autonomía visible; aviso de poner los W a mano) y Medir (partidas sí, laboratorio no).
+## Diablo IV: "no FPS data" (Dec 14, 22:00)
+- Cause: Panel reads gamescope's focus through a channel (stats.pipe) that Steam also reads; if Steam takes the lines,
+  Panel doesn't know which game is running. With Steam games it has a fallback (the game's number); with non-Steam ones (Diablo IV from Battle.net) it doesn't.
+  This also explains the intermittent FPS drops we saw with Forza.
+- Fix: the plugin asks gamescope for the FPS with the game's number (reusing Panel's reader) when Panel doesn't provide them.
+  Tested with Diablo open: ~45 FPS at 17 W.
+- Dec 14 22:15: own FPS reader (`fpsprobe.py`) validated in Mistria: 120 FPS with no limit and 45.0 with a 45 limit (same as Panel).
+  No-Panel mode tested in Forza: Profile, Power (battery life visible; prompt to set the W by hand) and Measure (sessions yes, lab no).
