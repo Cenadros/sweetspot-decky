@@ -1,0 +1,99 @@
+{
+  "appid": 1328660,
+  "name": "Need for Speed Hot Pursuit Remastered",
+  "proton": {
+    "use": true,
+    "recommended": "proton_experimental",
+    "alternatives": [
+      "proton_11",
+      "GE-Proton10-34"
+    ],
+    "reason": "El juego pasa por la EA app, que es lo que más falla en Linux; Proton Experimental es el que mejor sigue los cambios del launcher (ProtonDB Gold, Deck 'Jugable').",
+    "known_issues": [
+      "La EA app puede requerir pantalla táctil/teclado virtual al primer inicio y a veces falla al lanzar el juego tras una actualización del launcher",
+      "Límite de 60 fps; desbloquearlo requiere el mod ZPatch (que además corrige el input lag y colisiones), no instalado por defecto",
+      "Los ajustes por defecto en handhelds son demasiado altos según ProtonDB",
+      "Iconos de mando no coinciden con el dispositivo; la opción 4K no funciona en algunos informes"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "Sin opciones necesarias. Si la EA app no arranca, probar otra versión de Proton o borrar el prefijo compatdata/1328660."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 40,
+      "tdp_w": 10,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "Juego ligero (DX11, 2020): 1080p en Medio limitado a 40 fps desde Steam; extrapolado de informes de Steam Deck (60 fps estables en Medio).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad gráfica (preajuste)": "Medio",
+        "Límite de FPS": "60 (limitar a 40 desde Steam)",
+        "Antialiasing": "FXAA",
+        "VSync": "Desactivado",
+        "Desenfoque de movimiento": "Activado"
+      },
+      "files": []
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 15,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "1080p en Alto a 60 fps fijos; el Ally X va sobrado.",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad gráfica (preajuste)": "Alto",
+        "Límite de FPS": "60",
+        "Antialiasing": "SMAA",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "rendimiento": {
+      "target_fps": 60,
+      "tdp_w": 18,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "El motor está limitado a 60 fps; este preset asegura 60 fps sin caídas. Para 120 fps haría falta ZPatch (no oficial).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad gráfica (preajuste)": "Medio",
+        "Límite de FPS": "60",
+        "Antialiasing": "FXAA",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "calidad": {
+      "target_fps": 60,
+      "tdp_w": 20,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "Máxima calidad (Ultra) a 1080p; debería mantener 60 fps en el Ally X, así que no hace falta bajar a 45.",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad gráfica (preajuste)": "Ultra",
+        "Límite de FPS": "60",
+        "Antialiasing": "TAA",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    }
+  },
+  "config_location": {
+    "path": "%USERPROFILE%\\Documents\\Criterion Games\\Need for Speed(TM) Hot Pursuit Remastered\\config.NFS11Save",
+    "format": "binary",
+    "notes": "Formato propietario NFS11Save (binario). PCGamingWiki también lista Save\\Default\\MUD64.8.NFS11Save. Los nombres de ajustes de este perfil son aproximados (no verificados en el menú). Sin Steam Cloud (sincroniza la EA app)."
+  },
+  "adapter_verified": false,
+  "confidence": "media",
+  "sources": [
+    "https://www.protondb.com/app/1328660",
+    "https://www.protondb.com/users/1126680264",
+    "https://steamcommunity.com/app/1328660/discussions/0/4202490652507058860",
+    "https://www.pcgamingwiki.com/wiki/Need_for_Speed:_Hot_Pursuit_Remastered"
+  ]
+}

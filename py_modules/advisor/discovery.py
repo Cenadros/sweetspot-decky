@@ -1,0 +1,382 @@
+"""Detección de dónde guarda un juego sus ajustes gráficos.
+
+Formatos soportados (claves):
+  ini       "Seccion/Clave"            Unreal (GameUserSettings.ini) y .ini/.cfg genéricos
+  kv        "Clave"                    líneas "Clave valor" o "Clave = valor"
+  json      "a.b.c"                    ruta con puntos
+  xml_elem  "Etiqueta"                 <Etiqueta>valor</Etiqueta> (primera coincidencia)
+  reg       "Software\\\\X\\\\Y|Valor"     registro de Wine (user.reg), juegos Unity
+"""
+import json
+import os
+import re
+from pathlib import Path
+
+GFX = re.compile(
+    r"(quality|shadow|textur|resol|fps|framerate|frame_?rate|frame_?limit|vsync|v_sync|antialias|anti_?alias|"
+    r"(^|[^a-z])(aa|msaa|fxaa|taa|smaa|tsr|dof|gi|ssr|ao)([^a-z]|$)|fsr|dlss|xess|upscal|sharpen|reflect|lod|detail|"
+    r"effect|raytrac|ray_?trac|rtx|hwrt|bloom|blur|occlusion|ssao|gtao|hbao|fov|width|height|window|fullscreen|"
+    r"display_?mode|graphic|render|scale|preset|tessel|fog|particle|foliage|grass|vegetation|water|view_?dist|"
+    r"draw_?dist|anisotr|filter|post_?process|depth_?of|lens|chromatic|grain|hdr|refresh|screenmanager|volumetric|"
+    r"cloud|terrain|geometry|mesh|physics|crowd|density|lighting|illumination|scalability|^sg\.|frame_?gen|"
+    r"dynamic_?res|vrr|latency|reflex|antilag|anti_?lag|sync|low_?spec|low_?power|potato|battery_?sav)",
+    re.I,
+)
+NOT_GFX = re.compile(
+    r"(volume|audio|sound|music|voice|subtitle|language|locale|keybind|binding|sensitiv|invert|vibration|rumble|"
+    r"account|telemetry|crossplay|tutorial|controller|steering|narration|colou?r_?blind|gamma|brightness|"
+    r"session|installation|newzoo|analytics|position_?[xy]|window_?position|last_?camera|chat|tts|"
+    r"screen_?reader|camera_?shake|hud|crosshair|center_?dot|font|cursor|mute|filter_?flags|win_?left|win_?top|"
+    r"ui_?opt|chroma_?effect|safe_?zone)",
+    re.I,
+)
+
+SKIP_DIRS = re.compile(
+    r"/(microsoft|temp|cache|caches|crash\w*|logs?|sentry\S*|\.sentry-native|dxvk|vkd3d|nvidia|webcache|"
+    r"shadercache|epic games|epic online services|battle\.net|ea desktop|electronic arts|origin|ubisoft|"
+    r"ubisoft game launcher|steam|unrealengine/common|gog\.com|galaxy|discord|chromium|cef\w*|"
+    r"d3dscache|amd|intel|mesa_shader_cache)(/|$)",
+    re.I,
+)
+TEXT_EXT = {".ini", ".cfg", ".txt", ".json", ".xml", ".conf", ".config", ".prefs", ".settings", ""}
+NAME_HINT = re.compile(r"(setting|config|pref|option|graphic|video|display|user\.cfg|engine|gameusersettings|"
+                       r"localprefs|options)", re.I)
+REG_SYSTEM = re.compile(
+    r"^Software\\\\(Wine|Microsoft|Classes|Valve|Policies|Chromium|Google|Epic Games|Electronic Arts|EA Games|"
+    r"Origin|Blizzard Entertainment|Battle\.net|Ubisoft|Thrustmaster|Khronos|AMD|ATI|NVIDIA|Intel|Mozilla|"
+    r"Apple|GOG\.com|Rockstar Games|System|Fonts|Codeweavers|Mesa)", re.I)
+
+MAX_SIZE = 512 * 1024
+
+
+def is_gfx(key: str) -> bool:
+    k = key.replace(" ", "_")
+    return bool(GFX.search(k)) and not NOT_GFX.search(k)
+
+
+# --------------------------------------------------------------- lectura
+
+def read_text(path: Path) -> str:
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        return f.read().replace("\r\n", "\n")
+
+
+def detect_format(path: Path, text: str):
+    s = text.lstrip("﻿").strip()
+    ext = path.suffix.lower()
+    if ext == ".json" or (s.startswith("{") and s.endswith("}")):
+        try:
+            json.loads(s)
+            return "json"
+        except ValueError:
+            pass
+    if ext in (".xml", ".config") or s.startswith("<"):
+        if re.search(r"<(\w+)>[^<>\n]{0,64}</\1>", s):
+            return "xml_elem"
+        if re.search(r'<\w+\b[^>]*\b(value|dynamicValue)\s*=\s*"', s):
+            return "xml_attr"
+        return None
+    if re.search(r"^\s*\[[^\]]+\]\s*$", s, re.M) and re.search(r"^\s*[^;#\s][^=\n]*=", s, re.M):
+        return "ini"
+    if re.search(r"^\s*[A-Za-z_][\w.\- ]*(\s*=\s*|\s+)\S", s, re.M):
+        return "kv"
+    return None
+
+
+def parse_keys(fmt: str, text: str) -> dict:
+    """Todas las claves → valor (en bruto) de un archivo."""
+    out = {}
+    if fmt == "ini":
+        sec = ""
+        for line in text.splitlines():
+            st = line.strip()
+            if not st or st[0] in ";#":
+                continue
+            if st.startswith("[") and st.endswith("]"):
+                sec = st[1:-1]
+                continue
+            if "=" in st:
+                k, _, v = st.partition("=")
+                out.setdefault(f"{sec}/{k.strip()}", v.strip())
+    elif fmt == "kv":
+        for line in text.splitlines():
+            m = re.match(r"^\s*([A-Za-z_][\w.\-]*)(?:\s*=\s*|\s+)(.*)$", line)
+            if m and not line.lstrip().startswith(("#", ";", "//")):
+                out.setdefault(m.group(1), m.group(2).strip())
+    elif fmt == "json":
+        def walk(node, prefix):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if "." in str(k):
+                        continue
+                    walk(v, f"{prefix}.{k}" if prefix else str(k))
+            elif not isinstance(node, list):
+                out[prefix] = node
+        walk(json.loads(text.lstrip("﻿")), "")
+    elif fmt == "xml_elem":
+        for m in re.finditer(r"<(\w+)>([^<>\n]{0,64})</\1>", text):
+            out.setdefault(m.group(1), m.group(2))
+    elif fmt == "xml_attr":
+        # <option id="X" value="1"/> → option[id=X]@value ;  <Tag value="1"/> → Tag@value
+        for m in re.finditer(r"<(\w+)\b([^<>]*?)/?>", text):
+            tag, attrs = m.group(1), dict(re.findall(r'(\w+)\s*=\s*"([^"]*)"', m.group(2)))
+            base = f'{tag}[id={attrs["id"]}]' if "id" in attrs else tag
+            for a in ("value", "dynamicValue"):
+                if a in attrs and (a == "value" or attrs.get("isDynamic") == "1"):
+                    out.setdefault(f"{base}@{a}", attrs[a])
+    return out
+
+
+def key_name(fmt: str, key: str) -> str:
+    """Nombre legible de la clave (sin sección ni sintaxis) para clasificarla."""
+    if fmt == "ini":
+        return key.rpartition("/")[2]
+    if fmt == "xml_attr":
+        m = re.match(r"\w+\[id=([^\]]+)\]@", key)
+        return m.group(1) if m else key.partition("@")[0]
+    return key
+
+
+def gfx_keys(fmt: str, keys: dict) -> list:
+    sel = []
+    for k in keys:
+        sec, _, name = k.rpartition("/") if fmt == "ini" else ("", "", k)
+        if fmt == "ini" and sec == "ScalabilityGroups":
+            sel.append(k)
+        elif is_gfx(key_name(fmt, k)):
+            sel.append(k)
+    return sel
+
+
+# ------------------------------------------------------------ registro Wine
+
+def reg_sections(text: str) -> dict:
+    """{seccion: {valor: dato_en_bruto}} de user.reg (une líneas continuadas)."""
+    out, cur = {}, None
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^\[(.+?)\](?:\s+\d+)?\s*$", line)
+        if m:
+            cur = m.group(1)
+            out.setdefault(cur, {})
+        elif cur is not None and line.startswith('"'):
+            full = line
+            while full.endswith("\\") and i + 1 < len(lines):
+                i += 1
+                full = full[:-1] + lines[i].strip()
+            mm = re.match(r'^"((?:[^"\\]|\\.)*)"=(.*)$', full)
+            if mm:
+                out[cur][mm.group(1)] = mm.group(2)
+        i += 1
+    return out
+
+
+def reg_game_sections(text: str) -> dict:
+    return {s: v for s, v in reg_sections(text).items()
+            if s.startswith("Software\\\\") and not REG_SYSTEM.match(s) and v}
+
+
+def get_reg(text: str, key: str):
+    sec, _, name = key.partition("|")
+    return reg_sections(text).get(sec, {}).get(name)
+
+
+def set_reg(text: str, key: str, value) -> str:
+    sec, _, name = key.partition("|")
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if re.match(rf"^\[{re.escape(sec)}\](\s+\d+)?\s*$", l)), None)
+    if start is None:
+        raise ValueError(f"No existe la sección {sec}")
+    i = start + 1
+    qname = '"' + name + '"='
+    while i < len(lines) and not lines[i].startswith("["):
+        if lines[i].startswith(qname):
+            j = i
+            while lines[j].endswith("\\") and j + 1 < len(lines):
+                j += 1
+            lines[i:j + 1] = [f"{qname}{value}"]
+            return "\n".join(lines)
+        i += 1
+    # valor nuevo: insertar al final de la sección (antes de la línea en blanco)
+    k = i
+    while k > start + 1 and lines[k - 1].strip() == "":
+        k -= 1
+    lines.insert(k, f"{qname}{value}")
+    return "\n".join(lines)
+
+
+# -------------------------------------------------------------- búsqueda
+
+def _iter_files(root: Path, max_depth: int):
+    if not root.is_dir():
+        return
+    base = len(root.parts)
+    for dirpath, dirnames, filenames in os.walk(root):
+        d = Path(dirpath)
+        if len(d.parts) - base >= max_depth:
+            dirnames[:] = []
+        dirnames[:] = [x for x in dirnames if not SKIP_DIRS.search("/" + x + "/")]
+        for fn in filenames:
+            p = d / fn
+            if p.suffix.lower() in TEXT_EXT:
+                try:
+                    if 0 < p.stat().st_size <= MAX_SIZE:
+                        yield p
+                except OSError:
+                    pass
+
+
+def search_roots(prefix: Path, install_dir):
+    user = prefix / "drive_c/users/steamuser"
+    roots = [(user / "Documents", 6), (user / "AppData/Local", 7), (user / "AppData/LocalLow", 6),
+             (user / "AppData/Roaming", 6), (user / "Saved Games", 5)]
+    if install_dir:
+        roots.append((Path(install_dir), 4))
+    return roots
+
+
+def to_token(path: Path, prefix: Path, install_dir) -> str:
+    s = str(path)
+    user = str(prefix / "drive_c/users/steamuser")
+    if s.startswith(user):
+        return "{user}" + s[len(user):]
+    if s.startswith(str(prefix)):
+        return "{prefix}" + s[len(str(prefix)):]
+    if install_dir and s.startswith(str(install_dir)):
+        return "{install}" + s[len(str(install_dir)):]
+    home = str(Path.home())
+    if s.startswith(home + "/"):
+        return "{home}" + s[len(home):]
+    return s
+
+
+def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
+    rel = str(p)
+    unreal = p.name == "GameUserSettings.ini" and "/Saved/Config/" in rel
+    try:
+        text = read_text(p)
+        fmt = detect_format(p, text)
+        if not fmt:
+            return None
+        keys = parse_keys(fmt, text)
+    except Exception:
+        return None
+    sel = gfx_keys(fmt, keys)
+    if len(sel) < (1 if hinted else 3):
+        return None
+    score = len(sel) + (100 if unreal else 0) + (20 if p.name.lower() in ("localprefs.txt",) else 0) \
+        + (60 if hinted else 0)
+    return {"file": to_token(p, prefix, install_dir), "format": fmt,
+            "engine": "Unreal Engine" if unreal else None, "keys": sel, "score": score,
+            "path": rel, "source": "ludusavi" if hinted else "búsqueda"}
+
+
+def discover(prefix: Path, install_dir, hints=None) -> list:
+    """Candidatos ordenados por probabilidad: [{file, format, engine, keys, score}].
+    hints: resultado de ludusavi.resolve() — rutas de ajustes conocidas (PCGamingWiki)."""
+    cands = []
+    seen = set()
+    for i, p in enumerate((hints or {}).get("files", [])):  # ya vienen del más reciente al más antiguo
+        c = _candidate(p, prefix, install_dir, True)
+        seen.add(str(p))
+        if c:
+            c["score"] += max(0, 30 - 10 * i)
+            cands.append(c)
+    for root, depth in search_roots(prefix, install_dir):
+        for p in _iter_files(root, depth):
+            rel = str(p)
+            if rel in seen or SKIP_DIRS.search(rel.replace(str(root), "")):
+                continue
+            unreal = p.name == "GameUserSettings.ini" and "/Saved/Config/" in rel
+            if not unreal and not NAME_HINT.search(p.name):
+                continue
+            c = _candidate(p, prefix, install_dir, False)
+            if c:
+                cands.append(c)
+    # Registro de Wine (Unity y otros)
+    reg = prefix / "user.reg"
+    if reg.exists():
+        try:
+            secs = reg_game_sections(read_text(reg))
+        except Exception:
+            secs = {}
+        for sec, vals in secs.items():
+            sel = [f"{sec}|{n}" for n in vals if is_gfx(re.sub(r"_h\d+$", "", n))]
+            known = any(sec.lower() == h.lower() for h in (hints or {}).get("registry", []))
+            if len(sel) >= (1 if known else 3):
+                unity = any(n.startswith("Screenmanager") for n in vals)
+                cands.append({"file": "{prefix}/user.reg", "format": "reg",
+                              "engine": "Unity" if unity else None, "keys": sel,
+                              "score": len(sel) + (80 if unity else 0) + (60 if known else 0), "path": str(reg),
+                              "source": "ludusavi" if known else "búsqueda",
+                              "section": sec})
+    cands.sort(key=lambda c: -c["score"])
+    return cands
+
+
+# -------------------------------------------------------- modo aprendizaje
+
+def snapshot(prefix: Path, install_dir) -> dict:
+    """Huella de todos los archivos de texto candidatos y del registro de juegos."""
+    files = {}
+    for root, depth in search_roots(prefix, install_dir):
+        for p in _iter_files(root, depth):
+            try:
+                st = p.stat()
+                files[str(p)] = f"{st.st_mtime_ns}:{st.st_size}"
+            except OSError:
+                pass
+    reg = {}
+    regp = prefix / "user.reg"
+    if regp.exists():
+        try:
+            for sec, vals in reg_game_sections(read_text(regp)).items():
+                reg[sec] = vals
+        except Exception:
+            pass
+    return {"files": files, "reg": reg}
+
+
+def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
+    """Compara con la huella previa y deduce el archivo de ajustes gráficos."""
+    after = snapshot(prefix, install_dir)
+    results = []
+    for path, h in after["files"].items():
+        if before["files"].get(path) == h:
+            continue
+        p = Path(path)
+        try:
+            text = read_text(p)
+            fmt = detect_format(p, text)
+            if not fmt:
+                continue
+            keys = parse_keys(fmt, text)
+        except Exception:
+            continue
+        # claves cambiadas: no conocemos el contenido anterior del archivo, así que usamos
+        # las claves gráficas del archivo; si no hay, todas las del archivo (archivo pequeño)
+        sel = gfx_keys(fmt, keys)
+        if strict:
+            # modo pasivo: solo archivos que claramente son de ajustes gráficos
+            if len(sel) < 3 and not (NAME_HINT.search(p.name) and sel):
+                continue
+        elif not sel and len(keys) <= 80:
+            sel = list(keys)
+        if sel:
+            results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
+                            "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0),
+                            "path": path})
+    for sec, vals in after["reg"].items():
+        old = before["reg"].get(sec, {})
+        changed = [n for n, v in vals.items() if old.get(n) != v]
+        if strict:
+            changed = [n for n in changed if is_gfx(re.sub(r"_h\d+$", "", n))]
+        if changed:
+            sel = sorted(set(changed) | {n for n in vals if is_gfx(re.sub(r"_h\d+$", "", n))})
+            results.append({"file": "{prefix}/user.reg", "format": "reg", "engine": None,
+                            "keys": [f"{sec}|{n}" for n in sel], "score": len(changed) + 10,
+                            "path": str(prefix / "user.reg"), "section": sec})
+    results.sort(key=lambda c: -c["score"])
+    return results

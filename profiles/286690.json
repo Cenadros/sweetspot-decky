@@ -1,0 +1,118 @@
+{
+  "appid": 286690,
+  "name": "Metro 2033 Redux",
+  "proton": {
+    "use": true,
+    "recommended": "proton_11",
+    "alternatives": [
+      "proton_experimental",
+      "proton_10"
+    ],
+    "reason": "Aunque existe versión nativa Linux, la Next Gen Update (oct-2026) con FSR/4A TSR solo salió para Windows; hay que forzar Proton para tenerla (ProtonDB Platinum).",
+    "known_issues": [
+      "La versión nativa Linux quedó desactualizada (sin Next Gen Update); forzar Proton en Propiedades > Compatibilidad",
+      "La VSync del juego fuerza 60 Hz: dejarla desactivada y usar el limitador de Steam/VRR",
+      "Teselación con gran coste de rendimiento según usuarios: desactivarla",
+      "Advanced PhysX ahora activo por defecto y cargando la CPU",
+      "Rama 'metro_2033_redux_legacy' disponible si el nuevo update rinde mal"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "No se requieren opciones con Proton."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 40,
+      "tdp_w": 12,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3.1 Rendimiento",
+      "summary": "Calidad Media con FSR Rendimiento limitado a 40 fps; extrapolado (no hay datos del Ally X tras la Next Gen Update).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad": "Media",
+        "Escalado": "AMD FSR 3.1",
+        "Calidad de escalado": "Rendimiento",
+        "Filtrado de texturas": "4x",
+        "Teselación": "Desactivada",
+        "Advanced PhysX": "Desactivado",
+        "Screen Space GI": "Desactivado",
+        "Desenfoque de movimiento": "Normal",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 20,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3.1 Calidad",
+      "summary": "Calidad Alta con FSR Calidad a 60 fps; el juego original iba holgado en el Deck, pero la Next Gen Update sube requisitos (estimación).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad": "Alta",
+        "Escalado": "AMD FSR 3.1",
+        "Calidad de escalado": "Calidad",
+        "Filtrado de texturas": "16x",
+        "Teselación": "Desactivada",
+        "Advanced PhysX": "Desactivado",
+        "Screen Space GI": "Desactivado",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "rendimiento": {
+      "target_fps": 90,
+      "tdp_w": 28,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3.1 Rendimiento",
+      "summary": "Calidad Media, FSR Rendimiento y fps desbloqueados con VRR buscando 90+ fps (estimación).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad": "Media",
+        "Escalado": "AMD FSR 3.1",
+        "Calidad de escalado": "Rendimiento",
+        "Filtrado de texturas": "4x",
+        "Teselación": "Desactivada",
+        "Advanced PhysX": "Desactivado",
+        "Screen Space GI": "Desactivado",
+        "Desenfoque de movimiento": "Desactivado",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "calidad": {
+      "target_fps": 45,
+      "tdp_w": 25,
+      "resolution": "1920x1080",
+      "upscaling": "4A TSR / FSR 3.1 Calidad",
+      "summary": "Calidad Muy Alta con SSGI y FSR Calidad, limitado a 45 fps (estimación).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Calidad": "Muy alta",
+        "Escalado": "AMD FSR 3.1",
+        "Calidad de escalado": "Calidad",
+        "Filtrado de texturas": "16x",
+        "Teselación": "Desactivada",
+        "Advanced PhysX": "Desactivado",
+        "Screen Space GI": "Activado",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    }
+  },
+  "config_location": {
+    "path": "%LOCALAPPDATA%\\4A Games\\Metro 2033\\<uid>\\user.cfg",
+    "format": "ini",
+    "notes": "user.cfg es texto plano con líneas 'clave valor' (r_*, etc.), no INI estricto. En Steam también existe Steam\\userdata\\<uid>\\286690\\remote\\user.cfg (Steam Cloud, puede prevalecer). Versión nativa Linux: <juego>/<uid>/user.cfg. La Next Gen Update puede haber cambiado claves."
+  },
+  "adapter_verified": false,
+  "confidence": "media",
+  "sources": [
+    "https://www.protondb.com/app/286690",
+    "https://www.gamingonlinux.com/2026/10/metro-2033-redux-and-metro-last-light-redux-next-gen-update-are-out-now/",
+    "https://mixed-news.com/en/metro-redux-upgrade-dlss-fsr-legacy-branch/",
+    "https://dsogaming.com/patches/metro-2033-last-light-redux-next-gen-update-released-fully-detailed",
+    "https://www.pcgamingwiki.com/wiki/Metro_2033_Redux"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Ally Advisor",
+  "author": "Cenadros",
+  "flags": [
+    "root"
+  ],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "performance",
+      "proton",
+      "settings"
+    ],
+    "description": "Configuración óptima por juego para la ROG Ally X: Proton, opciones de arranque y ajustes gráficos con un clic.",
+    "image": ""
+  }
+}
