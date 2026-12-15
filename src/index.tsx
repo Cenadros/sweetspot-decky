@@ -295,8 +295,13 @@ function labFailText(preset: PresetKey, w: number, target: number, fps: number, 
 
 // "2026-12-14 17:54" → "14/12 17:54"
 /** "DD/MM HH:MM" (how applies are stored) in the UI language. */
+/** Lab result time: new results are "YYYY-MM-DD HH:MM", older ones "DD/MM, HH:MM". */
+function labDate(s: string): string {
+  return /^\d{4}-/.test(s ?? "") ? shortDate(s) : dmDate(s);
+}
+
 function dmDate(s: string): string {
-  const m = /^(\d{2})\/(\d{2})( .*)?$/.exec(s ?? "");
+  const m = /^(\d{2})\/(\d{2})(,? .*)?$/.exec(s ?? "");
   return m && lang !== "es" ? `${m[2]}/${m[1]}${m[3] ?? ""}` : s;
 }
 
@@ -1499,10 +1504,10 @@ function Content() {
                       <>
                         <div className="aa-note aa-pad">
                           {lab[preset].best
-                            ? t("lab.result.best", { at: lab[preset].at, fps: lab[preset].target, w: lab[preset].best })
+                            ? t("lab.result.best", { at: labDate(lab[preset].at), fps: lab[preset].target, w: lab[preset].best })
                             : lab[preset].aborted
-                            ? `${lab[preset].at}: ${lab[preset].aborted}.`
-                            : `${lab[preset].at}: ` +
+                            ? `${labDate(lab[preset].at)}: ${lab[preset].aborted}.`
+                            : `${labDate(lab[preset].at)}: ` +
                               labFailText(preset, lab[preset].steps[0]?.watts ?? 0, lab[preset].target,
                                 lab[preset].steps[0]?.fps ?? 0, lab[preset].steps[0]?.low ?? 0)}
                         </div>

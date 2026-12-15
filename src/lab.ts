@@ -2,7 +2,7 @@
 // FPS: our own reader (gamescope), Panel as fallback. TDP: the game's profile in Panel or, without Panel, our own helper.
 // Always leaves the TDP as it was when finished (or cancelled); if the game closes midway, it is restored when reopened.
 
-import { locale, t } from "./i18n";
+import { t } from "./i18n";
 
 const PDC = "Panel de Control";
 const call = <T = any>(m: string, ...a: any[]): Promise<T> =>
@@ -180,7 +180,13 @@ export async function runTdpSearch(opts: {
     target: opts.target,
     best: good.length ? good[good.length - 1].watts : null,
     steps,
-    at: new Date().toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+    at: stamp(), // "YYYY-MM-DD HH:MM", formatted for the UI language when shown
     aborted,
   };
+}
+
+function stamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }

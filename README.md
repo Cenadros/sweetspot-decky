@@ -4,146 +4,132 @@
 
 # SweetSpot
 
-**El punto dulce de cada juego en tu consola portátil con SteamOS: FPS, batería y temperatura, en equilibrio.**
+**The sweet spot for every game on your SteamOS handheld: FPS, battery and temperature, in balance.**
 
-[![Licencia: GPL-3.0](https://img.shields.io/github/license/Cenadros/sweetspot-decky)](LICENSE)
-[![Última versión](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky?include_prereleases&label=versi%C3%B3n)](https://github.com/Cenadros/sweetspot-decky/releases)
-[![Descargas](https://img.shields.io/github/downloads/Cenadros/sweetspot-decky/total?label=descargas)](https://github.com/Cenadros/sweetspot-decky/releases)
+[![License: GPL-3.0](https://img.shields.io/github/license/Cenadros/sweetspot-decky)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky?include_prereleases)](https://github.com/Cenadros/sweetspot-decky/releases)
+[![Downloads](https://img.shields.io/github/downloads/Cenadros/sweetspot-decky/total)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Decky Loader](https://img.shields.io/badge/Decky%20Loader-plugin-1a9fff)](https://github.com/SteamDeckHomebrew/decky-loader)
 
-<img src="assets/portada.png" alt="SweetSpot en el menú rápido" width="800">
+**English** · [Español](README.es.md)
+
+<img src="assets/cover.png" alt="SweetSpot in the Quick Access menu" width="800">
 
 </div>
 
-SweetSpot es un plugin de [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) que te dice, juego a juego,
-qué configuración usar y la aplica con un clic: ajustes gráficos, versión de Proton, opciones de arranque, TDP y límite
-de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones con tus propios datos.
+SweetSpot is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that tells you, game by game,
+which settings to use and applies them in one click: graphics settings, Proton version, launch options, TDP and FPS
+limit. It measures how each game runs while you play and refines its recommendations with your own data.
 
-**Nunca cambia nada por su cuenta.** Todo son sugerencias hasta que pulsas «Optimizar», y siempre puedes volver atrás.
+**It never changes anything on its own.** Everything is a suggestion until you press "Optimize", and you can always go back.
 
 > [!WARNING]
-> SweetSpot pide a Decky ejecutarse como **root**, solo para poder cambiar el TDP cuando no tienes
-> [Panel de Control](#panel-de-control). Nada más arrancar, todo el plugin vuelve a tu usuario normal salvo un ayudante
-> mínimo que únicamente sabe escribir los límites de potencia. Detalles en [Permisos](#permisos).
+> SweetSpot asks Decky to run as **root**, only so it can change the TDP. Right after starting, the whole plugin
+> drops back to your normal user except for a minimal helper that can only write the power limits. Details in [Permissions](#permissions).
 
-## Índice
+## Contents
 
-- [Funciones](#funciones)
-- [Capturas](#capturas)
-- [Consolas compatibles](#consolas-compatibles)
-- [Panel de Control](#panel-de-control)
-- [Instalación](#instalación)
-- [Desinstalación](#desinstalación)
-- [Permisos](#permisos)
-- [Privacidad](#privacidad)
-- [Desarrollo](#desarrollo)
-- [Créditos y licencia](#créditos-y-licencia)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Supported handhelds](#supported-handhelds)
+- [Installation](#installation)
+- [Uninstalling](#uninstalling)
+- [Permissions](#permissions)
+- [Privacy](#privacy)
+- [Development](#development)
+- [Credits and license](#credits-and-license)
 
-## Funciones
+## Features
 
-- **Perfiles por juego**: Batería, Equilibrado, Rendimiento y Calidad, cada uno con ajustes gráficos, TDP y objetivo de FPS.
-- **¿Qué quieres? ¿Se puede?**: eliges cuántos FPS quieres y cuántas horas de batería, y SweetSpot te dice si es posible
-  con lo que ha medido y con qué perfil.
-- **Ajustes gráficos de verdad**: edita el archivo de configuración del juego, con copia de seguridad y «Restaurar copia».
-- **Proton y opciones de arranque** recomendadas, y aviso si una versión de Proton hace que el juego se cierre.
-- **Límite de FPS** mientras juegas (gamescope): fotogramas más regulares y menos consumo.
-- **Medición de partidas**: FPS, consumo y temperatura de cada partida, y comparación de perfiles por FPS por vatio.
-- **Laboratorio de TDP**: con el juego abierto, baja el TDP paso a paso y encuentra el mínimo que mantiene tu objetivo de FPS.
-- **Autonomía estimada** por perfil con tu batería real.
-- **Avisos durante la partida**: FPS por debajo del objetivo, temperatura alta o batería que no llegará.
-- **Botón en la ficha del juego** con el perfil aplicado.
+- **Per-game profiles**: Battery, Balanced, Performance and Quality, each with graphics settings, TDP and an FPS target.
+- **What do you want? Can it?**: pick the FPS you want and how many hours of battery, and SweetSpot tells you whether
+  it's possible based on what it has measured, and with which profile.
+- **Real graphics settings**: it edits the game's own config file, with a backup and "Restore backup".
+- **Recommended Proton and launch options**, plus a warning if a Proton version makes the game crash.
+- **FPS limit** while you play (gamescope): smoother frame pacing and lower power draw.
+- **Session tracking**: FPS, power draw and temperature of every session, and profile comparison by FPS per watt.
+- **TDP lab**: with the game running, it lowers the TDP step by step to find the minimum that keeps your FPS target.
+- **Estimated battery life** per profile, using your real battery.
+- **In-game alerts**: FPS below target, high temperature, or battery that won't last.
+- **Button on the game page** showing the applied profile.
+- **English and Spanish**, following Steam's language.
 
-## Capturas
+## Screenshots
 
 <table>
   <tr>
-    <td align="center"><img src="assets/screenshots/perfil.png" alt="Perfil" width="200"><br><sub><b>Perfil</b>: qué quieres y si se puede</sub></td>
-    <td align="center"><img src="assets/screenshots/energia.png" alt="Energía" width="200"><br><sub><b>Energía</b>: TDP y autonomía</sub></td>
-    <td align="center"><img src="assets/screenshots/medir.png" alt="Medir" width="200"><br><sub><b>Medir</b>: partidas y laboratorio</sub></td>
-    <td align="center"><img src="assets/screenshots/juego.png" alt="Juego" width="200"><br><sub><b>Juego</b>: Proton y estabilidad</sub></td>
+    <td align="center"><img src="assets/screenshots/en/profile.png" alt="Profile" width="200"><br><sub><b>Profile</b>: what you want and whether it's possible</sub></td>
+    <td align="center"><img src="assets/screenshots/en/power.png" alt="Power" width="200"><br><sub><b>Power</b>: TDP and battery life</sub></td>
+    <td align="center"><img src="assets/screenshots/en/measure.png" alt="Measure" width="200"><br><sub><b>Measure</b>: sessions and TDP lab</sub></td>
+    <td align="center"><img src="assets/screenshots/en/game.png" alt="Game" width="200"><br><sub><b>Game</b>: Proton and stability</sub></td>
   </tr>
 </table>
 
-<p align="center"><img src="assets/screenshots/biblioteca.png" alt="Botón en la ficha del juego" width="260"><br>
-<sub>Botón en la ficha del juego: perfil aplicado y verificado</sub></p>
+<p align="center"><img src="assets/screenshots/en/library.png" alt="Button on the game page" width="260"><br>
+<sub>Button on the game page: applied and verified profile</sub></p>
 
-## Consolas compatibles
+## Supported handhelds
 
 - **ASUS**
-  - ROG Ally X: probado a diario. TDP propio y con Panel de Control.
-  - ROG Ally: debería funcionar (misma interfaz de TDP `asus-armoury`), sin probar.
-- **Otras consolas** (Steam Deck, Legion Go, MSI Claw…): en desarrollo. Las recomendaciones, la medición y el límite
-  de FPS no dependen del modelo; el TDP propio aún es solo para ASUS (con Panel de Control funciona en las que Panel admita).
+  - ROG Ally X: tested daily.
+  - ROG Ally: should work (same `asus-armoury` TDP interface), untested.
+- **Other handhelds** (Steam Deck, Legion Go, MSI Claw…): in development. Recommendations, measurements and the FPS
+  limit don't depend on the model; TDP control is ASUS-only for now.
 
-Requisitos: SteamOS (modo juego) y [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).
+Requirements: SteamOS (Game Mode) and [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).
 
-## Panel de Control
+## Installation
 
-SweetSpot se complementa con el plugin **Panel de Control**, pero no lo necesita:
+SweetSpot is not in the Decky store: install it from the [Releases](https://github.com/Cenadros/sweetspot-decky/releases).
 
-| | Con Panel de Control | Sin Panel de Control |
-|---|---|---|
-| TDP por juego | Lo guarda en Panel (Panel manda) | Lo aplica SweetSpot y lo devuelve al cerrar el juego |
-| Auto-TDP | Sí (el de Panel) | No |
-| Laboratorio de TDP | Sí | Sí |
-| FPS | Lector propio (gamescope) | Lector propio (gamescope) |
+1. In Decky, open *Settings → General* and turn on **Developer mode**.
+2. Download `sweetspot.zip` from the latest release.
+3. In Decky, *Settings → Developer → Install plugin from ZIP* and pick the file.
+4. Open the Quick Access menu (`···` button): SweetSpot has its own tab.
 
-SweetSpot nunca escribe el TDP si Panel de Control está activo y no pisa un TDP que hayas puesto a mano en Panel.
+## Uninstalling
 
-## Instalación
+Decky → *Settings → Plugins* → SweetSpot's menu → *Uninstall*. If you applied graphics settings, first use
+"Restore backup" in each game to get your own settings back.
 
-SweetSpot no está en la tienda de Decky: se instala desde las [Releases](https://github.com/Cenadros/sweetspot-decky/releases).
+Your data (sessions, measurements, settings backups) stays in `~/homebrew/settings/sweetspot` and `~/homebrew/data/sweetspot`;
+delete them if you won't reinstall it.
 
-1. En Decky, abre *Ajustes → General* y activa el **Modo desarrollador**.
-2. Descarga `sweetspot.zip` de la última versión.
-3. En Decky, *Ajustes → Desarrollador → Instalar plugin desde ZIP* y elige el archivo.
-4. Abre el menú rápido (botón `···`): SweetSpot tiene su propia pestaña.
+## Permissions
 
-## Desinstalación
+When it starts as root, SweetSpot:
 
-Decky → *Ajustes → Plugins* → menú de SweetSpot → *Desinstalar*. Si aplicaste ajustes gráficos, usa antes
-«Restaurar copia» en cada juego para volver a los tuyos.
+1. launches [`tdp_helper.py`](py_modules/advisor/tdp_helper.py), a helper of about 60 lines that only reads and writes the three
+   power limits (`/sys/class/firmware-attributes/asus-armoury/attributes/ppt_*`), as a whole number of watts and
+   within the minimum and maximum reported by the system itself;
+2. gives your user back ownership of its folders and **stops being root** for everything else: game files,
+   Steam configuration, gamescope.
 
-Tus datos (partidas, mediciones, copias de ajustes) quedan en `~/homebrew/settings/sweetspot` y `~/homebrew/data/sweetspot`;
-bórralos si no vas a volver a instalarlo.
+## Privacy
 
-## Permisos
+SweetSpot doesn't send your data anywhere. It only looks up:
 
-Al arrancar como root, SweetSpot:
+- **ProtonDB** (`protondb.com`), for each game's compatibility rating;
+- the **Ludusavi manifest** (GitHub), to know where each game stores its settings.
 
-1. lanza [`tdp_helper.py`](py_modules/advisor/tdp_helper.py), un ayudante de unas 60 líneas que solo lee y escribe los tres
-   límites de potencia (`/sys/class/firmware-attributes/asus-armoury/attributes/ppt_*`), con un número entero de vatios
-   y dentro del mínimo y máximo que da el propio sistema;
-2. devuelve a tu usuario la propiedad de sus carpetas y **deja de ser root** para todo lo demás: archivos de los juegos,
-   configuración de Steam, gamescope.
+## Development
 
-Si Panel de Control está instalado y activo, el ayudante no escribe nada.
-
-## Privacidad
-
-SweetSpot no envía datos tuyos a ningún sitio. Solo consulta:
-
-- **ProtonDB** (`protondb.com`), para la valoración de compatibilidad de cada juego;
-- el **manifiesto de Ludusavi** (GitHub), para saber dónde guarda cada juego su configuración.
-
-## Desarrollo
-
-Necesitas Node.js y [pnpm](https://pnpm.io) v9.
+You need Node.js and [pnpm](https://pnpm.io) v9.
 
 ```bash
 pnpm i
-pnpm run build             # compila el frontend en dist/
-bash scripts/package.sh    # crea out/sweetspot.zip
+pnpm run build             # builds the frontend into dist/
+bash scripts/package.sh    # creates out/sweetspot.zip
 ```
 
-`scripts/actualizar.sh` compila e instala en la consola en un paso (necesita Steam con la depuración CEF activa en el
-puerto 8080). Los perfiles de cada juego están en [`profiles/`](profiles).
+`scripts/actualizar.sh` builds and installs on the handheld in one step (needs Steam with CEF debugging enabled on
+port 8080). Per-game profiles live in [`profiles/`](profiles); UI texts are in [`src/i18n/`](src/i18n) and backend
+messages in [`py_modules/advisor/i18n.py`](py_modules/advisor/i18n.py). Design notes and test logs are in [`docs/`](docs).
 
-## Créditos y licencia
+## Credits and license
 
-- [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) y su
-  [plantilla de plugins](https://github.com/SteamDeckHomebrew/decky-plugin-template) (BSD-3-Clause).
-- [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) y [ProtonDB](https://www.protondb.com).
-- Panel de Control (Hooandee), con el que SweetSpot se integra para el TDP.
+- [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) and its
+  [plugin template](https://github.com/SteamDeckHomebrew/decky-plugin-template) (BSD-3-Clause).
+- [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) and [ProtonDB](https://www.protondb.com).
 
-SweetSpot se distribuye bajo la licencia [GPL-3.0](LICENSE).
+SweetSpot is released under the [GPL-3.0](LICENSE) license.
