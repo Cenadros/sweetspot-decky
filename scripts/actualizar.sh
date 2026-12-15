@@ -1,22 +1,23 @@
 #!/bin/bash
-# Compila SweetSpot y lo instala en Decky con un solo comando (modo juego o escritorio con Steam abierto).
-# Uso: ally-actualizar            (compila desde el proyecto e instala)
-#      ally-actualizar --sin-compilar
-# Funciona igual que «Instalar desde zip» de Decky: sirve el zip en 127.0.0.1, pide la instalación
-# y confirma el diálogo. No necesita contraseña.
+# Builds SweetSpot and installs it into Decky with a single command (Game Mode, or Desktop with Steam running).
+# Usage: sweetspot-actualizar                    (build from the project and install)
+#        sweetspot-actualizar --sin-compilar     (alias: --no-build; install the existing out/sweetspot.zip)
+# Works the same as Decky's "Install from ZIP": serves the zip on 127.0.0.1, requests the install
+# and confirms the dialog. No password needed.
 set -euo pipefail
 DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 CDP="$DIR/tools/cdp/eval.mjs"
+# CEF tab title of the Big Picture UI (Spanish Steam client; matched at runtime, do not translate)
 BP="$(printf 'Modo Big\xc2\xa0Picture de Steam')"
 
-curl -s --max-time 3 http://localhost:8080/json >/dev/null || { echo "Steam no está abierto con depuración (CEF) en :8080"; exit 1; }
+curl -s --max-time 3 http://localhost:8080/json >/dev/null || { echo "Steam is not running with CEF debugging on :8080"; exit 1; }
 
-if [[ "${1:-}" != "--sin-compilar" ]]; then
-  echo "· Compilando…"
+if [[ "${1:-}" != "--sin-compilar" && "${1:-}" != "--no-build" ]]; then
+  echo "· Building…"
   (cd "$DIR" && pnpm run build >/dev/null 2>&1 && bash scripts/package.sh >/dev/null 2>&1)
 fi
 ZIP="$DIR/out/sweetspot.zip"
-[[ -f "$ZIP" ]] || { echo "No existe $ZIP"; exit 1; }
+[[ -f "$ZIP" ]] || { echo "$ZIP does not exist"; exit 1; }
 
 SRV="$(mktemp -d)"
 cp "$ZIP" "$SRV/sweetspot.zip"
@@ -31,23 +32,24 @@ LOG="$HOME/homebrew/logs/sweetspot"
 BEFORE=$(ls -td "$LOG"/* 2>/dev/null | head -1 || true)
 INSTALLED=$(node "$CDP" SharedJSContext 'DeckyPluginLoader.deckyState.publicState().plugins.some(p=>p.name==="SweetSpot")')
 TYPE=0; [[ "$INSTALLED" == "true" ]] && TYPE=2
-echo "· Pidiendo a Decky que $([[ $TYPE == 2 ]] && echo actualice || echo instale) SweetSpot…"
+echo "· Asking Decky to $([[ $TYPE == 2 ]] && echo update || echo install) SweetSpot…"
 node "$CDP" SharedJSContext "DeckyBackend.call('utilities/install_plugin','http://127.0.0.1:$PORT/sweetspot.zip','SweetSpot','dev','$H',$TYPE).then(()=>'ok').catch(e=>'error '+e)" >/dev/null &
 
-# Confirmar el diálogo de Decky (mismo efecto que pulsar el botón)
+# Confirm Decky's dialog (same effect as pressing the button; labels cover Spanish and English UIs)
 for i in $(seq 20); do
   sleep 1
   n=$(node "$CDP" "$BP" '(()=>{const b=[...document.querySelectorAll("button, .DialogButton, [role=button]")].filter(e=>["Actualizar","Instalar","Update","Install"].includes(e.innerText.trim())); b.forEach(x=>x.click()); return b.length})()' 2>/dev/null || echo 0)
   [[ "$n" != "0" ]] && break
 done
-[[ "$n" == "0" ]] && { echo "No apareció el diálogo de Decky"; exit 1; }
+[[ "$n" == "0" ]] && { echo "Decky's confirmation dialog did not appear"; exit 1; }
 
-# Esperar a que Decky lo cargue (no regenerar el zip mientras tanto: Decky comprueba el SHA)
+# Wait for Decky to load it (do not rebuild the zip meanwhile: Decky checks the SHA)
+# Matches the backend's load log line in main.py, in its Spanish or English wording
 for i in $(seq 40); do
   sleep 1
   L=$(ls -td "$LOG"/* 2>/dev/null | head -1 || true)
-  if [[ -n "$L" && "$L" != "$BEFORE" ]] && grep -q "SweetSpot cargado" "$L"; then
-    echo "✓ SweetSpot instalado y cargado"; exit 0
+  if [[ -n "$L" && "$L" != "$BEFORE" ]] && grep -qE "SweetSpot (cargado|loaded)" "$L"; then
+    echo "✓ SweetSpot installed and loaded"; exit 0
   fi
 done
-echo "Instalación enviada; Decky aún no ha confirmado la carga (mira el menú de Decky)."
+echo "Install sent; Decky has not confirmed loading yet (check the Decky menu)."

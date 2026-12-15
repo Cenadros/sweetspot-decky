@@ -58,7 +58,7 @@ cli/decky
 .direnv/out/
 profiles-draft/
 
-# Entorno local de cada desarrollador (editor, nix/direnv)
+# Per-developer local environment (editor, nix/direnv)
 .vscode/
 .idea/
 .envrc
@@ -66,5 +66,5 @@ profiles-draft/
 flake.nix
 flake.lock
 
-# Paquetes generados
+# Generated packages
 *.zip

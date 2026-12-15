@@ -1,6 +1,6 @@
-// Laboratorio: busca, con el juego abierto, el TDP más bajo que mantiene el objetivo de FPS.
-// FPS: lector propio (gamescope), Panel como respaldo. TDP: perfil del juego en Panel o, sin Panel, el ayudante propio.
-// Siempre deja el TDP como estaba al terminar (o al cancelar); si el juego se cierra a medias, lo restaura al volver a abrirlo.
+// Lab: with the game running, finds the lowest TDP that keeps the FPS target.
+// FPS: our own reader (gamescope), Panel as fallback. TDP: the game's profile in Panel or, without Panel, our own helper.
+// Always leaves the TDP as it was when finished (or cancelled); if the game closes midway, it is restored when reopened.
 
 import { locale, t } from "./i18n";
 
@@ -9,9 +9,9 @@ const call = <T = any>(m: string, ...a: any[]): Promise<T> =>
   (window as any).DeckyBackend.call("loader/call_plugin_method", PDC, m, ...a);
 const ally = <T = any>(m: string, ...a: any[]): Promise<T> =>
   (window as any).DeckyBackend.call("loader/call_plugin_method", "SweetSpot", m, ...a);
-let nativeMode = false; // sin Panel: el TDP lo cambia el ayudante propio de SweetSpot
+let nativeMode = false; // without Panel: TDP is changed by SweetSpot's own helper
 
-// ¿Sigue abierto el juego? Panel: es su juego activo. Propio: SweetSpot tiene la partida abierta.
+// Is the game still running? Panel: it is Panel's active game. Native: SweetSpot has the session open.
 async function stillRunning(key: string, appid: number): Promise<boolean> {
   if (nativeMode) return !!(await ally<any>("native_tdp_state", appid).catch(() => null))?.running;
   const st = await call<any>("get_tdp_state").catch(() => null);
@@ -21,12 +21,12 @@ async function stillRunning(key: string, appid: number): Promise<boolean> {
 export interface LabStep {
   watts: number;
   fps: number;
-  low: number; // percentil 10 (tirones)
+  low: number; // 10th percentile (stutters)
   ok: boolean;
 }
 export interface LabResult {
   target: number;
-  best: number | null; // TDP mínimo que cumple
+  best: number | null; // lowest TDP that meets the target
   steps: LabStep[];
   at: string;
   aborted?: string;
@@ -56,7 +56,7 @@ export const cancelLab = () => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// FPS: lector propio (gamescope). Si gamescope no responde, el de Panel de Control como respaldo.
+// FPS: our own reader (gamescope). If gamescope does not respond, Panel de Control's as fallback.
 type Probe = { fps?: number | null; low?: number | null; frames?: number; windows?: number[]; error?: string };
 export const probeFps = (appid: number, seconds: number): Promise<Probe | null> =>
   (window as any).DeckyBackend.call("loader/call_plugin_method", "SweetSpot", "sample_fps", appid, seconds).catch(() => null);
@@ -71,7 +71,7 @@ async function panelFps(seconds: number): Promise<number[]> {
   return out;
 }
 
-/** FPS cada medio segundo durante `seconds`. */
+/** FPS every half second for `seconds`. */
 export async function fpsWindows(appid: number, seconds: number): Promise<number[]> {
   const r = await probeFps(appid, seconds);
   if (r && !r.error) return r.windows ?? [];
@@ -80,7 +80,7 @@ export async function fpsWindows(appid: number, seconds: number): Promise<number
 
 async function sampleFps(seconds: number, key: string, appid: number): Promise<number[] | null> {
   if (cancelled) return null;
-  if (!(await stillRunning(key, appid))) return null; // el juego se cerró o cambió
+  if (!(await stillRunning(key, appid))) return null; // the game closed or changed
   const out = await fpsWindows(appid, seconds);
   return cancelled ? null : out;
 }
@@ -89,8 +89,8 @@ const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 const pct = (a: number[], p: number) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)];
 
 /**
- * Baja el TDP desde `start` hasta `min` en pasos de `step` W. En cada nivel espera a que se estabilice y mide.
- * Para en cuanto no se cumple el objetivo (media < 97 % o percentil 10 < 85 %).
+ * Lowers the TDP from `start` down to `min` in `step` W steps. At each level it waits to stabilize, then measures.
+ * Stops as soon as the target is not met (average < 97 % or 10th percentile < 85 %).
  */
 export async function runTdpSearch(opts: {
   appid: number;
@@ -101,7 +101,7 @@ export async function runTdpSearch(opts: {
   step?: number;
   restore: { watts: number; auto: boolean; fps: number | null };
   onRestoreLater: (r: { watts: number; auto: boolean; fps: number | null }) => Promise<void>;
-  delay?: number; // segundos para volver al juego (muchos juegos se pausan al abrir el menú de Steam)
+  delay?: number; // seconds to get back to the game (many games pause when the Steam menu is open)
   native?: boolean;
 }): Promise<LabResult> {
   nativeMode = !!opts.native;
@@ -124,7 +124,7 @@ export async function runTdpSearch(opts: {
     if (!nativeMode) await call("set_auto_tdp", false, "game", opts.key, opts.key);
     const levels: number[] = [];
     for (let w = opts.start; w >= opts.min; w -= step) levels.push(w);
-    if (levels[levels.length - 1] !== opts.min && opts.start > opts.min) levels.push(opts.min); // probar también el mínimo
+    if (levels[levels.length - 1] !== opts.min && opts.start > opts.min) levels.push(opts.min); // also try the minimum
     for (const w of levels) {
       set({ watts: w, progress: t("lab.testing", { w }) });
       const ok = nativeMode
@@ -137,7 +137,7 @@ export async function runTdpSearch(opts: {
       if ((await sampleFps(6, opts.key, opts.appid)) === null) {
         aborted = cancelled ? t("lab.cancelled") : t("lab.gameClosed");
         break;
-      } // estabilizar
+      } // stabilize
       const f = await sampleFps(12, opts.key, opts.appid);
       if (!f) {
         aborted = cancelled ? t("lab.cancelled") : t("lab.gameClosed");
@@ -160,7 +160,7 @@ export async function runTdpSearch(opts: {
   } catch (e) {
     if (!aborted) aborted = String(e);
   } finally {
-    // Dejarlo como estaba (propio: el guardado del juego o el de antes; si el juego se cerró, ya lo restauró el backend)
+    // Leave it as it was (native: the game's saved value or the previous one; if the game closed, the backend already restored it)
     if (nativeMode) {
       await ally("try_native_tdp", opts.appid, null).catch(() => {});
     } else if (await stillRunning(opts.key, opts.appid)) {

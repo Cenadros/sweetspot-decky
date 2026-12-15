@@ -1,12 +1,12 @@
-"""Perfil automático para cualquier juego cuyo archivo de ajustes se haya detectado.
+"""Automatic profile for any game whose settings file has been detected.
 
-Sin calibrar el juego a mano: solo toca lo que se puede deducir con seguridad.
-- Resolución, VSync y límite de FPS (si el valor actual parece un número de FPS real).
-- Efectos que se apagan (desenfoque, profundidad de campo, grano, aberración cromática...).
-- Calidades con niveles en texto (Low/Medium/High/Ultra...) y numéricas pequeñas (0..10):
-  nunca se sube por encima de tu valor original, así no se escribe un nivel que no exista.
-- Nada de escaladores, antialiasing, HDR, brillo, FOV ni pantalla completa.
-Las claves que el juego revierte al jugar se descartan solas (lista «skip»).
+No manual per-game calibration: it only touches what can be inferred safely.
+- Resolution, VSync and FPS limit (if the current value looks like a real FPS number).
+- Effects that get turned off (blur, depth of field, film grain, chromatic aberration...).
+- Qualities with text levels (Low/Medium/High/Ultra...) and small numeric ones (0..10):
+  never raised above your original value, so a level that doesn't exist is never written.
+- No upscalers, antialiasing, HDR, brightness, FOV or fullscreen.
+Keys the game reverts while playing are dropped automatically ("skip" list).
 """
 import re
 
@@ -37,7 +37,7 @@ LOWSPEC = re.compile(r"low_?spec|low_?power|battery_?sav|power_?sav|potato|low_?
 EFFECT = re.compile(r"motion_?blur|depth_?of_?field|^dof|chromatic|film_?grain|^grain|lens_?flare|vignette",
                     re.I)
 
-# Escalera de niveles en texto: índice → variantes
+# Ladder of text levels: index → variants
 LADDER = [("off", "none", "disabled"), ("verylow", "very low", "lowest"), ("low",), ("medium", "med", "normal"),
           ("high",), ("veryhigh", "very high"), ("ultra",), ("epic", "max", "maximum", "extreme"),
           ("cinematic",)]
@@ -83,10 +83,10 @@ def label_for(name: str) -> str:
     return (txt[:1].upper() + txt[1:]) if txt else name
 
 
-# ------------------------------------------------------------ valores tipados
+# ------------------------------------------------------------ typed values
 
 class Val:
-    """Valor de un archivo con su envoltorio, para escribirlo igual que estaba."""
+    """A file value with its wrapping, so it can be written back the same way."""
 
     def __init__(self, raw):
         self.raw = raw
@@ -119,7 +119,7 @@ class Val:
         return self.kind in ("int", "dword", "bool") or (self.kind == "float" and self.num == int(self.num))
 
     def make(self, n):
-        """Mismo tipo y formato con el número n."""
+        """Same type and format, with the number n."""
         if self.kind == "bool":
             return bool(n)
         if isinstance(self.raw, (int, float)):
@@ -152,14 +152,14 @@ class Val:
             return self.make(n).strip('"')
         if self.kind in ("bool", "boolw", "onoff"):
             return "Sí" if n else "No"
-        # Escala propia del juego, desconocida: solo sabemos que 0 es lo más bajo
+        # The game's own scale, unknown: we only know 0 is the lowest
         return "Mínimo" if int(n) == 0 else str(int(n))
 
 
-# ------------------------------------------------------------ generador
+# ------------------------------------------------------------ generator
 
 def build(spec: dict, baseline: dict, preset: str) -> tuple:
-    """(files, settings) del perfil automático. baseline: {clave: valor original}."""
+    """(files, settings) of the automatic profile. baseline: {key: original value}."""
     fmt, f = spec["format"], spec["file"]
     skip = set(spec.get("skip", []))
     files, settings = [], {}
@@ -172,8 +172,8 @@ def build(spec: dict, baseline: dict, preset: str) -> tuple:
         settings[label] = text
 
     unity = spec.get("engine") == "Unity" or any("Screenmanager" in k for k in baseline)
-    # Unity en modo juego (gamescope) vuelve siempre a la resolución de la pantalla, aunque se
-    # apague «Use Native» (probado con Moonlighter 2): no se toca. La escala se pone en Steam.
+    # Unity in game mode (gamescope) always goes back to the display resolution, even with
+    # "Use Native" off (tested with Moonlighter 2): left alone. Scaling is set in Steam.
     native = None
     res_ok = not unity
     res_added = False
@@ -195,9 +195,9 @@ def build(spec: dict, baseline: dict, preset: str) -> tuple:
                 res_added = True
             continue
         if unity and re.search(r"texture_?quality|mipmap|masterTextureLimit", flat, re.I):
-            continue  # en Unity 0 es la máxima calidad (nivel de mipmap): mejor no tocarlo
+            continue  # in Unity 0 is the highest quality (mipmap level): better not to touch it
         if FPS.search(flat):
-            # Cada juego admite su propia lista de límites (40 suele no existir): se recomienda vía Steam.
+            # Each game accepts its own list of limits (40 often doesn't exist): recommended via Steam.
             if v.numeric and v.num >= 20 and fps:
                 settings["Límite de FPS"] = tr("auto.fpsViaSteam", fps=fps)
             continue
@@ -218,7 +218,7 @@ def build(spec: dict, baseline: dict, preset: str) -> tuple:
             continue
         if not discovery.is_gfx(name):
             continue
-        # Calidad: tus valores originales. Resto: bajar hasta el nivel del perfil, nunca subir.
+        # "calidad" preset: your original values. Others: lower to the profile's level, never raise.
         if v.kind == "word":
             target = v.num if lvl is None else min(v.num, {0: 2, 1: 3}[lvl])
         elif v.numeric and v.kind not in ("float", "bool") and 0 <= v.num <= 10:
@@ -235,8 +235,8 @@ NON_QUALITY = {"Resolución", "Límite de FPS", "VSync", "Modo de bajo consumo"}
 
 
 def summarize(settings: dict, preset: str, changed=None) -> dict:
-    """Resumen, resolución y FPS a partir de lo que el perfil toca de verdad.
-    changed: etiquetas cuyo valor difiere del original (None = todas)."""
+    """Summary, resolution and FPS based on what the profile actually touches.
+    changed: labels whose value differs from the original (None = all)."""
     parts = []
     quality = [k for k in settings if k not in NON_QUALITY and not EFFECT.search(k)]
     if quality and (changed is None or preset == "calidad" or any(k in changed for k in quality)):

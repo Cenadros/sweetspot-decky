@@ -1,29 +1,29 @@
-// Integración con el plugin «Panel de Control» (Hooandee): TDP por juego y registros de opciones de arranque.
-// Solo se usa su API pública de Decky; si el plugin no está, todo devuelve null y la UI lo oculta.
+// Integration with the "Panel de Control" plugin (Hooandee): per-game TDP and launch option records.
+// Only its public Decky API is used; if the plugin is missing, everything returns null and the UI hides it.
 
 const PDC = "Panel de Control";
 const SHORTCUT = 1073741824; // EAppType.Shortcut
 const NONSTEAM_MIN = 2147483648;
 
 export interface PdcTdp {
-  key: string; // clave del juego en Panel de Control
-  own: boolean; // el juego tiene perfil propio (si no, sigue el global)
+  key: string; // the game's key in Panel de Control
+  own: boolean; // the game has its own profile (otherwise it follows the global one)
   watts: number;
   auto: boolean;
   targetFps: number | null;
   globalWatts: number;
   min: number;
-  max: number; // con batería
-  maxAc: number; // enchufado
-  running: boolean; // es el juego activo en Panel (se puede escribir ya)
+  max: number; // on battery
+  maxAc: number; // plugged in
+  running: boolean; // it is Panel's active game (can be written now)
   writable: boolean;
-  native?: boolean; // sin Panel: TDP propio de SweetSpot (ayudante de la ROG Ally)
+  native?: boolean; // without Panel: SweetSpot's own TDP (ROG Ally helper)
 }
 
 const ally = <T = any>(m: string, ...a: any[]): Promise<T> =>
   (window as any).DeckyBackend.call("loader/call_plugin_method", "SweetSpot", m, ...a);
 
-/** TDP propio (sin Panel): mismo formato que el de Panel para que la interfaz no cambie. */
+/** Native TDP (without Panel): same shape as Panel's so the UI does not change. */
 async function nativeTdp(appid: number): Promise<PdcTdp | null> {
   const st = await ally<any>("native_tdp_state", appid).catch(() => null);
   if (!st?.available) return null;
@@ -38,7 +38,7 @@ async function nativeTdp(appid: number): Promise<PdcTdp | null> {
     min: st.min ?? 7,
     max: st.max ?? 25,
     maxAc: st.max ?? 25,
-    running: !!st.running, // juego abierto (guardar se puede siempre: se aplica al abrirlo)
+    running: !!st.running, // game running (saving is always possible: it applies when the game opens)
     writable: true,
     native: true,
   };
@@ -50,7 +50,7 @@ function call<T = any>(method: string, ...args: any[]): Promise<T> {
 
 export function pdcInstalled(): boolean {
   try {
-    if (localStorage.getItem("sweetspot:sin-panel") === "1") return false; // pruebas: como si no estuviera
+    if (localStorage.getItem("sweetspot:sin-panel") === "1") return false; // testing: behave as if Panel were not installed
     const st = (window as any).DeckyPluginLoader?.deckyState?.publicState?.();
     return !!st?.plugins?.some((p: any) => p.name === PDC) && !st?.disabledPlugins?.includes?.(PDC);
   } catch {
@@ -58,7 +58,7 @@ export function pdcInstalled(): boolean {
   }
 }
 
-/** Misma clave que usa Panel: appid para Steam, «ns:<nombre normalizado>» para accesos no-Steam. */
+/** Same key Panel uses: appid for Steam, "ns:<normalized name>" for non-Steam shortcuts. */
 export function pdcKey(appid: number): string {
   let ov: any = null;
   try {
@@ -92,18 +92,18 @@ export async function pdcTdp(appid: number): Promise<PdcTdp | null> {
       writable: !!st.tdp_control_enabled && st.game_power_owner?.write_allowed !== false,
     };
   } catch (e) {
-    console.warn("SweetSpot: Panel de Control no responde", e);
+    console.warn("SweetSpot: Panel de Control is not responding", e);
     return null;
   }
 }
 
-/** Guarda el TDP en el perfil del juego de Panel. Solo funciona con el juego abierto (así lo exige Panel). */
+/** Saves the TDP in the game's Panel profile. Only works with the game running (Panel requires it). */
 export async function pdcWriteTdp(key: string, watts: number): Promise<boolean> {
   if (!pdcInstalled()) return !!(await ally<boolean>("set_native_tdp", Number(key), watts).catch(() => false));
   try {
     const st = await call<any>("get_tdp_state");
     if (st?.appid !== key) return false;
-    await call("set_auto_tdp", false, "game", key, key); // un TDP fijo excluye el Auto-TDP (igual que hace Panel)
+    await call("set_auto_tdp", false, "game", key, key); // a fixed TDP excludes Auto-TDP (same as Panel does)
     const r = await call<any>("set_tdp_watts", watts, "game", key, key);
     return r?.ok !== false;
   } catch {
@@ -111,7 +111,7 @@ export async function pdcWriteTdp(key: string, watts: number): Promise<boolean> 
   }
 }
 
-/** Opciones de arranque que añadió Panel (escaladores, Mako): para conservarlas y mostrarlas. */
+/** Launch options added by Panel (upscalers, Mako): to keep and show them. */
 export async function pdcLaunchTokens(appid: number): Promise<string[]> {
   if (!pdcInstalled()) return [];
   const key = pdcKey(appid);
@@ -128,14 +128,14 @@ export async function pdcLaunchTokens(appid: number): Promise<string[]> {
 }
 
 export interface PdcMeasured {
-  pl1: number; // TDP con el que más se ha jugado
-  watts: number; // consumo real medio
-  gpu: number; // carga media de la GPU (%)
+  pl1: number; // TDP used for the most playtime
+  watts: number; // actual average power draw
+  gpu: number; // average GPU load (%)
   minutes: number;
-  suggest: number | null; // TDP sugerido si le sobra potencia
+  suggest: number | null; // suggested TDP if it has power to spare
 }
 
-/** Lo que Panel ha medido jugando: si el juego no usa todo el TDP, sugiere bajarlo. */
+/** What Panel measured while playing: if the game does not use the whole TDP, suggests lowering it. */
 export async function pdcMeasured(appid: number, min = 5): Promise<PdcMeasured | null> {
   if (!pdcInstalled()) return null;
   for (const key of [pdcKey(appid), String(appid)]) {
@@ -146,7 +146,7 @@ export async function pdcMeasured(appid: number, min = 5): Promise<PdcMeasured |
         .filter((r) => r.secs >= 120);
       if (!rows.length) continue;
       const r = rows.reduce((a, b) => (b.secs > a.secs ? b : a));
-      // Le sobra potencia: consume claramente menos de lo permitido y la GPU no va al límite
+      // Power to spare: draws clearly less than allowed and the GPU is not maxed out
       const spare = r.watts < r.pl1 - 1.5 && r.gpu < 70;
       const suggest = spare ? Math.max(min, Math.ceil(r.watts) + 1) : null;
       return {
@@ -161,9 +161,9 @@ export async function pdcMeasured(appid: number, min = 5): Promise<PdcMeasured |
   return null;
 }
 
-/** Auto-TDP con objetivo de FPS para el juego abierto (Panel ajusta los vatios solo). */
+/** Auto-TDP with an FPS target for the running game (Panel adjusts the watts by itself). */
 export async function pdcWriteAuto(key: string, fps: number, initial: number): Promise<boolean> {
-  if (!pdcInstalled()) return false; // el TDP propio no tiene Auto-TDP
+  if (!pdcInstalled()) return false; // native TDP has no Auto-TDP
   try {
     const st = await call<any>("get_tdp_state");
     if (st?.appid !== key) return false;

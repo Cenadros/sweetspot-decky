@@ -1,7 +1,7 @@
-"""Ubicaciones de ajustes conocidas (manifiesto de Ludusavi / PCGamingWiki, licencia MIT).
+"""Known settings locations (Ludusavi manifest / PCGamingWiki, MIT license).
 
-Traduce las rutas de Windows del manifiesto a rutas dentro del prefijo de Proton.
-El índice se genera con tools/build_ludusavi.py.
+Translates the manifest's Windows paths into paths inside the Proton prefix.
+The index is generated with tools/build_ludusavi.py.
 """
 import glob
 import gzip
@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data/ludusavi.json.gz"
-# Copia actualizada cada mes por el temporizador de usuario «sweetspot-ludusavi» (tools/build_ludusavi.py --out …)
+# Copy refreshed monthly by the "sweetspot-ludusavi" user timer (tools/build_ludusavi.py --out …)
 FRESH = Path(os.environ.get("DECKY_PLUGIN_SETTINGS_DIR") or Path.home() / "homebrew/settings/sweetspot") / "ludusavi.json.gz"
 _index = None
 _stamp = None
@@ -49,7 +49,7 @@ def norm(name: str) -> str:
 
 
 def entries(appid: int, name: str = "") -> list:
-    """[[tipo, ruta], ...] de ajustes para un appid de Steam o, si no está, por nombre."""
+    """[[type, path], ...] of settings for a Steam appid or, if not found, by name."""
     idx = _load()
     return idx["steam"].get(str(appid)) or idx["names"].get(norm(name)) or []
 
@@ -79,7 +79,7 @@ def _placeholders(prefix: Path, install_dir) -> dict:
 
 
 def _native_placeholders(install_dir) -> list:
-    """Equivalentes en Linux de las carpetas de Windows (juegos nativos: GameMaker, Unity, Godot...)."""
+    """Linux equivalents of the Windows folders (native games: GameMaker, Unity, Godot...)."""
     home = Path.home()
     common = {"<home>": home, "<osUserName>": home.name, "<base>": Path(install_dir) if install_dir else None,
               "<root>": home / ".local/share/Steam", "<xdgConfig>": home / ".config",
@@ -105,7 +105,7 @@ def _expand_path(raw: str, ph: dict, prefix=None):
 
 
 def resolve(prefix: Path, install_dir, appid: int, name: str = "") -> dict:
-    """{"files": [Path existentes], "patterns": [rutas resueltas], "registry": [secciones de user.reg]}."""
+    """{"files": [existing Paths], "patterns": [resolved paths], "registry": [user.reg sections]}."""
     ph = _placeholders(prefix, install_dir)
     natives = _native_placeholders(install_dir)
     files, patterns, registry = [], [], []
@@ -119,7 +119,7 @@ def resolve(prefix: Path, install_dir, appid: int, name: str = "") -> dict:
         if kind == "f":
             cands.append(_expand_path(raw, ph, prefix))
         cands += [_expand_path(raw, n) for n in natives]
-        if "<home>/AppData/LocalLow/" in raw:  # Unity en Linux
+        if "<home>/AppData/LocalLow/" in raw:  # Unity on Linux
             cands.append(_expand_path(raw.replace("<home>/AppData/LocalLow/", "<xdgConfig>/unity3d/"), natives[0]))
         for path in dict.fromkeys(c for c in cands if c):
             patterns.append(path)

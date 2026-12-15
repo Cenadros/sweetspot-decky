@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Empaqueta SweetSpot en out/sweetspot.zip (instalable desde Decky: Ajustes → Desarrollador → Instalar desde ZIP)
+# Packages SweetSpot into out/sweetspot.zip (installable from Decky: Settings → Developer → Install Plugin from ZIP)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
