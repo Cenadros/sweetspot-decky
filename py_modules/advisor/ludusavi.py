@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data/ludusavi.json.gz"
-# Copia actualizada cada mes por el temporizador de usuario «ally-ludusavi» (tools/build_ludusavi.py --out …)
+# Copia actualizada cada mes por el temporizador de usuario «sweetspot-ludusavi» (tools/build_ludusavi.py --out …)
 FRESH = Path(os.environ.get("DECKY_PLUGIN_SETTINGS_DIR") or Path.home() / "homebrew/settings/sweetspot") / "ludusavi.json.gz"
 _index = None
 _stamp = None
