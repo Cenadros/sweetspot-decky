@@ -2,6 +2,8 @@
 // FPS: lector propio (gamescope), Panel como respaldo. TDP: perfil del juego en Panel o, sin Panel, el ayudante propio.
 // Siempre deja el TDP como estaba al terminar (o al cancelar); si el juego se cierra a medias, lo restaura al volver a abrirlo.
 
+import { locale, t } from "./i18n";
+
 const PDC = "Panel de Control";
 const call = <T = any>(m: string, ...a: any[]): Promise<T> =>
   (window as any).DeckyBackend.call("loader/call_plugin_method", PDC, m, ...a);
@@ -104,18 +106,18 @@ export async function runTdpSearch(opts: {
 }): Promise<LabResult> {
   nativeMode = !!opts.native;
   const step = opts.step ?? 2;
-  if (state.running) return { target: opts.target, best: null, steps: [], at: "", aborted: "Ya hay una prueba en marcha" };
+  if (state.running) return { target: opts.target, best: null, steps: [], at: "", aborted: t("lab.busy") };
   cancelled = false;
-  set({ running: true, appid: opts.appid, watts: null, progress: "Preparando…" });
+  set({ running: true, appid: opts.appid, watts: null, progress: t("lab.preparing") });
   const steps: LabStep[] = [];
   let aborted: string | undefined;
   try {
-    for (let t = opts.delay ?? 0; t > 0; t--) {
+    for (let sec = opts.delay ?? 0; sec > 0; sec--) {
       if (cancelled) {
-        aborted = "Cancelado";
+        aborted = t("lab.cancelled");
         break;
       }
-      set({ progress: `Vuelve al juego y quita la pausa: empiezo en ${t} s…` });
+      set({ progress: t("lab.countdown", { s: sec }) });
       await sleep(1000);
     }
     if (aborted) throw new Error(aborted);
@@ -124,25 +126,25 @@ export async function runTdpSearch(opts: {
     for (let w = opts.start; w >= opts.min; w -= step) levels.push(w);
     if (levels[levels.length - 1] !== opts.min && opts.start > opts.min) levels.push(opts.min); // probar también el mínimo
     for (const w of levels) {
-      set({ watts: w, progress: `Probando ${w} W…` });
+      set({ watts: w, progress: t("lab.testing", { w }) });
       const ok = nativeMode
         ? await ally<boolean>("try_native_tdp", opts.appid, w).catch(() => false)
         : (await call<any>("set_tdp_watts", w, "game", opts.key, opts.key))?.ok !== false;
       if (!ok) {
-        aborted = nativeMode ? "No se pudo cambiar el TDP" : "Panel no aceptó el cambio de TDP";
+        aborted = nativeMode ? t("lab.tdpFailed") : t("lab.pdcRejected");
         break;
       }
       if ((await sampleFps(6, opts.key, opts.appid)) === null) {
-        aborted = cancelled ? "Cancelado" : "El juego se cerró";
+        aborted = cancelled ? t("lab.cancelled") : t("lab.gameClosed");
         break;
       } // estabilizar
       const f = await sampleFps(12, opts.key, opts.appid);
       if (!f) {
-        aborted = cancelled ? "Cancelado" : "El juego se cerró";
+        aborted = cancelled ? t("lab.cancelled") : t("lab.gameClosed");
         break;
       }
       if (f.length < 10) {
-        aborted = "Sin datos de FPS (¿el juego está en primer plano?)";
+        aborted = t("lab.noFps");
         break;
       }
       const s: LabStep = {
@@ -152,7 +154,7 @@ export async function runTdpSearch(opts: {
         ok: avg(f) >= opts.target * 0.97 && pct(f, 0.1) >= opts.target * 0.85,
       };
       steps.push(s);
-      set({ progress: `${w} W → ${s.fps} FPS${s.ok ? "" : " (no llega)"}` });
+      set({ progress: t(s.ok ? "lab.step" : "lab.stepShort", { w, fps: s.fps }) });
       if (!s.ok) break;
     }
   } catch (e) {
@@ -178,7 +180,7 @@ export async function runTdpSearch(opts: {
     target: opts.target,
     best: good.length ? good[good.length - 1].watts : null,
     steps,
-    at: new Date().toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+    at: new Date().toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
     aborted,
   };
 }
