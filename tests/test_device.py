@@ -1,0 +1,359 @@
+"""Device detection, sensors, per-device resolutions/FPS and the Ally X byte-identical texts.
+
+Plain script (no pytest needed):  python3 tests/test_device.py
+Every test runs against fake sysroots (tests/fixtures.py); nothing on the real machine is read or written.
+"""
+import asyncio
+import os
+import shutil
+import sys
+import tempfile
+import traceback
+import types
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "py_modules"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import fixtures  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="sweetspot-tests-"))
+ROOTS = {name: fixtures.build(name, TMP / name) for name in fixtures.DEVICES}
+# Default sysroot for anything that doesn't pass one explicitly (module import, main.py): the Ally X
+os.environ["SWEETSPOT_SYSROOT"] = str(ROOTS["rog_ally_x"])
+
+from advisor import autoprofile, device, engines, i18n, research, sensors  # noqa: E402
+
+GOLDEN = Path(__file__).resolve().parent / "golden"
+TESTS = []
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+def eq(a, b, what=""):
+    assert a == b, f"{what}: {a!r} != {b!r}"
+
+
+# ------------------------------------------------------------------ detection
+
+EXPECTED = {
+    # id, screen, max_hz, res_low, tdp_backend, apu, known
+    "rog_ally_x": ("rog_ally_x", [1920, 1080], 120, [1280, 720], "asus-armoury", "amd", True),
+    "steam_deck_lcd": ("steam_deck_lcd", [1280, 800], 60, [1280, 800], "steam", "amd", True),
+    "steam_deck_oled": ("steam_deck_oled", [1280, 800], 90, [1280, 800], "steam", "amd", True),
+    "legion_go": ("legion_go", [2560, 1600], 144, [1920, 1200], "lenovo", "amd", True),
+    "msi_claw": ("msi_claw", [1920, 1080], 120, [1280, 720], None, "intel", True),
+    "unknown": ("generic", [1920, 1200], 60, [1280, 800], None, "amd", False),
+}
+
+
+@test
+def detect_all_fixtures():
+    for name, (did, screen, hz, low, backend, apu, known) in EXPECTED.items():
+        d = device.detect(ROOTS[name])
+        got = (d["id"], d["screen"], d["max_hz"], d["res_low"], d["tdp_backend"], d["apu"], d["known"])
+        eq(got, (did, screen, hz, low, backend, apu, known), name)
+        eq(d["res_native"], d["screen"], f"{name} res_native")
+        assert d["name"], name
+    eq(device.detect(ROOTS["rog_ally_x"])["name"], "ROG Ally X")
+    eq(device.detect(ROOTS["unknown"])["name"], "AYANEO 2S", "unknown name skips 'Default string'")
+
+
+@test
+def detect_uses_env_sysroot_and_caches():
+    device.clear_cache()
+    eq(device.detect()["id"], "rog_ally_x", "default root from SWEETSPOT_SYSROOT")
+    a = device.detect()
+    a["screen"][0] = 1  # callers get copies
+    eq(device.detect()["screen"], [1920, 1080], "cache not mutated")
+
+
+@test
+def match_dmi_variants():
+    asus = "ASUSTeK COMPUTER INC."
+    eq(device.match({"sys_vendor": asus, "product_name": "ROG Ally RC71L_RC71L", "board_name": "RC71L"}), "rog_ally")
+    eq(device.match({"sys_vendor": asus, "product_name": "ROG Ally X RC72LA_RC72LA", "board_name": "RC72LA"}),
+       "rog_ally_x")
+    eq(device.match({"sys_vendor": asus, "product_name": "ROG Zephyrus G14", "board_name": "GA403UV"}), None)
+    for p in ("83L3", "83N6", "83Q2", "83Q3"):
+        eq(device.match({"sys_vendor": "LENOVO", "product_name": p}), "legion_go_s", p)
+    eq(device.match({"sys_vendor": "LENOVO", "product_name": "83E1"}), "legion_go")
+    eq(device.match({"sys_vendor": "LENOVO", "product_name": "21CB"}), None, "a ThinkPad")
+    eq(device.match({"sys_vendor": "Micro-Star International Co., Ltd.", "product_name": "Claw 8 AI+ A2VM"}),
+       "msi_claw")
+    eq(device.match({"sys_vendor": "Micro-Star International Co., Ltd.", "product_name": "Modern 14"}), None)
+    eq(device.match({"sys_vendor": "Valve", "product_name": "Galileo"}), "steam_deck_oled")
+
+
+@test
+def generic_screen_fallback_and_low_res():
+    empty = TMP / "empty"
+    (empty / "sys/class/dmi/id").mkdir(parents=True, exist_ok=True)
+    d = device.detect(empty)
+    eq((d["id"], d["screen"], d["res_low"], d["max_hz"], d["known"]), ("generic", [1920, 1080], [1280, 720], 60, False))
+    eq(device.low_res((1920, 1080)), (1280, 720))
+    eq(device.low_res((1920, 1200)), (1280, 800))
+    eq(device.low_res((1280, 800)), (864, 540))
+    for native in ((1280, 800), (2560, 1600), (2560, 1440), (1920, 1080)):
+        w, h = device.low_res(native)
+        assert w % 2 == 0 and h % 2 == 0 and h < native[1], (native, w, h)
+        assert abs(w / h - 1.6) < 1e-9 or abs(w / h - 16 / 9) < 1e-9, (native, w, h)
+
+
+# ------------------------------------------------------------------ sensors
+
+SENSORS = {
+    # battery dir, full_wh, now_wh, power_w, pct, status, apu W, temp °C
+    "rog_ally_x": ("BAT0", 68.064, 68.064, 0.0, 100, "Full", 5.818, 38.375),
+    "steam_deck_lcd": ("BAT1", 5.0 * 7.7, 2.5 * 7.7, 8.0, 50, "Discharging", 9.0, 55.0),
+    "steam_deck_oled": ("BAT1", 6.0 * 7.7, 6.0 * 7.7, 0.0, 100, "Full", 7.5, 51.0),
+    "legion_go": ("BAT0", 47.0, 23.5, 15.0, 50, "Discharging", 14.0, 70.125),
+    "msi_claw": ("BAT1", 51.0, 40.0, 20.0, 78, "Discharging", None, 66.0),
+    "unknown": ("sbs-battery", 50.0, 25.0, 10.0, 50, "Discharging", 12.0, 57.0),
+}
+
+
+def close(a, b):
+    return (a is None and b is None) or (a is not None and b is not None and abs(a - b) < 1e-6)
+
+
+@test
+def sensors_per_device():
+    for name, (bat, full, now, power, pct, status, watts, temp) in SENSORS.items():
+        r = ROOTS[name]
+        eq(sensors.battery_dir(r).name, bat, f"{name} battery")
+        b = sensors.battery(r)
+        assert close(b["full_wh"], full) and close(b["now_wh"], now), (name, b)
+        assert close(b["power_w"], power), (name, b)
+        eq((b["pct"], b["status"]), (pct, status), name)
+        assert close(sensors.apu_watts(r), watts), (name, sensors.apu_watts(r))
+        assert close(sensors.apu_temp(r), temp), (name, sensors.apu_temp(r))
+
+
+@test
+def ally_x_sensors_match_old_readers():
+    """The pre-multi-device readers (BAT0, amdgpu power1_average, k10temp), run on the same tree."""
+    r = ROOTS["rog_ally_x"]
+
+    def old_watts():
+        for h in (r / "sys/class/hwmon").glob("hwmon*"):
+            if (h / "name").read_text().strip() == "amdgpu" and (h / "power1_average").exists():
+                return int((h / "power1_average").read_text()) / 1e6
+
+    def old_temp():
+        for h in (r / "sys/class/hwmon").glob("hwmon*"):
+            if (h / "name").read_text().strip() == "k10temp":
+                return int((h / "temp1_input").read_text()) / 1000
+
+    def old_battery():
+        bat = r / "sys/class/power_supply/BAT0"
+
+        def rd(name, div=1e6):
+            try:
+                return int((bat / name).read_text().strip()) / div
+            except Exception:
+                return None
+        power = rd("power_now")
+        return {"full_wh": rd("energy_full"), "now_wh": rd("energy_now"), "design_wh": rd("energy_full_design"),
+                "power_w": power, "pct": rd("capacity", 1), "status": (bat / "status").read_text().strip()}
+    eq(sensors.apu_watts(r), old_watts(), "watts")
+    eq(sensors.apu_temp(r), old_temp(), "temp")
+    eq(sensors.battery(r), old_battery(), "battery")
+
+
+@test
+def no_battery():
+    empty = TMP / "nobat"
+    (empty / "sys/class/power_supply").mkdir(parents=True, exist_ok=True)
+    b = sensors.battery(empty)
+    eq((b["full_wh"], b["pct"], b["status"]), (None, None, "Unknown"))
+    eq(sensors.apu_watts(empty), None)
+    eq(sensors.apu_temp(empty), None)
+
+
+# ------------------------------------------------------------------ resolutions, FPS, texts
+
+OLD_UNREAL_ES = {
+    "bateria": "Unreal: todo en Bajo (texturas Medio), 720p y 40 FPS para alargar la batería.",
+    "equilibrado": "Unreal: calidad Media, texturas Alto, 1080p con resolución interna al 67 % y 60 FPS.",
+    "rendimiento": "Unreal: Bajo (texturas Alto), 720p y sin límite de FPS para máxima fluidez.",
+    "calidad": "Unreal: calidad Alta (sombras e iluminación en Medio), 1080p y 45 FPS.",
+}
+OLD_UNREAL_EN = {
+    "bateria": "Unreal: everything Low (textures Medium), 720p and 40 FPS to stretch battery life.",
+    "equilibrado": "Unreal: Medium quality, textures High, 1080p with 67% internal resolution and 60 FPS.",
+    "rendimiento": "Unreal: Low (textures High), 720p and no FPS limit for maximum smoothness.",
+    "calidad": "Unreal: High quality (shadows and lighting Medium), 1080p and 45 FPS.",
+}
+OLD_AUTO_SUMMARY = {
+    "bateria": "Perfil automático: calidades al mínimo, 720p y 40 FPS.",
+    "rendimiento": "Perfil automático: calidades al mínimo y 720p para sacar el máximo de FPS.",
+    "equilibrado": "Perfil automático: calidades bajas-medias, 1080p y 60 FPS.",
+    "calidad": "Perfil automático: tus calidades originales a 1080p y 45 FPS.",
+}
+OLD_RES = {"bateria": (1280, 720), "rendimiento": (1280, 720), "equilibrado": (1920, 1080), "calidad": (1920, 1080)}
+
+
+def configure(name):
+    dev = device.detect(ROOTS[name])
+    engines.configure(dev)
+    autoprofile.configure(dev)
+    return dev
+
+
+@test
+def ally_x_resolutions_and_texts_unchanged():
+    configure("rog_ally_x")
+    eq(autoprofile.PRESET_RES, OLD_RES, "PRESET_RES")
+    eq(autoprofile.PRESET_SUMMARY, OLD_AUTO_SUMMARY, "PRESET_SUMMARY")
+    eq({k: v["res"] for k, v in engines.UE_PRESETS.items()}, OLD_RES, "UE res")
+    eq({k: v["summary"] for k, v in engines.UE_PRESETS.items()}, OLD_UNREAL_ES, "UE summary")
+    try:
+        for lang, old in (("es", OLD_UNREAL_ES), ("en", OLD_UNREAL_EN)):
+            i18n.set_lang(lang)
+            for k, s in old.items():
+                eq(i18n.tr(f"summary.unreal.{k}", **engines.res_vars()), s, f"{lang} {k}")
+    finally:
+        i18n.set_lang("es")
+
+
+@test
+def other_devices_resolutions():
+    cases = {"steam_deck_lcd": ((1280, 800), (1280, 800), "800p"), "legion_go": ((1920, 1200), (2560, 1600), "1600p"),
+             "unknown": ((1280, 800), (1920, 1200), "1200p")}
+    try:
+        for name, (low, native, hp) in cases.items():
+            configure(name)
+            eq(autoprofile.PRESET_RES["bateria"], low, name)
+            eq(autoprofile.PRESET_RES["calidad"], native, name)
+            eq(engines.UE_PRESETS["rendimiento"]["res"], low, name)
+            eq(engines.UE_PRESETS["equilibrado"]["res"], native, name)
+            assert hp in i18n.tr("summary.unreal.calidad", **engines.res_vars()), name
+            # The automatic profile writes the device's resolution
+            spec = {"format": "ini", "file": "x.ini", "keys": ["S/ResolutionWidth", "S/ResolutionHeight"]}
+            _, settings = autoprofile.build(spec, {"S/ResolutionWidth": "1920", "S/ResolutionHeight": "1080"}, "bateria")
+            eq(settings.get("Resolución"), f"{low[0]}×{low[1]}", name)
+    finally:
+        configure("rog_ally_x")
+
+
+@test
+def fps_choices_filtered_by_refresh():
+    choices = [30, 40, 45, 60, 90]
+    eq(device.fps_choices(choices, device.detect(ROOTS["rog_ally_x"])), choices)
+    eq(device.fps_choices(choices, device.detect(ROOTS["steam_deck_lcd"])), [30, 40, 45, 60])
+    eq(device.fps_choices(choices, device.detect(ROOTS["steam_deck_oled"])), choices)
+    eq(device.fps_choices(choices, device.detect(ROOTS["unknown"])), [30, 40, 45, 60])
+
+
+SAMPLES = {
+    "research_prompt_ally_x.txt": ("Test Game", "Unreal Engine", "ini",
+                                   {"/Script/Engine.GameUserSettings/ResolutionSizeX": "1920",
+                                    "ScalabilityGroups/sg.ShadowQuality": "3",
+                                    "HKCU\\Software\\X|Quality_h123": "dword:00000002"}),
+    "research_prompt_ally_x_noengine.txt": ("Juego ñ", None, "reg", {"a": "1"}),
+}
+
+
+@test
+def research_prompt_ally_x_byte_identical():
+    """Golden files were generated with the pre-multi-device research.py."""
+    dev = device.detect(ROOTS["rog_ally_x"])
+    for fname, args in SAMPLES.items():
+        old = (GOLDEN / fname).read_bytes()
+        eq(research.build_prompt(*args, dev=dev).encode("utf-8"), old, fname)
+        eq(research.build_prompt(*args).encode("utf-8"), old, fname + " (default device)")
+
+
+@test
+def research_prompt_other_devices():
+    p = research.build_prompt("G", None, "ini", {"a": "1"}, dev=device.detect(ROOTS["steam_deck_lcd"]))
+    assert "Steam Deck LCD" in p and "1280x800 a 60 Hz" in p and "perfiles para la Steam Deck:" in p, p
+    assert "60 FPS estables a 800p" in p and "(hasta 60 FPS si el juego lo permite)" in p, p
+    assert "Ally X" not in p, p  # ("guías de Steam Deck/ROG Ally" is only a search hint)
+    p = research.build_prompt("G", None, "ini", {"a": "1"}, dev=device.detect(ROOTS["unknown"]))
+    assert "perfiles para esta consola:" in p and "1920x1200" in p, p
+
+
+@test
+def bundled_profiles_marked_for_ally_x():
+    import json
+    files = sorted((REPO / "profiles").glob("*.json"))
+    assert files
+    for f in files:
+        eq(json.loads(f.read_text(encoding="utf-8")).get("device"), "rog_ally_x", f.name)
+
+
+@test
+def research_profile_stamped_with_device():
+    spec = {"file": "x.ini", "format": "ini", "keys": ["S/a"]}
+    data = {"presets": {"bateria": {"summary": "s", "target_fps": 40, "tdp_w": 10,
+                                    "changes": [{"key": "S/a", "value": "1", "label": "A"}]}}}
+    prof, _ = research.to_profile(1, "G", spec, {"S/a": "0"}, data)
+    eq(prof["device"], "rog_ally_x")
+
+
+# ------------------------------------------------------------------ main.py with a stub decky
+
+def import_main():
+    if "main" in sys.modules:
+        return sys.modules["main"]
+    home = TMP / "home"
+    stub = types.ModuleType("decky")
+
+    class Log:
+        def __getattr__(self, _):
+            return lambda *a, **k: None
+    stub.logger = Log()
+    stub.DECKY_PLUGIN_DIR = str(REPO)
+    for k in ("SETTINGS", "RUNTIME", "LOG"):
+        d = TMP / "decky" / k.lower()
+        d.mkdir(parents=True, exist_ok=True)
+        setattr(stub, f"DECKY_PLUGIN_{k}_DIR", str(d))
+    home.mkdir(exist_ok=True)
+    stub.DECKY_USER_HOME = str(home)
+    stub.DECKY_USER = "deck"
+
+    async def emit(*a, **k):
+        pass
+    stub.emit = emit
+    sys.modules["decky"] = stub
+    sys.path.insert(0, str(REPO))
+    import main
+    return main
+
+
+@test
+def main_sensors_and_get_device():
+    main = import_main()
+    eq(main._TDP_HELPER, None, "no root helper when not root")
+    eq(main._tdp_backend(), "asus-armoury", "boot-time detection by path (Ally X sysroot)")
+    eq(main._battery(), sensors.battery(ROOTS["rog_ally_x"]))
+    eq(main._apu_watts(), 5.818)
+    eq(main._apu_temp(), 38.375)
+    dev = asyncio.run(main.Plugin().get_device())
+    eq(dev["id"], "rog_ally_x")
+    eq(dev["max_hz"], 120)
+
+
+def run():
+    failed = 0
+    for fn in TESTS:
+        try:
+            fn()
+            print(f"ok    {fn.__name__}")
+        except Exception:
+            failed += 1
+            print(f"FAIL  {fn.__name__}")
+            traceback.print_exc()
+    shutil.rmtree(TMP, ignore_errors=True)
+    print(f"\n{len(TESTS) - failed}/{len(TESTS)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())

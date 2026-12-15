@@ -7,6 +7,8 @@ Unreal Engine — GameUserSettings.ini
 """
 import re
 
+from . import device, i18n
+
 UE_LEVEL = {0: "Bajo", 1: "Medio", 2: "Alto", 3: "Épico", 4: "Cinemático"}
 UE_GROUP_LABEL = {
     "ViewDistanceQuality": "Distancia de visión",
@@ -22,17 +24,34 @@ UE_GROUP_LABEL = {
     "LandscapeQuality": "Terreno",
 }
 
-# Profiles for the ROG Ally X (Z1 Extreme, 1920x1080). Default level + exceptions.
+# Profiles tuned on the ROG Ally X (Z1 Extreme, 1920x1080). Default level + exceptions.
+# Resolution comes from the device: low (bateria, rendimiento) or native (equilibrado, calidad); see configure().
 UE_PRESETS = {
-    "bateria": {"level": 0, "over": {"TextureQuality": 1}, "res": (1280, 720), "rq": 100, "fps": 40,
-                "summary": "Unreal: todo en Bajo (texturas Medio), 720p y 40 FPS para alargar la batería."},
-    "equilibrado": {"level": 1, "over": {"TextureQuality": 2}, "res": (1920, 1080), "rq": 67, "fps": 60,
-                    "summary": "Unreal: calidad Media, texturas Alto, 1080p con resolución interna al 67 % y 60 FPS."},
-    "rendimiento": {"level": 0, "over": {"TextureQuality": 2, "ViewDistanceQuality": 1}, "res": (1280, 720), "rq": 100,
-                    "fps": 0, "summary": "Unreal: Bajo (texturas Alto), 720p y sin límite de FPS para máxima fluidez."},
-    "calidad": {"level": 2, "over": {"ShadowQuality": 1, "GlobalIlluminationQuality": 1}, "res": (1920, 1080),
-                "rq": 100, "fps": 45, "summary": "Unreal: calidad Alta (sombras e iluminación en Medio), 1080p y 45 FPS."},
+    "bateria": {"level": 0, "over": {"TextureQuality": 1}, "rq": 100, "fps": 40},
+    "equilibrado": {"level": 1, "over": {"TextureQuality": 2}, "rq": 67, "fps": 60},
+    "rendimiento": {"level": 0, "over": {"TextureQuality": 2, "ViewDistanceQuality": 1}, "rq": 100, "fps": 0},
+    "calidad": {"level": 2, "over": {"ShadowQuality": 1, "GlobalIlluminationQuality": 1}, "rq": 100, "fps": 45},
 }
+LOW_RES_PRESETS = ("bateria", "rendimiento")
+_res_vars = {}
+
+
+def res_vars() -> dict:
+    """{low}/{high} placeholders of the summary.unreal.* texts: heights of the device's resolutions (720/1080)."""
+    return dict(_res_vars)
+
+
+def configure(dev: dict | None = None):
+    """Fill each preset's "res" and Spanish "summary" from the device (in place: other modules keep the dict)."""
+    dev = dev or device.detect()
+    low, native = tuple(dev["res_low"]), tuple(dev["res_native"])
+    _res_vars.update(low=low[1], high=native[1])
+    for k, cfg in UE_PRESETS.items():
+        cfg["res"] = low if k in LOW_RES_PRESETS else native
+        cfg["summary"] = i18n.ES[f"summary.unreal.{k}"].format(**_res_vars)
+
+
+configure()
 
 
 # Names the bundled profiles use for the groups (the game's English name or the Spanish label)

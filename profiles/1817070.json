@@ -1,6 +1,7 @@
 {
   "appid": 1817070,
   "name": "Marvel's Spider-Man Remastered",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_11",

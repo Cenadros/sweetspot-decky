@@ -1,6 +1,7 @@
 {
   "appid": 2446852746,
   "name": "Diablo IV (Battle.net)",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_hotfix",

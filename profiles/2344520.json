@@ -1,6 +1,7 @@
 {
   "appid": 2344520,
   "name": "Diablo IV",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_hotfix",

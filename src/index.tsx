@@ -95,7 +95,26 @@ interface Profile {
   presets?: Partial<Record<PresetKey, Preset>>;
   confidence?: string;
   _source?: string;
+  /** Device id the bundled profile was tuned for (e.g. "rog_ally_x"). */
+  device?: string;
 }
+
+/** The handheld SweetSpot runs on (backend `get_device`). */
+interface Device {
+  id: string;
+  name: string;
+  vendor: string;
+  screen: [number, number];
+  max_hz: number;
+  res_low: [number, number];
+  res_native: [number, number];
+  tdp_backend: "asus-armoury" | "steam" | "lenovo" | null;
+  apu: "amd" | "intel";
+  known: boolean;
+}
+
+// Display names of the devices bundled profiles can be made for
+const DEVICE_NAMES: Record<string, string> = { rog_ally_x: "ROG Ally X" };
 
 interface GameInfo {
   appid: number;
@@ -135,6 +154,10 @@ const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleStr
 // Number as-is, with a decimal comma in Spanish
 const decStr = (n: number) => (lang === "es" ? String(n).replace(".", ",") : String(n));
 const TARGET_CHOICES = [30, 40, 45, 60, 90];
+const getDevice = callable<[], Device>("get_device");
+let deviceCache: Device | null = null;
+/** FPS targets the screen can show (all of them until the device is known). */
+const fpsChoices = (dev: Device | null) => TARGET_CHOICES.filter((f) => !dev || f <= dev.max_hz);
 const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
   "apply_graphics"
 );
@@ -362,6 +385,16 @@ function Content() {
     };
   }, []);
   const [autoMode, setAutoMode] = useState<boolean | null>(null);
+  const [dev, setDev] = useState<Device | null>(deviceCache);
+  useEffect(() => {
+    if (deviceCache) return;
+    getDevice()
+      .then((d) => {
+        deviceCache = d;
+        setDev(d);
+      })
+      .catch(() => {});
+  }, []);
   const [pdcTokens, setPdcTokens] = useState<string[]>([]);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
 
@@ -485,6 +518,8 @@ function Content() {
   const p = info.profile;
   const preset: PresetKey = PRESETS[presetIdx];
   const pr = p?.presets?.[preset];
+  // Bundled profile tuned on another handheld (auto and research profiles are made on this one)
+  const otherDevice = p?.device && dev && p.device !== dev.id ? DEVICE_NAMES[p.device] ?? p.device : null;
   const rec = p?.proton?.recommended ?? "";
   const recIsCustom = rec && !rec.startsWith("proton_") && !OFFICIAL_TOOL_NAMES[rec];
   const recMissing = recIsCustom && !customTools.includes(rec);
@@ -653,7 +688,7 @@ function Content() {
       <div className="aa-sub">{t("goal.title")}</div>
       <Focusable className="aa-goal" flow-children="row">
         <span className="aa-goal-k">FPS</span>
-        {TARGET_CHOICES.map((f) => (
+        {fpsChoices(dev).map((f) => (
           <Focusable key={f} className={"aa-chip" + (G === f ? " aa-chip-on" : "")}
             onActivate={() => doGoal(f, goalH)} onClick={() => doGoal(f, goalH)}>
             {f}
@@ -748,7 +783,7 @@ function Content() {
           )}
         </>
       ) : goalAnswer?.kind === "no" ? (() => {
-        const lower = TARGET_CHOICES.filter((x) => x <= goalAnswer.maxFps).pop();
+        const lower = fpsChoices(dev).filter((x) => x <= goalAnswer.maxFps).pop();
         return (
           <>
             <div className="aa-note aa-pad">
@@ -1198,6 +1233,9 @@ function Content() {
                   </span>
                   <span className="aa-batt-src">{drawFor(preset)!.measured ? t("common.measured") : t("common.estimated")}</span>
                 </div>
+              )}
+              {otherDevice && !pr.captured_at && (
+                <div className="aa-note">{t("profile.otherDevice", { device: otherDevice })}</div>
               )}
               {(pr.summary || pr.captured_at) && (
                 <div className="aa-note">

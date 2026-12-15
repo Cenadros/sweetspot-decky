@@ -84,6 +84,7 @@ export const es = {
 
   // Profile tab
   "profile.pickManually": "O elige a mano",
+  "profile.otherDevice": "Perfil pensado para {device}: revisa la resolución",
   "profile.stat.resolution": "Resolución",
   "profile.stat.upscaling": "Escalado",
   "profile.battery.of": "de batería",

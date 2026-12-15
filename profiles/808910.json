@@ -1,6 +1,7 @@
 {
   "appid": 808910,
   "name": "STAR WARS™ Episode I Racer",
+  "device": "rog_ally_x",
   "config_location": {
     "path": "{install}/data/config/current/video.cfg",
     "format": "kv",
