@@ -1,0 +1,153 @@
+{
+  "appid": 4078430,
+  "name": "STAR WARS: Galactic Racer",
+  "proton": {
+    "use": true,
+    "recommended": "proton_11",
+    "alternatives": [
+      "proton_experimental"
+    ],
+    "reason": "Deck Verified de lanzamiento y ProtonDB Gold; las pruebas de GamingOnLinux en SteamOS se hicieron con Proton 11.",
+    "known_issues": [
+      "El overlay social del juego no funciona en Proton (abre pero no muestra nada; B devuelve el control)",
+      "Caídas a un dígito de fps que no se recuperan al cambiar el foco entre apps; evitar overlay de Steam/capturas/monitor de rendimiento",
+      "Tirones de compilación de shaders en las primeras carreras",
+      "Usa Denuvo: cambiar mucho de versión de Proton puede contar como activaciones",
+      "UE5 con Lumen por hardware: muy exigente en APUs"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "No se conocen opciones necesarias."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 30,
+      "tdp_w": 15,
+      "resolution": "1280x720",
+      "upscaling": "FSR Rendimiento",
+      "summary": "Todo en Bajo a 720p con FSR Rendimiento y límite de 30 fps; el Steam Deck apenas sostiene 30 a 20 W, extrapolado al Ally X a 15 W.",
+      "settings": {
+        "Anti-Aliasing Quality": "Bajo",
+        "Foliage Quality": "Bajo",
+        "Global Illumination Quality": "Bajo",
+        "Landscape Quality": "Bajo",
+        "Post Process Quality": "Bajo",
+        "Reflection Quality": "Bajo",
+        "Shader Quality": "Bajo",
+        "Shadow Quality": "Bajo",
+        "Visual Effects Quality": "Bajo",
+        "Texture Quality": "Bajo",
+        "View Distance Quality": "Bajo",
+        "Display Resolution": "1280x720",
+        "Display Mode": "Windowed Fullscreen",
+        "Target Framerate": "30",
+        "Resolution Scaling": "AMD FSR",
+        "Resolution Scaling Quality Mode": "Rendimiento",
+        "Frame Generation": "Desactivado",
+        "VSync": "Desactivado",
+        "Motion Blur": "Activado"
+      },
+      "files": []
+    },
+    "equilibrado": {
+      "target_fps": 45,
+      "tdp_w": 25,
+      "resolution": "1920x1080",
+      "upscaling": "FSR Rendimiento",
+      "summary": "Calidad Media (texturas Alto) a 1080p con FSR Rendimiento, objetivo 45 FPS. Medido en la Ally X a 25 W: 48 FPS en prueba corta, 43 en una partida de 12 min; está justo.",
+      "settings": {
+        "Anti-Aliasing Quality": "Medio",
+        "Foliage Quality": "Medio",
+        "Global Illumination Quality": "Medio",
+        "Landscape Quality": "Medio",
+        "Post Process Quality": "Medio",
+        "Reflection Quality": "Medio",
+        "Shader Quality": "Medio",
+        "Shadow Quality": "Medio",
+        "Visual Effects Quality": "Medio",
+        "Texture Quality": "Alto",
+        "View Distance Quality": "Medio",
+        "Display Resolution": "1920x1080",
+        "Display Mode": "Windowed Fullscreen",
+        "Target Framerate": "Sin límite (limitar a 45 desde Steam)",
+        "Resolution Scaling": "AMD FSR",
+        "Resolution Scaling Quality Mode": "Rendimiento",
+        "Frame Generation": "Desactivado",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "rendimiento": {
+      "target_fps": 90,
+      "tdp_w": 30,
+      "resolution": "1280x720",
+      "upscaling": "FSR Rendimiento + Frame Generation",
+      "summary": "Bajo a 720p con FSR Rendimiento y FSR Frame Generation (base ~50-60 fps) hacia 90 fps con VRR; mayor latencia.",
+      "settings": {
+        "Anti-Aliasing Quality": "Bajo",
+        "Foliage Quality": "Bajo",
+        "Global Illumination Quality": "Bajo",
+        "Landscape Quality": "Bajo",
+        "Post Process Quality": "Bajo",
+        "Reflection Quality": "Bajo",
+        "Shader Quality": "Bajo",
+        "Shadow Quality": "Bajo",
+        "Visual Effects Quality": "Bajo",
+        "Texture Quality": "Bajo",
+        "View Distance Quality": "Bajo",
+        "Display Resolution": "1280x720",
+        "Display Mode": "Windowed Fullscreen",
+        "Target Framerate": "90",
+        "Resolution Scaling": "AMD FSR",
+        "Resolution Scaling Quality Mode": "Rendimiento",
+        "Frame Generation": "AMD FSR FG",
+        "VSync": "Desactivado",
+        "Motion Blur": "Desactivado"
+      },
+      "files": []
+    },
+    "calidad": {
+      "target_fps": 40,
+      "tdp_w": 30,
+      "resolution": "1920x1080",
+      "upscaling": "FSR Equilibrado",
+      "summary": "Medio a 1080p con FSR Equilibrado, limitado a 40 fps; estimación sin datos del Ally X.",
+      "settings": {
+        "Anti-Aliasing Quality": "Medio",
+        "Foliage Quality": "Medio",
+        "Global Illumination Quality": "Bajo",
+        "Landscape Quality": "Medio",
+        "Post Process Quality": "Medio",
+        "Reflection Quality": "Medio",
+        "Shader Quality": "Medio",
+        "Shadow Quality": "Bajo",
+        "Visual Effects Quality": "Medio",
+        "Texture Quality": "Medio",
+        "View Distance Quality": "Medio",
+        "Display Resolution": "1920x1080",
+        "Display Mode": "Windowed Fullscreen",
+        "Target Framerate": "Sin límite (limitar a 40 desde Steam)",
+        "Resolution Scaling": "AMD FSR",
+        "Resolution Scaling Quality Mode": "Equilibrado",
+        "Frame Generation": "Desactivado",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    }
+  },
+  "config_location": {
+    "path": "%LOCALAPPDATA%\\StarWarsGalacticRacer\\Saved\\Config\\Windows\\GameUserSettings.ini",
+    "format": "ini",
+    "notes": "PCGamingWiki solo indica %LOCALAPPDATA%\\StarWarsGalacticRacer\\Saved\\; la subruta Config\\Windows\\GameUserSettings.ini (o WinGDK) es la convención de Unreal Engine 5, no verificada. Steam Cloud activo para partidas."
+  },
+  "adapter_verified": false,
+  "confidence": "baja",
+  "sources": [
+    "https://www.protondb.com/app/4078430",
+    "https://steamdeckhq.com/game-reviews/steam-deck/star-wars-galactic-racer/",
+    "https://gamingonlinux.com/2026/10/star-wars-galactic-racer-is-out-now-running-quite-nicely-on-steamos-linux",
+    "https://twistedvoxel.com/star-wars-galactic-racer-best-settings-guide-pc-steam-deck/",
+    "https://www.pcgamingwiki.com/wiki/Star_Wars:_Galactic_Racer"
+  ]
+}

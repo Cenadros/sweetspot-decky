@@ -1,0 +1,93 @@
+{
+  "appid": 1663850,
+  "name": "REPLACED",
+  "proton": {
+    "use": true,
+    "recommended": "proton_11",
+    "alternatives": [
+      "proton_experimental",
+      "proton_10"
+    ],
+    "reason": "Juego Unity 6 en DX11, Deck Verified y ProtonDB Platinum (35 informes); cualquier Proton reciente funciona, se elige el estable más nuevo.",
+    "known_issues": [
+      "Pocos informes específicos; sin datos del Ally X",
+      "Sin opciones de reescalado ni filtrado anisotrópico",
+      "El modo de 40 Hz del Deck se notaba irregular porque el juego apunta a 60 (en el Ally X usar 60/120 con VRR)"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "No se conocen opciones necesarias."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 40,
+      "tdp_w": 10,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "Juego 2.5D ligero: 1080p con límite de 40 fps y TDP bajo; extrapolado del Steam Deck (30 fps a ~8 W).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Límite de FPS": "30 (limitar a 40 desde Steam)",
+        "VSync": "Desactivado",
+        "Calidad gráfica": "Media"
+      },
+      "files": []
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 15,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "1080p a 60 fps fijos con calidad alta; extrapolado de Steam Deck (60 estables en OLED con ajustes reducidos).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Límite de FPS": "60",
+        "VSync": "Desactivado",
+        "Calidad gráfica": "Alta"
+      },
+      "files": []
+    },
+    "rendimiento": {
+      "target_fps": 120,
+      "tdp_w": 25,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "Límite de 120 fps del juego con VRR; probablemente alcanzable (sin confirmar).",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Límite de FPS": "120",
+        "VSync": "Desactivado",
+        "Calidad gráfica": "Media"
+      },
+      "files": []
+    },
+    "calidad": {
+      "target_fps": 60,
+      "tdp_w": 20,
+      "resolution": "1920x1080",
+      "upscaling": "ninguno",
+      "summary": "Máxima calidad a 1080p; se espera que mantenga 60 fps, por lo que no se baja a 45.",
+      "settings": {
+        "Resolución": "1920x1080",
+        "Límite de FPS": "60",
+        "VSync": "Desactivado",
+        "Calidad gráfica": "Máxima"
+      },
+      "files": []
+    }
+  },
+  "config_location": {
+    "path": "%USERPROFILE%\\AppData\\LocalLow\\SadCatStudios\\Replaced\\saves\\<uid>\\settings.json",
+    "format": "json",
+    "notes": "Ruta según PCGamingWiki. Opciones de límite de FPS del juego: Off, 30, 60, 100, 120, 144, 240. Nombres de los ajustes de calidad no verificados. Steam Cloud activo."
+  },
+  "adapter_verified": false,
+  "confidence": "baja",
+  "sources": [
+    "https://www.protondb.com/app/1663850",
+    "https://www.pcgamingwiki.com/wiki/Replaced",
+    "https://nichegamer.com/reviews/replaced-review/",
+    "https://www.theouterhaven.net/replaced-review/"
+  ]
+}

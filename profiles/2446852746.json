@@ -1,0 +1,1630 @@
+{
+  "appid": 2446852746,
+  "name": "Diablo IV (Battle.net)",
+  "proton": {
+    "use": true,
+    "recommended": "proton_hotfix",
+    "alternatives": [
+      "GE-Proton10-34",
+      "proton_experimental"
+    ],
+    "reason": "Verificado en tu Ally X (14-dic-2026): con Proton 11 el juego se cerraba al cargar tras elegir personaje; con Proton Hotfix funciona.",
+    "known_issues": [
+      "Requiere conexión y cuenta Battle.net vinculada",
+      "Tirones al cargar zonas nuevas por memoria de vídeo; Ultra no recomendado",
+      "FSR 4.1 (Temporada 15) no está soportado oficialmente en APUs RDNA3; usar FSR 2/3"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "No se requieren opciones con Proton Hotfix."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 40,
+      "tdp_w": 13,
+      "resolution": "1920x1080",
+      "upscaling": "FSR Rendimiento",
+      "summary": "Preajuste Bajo con FSR Rendimiento y 40 fps; extrapolado de la guía ASUS (Ally Z1E en modo Performance ~60 fps con FSR Equilibrado).",
+      "settings": {
+        "Preajuste": "Personalizado",
+        "Calidad de texturas": "Medio",
+        "Filtrado anisotrópico": "8x",
+        "Calidad de sombreadores": "Bajo",
+        "Complejidad geométrica": "Bajo",
+        "Detalle del terreno": "Bajo",
+        "Objetos decorativos": "Bajo",
+        "Calidad de la niebla": "Bajo",
+        "Calidad del pelaje": "Bajo",
+        "Calidad de reflejos": "Bajo",
+        "Reflejos en pantalla (SSR)": "Desactivado",
+        "Suavizado de bordes": "Alto",
+        "Oclusión ambiental": "Desactivado",
+        "Calidad de sombras": "Bajo",
+        "Sombras de contacto": "Bajo",
+        "Calidad de partículas": "Bajo",
+        "Simulación de agua": "Bajo",
+        "Calidad de física": "Alto",
+        "Distorsión": "Desactivado",
+        "Efectos ligeros (Low FX)": "Activado",
+        "Límite de FPS": "40",
+        "VSync": "Desactivado",
+        "Trazado de rayos": "Desactivado",
+        "Escalado": "AMD FSR 2",
+        "Modo de calidad FSR": "Rendimiento",
+        "Resolución": "1920×1080"
+      },
+      "files": [
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LimitForegroundFPS",
+          "value": "\"1\"",
+          "label": "Activar límite de FPS",
+          "setting": "Activar límite de FPS",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "MaxForegroundFPS",
+          "value": "\"40\"",
+          "label": "Límite de FPS",
+          "setting": "Límite de FPS"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Vsync",
+          "value": "\"0\"",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Raytracing",
+          "value": "\"0\"",
+          "label": "Trazado de rayos",
+          "setting": "Trazado de rayos",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeWidth",
+          "value": "\"1920\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeHeight",
+          "value": "\"1080\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "QualityPreset",
+          "value": "\"8\"",
+          "label": "Preajuste de calidad",
+          "setting": "Preajuste",
+          "editable": false,
+          "options": {
+            "8": "Personalizado"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureQuality",
+          "value": "\"1\"",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureFilterQuality",
+          "value": "\"3\"",
+          "label": "Filtrado anisotrópico",
+          "setting": "Filtrado anisotrópico",
+          "options": {
+            "0": "1x",
+            "1": "2x",
+            "2": "4x",
+            "3": "8x",
+            "4": "16x"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShaderQuality",
+          "value": "\"0\"",
+          "label": "Calidad de sombreadores",
+          "setting": "Calidad de sombreadores",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GeoComplexity",
+          "value": "\"0\"",
+          "label": "Complejidad geométrica",
+          "setting": "Complejidad geométrica",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "HeightFieldGeometryDetail",
+          "value": "\"0\"",
+          "label": "Detalle del terreno",
+          "setting": "Detalle del terreno",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ClutterQuality",
+          "value": "\"1\"",
+          "label": "Objetos decorativos",
+          "setting": "Objetos decorativos",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FogQuality",
+          "value": "\"0\"",
+          "label": "Calidad de la niebla",
+          "setting": "Calidad de la niebla",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FurQuality",
+          "value": "\"0\"",
+          "label": "Calidad del pelaje",
+          "setting": "Calidad del pelaje",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ReflectionQuality",
+          "value": "\"0\"",
+          "label": "Calidad de reflejos",
+          "setting": "Calidad de reflejos",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Reflections",
+          "value": "\"0\"",
+          "label": "Reflejos en pantalla (SSR)",
+          "setting": "Reflejos en pantalla (SSR)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "AntialiasingQuality",
+          "value": "\"1\"",
+          "label": "Suavizado de bordes",
+          "setting": "Suavizado de bordes",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GTAOQuality",
+          "value": "\"0\"",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShadowQuality",
+          "value": "\"0\"",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "OcclusionShapesQuality",
+          "value": "\"0\"",
+          "label": "Sombras de contacto",
+          "setting": "Sombras de contacto",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ParticlesQuality",
+          "value": "\"0.000000\"",
+          "label": "Calidad de partículas",
+          "setting": "Calidad de partículas",
+          "options": {
+            "0.000000": "Bajo",
+            "0.500000": "Medio",
+            "1.000000": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "WaterSimQuality",
+          "value": "\"0\"",
+          "label": "Simulación de agua",
+          "setting": "Simulación de agua",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "PhysicsQuality",
+          "value": "\"2\"",
+          "label": "Calidad de física",
+          "setting": "Calidad de física",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Distortion",
+          "value": "\"0\"",
+          "label": "Distorsión",
+          "setting": "Distorsión",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LowFX",
+          "value": "\"1\"",
+          "label": "Efectos ligeros (Low FX)",
+          "setting": "Efectos ligeros (Low FX)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ResolutionScaling",
+          "value": "\"2\"",
+          "label": "Escalado",
+          "setting": "Escalado",
+          "options": {
+            "2": "AMD FSR 2"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FSR2",
+          "value": "\"1\"",
+          "label": "Modo de FSR",
+          "setting": "Modo de FSR",
+          "options": {
+            "0": "Ultra rendimiento",
+            "1": "Rendimiento",
+            "2": "Equilibrado",
+            "3": "Calidad"
+          }
+        }
+      ]
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 22,
+      "resolution": "1920x1080",
+      "upscaling": "FSR Equilibrado",
+      "summary": "Ajustes optimizados de ASUS con FSR Equilibrado: ~60 fps en mazmorras, algo menos en ciudad (dato Ally Z1E).",
+      "settings": {
+        "Preajuste": "Personalizado",
+        "Calidad de texturas": "Alto",
+        "Filtrado anisotrópico": "8x",
+        "Calidad de sombreadores": "Bajo",
+        "Complejidad geométrica": "Medio",
+        "Detalle del terreno": "Bajo",
+        "Objetos decorativos": "Bajo",
+        "Calidad de la niebla": "Bajo",
+        "Calidad del pelaje": "Bajo",
+        "Calidad de reflejos": "Bajo",
+        "Reflejos en pantalla (SSR)": "Desactivado",
+        "Suavizado de bordes": "Alto",
+        "Oclusión ambiental": "Bajo",
+        "Calidad de sombras": "Bajo",
+        "Sombras de contacto": "Bajo",
+        "Calidad de partículas": "Medio",
+        "Simulación de agua": "Alto",
+        "Calidad de física": "Alto",
+        "Distorsión": "Activado",
+        "Efectos ligeros (Low FX)": "Activado",
+        "Límite de FPS": "60",
+        "VSync": "Desactivado",
+        "Trazado de rayos": "Desactivado",
+        "Escalado": "AMD FSR 2",
+        "Modo de calidad FSR": "Equilibrado",
+        "Resolución": "1920×1080"
+      },
+      "files": [
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LimitForegroundFPS",
+          "value": "\"1\"",
+          "label": "Activar límite de FPS",
+          "setting": "Activar límite de FPS",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "MaxForegroundFPS",
+          "value": "\"60\"",
+          "label": "Límite de FPS",
+          "setting": "Límite de FPS"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Vsync",
+          "value": "\"0\"",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Raytracing",
+          "value": "\"0\"",
+          "label": "Trazado de rayos",
+          "setting": "Trazado de rayos",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeWidth",
+          "value": "\"1920\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeHeight",
+          "value": "\"1080\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "QualityPreset",
+          "value": "\"8\"",
+          "label": "Preajuste de calidad",
+          "setting": "Preajuste",
+          "editable": false,
+          "options": {
+            "8": "Personalizado"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureQuality",
+          "value": "\"2\"",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureFilterQuality",
+          "value": "\"3\"",
+          "label": "Filtrado anisotrópico",
+          "setting": "Filtrado anisotrópico",
+          "options": {
+            "0": "1x",
+            "1": "2x",
+            "2": "4x",
+            "3": "8x",
+            "4": "16x"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShaderQuality",
+          "value": "\"0\"",
+          "label": "Calidad de sombreadores",
+          "setting": "Calidad de sombreadores",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GeoComplexity",
+          "value": "\"1\"",
+          "label": "Complejidad geométrica",
+          "setting": "Complejidad geométrica",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "HeightFieldGeometryDetail",
+          "value": "\"0\"",
+          "label": "Detalle del terreno",
+          "setting": "Detalle del terreno",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ClutterQuality",
+          "value": "\"1\"",
+          "label": "Objetos decorativos",
+          "setting": "Objetos decorativos",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FogQuality",
+          "value": "\"0\"",
+          "label": "Calidad de la niebla",
+          "setting": "Calidad de la niebla",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FurQuality",
+          "value": "\"0\"",
+          "label": "Calidad del pelaje",
+          "setting": "Calidad del pelaje",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ReflectionQuality",
+          "value": "\"0\"",
+          "label": "Calidad de reflejos",
+          "setting": "Calidad de reflejos",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Reflections",
+          "value": "\"0\"",
+          "label": "Reflejos en pantalla (SSR)",
+          "setting": "Reflejos en pantalla (SSR)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "AntialiasingQuality",
+          "value": "\"1\"",
+          "label": "Suavizado de bordes",
+          "setting": "Suavizado de bordes",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GTAOQuality",
+          "value": "\"1\"",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShadowQuality",
+          "value": "\"0\"",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "OcclusionShapesQuality",
+          "value": "\"0\"",
+          "label": "Sombras de contacto",
+          "setting": "Sombras de contacto",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ParticlesQuality",
+          "value": "\"0.500000\"",
+          "label": "Calidad de partículas",
+          "setting": "Calidad de partículas",
+          "options": {
+            "0.000000": "Bajo",
+            "0.500000": "Medio",
+            "1.000000": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "WaterSimQuality",
+          "value": "\"1\"",
+          "label": "Simulación de agua",
+          "setting": "Simulación de agua",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "PhysicsQuality",
+          "value": "\"2\"",
+          "label": "Calidad de física",
+          "setting": "Calidad de física",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Distortion",
+          "value": "\"1\"",
+          "label": "Distorsión",
+          "setting": "Distorsión",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LowFX",
+          "value": "\"1\"",
+          "label": "Efectos ligeros (Low FX)",
+          "setting": "Efectos ligeros (Low FX)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ResolutionScaling",
+          "value": "\"2\"",
+          "label": "Escalado",
+          "setting": "Escalado",
+          "options": {
+            "2": "AMD FSR 2"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FSR2",
+          "value": "\"2\"",
+          "label": "Modo de FSR",
+          "setting": "Modo de FSR",
+          "options": {
+            "0": "Ultra rendimiento",
+            "1": "Rendimiento",
+            "2": "Equilibrado",
+            "3": "Calidad"
+          }
+        }
+      ]
+    },
+    "rendimiento": {
+      "target_fps": 90,
+      "tdp_w": 30,
+      "resolution": "1920x1080",
+      "upscaling": "FSR Rendimiento",
+      "summary": "Preajuste Bajo con FSR Rendimiento sin límite y VRR; ~80-90 fps en mazmorras estimados, ciudades limitadas por CPU.",
+      "settings": {
+        "Preajuste": "Personalizado",
+        "Calidad de texturas": "Alto",
+        "Filtrado anisotrópico": "8x",
+        "Calidad de sombreadores": "Bajo",
+        "Complejidad geométrica": "Bajo",
+        "Detalle del terreno": "Bajo",
+        "Objetos decorativos": "Bajo",
+        "Calidad de la niebla": "Bajo",
+        "Calidad del pelaje": "Bajo",
+        "Calidad de reflejos": "Bajo",
+        "Reflejos en pantalla (SSR)": "Desactivado",
+        "Suavizado de bordes": "Alto",
+        "Oclusión ambiental": "Bajo",
+        "Calidad de sombras": "Bajo",
+        "Sombras de contacto": "Bajo",
+        "Calidad de partículas": "Medio",
+        "Simulación de agua": "Alto",
+        "Calidad de física": "Alto",
+        "Distorsión": "Desactivado",
+        "Efectos ligeros (Low FX)": "Activado",
+        "Límite de FPS": "90",
+        "VSync": "Desactivado",
+        "Trazado de rayos": "Desactivado",
+        "Escalado": "AMD FSR 2",
+        "Modo de calidad FSR": "Rendimiento",
+        "Resolución": "1920×1080"
+      },
+      "files": [
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LimitForegroundFPS",
+          "value": "\"1\"",
+          "label": "Activar límite de FPS",
+          "setting": "Activar límite de FPS",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "MaxForegroundFPS",
+          "value": "\"90\"",
+          "label": "Límite de FPS",
+          "setting": "Límite de FPS"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Vsync",
+          "value": "\"0\"",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Raytracing",
+          "value": "\"0\"",
+          "label": "Trazado de rayos",
+          "setting": "Trazado de rayos",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeWidth",
+          "value": "\"1920\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeHeight",
+          "value": "\"1080\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "QualityPreset",
+          "value": "\"8\"",
+          "label": "Preajuste de calidad",
+          "setting": "Preajuste",
+          "editable": false,
+          "options": {
+            "8": "Personalizado"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureQuality",
+          "value": "\"2\"",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureFilterQuality",
+          "value": "\"3\"",
+          "label": "Filtrado anisotrópico",
+          "setting": "Filtrado anisotrópico",
+          "options": {
+            "0": "1x",
+            "1": "2x",
+            "2": "4x",
+            "3": "8x",
+            "4": "16x"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShaderQuality",
+          "value": "\"0\"",
+          "label": "Calidad de sombreadores",
+          "setting": "Calidad de sombreadores",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GeoComplexity",
+          "value": "\"0\"",
+          "label": "Complejidad geométrica",
+          "setting": "Complejidad geométrica",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "HeightFieldGeometryDetail",
+          "value": "\"0\"",
+          "label": "Detalle del terreno",
+          "setting": "Detalle del terreno",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ClutterQuality",
+          "value": "\"1\"",
+          "label": "Objetos decorativos",
+          "setting": "Objetos decorativos",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FogQuality",
+          "value": "\"0\"",
+          "label": "Calidad de la niebla",
+          "setting": "Calidad de la niebla",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FurQuality",
+          "value": "\"0\"",
+          "label": "Calidad del pelaje",
+          "setting": "Calidad del pelaje",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ReflectionQuality",
+          "value": "\"0\"",
+          "label": "Calidad de reflejos",
+          "setting": "Calidad de reflejos",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Reflections",
+          "value": "\"0\"",
+          "label": "Reflejos en pantalla (SSR)",
+          "setting": "Reflejos en pantalla (SSR)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "AntialiasingQuality",
+          "value": "\"1\"",
+          "label": "Suavizado de bordes",
+          "setting": "Suavizado de bordes",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GTAOQuality",
+          "value": "\"1\"",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShadowQuality",
+          "value": "\"0\"",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "OcclusionShapesQuality",
+          "value": "\"0\"",
+          "label": "Sombras de contacto",
+          "setting": "Sombras de contacto",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ParticlesQuality",
+          "value": "\"0.500000\"",
+          "label": "Calidad de partículas",
+          "setting": "Calidad de partículas",
+          "options": {
+            "0.000000": "Bajo",
+            "0.500000": "Medio",
+            "1.000000": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "WaterSimQuality",
+          "value": "\"1\"",
+          "label": "Simulación de agua",
+          "setting": "Simulación de agua",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "PhysicsQuality",
+          "value": "\"2\"",
+          "label": "Calidad de física",
+          "setting": "Calidad de física",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Distortion",
+          "value": "\"0\"",
+          "label": "Distorsión",
+          "setting": "Distorsión",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LowFX",
+          "value": "\"1\"",
+          "label": "Efectos ligeros (Low FX)",
+          "setting": "Efectos ligeros (Low FX)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ResolutionScaling",
+          "value": "\"2\"",
+          "label": "Escalado",
+          "setting": "Escalado",
+          "options": {
+            "2": "AMD FSR 2"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FSR2",
+          "value": "\"1\"",
+          "label": "Modo de FSR",
+          "setting": "Modo de FSR",
+          "options": {
+            "0": "Ultra rendimiento",
+            "1": "Rendimiento",
+            "2": "Equilibrado",
+            "3": "Calidad"
+          }
+        }
+      ]
+    },
+    "calidad": {
+      "target_fps": 45,
+      "tdp_w": 25,
+      "resolution": "1920x1080",
+      "upscaling": "FSR Calidad",
+      "summary": "Preajuste Alto (nunca Ultra) con FSR Calidad, limitado a 45 fps; extrapolado del Ally Z1E.",
+      "settings": {
+        "Preajuste": "Personalizado",
+        "Calidad de texturas": "Alto",
+        "Filtrado anisotrópico": "8x",
+        "Calidad de sombreadores": "Alto",
+        "Complejidad geométrica": "Alto",
+        "Detalle del terreno": "Alto",
+        "Objetos decorativos": "Alto",
+        "Calidad de la niebla": "Medio",
+        "Calidad del pelaje": "Medio",
+        "Calidad de reflejos": "Alto",
+        "Reflejos en pantalla (SSR)": "Desactivado",
+        "Suavizado de bordes": "Alto",
+        "Oclusión ambiental": "Medio",
+        "Calidad de sombras": "Medio",
+        "Sombras de contacto": "Medio",
+        "Calidad de partículas": "Alto",
+        "Simulación de agua": "Alto",
+        "Calidad de física": "Alto",
+        "Distorsión": "Activado",
+        "Efectos ligeros (Low FX)": "Desactivado",
+        "Límite de FPS": "45",
+        "VSync": "Desactivado",
+        "Trazado de rayos": "Desactivado",
+        "Escalado": "AMD FSR 2",
+        "Modo de calidad FSR": "Calidad",
+        "Resolución": "1920×1080"
+      },
+      "files": [
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LimitForegroundFPS",
+          "value": "\"1\"",
+          "label": "Activar límite de FPS",
+          "setting": "Activar límite de FPS",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "MaxForegroundFPS",
+          "value": "\"45\"",
+          "label": "Límite de FPS",
+          "setting": "Límite de FPS"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Vsync",
+          "value": "\"0\"",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Raytracing",
+          "value": "\"0\"",
+          "label": "Trazado de rayos",
+          "setting": "Trazado de rayos",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeWidth",
+          "value": "\"1920\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "DisplayModeHeight",
+          "value": "\"1080\"",
+          "label": "Resolución 1920×1080",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "QualityPreset",
+          "value": "\"8\"",
+          "label": "Preajuste de calidad",
+          "setting": "Preajuste",
+          "editable": false,
+          "options": {
+            "8": "Personalizado"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureQuality",
+          "value": "\"2\"",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "TextureFilterQuality",
+          "value": "\"3\"",
+          "label": "Filtrado anisotrópico",
+          "setting": "Filtrado anisotrópico",
+          "options": {
+            "0": "1x",
+            "1": "2x",
+            "2": "4x",
+            "3": "8x",
+            "4": "16x"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShaderQuality",
+          "value": "\"2\"",
+          "label": "Calidad de sombreadores",
+          "setting": "Calidad de sombreadores",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GeoComplexity",
+          "value": "\"2\"",
+          "label": "Complejidad geométrica",
+          "setting": "Complejidad geométrica",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "HeightFieldGeometryDetail",
+          "value": "\"1\"",
+          "label": "Detalle del terreno",
+          "setting": "Detalle del terreno",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ClutterQuality",
+          "value": "\"3\"",
+          "label": "Objetos decorativos",
+          "setting": "Objetos decorativos",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FogQuality",
+          "value": "\"1\"",
+          "label": "Calidad de la niebla",
+          "setting": "Calidad de la niebla",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FurQuality",
+          "value": "\"1\"",
+          "label": "Calidad del pelaje",
+          "setting": "Calidad del pelaje",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ReflectionQuality",
+          "value": "\"1\"",
+          "label": "Calidad de reflejos",
+          "setting": "Calidad de reflejos",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Reflections",
+          "value": "\"0\"",
+          "label": "Reflejos en pantalla (SSR)",
+          "setting": "Reflejos en pantalla (SSR)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "AntialiasingQuality",
+          "value": "\"1\"",
+          "label": "Suavizado de bordes",
+          "setting": "Suavizado de bordes",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "GTAOQuality",
+          "value": "\"2\"",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "0": "Desactivado",
+            "1": "Bajo",
+            "2": "Medio",
+            "3": "Alto",
+            "4": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ShadowQuality",
+          "value": "\"1\"",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "OcclusionShapesQuality",
+          "value": "\"1\"",
+          "label": "Sombras de contacto",
+          "setting": "Sombras de contacto",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ParticlesQuality",
+          "value": "\"1.000000\"",
+          "label": "Calidad de partículas",
+          "setting": "Calidad de partículas",
+          "options": {
+            "0.000000": "Bajo",
+            "0.500000": "Medio",
+            "1.000000": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "WaterSimQuality",
+          "value": "\"1\"",
+          "label": "Simulación de agua",
+          "setting": "Simulación de agua",
+          "options": {
+            "0": "Bajo",
+            "1": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "PhysicsQuality",
+          "value": "\"2\"",
+          "label": "Calidad de física",
+          "setting": "Calidad de física",
+          "options": {
+            "0": "Bajo",
+            "1": "Medio",
+            "2": "Alto"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "Distortion",
+          "value": "\"1\"",
+          "label": "Distorsión",
+          "setting": "Distorsión",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "LowFX",
+          "value": "\"0\"",
+          "label": "Efectos ligeros (Low FX)",
+          "setting": "Efectos ligeros (Low FX)",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "ResolutionScaling",
+          "value": "\"2\"",
+          "label": "Escalado",
+          "setting": "Escalado",
+          "options": {
+            "2": "AMD FSR 2"
+          }
+        },
+        {
+          "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+          "format": "kv",
+          "key": "FSR2",
+          "value": "\"3\"",
+          "label": "Modo de FSR",
+          "setting": "Modo de FSR",
+          "options": {
+            "0": "Ultra rendimiento",
+            "1": "Rendimiento",
+            "2": "Equilibrado",
+            "3": "Calidad"
+          }
+        }
+      ]
+    }
+  },
+  "config_location": {
+    "path": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+    "format": "kv",
+    "notes": "Formato Clave \"valor\". Verificado en este equipo."
+  },
+  "adapter_verified": true,
+  "confidence": "alta",
+  "sources": [
+    "https://www.protondb.com/app/2344520",
+    "https://www.gamingonlinux.com/2026/07/valve-fixed-diablo-iv-on-linux-steamos-via-proton-hotfix/",
+    "https://rog.asus.com/articles/rog-ally/diablo-iv-on-the-rog-ally-performance-guide--best-settings/",
+    "https://www.gamingonlinux.com/2026/06/amd-release-fsr-upscaling-4-1-for-radeon-rx-7000-series-rdna-3/page=1/",
+    "https://www.pcgamingwiki.com/wiki/Diablo_IV"
+  ],
+  "capture": {
+    "file": "{user}/Documents/Diablo IV/LocalPrefs.txt",
+    "format": "kv",
+    "keys": [
+      "DisplayModeWindowMode",
+      "DisplayModeWidth",
+      "DisplayModeHeight",
+      "DisplayModeRefreshRate",
+      "DisplayModeMSAALevel",
+      "Vsync",
+      "LimitForegroundFPS",
+      "MaxForegroundFPS",
+      "LimitBackgroundFPS",
+      "MaxBackgroundFPS",
+      "LimitCutsceneFPS",
+      "ChromaticAberration",
+      "Sharpen",
+      "SharpenFSR2",
+      "SharpenFSR",
+      "SharpenFSR3",
+      "SharpenFSR4",
+      "SharpenXeSS",
+      "SharpenDLSS",
+      "QualityPreset",
+      "TextureQuality",
+      "TextureFilterQuality",
+      "ShadowQuality",
+      "FogQuality",
+      "PhysicsQuality",
+      "ParticlesQuality",
+      "ClutterQuality",
+      "FurQuality",
+      "GTAOQuality",
+      "AntialiasingQuality",
+      "WaterSimQuality",
+      "ShaderQuality",
+      "ReflectionQuality",
+      "GeoComplexity",
+      "HeightFieldGeometryDetail",
+      "LowFX",
+      "Reflections",
+      "OcclusionShapesQuality",
+      "Raytracing",
+      "RaytracedShadowsQuality",
+      "RaytracedReflectionsQuality",
+      "RaytracedFoliage",
+      "RaytracedParticles",
+      "Distortion",
+      "ResolutionScaling",
+      "FSR",
+      "FSR2",
+      "FSR3",
+      "FSR4",
+      "FSR_FG",
+      "AntiLag2",
+      "XeSS",
+      "XeSS_FG",
+      "DLSS",
+      "DLSSG",
+      "Reflex",
+      "XeLL",
+      "RenderResolutionScale",
+      "DisableTrilinearFiltering",
+      "FullResReflections",
+      "ViewDistance"
+    ]
+  },
+  "mapping_verified": "Escalas comprobadas en el menú del juego el 14-dic-2026 (v3.3.0)."
+}

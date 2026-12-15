@@ -1,0 +1,234 @@
+"""«Investigar este juego»: Claude Code (cuenta del usuario) convierte el archivo de ajustes descubierto en 4 perfiles.
+
+Seguridad: modo seguro, sin herramientas de archivos ni comandos (solo WebSearch/WebFetch), carpeta de trabajo vacía,
+sin guardar la sesión. Solo se envían el nombre del juego, el motor y las claves gráficas con sus valores actuales.
+Todo lo que vuelve se valida: solo se aceptan claves que existen en el archivo y valores del mismo tipo.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+
+PRESETS = ["bateria", "equilibrado", "rendimiento", "calidad"]
+
+PRESET_GOALS = {
+    "bateria": "máxima autonomía: 40 FPS (o 30 si no llega), resolución/escala baja, efectos caros apagados",
+    "equilibrado": "60 FPS estables a 1080p (con escalado FSR/temporal si el juego lo tiene), calidad media",
+    "rendimiento": "la máxima fluidez posible (90-120 FPS si el juego lo permite), gráficos bajos",
+    "calidad": "la mejor imagen que aguante 40-45 FPS estables",
+}
+
+SCHEMA = {
+    "type": "object",
+    "required": ["presets", "confidence", "sources"],
+    "properties": {
+        "confidence": {"type": "string", "enum": ["alta", "media", "baja"]},
+        "sources": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+        "notes": {"type": "string"},
+        "presets": {
+            "type": "object",
+            "required": PRESETS,
+            "properties": {
+                k: {
+                    "type": "object",
+                    "required": ["summary", "target_fps", "tdp_w", "changes"],
+                    "properties": {
+                        "summary": {"type": "string"},
+                        "target_fps": {"type": "integer"},
+                        "tdp_w": {"type": "integer"},
+                        "resolution": {"type": "string"},
+                        "upscaling": {"type": "string"},
+                        "changes": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["key", "value", "label"],
+                                "properties": {
+                                    "key": {"type": "string"},
+                                    "value": {"type": "string"},
+                                    "label": {"type": "string"},
+                                    "text": {"type": "string"},
+                                },
+                            },
+                        },
+                        "manual": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["label", "text"],
+                                "properties": {"label": {"type": "string"}, "text": {"type": "string"}},
+                            },
+                        },
+                    },
+                }
+                for k in PRESETS
+            },
+        },
+    },
+}
+
+
+def short_names(keys) -> dict:
+    """Nombre corto (sin la ruta del registro/sección) → clave completa, si no hay ambigüedad."""
+    out, seen = {}, {}
+    for k in keys:
+        sh = re.split(r"[|/]", k)[-1]
+        seen[sh] = seen.get(sh, 0) + 1
+        out[sh] = k
+    return {sh: k for sh, k in out.items() if seen[sh] == 1}
+
+
+def claude_bin(home: str = "") -> str | None:
+    for p in (f"{home}/.local/bin/claude" if home else None, os.path.expanduser("~/.local/bin/claude"), shutil.which("claude")):
+        if p and os.path.exists(p):
+            return p
+    return None
+
+
+def build_prompt(name: str, engine: str | None, fmt: str, values: dict) -> str:
+    inv = {k: sh for sh, k in short_names(values).items()}
+    rows = "\n".join(f"- {inv.get(k, k)} = {v}" for k, v in values.items())
+    goals = "\n".join(f"- {k}: {g}" for k, g in PRESET_GOALS.items())
+    return f"""Eres un experto en optimizar juegos de PC para la consola portátil ASUS ROG Ally X con SteamOS
+(APU AMD Z1 Extreme, GPU RDNA3 de 12 CU, 24 GB de RAM, pantalla 1920x1080 a 120 Hz, TDP de 7 a 30 W; los juegos de Windows van con Proton).
+
+Juego: {name}
+Motor: {engine or "desconocido"}
+Archivo de ajustes ({fmt}). Claves y valores actuales:
+{rows}
+
+Tarea: OBLIGATORIO usar WebSearch (al menos 2 búsquedas, p. ej. «<juego> PCGamingWiki» y «<juego> Steam Deck settings»)
+y WebFetch sobre las páginas útiles antes de responder. Investiga este juego en la web (PCGamingWiki, guías de Steam Deck/ROG Ally, foros) para saber qué significa cada
+clave y qué valores admite, y propón 4 perfiles para la Ally X:
+{goals}
+
+Reglas estrictas:
+- En "changes" usa SOLO claves de la lista de arriba, copiadas exactamente (el nombre tal cual aparece antes del «=»).
+- El "value" debe tener el mismo formato que el valor actual (p. ej. "dword:00000002" si el actual es dword, "true"/"false",
+  números como texto). No inventes rangos: si no estás seguro de qué valores admite una clave, no la cambies.
+- No toques claves de ventana, monitor o pantalla completa salvo la resolución.
+- "label" en español y corto (p. ej. "Sombras"); "text" = el valor legible en español (p. ej. "Alto").
+- "manual": ajustes que el usuario debe poner a mano en el menú del juego porque no están en el archivo
+  (label + text en español, p. ej. {{"label": "Escalado", "text": "FSR Calidad"}}). Inclúyelos solo si importan.
+- "summary": una frase en español; "tdp_w" entre 8 y 30; "sources": las URLs que usaste.
+- "confidence": "alta" solo si encontraste documentación clara de las claves.
+Devuelve solo el JSON pedido."""
+
+
+def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeout: int = 600) -> dict:
+    exe = claude_bin(home)
+    if not exe:
+        raise RuntimeError("Claude Code no está instalado")
+    cwd = tempfile.mkdtemp(prefix="ally-research-")
+    try:
+        cmd = [exe, "-p", "--safe-mode", "--no-session-persistence", "--model", "sonnet",
+               "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch", "WebFetch",
+               "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("DECKY_")}
+        env.update(HOME=home, USER=os.path.basename(home.rstrip("/")), PATH=f"{home}/.local/bin:/usr/bin:/bin")
+        r = subprocess.run(cmd, input=build_prompt(name, engine, fmt, values), capture_output=True, text=True,
+                           timeout=timeout, cwd=cwd, env=env)
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
+    try:
+        out = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError((r.stderr or r.stdout or "sin respuesta").strip()[:300])
+    if out.get("is_error"):
+        raise RuntimeError(str(out.get("result") or out.get("subtype"))[:300])
+    data = out.get("structured_output")
+    if data is None:
+        txt = out.get("result") or ""
+        m = re.search(r"\{.*\}", txt, re.S)
+        if not m:
+            raise RuntimeError("La respuesta no traía el perfil")
+        data = json.loads(m.group(0))
+    return data
+
+
+def safe_values(values: dict) -> dict:
+    """Solo valores cortos y sin rutas (nada que pueda identificar al usuario)."""
+    out = {}
+    for k, v in values.items():
+        v = str(v)
+        if len(v) > 60 or "/" in v or "\\\\" in v or re.search(r"\d{15,}", v):
+            continue
+        out[k] = v
+    return out
+
+
+def _same_type(cur: str, new: str) -> bool:
+    cur, new = str(cur), str(new)
+    m = re.match(r"^(dword|hex(?:\(\w+\))?|qword):", cur)
+    if m:
+        return new.startswith(m.group(1) + ":") and (m.group(1) != "dword" or re.fullmatch(r"dword:[0-9a-fA-F]{8}", new))
+    if cur.lower() in ("true", "false"):
+        return new.lower() in ("true", "false")
+    if re.fullmatch(r"-?\d+", cur):
+        return bool(re.fullmatch(r"-?\d+", new))
+    if re.fullmatch(r"-?\d+(\.\d+)?", cur):
+        return bool(re.fullmatch(r"-?\d+(\.\d+)?", new))
+    return True
+
+
+def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> tuple:
+    """Convierte la respuesta en un perfil del plugin. Devuelve (perfil, nº de cambios descartados)."""
+    keys = set(spec["keys"])
+    shorts = short_names(spec["keys"])
+    dropped = 0
+    presets = {}
+    # texto legible de cada valor, reunido de todos los perfiles (se guarda en "options" para mostrar «Alto» y no «dword:…»)
+    opts: dict = {}
+    for k in PRESETS:
+        for c in ((data.get("presets") or {}).get(k) or {}).get("changes") or []:
+            if c.get("text"):
+                ck = str(c.get("key"))
+                opts.setdefault(ck if ck in keys else shorts.get(ck, ck), {})[str(c.get("value")).strip('"')] = str(c["text"])[:40]
+    for k in PRESETS:
+        src = (data.get("presets") or {}).get(k) or {}
+        files, settings = [], {}
+        for c in src.get("changes") or []:
+            key, val = str(c.get("key", "")), str(c.get("value", ""))
+            key = key if key in keys else shorts.get(key, key)
+            if key not in keys or not _same_type(values.get(key, ""), val):
+                dropped += 1
+                continue
+            label = str(c.get("label") or key)[:40]
+            ent = {"file": spec["file"], "format": spec["format"], "key": key, "value": val,
+                   "label": label, "setting": label}
+            if opts.get(key):
+                ent["options"] = opts[key]
+            files.append(ent)
+            settings[label] = str(c.get("text") or val)[:40]
+        if not files:
+            continue
+        pr = {
+            "files": files,
+            "settings": settings,
+            "summary": str(src.get("summary") or "")[:200],
+            "target_fps": max(30, min(144, int(src.get("target_fps") or 60))),
+            "tdp_w": max(8, min(30, int(src.get("tdp_w") or 15))),
+            "engine_auto": "IA",
+        }
+        if src.get("resolution"):
+            pr["resolution"] = str(src["resolution"])[:20]
+        if src.get("upscaling"):
+            pr["upscaling"] = str(src["upscaling"])[:30]
+        for m in (src.get("manual") or [])[:6]:
+            if isinstance(m, dict) and m.get("label") and m.get("text"):
+                settings.setdefault(str(m["label"])[:40], str(m["text"])[:60])
+        presets[k] = pr
+    prof = {
+        "appid": appid,
+        "name": name,
+        "capture": spec,
+        "adapter_verified": True,
+        "confidence": data.get("confidence", "baja"),
+        "sources": [s for s in (data.get("sources") or []) if isinstance(s, str) and s.startswith("http")][:6],
+        "research": {"at": time.strftime("%Y-%m-%d %H:%M"), "by": "Claude Code", "notes": str(data.get("notes") or "")[:400]},
+        "presets": presets,
+    }
+    return prof, dropped

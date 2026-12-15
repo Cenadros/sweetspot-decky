@@ -1,0 +1,331 @@
+{
+  "appid": 808910,
+  "name": "STAR WARS™ Episode I Racer",
+  "config_location": {
+    "path": "{install}/data/config/current/video.cfg",
+    "format": "kv",
+    "notes": "Líneas «VIDEO CLAVE=VALOR» en la carpeta del juego."
+  },
+  "adapter_verified": true,
+  "confidence": "media",
+  "launch_options": {
+    "recommended": "",
+    "reason": "No se conocen opciones necesarias."
+  },
+  "sources": [
+    "https://www.pcgamingwiki.com/wiki/Star_Wars_Episode_I:_Racer"
+  ],
+  "presets": {
+    "bateria": {
+      "target_fps": 60,
+      "tdp_w": 7,
+      "summary": "Juego de 1999: con VSync y 60 FPS apenas gasta. Lo que más ahorra es limitar los FPS: al aplicar lo limito a 60 mientras juegas.",
+      "settings": {
+        "VSync": "Activado",
+        "Reflejos": "Activado",
+        "Destellos de lente": "Activado",
+        "Escape de motores": "Activado",
+        "Iluminación dinámica": "Desactivado"
+      },
+      "files": [
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       VSYNC",
+          "value": "ON",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       REFLECTIONS",
+          "value": "ON",
+          "label": "Reflejos",
+          "setting": "Reflejos",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       LENSFLARE",
+          "value": "ON",
+          "label": "Destellos de lente",
+          "setting": "Destellos de lente",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       ENGINEEXHAUST",
+          "value": "ON",
+          "label": "Escape de motores",
+          "setting": "Escape de motores",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       DYNAMIC_LIGHTING",
+          "value": "OFF",
+          "label": "Iluminación dinámica",
+          "setting": "Iluminación dinámica",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        }
+      ]
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 8,
+      "summary": "Todo activado a 60 FPS con VSync: sobra potencia incluso a 8 W.",
+      "settings": {
+        "VSync": "Activado",
+        "Reflejos": "Activado",
+        "Destellos de lente": "Activado",
+        "Escape de motores": "Activado",
+        "Iluminación dinámica": "Activado"
+      },
+      "files": [
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       VSYNC",
+          "value": "ON",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       REFLECTIONS",
+          "value": "ON",
+          "label": "Reflejos",
+          "setting": "Reflejos",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       LENSFLARE",
+          "value": "ON",
+          "label": "Destellos de lente",
+          "setting": "Destellos de lente",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       ENGINEEXHAUST",
+          "value": "ON",
+          "label": "Escape de motores",
+          "setting": "Escape de motores",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       DYNAMIC_LIGHTING",
+          "value": "ON",
+          "label": "Iluminación dinámica",
+          "setting": "Iluminación dinámica",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        }
+      ]
+    },
+    "rendimiento": {
+      "target_fps": 120,
+      "tdp_w": 10,
+      "summary": "120 FPS con VSync (pantalla del Ally X a 120 Hz).",
+      "settings": {
+        "VSync": "Activado",
+        "Reflejos": "Activado",
+        "Destellos de lente": "Activado",
+        "Escape de motores": "Activado",
+        "Iluminación dinámica": "Activado"
+      },
+      "files": [
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       VSYNC",
+          "value": "ON",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       REFLECTIONS",
+          "value": "ON",
+          "label": "Reflejos",
+          "setting": "Reflejos",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       LENSFLARE",
+          "value": "ON",
+          "label": "Destellos de lente",
+          "setting": "Destellos de lente",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       ENGINEEXHAUST",
+          "value": "ON",
+          "label": "Escape de motores",
+          "setting": "Escape de motores",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       DYNAMIC_LIGHTING",
+          "value": "ON",
+          "label": "Iluminación dinámica",
+          "setting": "Iluminación dinámica",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        }
+      ]
+    },
+    "calidad": {
+      "target_fps": 60,
+      "tdp_w": 9,
+      "summary": "Todo al máximo con VSync a 60 FPS.",
+      "settings": {
+        "VSync": "Activado",
+        "Reflejos": "Activado",
+        "Destellos de lente": "Activado",
+        "Escape de motores": "Activado",
+        "Iluminación dinámica": "Activado"
+      },
+      "files": [
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       VSYNC",
+          "value": "ON",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       REFLECTIONS",
+          "value": "ON",
+          "label": "Reflejos",
+          "setting": "Reflejos",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       LENSFLARE",
+          "value": "ON",
+          "label": "Destellos de lente",
+          "setting": "Destellos de lente",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       ENGINEEXHAUST",
+          "value": "ON",
+          "label": "Escape de motores",
+          "setting": "Escape de motores",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        },
+        {
+          "file": "{install}/data/config/current/video.cfg",
+          "format": "kv",
+          "key": "VIDEO                       DYNAMIC_LIGHTING",
+          "value": "ON",
+          "label": "Iluminación dinámica",
+          "setting": "Iluminación dinámica",
+          "options": {
+            "ON": "Activado",
+            "OFF": "Desactivado"
+          }
+        }
+      ]
+    }
+  },
+  "capture": {
+    "file": "{install}/data/config/current/video.cfg",
+    "format": "kv",
+    "keys": [
+      "VIDEO                       REFLECTIONS",
+      "VIDEO                       ZEFFECTS",
+      "VIDEO                       DYNAMIC_LIGHTING",
+      "VIDEO                       VSYNC",
+      "VIDEO                       LENSFLARE",
+      "VIDEO                       ENGINEEXHAUST",
+      "VIDEO                       TEXTURE_RES",
+      "VIDEO                       MODEL_DETAIL",
+      "VIDEO                       DRAWDISTANCE"
+    ]
+  }
+}

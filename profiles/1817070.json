@@ -1,0 +1,151 @@
+{
+  "appid": 1817070,
+  "name": "Marvel's Spider-Man Remastered",
+  "proton": {
+    "use": true,
+    "recommended": "proton_11",
+    "alternatives": [
+      "proton_experimental",
+      "proton_10",
+      "GE-Proton10-34"
+    ],
+    "reason": "Juego Deck Verified con ProtonDB Platinum; funciona con el Proton estable más reciente sin ajustes. Experimental como alternativa si aparece una regresión.",
+    "known_issues": [
+      "Puede cerrarse al cambiar muchos ajustes gráficos seguidos (sobre todo calidad de texturas en partida): cambiar y reiniciar",
+      "A más de ~30-60 fps las animaciones de ragdoll/destrucción se aceleran (bug del motor)",
+      "Uso de CPU irregular con SMT en escenas exigentes; sin solución práctica en Ally X",
+      "Texturas que cargan tarde en algunos elementos"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "No hace falta ninguna opción en GPUs AMD; PROTON_ENABLE_NVAPI/VKD3D_CONFIG=dxr11 solo aplicaban a NVIDIA/RT en 2022."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 40,
+      "tdp_w": 15,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Rendimiento",
+      "summary": "Preajuste Bajo con FSR Rendimiento limitado a 40 fps; extrapolado de la guía de ASUS para el Ally (Z1E) y del 'golden 40' de SteamDeckHQ.",
+      "settings": {
+        "Texture Quality": "Medio",
+        "Texture Filtering": "8x Anisotropic",
+        "Ambient Occlusion": "SSAO",
+        "Ray-Traced Reflections": "Desactivado",
+        "Hair Quality": "Bajo",
+        "Depth of Field": "Bajo",
+        "Motion Blur": "0",
+        "Preajuste": "Bajo",
+        "Upscale Method": "AMD FSR 3",
+        "Upscale Quality": "Rendimiento",
+        "Frame Generation": "Desactivado",
+        "Shadow Quality": "Bajo",
+        "Level of Detail": "Muy bajo",
+        "Traffic Density": "Muy bajo",
+        "Crowd Density": "Muy bajo",
+        "Weather Particle Quality": "Bajo",
+        "Screen Space Reflections": "Desactivado",
+        "Frame Rate Limit": "40"
+      },
+      "files": []
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 25,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Equilibrado",
+      "summary": "Ajustes optimizados de ASUS con FSR Equilibrado: ~55-60 fps en misiones, bajadas a los 40 en mundo abierto (dato Ally Z1E; el Ally X rinde algo más por la RAM 7500).",
+      "settings": {
+        "Texture Quality": "Alto",
+        "Texture Filtering": "8x Anisotropic",
+        "Ambient Occlusion": "SSAO",
+        "Ray-Traced Reflections": "Desactivado",
+        "Hair Quality": "Bajo",
+        "Depth of Field": "Bajo",
+        "Motion Blur": "0",
+        "Upscale Method": "AMD FSR 3",
+        "Upscale Quality": "Equilibrado",
+        "Frame Generation": "Desactivado",
+        "Shadow Quality": "Bajo",
+        "Screen Space Reflections": "Activado",
+        "Level of Detail": "Muy bajo",
+        "Traffic Density": "Muy bajo",
+        "Crowd Density": "Muy bajo",
+        "Weather Particle Quality": "Medio",
+        "Frame Rate Limit": "60"
+      },
+      "files": []
+    },
+    "rendimiento": {
+      "target_fps": 100,
+      "tdp_w": 30,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Calidad + Frame Generation",
+      "summary": "Guía de ASUS con FSR 3 Calidad y Frame Generation: 80+ fps en Ally (Z1E); con VRR a 120 Hz se nota muy fluido. Añade algo de latencia.",
+      "settings": {
+        "Texture Quality": "Alto",
+        "Texture Filtering": "8x Anisotropic",
+        "Ambient Occlusion": "SSAO",
+        "Ray-Traced Reflections": "Desactivado",
+        "Hair Quality": "Bajo",
+        "Depth of Field": "Bajo",
+        "Motion Blur": "0",
+        "Upscale Method": "AMD FSR 3",
+        "Upscale Quality": "Calidad",
+        "Frame Generation": "Activado",
+        "Shadow Quality": "Bajo",
+        "Screen Space Reflections": "Activado",
+        "Level of Detail": "Muy bajo",
+        "Traffic Density": "Muy bajo",
+        "Crowd Density": "Muy bajo",
+        "Weather Particle Quality": "Medio",
+        "Frame Rate Limit": "Sin límite",
+        "VSync": "Desactivado"
+      },
+      "files": []
+    },
+    "calidad": {
+      "target_fps": 45,
+      "tdp_w": 28,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Calidad",
+      "summary": "Texturas Altas, sombras y LOD medios con FSR Calidad, limitado a 45 fps con VRR; extrapolado de datos del Ally Z1E.",
+      "settings": {
+        "Texture Quality": "Alto",
+        "Texture Filtering": "8x Anisotropic",
+        "Ambient Occlusion": "SSAO",
+        "Ray-Traced Reflections": "Desactivado",
+        "Hair Quality": "Medio",
+        "Depth of Field": "Bajo",
+        "Motion Blur": "0",
+        "Upscale Method": "AMD FSR 3",
+        "Upscale Quality": "Calidad",
+        "Frame Generation": "Desactivado",
+        "Shadow Quality": "Medio",
+        "Screen Space Reflections": "Activado",
+        "Level of Detail": "Medio",
+        "Traffic Density": "Bajo",
+        "Crowd Density": "Bajo",
+        "Weather Particle Quality": "Medio",
+        "Frame Rate Limit": "Sin límite (limitar a 45 desde Steam)"
+      },
+      "files": []
+    }
+  },
+  "config_location": {
+    "path": "%APPDATA%\\Insomniac Games\\Marvel's Spider-Man Remastered\\crs\\settings.dat",
+    "format": "binary",
+    "notes": "Según PCGamingWiki también hay preferencias en %USERPROFILE%\\Documents\\Marvel's Spider-Man Remastered\\<uid>\\-userprefs.save y en el registro HKCU\\Software\\Insomniac Games\\Marvel's Spider-Man Remastered\\ (en Proton: user.reg del prefijo 1817070). Steam Cloud sincroniza partidas y la mayoría de ajustes, lo que puede sobrescribir cambios locales."
+  },
+  "adapter_verified": false,
+  "confidence": "media",
+  "sources": [
+    "https://www.protondb.com/app/1817070",
+    "https://rog.asus.com/articles/rog-ally/spider-man-remastered-on-the-rog-ally-performance-guide--best-settings/",
+    "https://steamdeckhq.com/game-reviews/marvels-spider-man-remastered/",
+    "https://www.laptopmag.com/news/spider-man-remastered-steam-deck-performance-review-best-settings",
+    "https://www.gamingonlinux.com/2022/08/spider-man-remastered-is-awesome-on-steam-deck/page=1/",
+    "https://www.pcgamingwiki.com/wiki/Marvel%27s_Spider-Man_Remastered"
+  ]
+}

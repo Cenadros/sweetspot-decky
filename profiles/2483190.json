@@ -1,0 +1,1396 @@
+{
+  "appid": 2483190,
+  "name": "Forza Horizon 6",
+  "proton": {
+    "use": true,
+    "recommended": "proton_hotfix",
+    "alternatives": [
+      "proton_experimental",
+      "proton_11"
+    ],
+    "reason": "Valve publicó un Proton Hotfix específico para FH6 y lo fijó como herramienta por defecto en SteamOS; es lo que usan los informes recientes (ProtonDB Gold, Deck Verified).",
+    "known_issues": [
+      "Tirones/picos de frametime al cruzar regiones (carga de GeoChunks); también ocurre en Windows",
+      "Requiere cuenta Xbox/Microsoft; no se puede jugar totalmente offline",
+      "Algunos vinilos/logos de personalización no se muestran",
+      "Ray tracing inestable en Linux según algunos usuarios: dejarlo desactivado",
+      "XeSS provoca picos de lag en APUs AMD: evitarlo",
+      "Tras restablecer ajustes la resolución vuelve a 720p y hay que reajustarla",
+      "FSR 4 no está soportado oficialmente en APUs RDNA3 (PROTON_FSR4_RDNA3_UPGRADE es experimental)"
+    ]
+  },
+  "launch_options": {
+    "recommended": "",
+    "reason": "Funciona sin opciones. Si hay tirones fuertes, algunos usuarios de AMD usan VKD3D_CONFIG=no_upload_hvv,single_queue %command% (anecdótico, no verificado en Ally X)."
+  },
+  "presets": {
+    "bateria": {
+      "target_fps": 60,
+      "tdp_w": 17,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Rendimiento",
+      "summary": "Todo en bajo con FSR Rendimiento a 60 FPS. Medido conduciendo: 60 FPS se mantienen hasta 17 W (a 15 W baja a 50).",
+      "settings": {
+        "Resolución": "1920×1080",
+        "Optimización dinámica": "No",
+        "Sincronización vertical": "No",
+        "Desenfoque de movimiento": "No",
+        "Sombras nocturnas": "No",
+        "Efectos en las lentes": "No",
+        "Calidad del desenfoque": "Baja",
+        "Reflejos con trazado de rayos": "No",
+        "IG con trazado de rayos": "No",
+        "IG de espacio de pantalla": "Normal",
+        "Calidad de detalle de los coches": "Normal",
+        "Calidad de la textura ambiental": "Normal",
+        "Calidad de geometría de entorno": "Normal",
+        "Calidad de los reflejos": "Muy baja",
+        "Reflejos de espacio de pantalla": "Baja",
+        "Calidad de las sombras": "Baja",
+        "Calidad de sombreado": "Normal",
+        "Terreno deformable": "Normal",
+        "Efectos de partículas": "Baja",
+        "Niebla volumétrica": "Baja",
+        "AMD FSR 3.1.5": "Rendimiento",
+        "Límite de FPS": "60"
+      },
+      "files": [
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=UseDynamicOptimization]@value",
+          "value": "0",
+          "label": "Optimización dinámica",
+          "setting": "Optimización dinámica",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VSync]@value",
+          "value": "0",
+          "label": "Sincronización vertical",
+          "setting": "Sincronización vertical",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurAmount]@value",
+          "value": "0",
+          "label": "Desenfoque de movimiento",
+          "setting": "Desenfoque de movimiento",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=NightShadows]@value",
+          "value": "0",
+          "label": "Sombras nocturnas",
+          "setting": "Sombras nocturnas",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=LensEffects]@value",
+          "value": "0",
+          "label": "Efectos en las lentes",
+          "setting": "Efectos en las lentes",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurQuality]@value",
+          "value": "0",
+          "label": "Calidad del desenfoque",
+          "setting": "Calidad del desenfoque",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTReflectionQuality]@value",
+          "value": "0",
+          "label": "Reflejos con trazado de rayos",
+          "setting": "Reflejos con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTGIQuality]@value",
+          "value": "0",
+          "label": "IG con trazado de rayos",
+          "setting": "IG con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSGIQuality]@value",
+          "value": "1",
+          "label": "IG de espacio de pantalla",
+          "setting": "IG de espacio de pantalla",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=CarLOD]@value",
+          "value": "1",
+          "label": "Calidad de detalle de los coches",
+          "setting": "Calidad de detalle de los coches",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=EnvStreamingTex]@value",
+          "value": "1",
+          "label": "Calidad de la textura ambiental",
+          "setting": "Calidad de la textura ambiental",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=GeometryQuality]@value",
+          "value": "2",
+          "label": "Calidad de geometría de entorno",
+          "setting": "Calidad de geometría de entorno",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ReflectionQuality]@value",
+          "value": "0",
+          "label": "Calidad de los reflejos",
+          "setting": "Calidad de los reflejos",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSRQuality]@value",
+          "value": "1",
+          "label": "Reflejos de espacio de pantalla",
+          "setting": "Reflejos de espacio de pantalla",
+          "options": {
+            "0": "No",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShadowQuality]@value",
+          "value": 0,
+          "label": "Calidad de las sombras",
+          "setting": "Calidad de las sombras: Baja",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShaderQuality]@value",
+          "value": "1",
+          "label": "Calidad de sombreado",
+          "setting": "Calidad de sombreado",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=DeformableSnowQuality]@value",
+          "value": "1",
+          "label": "Terreno deformable",
+          "setting": "Terreno deformable",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ParticlesSettings]@value",
+          "value": "1",
+          "label": "Efectos de partículas",
+          "setting": "Efectos de partículas",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VolumetricFogQuality]@value",
+          "value": "1",
+          "label": "Niebla volumétrica",
+          "setting": "Niebla volumétrica",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=FSR3Mode]@value",
+          "value": "3",
+          "label": "AMD FSR 3.1.5",
+          "setting": "AMD FSR 3.1.5",
+          "options": {
+            "0": "No",
+            "1": "Calidad",
+            "2": "Equilibrado",
+            "3": "Rendimiento",
+            "4": "Ultra rendimiento"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionWidth@value",
+          "value": "1920",
+          "label": "Resolución",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionHeight@value",
+          "value": "1080",
+          "label": "Resolución",
+          "setting": "Resolución"
+        }
+      ]
+    },
+    "equilibrado": {
+      "target_fps": 60,
+      "tdp_w": 25,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Equilibrado",
+      "summary": "Tu configuración actual (verificada en el menú): 1080p con FSR Equilibrado, ~60 FPS.",
+      "settings": {
+        "Resolución": "1920×1080",
+        "Optimización dinámica": "No",
+        "Sincronización vertical": "No",
+        "Desenfoque de movimiento": "No",
+        "Sombras nocturnas": "No",
+        "Efectos en las lentes": "No",
+        "Calidad del desenfoque": "Baja",
+        "Reflejos con trazado de rayos": "No",
+        "IG con trazado de rayos": "No",
+        "IG de espacio de pantalla": "Normal",
+        "Calidad de detalle de los coches": "Alta",
+        "Calidad de la textura ambiental": "Normal",
+        "Calidad de geometría de entorno": "Alta",
+        "Calidad de los reflejos": "Muy baja",
+        "Reflejos de espacio de pantalla": "Normal",
+        "Calidad de las sombras": "Normal",
+        "Calidad de sombreado": "Alta",
+        "Terreno deformable": "Alta",
+        "Efectos de partículas": "Baja",
+        "Niebla volumétrica": "Baja",
+        "AMD FSR 3.1.5": "Equilibrado",
+        "Límite de FPS": "60 (ponlo en el menú de rendimiento de Steam)"
+      },
+      "files": [
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=UseDynamicOptimization]@value",
+          "value": "0",
+          "label": "Optimización dinámica",
+          "setting": "Optimización dinámica",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VSync]@value",
+          "value": "0",
+          "label": "Sincronización vertical",
+          "setting": "Sincronización vertical",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurAmount]@value",
+          "value": "0",
+          "label": "Desenfoque de movimiento",
+          "setting": "Desenfoque de movimiento",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=NightShadows]@value",
+          "value": "0",
+          "label": "Sombras nocturnas",
+          "setting": "Sombras nocturnas",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=LensEffects]@value",
+          "value": "0",
+          "label": "Efectos en las lentes",
+          "setting": "Efectos en las lentes",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurQuality]@value",
+          "value": "0",
+          "label": "Calidad del desenfoque",
+          "setting": "Calidad del desenfoque",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTReflectionQuality]@value",
+          "value": "0",
+          "label": "Reflejos con trazado de rayos",
+          "setting": "Reflejos con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTGIQuality]@value",
+          "value": "0",
+          "label": "IG con trazado de rayos",
+          "setting": "IG con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSGIQuality]@value",
+          "value": "1",
+          "label": "IG de espacio de pantalla",
+          "setting": "IG de espacio de pantalla",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=CarLOD]@value",
+          "value": "2",
+          "label": "Calidad de detalle de los coches",
+          "setting": "Calidad de detalle de los coches",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=EnvStreamingTex]@value",
+          "value": "1",
+          "label": "Calidad de la textura ambiental",
+          "setting": "Calidad de la textura ambiental",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=GeometryQuality]@value",
+          "value": "3",
+          "label": "Calidad de geometría de entorno",
+          "setting": "Calidad de geometría de entorno",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ReflectionQuality]@value",
+          "value": "0",
+          "label": "Calidad de los reflejos",
+          "setting": "Calidad de los reflejos",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSRQuality]@value",
+          "value": "2",
+          "label": "Reflejos de espacio de pantalla",
+          "setting": "Reflejos de espacio de pantalla",
+          "options": {
+            "0": "No",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShadowQuality]@value",
+          "value": "1",
+          "label": "Calidad de las sombras",
+          "setting": "Calidad de las sombras: Normal",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShaderQuality]@value",
+          "value": "2",
+          "label": "Calidad de sombreado",
+          "setting": "Calidad de sombreado",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=DeformableSnowQuality]@value",
+          "value": "2",
+          "label": "Terreno deformable",
+          "setting": "Terreno deformable",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ParticlesSettings]@value",
+          "value": "1",
+          "label": "Efectos de partículas",
+          "setting": "Efectos de partículas",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VolumetricFogQuality]@value",
+          "value": "1",
+          "label": "Niebla volumétrica",
+          "setting": "Niebla volumétrica",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=FSR3Mode]@value",
+          "value": "2",
+          "label": "AMD FSR 3.1.5",
+          "setting": "AMD FSR 3.1.5",
+          "options": {
+            "0": "No",
+            "1": "Calidad",
+            "2": "Equilibrado",
+            "3": "Rendimiento",
+            "4": "Ultra rendimiento"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionWidth@value",
+          "value": "1920",
+          "label": "Resolución",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionHeight@value",
+          "value": "1080",
+          "label": "Resolución",
+          "setting": "Resolución"
+        }
+      ]
+    },
+    "rendimiento": {
+      "target_fps": 60,
+      "tdp_w": 30,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Equilibrado",
+      "summary": "Ajustes bajos con FSR Equilibrado para sostener 60 FPS en ciudad y con lluvia.",
+      "settings": {
+        "Resolución": "1920×1080",
+        "Optimización dinámica": "No",
+        "Sincronización vertical": "No",
+        "Desenfoque de movimiento": "No",
+        "Sombras nocturnas": "No",
+        "Efectos en las lentes": "No",
+        "Calidad del desenfoque": "Baja",
+        "Reflejos con trazado de rayos": "No",
+        "IG con trazado de rayos": "No",
+        "IG de espacio de pantalla": "Normal",
+        "Calidad de detalle de los coches": "Normal",
+        "Calidad de la textura ambiental": "Normal",
+        "Calidad de geometría de entorno": "Normal",
+        "Calidad de los reflejos": "Muy baja",
+        "Reflejos de espacio de pantalla": "Baja",
+        "Calidad de las sombras": "Baja",
+        "Calidad de sombreado": "Normal",
+        "Terreno deformable": "Normal",
+        "Efectos de partículas": "Baja",
+        "Niebla volumétrica": "Baja",
+        "AMD FSR 3.1.5": "Equilibrado",
+        "Límite de FPS": "60 (ponlo en el menú de rendimiento de Steam)"
+      },
+      "files": [
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=UseDynamicOptimization]@value",
+          "value": "0",
+          "label": "Optimización dinámica",
+          "setting": "Optimización dinámica",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VSync]@value",
+          "value": "0",
+          "label": "Sincronización vertical",
+          "setting": "Sincronización vertical",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurAmount]@value",
+          "value": "0",
+          "label": "Desenfoque de movimiento",
+          "setting": "Desenfoque de movimiento",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=NightShadows]@value",
+          "value": "0",
+          "label": "Sombras nocturnas",
+          "setting": "Sombras nocturnas",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=LensEffects]@value",
+          "value": "0",
+          "label": "Efectos en las lentes",
+          "setting": "Efectos en las lentes",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurQuality]@value",
+          "value": "0",
+          "label": "Calidad del desenfoque",
+          "setting": "Calidad del desenfoque",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTReflectionQuality]@value",
+          "value": "0",
+          "label": "Reflejos con trazado de rayos",
+          "setting": "Reflejos con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTGIQuality]@value",
+          "value": "0",
+          "label": "IG con trazado de rayos",
+          "setting": "IG con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSGIQuality]@value",
+          "value": "1",
+          "label": "IG de espacio de pantalla",
+          "setting": "IG de espacio de pantalla",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=CarLOD]@value",
+          "value": "1",
+          "label": "Calidad de detalle de los coches",
+          "setting": "Calidad de detalle de los coches",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=EnvStreamingTex]@value",
+          "value": "1",
+          "label": "Calidad de la textura ambiental",
+          "setting": "Calidad de la textura ambiental",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=GeometryQuality]@value",
+          "value": "2",
+          "label": "Calidad de geometría de entorno",
+          "setting": "Calidad de geometría de entorno",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ReflectionQuality]@value",
+          "value": "0",
+          "label": "Calidad de los reflejos",
+          "setting": "Calidad de los reflejos",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSRQuality]@value",
+          "value": "1",
+          "label": "Reflejos de espacio de pantalla",
+          "setting": "Reflejos de espacio de pantalla",
+          "options": {
+            "0": "No",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShadowQuality]@value",
+          "value": 0,
+          "label": "Calidad de las sombras",
+          "setting": "Calidad de las sombras: Baja",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShaderQuality]@value",
+          "value": "1",
+          "label": "Calidad de sombreado",
+          "setting": "Calidad de sombreado",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=DeformableSnowQuality]@value",
+          "value": "1",
+          "label": "Terreno deformable",
+          "setting": "Terreno deformable",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ParticlesSettings]@value",
+          "value": "1",
+          "label": "Efectos de partículas",
+          "setting": "Efectos de partículas",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VolumetricFogQuality]@value",
+          "value": "1",
+          "label": "Niebla volumétrica",
+          "setting": "Niebla volumétrica",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=FSR3Mode]@value",
+          "value": "2",
+          "label": "AMD FSR 3.1.5",
+          "setting": "AMD FSR 3.1.5",
+          "options": {
+            "0": "No",
+            "1": "Calidad",
+            "2": "Equilibrado",
+            "3": "Rendimiento",
+            "4": "Ultra rendimiento"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionWidth@value",
+          "value": "1920",
+          "label": "Resolución",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionHeight@value",
+          "value": "1080",
+          "label": "Resolución",
+          "setting": "Resolución"
+        }
+      ]
+    },
+    "calidad": {
+      "target_fps": 45,
+      "tdp_w": 28,
+      "resolution": "1920x1080",
+      "upscaling": "FSR 3 Calidad",
+      "summary": "Texturas y sombras más altas con FSR Calidad; pensado para 40-45 FPS o enchufado.",
+      "settings": {
+        "Resolución": "1920×1080",
+        "Optimización dinámica": "No",
+        "Sincronización vertical": "No",
+        "Desenfoque de movimiento": "No",
+        "Sombras nocturnas": "No",
+        "Efectos en las lentes": "No",
+        "Calidad del desenfoque": "Baja",
+        "Reflejos con trazado de rayos": "No",
+        "IG con trazado de rayos": "No",
+        "IG de espacio de pantalla": "Normal",
+        "Calidad de detalle de los coches": "Alta",
+        "Calidad de la textura ambiental": "Alta",
+        "Calidad de geometría de entorno": "Alta",
+        "Calidad de los reflejos": "Baja",
+        "Reflejos de espacio de pantalla": "Normal",
+        "Calidad de las sombras": "Alta",
+        "Calidad de sombreado": "Alta",
+        "Terreno deformable": "Alta",
+        "Efectos de partículas": "Normal",
+        "Niebla volumétrica": "Normal",
+        "AMD FSR 3.1.5": "Calidad",
+        "Límite de FPS": "45 (ponlo en el menú de rendimiento de Steam)"
+      },
+      "files": [
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=UseDynamicOptimization]@value",
+          "value": "0",
+          "label": "Optimización dinámica",
+          "setting": "Optimización dinámica",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VSync]@value",
+          "value": "0",
+          "label": "Sincronización vertical",
+          "setting": "Sincronización vertical",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurAmount]@value",
+          "value": "0",
+          "label": "Desenfoque de movimiento",
+          "setting": "Desenfoque de movimiento",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=NightShadows]@value",
+          "value": "0",
+          "label": "Sombras nocturnas",
+          "setting": "Sombras nocturnas",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=LensEffects]@value",
+          "value": "0",
+          "label": "Efectos en las lentes",
+          "setting": "Efectos en las lentes",
+          "options": {
+            "0": "No",
+            "1": "Sí"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=MotionBlurQuality]@value",
+          "value": "0",
+          "label": "Calidad del desenfoque",
+          "setting": "Calidad del desenfoque",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTReflectionQuality]@value",
+          "value": "0",
+          "label": "Reflejos con trazado de rayos",
+          "setting": "Reflejos con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=RTGIQuality]@value",
+          "value": "0",
+          "label": "IG con trazado de rayos",
+          "setting": "IG con trazado de rayos",
+          "options": {
+            "0": "No"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSGIQuality]@value",
+          "value": "1",
+          "label": "IG de espacio de pantalla",
+          "setting": "IG de espacio de pantalla",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=CarLOD]@value",
+          "value": "2",
+          "label": "Calidad de detalle de los coches",
+          "setting": "Calidad de detalle de los coches",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=EnvStreamingTex]@value",
+          "value": "2",
+          "label": "Calidad de la textura ambiental",
+          "setting": "Calidad de la textura ambiental",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=GeometryQuality]@value",
+          "value": "3",
+          "label": "Calidad de geometría de entorno",
+          "setting": "Calidad de geometría de entorno",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ReflectionQuality]@value",
+          "value": "1",
+          "label": "Calidad de los reflejos",
+          "setting": "Calidad de los reflejos",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=SSRQuality]@value",
+          "value": "2",
+          "label": "Reflejos de espacio de pantalla",
+          "setting": "Reflejos de espacio de pantalla",
+          "options": {
+            "0": "No",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShadowQuality]@value",
+          "value": "2",
+          "label": "Calidad de las sombras",
+          "setting": "Calidad de las sombras: Alta",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ShaderQuality]@value",
+          "value": "2",
+          "label": "Calidad de sombreado",
+          "setting": "Calidad de sombreado",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=DeformableSnowQuality]@value",
+          "value": "2",
+          "label": "Terreno deformable",
+          "setting": "Terreno deformable",
+          "options": {
+            "0": "Baja",
+            "1": "Normal",
+            "2": "Alta",
+            "3": "Ultra",
+            "4": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=ParticlesSettings]@value",
+          "value": "2",
+          "label": "Efectos de partículas",
+          "setting": "Efectos de partículas",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=VolumetricFogQuality]@value",
+          "value": "2",
+          "label": "Niebla volumétrica",
+          "setting": "Niebla volumétrica",
+          "options": {
+            "0": "Muy baja",
+            "1": "Baja",
+            "2": "Normal",
+            "3": "Alta",
+            "4": "Ultra",
+            "5": "Extrema"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "option[id=FSR3Mode]@value",
+          "value": "1",
+          "label": "AMD FSR 3.1.5",
+          "setting": "AMD FSR 3.1.5",
+          "options": {
+            "0": "No",
+            "1": "Calidad",
+            "2": "Equilibrado",
+            "3": "Rendimiento",
+            "4": "Ultra rendimiento"
+          }
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionWidth@value",
+          "value": "1920",
+          "label": "Resolución",
+          "setting": "Resolución"
+        },
+        {
+          "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+          "format": "xml_attr",
+          "key": "ResolutionHeight@value",
+          "value": "1080",
+          "label": "Resolución",
+          "setting": "Resolución"
+        }
+      ]
+    }
+  },
+  "config_location": {
+    "path": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+    "format": "xml_attr",
+    "notes": "<selections><option id=… value=…/>: lo que muestra el menú. <settings> lo recalcula el juego."
+  },
+  "adapter_verified": true,
+  "confidence": "media",
+  "sources": [
+    "https://www.protondb.com/app/2483190",
+    "https://www.noobfeed.com/articles/forza-horizon-6-rog-ally-x-1080p-60-fps",
+    "https://www.gamingonlinux.com/2026/05/forza-horizon-6-is-out-valve-update-proton-hotfix-for-linux-initial-thoughts/page=1/",
+    "https://steamdeckhq.com/game-reviews/forza-horizon-6/",
+    "https://twistedvoxel.com/forza-horizon-6-best-settings-guide-pc-steam-deck/",
+    "https://www.noticias3d.com/noticia/100250/rendimiento-forza-horizon-6-portatiles.html",
+    "https://www.techpowerup.com/review/forza-horizon-6-steam-deck-xbox-ally-x-claw-8-performance-benchmark/",
+    "https://www.pcgamingwiki.com/wiki/Forza_Horizon_6"
+  ],
+  "capture": {
+    "file": "{user}/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections",
+    "format": "xml_attr",
+    "keys": [
+      "option[id=UseDynamicOptimization]@value",
+      "option[id=VSync]@value",
+      "option[id=MotionBlurAmount]@value",
+      "option[id=NightShadows]@value",
+      "option[id=LensEffects]@value",
+      "option[id=MotionBlurQuality]@value",
+      "option[id=RTReflectionQuality]@value",
+      "option[id=RTGIQuality]@value",
+      "option[id=SSGIQuality]@value",
+      "option[id=CarLOD]@value",
+      "option[id=EnvStreamingTex]@value",
+      "option[id=GeometryQuality]@value",
+      "option[id=ReflectionQuality]@value",
+      "option[id=SSRQuality]@value",
+      "option[id=ShadowQuality]@value",
+      "option[id=ShaderQuality]@value",
+      "option[id=DeformableSnowQuality]@value",
+      "option[id=ParticlesSettings]@value",
+      "option[id=VolumetricFogQuality]@value",
+      "option[id=FSR3Mode]@value",
+      "ResolutionWidth@value",
+      "ResolutionHeight@value"
+    ],
+    "engine": "ForzaTech",
+    "method": "perfil"
+  },
+  "mapping_verified": "2026-12-14: escalas deducidas de fotos del menú (Vídeo y Gráficos y rendimiento) frente a UserConfigSelections. Verificado: valores de Equilibrado. Deducidos sin ver: FSR3Mode 1/3, Shadow 2, EnvTex 2, Particles/Fog 2, Reflection 1, SSR 1, CarLOD/Shader/Deformable 1, Geometry 2. FrameRate no se escribe (3=120 FPS, escala incierta)."
+}
