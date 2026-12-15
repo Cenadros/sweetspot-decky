@@ -22,16 +22,14 @@ de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones co
 **Nunca cambia nada por su cuenta.** Todo son sugerencias hasta que pulsas «Optimizar», y siempre puedes volver atrás.
 
 > [!WARNING]
-> SweetSpot pide a Decky ejecutarse como **root**, solo para poder cambiar el TDP cuando no tienes
-> [Panel de Control](#panel-de-control). Nada más arrancar, todo el plugin vuelve a tu usuario normal salvo un ayudante
-> mínimo que únicamente sabe escribir los límites de potencia. Detalles en [Permisos](#permisos).
+> SweetSpot pide a Decky ejecutarse como **root**, solo para poder cambiar el TDP. Nada más arrancar, todo el plugin
+> vuelve a tu usuario normal salvo un ayudante mínimo que únicamente sabe escribir los límites de potencia. Detalles en [Permisos](#permisos).
 
 ## Índice
 
 - [Funciones](#funciones)
 - [Capturas](#capturas)
 - [Consolas compatibles](#consolas-compatibles)
-- [Panel de Control](#panel-de-control)
 - [Instalación](#instalación)
 - [Desinstalación](#desinstalación)
 - [Permisos](#permisos)
@@ -70,25 +68,12 @@ de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones co
 ## Consolas compatibles
 
 - **ASUS**
-  - ROG Ally X: probado a diario. TDP propio y con Panel de Control.
+  - ROG Ally X: probado a diario.
   - ROG Ally: debería funcionar (misma interfaz de TDP `asus-armoury`), sin probar.
 - **Otras consolas** (Steam Deck, Legion Go, MSI Claw…): en desarrollo. Las recomendaciones, la medición y el límite
-  de FPS no dependen del modelo; el TDP propio aún es solo para ASUS (con Panel de Control funciona en las que Panel admita).
+  de FPS no dependen del modelo; el control de TDP aún es solo para ASUS.
 
 Requisitos: SteamOS (modo juego) y [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).
-
-## Panel de Control
-
-SweetSpot se complementa con el plugin **Panel de Control**, pero no lo necesita:
-
-| | Con Panel de Control | Sin Panel de Control |
-|---|---|---|
-| TDP por juego | Lo guarda en Panel (Panel manda) | Lo aplica SweetSpot y lo devuelve al cerrar el juego |
-| Auto-TDP | Sí (el de Panel) | No |
-| Laboratorio de TDP | Sí | Sí |
-| FPS | Lector propio (gamescope) | Lector propio (gamescope) |
-
-SweetSpot nunca escribe el TDP si Panel de Control está activo y no pisa un TDP que hayas puesto a mano en Panel.
 
 ## Instalación
 
@@ -117,8 +102,6 @@ Al arrancar como root, SweetSpot:
 2. devuelve a tu usuario la propiedad de sus carpetas y **deja de ser root** para todo lo demás: archivos de los juegos,
    configuración de Steam, gamescope.
 
-Si Panel de Control está instalado y activo, el ayudante no escribe nada.
-
 ## Privacidad
 
 SweetSpot no envía datos tuyos a ningún sitio. Solo consulta:
@@ -144,6 +127,5 @@ puerto 8080). Los perfiles de cada juego están en [`profiles/`](profiles).
 - [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) y su
   [plantilla de plugins](https://github.com/SteamDeckHomebrew/decky-plugin-template) (BSD-3-Clause).
 - [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) y [ProtonDB](https://www.protondb.com).
-- Panel de Control (Hooandee), con el que SweetSpot se integra para el TDP.
 
 SweetSpot se distribuye bajo la licencia [GPL-3.0](LICENSE).
