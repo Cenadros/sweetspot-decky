@@ -40,7 +40,6 @@ __pycache__/
 /.yalc
 yalc.lock
 
-.vscode/settings.json
 
 # Ignore output folder
 
@@ -58,3 +57,14 @@ cli/decky
 
 .direnv/out/
 profiles-draft/
+
+# Entorno local de cada desarrollador (editor, nix/direnv)
+.vscode/
+.idea/
+.envrc
+.direnv/
+flake.nix
+flake.lock
+
+# Paquetes generados
+*.zip
