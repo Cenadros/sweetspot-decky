@@ -73,7 +73,12 @@ limit. It measures how each game runs while you play and refines its recommendat
 - **ASUS**
   - ROG Ally X: tested daily.
   - ROG Ally: should work (same `asus-armoury` TDP interface), untested.
-- **Other handhelds** (Steam Deck, Legion Go, MSI Claw…): in development. Recommendations, measurements and the FPS
+- **Valve**
+  - Steam Deck LCD: installed and checked on a real unit (detection, sensors, UI); not yet tested in gameplay.
+    Steam keeps control of the wattage: SweetSpot recommends it and tells you where to set it in Steam's
+    Performance menu.
+  - Steam Deck OLED: should work the same way (90 Hz screen), untested.
+- **Other handhelds** (Legion Go, MSI Claw…): in development. Recommendations, measurements and the FPS
   limit don't depend on the model; TDP control is ASUS-only for now.
 
 Requirements: SteamOS (Game Mode) and [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).
@@ -123,7 +128,7 @@ bash scripts/package.sh    # creates out/sweetspot.zip
 ```
 
 `scripts/actualizar.sh` builds and installs on the handheld in one step (needs Steam with CEF debugging enabled on
-port 8080). Per-game profiles live in [`profiles/`](profiles); UI texts are in [`src/i18n/`](src/i18n) and backend
+port 8080); `--host NAME` installs on another handheld over SSH (key auth). Per-game profiles live in [`profiles/`](profiles); UI texts are in [`src/i18n/`](src/i18n) and backend
 messages in [`py_modules/advisor/i18n.py`](py_modules/advisor/i18n.py). Design notes and test logs are in [`docs/`](docs).
 
 ## Credits and license
