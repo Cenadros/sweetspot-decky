@@ -17,11 +17,11 @@ export interface PdcTdp {
   maxAc: number; // enchufado
   running: boolean; // es el juego activo en Panel (se puede escribir ya)
   writable: boolean;
-  native?: boolean; // sin Panel: TDP propio de Ally Advisor (ayudante de la ROG Ally)
+  native?: boolean; // sin Panel: TDP propio de SweetSpot (ayudante de la ROG Ally)
 }
 
 const ally = <T = any>(m: string, ...a: any[]): Promise<T> =>
-  (window as any).DeckyBackend.call("loader/call_plugin_method", "Ally Advisor", m, ...a);
+  (window as any).DeckyBackend.call("loader/call_plugin_method", "SweetSpot", m, ...a);
 
 /** TDP propio (sin Panel): mismo formato que el de Panel para que la interfaz no cambie. */
 async function nativeTdp(appid: number): Promise<PdcTdp | null> {
@@ -50,7 +50,7 @@ function call<T = any>(method: string, ...args: any[]): Promise<T> {
 
 export function pdcInstalled(): boolean {
   try {
-    if (localStorage.getItem("ally-advisor:sin-panel") === "1") return false; // pruebas: como si no estuviera
+    if (localStorage.getItem("sweetspot:sin-panel") === "1") return false; // pruebas: como si no estuviera
     const st = (window as any).DeckyPluginLoader?.deckyState?.publicState?.();
     return !!st?.plugins?.some((p: any) => p.name === PDC) && !st?.disabledPlugins?.includes?.(PDC);
   } catch {
@@ -92,7 +92,7 @@ export async function pdcTdp(appid: number): Promise<PdcTdp | null> {
       writable: !!st.tdp_control_enabled && st.game_power_owner?.write_allowed !== false,
     };
   } catch (e) {
-    console.warn("Ally Advisor: Panel de Control no responde", e);
+    console.warn("SweetSpot: Panel de Control no responde", e);
     return null;
   }
 }

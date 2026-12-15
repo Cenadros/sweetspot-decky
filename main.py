@@ -1,4 +1,4 @@
-"""Ally Advisor — backend.
+"""SweetSpot — backend.
 
 Recomienda y aplica, por juego, la configuración óptima para la ROG Ally X:
 Proton, opciones de arranque, ajustes gráficos (editando los archivos de
@@ -23,6 +23,21 @@ import decky
 # de potencia) y volver al usuario normal para todo lo demás: archivos de juegos, Steam, Claude, gamescope.
 _TDP_HELPER = None
 PPT_DIR = Path("/sys/class/firmware-attributes/asus-armoury/attributes")
+
+
+def _migrate_old_name():
+    """El plugin se llamaba «Ally Advisor» (carpetas ally-advisor): copia sus datos la primera vez."""
+    import shutil as _sh
+    for new in (decky.DECKY_PLUGIN_SETTINGS_DIR, decky.DECKY_PLUGIN_RUNTIME_DIR):
+        new = Path(new)
+        old = new.parent / "ally-advisor"
+        if old.is_dir() and old != new and not (new / ".migrado").exists():
+            try:
+                new.mkdir(parents=True, exist_ok=True)
+                _sh.copytree(old, new, dirs_exist_ok=True)
+                (new / ".migrado").write_text("ally-advisor")
+            except OSError:
+                pass
 
 
 def _drop_root():
@@ -54,6 +69,7 @@ def _drop_root():
     os.environ.update(HOME=pw.pw_dir, USER=user, LOGNAME=user, XDG_RUNTIME_DIR=f"/run/user/{pw.pw_uid}")
 
 
+_migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
@@ -283,7 +299,7 @@ def _http_json(url: str):
     ca = next((c for c in ("/etc/ssl/certs/ca-certificates.crt", "/etc/ca-certificates/extracted/tls-ca-bundle.pem")
                if os.path.exists(c)), None)
     ctx = ssl.create_default_context(cafile=ca)
-    req = urllib.request.Request(url, headers={"User-Agent": "ally-advisor-decky"})
+    req = urllib.request.Request(url, headers={"User-Agent": "sweetspot-decky"})
     with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT, context=ctx) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -1875,7 +1891,7 @@ class Plugin:
         if CAP_MARK.exists():  # quedó puesto de antes (p. ej. se reinició el plugin con un juego abierto)
             _gamescope_cap(0)
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
-        decky.logger.info("Ally Advisor cargado")
+        decky.logger.info("SweetSpot cargado")
 
     async def _unload(self):
         if getattr(self, "watch_task", None):
@@ -1887,7 +1903,7 @@ class Plugin:
                 _TDP_HELPER.wait(timeout=2)
             except Exception:
                 _TDP_HELPER.kill()
-        decky.logger.info("Ally Advisor descargado")
+        decky.logger.info("SweetSpot descargado")
 
     async def _uninstall(self):
         pass

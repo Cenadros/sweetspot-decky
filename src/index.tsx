@@ -448,7 +448,7 @@ function Content() {
 
   if (!appid) {
     return (
-      <PanelSection title="Ally Advisor">
+      <PanelSection title="SweetSpot">
         <PanelSectionRow>
           <div style={small}>
             Abre la ficha de un juego en la biblioteca (o lánzalo) y vuelve a abrir este menú.
@@ -763,16 +763,16 @@ function Content() {
       setPresetIdx(PRESETS.indexOf(k));
       if (info.can_apply_graphics && (k !== applied || matching !== k)) {
         if (info.running) {
-          toaster.toast({ title: "Ally Advisor", body: `Cierra el juego para cambiar los gráficos a «${PRESET_LABEL[k]}»; el TDP lo aplico ya.` });
+          toaster.toast({ title: "SweetSpot", body: `Cierra el juego para cambiar los gráficos a «${PRESET_LABEL[k]}»; el TDP lo aplico ya.` });
         } else if (info.can_apply_graphics) {
           const r = await applyGraphics(appid, k);
-          if (!r.ok) toaster.toast({ title: "Ally Advisor", body: r.error ?? "No se pudieron aplicar los gráficos" });
+          if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? "No se pudieron aplicar los gráficos" });
         }
       }
       if (w) await doSaveTdp(w, null, true);
       await doFpsCap(G ?? p?.presets?.[k]?.target_fps ?? null);
       toaster.toast({
-        title: "Ally Advisor",
+        title: "SweetSpot",
         body:
           `«${PRESET_LABEL[k]}»${w && pdc ? ` a ${w} W` : ""} aplicado a ${appName(appid)}.` +
           (w && !pdc ? ` Pon ${w} W en tu herramienta de energía (sin Panel de Control no cambio los vatios).` : ""),
@@ -789,7 +789,7 @@ function Content() {
     if (!p?.proton) return;
     const target = p.proton.use ? rec : "";
     SteamClient.Apps.SpecifyCompatTool(appid, target);
-    toaster.toast({ title: "Ally Advisor", body: `Compatibilidad: ${toolLabel(target)}` });
+    toaster.toast({ title: "SweetSpot", body: `Compatibilidad: ${toolLabel(target)}` });
     await reload(appid);
   };
 
@@ -798,7 +798,7 @@ function Content() {
     await saveLaunchOriginal(appid, details.launch);
     SteamClient.Apps.SetAppLaunchOptions(appid, m.value);
     toaster.toast({
-      title: "Ally Advisor",
+      title: "SweetSpot",
       body:
         "Opciones de arranque aplicadas" +
         (m.kept.length ? ` · se conservan ${m.kept.length} tuyas o de otros plugins` : "") +
@@ -811,14 +811,14 @@ function Content() {
     const orig = await popLaunchOriginal(appid);
     if (orig === null) return;
     SteamClient.Apps.SetAppLaunchOptions(appid, launchMerge.restore(details.launch, orig, knownLaunch, pdcTokens));
-    toaster.toast({ title: "Ally Advisor", body: "Opciones de arranque originales restauradas" });
+    toaster.toast({ title: "SweetSpot", body: "Opciones de arranque originales restauradas" });
     await reload(appid);
   };
 
   const doGraphics = async (): Promise<boolean> => {
     const r = await applyGraphics(appid, preset);
     toaster.toast({
-      title: "Ally Advisor",
+      title: "SweetSpot",
       body: r.ok ? `Ajustes «${PRESET_LABEL[preset]}» aplicados (${r.files} archivo/s)` : r.error ?? "Error",
     });
     return r.ok;
@@ -865,7 +865,7 @@ function Content() {
     const run = async () => {
       const r = await capturePreset(appid, preset);
       toaster.toast({
-        title: "Ally Advisor",
+        title: "SweetSpot",
         body: r.ok ? `Guardados ${r.count} ajustes como «${PRESET_LABEL[preset]}»` : r.error ?? "Error",
       });
       await reload(appid);
@@ -886,7 +886,7 @@ function Content() {
 
   const doClearCapture = async () => {
     await clearCapture(appid, preset);
-    toaster.toast({ title: "Ally Advisor", body: `Borrados tus ajustes de «${PRESET_LABEL[preset]}»` });
+    toaster.toast({ title: "SweetSpot", body: `Borrados tus ajustes de «${PRESET_LABEL[preset]}»` });
     await reload(appid);
   };
 
@@ -899,7 +899,7 @@ function Content() {
 
   const doLearnStart = async () => {
     const r = await learnStart(appid);
-    if (!r.ok) toaster.toast({ title: "Ally Advisor", body: r.error ?? "Error" });
+    if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? "Error" });
     await reload(appid);
   };
   const doLearnFinish = async () => {
@@ -907,7 +907,7 @@ function Content() {
     const r = await learnFinish(appid);
     setBusy(false);
     toaster.toast({
-      title: "Ally Advisor",
+      title: "SweetSpot",
       body: r.ok ? `Encontrados ${r.count} ajustes gráficos` : r.error ?? "Error",
     });
     await reload(appid);
@@ -920,7 +920,7 @@ function Content() {
   const doRestoreGraphics = async () => {
     const r = await restoreBackup(appid, "");
     if (r.ok) await doFpsCap(null); // el límite de FPS también lo pusimos nosotros
-    toaster.toast({ title: "Ally Advisor", body: r.ok ? "Ajustes originales restaurados" : r.error ?? "Error" });
+    toaster.toast({ title: "SweetSpot", body: r.ok ? "Ajustes originales restaurados" : r.error ?? "Error" });
     await reload(appid);
   };
 
@@ -932,7 +932,7 @@ function Content() {
       if (ok) await setTdpPending(appid, null, null);
       if (!quiet || !ok)
         toaster.toast({
-          title: "Ally Advisor",
+          title: "SweetSpot",
           body: pdc.native
             ? ok ? `${what} para ${appName(appid)}: lo aplico mientras juegas y lo devuelvo al cerrar` : "No se pudo guardar el TDP"
             : ok ? `${what} guardado en Panel de Control para ${appName(appid)}` : "Panel de Control no ha aceptado el cambio",
@@ -941,7 +941,7 @@ function Content() {
       await setTdpPending(appid, pdc.key, w, fps);
       if (!quiet)
         toaster.toast({
-          title: "Ally Advisor",
+          title: "SweetSpot",
           body: `${what}: se guardará en Panel de Control en cuanto abras ${appName(appid)}`,
         });
     }
@@ -1078,16 +1078,16 @@ function Content() {
   const doResearch = async () => {
     const r = await researchGame(appid, appName(appid));
     if (!r.ok) {
-      toaster.toast({ title: "Ally Advisor", body: r.error ?? "No se pudo empezar" });
+      toaster.toast({ title: "SweetSpot", body: r.error ?? "No se pudo empezar" });
       return;
     }
-    toaster.toast({ title: "Ally Advisor", body: `Investigando ${appName(appid)} (${r.keys} ajustes)… te aviso al terminar.` });
+    toaster.toast({ title: "SweetSpot", body: `Investigando ${appName(appid)} (${r.keys} ajustes)… te aviso al terminar.` });
     await reload(appid);
   };
   const doTryTool = async (t: string) => {
     SteamClient.Apps.SpecifyCompatTool(appid, t);
     toaster.toast({
-      title: "Ally Advisor",
+      title: "SweetSpot",
       body: `${appName(appid)}: ahora con ${toolLabel(t)}. Si aguanta 10 min sin cerrarse, lo recordaré como la buena.`,
     });
     await reload(appid);
@@ -1283,7 +1283,7 @@ function Content() {
           {pdc ? (
             <>
               <Row
-                k={pdc.native ? "TDP (Ally Advisor)" : "Panel de Control"}
+                k={pdc.native ? "TDP (SweetSpot)" : "Panel de Control"}
                 v={
                   pdc.auto
                     ? `Auto-TDP${pdc.targetFps ? ` · ${pdc.targetFps} FPS` : ""}`
@@ -2058,7 +2058,7 @@ async function pushPendingTdp(appid: number) {
     if (e.fps ? await pdcWriteAuto(key, e.fps, e.watts) : await pdcWriteTdp(key, e.watts)) {
       await setTdpPending(appid, null, null);
       toaster.toast({
-        title: "Ally Advisor",
+        title: "SweetSpot",
         body: `${appName(appid)}: ${e.fps ? `Auto-TDP a ${e.fps} FPS` : `${e.watts} W`} guardado en Panel de Control`,
         icon: <AllyIcon size={28} />,
       } as any);
@@ -2084,7 +2084,7 @@ async function sampleSession(appid: number) {
           avg = f.reduce((a, b) => a + b, 0) / f.length;
           await addFps(appid, avg, f[0], f.length).catch(() => {});
         }
-        // Avisos durante la partida: solo sugerencias, pulsar abre Ally Advisor en el juego
+        // Avisos durante la partida: solo sugerencias, pulsar abre SweetSpot en el juego
         const warns = await liveCheck(appid, avg).catch(() => [] as LiveWarn[]);
         for (const w of warns) {
           toaster.toast({
@@ -2159,7 +2159,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
   }
   if (kind === "detected") {
     toaster.toast({
-      title: "Ally Advisor",
+      title: "SweetSpot",
       body: `He encontrado los ajustes gráficos de ${name} (${detail}). Ya puedes guardarlos como perfil.`,
     });
   } else if (kind === "status") {
@@ -2191,7 +2191,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } as any);
   } else if (kind === "changed") {
     toaster.toast({
-      title: "Ally Advisor",
+      title: "SweetSpot",
       body: `Has cambiado los gráficos de ${name}. Ábreme si quieres guardarlos como perfil.`,
     });
   }
@@ -2224,28 +2224,15 @@ function AllyIcon({ size = 20 }: { size?: number }) {
 
 const ALLY_TAB_ID = 7331;
 
-let origRender: any = null;
-
+// Solo añade y quita su propia pestaña. No toca la función de pintado del menú: al sustituirla, dos copias
+// del plugin (p. ej. al cambiar de nombre) encadenaban código descargado y Steam se quedó congelado.
 function addQamTab(): boolean {
   const hook = (window as any).__TABS_HOOK_INSTANCE;
-  if (!hook?.add || !hook?.render) return false;
+  if (!hook?.add) return false;
   hook.removeById?.(ALLY_TAB_ID);
-  // Si Steam reutiliza la lista de pestañas, Decky podría duplicar las suyas: quitamos repetidas
-  if (!origRender) {
-    origRender = hook.render;
-    hook.render = function (tabs: any[], visible: boolean) {
-      origRender.call(this, tabs, visible);
-      const seen = new Set();
-      for (let i = 0; i < tabs.length; i++) {
-        const k = tabs[i]?.key;
-        if (tabs[i]?.decky && seen.has(k)) tabs.splice(i--, 1);
-        else seen.add(k);
-      }
-    };
-  }
   hook.add({
     id: ALLY_TAB_ID,
-    title: <div className={staticClasses.Title}>Ally Advisor</div>,
+    title: <div className={staticClasses.Title}>SweetSpot</div>,
     icon: <AllyIcon size={24} />,
     content: (
       <div style={{ padding: "0 12px" }}>
@@ -2257,10 +2244,7 @@ function addQamTab(): boolean {
 }
 
 function removeQamTab() {
-  const hook = (window as any).__TABS_HOOK_INSTANCE;
-  hook?.removeById?.(ALLY_TAB_ID);
-  if (hook && origRender) hook.render = origRender;
-  origRender = null;
+  (window as any).__TABS_HOOK_INSTANCE?.removeById?.(ALLY_TAB_ID);
 }
 
 function openAllyTab() {
@@ -2289,7 +2273,7 @@ function LibraryButton({ appid }: { appid: number }) {
     ? `${PRESET_LABEL[last.preset as PresetKey] ?? last.preset}` + (last.verified != null ? " ✓" : "")
     : st?.has_profile
     ? "Optimizar"
-    : "Ally Advisor";
+    : "SweetSpot";
   return (
     <div style={{ position: "absolute", top: "60px", right: "20px", zIndex: 7 }}>
       <DialogButton
@@ -2349,8 +2333,8 @@ export default definePlugin(() => {
     if (addQamTab() || ++tries > 30) clearInterval(timer);
   }, 500);
   return {
-  name: "Ally Advisor",
-  titleView: <div className={staticClasses.Title}>Ally Advisor</div>,
+  name: "SweetSpot",
+  titleView: <div className={staticClasses.Title}>SweetSpot</div>,
   content: <Content />,
   icon: <AllyIcon />,
   onDismount() {

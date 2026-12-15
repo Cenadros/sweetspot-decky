@@ -1,4 +1,4 @@
-# Ally Advisor
+# SweetSpot
 
 Plugin de [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) para la **ASUS ROG Ally / Ally X con SteamOS**.
 Te dice, juego a juego, qué configuración usar y la aplica con un clic. Nunca cambia nada por su cuenta: todo son
@@ -17,15 +17,15 @@ sugerencias hasta que pulsas «Optimizar».
 
 ## Panel de Control
 
-Ally Advisor se complementa con el plugin **Panel de Control**, pero no lo necesita:
+SweetSpot se complementa con el plugin **Panel de Control**, pero no lo necesita:
 
 | | Con Panel de Control | Sin Panel de Control |
 |---|---|---|
-| TDP por juego | Lo guarda en Panel (Panel manda) | Lo aplica Ally Advisor y lo devuelve al cerrar el juego |
+| TDP por juego | Lo guarda en Panel (Panel manda) | Lo aplica SweetSpot y lo devuelve al cerrar el juego |
 | Auto-TDP | Sí (de Panel) | No |
 | FPS | Lector propio (gamescope) | Lector propio (gamescope) |
 
-Ally Advisor nunca escribe el TDP si Panel de Control está activo, y no pisa un TDP que hayas puesto a mano en Panel.
+SweetSpot nunca escribe el TDP si Panel de Control está activo, y no pisa un TDP que hayas puesto a mano en Panel.
 
 ## Permisos
 
@@ -39,14 +39,14 @@ El plugin pide a Decky ejecutarse como root **solo** para poder cambiar el TDP s
 ## Instalación
 
 Desde Decky: *Ajustes → Desarrollador → Instalar plugin desde ZIP* con el zip de
-[Releases](https://github.com/Cenadros/ally-advisor/releases).
+[Releases](https://github.com/Cenadros/sweetspot-decky/releases).
 
 ## Desarrollo
 
 ```bash
 pnpm i
 pnpm run build
-bash scripts/package.sh   # crea out/ally-advisor.zip
+bash scripts/package.sh   # crea out/sweetspot.zip
 ```
 
 `scripts/actualizar.sh` compila e instala en la consola (necesita Steam con depuración CEF en el puerto 8080).
