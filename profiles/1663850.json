@@ -89,5 +89,30 @@
     "https://www.pcgamingwiki.com/wiki/Replaced",
     "https://nichegamer.com/reviews/replaced-review/",
     "https://www.theouterhaven.net/replaced-review/"
-  ]
+  ],
+  "i18n": {
+    "en": {
+      "Juego Unity 6 en DX11, Deck Verified y ProtonDB Platinum (35 informes); cualquier Proton reciente funciona, se elige el estable más nuevo.": "Unity 6 game on DX11, Deck Verified and ProtonDB Platinum (35 reports); any recent Proton works, the newest stable one is chosen.",
+      "Pocos informes específicos; sin datos del Ally X": "Few specific reports; no Ally X data",
+      "Sin opciones de reescalado ni filtrado anisotrópico": "No upscaling or anisotropic filtering options",
+      "El modo de 40 Hz del Deck se notaba irregular porque el juego apunta a 60 (en el Ally X usar 60/120 con VRR)": "The Deck's 40 Hz mode felt uneven because the game targets 60 (on the Ally X use 60/120 with VRR)",
+      "No se conocen opciones necesarias.": "No known options needed.",
+      "Ruta según PCGamingWiki. Opciones de límite de FPS del juego: Off, 30, 60, 100, 120, 144, 240. Nombres de los ajustes de calidad no verificados. Steam Cloud activo.": "Path according to PCGamingWiki. In-game FPS limit options: Off, 30, 60, 100, 120, 144, 240. Quality setting names not verified. Steam Cloud enabled.",
+      "baja": "low",
+      "Juego 2.5D ligero: 1080p con límite de 40 fps y TDP bajo; extrapolado del Steam Deck (30 fps a ~8 W).": "Lightweight 2.5D game: 1080p with a 40 fps cap and low TDP; extrapolated from the Steam Deck (30 fps at ~8 W).",
+      "ninguno": "none",
+      "Resolución": "Resolution",
+      "Límite de FPS": "FPS limit",
+      "30 (limitar a 40 desde Steam)": "30 (cap to 40 from Steam)",
+      "VSync": "V-Sync",
+      "Desactivado": "Off",
+      "Calidad gráfica": "Graphics quality",
+      "Media": "Medium",
+      "1080p a 60 fps fijos con calidad alta; extrapolado de Steam Deck (60 estables en OLED con ajustes reducidos).": "1080p at locked 60 fps with high quality; extrapolated from Steam Deck (stable 60 on OLED with reduced settings).",
+      "Alta": "High",
+      "Límite de 120 fps del juego con VRR; probablemente alcanzable (sin confirmar).": "In-game 120 fps cap with VRR; probably achievable (unconfirmed).",
+      "Máxima calidad a 1080p; se espera que mantenga 60 fps, por lo que no se baja a 45.": "Maximum quality at 1080p; expected to hold 60 fps, so it isn't lowered to 45.",
+      "Máxima": "Maximum"
+    }
+  }
 }

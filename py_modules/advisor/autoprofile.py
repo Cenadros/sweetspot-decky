@@ -11,6 +11,7 @@ Las claves que el juego revierte al jugar se descartan solas (lista «skip»).
 import re
 
 from . import discovery
+from .i18n import tr
 
 PRESET_LEVEL = {"bateria": 0, "rendimiento": 0, "equilibrado": 1, "calidad": None}
 PRESET_RES = {"bateria": (1280, 720), "rendimiento": (1280, 720), "equilibrado": (1920, 1080),
@@ -198,7 +199,7 @@ def build(spec: dict, baseline: dict, preset: str) -> tuple:
         if FPS.search(flat):
             # Cada juego admite su propia lista de límites (40 suele no existir): se recomienda vía Steam.
             if v.numeric and v.num >= 20 and fps:
-                settings["Límite de FPS"] = f"{fps} (ponlo en el menú de rendimiento de Steam)"
+                settings["Límite de FPS"] = tr("auto.fpsViaSteam", fps=fps)
             continue
         if SKIP.search(flat):
             continue
@@ -228,8 +229,8 @@ def build(spec: dict, baseline: dict, preset: str) -> tuple:
     return files, settings
 
 
-QUALITY_WORDS = {"bateria": "calidades al mínimo", "rendimiento": "calidades al mínimo",
-                 "equilibrado": "calidades bajas-medias", "calidad": "tus calidades originales"}
+QUALITY_WORDS = {"bateria": "summary.auto.qualityMin", "rendimiento": "summary.auto.qualityMin",
+                 "equilibrado": "summary.auto.qualityLowMed", "calidad": "summary.auto.qualityOriginal"}
 NON_QUALITY = {"Resolución", "Límite de FPS", "VSync", "Modo de bajo consumo"}
 
 
@@ -239,17 +240,18 @@ def summarize(settings: dict, preset: str, changed=None) -> dict:
     parts = []
     quality = [k for k in settings if k not in NON_QUALITY and not EFFECT.search(k)]
     if quality and (changed is None or preset == "calidad" or any(k in changed for k in quality)):
-        parts.append(QUALITY_WORDS[preset])
+        parts.append(tr(QUALITY_WORDS[preset]))
     res = settings.get("Resolución")
     if res:
         parts.append(res.replace("×", "x").split("x")[-1] + "p")
     fps_m = re.match(r"(\d+)", str(settings.get("Límite de FPS") or ""))
     fps = fps_m.group(1) if fps_m else None
     if settings.get("Modo de bajo consumo") == "Sí":
-        parts.append("modo de bajo consumo")
+        parts.append(tr("summary.auto.lowPower"))
     if settings.get("VSync") == "No":
-        parts.append("sin VSync")
-    text = ", ".join(parts[:-1]) + (" y " if len(parts) > 1 else "") + parts[-1] if parts else "ajustes del juego"
-    return {"summary": f"Perfil automático: {text}.",
+        parts.append(tr("summary.auto.noVsync"))
+    text = ", ".join(parts[:-1]) + (tr("summary.auto.and") if len(parts) > 1 else "") + parts[-1] if parts \
+        else tr("summary.auto.gameSettings")
+    return {"summary": tr("summary.auto", text=text),
             "resolution": res.replace("×", "x") if res else None,
             "target_fps": int(fps) if fps else None}

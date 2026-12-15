@@ -1,0 +1,184 @@
+"""Backend text in the UI language (set by the frontend from Steam's language).
+
+tr(key, **vars) formats with str.format-style {name} placeholders. Spanish is the default.
+display_map(profile) returns the Spanish -> English lookup for profile/setting text (empty in Spanish).
+"""
+import json
+from pathlib import Path
+
+_lang = "es"
+
+ES = {
+    # Live warnings during a game
+    "warn.fps.title": "Va a {fps} FPS (objetivo {target})",
+    "warn.fps.body": "Lleva unos minutos por debajo. Pulsa y te propongo qué cambiar: menos gráficos, más W u otro objetivo.",
+    "warn.temp.title": "Procesador a {temp} °C",
+    "warn.temp.body": "Lleva un rato muy caliente y puede empezar a frenarse. Bajar el TDP unos W o los gráficos lo alivia; revisa que las rejillas no estén tapadas.",
+    "warn.goal.title": "No llegarás a las {hours} h",
+    "warn.goal.body": "A este ritmo quedan {left} (llevas {played}). Pulsa para ver una opción que gaste menos.",
+    "warn.bat.title": "Batería al {pct} %",
+    "warn.bat.body": "A este ritmo quedan unos {left}.",
+    # Errors returned to the UI
+    "err.researchDisabled": "Investigar no está activado en esta consola",
+    "err.researchRunning": "Ya se está investigando",
+    "err.noSettingsFileKnown": "Aún no conozco el archivo de ajustes de este juego",
+    "err.cantReadSettings": "No pude leer el archivo de ajustes",
+    "err.unknownPreset": "Preset desconocido: {preset}",
+    "err.noVerifiedAdapter": "Este juego no tiene adaptador de ajustes verificado.",
+    "err.closeGameToApply": "Cierra el juego antes de aplicar ajustes gráficos.",
+    "err.presetNoFiles": "Este preset no cambia archivos.",
+    "err.fileMissingOpenOnce": "No existe {name}. Abre el juego una vez y cambia algún ajuste gráfico para que lo cree.",
+    "err.prepareFailed": "No se pudo preparar el cambio: {error}",
+    "err.noBackups": "No hay copias de seguridad.",
+    "err.closeGameToRestore": "Cierra el juego antes de restaurar.",
+    "err.captureUnsupported": "Este juego no permite guardar ajustes.",
+    "err.closeGameFirst": "Cierra el juego primero: guarda sus ajustes al salir.",
+    "err.fileMissing": "No existe {name}. Abre el juego y cambia algún ajuste gráfico.",
+    "err.noSettingsInFile": "No se encontró ningún ajuste gráfico en el archivo.",
+    "err.noPrefix": "Este juego aún no tiene prefijo de Proton: ábrelo una vez primero.",
+    "err.learnNotStarted": "No se había empezado la detección.",
+    "err.learnNothing": "No cambió ningún archivo de ajustes legible. El juego puede guardarlos en la nube o en un formato binario.",
+    "err.keyNotFound": "No se encontró {key}",
+    "err.sectionMissing": "No existe la sección {section}",
+    "err.research.noClaude": "Claude Code no está instalado",
+    "err.research.noResponse": "sin respuesta",
+    "err.research.noProfile": "La respuesta no traía el perfil",
+    "err.research.noValidChanges": "La propuesta no tenía cambios válidos",
+    # Crash / stability reasons
+    "crash.unrealReport": "se abrió el informe de errores de Unreal",
+    "crash.wineDebugger": "Wine detectó un fallo del programa",
+    "crash.windowsReport": "se abrió el informe de errores de Windows",
+    "crash.gameReport": "se abrió el informe de errores del juego",
+    "crash.unityLog": "Unity registró un cierre por error",
+    "crash.unrealLog": "Unreal registró un error crítico",
+    "crash.unrealCrashDir": "Unreal guardó un informe de fallo",
+    "crash.shortTwice": "se cerró a los {s} s dos veces seguidas",
+    # Generated profile texts
+    "engine.unrealCurated": "Unreal Engine · perfil incluido",
+    "summary.unreal.bateria": "Unreal: todo en Bajo (texturas Medio), 720p y 40 FPS para alargar la batería.",
+    "summary.unreal.equilibrado": "Unreal: calidad Media, texturas Alto, 1080p con resolución interna al 67 % y 60 FPS.",
+    "summary.unreal.rendimiento": "Unreal: Bajo (texturas Alto), 720p y sin límite de FPS para máxima fluidez.",
+    "summary.unreal.calidad": "Unreal: calidad Alta (sombras e iluminación en Medio), 1080p y 45 FPS.",
+    "summary.auto": "Perfil automático: {text}.",
+    "summary.auto.and": " y ",
+    "summary.auto.qualityMin": "calidades al mínimo",
+    "summary.auto.qualityLowMed": "calidades bajas-medias",
+    "summary.auto.qualityOriginal": "tus calidades originales",
+    "summary.auto.lowPower": "modo de bajo consumo",
+    "summary.auto.noVsync": "sin VSync",
+    "summary.auto.gameSettings": "ajustes del juego",
+    "auto.fpsViaSteam": "{fps} (ponlo en el menú de rendimiento de Steam)",
+}
+
+EN = {
+    "warn.fps.title": "Running at {fps} FPS (target {target})",
+    "warn.fps.body": "It's been below target for a few minutes. Tap and I'll suggest what to change: lower graphics, more W or another target.",
+    "warn.temp.title": "CPU at {temp} °C",
+    "warn.temp.body": "It's been running very hot for a while and may start throttling. Lowering the TDP a few W or the graphics helps; make sure the vents aren't blocked.",
+    "warn.goal.title": "You won't reach {hours} h",
+    "warn.goal.body": "At this rate {left} left ({played} played). Tap to see an option that uses less power.",
+    "warn.bat.title": "Battery at {pct}%",
+    "warn.bat.body": "At this rate about {left} left.",
+    "err.researchDisabled": "Research isn't enabled on this device",
+    "err.researchRunning": "Research is already running",
+    "err.noSettingsFileKnown": "I don't know this game's settings file yet",
+    "err.cantReadSettings": "Couldn't read the settings file",
+    "err.unknownPreset": "Unknown preset: {preset}",
+    "err.noVerifiedAdapter": "This game has no verified settings adapter.",
+    "err.closeGameToApply": "Close the game before applying graphics settings.",
+    "err.presetNoFiles": "This preset doesn't change any files.",
+    "err.fileMissingOpenOnce": "{name} doesn't exist. Open the game once and change a graphics setting so it gets created.",
+    "err.prepareFailed": "Couldn't prepare the change: {error}",
+    "err.noBackups": "There are no backups.",
+    "err.closeGameToRestore": "Close the game before restoring.",
+    "err.captureUnsupported": "This game doesn't support saving settings.",
+    "err.closeGameFirst": "Close the game first: it saves its settings on exit.",
+    "err.fileMissing": "{name} doesn't exist. Open the game and change a graphics setting.",
+    "err.noSettingsInFile": "No graphics settings found in the file.",
+    "err.noPrefix": "This game has no Proton prefix yet: open it once first.",
+    "err.learnNotStarted": "Detection hadn't been started.",
+    "err.learnNothing": "No readable settings file changed. The game may store them in the cloud or in a binary format.",
+    "err.keyNotFound": "{key} not found",
+    "err.sectionMissing": "Section {section} doesn't exist",
+    "err.research.noClaude": "Claude Code isn't installed",
+    "err.research.noResponse": "no response",
+    "err.research.noProfile": "The response didn't include the profile",
+    "err.research.noValidChanges": "The proposal had no valid changes",
+    "crash.unrealReport": "the Unreal crash reporter opened",
+    "crash.wineDebugger": "Wine detected a program crash",
+    "crash.windowsReport": "the Windows error reporter opened",
+    "crash.gameReport": "the game's crash reporter opened",
+    "crash.unityLog": "Unity logged a crash",
+    "crash.unrealLog": "Unreal logged a critical error",
+    "crash.unrealCrashDir": "Unreal saved a crash report",
+    "crash.shortTwice": "closed after {s} s twice in a row",
+    "engine.unrealCurated": "Unreal Engine · included profile",
+    "summary.unreal.bateria": "Unreal: everything Low (textures Medium), 720p and 40 FPS to stretch battery life.",
+    "summary.unreal.equilibrado": "Unreal: Medium quality, textures High, 1080p with 67% internal resolution and 60 FPS.",
+    "summary.unreal.rendimiento": "Unreal: Low (textures High), 720p and no FPS limit for maximum smoothness.",
+    "summary.unreal.calidad": "Unreal: High quality (shadows and lighting Medium), 1080p and 45 FPS.",
+    "summary.auto": "Automatic profile: {text}.",
+    "summary.auto.and": " and ",
+    "summary.auto.qualityMin": "lowest quality",
+    "summary.auto.qualityLowMed": "low-medium quality",
+    "summary.auto.qualityOriginal": "your original quality",
+    "summary.auto.lowPower": "low power mode",
+    "summary.auto.noVsync": "no VSync",
+    "summary.auto.gameSettings": "game settings",
+    "auto.fpsViaSteam": "{fps} (set it in Steam's performance menu)",
+}
+
+assert set(ES) == set(EN), f"i18n key mismatch: {sorted(set(ES) ^ set(EN))}"
+
+
+def set_lang(lang: str) -> str:
+    global _lang
+    _lang = lang if lang in ("es", "en") else "en"
+    return _lang
+
+
+def get_lang() -> str:
+    return _lang
+
+
+def tr(key: str, **vars) -> str:
+    s = (EN if _lang == "en" else ES).get(key) or ES.get(key) or key
+    if vars:
+        try:
+            return s.format(**vars)
+        except (KeyError, IndexError, ValueError):
+            return s
+    return s
+
+
+# ----- Display lookup for Spanish profile/setting text (kept Spanish internally; translated at render)
+GLOBAL_EN = Path(__file__).parent / "data" / "i18n_en.json"
+_global_en = None
+
+
+def _global_map() -> dict:
+    global _global_en
+    if _global_en is None:
+        try:
+            data = json.loads(GLOBAL_EN.read_text(encoding="utf-8"))
+            _global_en = {str(k): str(v) for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            _global_en = {}
+    return _global_en
+
+
+def display_map(profile) -> dict:
+    """Spanish -> UI-language map for a profile: global map overlaid with the profile's own "i18n.en"."""
+    if _lang != "en":
+        return {}
+    own = ((profile or {}).get("i18n") or {}) if isinstance(profile, dict) else {}
+    own = own.get("en") if isinstance(own, dict) else None
+    out = dict(_global_map())
+    if isinstance(own, dict):
+        out.update({str(k): str(v) for k, v in own.items() if isinstance(v, str)})
+    return out
+
+
+def tx(s, m: dict):
+    """Display text of s through map m (unchanged if not mapped)."""
+    return m.get(s, s) if isinstance(s, str) else s

@@ -95,5 +95,32 @@
     "https://www.protondb.com/users/1126680264",
     "https://steamcommunity.com/app/1328660/discussions/0/4202490652507058860",
     "https://www.pcgamingwiki.com/wiki/Need_for_Speed:_Hot_Pursuit_Remastered"
-  ]
+  ],
+  "i18n": {
+    "en": {
+      "El juego pasa por la EA app, que es lo que más falla en Linux; Proton Experimental es el que mejor sigue los cambios del launcher (ProtonDB Gold, Deck 'Jugable').": "The game goes through the EA app, which is what fails most on Linux; Proton Experimental is the one that best keeps up with launcher changes (ProtonDB Gold, Deck 'Playable').",
+      "La EA app puede requerir pantalla táctil/teclado virtual al primer inicio y a veces falla al lanzar el juego tras una actualización del launcher": "The EA app may require the touchscreen/virtual keyboard on first launch and sometimes fails to start the game after a launcher update",
+      "Límite de 60 fps; desbloquearlo requiere el mod ZPatch (que además corrige el input lag y colisiones), no instalado por defecto": "60 fps cap; unlocking it requires the ZPatch mod (which also fixes input lag and collisions), not installed by default",
+      "Los ajustes por defecto en handhelds son demasiado altos según ProtonDB": "Default settings on handhelds are too high according to ProtonDB",
+      "Iconos de mando no coinciden con el dispositivo; la opción 4K no funciona en algunos informes": "Controller icons don't match the device; the 4K option doesn't work in some reports",
+      "Sin opciones necesarias. Si la EA app no arranca, probar otra versión de Proton o borrar el prefijo compatdata/1328660.": "No options needed. If the EA app doesn't start, try another Proton version or delete the compatdata/1328660 prefix.",
+      "Formato propietario NFS11Save (binario). PCGamingWiki también lista Save\\Default\\MUD64.8.NFS11Save. Los nombres de ajustes de este perfil son aproximados (no verificados en el menú). Sin Steam Cloud (sincroniza la EA app).": "Proprietary NFS11Save format (binary). PCGamingWiki also lists Save\\Default\\MUD64.8.NFS11Save. Setting names in this profile are approximate (not verified in the menu). No Steam Cloud (the EA app syncs).",
+      "media": "medium",
+      "Juego ligero (DX11, 2020): 1080p en Medio limitado a 40 fps desde Steam; extrapolado de informes de Steam Deck (60 fps estables en Medio).": "Lightweight game (DX11, 2020): 1080p at Medium capped to 40 fps from Steam; extrapolated from Steam Deck reports (stable 60 fps at Medium).",
+      "ninguno": "none",
+      "Resolución": "Resolution",
+      "Calidad gráfica (preajuste)": "Graphics quality (preset)",
+      "Medio": "Medium",
+      "Límite de FPS": "FPS limit",
+      "60 (limitar a 40 desde Steam)": "60 (cap to 40 from Steam)",
+      "VSync": "V-Sync",
+      "Desactivado": "Off",
+      "Desenfoque de movimiento": "Motion blur",
+      "Activado": "On",
+      "1080p en Alto a 60 fps fijos; el Ally X va sobrado.": "1080p at High, locked 60 fps; the Ally X has plenty of headroom.",
+      "Alto": "High",
+      "El motor está limitado a 60 fps; este preset asegura 60 fps sin caídas. Para 120 fps haría falta ZPatch (no oficial).": "The engine is capped at 60 fps; this preset ensures 60 fps without drops. 120 fps would require ZPatch (unofficial).",
+      "Máxima calidad (Ultra) a 1080p; debería mantener 60 fps en el Ally X, así que no hace falta bajar a 45.": "Maximum quality (Ultra) at 1080p; it should hold 60 fps on the Ally X, so there's no need to drop to 45."
+    }
+  }
 }
