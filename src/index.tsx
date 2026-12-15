@@ -114,7 +114,18 @@ interface Device {
 }
 
 // Display names of the devices bundled profiles can be made for
-const DEVICE_NAMES: Record<string, string> = { rog_ally_x: "ROG Ally X" };
+const DEVICE_NAMES: Record<string, string> = {
+  rog_ally_x: "ROG Ally X",
+  rog_ally: "ROG Ally",
+  steam_deck_lcd: "Steam Deck LCD",
+  steam_deck_oled: "Steam Deck OLED",
+  legion_go: "Legion Go",
+  legion_go_s: "Legion Go S",
+};
+/** Name for texts about this handheld (the Ally X, where the lab was built, until the device is known). */
+const deviceName = () => deviceCache?.name ?? "ROG Ally X";
+/** Steam owns the power limits here (Steam Deck): SweetSpot only recommends the watts. */
+const steamTdp = (dev: Device | null) => dev?.tdp_backend === "steam";
 
 interface GameInfo {
   appid: number;
@@ -312,7 +323,7 @@ const OFFICIAL_TOOL_NAMES: Record<string, string> = {
 // What to do when not even the maximum TDP reaches the target: the real ceiling and the two possible ways out
 function labFailText(preset: PresetKey, w: number, target: number, fps: number, low: number): string {
   const f = Math.round(fps);
-  const v = { w, target, f, low: Math.round(low), preset: PRESET_LABEL[preset], battery: PRESET_LABEL.bateria };
+  const v = { w, target, f, low: Math.round(low), preset: PRESET_LABEL[preset], battery: PRESET_LABEL.bateria, device: deviceName() };
   return preset === "bateria" ? t("lab.fail.battery", v) : t("lab.fail.other", v);
 }
 
@@ -831,7 +842,7 @@ function Content() {
         title: "SweetSpot",
         body:
           t(w && pdc ? "toast.appliedW" : "toast.applied", { preset: PRESET_LABEL[k], w, game: appName(appid) }) +
-          (w && !pdc ? ` ${t("toast.applied.noPdc", { w })}` : ""),
+          (w && !pdc ? ` ${t(steamTdp(dev) ? "toast.applied.steamTdp" : "toast.applied.noPdc", { w })}` : ""),
       });
     } finally {
       setBusy(false);
@@ -1465,7 +1476,9 @@ function Content() {
               <div className="aa-note aa-pad">
                 {pdcInstalled()
                   ? t("energy.pdcNoResponse")
-                  : t("energy.noPdc", { w: recTdp })}
+                  : steamTdp(dev)
+                    ? t("energy.steamTdp", { w: recTdp, device: dev!.name })
+                    : t("energy.noPdc", { w: recTdp })}
               </div>
             </>
           )}
@@ -1527,7 +1540,7 @@ function Content() {
                 })()}
                 {!pdc ? (
                   <div className="aa-note aa-pad">
-                    {t("measure.needPdc")}
+                    {steamTdp(dev) ? t("measure.steamTdp", { device: dev!.name }) : t("measure.needPdc")}
                   </div>
                 ) : labSt.running && labSt.appid === appid ? (
                   <>
@@ -1837,7 +1850,7 @@ function Content() {
                             .join(", "),
                         })}`
                       : "")
-                  : t("research.intro")}
+                  : t("research.intro", { device: deviceName() })}
               </div>
               <DialogButton className="aa-secondary" disabled={busy} onClick={doResearch}>
                 {info.research.done ? t("research.again") : t("research.start")}
@@ -2341,9 +2354,28 @@ const ALLY_TAB_ID = 7331;
 
 // Only adds and removes its own tab. It does not touch the menu's render function: when it was replaced, two copies
 // of the plugin (e.g. after a rename) chained unloaded code and Steam froze.
+//
+// Decky rebuilds the menu's plugin tabs only when their number changes, so after an update (tab removed and added
+// again) Steam keeps the panel it built from the previous version until it restarts. The tab therefore mounts
+// QamHost, which renders whichever version registered last in window[QAM_UI] and re-renders when a new one does.
+const QAM_UI = "__sweetspotQamUi";
+
+function QamHost() {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const f = () => bump((n) => n + 1);
+    window.addEventListener(QAM_UI, f);
+    return () => window.removeEventListener(QAM_UI, f);
+  }, []);
+  const C: typeof Content = (window as any)[QAM_UI]?.Content ?? Content;
+  return <C />;
+}
+
 function addQamTab(): boolean {
   const hook = (window as any).__TABS_HOOK_INSTANCE;
   if (!hook?.add) return false;
+  (window as any)[QAM_UI] = { Content };
+  window.dispatchEvent(new Event(QAM_UI)); // panels already on screen switch to this version
   hook.removeById?.(ALLY_TAB_ID);
   hook.add({
     id: ALLY_TAB_ID,
@@ -2351,7 +2383,7 @@ function addQamTab(): boolean {
     icon: <AllyIcon size={24} />,
     content: (
       <div style={{ padding: "0 12px" }}>
-        <Content />
+        <QamHost />
       </div>
     ),
   });
@@ -2359,6 +2391,7 @@ function addQamTab(): boolean {
 }
 
 function removeQamTab() {
+  if ((window as any)[QAM_UI]?.Content === Content) delete (window as any)[QAM_UI];
   (window as any).__TABS_HOOK_INSTANCE?.removeById?.(ALLY_TAB_ID);
 }
 
