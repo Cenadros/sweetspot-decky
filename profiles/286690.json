@@ -1,6 +1,7 @@
 {
   "appid": 286690,
   "name": "Metro 2033 Redux",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_11",

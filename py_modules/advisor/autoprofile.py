@@ -10,19 +10,31 @@ Keys the game reverts while playing are dropped automatically ("skip" list).
 """
 import re
 
-from . import discovery
+from . import device, discovery
 from .i18n import tr
 
 PRESET_LEVEL = {"bateria": 0, "rendimiento": 0, "equilibrado": 1, "calidad": None}
-PRESET_RES = {"bateria": (1280, 720), "rendimiento": (1280, 720), "equilibrado": (1920, 1080),
-              "calidad": (1920, 1080)}
+PRESET_RES = {}  # from the device: low resolution for bateria/rendimiento, native for equilibrado/calidad
 PRESET_FPS = {"bateria": 40, "rendimiento": 0, "equilibrado": 60, "calidad": 45}
-PRESET_SUMMARY = {
-    "bateria": "Perfil automático: calidades al mínimo, 720p y 40 FPS.",
-    "rendimiento": "Perfil automático: calidades al mínimo y 720p para sacar el máximo de FPS.",
-    "equilibrado": "Perfil automático: calidades bajas-medias, 1080p y 60 FPS.",
-    "calidad": "Perfil automático: tus calidades originales a 1080p y 45 FPS.",
+PRESET_SUMMARY = {}
+_SUMMARY_ES = {
+    "bateria": "Perfil automático: calidades al mínimo, {low}p y 40 FPS.",
+    "rendimiento": "Perfil automático: calidades al mínimo y {low}p para sacar el máximo de FPS.",
+    "equilibrado": "Perfil automático: calidades bajas-medias, {high}p y 60 FPS.",
+    "calidad": "Perfil automático: tus calidades originales a {high}p y 45 FPS.",
 }
+
+
+def configure(dev: dict | None = None):
+    """Fill PRESET_RES / PRESET_SUMMARY from the device (in place)."""
+    dev = dev or device.detect()
+    low, native = tuple(dev["res_low"]), tuple(dev["res_native"])
+    for k in PRESET_LEVEL:
+        PRESET_RES[k] = low if k in ("bateria", "rendimiento") else native
+        PRESET_SUMMARY[k] = _SUMMARY_ES[k].format(low=low[1], high=native[1])
+
+
+configure()
 
 SKIP = re.compile(r"default|native|initiali[sz]ed|refresh|stereo|monitor|adapter|position|hdr|bright|gamma|fov|"
                   r"sharp|fsr|dlss|xess|upscal|renderscale|resolutionscal|screenpercent|antialias|^aa$|taa|msaa|"

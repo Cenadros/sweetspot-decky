@@ -1,6 +1,7 @@
 {
   "appid": 1328660,
   "name": "Need for Speed Hot Pursuit Remastered",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_experimental",

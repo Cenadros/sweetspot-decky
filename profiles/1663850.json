@@ -1,6 +1,7 @@
 {
   "appid": 1663850,
   "name": "REPLACED",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_11",

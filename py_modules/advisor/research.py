@@ -12,16 +12,23 @@ import subprocess
 import tempfile
 import time
 
+from . import device
 from .i18n import tr
 
 PRESETS = ["bateria", "equilibrado", "rendimiento", "calidad"]
 
-PRESET_GOALS = {
-    "bateria": "máxima autonomía: 40 FPS (o 30 si no llega), resolución/escala baja, efectos caros apagados",
-    "equilibrado": "60 FPS estables a 1080p (con escalado FSR/temporal si el juego lo tiene), calidad media",
-    "rendimiento": "la máxima fluidez posible (90-120 FPS si el juego lo permite), gráficos bajos",
-    "calidad": "la mejor imagen que aguante 40-45 FPS estables",
-}
+def preset_goals(dev: dict | None = None) -> dict:
+    """What each profile aims for on this device (Spanish: it steers the answer's language)."""
+    dev = dev or device.detect()
+    hz = dev["max_hz"]
+    top = "90-120 FPS" if hz >= 120 else f"hasta {hz} FPS"
+    return {
+        "bateria": "máxima autonomía: 40 FPS (o 30 si no llega), resolución/escala baja, efectos caros apagados",
+        "equilibrado": f"60 FPS estables a {dev['res_native'][1]}p (con escalado FSR/temporal si el juego lo tiene),"
+                       " calidad media",
+        "rendimiento": f"la máxima fluidez posible ({top} si el juego lo permite), gráficos bajos",
+        "calidad": "la mejor imagen que aguante 40-45 FPS estables",
+    }
 
 SCHEMA = {
     "type": "object",
@@ -90,12 +97,12 @@ def claude_bin(home: str = "") -> str | None:
     return None
 
 
-def build_prompt(name: str, engine: str | None, fmt: str, values: dict) -> str:
+def build_prompt(name: str, engine: str | None, fmt: str, values: dict, dev: dict | None = None) -> str:
+    dev = dev or device.detect()
     inv = {k: sh for sh, k in short_names(values).items()}
     rows = "\n".join(f"- {inv.get(k, k)} = {v}" for k, v in values.items())
-    goals = "\n".join(f"- {k}: {g}" for k, g in PRESET_GOALS.items())
-    return f"""Eres un experto en optimizar juegos de PC para la consola portátil ASUS ROG Ally X con SteamOS
-(APU AMD Z1 Extreme, GPU RDNA3 de 12 CU, 24 GB de RAM, pantalla 1920x1080 a 120 Hz, TDP de 7 a 30 W; los juegos de Windows van con Proton).
+    goals = "\n".join(f"- {k}: {g}" for k, g in preset_goals(dev).items())
+    return f"""Eres un experto en optimizar juegos de PC para la {dev["desc_es"]}.
 
 Juego: {name}
 Motor: {engine or "desconocido"}
@@ -104,7 +111,7 @@ Archivo de ajustes ({fmt}). Claves y valores actuales:
 
 Tarea: OBLIGATORIO usar WebSearch (al menos 2 búsquedas, p. ej. «<juego> PCGamingWiki» y «<juego> Steam Deck settings»)
 y WebFetch sobre las páginas útiles antes de responder. Investiga este juego en la web (PCGamingWiki, guías de Steam Deck/ROG Ally, foros) para saber qué significa cada
-clave y qué valores admite, y propón 4 perfiles para la Ally X:
+clave y qué valores admite, y propón 4 perfiles para {dev["short_es"]}:
 {goals}
 
 Reglas estrictas:
@@ -226,6 +233,7 @@ def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> t
     prof = {
         "appid": appid,
         "name": name,
+        "device": device.detect()["id"],  # made for (and on) this device: no "check the resolution" notice
         "capture": spec,
         "adapter_verified": True,
         "confidence": data.get("confidence", "baja"),

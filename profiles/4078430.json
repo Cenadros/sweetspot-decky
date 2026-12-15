@@ -1,6 +1,7 @@
 {
   "appid": 4078430,
   "name": "STAR WARS: Galactic Racer",
+  "device": "rog_ally_x",
   "proton": {
     "use": true,
     "recommended": "proton_11",

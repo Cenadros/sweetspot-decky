@@ -1,6 +1,6 @@
 """SweetSpot — backend.
 
-Recommends and applies, per game, the best configuration for the ROG Ally X:
+Recommends and applies, per game, the best configuration for the handheld it runs on (tuned on the ROG Ally X):
 Proton, launch options, graphics settings (editing the game's config files,
 with a backup) and FPS/TDP limits.
 """
@@ -25,6 +25,20 @@ _TDP_HELPER = None
 PPT_DIR = Path("/sys/class/firmware-attributes/asus-armoury/attributes")
 
 
+def _tdp_backend():
+    """Device TDP backend, read before py_modules is on sys.path (device.py is loaded by path: stdlib only).
+    "asus-armoury" if detection fails, so a ROG Ally keeps its helper whatever happens here."""
+    try:
+        import importlib.util
+        path = Path(decky.DECKY_PLUGIN_DIR) / "py_modules/advisor/device.py"
+        spec = importlib.util.spec_from_file_location("_sweetspot_device_boot", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.detect()["tdp_backend"]
+    except Exception:
+        return "asus-armoury"
+
+
 def _migrate_old_name():
     """The plugin used to be called "Ally Advisor" (ally-advisor folders): copy its data the first time."""
     import shutil as _sh
@@ -47,7 +61,8 @@ def _drop_root():
     import pwd
     import subprocess
     helper = Path(decky.DECKY_PLUGIN_DIR) / "py_modules/advisor/tdp_helper.py"
-    if (PPT_DIR / "ppt_pl1_spl/current_value").exists() and helper.exists():
+    # Native TDP: only the asus-armoury backend (ROG Ally / Ally X), and only if its attributes exist
+    if (PPT_DIR / "ppt_pl1_spl/current_value").exists() and helper.exists() and _tdp_backend() in ("asus-armoury", None):
         try:
             _TDP_HELPER = subprocess.Popen(
                 ["/usr/bin/python3", "-I", str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -73,7 +88,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, discovery, engines, ludusavi, research  # noqa: E402
+from advisor import autoprofile, device, discovery, engines, ludusavi, research, sensors  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -88,7 +103,6 @@ APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
 PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
 POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # real battery drain per game and profile
-BAT = Path("/sys/class/power_supply/BAT0")
 # "Research this game" uses this console's Claude Code: only enabled if this file exists
 # (created by hand by the owner). The published build doesn't ship it, so it never uses anyone's account.
 RESEARCH_LOCAL = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "ia_local"
@@ -101,25 +115,13 @@ WARMUP_S = 240  # title screen, menus and loading: not representative of the gam
 
 
 def _apu_watts():
-    """APU power draw (amdgpu PPT sensor); also works while plugged in."""
-    for h in Path("/sys/class/hwmon").glob("hwmon*"):
-        try:
-            if (h / "name").read_text().strip() == "amdgpu" and (h / "power1_average").exists():
-                return int((h / "power1_average").read_text()) / 1e6
-        except (OSError, ValueError):
-            pass
-    return None
+    """APU power draw in W (amdgpu); also works while plugged in."""
+    return sensors.apu_watts()
 
 
 def _apu_temp():
-    """CPU temperature (k10temp Tctl), in °C."""
-    for h in Path("/sys/class/hwmon").glob("hwmon*"):
-        try:
-            if (h / "name").read_text().strip() == "k10temp":
-                return int((h / "temp1_input").read_text()) / 1000
-        except (OSError, ValueError):
-            pass
-    return None
+    """CPU temperature in °C (k10temp Tctl, amdgpu or Intel coretemp)."""
+    return sensors.apu_temp()
 
 
 def _buildid(appid: int):
@@ -269,22 +271,7 @@ LAB_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "lab.json"  # lab results per
 
 def _battery() -> dict:
     """Real battery: current capacity (not design capacity), charge and instantaneous draw."""
-    def rd(name, div=1e6):
-        try:
-            return int((BAT / name).read_text().strip()) / div
-        except Exception:
-            return None
-    full, now, design = rd("energy_full"), rd("energy_now"), rd("energy_full_design")
-    power = rd("power_now")
-    if power is None:  # some devices only report current and voltage
-        cur, volt = rd("current_now"), rd("voltage_now")
-        power = cur * volt if cur is not None and volt is not None else None
-    try:
-        status = (BAT / "status").read_text().strip()
-    except Exception:
-        status = "Unknown"
-    return {"full_wh": full, "now_wh": now, "design_wh": design, "power_w": power,
-            "pct": rd("capacity", 1), "status": status}
+    return sensors.battery()
 DEFAULT_TDP = {"bateria": 12, "equilibrado": 18, "rendimiento": 25, "calidad": 22}
 HOME = Path(decky.DECKY_USER_HOME)
 STEAM = HOME / ".local/share/Steam"
@@ -522,7 +509,7 @@ def _load_profile(appid: int):
             else:
                 pr["settings"] = engines.unreal_display(preset)
                 pr["engine_auto"] = "Unreal Engine"
-                pr["summary"] = tr(f"summary.unreal.{preset}")
+                pr["summary"] = tr(f"summary.unreal.{preset}", **engines.res_vars())
                 pr["target_fps"] = cfg["fps"] or pr.get("target_fps") or 90
                 pr["resolution"] = "{}x{}".format(*cfg["res"])
             pr.setdefault("tdp_w", DEFAULT_TDP[preset])
@@ -1112,6 +1099,11 @@ class Plugin:
     async def set_lang(self, lang: str) -> str:
         """UI language (Steam's): "es" or "en" (anything else → "en")."""
         return i18n.set_lang(str(lang or "").lower())
+
+    async def get_device(self) -> dict:
+        """The handheld SweetSpot runs on: id, name, screen, max_hz, resolutions, TDP backend…"""
+        return device.detect()
+
     async def get_game(self, appid: int) -> dict:
         """Profile + ProtonDB data + backup status."""
         profile = _load_profile(appid)

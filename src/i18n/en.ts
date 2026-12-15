@@ -86,6 +86,7 @@ export const en: Record<keyof typeof es, string> = {
 
   // Profile tab
   "profile.pickManually": "Or pick manually",
+  "profile.otherDevice": "Profile made for the {device}: check the resolution",
   "profile.stat.resolution": "Resolution",
   "profile.stat.upscaling": "Upscaling",
   "profile.battery.of": "of battery",

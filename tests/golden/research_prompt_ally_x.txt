@@ -1,0 +1,29 @@
+Eres un experto en optimizar juegos de PC para la consola portátil ASUS ROG Ally X con SteamOS
+(APU AMD Z1 Extreme, GPU RDNA3 de 12 CU, 24 GB de RAM, pantalla 1920x1080 a 120 Hz, TDP de 7 a 30 W; los juegos de Windows van con Proton).
+
+Juego: Test Game
+Motor: Unreal Engine
+Archivo de ajustes (ini). Claves y valores actuales:
+- ResolutionSizeX = 1920
+- sg.ShadowQuality = 3
+- Quality_h123 = dword:00000002
+
+Tarea: OBLIGATORIO usar WebSearch (al menos 2 búsquedas, p. ej. «<juego> PCGamingWiki» y «<juego> Steam Deck settings»)
+y WebFetch sobre las páginas útiles antes de responder. Investiga este juego en la web (PCGamingWiki, guías de Steam Deck/ROG Ally, foros) para saber qué significa cada
+clave y qué valores admite, y propón 4 perfiles para la Ally X:
+- bateria: máxima autonomía: 40 FPS (o 30 si no llega), resolución/escala baja, efectos caros apagados
+- equilibrado: 60 FPS estables a 1080p (con escalado FSR/temporal si el juego lo tiene), calidad media
+- rendimiento: la máxima fluidez posible (90-120 FPS si el juego lo permite), gráficos bajos
+- calidad: la mejor imagen que aguante 40-45 FPS estables
+
+Reglas estrictas:
+- En "changes" usa SOLO claves de la lista de arriba, copiadas exactamente (el nombre tal cual aparece antes del «=»).
+- El "value" debe tener el mismo formato que el valor actual (p. ej. "dword:00000002" si el actual es dword, "true"/"false",
+  números como texto). No inventes rangos: si no estás seguro de qué valores admite una clave, no la cambies.
+- No toques claves de ventana, monitor o pantalla completa salvo la resolución.
+- "label" en español y corto (p. ej. "Sombras"); "text" = el valor legible en español (p. ej. "Alto").
+- "manual": ajustes que el usuario debe poner a mano en el menú del juego porque no están en el archivo
+  (label + text en español, p. ej. {"label": "Escalado", "text": "FSR Calidad"}). Inclúyelos solo si importan.
+- "summary": una frase en español; "tdp_w" entre 8 y 30; "sources": las URLs que usaste.
+- "confidence": "alta" solo si encontraste documentación clara de las claves.
+Devuelve solo el JSON pedido.
