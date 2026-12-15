@@ -1,11 +1,11 @@
-"""Detección de dónde guarda un juego sus ajustes gráficos.
+"""Detects where a game stores its graphics settings.
 
-Formatos soportados (claves):
-  ini       "Seccion/Clave"            Unreal (GameUserSettings.ini) y .ini/.cfg genéricos
-  kv        "Clave"                    líneas "Clave valor" o "Clave = valor"
-  json      "a.b.c"                    ruta con puntos
-  xml_elem  "Etiqueta"                 <Etiqueta>valor</Etiqueta> (primera coincidencia)
-  reg       "Software\\\\X\\\\Y|Valor"     registro de Wine (user.reg), juegos Unity
+Supported formats (keys):
+  ini       "Section/Key"              Unreal (GameUserSettings.ini) and generic .ini/.cfg
+  kv        "Key"                      "Key value" or "Key = value" lines
+  json      "a.b.c"                    dotted path
+  xml_elem  "Tag"                      <Tag>value</Tag> (first match)
+  reg       "Software\\\\X\\\\Y|Value"     Wine registry (user.reg), Unity games
 """
 import json
 import os
@@ -56,7 +56,7 @@ def is_gfx(key: str) -> bool:
     return bool(GFX.search(k)) and not NOT_GFX.search(k)
 
 
-# --------------------------------------------------------------- lectura
+# --------------------------------------------------------------- reading
 
 def read_text(path: Path) -> str:
     with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
@@ -86,7 +86,7 @@ def detect_format(path: Path, text: str):
 
 
 def parse_keys(fmt: str, text: str) -> dict:
-    """Todas las claves → valor (en bruto) de un archivo."""
+    """All keys → (raw) value of a file."""
     out = {}
     if fmt == "ini":
         sec = ""
@@ -130,7 +130,7 @@ def parse_keys(fmt: str, text: str) -> dict:
 
 
 def key_name(fmt: str, key: str) -> str:
-    """Nombre legible de la clave (sin sección ni sintaxis) para clasificarla."""
+    """Readable key name (no section or syntax) for classifying it."""
     if fmt == "ini":
         return key.rpartition("/")[2]
     if fmt == "xml_attr":
@@ -150,10 +150,10 @@ def gfx_keys(fmt: str, keys: dict) -> list:
     return sel
 
 
-# ------------------------------------------------------------ registro Wine
+# ------------------------------------------------------------ Wine registry
 
 def reg_sections(text: str) -> dict:
-    """{seccion: {valor: dato_en_bruto}} de user.reg (une líneas continuadas)."""
+    """{section: {value: raw_data}} from user.reg (joins continued lines)."""
     out, cur = {}, None
     lines = text.split("\n")
     i = 0
@@ -201,7 +201,7 @@ def set_reg(text: str, key: str, value) -> str:
             lines[i:j + 1] = [f"{qname}{value}"]
             return "\n".join(lines)
         i += 1
-    # valor nuevo: insertar al final de la sección (antes de la línea en blanco)
+    # new value: insert at the end of the section (before the blank line)
     k = i
     while k > start + 1 and lines[k - 1].strip() == "":
         k -= 1
@@ -209,7 +209,7 @@ def set_reg(text: str, key: str, value) -> str:
     return "\n".join(lines)
 
 
-# -------------------------------------------------------------- búsqueda
+# -------------------------------------------------------------- search
 
 def _iter_files(root: Path, max_depth: int):
     if not root.is_dir():
@@ -276,11 +276,11 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
 
 
 def discover(prefix: Path, install_dir, hints=None) -> list:
-    """Candidatos ordenados por probabilidad: [{file, format, engine, keys, score}].
-    hints: resultado de ludusavi.resolve() — rutas de ajustes conocidas (PCGamingWiki)."""
+    """Candidates sorted by likelihood: [{file, format, engine, keys, score}].
+    hints: result of ludusavi.resolve() — known settings paths (PCGamingWiki)."""
     cands = []
     seen = set()
-    for i, p in enumerate((hints or {}).get("files", [])):  # ya vienen del más reciente al más antiguo
+    for i, p in enumerate((hints or {}).get("files", [])):  # already sorted newest first
         c = _candidate(p, prefix, install_dir, True)
         seen.add(str(p))
         if c:
@@ -297,7 +297,7 @@ def discover(prefix: Path, install_dir, hints=None) -> list:
             c = _candidate(p, prefix, install_dir, False)
             if c:
                 cands.append(c)
-    # Registro de Wine (Unity y otros)
+    # Wine registry (Unity and others)
     reg = prefix / "user.reg"
     if reg.exists():
         try:
@@ -318,10 +318,10 @@ def discover(prefix: Path, install_dir, hints=None) -> list:
     return cands
 
 
-# -------------------------------------------------------- modo aprendizaje
+# -------------------------------------------------------- learning mode
 
 def snapshot(prefix: Path, install_dir) -> dict:
-    """Huella de todos los archivos de texto candidatos y del registro de juegos."""
+    """Snapshot of all candidate text files and of the games registry."""
     files = {}
     for root, depth in search_roots(prefix, install_dir):
         for p in _iter_files(root, depth):
@@ -342,7 +342,7 @@ def snapshot(prefix: Path, install_dir) -> dict:
 
 
 def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
-    """Compara con la huella previa y deduce el archivo de ajustes gráficos."""
+    """Compare with the previous snapshot and infer the graphics settings file."""
     after = snapshot(prefix, install_dir)
     results = []
     for path, h in after["files"].items():
@@ -357,11 +357,11 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
             keys = parse_keys(fmt, text)
         except Exception:
             continue
-        # claves cambiadas: no conocemos el contenido anterior del archivo, así que usamos
-        # las claves gráficas del archivo; si no hay, todas las del archivo (archivo pequeño)
+        # changed keys: we don't know the file's previous contents, so we use the file's
+        # graphics keys; if there are none, all of the file's keys (small file)
         sel = gfx_keys(fmt, keys)
         if strict:
-            # modo pasivo: solo archivos que claramente son de ajustes gráficos
+            # passive mode: only files that are clearly graphics settings
             if len(sel) < 3 and not (NAME_HINT.search(p.name) and sel):
                 continue
         elif not sel and len(keys) <= 80:

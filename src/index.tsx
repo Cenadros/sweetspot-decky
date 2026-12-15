@@ -54,7 +54,7 @@ import {
   FaStar,
 } from "react-icons/fa";
 
-// ------------------------------------------------------------------ tipos
+// ------------------------------------------------------------------ types
 
 type PresetKey = "bateria" | "equilibrado" | "rendimiento" | "calidad";
 const PRESETS: PresetKey[] = ["bateria", "equilibrado", "rendimiento", "calidad"];
@@ -126,13 +126,13 @@ interface GameInfo {
 
 const getGame = callable<[appid: number], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
-// Límite de FPS (gamescope): el backend lo pone al abrir el juego y lo quita al cerrarlo
+// FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
 const setGoal = callable<[appid: number, fps: number | null, hours: number | null], boolean>("set_goal");
 const setTarget = callable<[appid: number, preset: string, fps: number | null], boolean>("set_target");
-// Decimales a la española
+// Decimals in the UI locale
 const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 1 }));
-// Número tal cual, con la coma decimal en español
+// Number as-is, with a decimal comma in Spanish
 const decStr = (n: number) => (lang === "es" ? String(n).replace(".", ",") : String(n));
 const TARGET_CHOICES = [30, 40, 45, 60, 90];
 const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
@@ -193,7 +193,7 @@ const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("liv
 const addFps = callable<[appid: number, avg: number, low: number, n: number], boolean>("add_fps");
 const saveLab = callable<[appid: number, preset: string, result: LabResult], boolean>("save_lab");
 
-const BASE_W = 6; // pantalla, RAM, SSD… cuando aún no se ha medido nada
+const BASE_W = 6; // screen, RAM, SSD… when nothing has been measured yet
 
 function fmtHours(h: number): string {
   if (!isFinite(h) || h <= 0) return "—";
@@ -237,12 +237,12 @@ const clearOverrides = callable<[appid: number, preset: string], { ok: boolean }
 const forgetDetection = callable<[appid: number], { ok: boolean }>("forget_detection");
 const clearCapture = callable<[appid: number, preset: string], { ok: boolean }>("clear_capture");
 
-// ------------------------------------------------------------ Steam (interno)
+// ------------------------------------------------------------ Steam (internal)
 
 declare const SteamClient: any;
 declare const appStore: any;
 
-/** Juego objetivo: el que está en marcha o, si no, la ficha abierta en la biblioteca. */
+/** Target game: the running one or, if none, the game page open in the library. */
 function currentAppId(): number | null {
   const running = (Router as any)?.MainRunningApp?.appid;
   if (running) return Number(running);
@@ -260,7 +260,7 @@ function appName(appid: number): string {
   }
 }
 
-/** Lee proton y opciones de arranque actuales del juego. */
+/** Reads the game's current Proton and launch options. */
 function getAppDetails(appid: number): Promise<{ compat: string; launch: string }> {
   return new Promise((resolve) => {
     let done = false;
@@ -286,7 +286,7 @@ const OFFICIAL_TOOL_NAMES: Record<string, string> = {
   proton_experimental: "Proton Experimental",
   proton_hotfix: "Proton Hotfix",
 };
-// Qué hacer cuando ni con el TDP máximo se llega al objetivo: el techo real y las dos salidas posibles
+// What to do when not even the maximum TDP reaches the target: the real ceiling and the two possible ways out
 function labFailText(preset: PresetKey, w: number, target: number, fps: number, low: number): string {
   const f = Math.round(fps);
   const v = { w, target, f, low: Math.round(low), preset: PRESET_LABEL[preset], battery: PRESET_LABEL.bateria };
@@ -369,7 +369,7 @@ function Content() {
       getSessions(id).catch(() => null),
       getCrashes(id).catch(() => null),
     ]);
-    if (currentAppId() !== id) return; // llegó tarde: ya estás en otro juego
+    if (currentAppId() !== id) return; // arrived late: you are already on another game
     setPdc(t);
     setPdcPending((pend as any)?.[String(id)] ?? null);
     setPdcTokens(toks);
@@ -405,8 +405,8 @@ function Content() {
   };
 
   const qamVisible = useQuickAccessVisible();
-  // Respaldo: el aviso de visibilidad del menú a veces no llega (p. ej. tras reiniciarse Steam) y el panel se
-  // quedaba con el juego anterior. Si cambia el juego actual, se recarga igual.
+  // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
+  // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
   const appidRef = useRef<number | null>(null);
   appidRef.current = appid;
@@ -435,8 +435,8 @@ function Content() {
       setInfo(null);
       setTdpDraft(null);
       setAutoMode(null);
-      setUserPicked(false); // la elección de perfil era del juego anterior
-      // los datos de Panel, batería y mediciones son del juego anterior: fuera hasta que lleguen los nuevos
+      setUserPicked(false); // the profile choice belonged to the previous game
+      // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
       setPdc(null);
       setPdcPending(null);
       setMeasured(null);
@@ -445,14 +445,14 @@ function Content() {
       setCrashes(null);
     }
     reload(id, id !== appid);
-    // Escucha en directo los cambios de Steam (Proton y opciones de arranque), vengan de donde vengan
+    // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
     try {
       reg = SteamClient.Apps.RegisterForAppDetails(id, (d: any) =>
         setDetails({ compat: d?.strCompatToolName ?? "", launch: d?.strLaunchOptions ?? "" })
       );
     } catch {
-      /* sin suscripción: se actualiza al reabrir */
+      /* no subscription: refreshes on reopen */
     }
     return () => reg?.unregister();
   }, [qamVisible, switchTick]);
@@ -491,22 +491,22 @@ function Content() {
   ].filter((x) => x.trim());
   const launchOk = launchMerge.contains(details.launch, recLaunch);
 
-  // Resultado del laboratorio válido para el objetivo actual de cada perfil
+  // Lab result valid for each profile's current target
   const labFor = (k: PresetKey) => {
     const l = lab[k];
     return l && l.target === p?.presets?.[k]?.target_fps ? l : undefined;
   };
-  // TDP recomendado: el que midió el laboratorio; si no, el del perfil (o menos si Panel vio que le sobra potencia)
+  // Recommended TDP: the one the lab measured; otherwise the profile's (or less if Panel saw it has power to spare)
   const tdpMeasuredApplies =
     !!measured?.suggest && !!pr?.tdp_w && measured.suggest < pr.tdp_w && (preset === "bateria" || preset === "equilibrado");
-  // Tu TDP de Panel, medido jugando con este perfil: se respeta (solo se baja si Panel vio que sobra potencia)
+  // Your Panel TDP, measured while playing with this profile: it is respected (only lowered if Panel saw power to spare)
   const lastK = info?.last_applied?.preset;
   const keepMine =
     !labFor(preset)?.best && !!pdc?.own && !pdc.auto && measured?.pl1 === pdc.watts && (!lastK || lastK === preset);
   const recTdp: number | null =
     labFor(preset)?.best ??
     (keepMine ? measured!.suggest ?? pdc!.watts : pr?.tdp_w ? (tdpMeasuredApplies ? measured!.suggest! : pr.tdp_w) : null);
-  // Autonomía: consumo total con batería por perfil (medido si se jugó sin enchufar ≥5 min; si no, estimado)
+  // Battery life: total draw on battery per profile (measured if played unplugged ≥5 min; otherwise estimated)
   const tdpFor = (k: PresetKey): number | null => {
     const lb = labFor(k)?.best;
     if (lb) return lb;
@@ -517,8 +517,8 @@ function Content() {
   const apuUse = (k: PresetKey): number | null => {
     const t = tdpFor(k);
     if (t == null) return null;
-    const cap = Math.min(t, pdc?.max ?? 25); // con batería Panel no deja pasar de su máximo
-    return measured?.suggest ? Math.min(cap, measured.watts) : cap; // si al juego le sobra potencia, gasta lo medido
+    const cap = Math.min(t, pdc?.max ?? 25); // on battery Panel does not allow going above its maximum
+    return measured?.suggest ? Math.min(cap, measured.watts) : cap; // if the game has power to spare, it draws what was measured
   };
   const baseW = (() => {
     for (const k of PRESETS) {
@@ -532,7 +532,7 @@ function Content() {
     const m = battery?.measured?.[k];
     if (m && m.min >= 5) return { w: m.w, measured: true };
     const sp = ses?.presets?.[k];
-    const a = sp && sp.min >= 5 ? sp.w : apuUse(k); // vatios reales del APU en tus partidas
+    const a = sp && sp.min >= 5 ? sp.w : apuUse(k); // actual APU watts in your sessions
     return a == null ? null : { w: Math.round((baseW + a) * 10) / 10, measured: false };
   };
   const hoursFor = (k: PresetKey) => {
@@ -552,17 +552,17 @@ function Content() {
   const applied = info.last_applied?.preset as PresetKey | undefined;
   const curW = pdcPending?.watts ?? (pdc?.own ? pdc.watts : null);
 
-  // ===== Objetivo del juego → respuesta única (¿se puede?, ¿con qué?) =====
+  // ===== Game goal → single answer (is it possible? with what?) =====
   const goal = (info.last_applied as any)?.goal as { fps: number | null; hours: number | null } | undefined;
-  const goalK = applied ?? (info.can_apply_graphics ? undefined : preset); // sin archivo: el perfil elegido
+  const goalK = applied ?? (info.can_apply_graphics ? undefined : preset); // no settings file: the chosen profile
   const G = goal?.fps ?? (goalK ? p?.presets?.[goalK]?.target_fps : null) ?? null;
   const goalH = goal?.hours ?? null;
-  // Sin archivo de ajustes no se cambian los gráficos: solo cuentan los del perfil actual (TDP + límite)
+  // Without a settings file graphics are not changed: only the current profile counts (TDP + limit)
   const gfx = !!info.can_apply_graphics;
   const QUALITY_ORDER: PresetKey[] = gfx ? ["calidad", "equilibrado", "rendimiento", "bateria"] : [applied ?? preset];
   const hasK = (k: PresetKey) => !!p?.presets?.[k] && (!gfx || !!p.presets[k]!.files?.length);
   const gName = (k: PresetKey) => (gfx ? t("goal.gfx.preset", { preset: PRESET_LABEL[k] }) : t("goal.gfx.current"));
-  // ¿llega el perfil k a G FPS? con los pasos del laboratorio (FPS a cada TDP) y las partidas
+  // does profile k reach G FPS? using the lab steps (FPS at each TDP) and the play sessions
   const canDo = (k: PresetKey): { yes: boolean; w?: number; fps?: number; src: string } | null => {
     if (!G || !hasK(k)) return null;
     const L = lab[k];
@@ -573,10 +573,10 @@ function Content() {
       if (top.watts >= (pdc?.max ?? 25) - 1) return { yes: false, fps: top.fps, src: t("goal.src.lab") };
     }
     const S = ses?.presets?.[k] ?? (gfx ? undefined : (ses?.presets as any)?.sin_perfil);
-    const capT = p!.presets![k]!.target_fps ?? 999; // el perfil tenía su propio límite de FPS
+    const capT = p!.presets![k]!.target_fps ?? 999; // the profile had its own FPS limit
     if (S && S.min >= 5) {
       if (S.fps >= G * 0.95 && S.low >= G * 0.8) {
-        // el APU suele gastar algo más que el TDP fijado: si cuadra con el TDP del perfil, ese es el TDP
+        // the APU usually draws a bit more than the set TDP: if it matches the profile's TDP, that is the TDP
         const tdp = p!.presets![k]!.tdp_w;
         const w = tdp && S.w <= tdp + 3 ? tdp : Math.ceil(S.w);
         return { yes: true, w, src: t("goal.src.played", { min: S.min }) };
@@ -595,11 +595,11 @@ function Content() {
     const no = res.filter((x) => x.r && !x.r.yes);
     const unknown = res.filter((x) => !x.r);
     if (yes.length) {
-      // enchufada: la mejor imagen que llega; con batería/horas: la que menos gasta (y cabe en las horas)
+      // plugged in: the best image that reaches it; on battery/hours: the one that draws least (and fits the hours)
       const byW = [...yes].sort((a, b) => a.r.w - b.r.w);
       let pick = onBattery ? byW[0] : yes[0];
       if (goalH) {
-        const fit = yes.find((y) => (hoursAt(y.r.w) ?? 0) >= goalH - 0.1); // 6 min de margen: el redondeo
+        const fit = yes.find((y) => (hoursAt(y.r.w) ?? 0) >= goalH - 0.1); // 6 min margin: rounding
         pick = fit ?? byW[0];
       }
       const alt = onBattery ? yes[0] : byW[0];
@@ -607,8 +607,7 @@ function Content() {
       return { kind: "yes" as const, pick, alt: alt.k !== pick.k ? alt : null, better: better?.k };
     }
     if (unknown.length) {
-      // probar primero el más ligero que no se ha medido (más opciones de llegar)
-      // primero el que ya tienes aplicado; si no, el más ligero sin medir (más opciones de llegar)
+      // first the one you already have applied; otherwise the lightest unmeasured one (best chance of reaching it)
       const mine = unknown.find((u) => u.k === applied);
       const tryK = mine ?? [...unknown].reverse()[0];
       return { kind: "unknown" as const, tryK: tryK.k, no, mine: !!mine };
@@ -625,7 +624,7 @@ function Content() {
     await doApplyPreset(k, w);
   };
   const goalPick = !!p?.presets;
-  // Autonomía por perfil: batería + consumo medido/estimado (no necesita Panel)
+  // Battery life per profile: battery + measured/estimated draw (does not need Panel)
   const autonUi = () => (battery?.full_wh && PRESETS.some((k) => drawFor(k)) && (
                 <div className="aa-auton">
                   <div className="aa-sub">{t("energy.autonomy.title", { wh: Math.round(battery.full_wh) })}</div>
@@ -764,12 +763,12 @@ function Content() {
     </div>
   ) : null;
 
-  // Aplica gráficos (si el juego está cerrado) y TDP de un perfil en un paso
-  // Límite de FPS del juego = su objetivo (null lo quita)
+  // Applies a profile's graphics (if the game is closed) and TDP in one step
+  // The game's FPS limit = its target (null removes it)
   const capOk = !!(info as any)?.fps_cap?.available;
   const doFpsCap = async (fps: number | null) => {
     if (!capOk) return;
-    // Con Auto-TDP de Panel, nunca limitar por debajo de su objetivo: Panel subiría los vatios sin necesidad
+    // With Panel's Auto-TDP, never limit below its target: Panel would raise the watts needlessly
     const pt = pdc?.own && pdc.auto ? pdc.targetFps : null;
     await setFpsCap(appid, fps != null && pt && fps < pt ? pt : fps);
   };
@@ -800,7 +799,7 @@ function Content() {
     }
   };
 
-  // ----- acciones
+  // ----- actions
 
   const doProton = async () => {
     if (!p?.proton) return;
@@ -935,7 +934,7 @@ function Content() {
 
   const doRestoreGraphics = async () => {
     const r = await restoreBackup(appid, "");
-    if (r.ok) await doFpsCap(null); // el límite de FPS también lo pusimos nosotros
+    if (r.ok) await doFpsCap(null); // we also set the FPS limit
     toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
     await reload(appid);
   };
@@ -982,7 +981,7 @@ function Content() {
         strOKButtonText={t("common.start")}
         strCancelButtonText={t("common.cancel")}
         onOK={() => {
-          // Cerrar ya y volver al juego; la búsqueda sigue sola (si se esperase aquí, la ventana quedaría abierta minutos)
+          // Close now and return to the game; the search continues on its own (waiting here would keep the window open for minutes)
           modal.Close();
           Navigation.CloseSideMenus();
           try {
@@ -1048,7 +1047,7 @@ function Content() {
   const last = info.last_applied;
   const nChanged = diff.filter((r) => r.changed).length;
   const nAuto = diff.filter((r) => !r.manual).length;
-  // Perfil que el juego ya tiene aplicado (todos sus ajustes coinciden)
+  // Profile the game already has applied (all its settings match)
   const matching = PRESETS.find((k) => {
     const d = info.diffs?.[k];
     return d && d.some((r) => !r.manual) && d.every((r) => r.manual || !r.changed);
@@ -1438,7 +1437,7 @@ function Content() {
                   const rows = PRESETS.filter((k) => p?.presets?.[k]).map((k) => ({ k, d: ses?.presets?.[k] }));
                   const done = rows.filter((r) => r.d);
                   const eff = (d: SesAgg) => d.fps / Math.max(1, d.w);
-                  // el mejor: el que más FPS por vatio da cumpliendo (≥95 %) el objetivo de su perfil
+                  // the best: the one with the most FPS per watt while meeting (≥95 %) its profile's target
                   const meets = done.filter((r) => r.d!.fps >= (p?.presets?.[r.k]?.target_fps ?? 0) * 0.95);
                   const best = (meets.length ? meets : done).reduce<typeof done[0] | null>(
                     (b, r) => (!b || eff(r.d!) > eff(b.d!) ? r : b), null);
@@ -1884,7 +1883,7 @@ function Editor({ appid, preset, onChange }: { appid: number; preset: PresetKey;
   );
 }
 
-// ------------------------------------------------------------- piezas UI
+// ------------------------------------------------------------- UI pieces
 
 type Tone = "ok" | "warn" | "info" | "muted" | "gold";
 
@@ -1934,7 +1933,7 @@ function Notice({ tone, children }: { tone: "warn" | "info"; children: React.Rea
 }
 
 type TabKey = "perfil" | "energia" | "medir" | "juego";
-let lastTab: TabKey = "perfil"; // se recuerda mientras Steam esté abierto
+let lastTab: TabKey = "perfil"; // remembered while Steam is running
 const TABS: [TabKey, string][] = [
   ["perfil", t("tab.profile")],
   ["energia", t("tab.power")],
@@ -2113,13 +2112,13 @@ const CSS = `
 `;
 
 async function pushPendingTdp(appid: number) {
-  if (!pdcInstalled()) return; // pendientes de Panel: se quedan para cuando vuelva (el TDP propio no usa pendientes)
+  if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const pend = (await getTdpPending().catch(() => ({}))) as Record<string, TdpPending>;
   const e = pend[String(appid)];
   if (!e) return;
   const key = pdcKey(appid) || e.key;
   for (let i = 0; i < 20; i++) {
-    // Panel registra el juego activo unos segundos después de arrancar
+    // Panel registers the active game a few seconds after launch
     await new Promise((r) => setTimeout(r, 2000));
     if (e.fps ? await pdcWriteAuto(key, e.fps, e.watts) : await pdcWriteTdp(key, e.watts)) {
       await setTdpPending(appid, null, null);
@@ -2136,16 +2135,16 @@ async function pushPendingTdp(appid: number) {
   }
 }
 
-// Toma 3 s de FPS cada 30 s mientras el juego está en primer plano y lo envía al backend (registro por partida).
+// Samples 3 s of FPS every 30 s while the game is in the foreground and sends it to the backend (per-session log).
 const sampling = new Set<number>();
 async function sampleSession(appid: number) {
   if (sampling.has(appid)) return;
   sampling.add(appid);
   try {
-    await new Promise((r) => setTimeout(r, 60000)); // dejar pasar la carga inicial
+    await new Promise((r) => setTimeout(r, 60000)); // let the initial loading pass
     while ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid)) {
       if (!labState().running && Number((Router as any).MainRunningApp?.appid) === appid) {
-        // FPS de 4 s con el lector propio (Panel como respaldo)
+        // 4 s of FPS with our own reader (Panel as fallback)
         const f = await fpsWindows(appid, 4);
         let avg: number | null = null;
         if (f.length >= 4) {
@@ -2153,7 +2152,7 @@ async function sampleSession(appid: number) {
           avg = f.reduce((a, b) => a + b, 0) / f.length;
           await addFps(appid, avg, f[0], f.length).catch(() => {});
         }
-        // Avisos durante la partida: solo sugerencias, pulsar abre SweetSpot en el juego
+        // In-game warnings: suggestions only, tapping opens SweetSpot on the game
         const warns = await liveCheck(appid, avg).catch(() => [] as LiveWarn[]);
         for (const w of warns) {
           toaster.toast({
@@ -2271,7 +2270,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
 }
 
 
-// ------------------------------------------------------------- icono propio
+// ------------------------------------------------------------- custom icon
 
 function AllyIcon({ size = 20 }: { size?: number }) {
   return (
@@ -2293,12 +2292,12 @@ function AllyIcon({ size = 20 }: { size?: number }) {
   );
 }
 
-// ------------------------------------------------- pestaña propia en el menú rápido
+// ------------------------------------------------- own tab in the Quick Access menu
 
 const ALLY_TAB_ID = 7331;
 
-// Solo añade y quita su propia pestaña. No toca la función de pintado del menú: al sustituirla, dos copias
-// del plugin (p. ej. al cambiar de nombre) encadenaban código descargado y Steam se quedó congelado.
+// Only adds and removes its own tab. It does not touch the menu's render function: when it was replaced, two copies
+// of the plugin (e.g. after a rename) chained unloaded code and Steam froze.
 function addQamTab(): boolean {
   const hook = (window as any).__TABS_HOOK_INSTANCE;
   if (!hook?.add) return false;
@@ -2328,7 +2327,7 @@ function openAllyTab() {
   }
 }
 
-// ------------------------------------------------- botón en la ficha del juego
+// ------------------------------------------------- button on the game page
 
 function LibraryButton({ appid }: { appid: number }) {
   const [st, setSt] = useState<Awaited<ReturnType<typeof gameStatus>> | null>(null);
@@ -2401,7 +2400,7 @@ export default definePlugin(() => {
   setBackendLang(lang).catch(() => {});
   const listener = addEventListener<[kind: string, appid: number, detail: string]>("ally_event", onAllyEvent);
   const libraryPatch = patchLibraryApp();
-  // La pestaña se añade cuando Decky ya ha montado su gancho del menú rápido
+  // The tab is added once Decky has mounted its Quick Access menu hook
   let tries = 0;
   const timer = setInterval(() => {
     if (addQamTab() || ++tries > 30) clearInterval(timer);

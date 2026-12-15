@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Ayudante de TDP de SweetSpot: el único código del plugin que funciona como root.
+"""SweetSpot TDP helper: the only plugin code that runs as root.
 
-Solo sabe leer y escribir los tres límites de potencia de la ROG Ally (interfaz asus-armoury del kernel),
-siempre con un número entero de vatios y dentro del mínimo y máximo que da el propio sistema. Los tres se
-escriben con el mismo valor, cada uno ajustado a su rango (igual que Panel de Control).
+It can only read and write the ROG Ally's three power limits (kernel asus-armoury interface),
+always as a whole number of watts and within the min and max reported by the system. All three are
+written with the same value, each clamped to its own range (same as Power Control).
 
-Protocolo por stdin/stdout, una línea por orden:
+Protocol over stdin/stdout, one line per command:
   get        -> {"ok": true, "pl1": 13, "pl2": 15, "pl3": 15, "min": 7, "max": 25}
-  set <W>    -> {"ok": true, "pl1": W, ...}   o  {"ok": false, "error": "..."}
-Al cerrarse stdin (el plugin se ha descargado) termina.
+  set <W>    -> {"ok": true, "pl1": W, ...}   or  {"ok": false, "error": "..."}
+Exits when stdin is closed (the plugin was unloaded).
 """
 
 import json

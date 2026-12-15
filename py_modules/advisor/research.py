@@ -1,8 +1,8 @@
-"""«Investigar este juego»: Claude Code (cuenta del usuario) convierte el archivo de ajustes descubierto en 4 perfiles.
+"""'Research this game': Claude Code (the user's account) turns the discovered settings file into 4 profiles.
 
-Seguridad: modo seguro, sin herramientas de archivos ni comandos (solo WebSearch/WebFetch), carpeta de trabajo vacía,
-sin guardar la sesión. Solo se envían el nombre del juego, el motor y las claves gráficas con sus valores actuales.
-Todo lo que vuelve se valida: solo se aceptan claves que existen en el archivo y valores del mismo tipo.
+Security: safe mode, no file or command tools (only WebSearch/WebFetch), empty working directory,
+session not saved. Only the game name, the engine and the graphics keys with their current values are sent.
+Everything that comes back is validated: only keys that exist in the file and values of the same type are accepted.
 """
 import json
 import os
@@ -74,7 +74,7 @@ SCHEMA = {
 
 
 def short_names(keys) -> dict:
-    """Nombre corto (sin la ruta del registro/sección) → clave completa, si no hay ambigüedad."""
+    """Short name (without the registry/section path) → full key, if unambiguous."""
     out, seen = {}, {}
     for k in keys:
         sh = re.split(r"[|/]", k)[-1]
@@ -152,7 +152,7 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
 
 
 def safe_values(values: dict) -> dict:
-    """Solo valores cortos y sin rutas (nada que pueda identificar al usuario)."""
+    """Only short values without paths (nothing that could identify the user)."""
     out = {}
     for k, v in values.items():
         v = str(v)
@@ -177,12 +177,12 @@ def _same_type(cur: str, new: str) -> bool:
 
 
 def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> tuple:
-    """Convierte la respuesta en un perfil del plugin. Devuelve (perfil, nº de cambios descartados)."""
+    """Convert the response into a plugin profile. Returns (profile, number of dropped changes)."""
     keys = set(spec["keys"])
     shorts = short_names(spec["keys"])
     dropped = 0
     presets = {}
-    # texto legible de cada valor, reunido de todos los perfiles (se guarda en "options" para mostrar «Alto» y no «dword:…»)
+    # readable text for each value, gathered from all profiles (stored in "options" to show «Alto» rather than «dword:…»)
     opts: dict = {}
     for k in PRESETS:
         for c in ((data.get("presets") or {}).get(k) or {}).get("changes") or []:

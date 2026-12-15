@@ -1,5 +1,5 @@
-// Fusión de opciones de arranque: añade lo nuestro sin tocar lo que pusieron el usuario u otros plugins
-// (p. ej. Panel de Control con OptiScaler/FSR4). Formato Steam: [VAR=valor…] [envoltorios…] %command% [args…]
+// Launch options merging: adds ours without touching what the user or other plugins put there
+// (e.g. Panel de Control with OptiScaler/FSR4). Steam format: [VAR=value…] [wrappers…] %command% [args…]
 
 const CMD = "%command%";
 const ENV = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -40,7 +40,7 @@ export function parse(s: string): Parsed {
   const t = tokenize(s ?? "");
   const i = t.indexOf(CMD);
   const pre = i >= 0 ? t.slice(0, i) : [];
-  const args = i >= 0 ? t.slice(i + 1) : t; // sin %command%, Steam las añade como argumentos
+  const args = i >= 0 ? t.slice(i + 1) : t; // without %command%, Steam appends them as arguments
   const env: [string, string][] = [];
   const wrappers: string[] = [];
   let inEnv = true;
@@ -64,7 +64,7 @@ export function serialize(p: Parsed): string {
 
 const unq = (v: string) => v.replace(/^(["'])(.*)\1$/, "$2");
 
-/** WINEDLLOVERRIDES se combina por DLL; manda el valor que ya estaba. */
+/** WINEDLLOVERRIDES is merged per DLL; the value already present wins. */
 function mergeDll(cur: string, ours: string): string {
   const items = (v: string) => unq(v).split(";").filter(Boolean);
   const name = (x: string) => x.split("=")[0].toLowerCase();
@@ -73,7 +73,7 @@ function mergeDll(cur: string, ours: string): string {
   return `"${out.join(";")}"`;
 }
 
-/** Quita de `current` lo que reconocemos como nuestro (cualquier recomendación conocida de este juego). */
+/** Removes from `current` whatever we recognize as ours (any known recommendation for this game). */
 export function strip(current: string, known: string[], protect: string[] = []): Parsed {
   const p = parse(current);
   const prot = new Set(protect);
@@ -81,7 +81,7 @@ export function strip(current: string, known: string[], protect: string[] = []):
   const kEnv = new Set(kp.flatMap((k) => k.env.map(([a, b]) => `${a}=${unq(b)}`)));
   const kWrap = new Set(kp.flatMap((k) => k.wrappers));
   const kArgs = new Set(kp.flatMap((k) => k.args));
-  // WINEDLLOVERRIDES: quitar solo nuestras DLL, conservando las de otros (p. ej. dxgi de OptiScaler)
+  // WINEDLLOVERRIDES: remove only our DLLs, keeping other people's (e.g. OptiScaler's dxgi)
   const kDll = new Set(
     kp.flatMap((k) => k.env.filter(([a]) => a === "WINEDLLOVERRIDES").flatMap(([, v]) => unq(v).split(";")))
   );
@@ -104,8 +104,8 @@ export function strip(current: string, known: string[], protect: string[] = []):
 
 export interface MergeResult {
   value: string;
-  kept: string[]; // lo ajeno que se conserva
-  conflicts: string[]; // variables nuestras que no se ponen porque ya tienen otro valor
+  kept: string[]; // foreign options that are kept
+  conflicts: string[]; // our variables that are not set because they already have another value
 }
 
 export function merge(current: string, ours: string, known: string[], protect: string[] = []): MergeResult {
@@ -125,7 +125,7 @@ export function merge(current: string, ours: string, known: string[], protect: s
   return { value: serialize({ env, wrappers, args }), kept, conflicts };
 }
 
-/** ¿Están ya todas nuestras opciones (aunque haya otras)? */
+/** Are all our options already present (even if there are others)? */
 export function contains(current: string, ours: string): boolean {
   if (!ours.trim()) return true;
   const c = parse(current);
@@ -142,7 +142,7 @@ export function contains(current: string, ours: string): boolean {
   );
 }
 
-/** Quitar lo nuestro y recuperar lo que hubiera antes y falte (sin borrar lo añadido después por otros). */
+/** Remove ours and restore whatever was there before and is missing (without deleting what others added later). */
 export function restore(current: string, original: string, known: string[], protect: string[] = []): string {
   const base = strip(current, known, protect);
   const orig = parse(original);

@@ -1,8 +1,8 @@
 """SweetSpot — backend.
 
-Recomienda y aplica, por juego, la configuración óptima para la ROG Ally X:
-Proton, opciones de arranque, ajustes gráficos (editando los archivos de
-configuración del juego, con copia de seguridad) y límites de FPS/TDP.
+Recommends and applies, per game, the best configuration for the ROG Ally X:
+Proton, launch options, graphics settings (editing the game's config files,
+with a backup) and FPS/TDP limits.
 """
 import asyncio
 import json
@@ -18,15 +18,15 @@ import sys
 
 import decky
 
-# ----- Privilegios. Decky arranca el plugin como root (flag «root») solo para poder cambiar el TDP sin Panel
-# de Control. Lo primero: lanzar el ayudante de TDP (único código que sigue como root, solo escribe los límites
-# de potencia) y volver al usuario normal para todo lo demás: archivos de juegos, Steam, Claude, gamescope.
+# ----- Privileges. Decky starts the plugin as root ("root" flag) only so it can change the TDP without Power
+# Control. First thing: launch the TDP helper (the only code that stays root; it only writes the power limits)
+# and drop back to the normal user for everything else: game files, Steam, Claude, gamescope.
 _TDP_HELPER = None
 PPT_DIR = Path("/sys/class/firmware-attributes/asus-armoury/attributes")
 
 
 def _migrate_old_name():
-    """El plugin se llamaba «Ally Advisor» (carpetas ally-advisor): copia sus datos la primera vez."""
+    """The plugin used to be called "Ally Advisor" (ally-advisor folders): copy its data the first time."""
     import shutil as _sh
     for new in (decky.DECKY_PLUGIN_SETTINGS_DIR, decky.DECKY_PLUGIN_RUNTIME_DIR):
         new = Path(new)
@@ -86,22 +86,22 @@ DISCOVERED_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "discovered"
 LEARN_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "learn"
 APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
-PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP a guardar en Panel de Control
-POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # consumo real de batería por juego y perfil
+PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
+POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # real battery drain per game and profile
 BAT = Path("/sys/class/power_supply/BAT0")
-# «Investigar este juego» usa el Claude Code de esta consola: solo se activa si existe este archivo
-# (lo crea el dueño a mano). La versión publicada no lo trae, así que no usa la cuenta de nadie.
+# "Research this game" uses this console's Claude Code: only enabled if this file exists
+# (created by hand by the owner). The published build doesn't ship it, so it never uses anyone's account.
 RESEARCH_LOCAL = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "ia_local"
-CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # historial de partidas: duración, Proton, cierres
-SHORT_S = 60      # menos que esto: «se cerró enseguida»
-STABLE_S = 600    # 10 min sin fallos: esa versión de Proton funciona
-SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS y vatios por partida y perfil
+CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # session history: duration, Proton, crashes
+SHORT_S = 60      # shorter than this: "closed right away"
+STABLE_S = 600    # 10 min without failures: that Proton version works
+SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS and watts per session and profile
 MIN_SESSION_S = 300
-WARMUP_S = 240  # portada, menús y carga: no representan el juego
+WARMUP_S = 240  # title screen, menus and loading: not representative of the game
 
 
 def _apu_watts():
-    """Consumo del APU (sensor PPT de amdgpu), funciona también enchufado."""
+    """APU power draw (amdgpu PPT sensor); also works while plugged in."""
     for h in Path("/sys/class/hwmon").glob("hwmon*"):
         try:
             if (h / "name").read_text().strip() == "amdgpu" and (h / "power1_average").exists():
@@ -112,7 +112,7 @@ def _apu_watts():
 
 
 def _apu_temp():
-    """Temperatura del procesador (k10temp Tctl), en °C."""
+    """CPU temperature (k10temp Tctl), in °C."""
     for h in Path("/sys/class/hwmon").glob("hwmon*"):
         try:
             if (h / "name").read_text().strip() == "k10temp":
@@ -123,7 +123,7 @@ def _apu_temp():
 
 
 def _buildid(appid: int):
-    """Versión instalada (buildid de Steam): sirve para saber si una actualización cambió el rendimiento."""
+    """Installed version (Steam buildid): tells whether an update changed performance."""
     if appid >= 2**31:
         return None
     for lib in _library_paths():
@@ -137,13 +137,13 @@ def _buildid(appid: int):
     return None
 
 
-# ----- Límite de FPS con gamescope (el de Steam no actúa en esta consola: Steam no gestiona su pantalla)
+# ----- FPS limit via gamescope (Steam's has no effect on this console: Steam doesn't manage its display)
 GAMESCOPECTL = shutil.which("gamescopectl") or ("/usr/bin/gamescopectl" if Path("/usr/bin/gamescopectl").exists() else None)
-CAP_MARK = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "fps_cap_on"  # pusimos un límite y hay que quitarlo
+CAP_MARK = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "fps_cap_on"  # we set a limit and it must be removed
 
 
 def _gamescope_cap(fps: int) -> bool:
-    """Fija (o quita con 0) el límite de FPS de gamescope. Afecta a lo que esté en pantalla."""
+    """Set (or clear with 0) the gamescope FPS limit. Affects whatever is on screen."""
     if not GAMESCOPECTL:
         return False
     import subprocess
@@ -158,12 +158,12 @@ def _gamescope_cap(fps: int) -> bool:
         CAP_MARK.write_text(str(fps)) if fps else CAP_MARK.unlink(missing_ok=True)
     except OSError:
         pass
-    decky.logger.info(f"Límite de FPS de gamescope: {fps or 'sin límite'} ({'ok' if ok else 'error'})")
+    decky.logger.info(f"gamescope FPS limit: {fps or 'no limit'} ({'ok' if ok else 'error'})")
     return ok
 
 
-# ----- FPS propios: gamescope por número de juego (py_modules/advisor/fpsprobe.py, proceso aparte).
-# No dependen de Panel de Control; Panel queda como respaldo en el frontend.
+# ----- Own FPS readings: gamescope per game id (py_modules/advisor/fpsprobe.py, separate process).
+# They don't depend on Power Control; Power Control stays as a fallback in the frontend.
 FPSPROBE = PLUGIN_DIR / "py_modules/advisor/fpsprobe.py"
 
 
@@ -179,8 +179,8 @@ def _probe_fps(appid: int, seconds: float) -> dict:
         return {"error": f"{type(e).__name__}: {e}"}
 
 
-# ----- TDP propio (solo sin Panel de Control). Panel, si está, es el dueño de la energía: nunca escribimos.
-NATIVE_TDP = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "native_tdp.json"  # {appid: vatios}
+# ----- Own TDP (only without Power Control). If Power Control is present it owns power: we never write.
+NATIVE_TDP = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "native_tdp.json"  # {appid: watts}
 
 
 def _panel_active() -> bool:
@@ -213,9 +213,9 @@ def _native_get() -> dict:
         return {}
 
 
-LIVE_FPS_WIN = 6        # muestras (≈ 3 min, una cada 30 s) para decidir que el juego va por debajo del objetivo
-LIVE_TEMP_C = 94        # el procesador empieza a frenarse hacia 95-100 °C
-LIVE_TEMP_N = 4         # comprobaciones seguidas (≈ 2 min) por encima
+LIVE_FPS_WIN = 6        # samples (≈ 3 min, one every 30 s) to decide the game is running below target
+LIVE_TEMP_C = 94        # the CPU starts throttling around 95-100 °C
+LIVE_TEMP_N = 4         # consecutive checks (≈ 2 min) above it
 LIVE_BAT_PCT = 20
 
 
@@ -225,11 +225,11 @@ def _fmt_h(h: float) -> str:
 
 
 def _live_warnings(ses: dict, now: float, fps, temp, bat: dict) -> list:
-    """Decide qué avisar con lo que se lleva de partida. Marca en la sesión lo ya avisado."""
+    """Decide what to warn about from the session so far. Marks already-sent warnings in the session."""
     warned = ses.setdefault("warned", [])
     out = []
     el = now - ses["t0"]
-    if el < 180:  # la carga inicial y los menús no cuentan
+    if el < 180:  # initial loading and menus don't count
         return out
     T = ses.get("target")
     if fps:
@@ -238,7 +238,7 @@ def _live_warnings(ses: dict, now: float, fps, temp, bat: dict) -> list:
         del ring[:-LIVE_FPS_WIN]
         low = [x for x in ring if x < T * 0.9] if T else []
         if T and "fps" not in warned and len(ring) >= LIVE_FPS_WIN and len(low) >= LIVE_FPS_WIN - 2:
-            avg = sum(ring) / len(ring)  # mayoría de muestras por debajo: no una bajada suelta
+            avg = sum(ring) / len(ring)  # most samples below: not a single dip
             if avg < T * 0.9:
                 warned.append("fps")
                 out.append({"kind": "fps", "title": tr("warn.fps.title", fps=round(avg), target=T),
@@ -264,11 +264,11 @@ def _live_warnings(ses: dict, now: float, fps, temp, bat: dict) -> list:
     return out
 
 
-LAB_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "lab.json"  # resultados del laboratorio por juego y perfil
+LAB_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "lab.json"  # lab results per game and profile
 
 
 def _battery() -> dict:
-    """Batería real: capacidad actual (no la de fábrica), carga y consumo instantáneo."""
+    """Real battery: current capacity (not design capacity), charge and instantaneous draw."""
     def rd(name, div=1e6):
         try:
             return int((BAT / name).read_text().strip()) / div
@@ -276,7 +276,7 @@ def _battery() -> dict:
             return None
     full, now, design = rd("energy_full"), rd("energy_now"), rd("energy_full_design")
     power = rd("power_now")
-    if power is None:  # algunos equipos solo dan corriente y voltaje
+    if power is None:  # some devices only report current and voltage
         cur, volt = rd("current_now"), rd("voltage_now")
         power = cur * volt if cur is not None and volt is not None else None
     try:
@@ -294,10 +294,10 @@ PROTONDB_SUMMARY = "https://www.protondb.com/api/v1/reports/summaries/{appid}.js
 HTTP_TIMEOUT = 8
 
 
-# ---------------------------------------------------------------- utilidades
+# ---------------------------------------------------------------- utilities
 
 def _http_json(url: str):
-    # Decky trae su propio Python sin certificados: usar los del sistema.
+    # Decky ships its own Python without certificates: use the system's.
     ca = next((c for c in ("/etc/ssl/certs/ca-certificates.crt", "/etc/ca-certificates/extracted/tls-ca-bundle.pem")
                if os.path.exists(c)), None)
     ctx = ssl.create_default_context(cafile=ca)
@@ -307,7 +307,7 @@ def _http_json(url: str):
 
 
 def _library_paths() -> list[Path]:
-    """Bibliotecas de Steam (libraryfolders.vdf)."""
+    """Steam libraries (libraryfolders.vdf)."""
     paths = [STEAM]
     vdf = STEAM / "steamapps/libraryfolders.vdf"
     try:
@@ -321,7 +321,7 @@ def _library_paths() -> list[Path]:
 
 
 def _find_app(appid: int) -> dict:
-    """Localiza carpeta de instalación y prefijo de Proton de un juego de Steam."""
+    """Locate a Steam game's install folder and Proton prefix."""
     for lib in _library_paths():
         manifest = lib / f"steamapps/appmanifest_{appid}.acf"
         if manifest.exists():
@@ -332,12 +332,12 @@ def _find_app(appid: int) -> dict:
                 "install_dir": str(install) if install else None,
                 "prefix": str(lib / f"steamapps/compatdata/{appid}/pfx"),
             }
-    # Juegos no-Steam (accesos directos): el prefijo vive en la biblioteca principal
+    # Non-Steam games (shortcuts): the prefix lives in the main library
     return {"install_dir": None, "prefix": str(STEAM / f"steamapps/compatdata/{appid}/pfx")}
 
 
 def _app_name(appid: int) -> str:
-    """Nombre del juego: appmanifest (Steam) o shortcuts.vdf (accesos directos no-Steam)."""
+    """Game name: appmanifest (Steam) or shortcuts.vdf (non-Steam shortcuts)."""
     for lib in _library_paths():
         f = lib / f"steamapps/appmanifest_{appid}.acf"
         if f.exists():
@@ -358,7 +358,7 @@ def _app_name(appid: int) -> str:
 
 
 def _hints(appid: int, loc: dict) -> dict:
-    """Ubicaciones de ajustes conocidas por Ludusavi/PCGamingWiki."""
+    """Settings locations known to Ludusavi/PCGamingWiki."""
     try:
         return ludusavi.resolve(Path(loc["prefix"]), loc["install_dir"], appid, _app_name(appid))
     except Exception as e:
@@ -367,7 +367,7 @@ def _hints(appid: int, loc: dict) -> dict:
 
 
 def _known_locations(appid: int) -> dict:
-    """Dónde guarda los ajustes según PCGamingWiki/Ludusavi, y si son legibles."""
+    """Where the game stores its settings according to PCGamingWiki/Ludusavi, and whether they are readable."""
     loc = _find_app(appid)
     h = _hints(appid, loc)
     prefix = Path(loc["prefix"])
@@ -397,10 +397,10 @@ def _expand(path: str, appid: int) -> Path:
     return Path(path)
 
 
-# ------------------------------------------------------------------ perfiles
+# ------------------------------------------------------------------ profiles
 
 def _read_profile_file(appid: int):
-    # Los perfiles del usuario (p. ej. generados por Claude) tienen prioridad
+    # User profiles (e.g. generated by Claude) take precedence
     for d in (USER_PROFILES_DIR, PROFILES_DIR):
         f = d / f"{appid}.json"
         if f.exists():
@@ -409,7 +409,7 @@ def _read_profile_file(appid: int):
                 data["_source"] = "usuario" if d == USER_PROFILES_DIR else "incluido"
                 return data
             except (OSError, json.JSONDecodeError) as e:
-                decky.logger.error(f"Perfil inválido {f}: {e}")
+                decky.logger.error(f"Invalid profile {f}: {e}")
     return None
 
 
@@ -438,7 +438,7 @@ def _save_discovered(appid: int, cand: dict, method: str) -> dict:
 
 
 def _auto_detect(appid: int):
-    """Detección automática (solo si aún no hay especificación de captura)."""
+    """Automatic detection (only if there is no capture spec yet)."""
     loc = _find_app(appid)
     prefix = Path(loc["prefix"])
     hints = _hints(appid, loc)
@@ -448,12 +448,12 @@ def _auto_detect(appid: int):
     if not cands:
         return None
     best = cands[0]
-    decky.logger.info(f"Detectados ajustes de {appid}: {best['file']} ({best['format']}, {len(best['keys'])} claves)")
+    decky.logger.info(f"Detected settings for {appid}: {best['file']} ({best['format']}, {len(best['keys'])} keys)")
     return _save_discovered(appid, best, "auto")
 
 
 def _baseline(appid: int, spec: dict) -> dict:
-    """Valores originales del juego (antes de cualquier cambio nuestro), guardados una vez."""
+    """The game's original values (before any change of ours), saved once."""
     f = DISCOVERED_DIR / f"{appid}.baseline.json"
     try:
         data = json.loads(f.read_text())
@@ -489,7 +489,7 @@ def _baseline(appid: int, spec: dict) -> dict:
 
 
 def _load_profile(appid: int):
-    """Perfil del juego con los ajustes capturados por el usuario mezclados."""
+    """Game profile with the user's captured settings merged in."""
     data = _read_profile_file(appid)
     disc = _load_discovered(appid)
     if not data and not disc:
@@ -499,7 +499,7 @@ def _load_profile(appid: int):
     if disc and not data.get("capture"):
         data["capture"] = disc
     spec = data.get("capture")
-    # Objetivo de FPS elegido por el usuario para cada perfil (manda sobre el del perfil)
+    # FPS target chosen by the user for each profile (overrides the profile's own)
     for k, fps in ((_get_last(appid) or {}).get("targets") or {}).items():
         prk = data.setdefault("presets", {}).get(k)
         if prk is not None and fps:
@@ -510,7 +510,7 @@ def _load_profile(appid: int):
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
-            cur = engines.curated_cfg(preset, pr)  # el perfil incluido manda si describe los niveles
+            cur = engines.curated_cfg(preset, pr)  # the bundled profile wins if it describes the levels
             cfg = cur or engines.UE_PRESETS[preset]
             pr["files"] = engines.unreal_files(spec, preset, cfg)
             if cur:
@@ -530,7 +530,7 @@ def _load_profile(appid: int):
         try:
             base = _baseline(appid, spec)
         except Exception as e:
-            decky.logger.error(f"Valores originales {appid}: {e}")
+            decky.logger.error(f"Original values {appid}: {e}")
             base = {}
         for preset in PRESETS:
             pr = data.setdefault("presets", {}).setdefault(preset, {})
@@ -553,7 +553,7 @@ def _load_profile(appid: int):
         for pr in (data.get("presets") or {}).values():
             if pr.get("files") and not pr.get("captured_at"):
                 pr["files"] = [f for f in pr["files"] if f["key"] not in skip]
-    for k, fps in ((_get_last(appid) or {}).get("targets") or {}).items():  # también en perfiles automáticos
+    for k, fps in ((_get_last(appid) or {}).get("targets") or {}).items():  # also in automatic profiles
         if (data.get("presets") or {}).get(k) is not None and fps:
             data["presets"][k]["target_fps"], data["presets"][k]["target_user"] = int(fps), True
     for preset, cap in _load_captures(appid).items():
@@ -576,12 +576,12 @@ def _load_profile(appid: int):
 
 
 def _is_res_label(label: str) -> bool:
-    """«Resolución», «Resolución (ancho)»… pero no «Resolución de sombras»."""
+    """«Resolución», «Resolución (ancho)»… but not «Resolución de sombras»."""
     return label.startswith("Resolución") and not label.startswith("Resolución de")
 
 
 def _diff_rows(appid: int, pr: dict) -> list:
-    """Por ajuste: valor actual en el juego → valor del perfil (como la vista de GeForce Now)."""
+    """Per setting: current in-game value → profile value (like the GeForce Now view)."""
     texts, groups = {}, {}
     for f in pr.get("files") or []:
         path = _expand(f["file"], appid)
@@ -701,7 +701,7 @@ def _editor_rows(appid: int, preset: str) -> list:
         elif cur.numeric and FPS_LABEL.search(f.get("label", "")) and cur.num >= 20:
             levels = sorted({30, 40, 45, 60, 90, 120} | {int(n) for n in nums} | {int(cur.num)})
         elif cur.kind in ("int", "dword") and 0 <= cur.num <= 10:
-            # Hasta dos niveles por encima de lo conocido: si el juego no los tiene, los revierte y se ve
+            # Up to two levels above the known ones: if the game doesn't have them, it reverts them and it shows
             levels = list(range(0, min(int(max(nums | {cur.num})) + 2, 10) + 1))
         else:
             levels = None
@@ -718,13 +718,13 @@ def _editor_rows(appid: int, preset: str) -> list:
 
 
 
-# ---------------------------------------------------------------- adaptadores
-# Cada cambio: {"file": "{user}/AppData/...", "format": "ini|kv|json|xml_attr",
+# ---------------------------------------------------------------- adapters
+# Each change: {"file": "{user}/AppData/...", "format": "ini|kv|json|xml_attr",
 #               "key": "...", "value": ...}
-#   ini      key = "Seccion/Clave"  (edición por líneas, conserva comentarios)
-#   kv       key = "Clave"          (líneas "Clave = valor" o "Clave valor")
-#   json     key = "a.b.c"          (ruta con puntos)
-#   xml_attr key = "Etiqueta@atributo"  (primera coincidencia)
+#   ini      key = "Section/Key"    (line-based editing, keeps comments)
+#   kv       key = "Key"            ("Key = value" or "Key value" lines)
+#   json     key = "a.b.c"          (dotted path)
+#   xml_attr key = "Tag@attribute"  (first match)
 
 def _set_ini(text: str, key: str, value) -> str:
     section, _, name = key.rpartition("/")
@@ -743,7 +743,7 @@ def _set_ini(text: str, key: str, value) -> str:
             return "\n".join(lines) + "\n"
     new = f"{name}={value}"
     if section and cur != section and sec_end is None:
-        # sección inexistente
+        # section does not exist
         if not any(l.strip() == f"[{section}]" for l in lines):
             lines += ["", f"[{section}]", new]
             return "\n".join(lines) + "\n"
@@ -757,7 +757,7 @@ def _set_kv(text: str, key: str, value) -> str:
     if pat.search(text):
         def rep(m):
             old = m.group(3)
-            pad = len(old) - len(old.rstrip())  # algunos juegos rellenan con espacios hasta un ancho fijo
+            pad = len(old) - len(old.rstrip())  # some games pad with spaces to a fixed width
             new = str(value).ljust(len(old)) if pad else str(value)
             return f"{m.group(1)}{m.group(2)}{new}"
         return pat.sub(rep, text, count=1)
@@ -775,7 +775,7 @@ def _set_json(text: str, key: str, value) -> str:
 
 
 def _xml_attr_pattern(key: str):
-    """key = "Etiqueta@atributo" o "Etiqueta[filtro=valor]@atributo" (p. ej. option[id=ShadowQuality]@value)."""
+    """key = "Tag@attribute" or "Tag[filter=value]@attribute" (e.g. option[id=ShadowQuality]@value)."""
     tag, _, attr = key.partition("@")
     flt = ""
     m = re.fullmatch(r"([^\[]+)\[([^=\]]+)=([^\]]*)\]", tag)
@@ -842,7 +842,7 @@ GETTERS = {"kv": _get_kv, "ini": _get_ini, "json": _get_json, "xml_elem": _get_x
 
 
 def _read_raw(path: Path) -> str:
-    """Lee sin traducir fines de línea."""
+    """Read without translating line endings."""
     with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         return f.read()
 
@@ -852,7 +852,7 @@ SETTERS = {"ini": _set_ini, "kv": _set_kv, "json": _set_json, "xml_attr": _set_x
 
 
 def _game_running(appid: int) -> bool:
-    """Algún proceso del juego o de su prefijo de Wine sigue vivo."""
+    """Some process of the game or its Wine prefix is still alive."""
     target = f"SteamAppId={appid}".encode()
     pfx = f"/compatdata/{appid}".encode()
     for pid in os.listdir("/proc"):
@@ -889,12 +889,12 @@ def _set_last(appid: int, **kw):
     _last_file(appid).write_text(json.dumps(data))
 
 
-# ------------------------------------------------ situación (batería / enchufada / TV)
+# ------------------------------------------------ situation (battery / plugged in / TV)
 SITU_DEFAULT = {"bateria": "equilibrado", "enchufado": "calidad", "tv": "calidad"}
 
 
 def _timeline(appid: int, sessions: list) -> list:
-    """Partidas registradas + cierres inesperados, de la más reciente a la más antigua."""
+    """Recorded sessions + unexpected crashes, newest first."""
     items = [dict(r, kind="ses") for r in sessions]
     try:
         cr = (json.loads(CRASHES.read_text()).get(str(appid)) or {}).get("history") or []
@@ -907,7 +907,7 @@ def _timeline(appid: int, sessions: list) -> list:
 
 
 def _regression(sessions: list):
-    """¿La última actualización del juego bajó los FPS con el mismo perfil? (≥10 min antes y después)"""
+    """Did the game's latest update lower FPS with the same profile? (≥10 min before and after)"""
     by: dict = {}
     for r in sessions:
         if r.get("build"):
@@ -932,7 +932,7 @@ def _regression(sessions: list):
 
 
 def _situation() -> str:
-    """tv si hay una pantalla externa conectada; enchufado si hay corriente; si no, bateria."""
+    """tv if an external display is connected; enchufado if on AC power; otherwise bateria."""
     for c in Path("/sys/class/drm").glob("card*-*"):
         if "eDP" in c.name or "Writeback" in c.name:
             continue
@@ -951,7 +951,7 @@ def _situation() -> str:
 
 
 def _suggest(appid: int, profile) -> dict:
-    """Sugerencia (nunca se aplica sola) si el perfil aplicado no encaja con la situación actual."""
+    """Suggestion (never applied automatically) if the applied profile doesn't fit the current situation."""
     now = _situation()
     last = _get_last(appid) or {}
     prefs = last.get("situ") or {}
@@ -961,7 +961,7 @@ def _suggest(appid: int, profile) -> dict:
         return out
     want = prefs.get(now)
     if want is None:
-        # sin preferencia aprendida: solo sugiere si el perfil actual se eligió en otra situación
+        # no learned preference: only suggest if the current profile was chosen in another situation
         if last.get("situation") in (None, now):
             return out
         want = SITU_DEFAULT[now]
@@ -979,8 +979,8 @@ def _capture_info(profile):
             "method": cap.get("method", "perfil"), "count": len(cap.get("keys", []))}
 
 
-# Procesos que solo aparecen cuando un juego falla (informe de errores de Unreal, depurador de Wine…)
-# Valor: clave de i18n del motivo (se traduce al registrar el cierre)
+# Processes that only show up when a game crashes (Unreal crash reporter, Wine debugger…)
+# Value: i18n key of the reason (translated when the crash is recorded)
 CRASH_PROCS = {
     "crashreportclient": "crash.unrealReport",
     "winedbg": "crash.wineDebugger",
@@ -991,8 +991,8 @@ CRASH_PROCS = {
 
 
 def _running_appids(marks: dict | None = None) -> set:
-    """AppIDs de juegos en marcha (Steam y no-Steam), según el entorno de sus procesos.
-    Si se pasa `marks`, anota por juego los procesos de informe de fallos que estén abiertos."""
+    """AppIDs of running games (Steam and non-Steam), from their processes' environment.
+    If `marks` is given, records per game any open crash-reporter processes."""
     ids = set()
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -1027,7 +1027,7 @@ def _running_appids(marks: dict | None = None) -> set:
 
 
 def _engine_crash(appid: int, since: float) -> str | None:
-    """Busca en los registros de Unity/Unreal escritos durante la partida señales de cierre por error."""
+    """Look for crash signs in the Unity/Unreal logs written during the session."""
     try:
         loc = _find_app(appid)
     except Exception:
@@ -1107,25 +1107,25 @@ def _check_values(appid: int, changes: list) -> dict:
 # -------------------------------------------------------------------- plugin
 
 class Plugin:
-    _tdp_base = None  # TDP de antes de que lo cambiara el TDP propio
+    _tdp_base = None  # TDP from before our own TDP changed it
 
     async def set_lang(self, lang: str) -> str:
-        """Idioma de la interfaz (el de Steam): "es" o "en" (cualquier otro → "en")."""
+        """UI language (Steam's): "es" or "en" (anything else → "en")."""
         return i18n.set_lang(str(lang or "").lower())
     async def get_game(self, appid: int) -> dict:
-        """Perfil + datos de ProtonDB + estado de copias de seguridad."""
+        """Profile + ProtonDB data + backup status."""
         profile = _load_profile(appid)
         if not (profile and profile.get("capture")):
             try:
                 if await asyncio.to_thread(_auto_detect, appid):
                     profile = _load_profile(appid)
             except Exception as e:
-                decky.logger.error(f"Detección {appid}: {e}")
+                decky.logger.error(f"Detection {appid}: {e}")
         protondb = None
-        if appid < 2**31:  # solo juegos de Steam
+        if appid < 2**31:  # Steam games only
             try:
                 protondb = await asyncio.to_thread(_http_json, PROTONDB_SUMMARY.format(appid=appid))
-            except Exception as e:  # sin red o sin informes
+            except Exception as e:  # no network or no reports
                 decky.logger.info(f"ProtonDB {appid}: {e}")
         backups = sorted((p.name for p in (BACKUP_DIR / str(appid)).glob("*") if p.is_dir()), reverse=True) \
             if (BACKUP_DIR / str(appid)).exists() else []
@@ -1162,9 +1162,9 @@ class Plugin:
         }
 
     async def research_game(self, appid: int, name: str) -> dict:
-        """Lanza en segundo plano la investigación con Claude Code; avisa con el evento «research»."""
+        """Run the Claude Code research in the background; notifies through the "research" event."""
         appid = int(appid)
-        if not RESEARCH_LOCAL.exists():  # solo en la consola del dueño (ver RESEARCH_LOCAL)
+        if not RESEARCH_LOCAL.exists():  # only on the owner's console (see RESEARCH_LOCAL)
             return {"ok": False, "error": tr("err.researchDisabled")}
         self._research = getattr(self, "_research", {})
         if appid in self._research:
@@ -1191,10 +1191,10 @@ class Plugin:
                 f.write_text(json.dumps(newp, indent=2, ensure_ascii=False))
                 res = {"ok": True, "presets": len(newp["presets"]), "dropped": dropped,
                        "confidence": newp["confidence"], "secs": round(time.time() - t0)}
-                decky.logger.info(f"Investigación {appid} ({name}): {res}")
+                decky.logger.info(f"Research {appid} ({name}): {res}")
             except Exception as e:
                 res = {"ok": False, "error": str(e)[:200], "secs": round(time.time() - t0)}
-                decky.logger.error(f"Investigación {appid}: {e}")
+                decky.logger.error(f"Research {appid}: {e}")
             finally:
                 self._research.pop(appid, None)
             await decky.emit("ally_event", "research", appid, json.dumps(res, ensure_ascii=False))
@@ -1203,14 +1203,14 @@ class Plugin:
         return {"ok": True, "keys": len(values)}
 
     async def game_status(self, appid: int) -> dict:
-        """Estado ligero para el botón de la ficha del juego (sin red ni búsquedas)."""
+        """Lightweight status for the game page button (no network or searches)."""
         profile = await asyncio.to_thread(_load_profile, appid)
         return {"has_profile": bool(profile and any((profile.get("presets") or {}).get(p, {}).get("files")
                                                      for p in PRESETS)),
                 "last_applied": _get_last(appid)}
 
     async def set_fps_cap(self, appid: int, fps) -> bool:
-        """Límite de FPS de este juego: se pone al abrirlo y se quita al cerrarlo. Si ya está abierto, al momento."""
+        """FPS limit for this game: set when it starts and cleared when it closes. Immediately if it is already running."""
         cap = int(fps) if fps else None
         _set_last(appid, fps_cap=cap)
         if int(appid) in getattr(self, "_sessions", {}):
@@ -1218,12 +1218,12 @@ class Plugin:
         return bool(GAMESCOPECTL)
 
     async def set_goal(self, appid: int, fps, hours) -> bool:
-        """Lo que quiere el usuario en este juego: FPS y, opcional, horas de batería."""
+        """What the user wants for this game: FPS and, optionally, battery hours."""
         _set_last(appid, goal={"fps": int(fps) if fps else None, "hours": float(hours) if hours else None})
         return True
 
     async def set_target(self, appid: int, preset: str, fps) -> bool:
-        """Objetivo de FPS propio para un perfil de este juego (None = el del perfil)."""
+        """Custom FPS target for one of this game's profiles (None = the profile's own)."""
         if preset not in PRESETS:
             return False
         t = (_get_last(appid) or {}).get("targets") or {}
@@ -1235,7 +1235,7 @@ class Plugin:
         return True
 
     async def keep_for_situation(self, appid: int) -> bool:
-        """«No, en esta situación me quedo con el actual»: aprende la preferencia."""
+        """'No, in this situation I'll keep the current one': learns the preference."""
         last = _get_last(appid) or {}
         if not last.get("preset"):
             return False
@@ -1245,7 +1245,7 @@ class Plugin:
         return True
 
     async def apply_graphics(self, appid: int, preset: str) -> dict:
-        """Aplica los ajustes gráficos de un preset. Copia de seguridad previa."""
+        """Apply a preset's graphics settings. Makes a backup first."""
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         profile = _load_profile(appid)
@@ -1259,7 +1259,7 @@ class Plugin:
         if not changes:
             return {"ok": False, "error": tr("err.presetNoFiles")}
 
-        # Agrupar por archivo y calcular el contenido nuevo antes de escribir nada
+        # Group by file and compute the new contents before writing anything
         by_file: dict[Path, list] = {}
         for c in changes:
             by_file.setdefault(_expand(c["file"], appid), []).append(c)
@@ -1269,7 +1269,7 @@ class Plugin:
                 if not path.exists() and not all(c.get("create") for c in cs):
                     return {"ok": False, "error": tr("err.fileMissingOpenOnce", name=path.name)}
                 raw = _read_raw(path) if path.exists() else ""
-                # Respetar el fin de línea original (los juegos de Windows usan CRLF)
+                # Keep the original line endings (Windows games use CRLF)
                 nl = "\r\n" if "\r\n" in raw else "\n"
                 text = raw.replace("\r\n", "\n")
                 for c in cs:
@@ -1278,7 +1278,7 @@ class Plugin:
         except Exception as e:
             return {"ok": False, "error": tr("err.prepareFailed", error=e)}
 
-        # Copia de seguridad
+        # Backup
         stamp = time.strftime("%Y%m%d-%H%M%S")
         n = 0
         while (BACKUP_DIR / str(appid) / f"{stamp}-{n:02d}").exists():
@@ -1295,7 +1295,7 @@ class Plugin:
             manifest["files"].append(entry)
         (bdir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
-        # Escritura atómica
+        # Atomic write
         for path, text in new_contents.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".ally-tmp")
@@ -1310,14 +1310,14 @@ class Plugin:
                                             "label": c.get("label") or c["key"]} for c in changes]}))
         situ = _situation()
         prefs = (_get_last(appid) or {}).get("situ") or {}
-        prefs[situ] = preset  # lo que eliges en cada situación es tu preferencia para ella
+        prefs[situ] = preset  # what you pick in each situation is your preference for it
         _set_last(appid, preset=preset, at=time.strftime("%d/%m %H:%M"), total=len(changes), verified=None,
                   situation=situ, situ=prefs)
-        decky.logger.info(f"Aplicado preset {preset} a {appid} ({len(new_contents)} archivos)")
+        decky.logger.info(f"Applied preset {preset} to {appid} ({len(new_contents)} files)")
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
     async def restore_backup(self, appid: int, stamp: str = "") -> dict:
-        """Restaura una copia (por defecto la más antigua = ajustes originales)."""
+        """Restore a backup (by default the oldest one = original settings)."""
         root = BACKUP_DIR / str(appid)
         stamps = sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []
         if not stamps:
@@ -1332,16 +1332,16 @@ class Plugin:
                 shutil.copy2(root / stamp / entry["backup"], path)
             elif path.exists():
                 path.unlink()
-        # Restaurar los originales deja obsoletas las copias posteriores
+        # Restoring the originals makes later backups obsolete
         if stamp == stamps[0]:
             for s in stamps:
                 shutil.rmtree(root / s, ignore_errors=True)
-        decky.logger.info(f"Restaurada copia {stamp} de {appid}")
+        decky.logger.info(f"Restored backup {stamp} of {appid}")
         _last_file(appid).unlink(missing_ok=True)
         return {"ok": True, "restored": stamp}
 
     async def capture_preset(self, appid: int, preset: str) -> dict:
-        """Guarda los ajustes gráficos actuales del juego como un preset."""
+        """Save the game's current graphics settings as a preset."""
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         profile = _load_profile(appid)
@@ -1349,7 +1349,7 @@ class Plugin:
         if not spec:
             return {"ok": False, "error": tr("err.captureUnsupported")}
         if await asyncio.to_thread(_game_running, appid):
-            return {"ok": False, "error": "Cierra el juego primero: guarda sus ajustes al salir."}
+            return {"ok": False, "error": tr("err.closeGameFirst")}
         path = _expand(spec["file"], appid)
         if not path.exists():
             return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
@@ -1369,11 +1369,11 @@ class Plugin:
         caps[preset] = {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}
         CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
         (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
-        decky.logger.info(f"Capturado preset {preset} de {appid}: {len(files)} valores")
+        decky.logger.info(f"Captured preset {preset} of {appid}: {len(files)} values")
         return {"ok": True, "count": len(files)}
 
     async def learn_start(self, appid: int) -> dict:
-        """Modo aprendizaje: guarda una huella antes de que el usuario cambie los gráficos."""
+        """Learning mode: save a snapshot before the user changes the graphics."""
         loc = _find_app(appid)
         prefix = Path(loc["prefix"])
         if not prefix.exists():
@@ -1388,7 +1388,7 @@ class Plugin:
         if not f.exists():
             return {"ok": False, "error": tr("err.learnNotStarted")}
         if await asyncio.to_thread(_game_running, appid):
-            return {"ok": False, "error": "Cierra el juego primero: guarda sus ajustes al salir."}
+            return {"ok": False, "error": tr("err.closeGameFirst")}
         before = json.loads(f.read_text())
         loc = _find_app(appid)
         res = await asyncio.to_thread(discovery.learn, before, Path(loc["prefix"]), loc["install_dir"])
@@ -1407,7 +1407,7 @@ class Plugin:
         return {"ok": True}
 
     async def get_editor(self, appid: int, preset: str) -> list:
-        """Ajustes del perfil con sus opciones, para el editor del panel."""
+        """Profile settings with their options, for the panel editor."""
         return await asyncio.to_thread(_editor_rows, appid, preset)
 
     async def set_override(self, appid: int, preset: str, key: str, value) -> dict:
@@ -1430,7 +1430,7 @@ class Plugin:
         return {"ok": True}
 
     async def get_tdp_pending(self) -> dict:
-        """TDP elegidos aquí que se guardarán en Panel de Control al abrir cada juego."""
+        """TDPs chosen here, to be saved into Power Control when each game starts."""
         try:
             return json.loads(PDC_PENDING.read_text())
         except Exception:
@@ -1438,7 +1438,7 @@ class Plugin:
 
     async def set_tdp_pending(self, appid: int, key: str | None = None, watts: int | None = None,
                               fps: int | None = None) -> dict:
-        """fps != None → Auto-TDP con ese objetivo (watts = TDP inicial); si no, TDP fijo."""
+        """fps != None → Auto-TDP with that target (watts = initial TDP); otherwise fixed TDP."""
         d = await self.get_tdp_pending()
         if watts is None:
             d.pop(str(appid), None)
@@ -1449,7 +1449,7 @@ class Plugin:
         return d
 
     async def save_launch_original(self, appid: int, original: str) -> bool:
-        """Guarda las opciones de arranque originales (solo la primera vez)."""
+        """Save the original launch options (first time only)."""
         f = BACKUP_DIR / str(appid) / "launch_original.txt"
         if not f.exists():
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -1457,7 +1457,7 @@ class Plugin:
         return True
 
     async def pop_launch_original(self, appid: int):
-        """Devuelve y elimina las opciones de arranque originales guardadas."""
+        """Return and delete the saved original launch options."""
         f = BACKUP_DIR / str(appid) / "launch_original.txt"
         if not f.exists():
             return None
@@ -1469,7 +1469,7 @@ class Plugin:
         return (BACKUP_DIR / str(appid) / "launch_original.txt").exists()
 
     async def list_custom_tools(self) -> list:
-        """Proton personalizados (GE, etc.) instalados en compatibilitytools.d."""
+        """Custom Protons (GE, etc.) installed in compatibilitytools.d."""
         out = []
         d = STEAM / "compatibilitytools.d"
         for vdf in d.glob("*/compatibilitytool.vdf") if d.exists() else []:
@@ -1490,9 +1490,9 @@ class Plugin:
                     pass
         return out
 
-    # ----------------------------------------------------------- vigilante
+    # ----------------------------------------------------------- watcher
     async def _watch(self):
-        """Detecta inicio y cierre de juegos para aprender sus ajustes sin intervención."""
+        """Detect game start and exit to learn their settings without user action."""
         active, gone = set(), {}
         while True:
             try:
@@ -1511,22 +1511,22 @@ class Plugin:
                 for a in list(gone):
                     if a in now:
                         del gone[a]
-                    elif time.monotonic() - gone[a] >= 10:  # margen para que Wine guarde y cierre
+                    elif time.monotonic() - gone[a] >= 10:  # grace period for Wine to save and exit
                         del gone[a]
                         await self._on_exit(a)
                 active = now | set(gone)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                decky.logger.error(f"Vigilante: {e}")
+                decky.logger.error(f"Watcher: {e}")
             await asyncio.sleep(5)
 
     def _sample_power(self, running: set):
-        """Con un juego abierto y sin enchufar, acumula el consumo real de la batería para su perfil."""
+        """While a game runs on battery, accumulate the real battery drain for its profile."""
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
-            if ses is not None and w and not ses.get("lab") and time.time() - ses["t0"] >= WARMUP_S:  # el laboratorio cambia el TDP: no cuenta
+            if ses is not None and w and not ses.get("lab") and time.time() - ses["t0"] >= WARMUP_S:  # the lab changes the TDP: doesn't count
                 ses["apu_s"] += w
                 ses["apu_n"] += 1
                 t = _apu_temp()
@@ -1547,12 +1547,12 @@ class Plugin:
                 log = {}
             self._power_log = log
         e = log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
-        dt = 5  # periodo del vigilante
+        dt = 5  # watcher period
         e["secs"] += dt
         e["wh"] = round(e["wh"] + b["power_w"] * dt / 3600, 4)
         e["at"] = time.strftime("%Y-%m-%d")
         self._power_dirty = getattr(self, "_power_dirty", 0) + 1
-        if self._power_dirty >= 12:  # guardar cada minuto
+        if self._power_dirty >= 12:  # save every minute
             self._power_dirty = 0
             POWER_LOG.write_text(json.dumps(log))
 
@@ -1587,7 +1587,7 @@ class Plugin:
             g["works"] = {"tool": ses["tool"], "min": round(dur / 60), "at": rec["at"]}
         CRASHES.write_text(json.dumps(d, indent=1, ensure_ascii=False))
         if reasons:
-            decky.logger.warning(f"Cierre inesperado {appid}: {rec}")
+            decky.logger.warning(f"Unexpected exit {appid}: {rec}")
             return rec
         return None
 
@@ -1611,36 +1611,36 @@ class Plugin:
         return True
 
     async def add_fps(self, appid: int, avg: float, low: float, n: int) -> bool:
-        """Muestra de FPS de la partida en curso (el frontend la toma de Panel de Control)."""
+        """FPS sample for the current session (the frontend takes it from Power Control)."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or n < 4 or avg <= 0:
             return False
         ses["fps"].append([round(avg, 1), round(low, 1), int(n), round(time.time() - ses["t0"])])
         return True
 
-    # ----- TDP propio
+    # ----- Own TDP
     def _native_ok(self) -> bool:
         return _TDP_HELPER is not None and _TDP_HELPER.poll() is None and not _panel_active()
 
     def _native_write(self, watts: int) -> bool:
         if not self._native_ok():
             return False
-        if self._tdp_base is None:  # lo que había antes de tocar nada: se devuelve al cerrar el juego
+        if self._tdp_base is None:  # what was set before we touched anything: restored when the game closes
             st = _helper("get")
             if st.get("ok"):
                 self._tdp_base = st["pl1"]
         r = _helper(f"set {int(watts)}")
-        decky.logger.info(f"TDP propio: {watts} W ({'ok' if r.get('ok') else r.get('error')})")
+        decky.logger.info(f"Own TDP: {watts} W ({'ok' if r.get('ok') else r.get('error')})")
         return bool(r.get("ok"))
 
     def _native_restore(self):
         if self._tdp_base is not None and self._native_ok():
             r = _helper(f"set {int(self._tdp_base)}")
-            decky.logger.info(f"TDP propio: restaurado a {self._tdp_base} W ({'ok' if r.get('ok') else r.get('error')})")
+            decky.logger.info(f"Own TDP: restored to {self._tdp_base} W ({'ok' if r.get('ok') else r.get('error')})")
         self._tdp_base = None
 
     async def native_tdp_state(self, appid: int) -> dict:
-        """TDP propio para un juego: disponible solo sin Panel de Control y en la ROG Ally."""
+        """Own TDP for a game: only available without Power Control and on the ROG Ally."""
         ok = self._native_ok()
         st = _helper("get") if ok else {}
         return {"available": ok and bool(st.get("ok")), "panel": _panel_active(),
@@ -1648,7 +1648,7 @@ class Plugin:
                 "watts": _native_get().get(str(appid)), "running": int(appid) in getattr(self, "_sessions", {})}
 
     async def set_native_tdp(self, appid: int, watts) -> bool:
-        """Guarda el TDP del juego (None = quitarlo). Con el juego abierto se aplica ya; si no, al abrirlo."""
+        """Save the game's TDP (None = remove it). Applied now if the game is running; otherwise when it starts."""
         if not self._native_ok():
             return False
         d = _native_get()
@@ -1665,7 +1665,7 @@ class Plugin:
         return True
 
     async def try_native_tdp(self, appid: int, watts) -> bool:
-        """Laboratorio: aplica un TDP sin guardarlo (None = volver al guardado o al de antes). Solo con el juego abierto."""
+        """Lab: apply a TDP without saving it (None = back to the saved one or the previous one). Only while the game is running."""
         if int(appid) not in self._sessions or not self._native_ok():
             return False
         if watts is None:
@@ -1677,12 +1677,12 @@ class Plugin:
         return self._native_write(int(watts))
 
     async def sample_fps(self, appid: int, seconds: float = 4.0) -> dict:
-        """Mide los FPS del juego durante unos segundos: {fps, low, frames, windows} o {error}."""
+        """Measure the game's FPS for a few seconds: {fps, low, frames, windows} or {error}."""
         seconds = max(0.5, min(float(seconds), 20.0))
         return await asyncio.to_thread(_probe_fps, appid, seconds)
 
     async def live_check(self, appid: int, fps) -> list:
-        """Avisos durante la partida (solo sugerencias; cada uno una vez por partida)."""
+        """In-game warnings (suggestions only; each one once per session)."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or ses.get("lab"):
             return []
@@ -1694,13 +1694,13 @@ class Plugin:
             return
         secs = time.time() - ses["t0"]
         if secs < MIN_SESSION_S or len(ses["fps"]) < 5 or not ses["apu_n"]:
-            decky.logger.info(f"Partida {appid} sin registrar ({round(secs)} s, {len(ses['fps'])} muestras)")
+            decky.logger.info(f"Session {appid} not recorded ({round(secs)} s, {len(ses['fps'])} samples)")
             return
         smp = [x for x in ses["fps"] if x[3] >= WARMUP_S]
         if len(smp) < 5:
             smp = ses["fps"]
         avgs = sorted(x[0] for x in smp)
-        fps = avgs[len(avgs) // 2]  # mediana: los ratos de pausa o menú no la mueven
+        fps = avgs[len(avgs) // 2]  # median: pauses and menus don't move it
         lows = sorted(x[1] for x in smp)
         rec = {"preset": ses["preset"], "min": round(secs / 60), "fps": round(fps, 1),
                "low": min(lows[len(lows) // 10], round(fps, 1)), "w": round(ses["apu_s"] / ses["apu_n"], 1),
@@ -1711,7 +1711,7 @@ class Plugin:
             rec["tmax"] = round(ses["t_max"])
         b1 = _battery()
         if not ses.get("plug0") and b1["status"] == "Discharging" and ses.get("bat0") and b1["pct"] is not None:
-            rec["bat"] = round(ses["bat0"] - b1["pct"])  # % de batería gastado en la partida
+            rec["bat"] = round(ses["bat0"] - b1["pct"])  # % of battery used during the session
         try:
             d = json.loads(SESSIONS.read_text())
         except Exception:
@@ -1720,10 +1720,10 @@ class Plugin:
         lst.append(rec)
         d[str(appid)] = lst[-30:]
         SESSIONS.write_text(json.dumps(d))
-        decky.logger.info(f"Partida {appid} registrada: {rec}")
+        decky.logger.info(f"Session {appid} recorded: {rec}")
 
     async def get_sessions(self, appid: int) -> dict:
-        """Media por perfil de las partidas registradas (ponderada por minutos)."""
+        """Per-profile average of recorded sessions (weighted by minutes)."""
         try:
             lst = json.loads(SESSIONS.read_text()).get(str(appid), [])
         except Exception:
@@ -1756,11 +1756,11 @@ class Plugin:
             d = {}
         d.setdefault(str(appid), {})[preset] = result
         LAB_FILE.write_text(json.dumps(d, indent=1, ensure_ascii=False))
-        decky.logger.info(f"Laboratorio {appid}/{preset}: mejor {result.get('best')} W, objetivo {result.get('target')}")
+        decky.logger.info(f"Lab {appid}/{preset}: best {result.get('best')} W, target {result.get('target')}")
         return True
 
     async def get_battery(self, appid: int) -> dict:
-        """Batería y consumo medido de este juego por perfil (W medios, minutos)."""
+        """Battery and measured power draw for this game per profile (average W, minutes)."""
         log = getattr(self, "_power_log", None)
         if log is None:
             try:
@@ -1772,7 +1772,7 @@ class Plugin:
         return {**_battery(), "measured": measured}
 
     async def _on_start(self, appid: int):
-        decky.logger.info(f"Juego iniciado: {appid}")
+        decky.logger.info(f"Game started: {appid}")
         if not hasattr(self, "_sessions"):
             self._sessions = {}
         b0 = _battery()
@@ -1803,7 +1803,7 @@ class Plugin:
         (LEARN_DIR / f"{appid}.passive.json").write_text(json.dumps(snap))
 
     async def _on_exit(self, appid: int):
-        decky.logger.info(f"Juego cerrado: {appid}")
+        decky.logger.info(f"Game closed: {appid}")
         if CAP_MARK.exists() and not (set(getattr(self, "_sessions", {})) - {appid}):
             _gamescope_cap(0)
         if self._tdp_base is not None and not (set(getattr(self, "_sessions", {})) - {appid}):
@@ -1816,16 +1816,16 @@ class Plugin:
             if crash:
                 await decky.emit("ally_event", "crash", appid, json.dumps(crash, ensure_ascii=False))
         except Exception as e:
-            decky.logger.error(f"Detección de cierres {appid}: {e}")
+            decky.logger.error(f"Crash detection {appid}: {e}")
         try:
             self._close_session(appid)
         except Exception as e:
-            decky.logger.error(f"Registro de partida {appid}: {e}")
+            decky.logger.error(f"Session recording {appid}: {e}")
         try:
             if not await self._verify_applied(appid):
                 await self._report_status(appid)
         except Exception as e:
-            decky.logger.error(f"Verificación {appid}: {e}")
+            decky.logger.error(f"Verification {appid}: {e}")
         passive = LEARN_DIR / f"{appid}.passive.json"
         if passive.exists():
             before = json.loads(passive.read_text())
@@ -1848,11 +1848,11 @@ class Plugin:
             after = await asyncio.to_thread(_read_values, appid, spec)
             last.unlink()
             changed = [k for k in after if before.get(k) != after[k]]
-            if before and changed and not _get_last(appid):  # con perfil aplicado ya avisa _report_status
+            if before and changed and not _get_last(appid):  # with a profile applied, _report_status already notifies
                 await decky.emit("ally_event", "changed", appid, str(len(changed)))
 
     async def _report_status(self, appid: int):
-        """Al cerrar un juego con perfil aplicado: ¿sigue igual o se cambió algo en el juego?"""
+        """When a game with an applied profile closes: is it unchanged, or was something changed in-game?"""
         last = _get_last(appid)
         if not last or not last.get("preset"):
             return
@@ -1867,16 +1867,16 @@ class Plugin:
             "changed": changed[:3], "by": "user", "first": False}))
 
     async def _verify_applied(self, appid: int):
-        """Tras la primera partida con un perfil aplicado: ¿el juego respetó los valores?"""
+        """After the first session with an applied profile: did the game keep the values?"""
         f = APPLIED_DIR / f"{appid}.json"
         if not f.exists():
             return False
         rec = json.loads(f.read_text())
         f.unlink()
         r = await asyncio.to_thread(_check_values, appid, rec["changes"])
-        decky.logger.info(f"Verificación {appid}: {r}")
+        decky.logger.info(f"Verification {appid}: {r}")
         _set_last(appid, verified=r["total"] - len(r["reverted"]), total=r["total"])
-        # Autocorrección: lo que el juego revierte no se vuelve a escribir en perfiles automáticos
+        # Self-correction: whatever the game reverts is not written again in automatic profiles
         disc = _load_discovered(appid)
         learned = False
         if disc and r["reverted"]:
@@ -1885,7 +1885,7 @@ class Plugin:
                 disc["skip"] = sorted(set(disc.get("skip", [])) | keys)
                 learned = True
                 (DISCOVERED_DIR / f"{appid}.json").write_text(json.dumps(disc, indent=2, ensure_ascii=False))
-                decky.logger.info(f"Descartadas {len(keys)} claves que {appid} revierte")
+                decky.logger.info(f"Dropped {len(keys)} keys that {appid} reverts")
         last = _get_last(appid) or {}
         m = i18n.display_map(_read_profile_file(appid))
         await decky.emit("ally_event", "status", appid, json.dumps({
@@ -1898,10 +1898,10 @@ class Plugin:
         CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
         DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        if CAP_MARK.exists():  # quedó puesto de antes (p. ej. se reinició el plugin con un juego abierto)
+        if CAP_MARK.exists():  # left over from before (e.g. the plugin restarted with a game running)
             _gamescope_cap(0)
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
-        decky.logger.info("SweetSpot cargado")
+        decky.logger.info("SweetSpot loaded")
 
     async def _unload(self):
         if getattr(self, "watch_task", None):
@@ -1913,7 +1913,7 @@ class Plugin:
                 _TDP_HELPER.wait(timeout=2)
             except Exception:
                 _TDP_HELPER.kill()
-        decky.logger.info("SweetSpot descargado")
+        decky.logger.info("SweetSpot unloaded")
 
     async def _uninstall(self):
         pass

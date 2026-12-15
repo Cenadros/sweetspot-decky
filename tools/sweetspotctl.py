@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""sweetspotctl — SweetSpot desde el escritorio (mismo backend y mismos datos que el plugin).
+"""sweetspotctl — SweetSpot from the desktop (same backend and same data as the plugin).
 
-  sweetspotctl games                      juegos instalados (Steam y no-Steam con prefijo) y estado
-  sweetspotctl show <appid>               perfil, Proton, ajustes detectados y presets
-  sweetspotctl apply <appid> <preset>     aplica bateria|equilibrado|rendimiento|calidad (juego cerrado)
-  sweetspotctl capture <appid> <preset>   guarda los ajustes actuales del juego como preset
-  sweetspotctl restore <appid>            restaura los ajustes originales
-  sweetspotctl verify <appid>             ¿el juego respetó el último perfil aplicado?
-  sweetspotctl proton <appid> [tool]      muestra/cambia el Proton del juego (vía Steam)
-  sweetspotctl launch <appid>             lanza el juego con Steam
+  sweetspotctl games                      installed games (Steam, and non-Steam with a prefix) and status
+  sweetspotctl show <appid>               profile, Proton, detected settings and presets
+  sweetspotctl apply <appid> <preset>     apply bateria|equilibrado|rendimiento|calidad (game closed)
+  sweetspotctl capture <appid> <preset>   save the game's current settings as a preset
+  sweetspotctl restore <appid>            restore the original settings
+  sweetspotctl verify <appid>             did the game keep the last applied profile?
+  sweetspotctl proton <appid> [tool]      show/change the game's Proton (via Steam)
+  sweetspotctl launch <appid>             launch the game through Steam
 """
 import asyncio
 import json
@@ -21,11 +21,11 @@ import types
 from pathlib import Path
 
 HOME = Path.home()
-PLUGIN_SRC = Path(__file__).resolve().parent.parent  # el proyecto (mismo código que el plugin)
+PLUGIN_SRC = Path(__file__).resolve().parent.parent  # the project checkout (same code as the plugin)
 INSTALLED = HOME / "homebrew/plugins/sweetspot"
 
 shim = types.ModuleType("decky")
-shim.DECKY_PLUGIN_DIR = str(PLUGIN_SRC)  # perfiles y código del proyecto (lo más reciente)
+shim.DECKY_PLUGIN_DIR = str(PLUGIN_SRC)  # the project's profiles and code (the most recent)
 shim.DECKY_PLUGIN_SETTINGS_DIR = str(HOME / "homebrew/settings/sweetspot")
 shim.DECKY_PLUGIN_RUNTIME_DIR = str(HOME / "homebrew/data/sweetspot")
 shim.DECKY_USER_HOME = str(HOME)
@@ -34,7 +34,7 @@ shim.logger = logging.getLogger("sweetspotctl")
 
 
 async def _emit(*a):
-    print("  [aviso]", *a[1:])
+    print("  [notice]", *a[1:])
 
 
 shim.emit = _emit
@@ -47,7 +47,7 @@ CEF = r"""
 const expr = process.argv.at(-1);
 const tabs = await (await fetch("http://127.0.0.1:8080/json")).json();
 const tab = tabs.find(t => t.title === "SharedJSContext");
-if (!tab) { console.error("Steam no está abierto"); process.exit(1); }
+if (!tab) { console.error("Steam is not running"); process.exit(1); }
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
 ws.onopen = () => ws.send(JSON.stringify({id:1, method:"Runtime.evaluate", params:{expression:expr, awaitPromise:true, returnByValue:true}}));
 ws.onmessage = (m) => { const r = JSON.parse(m.data); if (r.id===1) { console.log(JSON.stringify(r.result?.result?.value ?? null)); ws.close(); } };
@@ -75,7 +75,7 @@ def all_games():
         t = mf.read_text(errors="ignore")
         ma, mn = re.search(r'"appid"\s+"(\d+)"', t), re.search(r'"name"\s+"([^"]+)"', t)
         if not (ma and mn):
-            continue  # manifiesto dañado
+            continue  # corrupt manifest
         a, n = int(ma.group(1)), mn.group(1)
         if not re.search(r"Proton|Steam Linux Runtime|Steamworks|Redistributable", n):
             out[a] = n
@@ -99,8 +99,8 @@ async def run(cmd, args):
                 except Exception:
                     pass
             cap = (prof or {}).get("capture")
-            st = (cap.get("engine") or cap["format"]) + f" · {len(cap['keys'])} ajustes" if cap else "sin detectar"
-            print(f"{a:>12}  {n[:40]:40}  perfil:{'sí' if prof and prof.get('_source') != 'auto' else 'no':3} {st}")
+            st = (cap.get("engine") or cap["format"]) + f" · {len(cap['keys'])} settings" if cap else "not detected"
+            print(f"{a:>12}  {n[:40]:40}  profile:{'yes' if prof and prof.get('_source') != 'auto' else 'no':3} {st}")
     elif cmd == "show":
         a = int(args[0])
         g = await p.get_game(a)
@@ -109,17 +109,17 @@ async def run(cmd, args):
             dt = details(a)
         except SystemExit as e:
             dt = {"compat": f"? ({e})"}
-        print(f"Juego {a}  {dt.get('name', '')}")
-        print(f"  ProtonDB: {(g['protondb'] or {}).get('tier', 'sin datos')}")
+        print(f"Game {a}  {dt.get('name', '')}")
+        print(f"  ProtonDB: {(g['protondb'] or {}).get('tier', 'no data')}")
         pr = prof.get("proton") or {}
-        print(f"  Proton actual: {dt.get('compat') or 'por defecto'}  | recomendado: {pr.get('recommended', '-')}")
-        print(f"  Ajustes: {g['capture_info']}")
-        print(f"  ¿Se puede aplicar?: {g['can_apply_graphics']}  | en marcha: {g['running']}  | copias: {len(g['backups'])}")
+        print(f"  Current Proton: {dt.get('compat') or 'default'}  | recommended: {pr.get('recommended', '-')}")
+        print(f"  Settings: {g['capture_info']}")
+        print(f"  Can apply?: {g['can_apply_graphics']}  | running: {g['running']}  | backups: {len(g['backups'])}")
         for k in m.PRESETS:
             x = (prof.get("presets") or {}).get(k)
             if x:
-                tag = "⭐ guardado" if x.get("captured_at") else (f"auto {x['engine_auto']}" if x.get("engine_auto") else "")
-                print(f"  - {k:11} {len(x.get('files') or [])} cambios {tag}  {x.get('summary', '')[:90]}")
+                tag = "⭐ saved" if x.get("captured_at") else (f"auto {x['engine_auto']}" if x.get("engine_auto") else "")
+                print(f"  - {k:11} {len(x.get('files') or [])} changes {tag}  {x.get('summary', '')[:90]}")
     elif cmd == "apply":
         print(await p.apply_graphics(int(args[0]), args[1]))
     elif cmd == "capture":
@@ -129,11 +129,11 @@ async def run(cmd, args):
     elif cmd == "verify":
         f = m.APPLIED_DIR / f"{args[0]}.json"
         if not f.exists():
-            raise SystemExit("No hay perfil aplicado pendiente de verificar.")
+            raise SystemExit("No applied profile pending verification.")
         r = m._check_values(int(args[0]), json.loads(f.read_text())["changes"])
-        print(f"{r['total'] - len(r['reverted'])}/{r['total']} valores respetados")
+        print(f"{r['total'] - len(r['reverted'])}/{r['total']} values kept")
         for x in r["reverted"]:
-            print(f"  ✗ {x['key']}: aplicado {x['applied']} → ahora {x['now']}")
+            print(f"  ✗ {x['key']}: applied {x['applied']} → now {x['now']}")
     elif cmd == "proton":
         a = int(args[0])
         if len(args) > 1:
@@ -142,7 +142,7 @@ async def run(cmd, args):
     elif cmd == "launch":
         subprocess.Popen(["steam", "steam://rungameid/" + str((int(args[0]) << 32) | 0x02000000 if int(args[0]) >= 2**31 else int(args[0]))], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
-        print("lanzado")
+        print("launched")
     else:
         print(__doc__)
 

@@ -1,4 +1,4 @@
-// uso: node eval.mjs <titulo-de-pestaña> <expresión JS>
+// usage: node eval.mjs <tab-title> <JS expression>
 const [title, expr] = process.argv.slice(2);
 const tabs = await (await fetch("http://localhost:8080/json")).json();
 const t = tabs.find(x => x.title === title);

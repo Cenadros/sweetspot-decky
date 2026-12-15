@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Genera py_modules/advisor/data/ludusavi.json.gz a partir del manifiesto de Ludusavi.
+"""Builds py_modules/advisor/data/ludusavi.json.gz from the Ludusavi manifest.
 
-Uso:  tools/build_ludusavi.py [manifest.yaml] [--out ruta.json.gz]
-Sin argumento descarga https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml
+Usage:  tools/build_ludusavi.py [manifest.yaml] [--out path.json.gz]
+Without an argument it downloads https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml
 
-Solo guarda las rutas marcadas como «config» (ajustes, no partidas) que sirvan con Proton:
-Windows o sin sistema concreto. Formato:
-  {"v": fecha, "steam": {"<appid>": [[tipo, ruta], ...]}, "names": {"<nombre normalizado>": [...]}}
-  tipo: "f" archivo o carpeta (Windows/Proton), "fl" (Linux nativo), "r" clave de registro.
-Licencia del manifiesto: MIT (mtkennerly/ludusavi-manifest), datos derivados de PCGamingWiki.
+Only keeps paths tagged "config" (settings, not save games) that work with Proton:
+Windows or no specific OS. Format:
+  {"v": date, "steam": {"<appid>": [[type, path], ...]}, "names": {"<normalized name>": [...]}}
+  type: "f" file or folder (Windows/Proton), "fl" (native Linux), "r" registry key.
+Manifest license: MIT (mtkennerly/ludusavi-manifest), data derived from PCGamingWiki.
 """
 import gzip
 import json
@@ -66,8 +66,8 @@ def main():
         if sid:
             steam[str(sid)] = entries
         names.setdefault(norm(name), entries)
-    if len(steam) < 3000:  # manifiesto roto o incompleto: no sustituir el índice bueno
-        sys.exit(f"Manifiesto sospechoso ({len(steam)} juegos): no se actualiza")
+    if len(steam) < 3000:  # broken or incomplete manifest: do not replace the good index
+        sys.exit(f"Suspicious manifest ({len(steam)} games): not updating")
     out = {"v": time.strftime("%Y-%m-%d"), "steam": steam, "names": names}
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".tmp")
@@ -77,7 +77,7 @@ def main():
     if not args:
         src.unlink(missing_ok=True)
         src.parent.rmdir()
-    print(f"{out_path}: {len(steam)} juegos de Steam, {len(names)} nombres, {out_path.stat().st_size // 1024} KiB")
+    print(f"{out_path}: {len(steam)} Steam games, {len(names)} names, {out_path.stat().st_size // 1024} KiB")
 
 
 if __name__ == "__main__":

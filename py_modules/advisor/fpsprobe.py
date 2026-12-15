@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""FPS de un juego medidos por gamescope (protocolo Wayland gamescope_control, v6+).
+"""A game's FPS as measured by gamescope (gamescope_control Wayland protocol, v6+).
 
-Uso: fpsprobe.py APPID SEGUNDOS  ->  imprime JSON {"fps", "low", "frames", "windows"} o {"error"}.
+Usage: fpsprobe.py APPID SECONDS  ->  prints JSON {"fps", "low", "frames", "windows"} or {"error"}.
 
-gamescope responde a request_app_performance_stats(app_id) con un evento app_performance_stats
-(app_id, frametime_ns) por cada fotograma presentado; cada respuesta consume la petición, así que se
-vuelve a pedir en cuanto llega. Se ejecuta como proceso aparte (python del sistema) para que el
-intérprete del plugin, ocupado con otras cosas, no llegue tarde y pierda fotogramas.
+gamescope answers request_app_performance_stats(app_id) with an app_performance_stats event
+(app_id, frametime_ns) for each presented frame; each answer consumes the request, so it is
+requested again as soon as one arrives. Runs as a separate process (system python) so the
+plugin's interpreter, busy with other things, doesn't fall behind and drop frames.
 """
 
 import glob
@@ -62,7 +62,7 @@ class Conn:
 
 
 def _bind(conn):
-    """Busca gamescope_control en el registro y lo enlaza. False si no existe o es antiguo."""
+    """Find gamescope_control in the registry and bind it. False if missing or too old."""
     conn.send(_msg(DISPLAY, 1, struct.pack("<I", REGISTRY)))   # wl_display.get_registry
     conn.send(_msg(DISPLAY, 0, struct.pack("<I", SYNC)))       # wl_display.sync
     found, end = None, time.monotonic() + 2
@@ -105,7 +105,7 @@ def measure(appid, seconds):
     if conn is None:
         return {"error": "gamescope sin protocolo de rendimiento"}
     app = appid & 0xFFFFFFFF
-    frames = []                       # (instante, duración del fotograma en ns)
+    frames = []                       # (timestamp, frame duration in ns)
     ask = lambda: conn.send(_msg(CONTROL, REQ_PERF, struct.pack("<I", app)))
     ask()
     asked = start = time.monotonic()
@@ -127,14 +127,14 @@ def measure(appid, seconds):
             return {"error": str(e)}
     finally:
         conn.s.close()
-    # Descarta lo que haya llegado antes de la primera respuesta completa (el primer valor puede ser antiguo)
+    # Drop whatever arrived before the first complete answer (the first value may be stale)
     frames = frames[1:]
     if len(frames) < 3:
         return {"fps": None, "low": None, "frames": len(frames), "windows": []}
     total = sum(ft for _, ft in frames)
     fps = len(frames) * 1e9 / total if total else None
     worst = sorted((ft for _, ft in frames), reverse=True)
-    k = max(1, len(worst) // 100)                       # 1 % de los fotogramas más lentos
+    k = max(1, len(worst) // 100)                       # slowest 1% of frames
     low = 1e9 / (sum(worst[:k]) / k) if worst[0] else None
     windows, t0 = [], frames[0][0]
     while t0 < frames[-1][0]:
