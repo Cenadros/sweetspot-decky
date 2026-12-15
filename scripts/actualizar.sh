@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compila Ally Advisor y lo instala en Decky con un solo comando (modo juego o escritorio con Steam abierto).
+# Compila SweetSpot y lo instala en Decky con un solo comando (modo juego o escritorio con Steam abierto).
 # Uso: ally-actualizar            (compila desde el proyecto e instala)
 #      ally-actualizar --sin-compilar
 # Funciona igual que «Instalar desde zip» de Decky: sirve el zip en 127.0.0.1, pide la instalación
@@ -15,24 +15,24 @@ if [[ "${1:-}" != "--sin-compilar" ]]; then
   echo "· Compilando…"
   (cd "$DIR" && pnpm run build >/dev/null 2>&1 && bash scripts/package.sh >/dev/null 2>&1)
 fi
-ZIP="$DIR/out/ally-advisor.zip"
+ZIP="$DIR/out/sweetspot.zip"
 [[ -f "$ZIP" ]] || { echo "No existe $ZIP"; exit 1; }
 
 SRV="$(mktemp -d)"
-cp "$ZIP" "$SRV/ally-advisor.zip"
+cp "$ZIP" "$SRV/sweetspot.zip"
 PORT=$(( 20000 + RANDOM % 20000 ))
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$SRV" >/dev/null 2>&1 &
 HTTP=$!
 trap 'kill $HTTP 2>/dev/null; rm -rf "$SRV"' EXIT
 sleep 1
 
-H=$(sha256sum "$SRV/ally-advisor.zip" | cut -d' ' -f1)
-LOG="$HOME/homebrew/logs/ally-advisor"
+H=$(sha256sum "$SRV/sweetspot.zip" | cut -d' ' -f1)
+LOG="$HOME/homebrew/logs/sweetspot"
 BEFORE=$(ls -td "$LOG"/* 2>/dev/null | head -1 || true)
-INSTALLED=$(node "$CDP" SharedJSContext 'DeckyPluginLoader.deckyState.publicState().plugins.some(p=>p.name==="Ally Advisor")')
+INSTALLED=$(node "$CDP" SharedJSContext 'DeckyPluginLoader.deckyState.publicState().plugins.some(p=>p.name==="SweetSpot")')
 TYPE=0; [[ "$INSTALLED" == "true" ]] && TYPE=2
-echo "· Pidiendo a Decky que $([[ $TYPE == 2 ]] && echo actualice || echo instale) Ally Advisor…"
-node "$CDP" SharedJSContext "DeckyBackend.call('utilities/install_plugin','http://127.0.0.1:$PORT/ally-advisor.zip','Ally Advisor','dev','$H',$TYPE).then(()=>'ok').catch(e=>'error '+e)" >/dev/null &
+echo "· Pidiendo a Decky que $([[ $TYPE == 2 ]] && echo actualice || echo instale) SweetSpot…"
+node "$CDP" SharedJSContext "DeckyBackend.call('utilities/install_plugin','http://127.0.0.1:$PORT/sweetspot.zip','SweetSpot','dev','$H',$TYPE).then(()=>'ok').catch(e=>'error '+e)" >/dev/null &
 
 # Confirmar el diálogo de Decky (mismo efecto que pulsar el botón)
 for i in $(seq 20); do
@@ -46,8 +46,8 @@ done
 for i in $(seq 40); do
   sleep 1
   L=$(ls -td "$LOG"/* 2>/dev/null | head -1 || true)
-  if [[ -n "$L" && "$L" != "$BEFORE" ]] && grep -q "Ally Advisor cargado" "$L"; then
-    echo "✓ Ally Advisor instalado y cargado"; exit 0
+  if [[ -n "$L" && "$L" != "$BEFORE" ]] && grep -q "SweetSpot cargado" "$L"; then
+    echo "✓ SweetSpot instalado y cargado"; exit 0
   fi
 done
 echo "Instalación enviada; Decky aún no ha confirmado la carga (mira el menú de Decky)."
