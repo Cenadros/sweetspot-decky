@@ -1,5 +1,5 @@
 {
-  "name": "Ally Advisor",
+  "name": "SweetSpot",
   "author": "Cenadros",
   "flags": [
     "root"
@@ -9,9 +9,10 @@
     "tags": [
       "performance",
       "proton",
-      "settings"
+      "settings",
+      "root"
     ],
-    "description": "Configuración óptima por juego para la ROG Ally X: Proton, opciones de arranque y ajustes gráficos con un clic.",
+    "description": "Encuentra el punto dulce de cada juego entre FPS, batería y temperatura: ajustes gráficos, Proton, TDP y límite de FPS con un clic. Probado en ROG Ally X.",
     "image": ""
   }
 }

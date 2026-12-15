@@ -6,10 +6,10 @@ const PDC = "Panel de Control";
 const call = <T = any>(m: string, ...a: any[]): Promise<T> =>
   (window as any).DeckyBackend.call("loader/call_plugin_method", PDC, m, ...a);
 const ally = <T = any>(m: string, ...a: any[]): Promise<T> =>
-  (window as any).DeckyBackend.call("loader/call_plugin_method", "Ally Advisor", m, ...a);
-let nativeMode = false; // sin Panel: el TDP lo cambia el ayudante propio de Ally Advisor
+  (window as any).DeckyBackend.call("loader/call_plugin_method", "SweetSpot", m, ...a);
+let nativeMode = false; // sin Panel: el TDP lo cambia el ayudante propio de SweetSpot
 
-// ¿Sigue abierto el juego? Panel: es su juego activo. Propio: Ally Advisor tiene la partida abierta.
+// ¿Sigue abierto el juego? Panel: es su juego activo. Propio: SweetSpot tiene la partida abierta.
 async function stillRunning(key: string, appid: number): Promise<boolean> {
   if (nativeMode) return !!(await ally<any>("native_tdp_state", appid).catch(() => null))?.running;
   const st = await call<any>("get_tdp_state").catch(() => null);
@@ -57,7 +57,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // FPS: lector propio (gamescope). Si gamescope no responde, el de Panel de Control como respaldo.
 type Probe = { fps?: number | null; low?: number | null; frames?: number; windows?: number[]; error?: string };
 export const probeFps = (appid: number, seconds: number): Promise<Probe | null> =>
-  (window as any).DeckyBackend.call("loader/call_plugin_method", "Ally Advisor", "sample_fps", appid, seconds).catch(() => null);
+  (window as any).DeckyBackend.call("loader/call_plugin_method", "SweetSpot", "sample_fps", appid, seconds).catch(() => null);
 
 async function panelFps(seconds: number): Promise<number[]> {
   const out: number[] = [];

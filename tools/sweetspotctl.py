@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""allyctl — Ally Advisor desde el escritorio (mismo backend y mismos datos que el plugin).
+"""sweetspotctl — SweetSpot desde el escritorio (mismo backend y mismos datos que el plugin).
 
-  allyctl games                      juegos instalados (Steam y no-Steam con prefijo) y estado
-  allyctl show <appid>               perfil, Proton, ajustes detectados y presets
-  allyctl apply <appid> <preset>     aplica bateria|equilibrado|rendimiento|calidad (juego cerrado)
-  allyctl capture <appid> <preset>   guarda los ajustes actuales del juego como preset
-  allyctl restore <appid>            restaura los ajustes originales
-  allyctl verify <appid>             ¿el juego respetó el último perfil aplicado?
-  allyctl proton <appid> [tool]      muestra/cambia el Proton del juego (vía Steam)
-  allyctl launch <appid>             lanza el juego con Steam
+  sweetspotctl games                      juegos instalados (Steam y no-Steam con prefijo) y estado
+  sweetspotctl show <appid>               perfil, Proton, ajustes detectados y presets
+  sweetspotctl apply <appid> <preset>     aplica bateria|equilibrado|rendimiento|calidad (juego cerrado)
+  sweetspotctl capture <appid> <preset>   guarda los ajustes actuales del juego como preset
+  sweetspotctl restore <appid>            restaura los ajustes originales
+  sweetspotctl verify <appid>             ¿el juego respetó el último perfil aplicado?
+  sweetspotctl proton <appid> [tool]      muestra/cambia el Proton del juego (vía Steam)
+  sweetspotctl launch <appid>             lanza el juego con Steam
 """
 import asyncio
 import json
@@ -22,15 +22,15 @@ from pathlib import Path
 
 HOME = Path.home()
 PLUGIN_SRC = Path(__file__).resolve().parent.parent  # el proyecto (mismo código que el plugin)
-INSTALLED = HOME / "homebrew/plugins/ally-advisor"
+INSTALLED = HOME / "homebrew/plugins/sweetspot"
 
 shim = types.ModuleType("decky")
 shim.DECKY_PLUGIN_DIR = str(PLUGIN_SRC)  # perfiles y código del proyecto (lo más reciente)
-shim.DECKY_PLUGIN_SETTINGS_DIR = str(HOME / "homebrew/settings/ally-advisor")
-shim.DECKY_PLUGIN_RUNTIME_DIR = str(HOME / "homebrew/data/ally-advisor")
+shim.DECKY_PLUGIN_SETTINGS_DIR = str(HOME / "homebrew/settings/sweetspot")
+shim.DECKY_PLUGIN_RUNTIME_DIR = str(HOME / "homebrew/data/sweetspot")
 shim.DECKY_USER_HOME = str(HOME)
 logging.basicConfig(level=logging.WARNING, format="%(message)s")
-shim.logger = logging.getLogger("allyctl")
+shim.logger = logging.getLogger("sweetspotctl")
 
 
 async def _emit(*a):
