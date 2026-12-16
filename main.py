@@ -149,7 +149,7 @@ GAMESCOPECTL = shutil.which("gamescopectl") or ("/usr/bin/gamescopectl" if Path(
 CAP_MARK = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "fps_cap_on"  # we set a limit and it must be removed
 
 
-def _gamescope_cap(fps: int) -> bool:
+def _gamescope_cap(fps: int, quiet: bool = False) -> bool:
     """Set (or clear with 0) the gamescope FPS limit. Affects whatever is on screen."""
     if not GAMESCOPECTL:
         return False
@@ -165,7 +165,8 @@ def _gamescope_cap(fps: int) -> bool:
         CAP_MARK.write_text(str(fps)) if fps else CAP_MARK.unlink(missing_ok=True)
     except OSError:
         pass
-    decky.logger.info(f"gamescope FPS limit: {fps or 'no limit'} ({'ok' if ok else 'error'})")
+    if not quiet or not ok:
+        decky.logger.info(f"gamescope FPS limit: {fps or 'no limit'} ({'ok' if ok else 'error'})")
     return ok
 
 
@@ -2327,6 +2328,10 @@ class Plugin:
                 # Time asleep grows CLOCK_BOOTTIME but not the monotonic clock: a jump means resume from sleep
                 s = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
                 resumed, slept = s - slept > 5, s
+                if resumed:
+                    for a in list(getattr(self, "_sessions", {})):
+                        if (_get_last(a) or {}).get("fps_cap"):
+                            asyncio.get_event_loop().create_task(self._cap_followup(a, (0,) + POWER_RECHECK_S))
                 if getattr(self, "_sessions", None):
                     appid, ses = self._power_own()
                     if resumed and ses is not None and self._native_ok():
@@ -2628,6 +2633,17 @@ class Plugin:
         if self._tdp_base is not None and not getattr(self, "_sessions", {}):
             await asyncio.to_thread(self._native_restore)
 
+    async def _cap_followup(self, appid: int, delays=POWER_RECHECK_S):
+        """Steam applies its own framerate limit a few seconds after a game opens (and after resume), which replaces
+        gamescope's: set the game's again a few times. gamescope can't be asked which limit is in force, so it's
+        set blindly; a change by the player afterwards (Steam's slider) stays."""
+        for delay in delays:
+            await asyncio.sleep(delay)
+            cap = (_get_last(appid) or {}).get("fps_cap")
+            if appid not in getattr(self, "_sessions", {}) or not cap:
+                return
+            await asyncio.to_thread(_gamescope_cap, cap, True)
+
     def _power_own(self):
         own = [(a, s) for a, s in getattr(self, "_sessions", {}).items() if s.get("power_w") and not s.get("power_user")]
         return own[0] if len(own) == 1 else (None, None)
@@ -2911,7 +2927,8 @@ class Plugin:
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         cap = (_get_last(appid) or {}).get("fps_cap")
         if cap:
-            _gamescope_cap(cap)
+            await asyncio.to_thread(_gamescope_cap, cap)
+            asyncio.get_event_loop().create_task(self._cap_followup(appid))
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded
         w = _native_get().get(str(appid))
