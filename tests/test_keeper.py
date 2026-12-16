@@ -121,6 +121,33 @@ def autoprofile_never_guesses_a_number_scale_direction():
     assert "ShadowQuality" not in {f["key"] for f in files}
 
 
+@test
+def autoprofile_uses_a_scale_learned_from_the_games_presets():
+    """Once the game's own Low and High are known, a bare number gets its optimal value (shadows lowest on Battery,
+    textures at the game's High)."""
+    from advisor import optimal
+    snaps = {"Low": {"ShadowQuality": "0", "TextureQuality": "0"}, "High": {"ShadowQuality": "2", "TextureQuality": "2"}}
+    files, settings = autoprofile.build(SPEC, BASE, "bateria", {}, optimal.scale_from_presets(snaps))
+    vals = {f["key"]: f["value"] for f in files}
+    assert vals.get("ShadowQuality") in (0, "0"), vals
+    assert vals.get("TextureQuality") in (2, "2"), vals
+
+
+@test
+def fine_tuning_puts_the_games_preset_on_custom():
+    """With learned scales, the game's own preset is written as its Custom value (if seen), never lowered to Low:
+    the game would expand Low over the fine-tuned settings at launch."""
+    from advisor import optimal
+    spec = {**SPEC, "keys": SPEC["keys"] + ["GraphicsPreset"]}
+    base = {**BASE, "GraphicsPreset": "High"}
+    snaps = {"Low": {"ShadowQuality": "0"}, "High": {"ShadowQuality": "2"}}
+    sc = optimal.scale_from_presets(snaps)
+    files, _ = autoprofile.build(spec, base, "bateria", {"GraphicsPreset": ["High", "Custom"]}, sc)
+    assert {f["key"]: f["value"] for f in files}.get("GraphicsPreset") == "Custom"
+    files, _ = autoprofile.build(spec, base, "bateria", {"GraphicsPreset": ["High"]}, sc)
+    assert "GraphicsPreset" not in {f["key"] for f in files}
+
+
 if __name__ == "__main__":
     bad = 0
     for fn in TESTS:

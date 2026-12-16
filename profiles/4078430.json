@@ -198,12 +198,22 @@
     "Sombreado": "Calidad de sombreado",
     "Terreno": "Calidad del paisaje",
     "Medio": "Moderado",
-    "Custom": "Personalizado"
+    "Custom": "Personalizado",
+    "Full Pantalla Efectos Enabled": "Efectos a pantalla completa",
+    "Enable Desenfoque de movimiento": "Desenfoque de movimiento"
   },
   "checked": {
     "device": "rog_ally_x",
     "date": "2026-12-16",
     "how": "Balanced applied, then the game's Visual elements menu compared setting by setting (Custom, every group Moderate, textures High, VSync off, FSR Performance)."
   },
-  "mapping_verified": "2026-12-16: the menu has no hardware ray tracing option (bEnableHwrt is left alone); 'Calidad de resolución' is greyed out while FSR is on, so internal resolution is not written; FrameRateLimit=45 showed as 'Sin límite' (not in the game's list), so it is no longer written: SweetSpot caps FPS itself."
+  "mapping_verified": "2026-12-16: the menu has no hardware ray tracing option (bEnableHwrt is left alone); 'Calidad de resolución' is greyed out while FSR is on, so internal resolution is not written; FrameRateLimit=45 showed as 'Sin límite' (not in the game's list), so it is no longer written: SweetSpot caps FPS itself.",
+  "not_in_menu": [
+    "/Script/Griffin.GfnUserSettingsPC/bEnableHwrt",
+    "/Script/Griffin.GfnUserSettingsPC/bIsDLSSRayReconstructionEnabled",
+    "/Script/Griffin.GfnUserSettingsPC/XeSSSRMode",
+    "/Script/Griffin.GfnUserSettingsPC/XeSSFGMode",
+    "/Script/Griffin.GfnUserSettingsPC/DLSSSuperResolutionMode",
+    "/Script/Griffin.GfnUserSettingsPC/DLSSFrameGenerationMode"
+  ]
 }

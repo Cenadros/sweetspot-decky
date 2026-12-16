@@ -1,0 +1,160 @@
+"""The "Optimal" column (advisor/optimal.py): scales learned from the game's own presets, the engine, words and
+checked profiles, and the position each goal gets by type of setting. Plain script: python3 tests/test_optimal.py
+"""
+import sys
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py_modules"))
+
+from advisor import optimal  # noqa: E402
+
+TESTS = []
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+# What Star Wars Galactic Racer wrote for its own presets (ROG Ally X, Dec 16)
+GR = {
+    "Low": {"sg.ShadowQuality": "0", "sg.TextureQuality": "0", "sg.ResolutionQuality": "50", "Bloom": "1"},
+    "Medium": {"sg.ShadowQuality": "1", "sg.TextureQuality": "1", "sg.ResolutionQuality": "75", "Bloom": "1"},
+    "High": {"sg.ShadowQuality": "2", "sg.TextureQuality": "2", "sg.ResolutionQuality": "100", "Bloom": "1"},
+}
+
+
+@test
+def presets_give_order_and_ends():
+    sc = optimal.scale_from_presets(GR)
+    assert sc["sg.ShadowQuality"]["order"] == ["0", "1", "2"]
+    assert sc["sg.ShadowQuality"]["labels"] == {"0": "low", "1": "medium", "2": "high"}
+    assert "Bloom" not in sc  # the presets don't move it: nothing learned
+
+
+@test
+def inverted_scale_is_learned_not_guessed():
+    """Some games store 0 as the best quality (Unity mipmap levels): the presets say so."""
+    sc = optimal.scale_from_presets({"Low": {"Tex": "3"}, "High": {"Tex": "0"}})["Tex"]
+    assert sc["inverted"] and sc["order"] == ["3", "2", "1", "0"]
+    v, _ = optimal.optimal("Tex", "TextureQuality", sc, "3", "bateria")
+    assert v == "0"  # textures stay at the game's High even on Battery
+
+
+@test
+def steps_between_two_presets_are_filled():
+    sc = optimal.scale_from_presets({"Low": {"S": "0"}, "High": {"S": "3"}})["S"]
+    assert sc["order"] == ["0", "1", "2", "3"]
+    assert optimal.optimal("S", "ShadowQuality", sc, "3", "equilibrado")[0] == "1"
+    reg = optimal.scale_from_presets({"Low": {"S": "dword:00000000"}, "High": {"S": "dword:00000002"}})["S"]
+    assert reg["order"] == ["dword:00000000", "dword:00000001", "dword:00000002"]
+
+
+@test
+def preset_key_is_not_a_row():
+    r = optimal.rows([("P", "GraphicsPreset")], {}, {"P": "High"}, "bateria", skip={"P"})
+    assert r == {"rows": [], "unknown": []}
+    assert optimal.is_custom("Custom") and not optimal.is_custom("High")
+
+
+@test
+def a_choice_is_not_a_scale():
+    sc = optimal.scale_from_presets({"Low": {"AA": "2"}, "Medium": {"AA": "0"}, "High": {"AA": "1"}})
+    assert "AA" not in sc
+
+
+@test
+def one_preset_is_not_enough():
+    assert optimal.scale_from_presets({"Low": {"X": "0"}}) == {}
+
+
+@test
+def goals_by_type_of_setting():
+    sc = optimal.scale_from_presets(GR)
+    shadows = sc["sg.ShadowQuality"]
+    assert optimal.optimal("s", "ShadowQuality", shadows, "1", "bateria")[0] == "0"
+    assert optimal.optimal("s", "ShadowQuality", shadows, "1", "calidad")[0] == "1"
+    tex = sc["sg.TextureQuality"]
+    assert optimal.optimal("t", "TextureQuality", tex, "0", "bateria")[0] == "2"  # the game's own High
+
+
+@test
+def spider_man_checked_profile():
+    """Options from a checked profile: 0 Muy bajo … 3 Alto, and AO Off / SSAO / HBAO+."""
+    shadows = optimal.scale_from_options({"0": "Muy bajo", "1": "Bajo", "2": "Medio", "3": "Alto"})
+    assert optimal.optimal("k", "ShadowQuality", shadows, "3", "bateria")[0] == "0"
+    assert optimal.optimal("k", "ShadowQuality", shadows, "3", "equilibrado")[0] == "1"
+    ao = optimal.scale_from_options({"0": "No", "1": "SSAO", "2": "HBAO+"})
+    assert optimal.optimal("k", "AO", ao, "2", "bateria")[0] == "1"  # the cheapest that isn't off
+    tex = optimal.scale_from_options({"0": "Bajo", "1": "Medio", "2": "Alto", "3": "Muy alto"})
+    assert optimal.optimal("k", "TextureQuality", tex, "3", "bateria")[0] == "2"
+    assert optimal.text(tex, "2") == "Alto"
+
+
+@test
+def unreal_groups_from_the_engine():
+    sc = optimal.scale_from_value("ScalabilityGroups/sg.ShadowQuality", "3", "Unreal")
+    assert optimal.optimal("k", "sg.ShadowQuality", sc, "3", "equilibrado")[0] == "1"
+    assert optimal.scale_from_value("ScalabilityGroups/sg.ResolutionQuality", "100", "Unreal") is None
+
+
+@test
+def bare_numbers_stay_unknown():
+    assert optimal.scale_from_value("ShadowQuality", "2") is None
+    r = optimal.rows([("ShadowQuality", "ShadowQuality")], {}, {"ShadowQuality": "2"}, "bateria")
+    assert r["rows"] == [] and r["unknown"] == ["ShadowQuality"]
+
+
+@test
+def toggles_and_words_keep_the_games_spelling():
+    t = optimal.scale_from_value("MotionBlur", "True")
+    assert optimal.optimal("k", "MotionBlur", t, "True", "calidad")[0] == "False"
+    w = optimal.scale_from_value("ShadowQuality", "HIGH")
+    assert optimal.optimal("k", "ShadowQuality", w, "HIGH", "bateria")[0] == "LOW"
+    # "Off" may not exist among a game's words: not proposed
+    assert optimal.optimal("k", "MotionBlur", optimal.scale_from_value("MotionBlur", "High"), "High",
+                           "bateria")[0] is None
+
+
+@test
+def upscaler_mode_follows_the_goal():
+    sc = optimal.scale_from_value("FSRQualityMode", "Quality")
+    assert sc and sc["kind"] == "upscaler"
+
+
+@test
+def name_types():
+    assert optimal.category("RTReflections") == "raytracing"
+    assert optimal.category("ShadowResolution") == "shadows"
+    assert optimal.category("sg.FoliageQuality") == "detail"
+    assert optimal.category("CrowdDetail") == "detail"
+    assert optimal.category("AO") == "ambient_occlusion"
+    assert optimal.category("TextureFiltering") == "filtering"  # cheap: always the top value
+    assert optimal.category("Quality1") is None
+
+
+@test
+def table_rows_in_cost_order():
+    sc = optimal.scale_from_presets(GR)
+    cur = {"sg.TextureQuality": "1", "sg.ShadowQuality": "2", "MotionBlur": "true"}
+    sc["MotionBlur"] = optimal.scale_from_value("MotionBlur", "true")
+    r = optimal.rows([("sg.TextureQuality", "TextureQuality"), ("sg.ShadowQuality", "ShadowQuality"),
+                      ("MotionBlur", "MotionBlur")], sc, cur, "bateria")
+    assert [x["category"] for x in r["rows"]] == ["shadows", "textures", "camera"]
+    assert not any(x["ok"] for x in r["rows"])
+    assert r["rows"][0]["optimal"] == "0" and r["rows"][0]["optimal_text"] == "Bajo"
+
+
+if __name__ == "__main__":
+    bad = 0
+    for fn in TESTS:
+        try:
+            fn()
+            print(f"ok    {fn.__name__}")
+        except Exception:
+            bad += 1
+            print(f"FAIL  {fn.__name__}")
+            traceback.print_exc()
+    print(f"\n{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(1 if bad else 0)
