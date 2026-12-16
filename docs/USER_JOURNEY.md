@@ -276,7 +276,9 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 ## Tabs
 
 - **Optimize**: the journey above. Nothing else on its first screen.
-- **Measure**: session history (FPS, watts, temperature, battery hours).
+- **Measure**: averages of the game's sessions, the session being played (FPS, watts, temperature, live), FPS per
+  session against the target, and the list of sessions (date, goal, length, FPS, watts, temperature, battery used,
+  "after an update"). No manual tests: the old 2-minute lowest-watts test is gone, learning from sessions does it.
 - **Compatibility**: ProtonDB rating, Proton version and launch options, crash history, the settings file under
   "Advanced".
 
@@ -303,6 +305,8 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
    contributions only through review, later.
 7. A notice on a game's first launch says SweetSpot is getting to know it.
 8. FPS ladder 30 · 40 · 45 · 60 · 90 · 120, without steps above the screen's refresh rate.
+9. No manual lowest-watts test; the power limit is learned from sessions only.
+10. Screens follow Panel de Control's visual language (dark cards, its blue accent, green/amber states).
 
 ## Must be tested
 
