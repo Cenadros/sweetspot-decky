@@ -10,7 +10,7 @@ Keys the game reverts while playing are dropped automatically ("skip" list).
 """
 import re
 
-from . import device, discovery
+from . import device, discovery, optimal
 from .i18n import tr
 
 PRESET_LEVEL = {"bateria": 0, "rendimiento": 0, "equilibrado": 1, "calidad": None}
@@ -170,9 +170,11 @@ class Val:
 
 # ------------------------------------------------------------ generator
 
-def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None) -> tuple:
+def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, scales: dict | None = None) -> tuple:
     """(files, settings) of the automatic profile. baseline: {key: original value}.
-    seen: {key: [values seen while playing]}, for when a scale's direction can be learned (quick learn)."""
+    seen: {key: [values seen while playing]}.
+    scales: {key: scale} learned from the game's own presets or a checked profile (advisor/optimal.py): those
+    settings get the optimal value for the goal by type of setting, numbers included."""
     fmt, f = spec["format"], spec["file"]
     skip = set(spec.get("skip", []))
     files, settings = [], {}
@@ -230,6 +232,26 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None) -> 
                 add(key, v.make(0), label_for(name), "No")
             continue
         if not discovery.is_gfx(name):
+            continue
+        if optimal.is_preset_key(name) and any(
+                s.get("source") in ("presets", "profile") for s in (scales or {}).values()):
+            # Fine-tuned settings need the game's preset on its own "Custom", or the game expands its preset over
+            # them at launch. Written only if the game was seen using a Custom value.
+            custom = next((c for c in (seen or {}).get(key, []) if optimal.is_custom(c)), None)
+            if custom:
+                add(key, f'"{custom}"' if v.wrap == '"{}"' else custom, label_for(name), custom)
+            continue
+        sc = (scales or {}).get(key)
+        if sc and sc.get("source") in ("presets", "profile"):
+            val, _ = optimal.optimal(key, name, sc, baseline[key], preset)
+            if val is not None:
+                n = Val(val).num
+                if n is not None and v.numeric and Val(val).numeric:
+                    out = v.make(n)
+                else:  # the game's own spelling (True/False, words), with its quotes
+                    out = f'"{val}"' if v.wrap == '"{}"' and not isinstance(val, bool) else val
+                same = optimal._norm(val) == optimal._norm(baseline[key])
+                add(key, out, label_for(name), "Sin cambios" if same else optimal.text(sc, val))
             continue
         # "calidad" preset: your original values. Others: lower to the profile's level, never raise.
         if v.kind == "word":

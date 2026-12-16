@@ -88,7 +88,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, device, discovery, engines, keeper, ludusavi, research, sensors  # noqa: E402
+from advisor import autoprofile, device, discovery, engines, keeper, ludusavi, optimal, research, sensors  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -100,6 +100,7 @@ CAPTURES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "captures"
 DISCOVERED_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "discovered"
 LEARN_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "learn"
 APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
+PRESETS_SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "presets_seen"  # what the game writes for each of its presets
 SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
 CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
@@ -533,7 +534,10 @@ def _load_profile(appid: int):
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
-            files, settings = autoprofile.build(spec, base, preset, _load_seen(appid))
+            hidden = set(data.get("not_in_menu") or [])
+            files, settings = autoprofile.build(spec, {k: v for k, v in base.items() if k not in hidden}, preset,
+                                                _load_seen(appid),
+                                                _scales(appid, spec, base, data))
             if not files:
                 continue
             curated = pr.get("settings") or {}
@@ -1232,6 +1236,63 @@ def _game_t0(appid: int):
     return best
 
 
+# Display and frame-rate settings: not graphics quality, so never "don't know how to optimize yet"
+NOT_QUALITY = re.compile(r"resolution|screen|width|height|size_?[xy]$|frame_?rate|fps|dynamic|async|refresh|"
+                         r"fullscreen|window", re.I)
+
+
+def _preset_key(spec: dict) -> str | None:
+    """The game's own preset setting (Low / Medium / High / Custom), if its file has one."""
+    for k in spec.get("keys") or []:
+        if optimal.is_preset_key(autoprofile._base_name(spec["format"], k)):
+            return k
+    return None
+
+
+def _load_preset_snapshots(appid: int) -> dict:
+    try:
+        return json.loads((PRESETS_SEEN_DIR / f"{appid}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _record_preset_snapshot(appid: int, spec: dict, values: dict) -> bool:
+    """When the file holds one of the game's own presets (not Custom), keep what the game wrote for it: two of them
+    give each setting's order and ends (optimal.scale_from_presets). True if something new was kept."""
+    pk = _preset_key(spec)
+    word = optimal._word(values.get(pk)) if pk else None
+    if not word or word == "off":
+        return False
+    snaps = _load_preset_snapshots(appid)
+    snap = {k: v for k, v in values.items() if k != pk and v is not None}
+    if snaps.get(word) == snap:
+        return False
+    snaps[word] = snap
+    PRESETS_SEEN_DIR.mkdir(parents=True, exist_ok=True)
+    _write_atomic(PRESETS_SEEN_DIR / f"{appid}.json", json.dumps(snaps, ensure_ascii=False))
+    decky.logger.info(f"Graphics {appid}: learned what the game writes for its preset {word}")
+    return True
+
+
+def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) -> dict:
+    """{key: scale} for every setting whose values and order are known (see advisor/optimal.py), strongest source
+    last: what the value says, then the game's own presets, then a checked profile's option lists."""
+    out = {}
+    engine = "Unreal" if engines.is_unreal(spec) else spec.get("engine")
+    for k, v in current.items():
+        sc = optimal.scale_from_value(k, v, engine)
+        if sc:
+            out[k] = sc
+    out.update(optimal.scale_from_presets(_load_preset_snapshots(appid)))
+    if profile and (profile.get("checked") or profile.get("adapter_verified")):
+        for pr in (profile.get("presets") or {}).values():
+            for f in pr.get("files") or []:
+                sc = optimal.scale_from_options(f.get("options") or {})
+                if sc and f.get("key") in current:
+                    out[f["key"]] = sc
+    return out
+
+
 def _load_seen(appid: int) -> dict:
     try:
         return json.loads((SEEN_DIR / f"{appid}.json").read_text())
@@ -1291,6 +1352,51 @@ class Plugin:
     async def get_device(self) -> dict:
         """The handheld SweetSpot runs on: id, name, screen, max_hz, resolutions, TDP backend…"""
         return device.detect()
+
+    async def get_optimal(self, appid: int, goal: str = "bateria") -> dict:
+        """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most
+        expensive first, plus the settings SweetSpot doesn't know how to optimize yet. Read-only."""
+        profile = _load_profile(appid) or {}
+        spec = profile.get("capture")
+        if not spec or spec.get("format") not in GETTERS:
+            return {"ok": False, "rows": [], "unknown": []}
+        current = await asyncio.to_thread(_read_values, appid, spec)
+        scales = _scales(appid, spec, current, profile)
+        pk = _preset_key(spec)
+        names = [(k, n) for k in spec.get("keys") or [] if (n := autoprofile._base_name(spec["format"], k))
+                 and discovery.is_gfx(n) and not autoprofile.SKIP.search(re.sub(r"[\s_\-.]", "", n))]
+        # Unreal's CustomScalabilityGroupSettings mirror the sg.* groups: one row per setting, not two
+        skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
+        skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
+        res = optimal.rows(names, scales, current, goal, skip=skip)
+        # The game's own words when the profile has them (checked profiles name settings like the menu)
+        menu = {}
+        for pr in (profile.get("presets") or {}).values():
+            for f in pr.get("files") or []:
+                if f.get("key") and f.get("label"):
+                    menu.setdefault(f["key"], f["label"])
+        m = i18n.display_map(_read_profile_file(appid))
+        names = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}
+        for r in res["rows"]:
+            lab = menu.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", ""))
+            lab = i18n.tx(lab or autoprofile.label_for(r["name"]), m) if lab not in names else lab
+            r["label"] = names.get(lab, lab)
+            r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
+        # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
+        res["unknown"] = [autoprofile.label_for(n) for n in res["unknown"] if not NOT_QUALITY.search(n)]
+        # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
+        rows, by_label = [], {}
+        for r in res["rows"]:
+            if r["label"] in by_label:
+                by_label[r["label"]]["ok"] &= r["ok"]
+                by_label[r["label"]].setdefault("also", []).append(r["key"])
+                continue
+            by_label[r["label"]] = r
+            rows.append(r)
+        res["rows"] = rows
+        known = len(res["rows"])
+        return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
+                "to_change": len([r for r in res["rows"] if not r["ok"]])}
 
     async def get_game(self, appid: int) -> dict:
         """Profile + ProtonDB data + backup status."""
@@ -2148,6 +2254,12 @@ class Plugin:
             before = json.loads(last.read_text())
             after = await asyncio.to_thread(_read_values, appid, spec)
             last.unlink()
+            try:
+                pk = _preset_key(spec)
+                if pk and before.get(pk) != after.get(pk):  # the game wrote it, not SweetSpot
+                    _record_preset_snapshot(appid, spec, after)
+            except Exception as e:
+                decky.logger.error(f"Preset snapshot {appid}: {e}")
             seen = _load_seen(appid)
             if keeper.remember_seen(seen, before) | keeper.remember_seen(seen, after):
                 _save_seen(appid, seen)
