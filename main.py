@@ -1713,6 +1713,16 @@ def _tdp_step() -> int:
     return 1 if device.detect()["tdp_range"][1] <= 15 else 2
 
 
+def _tune_entry(spec: dict | None, key: str, value):
+    """A file entry for a learned setting the goal's profile doesn't write yet (a curated preset may list only a
+    few): only for a key of the file SweetSpot already reads for the game. None when it can't be written."""
+    if not spec or not spec.get("file") or key not in (spec.get("keys") or []):
+        return None
+    name = autoprofile._base_name(spec["format"], key) or key
+    lab = autoprofile.label_for(name)
+    return {"file": spec["file"], "format": spec["format"], "key": key, "value": value, "label": lab, "setting": lab}
+
+
 def _apply_tune(appid: int, data: dict):
     """The learned power limit and graphics go into the profile's goals: Optimize writes them like any other."""
     for goal, gt in _load_tune().get(str(appid), {}).items():
@@ -1726,6 +1736,16 @@ def _apply_tune(appid: int, data: dict):
         if not g or pr.get("captured_at"):
             continue  # the player's own captured settings are never changed
         labels = {}
+        have = {f["key"] for f in pr.get("files") or []}
+        for k, v in g.items():
+            if k in have or pr.get("files") is None:
+                continue
+            # another goal's entry for it has the menu's name and options; else one from the file SweetSpot reads
+            tpl = next((dict(f) for p in (data.get("presets") or {}).values() if not p.get("captured_at")
+                        for f in p.get("files") or [] if f["key"] == k), None)
+            e = {**tpl, "value": v} if tpl else _tune_entry(data.get("capture"), k, v)
+            if e:
+                pr["files"].append(e)
         for f in pr.get("files") or []:
             if f["key"] in g:
                 v = g[f["key"]]
@@ -1740,6 +1760,19 @@ def _apply_tune(appid: int, data: dict):
         for f in pr.get("files") or []:  # Unreal's mirror of the sg.* groups follows them
             if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in labels:
                 f["value"] = labels[f["label"]]
+
+
+def _panel_now(appid: int, panel: dict | None, gfx, checkable) -> dict | None:
+    """The panel's last state, corrected for what changed since it looked: a setting changed in the file, or an
+    improvement that is no longer pending."""
+    if not panel:
+        return panel
+    if panel.get("state") == "improve" and \
+            not (_load_tune().get(str(appid), {}).get(panel.get("goal")) or {}).get("new"):
+        panel = {**panel, "state": "optimized" if gfx == panel.get("goal") else "not_optimized"}
+    if panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
+        panel = {**panel, "state": "not_optimized"}  # a setting changed since the panel last looked
+    return panel
 
 
 def _same_value(a, b) -> bool:
@@ -2050,8 +2083,7 @@ class Plugin:
         last = _get_last(appid) or {}
         panel = last.get("panel")
         gfx, checkable = await asyncio.to_thread(_optimized_preset, appid, (panel or {}).get("goal") or last.get("goal_key"))
-        if panel and panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
-            panel = {**panel, "state": "not_optimized"}  # a setting changed since the panel last looked
+        panel = _panel_now(appid, panel, gfx, checkable)
         return {"has_profile": bool(profile and any((profile.get("presets") or {}).get(p, {}).get("files")
                                                      for p in PRESETS)),
                 "last_applied": last, "panel": panel, "gfx_optimized": gfx}
@@ -2075,8 +2107,7 @@ class Plugin:
                     continue
                 panel = last.get("panel")
                 gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
-                if panel and panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
-                    panel = {**panel, "state": "not_optimized"}
+                panel = _panel_now(a, panel, gfx, checkable)
                 out.append({"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
                             "goal": last.get("goal_key") or last.get("preset")})
             return out
@@ -2945,9 +2976,7 @@ class Plugin:
         limit = _steam_or_saved(appid, self._power_backend())
         if gt.get("watts") and limit != gt["watts"]:
             return {}  # the learned power limit isn't the game's: not what was recommended
-        if panel.get("state") == "improve":
-            if not gt.get("new"):
-                return {}  # something else is left to change
+        if panel.get("state") == "improve" and gt.get("new"):
             _update_tune(appid, goal, lambda g: g.pop("new", None))  # the improvement is in place
             _set_last(appid, panel={**panel, "state": "optimized", "todo": 0, "at": int(time.time())})
         if _panel_active():
@@ -2964,7 +2993,8 @@ class Plugin:
         table = await asyncio.to_thread(_optimal_table, appid, goal)
         scales = table.get("scales") or {}
         # Each step starts from what Optimize writes for the goal (a curated preset may differ from the column)
-        pr = (((await asyncio.to_thread(_load_profile, appid)) or {}).get("presets") or {}).get(goal) or {}
+        prof = (await asyncio.to_thread(_load_profile, appid)) or {}
+        pr = (prof.get("presets") or {}).get(goal) or {}
         written = {f["key"]: f.get("value") for f in pr.get("files") or []}
         mine = set(_load_overrides(appid).get(goal) or {})  # the player's own choices are never moved
         rows = []
@@ -2972,6 +3002,8 @@ class Plugin:
             sc = scales.get(r["key"])
             if r["key"] in mine or pr.get("captured_at"):
                 continue
+            if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
+                continue  # Optimize couldn't write it
             base = written.get(r["key"], r["optimal"])
             down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
             if down is None or up is None:
