@@ -1,7 +1,8 @@
 # SweetSpot user journey: "optimize this game"
 
-Status: **draft v6 for review** (Dec 16, 2026). Nothing here is implemented yet.
-v6 applies the first blind review of the mockups and puts the graphics first (see [History](#history)). Mockups:
+Status: **draft v7 for review** (Dec 16, 2026). Nothing here is implemented yet.
+v7 adds [Graphics: making sure the game uses them](#graphics-making-sure-the-game-uses-them) and makes it the first
+PR (see [History](#history)). Mockups:
 the design canvas "SweetSpot — recorrido «optimizar este juego»" (11 screens, Steam Deck LCD, in Spanish).
 
 ## Why
@@ -325,6 +326,90 @@ A Steam notification with the result, and the same text as a card at the top of 
 
   For games whose graphics can't be edited, the two graphics actions are hidden.
 
+## Graphics: making sure the game uses them
+
+Graphics are SweetSpot's core, so the panel must not say "8 of 8 settings kept" unless it knows. Today it can't.
+
+**What happened (Spider-Man Remastered, Dec 15).** Balanced was applied to 18 settings in the game's Wine registry 9
+seconds before the game finished closing. Today's check runs once, on the next close only, and then forgets what was
+applied; here it ran right after the write and reported 18 of 18 kept before the game had used them. The player then
+played 42 minutes; 4 minutes in, the game's graphics section was rewritten (the player changed the graphics in the game's
+menu). A day later 5 of the 18 differ (texture quality 1 → 2, texture filtering 1 → 3, level of detail,
+crowds and vehicles 1 → 0) and nothing noticed. The other four games with a profile still match, which only proves
+their files didn't change, not that the game uses them.
+
+**What happened (Galactic Racer).** The file still holds every value written, yet the owner saw differences. The
+profile shown and the file disagree: the shown list includes settings SweetSpot never writes ("AMD FSR, Performance",
+"Frame generation off", "Display mode"; Battery even shows "Motion blur: on"), one setting appears several times
+because the game stores it in two places (Textures, Internal resolution), and a second resolution key the game also
+has (`sg.ResolutionQuality=100` next to the written 67 %) and hardware ray tracing (on) are not handled at all.
+
+**Ways it can go wrong**, most serious first:
+
+1. **Wrong file.** The file is found by hints (known names, PCGamingWiki, which files change while playing). It can be
+   a copy the game ignores, or one the game rewrites at start.
+2. **Wrong scale.** Today a lower number is assumed to mean lower quality. In one game "1" is Low, in another High;
+   some settings run 0–4, others are on/off. A wrong guess makes the panel say "Medium" while the game's menu says
+   something else.
+3. **The game changes them**: an overall quality preset that overrides the single settings, hardware auto-detection
+   (possibly only in memory, leaving the file intact), an update that resets or moves the file, Steam Cloud restoring
+   an older copy after the game closes.
+4. **Written at the wrong moment, checked at the wrong moment**: while the game is still closing, and checked once,
+   before playing.
+
+**Rules.**
+
+- **When to write.** Only with the game fully closed: no process of the game or of its Wine prefix (including
+  `wineserver`) for 5 seconds, checked again right before writing; never during the exit (the button shows "Waiting
+  for the game to close…"). With "Apply and play" the write happens before the panel launches the game. Graphics
+  "applied at the next launch" (Prepare Balanced, graphics found after the first play) are written as soon as the game
+  has fully closed, after Steam Cloud has finished syncing, not at launch.
+- **What SweetSpot stores.** The values it wrote are stored per game until the player restores, changes profile or
+  picks "Keep mine".
+- **When to check.** At every close (after Steam Cloud has finished syncing) and again right before each launch from
+  the panel. The check compares meaning, not text ("1.0" = "1", key order and formatting ignored), and only the
+  settings SweetSpot wrote, across every file it wrote (an ini and the registry can both be used).
+- **Who changed it.** SweetSpot can't see the game's menu, so it uses timing:
+  - settings that changed within about 30 seconds of launch, or several at the same moment with no menu visit
+    possible (before the first frame), are **set by the game**;
+  - otherwise they are **changed in the menu** (likely by the player).
+  The Settings changed screen states the likely cause. Settings set by the game are not written again for that game;
+  the list shows them as "the game sets it itself" and they don't count against "kept": the result reads "7 of 8
+  kept, 1 set by the game".
+- **Confirmed file.** A file is **confirmed** once the game is seen writing it (its modification time, or the registry
+  section's timestamp, changes while the game runs), or once it comes from a checked file (below). An unconfirmed file
+  is never dropped or replaced automatically: the graphics line says "file not confirmed yet" and Compatibility offers
+  "Look for the settings file again". A game whose file is not confirmed can still become `optimized`, because the
+  target is measured in play; the graphics line keeps saying "not confirmed".
+- **What "kept" means.** "✓ kept" is only shown for checked or learned games. For estimated games the line reads
+  "file unchanged", because a game can override values in memory without touching the file.
+- **A confidence for each game**, shown in small text under the graphics list and in Compatibility:
+  - **Checked on a handheld**: settings, file and scale come from a file in SweetSpot's repository, written by playing
+    the game and comparing with its menu. The most played games are added this way first.
+  - **Learned from your game**: the scale comes from learning (below).
+  - **Estimated**: everything else. Only true on/off toggles are changed (effects such as motion blur, chromatic
+    aberration, VSync); settings with a number scale are left alone and listed as "not changed: scale unknown".
+- **Learning the scale.**
+  - *Passive*: whenever the file changes while the game runs, SweetSpot keeps the values. Two different states of the
+    same setting already give its range; the overall preset key, if any, is the one that changes along with many
+    others.
+  - *Quick learn (optional, under "More options" on estimated games)*: "In the game's graphics menu, pick the lowest
+    preset, then close the game"; then the same with the highest preset. Comparing the two gives each setting's range
+    and direction, and finds the overall preset key. These two launches are a separate step: they don't count as
+    sessions and don't raise Settings changed.
+- **Overall preset keys** (one "quality: custom / low / high" value) are set to "custom" when one exists and the game
+  needs it for single settings to stick; known from the checked file or from learning.
+- **The list is what is written.** Every line in a profile's graphics list comes from a setting SweetSpot writes and
+  checks; text-only lines (from research summaries) are dropped. A menu setting stored in several keys is one line,
+  and all its keys are written together. Keys that duplicate a written setting (a second resolution or quality key)
+  and heavy settings on a handheld (hardware ray tracing) are written too, or the line says what is left as is.
+- **Names from the game's menu.** Each setting has its own name (no two settings both called "Textures"), and values
+  use the menu's words when the scale is known ("High", "16x"); otherwise the raw number is not shown, only "changed".
+
+**Before it ships**, in real gameplay on the Ally X and the Deck: Spider-Man Remastered, Forza Horizon, Galactic
+Racer and the games where the owner saw differences. For each, apply a profile, play, close, then open the game's
+menu and compare it setting by setting with SweetSpot's list, screenshot included.
+
 ## Numbers: one source of truth
 
 | Concept | Name in the UI | Comes from | Shown on |
@@ -435,6 +520,8 @@ with a button to open that menu.
    next launch.
 9. Graphics come first: automatic graphics configuration is SweetSpot's core; the FPS and power limits are needed
    but secondary.
+10. Making sure the game uses the graphics SweetSpot sets is the first PR (backend), before the power and FPS work;
+    its screens come with PR 3.
 
 ## To settle while drawing the mockups
 
@@ -449,17 +536,24 @@ once tested.
 
 ## Plan (separate PRs, in this order)
 
-1. **Power and FPS backends**: the tests above, the SteamOS Manager backend, setting on open / a few seconds later /
-   after resume, the Steam warnings. Validated in gameplay on the Ally X and the Deck. Ships first, so no device shows
-   "watts not applied" by default.
-2. **States and one primary button**: the state and recommendation functions, the transitions above, the step header,
+1. **Graphics the game really uses, backend** (today's screens): writing only with the game fully closed and after
+   Steam Cloud, the stored applied values, the check at every close and before launch by meaning, who changed it by
+   timing, confirmed files, passive learning, the first checked files for the owner's games,
+   the list showing only what is written, and logs. Validated in
+   gameplay against the game's own menu on the Ally X and the Deck. Today's screens only get the honest wording
+   ("file unchanged" vs "kept", "set by the game").
+2. **Power and FPS backends**: the tests above, the SteamOS Manager backend, setting on open / a few seconds later /
+   after resume, the Steam warnings. Validated in gameplay on the Ally X and the Deck. Ships before the new screens,
+   so no device shows "watts not applied" by default.
+3. **States and one primary button**: the state and recommendation functions, the transitions above, the step header,
    all screens above including the game list, the result notification and the short-session notice, the target-missed
-   choice. The Power tab stays as it is until PR 3.
-3. **Numbers and tabs**: one number per concept, the Power tab folded into Optimize, Measure and "More".
-4. **Copy pass**: wording, jargon, translated setting values.
+   choice, and the graphics screens: the confidence line, "set by the game" in Settings changed, quick learn and
+   "Look for the settings file again". The Power tab stays as it is until PR 4.
+4. **Numbers and tabs**: one number per concept, the Power tab folded into Optimize, Measure and "More".
+5. **Copy pass**: wording, jargon, translated setting values.
 
 Before any code, each PR's screens are drawn as mockups and checked by a reviewer with no context. The mockups follow
-the number and copy rules from PR 2 on, so reviewers don't see old jargon; PRs 3 and 4 then bring the remaining tabs
+the number and copy rules from PR 1 on, so reviewers don't see old jargon; PRs 4 and 5 then bring the remaining tabs
 and texts in line. After the code,
 each PR is tested in real gameplay on both devices and checked again by a reviewer with no context.
 
@@ -494,3 +588,9 @@ each PR is tested in real gameplay on both devices and checked again by a review
   ("6 changed, 2 already right"), the FPS tolerance shown, battery hours "from your session" instead of "measured",
   "profile" introduced on the first screen, the primary button higher on the first screen, a distinct confirm button,
   and what "Keep Balanced" does.
+- **v7**, after the owner found graphics that no longer matched (Spider-Man Remastered): a section on making sure the
+  game uses the graphics SweetSpot sets, and it becomes the first PR. Then, after blind review 6: PR 1 is backend
+  only and the graphics screens join PR 3; when to write and check (after Steam Cloud, before launch, by meaning);
+  who changed it by timing instead of asking twice; no automatic file downgrade; "kept" only for checked or learned
+  games; estimated games change only on/off toggles; quick learn with the game's presets plus passive learning. And,
+  from Galactic Racer: the graphics list shows only what is written, each setting once.
