@@ -372,4 +372,9 @@ export const en: Record<keyof typeof es, string> = {
   "learn.err.preset_not_words": "I can't learn this game automatically.",
   "learn.err.nothing": "Already learned.",
   "learn.err.cloud": "I can't learn this game automatically: Steam Cloud keeps its settings file.",
+  "notice.learning": "Learning {game}. Play as usual; when you close it I'll show you how to optimize it.",
+  "notice.firstClose": "{game}: see how to optimize it.",
+  "notice.optimized": "Optimized",
+  "notice.notOptimized": "Not optimized · tap to see how",
+  "notice.notOptimizedGoal": "{goal} · not optimized: a setting changed. Tap to see it.",
 };
