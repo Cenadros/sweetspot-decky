@@ -57,6 +57,8 @@ the journey first and makes the tabs serve it.
   Watts for devices not listed come from each device's own range. All of these are starting values; measurements
   adjust them per game.
 
+- **Graphics order**, used by "Lower graphics" and "Try better graphics": Battery < Balanced < Quality. Performance
+  trades graphics for FPS: lower from Performance goes to Balanced, better goes to Quality.
 - **Chosen profile**: the one the player picked for this game. If the player changes its FPS target, battery hours or
   watts, it is shown as "Balanced · custom".
 - **FPS limit**: the frame-rate cap set while the game runs; it equals the profile's FPS target.
@@ -81,7 +83,7 @@ the journey first and makes the tabs serve it.
 - **One number per concept, everywhere** (see [Numbers](#numbers-one-source-of-truth)).
 - **One recommendation, everywhere.** The backend computes it once; every tab shows the same one.
 - **"Optimized" means a session with the current settings met the target**, with graphics, watts and FPS limit all
-  applied (or graphics marked "not editable").
+  applied (graphics may be "not editable", and watts "set by hand" on devices SweetSpot can't set them on).
 - **Nothing changes until the player presses an action that says so**: *Apply and play*, *Apply without playing*,
   *Apply now* (in game), *Re-apply*, *Use these watts*, or a fix. Each one lists what it will change, and a backup of the
   game's settings is kept. By pressing it the player also agrees to what the list says will happen later, and nothing
@@ -124,14 +126,18 @@ Exactly one outcome, the first that matches:
    it again didn't hold): → `attention` (watts not applied). The session doesn't count.
 5. **Graphics were looked for the first time** (they were "unknown yet"): found → `applied`, card "Found this game's
    graphics settings; they'll be applied next time. Play again to check." Found but not editable → the game is marked
-   "graphics not editable" and the session is judged as in 9.
+   "graphics not editable" and the session is judged as in 11, with the card starting "This game's graphics can't be
+   changed by SweetSpot; its FPS limit and watts still apply."
+
 6. **The game changed applied settings**: → `attention` (settings changed). The session doesn't count.
-7. **The player changed the watts during play**, or the lowest-watts test ran: previous state; the session is kept in
-   Measure but doesn't count.
-8. **Shorter than 5 minutes**: previous state; card "Session too short to check (4 of 5 min)".
-9. **First counting session after a game update** (Steam reports a new build): meets the target → `optimized`;
+7. **"Use these watts" was pressed** during this session: → `applied`, card "Saved 7 W for Balanced. Play again to
+   check." The session doesn't count.
+8. **The player changed the watts during play**, or the lowest-watts test ran without its result being used: previous
+   state; the session is kept in Measure but doesn't count.
+9. **Shorter than 5 minutes**: previous state; card "Session too short to check (4 of 5 min)".
+10. **First counting session after a game update** (Steam reports a new build): meets the target → `optimized`;
    misses → `applied`, card "The first session after an update often loads slowly (shaders); play once more to check."
-10. **Counting session**: meets the target → `optimized`; misses → `attention` (target missed).
+11. **Counting session**: meets the target → `optimized`; misses → `attention` (target missed).
 
 "Read back" below means reading the device's actual limit after setting it.
 
@@ -143,12 +149,12 @@ Exactly one outcome, the first that matches:
 | Game opens (from the panel or anywhere else) | any | `playing` |
 | Apply now (in game, nothing applied) | `playing` | stays `playing`; watts and FPS limit set now, graphics at next launch |
 | Play anyway (from `attention`) | `attention` | the game launches; the next counting session is judged normally |
-| Re-apply / Keep the game's settings | `attention` (settings changed) | `applied` ("keep" marks the profile custom) |
+| Re-apply / Keep the game's settings | `attention` (settings changed) | `applied` ("keep" marks the profile custom), unless another reason remains |
 | Try another Proton | `attention` (crash) | `applied`; two more abnormal exits → `attention` with the next version, or "all available versions tried" |
 | How to fix (watts) | `attention` (watts not applied) | stays until a session where the watts held; then judged as a normal session |
 | A target-missed option | `attention` (target missed) | `applied` |
 | Use these watts (lowest-watts result, shown in game) | `playing` | the watts are set now; profile marked custom; on close → `applied` (that session doesn't count) |
-| Change profile / Try better graphics | `applied`, `optimized`, `attention` | `applied` |
+| Change profile / Try better graphics | `applied`, `optimized`, `attention` | `applied` (from `attention`: see the rule under Attention reasons) |
 | Restore backup (only with the game closed; disabled in game with "Close the game to restore") | `applied`, `optimized`, `attention` | `new` |
 
 ### Attention reasons
@@ -158,8 +164,14 @@ clears on its own:
 
 - **Crash**: after a session without an abnormal exit.
 - **Settings changed**: on Re-apply or Keep the game's settings.
-- **Watts not applied**: after a session where the watts held (read back correctly).
+- **Watts not applied**: after any session of 5 minutes or more where the watts held (read back correctly), even if
+  that session doesn't count as a check for other reasons.
 - **Target missed**: when an option is applied, or when a later counting session meets the target.
+
+A fix clears only its own reason. After any action from `attention`, the state is `applied` only if no reason is left;
+otherwise it stays `attention` and shows the next reason. **Change profile** clears settings changed and target missed
+(the new profile has neither); **Restore backup** clears all reasons except crash (→ `new`, or `attention` if a crash
+reason remains).
 
 | Reason | Detected by | Text | Header | Buttons |
 |---|---|---|---|---|
@@ -181,14 +193,15 @@ clears on its own:
 
 Preselected: More watts if the measured draw was at the limit and there is headroom; otherwise Lower graphics;
 otherwise Lower FPS. If the session after a fix misses again, Lower FPS is preselected. If no option is left, the
-block says "This game can't reach 30 FPS on this device" and offers only Play anyway.
+block says "This game can't reach 30 FPS on this device", and Play anyway becomes the primary button.
 
 ## Screen by screen
 
 ### Game list mode (no game)
 
 The sentence "Open a game's page in your library, or start a game" plus **recent and installed games with their
-state** (new / to play / optimized / needs attention). Selecting one opens its library page and the panel follows it.
+state**: "New" (`new`), "To play" (`applied`), "Optimized" (`optimized`), "Needs attention" (`attention`), and
+"Playing" for the running game. Selecting one opens its library page and the panel follows it.
 The Measure and Game tabs say "Pick a game first" and show the same list.
 
 ### `new`: ① choose and apply
@@ -416,3 +429,5 @@ each PR is tested in real gameplay on both devices and checked again by a review
 - **v5**, after blind review 4: the `attention` screen; attention reasons as a set with clearing rules; "Apply now"
   and "watts not kept" as close outcomes; "Use these watts" in game; the no-power-backend case; "How to fix" per
   case; the owner's FPS ladder and default targets per profile; non-blocking items listed for the mockups.
+- **v5.1**, after blind review 5: "Use these watts" close outcome; one rule for clearing attention reasons; the card
+  for graphics found not editable; graphics order of the profiles; game list labels.
