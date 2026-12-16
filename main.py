@@ -2931,19 +2931,25 @@ class Plugin:
         return _live_warnings(ses, time.time(), fps, _apu_temp(), _battery())
 
     def _learn_context(self, appid: int) -> dict:
-        """What a session is played with, when it counts for learning: the game optimized for its goal (graphics,
-        power and FPS, as the panel last saw it and the file still says), with that goal's FPS limit on."""
+        """What a session was played with, when it counts for learning: the game optimized for its goal (graphics,
+        power and FPS, as the panel last saw it and the file still says), with that goal's FPS limit on. An
+        improvement counts as applied once the file and the game's power limit hold it, panel open or not."""
         last = _get_last(appid) or {}
         panel = last.get("panel") or {}
         goal = panel.get("goal")
-        if panel.get("state") != "optimized" or goal not in PRESETS:
+        if panel.get("state") not in ("optimized", "improve") or goal not in PRESETS:
             return {}
         if _optimized_preset(appid, goal)[0] != goal or _fps_now(appid) != _goal_fps(goal):
             return {}
         gt = _load_tune().get(str(appid), {}).get(goal) or {}
         limit = _steam_or_saved(appid, self._power_backend())
-        if gt.get("new") or (gt.get("watts") and limit != gt["watts"]):
-            return {}  # an improvement not applied yet: the game isn't playing what was recommended
+        if gt.get("watts") and limit != gt["watts"]:
+            return {}  # the learned power limit isn't the game's: not what was recommended
+        if panel.get("state") == "improve":
+            if not gt.get("new"):
+                return {}  # something else is left to change
+            _update_tune(appid, goal, lambda g: g.pop("new", None))  # the improvement is in place
+            _set_last(appid, panel={**panel, "state": "optimized", "todo": 0, "at": int(time.time())})
         if _panel_active():
             limit = None  # Power Control sets the power (maybe by FPS target): learn graphics only
         return {"opt": goal, "target": _goal_fps(goal), "limit": limit, "build": _buildid(appid)}
@@ -3238,10 +3244,6 @@ class Plugin:
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         self._steam_sync(appid)
-        ctx = await asyncio.to_thread(self._learn_context, appid)
-        if appid not in self._sessions:
-            return  # closed meanwhile
-        self._sessions[appid]["learn"] = ctx
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded
         w = _native_get().get(str(appid))
@@ -3296,6 +3298,13 @@ class Plugin:
         except Exception as e:
             decky.logger.error(f"Crash detection {appid}: {e}")
         rec = None
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses is not None:
+            try:
+                # judged at the close: Steam writes the game's profile a few seconds after it starts
+                ses["learn"] = await asyncio.to_thread(self._learn_context, appid)
+            except Exception as e:
+                decky.logger.error(f"Learning context {appid}: {e}")
         try:
             rec = self._close_session(appid)
         except Exception as e:
