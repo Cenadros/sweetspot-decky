@@ -137,17 +137,38 @@ def scale_from_value(key: str, value, engine: str | None = None) -> dict | None:
     return None
 
 
+OFF_TEXTS = ("no", "off", "desactivado", "desactivada", "ninguno", "ninguna", "none", "disabled")
+ON_TEXTS = ("sí", "si", "yes", "on", "activado", "activada", "enabled")
+
+
+def _label_rank(lab) -> float | None:
+    s = str(lab).strip().lower()
+    if s in OFF_TEXTS:
+        return 0
+    if s in ON_TEXTS:
+        return 0.5
+    w = _word(s.replace("muy bajo", "verylow").replace("muy alto", "veryhigh").replace("bajo", "low")
+              .replace("medio", "medium").replace("alto", "high"))
+    return WORD_RANK[w] if w else None
+
+
 def scale_from_options(options: dict) -> dict | None:
-    """A checked profile lists a setting's options lowest first: {value: label}."""
+    """A checked profile's options for a setting: {value: label}. Ordered by what the labels say (Off before On,
+    Low before High) when they all say it, else in the profile's order (lowest first)."""
     if not options or len(options) < 2:
         return None
-    order = [_norm(k) for k in options]
+    items = [(_norm(k), lab) for k, lab in options.items()]
+    ranks = [_label_rank(lab) for _, lab in items]
+    if all(r is not None for r in ranks) and len(set(ranks)) == len(ranks):
+        items = [it for _, it in sorted(zip(ranks, items), key=lambda x: x[0])]
+    order = [k for k, _ in items]
     labels = {}
-    for k, lab in options.items():
-        w = _word(str(lab).replace("Muy bajo", "verylow").replace("Muy alto", "veryhigh").replace("Bajo", "low")
-                  .replace("Medio", "medium").replace("Alto", "high"))
-        if w:
-            labels[_norm(k)] = LEVEL_WORDS[WORD_RANK[w]][0]
+    for k, lab in items:
+        r = _label_rank(lab)
+        if r == 0:
+            labels[k] = "off"
+        elif r is not None and r >= 1:
+            labels[k] = LEVEL_WORDS[int(r)][0]
     return {"kind": "scale", "order": order, "labels": labels, "source": "profile", "texts": dict(options)}
 
 

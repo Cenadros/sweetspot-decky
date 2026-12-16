@@ -195,5 +195,16 @@
     "device": "steam_deck_lcd",
     "date": "2026-12-16",
     "note": "The game's Video settings menu offers only Reflections, Smoke and dust, Lens flare and Model detail (Low/Med/High). DYNAMIC_LIGHTING, VSYNC and ENGINEEXHAUST have no menu option and are not written."
+  },
+  "not_in_menu": [
+    "VIDEO                       DYNAMIC_LIGHTING",
+    "VIDEO                       VSYNC",
+    "VIDEO                       ENGINEEXHAUST",
+    "VIDEO                       TEXTURE_RES",
+    "VIDEO                       DRAWDISTANCE"
+  ],
+  "menu_names": {
+    "VIDEO MODEL Detalle": "Detalle de modelos",
+    "VIDEO ZEFFECTS": "Humo y polvo"
   }
 }

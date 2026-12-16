@@ -220,6 +220,29 @@ const researchGame = callable<[appid: number, name: string], { ok: boolean; erro
   "research_game"
 );
 const researchListeners = new Set<(appid: number) => void>();
+
+// ----- The Optimal column and "Learn this game" (the game writes its own presets; see main.py _learn_plan)
+type OptimalRow = { key: string; label: string; yours_text: string; optimal_text: string; ok: boolean };
+type Optimal = { ok: boolean; rows: OptimalRow[]; unknown: string[]; known?: number; total?: number };
+type LearnStep = { word: string; state: "pending" | "running" | "learned" | "not_saved" };
+type LearnState = {
+  appid: number;
+  active: boolean;
+  possible?: boolean;
+  reason?: string;
+  steps?: LearnStep[];
+  step?: number;
+  phase?: string;
+  left?: number;
+  result?: string | null;
+  restored?: boolean;
+  known?: number;
+};
+const getOptimal = callable<[appid: number, goal: string], Optimal>("get_optimal");
+const presetsStatus = callable<[appid: number], LearnState>("presets_status");
+const learnPresets = callable<[appid: number], { ok: boolean; error?: string }>("learn_presets");
+const presetsCancel = callable<[appid: number], { ok: boolean }>("presets_cancel");
+const learnedListeners = new Set<(appid: number) => void>();
 const getCrashes = callable<[appid: number], Crashes>("get_crashes");
 const setLabActive = callable<[appid: number, on: boolean], boolean>("lab_active");
 type LiveWarn = { kind: string; title: string; body: string };
@@ -1316,7 +1339,7 @@ function Content() {
           <div className="aa-diff-head">
             <span />
             <span>{t("diff.now")}</span>
-            <span>{PRESET_LABEL[preset]}</span>
+            <span>{t("diff.optimal", { preset: PRESET_LABEL[preset] })}</span>
           </div>
           {diff.filter((r) => !r.manual).map((r) => (
             <div
@@ -1337,10 +1360,6 @@ function Content() {
               <span className="aa-diff-new">{r.game ? t("diff.gameSets") : tx(r.new)}</span>
             </div>
           ))}
-          <div className="aa-legend">
-            <span><FaCheck size={10} className="aa-l-ok" /> {t("diff.legend.ok")}</span>
-            <span><span className="aa-ico-bad aa-l-dot" /> {t("diff.legend.change")}</span>
-          </div>
           {diff.some((r) => r.manual) && (
             <>
               {/* Not written by SweetSpot: advice from the profile, kept apart so the list above is exactly
@@ -1359,7 +1378,13 @@ function Content() {
               ))}
             </>
           )}
+          <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)} />
         </Section>
+      )}
+      {diff.length === 0 && info.capture_info && (
+        <div className="aa-card aa-pane">
+          <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)} alone />
+        </div>
       )}
 
       {info.can_apply_graphics && pr && !pr.captured_at && (
@@ -1977,6 +2002,110 @@ function shortRes(r?: string): string {
   return m ? `${m[2]}p` : r;
 }
 
+function OptimalExtras(props: { appid: number; preset: PresetKey; running: boolean; onDone: () => void; alone?: boolean }) {
+  const { appid, preset } = props;
+  const [opt, setOpt] = useState<Optimal | null>(null);
+  const [ls, setLs] = useState<LearnState | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Answers for a game or goal no longer shown are dropped (a slow reply must not show another game's table)
+  const cur = useRef({ appid, preset });
+  cur.current = { appid, preset };
+  const load = () => {
+    const key = { appid, preset };
+    const fresh = () => cur.current.appid === key.appid && cur.current.preset === key.preset;
+    getOptimal(appid, preset).then((r) => fresh() && setOpt(r)).catch(() => fresh() && setOpt(null));
+    presetsStatus(appid).then((r) => fresh() && setLs(r)).catch(() => fresh() && setLs(null));
+  };
+  useEffect(load, [appid, preset]);
+  useEffect(() => {
+    const f = (a: number) => {
+      if (a === appid) {
+        load();
+        props.onDone();
+      }
+    };
+    learnedListeners.add(f);
+    return () => {
+      learnedListeners.delete(f);
+    };
+  }, [appid, preset]);
+  useEffect(() => {
+    if (!ls?.active) return;
+    const id = setInterval(
+      () => presetsStatus(appid).then((r) => cur.current.appid === appid && setLs(r)).catch(() => {}),
+      2000
+    );
+    return () => clearInterval(id);
+  }, [appid, ls?.active]);
+
+  const unknown = opt?.unknown ?? [];
+  const stepText = (s: LearnStep, i: number) =>
+    s.state === "learned"
+      ? t("learn.step.learned")
+      : s.state === "not_saved"
+      ? t("learn.step.notSaved")
+      : i === ls?.step && ls?.active
+      ? ls.phase === "loading"
+        ? t("learn.phase.loading", { s: ls.left ?? 0 })
+        : t(("learn.phase." + (ls.phase || "opening")) as any)
+      : t("learn.step.pending");
+  const start = async () => {
+    setBusy(true);
+    const r = await learnPresets(appid).catch(() => ({ ok: false, error: "error" }));
+    setBusy(false);
+    if (!r.ok) toaster.toast({ title: "SweetSpot", body: t(("learn.err." + (r.error || "error")) as any), duration: 6000 } as any);
+    presetsStatus(appid).then(setLs).catch(() => {});
+  };
+
+  return (
+    <>
+      {unknown.length > 0 && (
+        <div className={props.alone ? "" : "aa-unk"}>
+          <div className="aa-unk-t">{t("optimal.unknownTitle", { n: unknown.length })}</div>
+          <div className="aa-note">{unknown.map((u) => tx(u)).join(", ")}. {t("optimal.unknownKept")}</div>
+        </div>
+      )}
+      {ls?.active ? (
+        <>
+          <div className="aa-sub">{t("learn.activeTitle")}</div>
+          <Notice tone="info">{t("learn.dontTouch", { n: ls.steps?.length ?? 0 })}</Notice>
+          {(ls.steps || []).map((s, i) => (
+            <div key={s.word} className="aa-row">
+              <span className="aa-row-k">{t("learn.quality", { q: tx(s.word) })}</span>
+              <span className="aa-row-v">{stepText(s, i)}</span>
+            </div>
+          ))}
+          <DialogButton className="aa-secondary" onClick={() => presetsCancel(appid).then(load)}>
+            {t("learn.cancel")}
+          </DialogButton>
+        </>
+      ) : ls?.result && ls.result !== "learned" && ls.result !== "cancelled" ? (
+        <>
+          <Notice tone="warn">{t("learn.failed")}</Notice>
+          <div className="aa-note">{t("learn.manual")}</div>
+          {ls.possible && (
+            <DialogButton className="aa-secondary" disabled={busy || props.running} onClick={start}>
+              {t("learn.retry")}
+            </DialogButton>
+          )}
+        </>
+      ) : ls?.possible && (unknown.length > 0 || props.alone) ? (
+        <>
+          <div className="aa-note">{t("learn.why")}</div>
+          <Notice tone="info">{t("learn.opensCloses")}</Notice>
+          <DialogButton className="aa-primary" disabled={busy || props.running} onClick={start}>
+            {t("learn.button")}
+          </DialogButton>
+          <div className="aa-row"><span className="aa-row-k">{t("learn.saves")}</span><span className="aa-row-v">{t("learn.saves.v")}</span></div>
+          <div className="aa-row"><span className="aa-row-k">{t("learn.settings")}</span><span className="aa-row-v">{t("learn.settings.v")}</span></div>
+          <div className="aa-row"><span className="aa-row-k">{t("learn.cancelRow")}</span><span className="aa-row-v">{t("learn.cancelRow.v")}</span></div>
+          {props.running && <div className="aa-status">{t("status.closeGame")}</div>}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function Chip({ tone, children }: { tone: Tone; children: React.ReactNode }) {
   return <span className={`aa-chip aa-${tone}`}>{children}</span>;
 }
@@ -2157,10 +2286,13 @@ const CSS = `
 .aa-edit-v .DialogDropDown,.aa-edit-v button{min-width:0 !important;width:100%;padding:4px 8px !important;min-height:34px}
 .aa-edit-v .DialogDropDown *,.aa-edit-v button *{font-size:12px !important}
 .aa-dot{width:7px;height:7px;border-radius:50%;background:#1a9fff;flex:none}
-.aa-diff-head,.aa-diff{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,.8fr);gap:6px;align-items:center}
-.aa-diff-head{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#8b929a;padding-bottom:2px}
+.aa-diff-head,.aa-diff{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.75fr) minmax(0,1.1fr);gap:6px;align-items:center}
+.aa-diff-head{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#8b929a;padding-bottom:2px;line-height:1.25}
+.aa-diff-head span:last-child{text-align:right}
 .aa-diff{padding:6px 0;border-top:1px solid #2f333c;font-size:12px;color:#8b929a}
 .aa-diff-k{min-width:0}
+.aa-unk{border-top:1px solid #2f333c;padding-top:6px;display:flex;flex-direction:column;gap:4px}
+.aa-unk-t{font-size:12px;font-weight:600;color:#c7cbd1;margin-top:4px}
 .aa-diff-now,.aa-diff-new{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aa-diff.aa-chg .aa-diff-k{color:#dcdedf}
 .aa-diff.aa-chg .aa-diff-now{color:#a9b0b8}
@@ -2253,6 +2385,35 @@ async function sampleSession(appid: number) {
 
 function onAllyEvent(kind: string, appid: number, detail: string) {
   const name = appName(appid);
+  if (kind === "learn_cmd") {
+    // "Learn this game": the backend asks Steam to open or close the game (closing through Steam lets it save)
+    try {
+      if (detail === "run") SteamClient.Apps.RunGame(String(appid), "", -1, 100);
+      else SteamClient.Apps.TerminateApp(String(appid), false);
+    } catch (e) {
+      console.error("SweetSpot learn_cmd", e);
+    }
+    return;
+  }
+  if (kind === "learned") {
+    let d: any = {};
+    try {
+      d = JSON.parse(detail);
+    } catch {}
+    learnedListeners.forEach((f) => f(appid));
+    toaster.toast({
+      title: "SweetSpot",
+      body:
+        d.result === "learned"
+          ? t("learn.toast.ok", { game: name, n: d.known ?? 0 })
+          : d.result === "cancelled"
+          ? t("learn.toast.cancelled", { game: name })
+          : t("learn.toast.fail", { game: name }),
+      icon: <AllyIcon size={28} />,
+      duration: 8000,
+    } as any);
+    return;
+  }
   if (kind === "started") {
     pushPendingTdp(appid);
     sampleSession(appid);
