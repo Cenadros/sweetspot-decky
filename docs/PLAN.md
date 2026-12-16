@@ -54,6 +54,9 @@ Fixed rule: everything is per game, never global, and nothing is applied automat
   Mistria 120 → locked at 45/40/30. last.json fps_cap; set when the game opens and removed when it closes (flag fps_cap_on;
   also removed when the plugin loads if it was left on). If the game is already open, immediately.
 - On Apply/Optimize the limit = FPS target; "Restore backup" removes it. Screen refresh rate: we don't touch it.
+- Dec 16: replaced. Steam set its own limit over gamescope's a few seconds into the game. The limit now goes into
+  Steam's per-game profile as the client setting gamescope_app_target_framerate (not the old perf fields above),
+  which does work on the Ally X (40 FPS measured). See USER_JOURNEY.md, "Watts".
 
 ## Feature 3 — In-game warnings (Dec 14) ✓ (unit tests)
 - live_check(appid, fps) from the 30 s sampling; _live_warnings: FPS < 90% of target averaged over 3 min; Tctl ≥ 94 °C for ~2 min;

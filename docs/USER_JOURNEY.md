@@ -114,7 +114,7 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | Notice at launch | First time: "Learning Spider-Man…". Later: goal and status ("Battery ✓" or "not optimized") |
 | Library page of the game | A small SweetSpot label in a neutral colour (it informs, it doesn't nag): "Not optimized", "Optimized · Battery ✓", "Improvement available", "Learning…"; opens the panel |
 | Panel, game closed or running | The table, the goal, the state, Optimize |
-| Panel, no game | The list of games with their state |
+| Panel, no game | The list of games with their state. A game the panel hasn't looked at yet is "Not checked" (only its graphics are known; power and FPS aren't), never "Optimized" |
 
 ## States
 
@@ -125,6 +125,10 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | **Improvement available** | The game was optimized and learning from sessions changed the recommendation | The new value explained ("there were spare FPS"), "Apply improvement" |
 | **Optimized** | Every row matches | The rows collapsed under "✓ 11 already optimal", the last measured session, no primary button |
 | **Graphics not editable** | The game keeps its settings where SweetSpot can't write them | Only the power and FPS rows, plus "This game's graphics can't be changed from here" |
+
+The panel saves the state it computed, so the library label, the game list and the launch notice say the same as the
+panel. The panel's tabs are Optimize, Measure (with the manual power controls that were their own tab) and
+Compatibility.
 
 Rows SweetSpot doesn't know how to optimize yet are listed collapsed under "I don't know how to optimize these yet (3)";
 they don't count for the state, but the state line says how many there are (see **Optimized** in [Words](#words)).
@@ -264,16 +268,21 @@ power control is on: SweetSpot hands it the game's watts), SteamOS Manager (the 
 ROG Ally X), or SweetSpot's own helper (ROG Ally only). With none, the power row says "set 9 W by hand in Steam's
 power menu" and doesn't count for the state, because SweetSpot can't check it.
 
-Measured on the Steam Deck LCD: Steam leaves the limit alone while a game runs and resets it when the game closes. So
-SweetSpot sets the watts when the game opens, again a few seconds later and after resume from sleep. If the player
-moves Steam's power slider during play, their value wins for that session (the power row turns ●).
-
-Measured again with SteamOS Manager (Dec 16, Deck LCD, Episode I Racer at 6 W): Steam sets its own limit (8 W) about
-10 s after the game opens; SweetSpot checks at 5, 10, 20 and 30 s and puts the game's back, then held 6 W (the APU
-drew 6 W). A later change (as Steam's slider does) was kept for the session, and the limit from before (15 W) came
-back when the game closed. On the ROG Ally X with Power Control on, SweetSpot hands the watts to it and doesn't touch
-SteamOS Manager. Resume from sleep (the boot clock jumps ahead of the monotonic one) was tested on the Deck: detected
-on waking, the limit checked again and still 6 W.
+Where the values go (Dec 16, measured on the Deck LCD and the ROG Ally X): Steam keeps a performance profile and
+loads it when a game opens and again after resume, so a limit set from outside (SteamOS Manager, gamescope) is
+replaced a few seconds into the game (Deck: Steam's 8 W ten seconds in; in a race, 60 FPS with a 30 FPS limit).
+So SweetSpot turns on Steam's per-game profile for the game ("Use per-game profile") and writes the power limit
+(with SteamOS Manager) and the FPS limit there, once, the first time the game is on screen after Optimize. Steam
+applies them from then on, after resume too; other games keep their own or the shared profile. Measured: 7 W and
+30 FPS held in the race on the Deck, Stardew Valley kept its 8 W, 40 FPS exactly on the Ally X. If the player moves
+Steam's sliders, the value is saved in the game's profile like any Steam change: SweetSpot never writes over it,
+shows it as "Yours" and the game is no longer optimized until the next Optimize. Removing SweetSpot's limits turns
+the game's per-game profile off (back to the shared one); removing only the watts switches the power limit off in
+the game's profile. With Power Control on, the watts stay with Power Control. The first write waits until Steam has
+created and loaded the game's profile, so nothing lands in the shared one (checked: the shared 60 FPS / 8 W stayed
+through creating, using and removing a game's profile, with the game open or closed). Lab tries are not kept: the
+saved value (or what the profile had before) goes back when the lab ends or at the next launch. Non-Steam shortcuts
+have no FPS limit for now (Steam keys their profile by a 64-bit game id).
 
 ## FPS limit
 
@@ -348,9 +357,13 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
    column in today's panel in the next PR (screens: page "Paso 2" of the design canvas). The "Yours / Optimal" rows
    shown today come from the profile being applied (what Optimize writes); the generic optimal (get_optimal) fills
    the "don't know yet" list and the automatic profiles. Both become one table in PR 4.
-3. **Power and FPS backends**: SteamOS Manager, setting on open / a few seconds later / after resume, the Steam
-   notices.
+3. **Power and FPS backends**: SteamOS Manager, the Steam notices. Done; the power and FPS limits moved into Steam's
+   per-game profile in PR 4 (see "Watts").
 4. **The new panel**: goal, table, state, Optimize, the first-launch notice, the library label, the game list.
+   Done (screens: the v8 boards). Found while testing: Steam also replaces gamescope's FPS limit a few seconds after
+   a game opens, so both limits now go into Steam's per-game profile (see "Watts"). Unreal games whose quality scales are known take each group from the optimal settings,
+   so "Quality" never comes out below "Balanced". "Restore my settings" goes back to the copy from before the last
+   Optimize and keeps the goal. Not done yet: older copies under "Advanced".
 5. **Learning from sessions**: the session table above, "New: …" lines, "can't reach".
 
 Each PR's screens are drawn first and checked by a reviewer with no context; after the code, each PR is tested in real
