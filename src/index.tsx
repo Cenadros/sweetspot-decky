@@ -145,8 +145,8 @@ interface GameInfo {
   learning: boolean;
   running: boolean;
   known_locations?: { source: string; version: string; files: { file: string; format: string }[]; expected: string[]; registry: string[] };
-  last_applied?: { preset: string; at: string; total: number; verified: number | null } | null;
-  diffs?: Record<string, { label: string; now: string; new: string; changed: boolean; manual?: boolean }[]>;
+  last_applied?: { preset: string; at: string; total: number; verified: number | null; confidence?: string } | null;
+  diffs?: Record<string, { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean }[]>;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
   /** Spanish → UI-language map for this game's profile/setting text (empty in Spanish). */
   i18n?: Record<string, string>;
@@ -332,6 +332,12 @@ function labFailText(preset: PresetKey, w: number, target: number, fps: number, 
 /** Lab result time: new results are "YYYY-MM-DD HH:MM", older ones "DD/MM, HH:MM". */
 function labDate(s: string): string {
   return /^\d{4}-/.test(s ?? "") ? shortDate(s) : dmDate(s);
+}
+
+/** "6 of 8 kept" only when SweetSpot knows the game's settings (checked or learned); otherwise "file unchanged". */
+function keptText(last: { verified: number | null; total: number; confidence?: string }): string {
+  const sure = last.confidence === "checked" || last.confidence === "learned";
+  return t(sure ? "status.verified" : "status.unchanged", { n: last.verified ?? 0, total: last.total });
 }
 
 function dmDate(s: string): string {
@@ -1112,7 +1118,7 @@ function Content() {
     : last?.preset
     ? t("status.applied", { preset: PRESET_LABEL[last.preset as PresetKey] ?? last.preset, at: dmDate(last.at) }) +
       (last.verified != null
-        ? ` · ${t("status.verified", { n: last.verified, total: last.total })}`
+        ? ` · ${keptText(last)}`
         : ` · ${t("status.willVerify")}`)
     : info.backups.length
     ? t("status.hasBackup")
@@ -1124,7 +1130,7 @@ function Content() {
     : optimized
     ? t("status.already", { preset: PRESET_LABEL[preset] }) +
       (last?.preset === preset && last.verified != null
-        ? ` · ${t("status.verified", { n: last.verified, total: last.total })}`
+        ? ` · ${keptText(last)}`
         : "")
     : drifted
     ? t(nChanged > 1 ? "status.drifted.other" : "status.drifted.one", { n: nChanged })
@@ -1328,7 +1334,7 @@ function Content() {
                 {tx(r.label)}
               </span>
               <span className="aa-diff-now">{r.manual ? t("diff.setManually") : tx(r.now)}</span>
-              <span className="aa-diff-new">{tx(r.new)}</span>
+              <span className="aa-diff-new">{r.game ? t("diff.gameSets") : tx(r.new)}</span>
             </div>
           ))}
           <div className="aa-legend">
@@ -2293,7 +2299,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       d = JSON.parse(detail);
     } catch {}
     const label = PRESET_LABEL[d.preset as PresetKey] ?? t("event.status.yourProfile");
-    const ok = d.kept === d.total;
+    const ok = d.kept === d.total && !d.outside?.length && !d.changed?.length;
     const open = () => {
       Navigation.Navigate(`/library/app/${appid}`);
       setTimeout(openAllyTab, 400);
@@ -2304,12 +2310,18 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       total: d.total,
       n: d.total - d.kept,
       list: d.changed?.length ? ` (${d.changed.map((x: string) => tx(x)).join(", ")})` : "",
+      game: d.n_game ? t("event.status.gameSets", { n: d.n_game }) : "",
     };
+    const listOf = (xs?: string[]) => (xs?.length ? ` (${xs.map((x) => tx(x)).join(", ")})` : "");
+    // "kept" only when SweetSpot knows the game's settings; otherwise only the file is known to be unchanged
+    const sure = d.confidence === "checked" || d.confidence === "learned";
     const body = ok
-      ? t("event.status.ok", v)
-      : d.by === "game"
-      ? t(d.learned ? "event.status.ignoredLearned" : "event.status.ignored", v)
-      : t(d.total - d.kept > 1 ? "event.status.changed.other" : "event.status.changed.one", v);
+      ? t(sure ? (d.n_game ? "event.status.okGame" : "event.status.ok") : "event.status.okUnchanged", v)
+      : d.by === "user"
+      ? t((d.n_menu ?? d.changed.length) > 1 ? "event.status.changed.other" : "event.status.changed.one", { ...v, n: d.n_menu ?? d.changed.length })
+      : d.by === "outside"
+      ? t("event.status.outside", { ...v, n: d.n_outside ?? d.outside.length, list: listOf(d.outside) })
+      : t("event.status.byGame", { ...v, n: d.n_game, list: listOf(d.game) });
     toaster.toast({
       title: `${ok ? "✓" : "⚠"} ${name}`,
       body,
