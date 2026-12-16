@@ -268,7 +268,7 @@ export const en: Record<keyof typeof es, string> = {
   "research.running": "Researching on the web what each setting does… It takes a few minutes; I'll let you know when it's done. You can close the menu.",
   "research.done": "Profiles created with AI on {date} · confidence {confidence}",
   "research.sources": "sources: {list}",
-  "research.intro": "Claude searches guides and wikis for what each of this game's settings does and creates the 4 profiles for the {device}. Nothing is applied until you press “Optimize”.",
+  "research.intro": "An AI (Claude) searches guides and wikis for what each of this game's settings does and prepares its goals (Battery, Balanced, Quality) for the {device}. Nothing is applied until you press “Optimize”.",
   "research.again": "Research again",
   "research.start": "Research this game",
 
@@ -425,6 +425,7 @@ export const en: Record<keyof typeof es, string> = {
   "list.toLearn": "pick to learn",
   "list.known": "{k} of {t} settings",
   "list.open": "open it to see what to change",
+  "list.uncheckedN": "not checked",
   "list.unchecked": "Not checked",
   "list.gfxOnly": "Graphics at {goal} · open it to check power and FPS",
   "notice.gfxApplied": "{game}: {goal} graphics applied.",

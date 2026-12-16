@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import ssl
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -549,8 +550,9 @@ def _unreal_optimal(appid: int, spec: dict, data: dict, pr: dict, preset: str):
         val, _ = optimal.optimal(f["key"], name or f["key"], sc, cur.get(f["key"]), preset)
         n = optimal._num(val) if val is not None else None
         if n is not None:
-            f["value"] = int(n)
-            by_label[f.get("label")] = int(n)
+            n = int(n) if float(n).is_integer() else n  # quality levels are whole; a learned scale may not be
+            f["value"] = n
+            by_label[f.get("label")] = n
     for f in pr.get("files") or []:
         if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in by_label:
             f["value"] = by_label[f["label"]]
@@ -985,11 +987,15 @@ def _get_last(appid: int):
         return None
 
 
+_LAST_LOCK = threading.Lock()  # the watcher's threads and the event loop both update these files
+
+
 def _set_last(appid: int, **kw):
-    data = _get_last(appid) or {}
-    data.update(kw)
-    APPLIED_DIR.mkdir(parents=True, exist_ok=True)
-    _write_atomic(_last_file(appid), json.dumps(data))
+    with _LAST_LOCK:
+        data = _get_last(appid) or {}
+        data.update(kw)
+        APPLIED_DIR.mkdir(parents=True, exist_ok=True)
+        _write_atomic(_last_file(appid), json.dumps(data))
 
 
 # ------------------------------------------------ situation (battery / plugged in / TV)
@@ -1545,12 +1551,12 @@ def _has_goals(appid: int) -> bool:
     return any(p.get("files") for p in presets.values() if isinstance(p, dict))
 
 
-def _optimized_preset(appid: int) -> tuple:
+def _optimized_preset(appid: int, first: str | None = None) -> tuple:
     """(goal, checkable): the goal the game's file is optimized for, like the panel decides it (every setting
-    SweetSpot writes for that goal is in the file), the last applied goal first; checkable is False when no goal
-    has settings that can be checked in the file."""
+    SweetSpot writes for that goal is in the file), the given goal first (two goals can share every value), then the
+    last applied one; checkable is False when no goal has settings that can be checked in the file."""
     presets = (_load_profile(appid) or {}).get("presets") or {}
-    last = (_get_last(appid) or {}).get("preset")
+    last = first or (_get_last(appid) or {}).get("preset")
     checkable = False
     for k in [last] + [x for x in PRESET_ORDER if x != last]:
         pr = presets.get(k) if k else None
@@ -1951,7 +1957,7 @@ class Plugin:
         profile = await asyncio.to_thread(_load_profile, appid)
         last = _get_last(appid) or {}
         panel = last.get("panel")
-        gfx, checkable = await asyncio.to_thread(_optimized_preset, appid)
+        gfx, checkable = await asyncio.to_thread(_optimized_preset, appid, (panel or {}).get("goal") or last.get("goal_key"))
         if panel and panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
             panel = {**panel, "state": "not_optimized"}  # a setting changed since the panel last looked
         return {"has_profile": bool(profile and any((profile.get("presets") or {}).get(p, {}).get("files")
@@ -1976,7 +1982,7 @@ class Plugin:
                 if not last and not _load_profile(a):
                     continue
                 panel = last.get("panel")
-                gfx, checkable = _optimized_preset(a)
+                gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
                 if panel and panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
                     panel = {**panel, "state": "not_optimized"}
                 out.append({"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
@@ -2024,8 +2030,12 @@ class Plugin:
         """Graphics left for the close by Optimize with the game open: written once the game has fully closed."""
         try:
             r = await self.apply_graphics(appid, preset)
-            if (_get_last(appid) or {}).get("gfx_pending") == preset:
-                _set_last(appid, gfx_pending=None)
+            if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
+                # a game opened again before it could be written keeps it for its next close
+                if (_get_last(appid) or {}).get("gfx_pending") == preset:
+                    _set_last(appid, gfx_pending=None)
+            elif int(appid) in getattr(self, "_sessions", {}):
+                return
             panel = (_get_last(appid) or {}).get("panel") or {}
             if r.get("ok") and panel.get("goal") == preset and panel.get("todo") == 0:
                 # the panel was waiting only for these graphics: the label and the list can say optimized now
@@ -2179,9 +2189,14 @@ class Plugin:
                 path.unlink()
         if len(stamps) > 1:  # the oldest copy (the original settings) is never removed here
             shutil.rmtree(root / stamp, ignore_errors=True)
-        last = _get_last(appid) or {}
-        keep = {k: last[k] for k in ("goal_key", "targets", "goal") if k in last}
-        _write_atomic(_last_file(appid), json.dumps(keep))
+        # what this Optimize did goes; what SweetSpot learned about the game (which files it uses, which settings
+        # it sets itself) and the goal stay
+        with _LAST_LOCK:
+            last = _get_last(appid) or {}
+            keep = {k: v for k, v in last.items() if k not in
+                ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", "gfx_pending",
+                 "panel")}
+            _write_atomic(_last_file(appid), json.dumps(keep))
         _applied_file(appid).unlink(missing_ok=True)
         decky.logger.info(f"Restored backup {stamp} of {appid} (before the last Optimize)")
         return {"ok": True, "restored": stamp}
@@ -2598,10 +2613,10 @@ class Plugin:
                 return
             if not seen.get("launch"):
                 self._notice_mark(appid, "launch")
-            match, checkable = await asyncio.to_thread(_optimized_preset, appid)
+            goal = last.get("goal_key") or last.get("preset")
+            match, checkable = await asyncio.to_thread(_optimized_preset, appid, goal)
             if not checkable:
                 return  # its goals can't be checked in the file: saying "not optimized" would be wrong
-            goal = last.get("goal_key") or last.get("preset")
             panel = last.get("panel") or {}
             if goal and match != goal:
                 match = None  # optimized for another goal than the player's: not optimized for theirs
@@ -3116,6 +3131,15 @@ class Plugin:
                     _learn_restore(a)
         except Exception as e:
             decky.logger.error(f"Restoring after an interrupted learning run: {e}")
+        try:
+            # graphics queued by Optimize for a game that closed while the plugin wasn't running
+            for f in APPLIED_DIR.glob("*.last.json") if APPLIED_DIR.exists() else []:
+                a = f.name.split(".")[0]
+                pend = (json.loads(f.read_text()) or {}).get("gfx_pending") if a.isdigit() else None
+                if pend and int(a) not in running:
+                    asyncio.get_event_loop().create_task(self._apply_queued(int(a), pend))
+        except Exception as e:
+            decky.logger.error(f"Queued graphics at load: {e}")
         try:
             self._tdp_base = json.loads(POWER_BASE.read_text()).get("base")
         except (OSError, ValueError):

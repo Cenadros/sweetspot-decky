@@ -292,6 +292,7 @@ const clearCapture = callable<[appid: number, preset: string], { ok: boolean }>(
 // ------------------------------------------------------------ Steam (internal)
 
 declare const SteamClient: any;
+const PANEL_SAVED = "sweetspot:panel-saved";
 const steamPerfReady = callable<[], boolean>("steam_perf_ready");
 declare const appStore: any;
 
@@ -401,7 +402,9 @@ function Content() {
     const k = JSON.stringify(panelToSend);
     if (k === panelSent.current) return;
     panelSent.current = k;
-    setPanelState(panelToSend.appid, panelToSend.s).catch(() => {});
+    setPanelState(panelToSend.appid, panelToSend.s)
+      .then(() => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: panelToSend.appid })))
+      .catch(() => {});
   }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
@@ -467,6 +470,7 @@ function Content() {
       listCustomTools(),
       hasLaunchOriginal(id),
     ]);
+    if (currentAppId() !== id) return; // arrived late: you are already on another game
     setDynamic(g.i18n);
     setInfo(g);
     if (!userPicked || fresh) {
@@ -515,6 +519,7 @@ function Content() {
       setUserPicked(false); // the profile choice belonged to the previous game
       // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
       setPdc(null);
+      setPdcLoaded(null);
       setPdcPending(null);
       setMeasured(null);
       setLab({});
@@ -675,7 +680,10 @@ function Content() {
     setPresetIdx(PRESETS.indexOf(k));
     await setGameGoal(appid, k).catch(() => {});
     // A queued graphics write was for the previous goal: the player presses Optimize again for this one
-    if (info.gfx_pending && info.gfx_pending !== k) await queueGraphics(appid, null).catch(() => {});
+    if (info.gfx_pending && info.gfx_pending !== k) {
+      await queueGraphics(appid, null).catch(() => {});
+      await reload(appid);
+    }
   };
   const doRestoreMine = () =>
     showModal(
@@ -885,7 +893,7 @@ function Content() {
     ? [t("chip.gfx.playOnce"), "info"]
     : [t("chip.gfx.notFound"), "muted"];
 
-  const diff = (pr && !pr.captured_at && info.diffs?.[preset]) || [];
+  const diff = (pr && info.diffs?.[preset]) || []; // a captured preset (the player's saved settings) too
   const nChanged = diff.filter((r) => r.changed).length;
   const capTodo = capOk && recFps != null && (info as any).fps_cap?.value !== recFps;
 
@@ -913,10 +921,21 @@ function Content() {
     ? [t("v8.state.toLearn"), "info"]
     : [t("v8.state.notOptimized"), "warn"];
   const knownText = nUnknown > 0 && nKnown > 0 ? t("v8.line.known", { k: nKnown, t: nKnown + nUnknown }) : "";
+  // With one setting left, which one: easier than finding it in the table
+  const oneTodo =
+    nTodo !== 1
+      ? ""
+      : !gfxQueued && gTodo.length === 1
+      ? `${tx(gTodo[0].label)}: ${tx(gTodo[0].now)} → ${tx(gTodo[0].new)}`
+      : tdpTodo
+      ? `${t("v8.power.limit")}: ${curW != null ? `${curW} W` : "—"} → ${recTdp} W`
+      : capTodo
+      ? `${t("v8.fps.limit")}: ${(info as any).fps_cap?.value ?? "—"} → ${recFps}`
+      : "";
   const stateLine = optimizedNow
     ? [PRESET_LABEL[preset], knownText].filter(Boolean).join(" · ")
     : [
-        nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : "",
+        oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
         gfxQueued ? t("v8.line.atClose") : "",
         knownText,
       ]
@@ -968,7 +987,7 @@ function Content() {
   };
 
   // pdc data arrive after the game's: send once they're in (a stale value is replaced at the next look)
-  if (pdcLoaded === appid && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState })))
+  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState })))
     setTimeout(() => setPanelToSend({ appid, s: panelState }), 0);
 
   return (
@@ -1088,6 +1107,11 @@ function Content() {
 
           <div className="aa-card aa-pane">
             <span className="aa-sub">{t("v8.power.title")}</span>
+            <div className="aa-diff-head">
+              <span>{t("v8.col.setting")}</span>
+              <span>{t("diff.now")}</span>
+              <span>{t("v8.col.optimal")}</span>
+            </div>
             {recTdp != null && (
               <div className={"aa-diff" + (pdc && !tdpTodo ? " aa-ok" : " aa-chg")}>
                 <span className="aa-diff-k">
@@ -1881,7 +1905,9 @@ function GameList() {
             : t("list.open")
           : st === "optimized"
           ? [goal, p && p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
-          : [goal, p ? t("v8.gfx.todo", { n: p.todo }) : t("list.open")].filter(Boolean).join(" · ");
+          : [goal, p ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
+              .filter(Boolean)
+              .join(" · ");
       return { ...x, st, line };
     })
     .sort((a, b) => ORDER[a.st] - ORDER[b.st] || appName(a.appid).localeCompare(appName(b.appid)));
@@ -1908,6 +1934,7 @@ function GameList() {
             <Stat k={t("list.optimized")} v={String(count("optimized"))} />
             <Stat k={t("list.notOptimized")} v={String(count("not_optimized"))} />
             <Stat k={t("list.learningN")} v={String(count("learning") + count("to_learn"))} />
+            <Stat k={t("list.uncheckedN")} v={String(count("unchecked"))} />
           </div>
           <div className="aa-note">{t("list.hint")}</div>
           <Focusable className="aa-card aa-pane" flow-children="column">
@@ -2083,6 +2110,7 @@ const CSS = `
 .aa-goal{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .aa-goal-k{font-size:11px;color:#9aa3b2;margin-right:2px;text-transform:uppercase;letter-spacing:.04em}
 .aa-chip{padding:3px 9px;border-radius:12px;background:rgba(255,255,255,.07);font-size:12px;color:#dfe3ea}
+.aa-chip.aa-muted{background:#2a2f38;color:#c7cbd1}
 .aa-chip-on{background:#1a9fff;color:#fff;font-weight:600}
 .aa-chip.gpfocus{outline:2px solid #fff}
 .aa-read.gpfocus{outline:2px solid rgba(255,255,255,.55);outline-offset:1px}
@@ -2517,11 +2545,17 @@ function LibraryButton({ appid }: { appid: number }) {
   const [st, setSt] = useState<Awaited<ReturnType<typeof gameStatus>> | null>(null);
   useEffect(() => {
     let alive = true;
-    gameStatus(appid)
-      .then((r) => alive && setSt(r))
-      .catch(() => {});
+    const load = () =>
+      gameStatus(appid)
+        .then((r) => alive && setSt(r))
+        .catch(() => {});
+    load();
+    // the panel saved a new state for this game (e.g. after Optimize from the side menu)
+    const f = (e: Event) => (e as CustomEvent).detail === appid && load();
+    window.addEventListener(PANEL_SAVED, f);
     return () => {
       alive = false;
+      window.removeEventListener(PANEL_SAVED, f);
     };
   }, [appid]);
   const ps = (st as any)?.panel as PanelState | undefined;
@@ -2534,10 +2568,10 @@ function LibraryButton({ appid }: { appid: number }) {
       ? `${t("v8.state.learning")}…`
       : ps?.state === "to_learn"
       ? t("v8.state.toLearn")
-      : ps || st?.has_profile
-      ? gfxOk && !ps
-        ? `${t("v8.state.optimized")} · ${PRESET_LABEL[gfxOk as PresetKey] ?? gfxOk}`
-        : t("v8.state.notOptimized")
+      : ps
+      ? t("v8.state.notOptimized")
+      : st?.has_profile || gfxOk
+      ? t("list.unchecked") // like the game list: only the graphics are known until the panel looks
       : "SweetSpot";
   return (
     <div style={{ position: "absolute", top: "60px", right: "20px", zIndex: 7 }}>

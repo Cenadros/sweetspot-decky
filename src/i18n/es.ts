@@ -266,7 +266,7 @@ export const es = {
   "research.running": "Investigando en la web qué hace cada ajuste… Tarda unos minutos; te aviso al terminar. Puedes cerrar el menú.",
   "research.done": "Perfiles creados con IA el {date} · confianza {confidence}",
   "research.sources": "fuentes: {list}",
-  "research.intro": "Claude busca en guías y wikis qué hace cada ajuste de este juego y crea los 4 perfiles para {device}. Nada se aplica hasta que pulses «Optimizar».",
+  "research.intro": "Una IA (Claude) busca en guías y wikis qué hace cada ajuste de este juego y prepara sus objetivos (Batería, Equilibrado, Calidad) para {device}. Nada se aplica hasta que pulses «Optimizar».",
   "research.again": "Volver a investigar",
   "research.start": "Investigar este juego",
 
@@ -423,6 +423,7 @@ export const es = {
   "list.toLearn": "elige para aprender",
   "list.known": "{k} de {t} ajustes",
   "list.open": "ábrelo para ver qué cambiar",
+  "list.uncheckedN": "sin revisar",
   "list.unchecked": "Sin revisar",
   "list.gfxOnly": "Gráficos en {goal} · ábrelo para revisar potencia y FPS",
   "notice.gfxApplied": "{game}: gráficos de {goal} aplicados.",
