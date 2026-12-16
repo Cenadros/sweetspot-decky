@@ -427,4 +427,6 @@ export const en: Record<keyof typeof es, string> = {
   "list.open": "open it to see what to change",
   "list.unchecked": "Not checked",
   "list.gfxOnly": "Graphics at {goal} · open it to check power and FPS",
+  "notice.gfxApplied": "{game}: {goal} graphics applied.",
+  "notice.gfxFailed": "{game}: I couldn't apply the graphics ({error}). Press Optimize again.",
 };

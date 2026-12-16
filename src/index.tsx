@@ -2285,6 +2285,9 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       toaster.toast({ title, body, icon: <AllyIcon size={28} />, duration, onClick: open } as any);
     if (d.kind === "learning") show("SweetSpot", t("notice.learning", { game: name }), 7000);
     else if (d.kind === "first_close") show("SweetSpot", t("notice.firstClose", { game: name }), 8000);
+    else if (d.kind === "gfx_applied")
+      show("SweetSpot", t("notice.gfxApplied", { game: name, goal: PRESET_LABEL[d.preset as PresetKey] ?? d.preset }));
+    else if (d.kind === "gfx_failed") show("SweetSpot", t("notice.gfxFailed", { game: name, error: d.error ?? "" }), 8000);
     else if (d.kind === "status") {
       void (async () => {
         let w: number | null = d.watts ?? null;

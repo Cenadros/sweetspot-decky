@@ -510,6 +510,32 @@ def _baseline(appid: int, spec: dict) -> dict:
     return values
 
 
+def _unreal_optimal(appid: int, spec: dict, data: dict, pr: dict, preset: str):
+    """Unreal games whose quality groups' values are known (the game's own presets or a checked profile): each
+    group takes the optimal value for the goal, the same one the panel's "Optimal" column shows (advisor/optimal.py),
+    so a goal never comes out below a lower one. Its mirror in CustomScalabilityGroupSettings follows."""
+    try:
+        cur = _read_values(appid, spec)
+        scales = _scales(appid, spec, cur, data)
+    except Exception as e:
+        decky.logger.error(f"Unreal optimal {appid}: {e}")
+        return
+    by_label = {}
+    for f in pr.get("files") or []:
+        sc = scales.get(f["key"])
+        if "CustomScalabilityGroupSettings" in f["key"] or not sc or sc.get("source") not in ("presets", "profile"):
+            continue
+        name = autoprofile._base_name(spec["format"], f["key"])
+        val, _ = optimal.optimal(f["key"], name or f["key"], sc, cur.get(f["key"]), preset)
+        n = optimal._num(val) if val is not None else None
+        if n is not None:
+            f["value"] = int(n)
+            by_label[f.get("label")] = int(n)
+    for f in pr.get("files") or []:
+        if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in by_label:
+            f["value"] = by_label[f["label"]]
+
+
 def _load_profile(appid: int):
     """Game profile with the user's captured settings merged in."""
     data = _read_profile_file(appid)
@@ -556,6 +582,7 @@ def _load_profile(appid: int):
             if borderless:  # renders at the screen's resolution; the upscaler's mode sets the internal one
                 pr["resolution"] = "{}x{}".format(*device.detect()["res_native"])
             pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
+            _unreal_optimal(appid, spec, data, pr, preset)
     elif spec and spec.get("format") in GETTERS:
         try:
             base = _baseline(appid, spec)
@@ -1974,6 +2001,22 @@ class Plugin:
         _set_last(appid, gfx_pending=preset)
         return True
 
+    async def _apply_queued(self, appid: int, preset: str):
+        """Graphics left for the close by Optimize with the game open: written once the game has fully closed."""
+        try:
+            r = await self.apply_graphics(appid, preset)
+            if (_get_last(appid) or {}).get("gfx_pending") == preset:
+                _set_last(appid, gfx_pending=None)
+            panel = (_get_last(appid) or {}).get("panel") or {}
+            if r.get("ok") and panel.get("goal") == preset and panel.get("todo") == 0:
+                # the panel was waiting only for these graphics: the label and the list can say optimized now
+                _set_last(appid, panel={**panel, "state": "optimized", "at": int(time.time())})
+            decky.logger.info(f"Graphics queued for {appid} ({preset}): {r}")
+            await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": preset,
+                                       "error": r.get("error")})
+        except Exception as e:
+            decky.logger.error(f"Queued graphics {appid}: {e}")
+
     async def set_target(self, appid: int, preset: str, fps) -> bool:
         """Custom FPS target for one of this game's profiles (None = the profile's own)."""
         if preset not in PRESETS:
@@ -2506,10 +2549,13 @@ class Plugin:
             match, checkable = await asyncio.to_thread(_optimized_preset, appid)
             if not checkable:
                 return  # its goals can't be checked in the file: saying "not optimized" would be wrong
+            goal = last.get("goal_key") or last.get("preset")
             panel = last.get("panel") or {}
+            if goal and match != goal:
+                match = None  # optimized for another goal than the player's: not optimized for theirs
             if match and panel and (panel.get("goal") != match or panel.get("state") != "optimized"):
                 match = None  # graphics match, but the panel saw power or FPS still to change
-            await self._notice(appid, {"kind": "status", "preset": match or last.get("preset"), "ok": bool(match),
+            await self._notice(appid, {"kind": "status", "preset": goal, "ok": bool(match),
                                        "fps": last.get("fps_cap"), "watts": ses.get("power_w")})
         except Exception as e:
             decky.logger.error(f"Launch notice {appid}: {e}")
@@ -2901,14 +2947,8 @@ class Plugin:
             decky.logger.error(f"Session recording {appid}: {e}")
         pend = (_get_last(appid) or {}).get("gfx_pending")
         if pend:
-            _set_last(appid, gfx_pending=None)
-            try:
-                r = await self.apply_graphics(appid, pend)
-                decky.logger.info(f"Graphics queued for {appid} ({pend}): {r}")
-                await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": pend,
-                                           "error": r.get("error")})
-            except Exception as e:
-                decky.logger.error(f"Queued graphics {appid}: {e}")
+            # In its own task: apply_graphics waits until the watcher has finished this close
+            asyncio.get_event_loop().create_task(self._apply_queued(appid, pend))
         try:
             await self._check_graphics(appid)
         except Exception as e:

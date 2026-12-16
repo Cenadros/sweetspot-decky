@@ -425,4 +425,6 @@ export const es = {
   "list.open": "ábrelo para ver qué cambiar",
   "list.unchecked": "Sin revisar",
   "list.gfxOnly": "Gráficos en {goal} · ábrelo para revisar potencia y FPS",
+  "notice.gfxApplied": "{game}: gráficos de {goal} aplicados.",
+  "notice.gfxFailed": "{game}: no pude aplicar los gráficos ({error}). Vuelve a pulsar Optimizar.",
 } as const;
