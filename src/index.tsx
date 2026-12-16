@@ -2007,9 +2007,14 @@ function OptimalExtras(props: { appid: number; preset: PresetKey; running: boole
   const [opt, setOpt] = useState<Optimal | null>(null);
   const [ls, setLs] = useState<LearnState | null>(null);
   const [busy, setBusy] = useState(false);
+  // Answers for a game or goal no longer shown are dropped (a slow reply must not show another game's table)
+  const cur = useRef({ appid, preset });
+  cur.current = { appid, preset };
   const load = () => {
-    getOptimal(appid, preset).then(setOpt).catch(() => setOpt(null));
-    presetsStatus(appid).then(setLs).catch(() => setLs(null));
+    const key = { appid, preset };
+    const fresh = () => cur.current.appid === key.appid && cur.current.preset === key.preset;
+    getOptimal(appid, preset).then((r) => fresh() && setOpt(r)).catch(() => fresh() && setOpt(null));
+    presetsStatus(appid).then((r) => fresh() && setLs(r)).catch(() => fresh() && setLs(null));
   };
   useEffect(load, [appid, preset]);
   useEffect(() => {
@@ -2026,7 +2031,10 @@ function OptimalExtras(props: { appid: number; preset: PresetKey; running: boole
   }, [appid, preset]);
   useEffect(() => {
     if (!ls?.active) return;
-    const id = setInterval(() => presetsStatus(appid).then(setLs).catch(() => {}), 2000);
+    const id = setInterval(
+      () => presetsStatus(appid).then((r) => cur.current.appid === appid && setLs(r)).catch(() => {}),
+      2000
+    );
     return () => clearInterval(id);
   }, [appid, ls?.active]);
 

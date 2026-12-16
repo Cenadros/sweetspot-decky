@@ -1306,6 +1306,7 @@ LEARN_QUIT_TIMEOUT_S = 75  # after Alt+F4 (it includes the 10 s the watcher wait
 
 def _game_display(appid: int) -> tuple | None:
     """The X display the game draws on (gamescope's own, :1 on SteamOS), from one of its processes."""
+    fallback = None
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -1316,10 +1317,20 @@ def _game_display(appid: int) -> tuple | None:
             continue
         if any(e in (f"SteamAppId={appid}".encode(), f"STEAM_COMPAT_APP_ID={appid}".encode()) for e in env):
             d = next((e[8:].decode() for e in env if e.startswith(b"DISPLAY=")), None)
-            if d:
-                xa = next((e[12:].decode() for e in env if e.startswith(b"XAUTHORITY=")), None)
+            if not d:
+                continue
+            xa = next((e[12:].decode() for e in env if e.startswith(b"XAUTHORITY=")), None)
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    exe = f.read().split(b"\0")[0].decode(errors="ignore").lower()
+            except OSError:
+                exe = ""
+            # The game's own Windows process, not Steam's launch wrappers (they may carry Steam's display)
+            if exe.endswith(".exe") and not re.search(r"(steam|explorer|services|winedevice|plugplay|rpcss|"
+                                                      r"tabtip|wineboot|conhost)\.exe$", exe):
                 return d, xa
-    return None
+            fallback = fallback or (d, xa)
+    return fallback
 
 
 def _ask_game_to_quit(appid: int) -> bool:
@@ -1339,6 +1350,18 @@ def _ask_game_to_quit(appid: int) -> bool:
         return False
 
 
+def _cloud_synced(appid: int, path: Path) -> bool:
+    """Whether Steam Cloud keeps this file for the game (it's listed in the game's remotecache.vdf)."""
+    for rc in (HOME / ".local/share/Steam/userdata").glob(f"*/{appid}/remotecache.vdf"):
+        try:
+            text = rc.read_text(errors="ignore").replace("\\", "/").lower()
+        except OSError:
+            continue
+        if re.search(r'"[^"\n]*' + re.escape(path.parent.name.lower()) + "/" + re.escape(path.name.lower()) + '"', text):
+            return True
+    return False
+
+
 def _learn_plan(appid: int) -> dict:
     """Whether the game can be learned this way and with which words, in the game's own spelling."""
     profile = _load_profile(appid) or {}
@@ -1351,6 +1374,8 @@ def _learn_plan(appid: int) -> dict:
     path = _expand(spec["file"], appid)
     if not path.exists():
         return {"ok": False, "reason": "no_file"}
+    if _cloud_synced(appid, path):
+        return {"ok": False, "reason": "cloud"}  # Steam would upload each learning run's file
     cur = _read_values(appid, spec).get(pk)
     seen = [str(v) for v in (_load_seen(appid).get(pk) or [])] + ([str(cur)] if cur is not None else [])
     if not any(optimal._word(v) or optimal.is_custom(v) for v in seen):
@@ -1368,7 +1393,23 @@ def _learn_backup(appid: int, path: Path):
     mark = LEARN_DIR / f"{appid}.orig.json"
     if not mark.exists():  # never overwrite the user's original with a learning run's file
         raw = path.read_bytes()
-        _write_atomic(mark, json.dumps({"path": str(path), "hex": raw.hex(), "mtime": path.stat().st_mtime}))
+        st = path.stat()
+        _write_atomic(mark, json.dumps({"path": str(path), "hex": raw.hex(), "mtime": st.st_mtime,
+                                        "mode": st.st_mode & 0o7777, "at": time.time()}))
+
+
+def _learn_stale_mark(appid: int, path: Path):
+    """A backup left by a run that couldn't restore. If the game was played after that run, the file is the user's
+    again: the old backup is dropped instead of bringing back older settings."""
+    mark = LEARN_DIR / f"{appid}.orig.json"
+    if not mark.exists():
+        return
+    orig = json.loads(mark.read_text())
+    if path.exists() and path.stat().st_mtime > orig.get("at", 0) + 3600:
+        decky.logger.info(f"Learning {appid}: dropping an old backup, the game was played since")
+        mark.unlink()
+    else:
+        _learn_restore(appid)
 
 
 def _learn_write(appid: int, path: Path, spec: dict, pk: str, word: str, quoted: bool):
@@ -1389,6 +1430,8 @@ def _learn_restore(appid: int) -> bool:
     data = bytes.fromhex(orig["hex"])
     tmp = path.with_name(path.name + ".sweetspot-tmp")
     tmp.write_bytes(data)
+    if orig.get("mode") is not None:
+        os.chmod(tmp, orig["mode"])
     os.replace(tmp, path)
     try:
         os.utime(path, (orig["mtime"], orig["mtime"]))
@@ -1475,16 +1518,37 @@ class Plugin:
         return device.detect()
 
     def _learning_app(self):
+        """The game "Learn this game" owns: while it runs, and afterwards while a game it launched may still be open
+        (or start late). Its sessions, caps and graphics checks are skipped and its exit restores the file."""
         lr = getattr(self, "_learn", None)
-        return lr["appid"] if lr and lr.get("active") else None
+        if lr and lr.get("active"):
+            return lr["appid"]
+        own = getattr(self, "_learn_owner", None)
+        if own and (own["until"] is None or time.monotonic() < own["until"]):
+            return own["appid"]
+        return None
+
+    async def _learn_orphan(self, appid: int, wait: float):
+        """A game learning launched is open outside a run (cancelled, timed out, plugin restarted): close it so its
+        exit restores the user's file."""
+        await asyncio.sleep(wait)
+        if appid not in getattr(self, "_watch_active", set()):
+            return
+        if await asyncio.to_thread(_ask_game_to_quit, appid):
+            await asyncio.sleep(LEARN_QUIT_TIMEOUT_S)
+        if appid in getattr(self, "_watch_active", set()):
+            await decky.emit("ally_event", "learn_cmd", appid, "stop")
 
     async def presets_status(self, appid: int) -> dict:
         """Progress of "Learn this game" (also whether it can be used for this game)."""
         lr = getattr(self, "_learn", None)
+        out = {}
         if lr and lr["appid"] == appid:
-            return {k: v for k, v in lr.items() if k not in ("started", "closed", "task", "cancel", "spec")}
+            out = {k: v for k, v in lr.items() if k not in ("started", "closed", "task", "cancel", "spec")}
+            if lr.get("active"):
+                return out
         plan = await asyncio.to_thread(_learn_plan, appid)
-        return {"appid": appid, "active": False, "possible": plan["ok"] and bool(plan["words"]),
+        return {"appid": appid, **out, "active": False, "possible": plan["ok"] and bool(plan["words"]),
                 "reason": plan.get("reason")}
 
     async def learn_presets(self, appid: int) -> dict:
@@ -1494,12 +1558,20 @@ class Plugin:
             return {"ok": False, "error": "busy"}
         if getattr(self, "_watch_active", set()):
             return {"ok": False, "error": "game_running"}
-        plan = await asyncio.to_thread(_learn_plan, appid)
+        # Taken before the first await, so two calls can't both start
+        self._learn = {"appid": appid, "active": True, "steps": [], "step": 0, "phase": "starting", "result": None,
+                       "started": asyncio.Event(), "closed": asyncio.Event(), "cancel": False}
+        try:
+            plan = await asyncio.to_thread(_learn_plan, appid)
+            if plan["ok"] and plan["words"]:
+                await asyncio.to_thread(_learn_stale_mark, appid, Path(plan["path"]))
+        except Exception as e:
+            plan = {"ok": False, "reason": "error"}
+            decky.logger.error(f"Learning {appid}: {e}")
         if not plan["ok"] or not plan["words"]:
+            self._learn = None
             return {"ok": False, "error": plan.get("reason") or "nothing"}
-        self._learn = {"appid": appid, "active": True, "steps": [{"word": w, "state": "pending"} for w in plan["words"]],
-                       "step": 0, "phase": "starting", "result": None, "started": asyncio.Event(),
-                       "closed": asyncio.Event(), "cancel": False}
+        self._learn["steps"] = [{"word": w, "state": "pending"} for w in plan["words"]]
         self._learn["task"] = asyncio.get_event_loop().create_task(self._learn_run(appid, plan))
         return {"ok": True}
 
@@ -1543,7 +1615,7 @@ class Plugin:
     async def _learn_run(self, appid: int, plan: dict):
         lr = self._learn
         spec, pk, path = plan["spec"], plan["pk"], Path(plan["path"])
-        learned = 0
+        learned, sent_run = 0, False
         try:
             await asyncio.to_thread(_learn_backup, appid, path)
             before = await asyncio.to_thread(_read_values, appid, spec)
@@ -1557,6 +1629,7 @@ class Plugin:
                     lr["started"].clear()
                     lr["closed"].clear()
                     lr["phase"] = "opening"
+                    sent_run = True
                     await decky.emit("ally_event", "learn_cmd", appid, "run")
                     if not await self._learn_wait(lr["started"], LEARN_START_TIMEOUT_S):
                         if not lr["cancel"]:
@@ -1589,10 +1662,28 @@ class Plugin:
             decky.logger.error(f"Learning {appid}: {e}")
             lr["result"] = "error"
         finally:
-            if lr["started"].is_set() and not lr["closed"].is_set():
-                await self._learn_close(appid)
-            restored = await asyncio.to_thread(_learn_restore, appid)
-            known = 0
+            restored, known = False, 0
+            try:
+                if lr["started"].is_set() and not lr["closed"].is_set():
+                    await self._learn_close(appid)
+            except Exception as e:
+                decky.logger.error(f"Learning {appid}, closing: {e}")
+            try:
+                running = appid in await asyncio.to_thread(_running_appids)
+                if running:
+                    # Never restore under a running game: it would save over it when it quits. Its exit restores.
+                    self._learn_owner = {"appid": appid, "until": None}
+                    asyncio.get_event_loop().create_task(self._learn_orphan(appid, 0))
+                    decky.logger.info(f"Learning {appid}: the game is still open; the file is restored when it quits")
+                    restored = None
+                else:
+                    if sent_run and not lr["started"].is_set():
+                        # Steam was asked to open it and may still do so: close it if it shows up in the next minutes
+                        await decky.emit("ally_event", "learn_cmd", appid, "stop")
+                        self._learn_owner = {"appid": appid, "until": time.monotonic() + 300}
+                    restored = await asyncio.to_thread(_learn_restore, appid)
+            except Exception as e:
+                decky.logger.error(f"Learning {appid}, restoring: {e}")
             try:
                 profile = _load_profile(appid) or {}
                 cur = _read_values(appid, spec)
@@ -1601,10 +1692,12 @@ class Plugin:
                                          skip={pk})["rows"])
             except Exception:
                 pass
-            lr["result"] = ("cancelled" if lr["cancel"] else lr["result"]
-                            or ("learned" if len(_load_preset_snapshots(appid)) >= 2 else "not_saved"))
+            lr["result"] = "cancelled" if lr["cancel"] else lr["result"] or ("learned" if learned else "not_saved")
             lr.update(active=False, phase="done", restored=restored, learned=learned, known=known)
-            await decky.emit("ally_event", "learned", appid, json.dumps({"result": lr["result"], "known": known}))
+            try:
+                await decky.emit("ally_event", "learned", appid, json.dumps({"result": lr["result"], "known": known}))
+            except Exception:
+                pass
 
     async def get_optimal(self, appid: int, goal: str = "bateria") -> dict:
         """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most
@@ -2433,7 +2526,12 @@ class Plugin:
     async def _on_start(self, appid: int):
         decky.logger.info(f"Game started: {appid}")
         if self._learning_app() == appid:  # opened by "Learn this game": no session, no checks, no caps
-            self._learn["started"].set()
+            lr = getattr(self, "_learn", None)
+            if lr and lr.get("active") and lr["appid"] == appid:
+                lr["started"].set()
+            else:  # opened late, or still open after a plugin restart: close it, its exit restores the file
+                self._learn_owner = {"appid": appid, "until": None}
+                asyncio.get_event_loop().create_task(self._learn_orphan(appid, 30))
             return
         if not hasattr(self, "_sessions"):
             self._sessions = {}
@@ -2471,7 +2569,15 @@ class Plugin:
     async def _on_exit(self, appid: int):
         decky.logger.info(f"Game closed: {appid}")
         if self._learning_app() == appid:
-            self._learn["closed"].set()
+            lr = getattr(self, "_learn", None)
+            if lr and lr.get("active") and lr["appid"] == appid:
+                lr["closed"].set()
+            else:
+                self._learn_owner = None
+                try:
+                    await asyncio.to_thread(_learn_restore, appid)
+                except Exception as e:
+                    decky.logger.error(f"Learning {appid}, restoring after exit: {e}")
             return
         if CAP_MARK.exists() and not (set(getattr(self, "_sessions", {})) - {appid}):
             _gamescope_cap(0)
@@ -2540,8 +2646,13 @@ class Plugin:
         except Exception as e:
             decky.logger.error(f"Migrating applied records: {e}")
         try:
+            running = _running_appids()
             for f in LEARN_DIR.glob("*.orig.json") if LEARN_DIR.exists() else []:
-                _learn_restore(int(f.name.split(".")[0]))  # a "Learn this game" run was cut short
+                a = int(f.name.split(".")[0])  # a "Learn this game" run was cut short
+                if a in running:
+                    self._learn_owner = {"appid": a, "until": None}  # restored when the game quits
+                else:
+                    _learn_restore(a)
         except Exception as e:
             decky.logger.error(f"Restoring after an interrupted learning run: {e}")
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())

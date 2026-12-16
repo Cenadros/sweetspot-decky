@@ -369,4 +369,5 @@ export const es = {
   "learn.err.no_file": "Abre el juego una vez primero.",
   "learn.err.preset_not_words": "No puedo aprender este juego automáticamente.",
   "learn.err.nothing": "Ya lo tengo aprendido.",
+  "learn.err.cloud": "No puedo aprender este juego automáticamente: Steam Cloud guarda su archivo de ajustes.",
 } as const;

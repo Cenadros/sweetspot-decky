@@ -371,4 +371,5 @@ export const en: Record<keyof typeof es, string> = {
   "learn.err.no_file": "Open the game once first.",
   "learn.err.preset_not_words": "I can't learn this game automatically.",
   "learn.err.nothing": "Already learned.",
+  "learn.err.cloud": "I can't learn this game automatically: Steam Cloud keeps its settings file.",
 };
