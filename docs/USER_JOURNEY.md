@@ -245,7 +245,9 @@ How it is built (step 5 of the plan):
   spare" is under 70 %; "the whole power limit" is 90 % of it or more.
 - **What it learns** goes in `tune.json`, per game and goal: a power limit and graphics values that replace the
   "Optimal" column's for that goal, applied by Optimize like any other. The player's own captured settings are never
-  changed. Nothing is applied by itself.
+  changed. Nothing is applied by itself. A learned setting the goal's preset doesn't list (curated presets may write
+  only a few) is added to it, copied from another goal's entry or from the file SweetSpot reads; a setting Optimize
+  couldn't write is never a candidate.
 - **What the player sees**: the game's state becomes **Improvement available** (also on the library label and in the
   list), the rows just learned say "new", and the button reads **Apply improvement**. A note above the graphics says
   why: "It can look better", "To reach 40 FPS" or "Power adjustment". A processor-limited game, or one that can't
