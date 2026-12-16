@@ -201,6 +201,37 @@ def _panel_active() -> bool:
     return "Panel de Control" not in dis
 
 
+# ----- SteamOS Manager: the service Steam itself uses for the power limit (Steam Deck, ROG Ally X on SteamOS). User
+# D-Bus, no root. Preferred over SweetSpot's own helper; Power Control (Panel de Control), when on, comes first.
+SOM = ("com.steampowered.SteamOSManager1", "/com/steampowered/SteamOSManager1",
+       "com.steampowered.SteamOSManager1.TdpLimit1")
+
+
+def _som(*args, timeout=5) -> str | None:
+    exe = shutil.which("busctl")
+    if not exe:
+        return None
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
+    try:
+        r = subprocess.run([exe, "--user", *args], env=env, capture_output=True, text=True, timeout=timeout)
+    except Exception:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _som_get(prop: str = "TdpLimit") -> int | None:
+    out = _som("get-property", *SOM, prop)  # "u 13"
+    try:
+        return int(out.split()[-1]) if out else None
+    except ValueError:
+        return None
+
+
+def _som_set(watts: int) -> bool:
+    return _som("set-property", *SOM, "TdpLimit", "u", str(int(watts))) is not None
+
+
 def _helper(cmd: str) -> dict:
     h = _TDP_HELPER
     if h is None or h.poll() is not None:
@@ -1301,6 +1332,11 @@ LEARN_WORDS = ("low", "medium", "high")
 LEARN_SETTLE_S = (90, 180)  # time to let the game load before closing it; the second try waits longer
 LEARN_START_TIMEOUT_S = 180
 LEARN_CLOSE_TIMEOUT_S = 120
+POWER_RECHECK_S = (5, 5, 10, 10)  # after launch (5, 10, 20, 30 s): Steam sets its own limit in the first seconds (8 W ~10 s in on the Deck)
+PRESET_ORDER = ("bateria", "equilibrado", "rendimiento", "calidad")
+LAUNCH_NOTICE_S = 8  # the game's own splash screens take the first seconds
+POWER_BASE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_base.json"  # limit from before SweetSpot changed it
+NOTICES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "notices.json"  # which first-launch / first-close notices were shown
 LEARN_QUIT_TIMEOUT_S = 75  # after Alt+F4 (it includes the 10 s the watcher waits for Wine to finish)
 
 
@@ -1455,6 +1491,31 @@ def _learn_keep(appid: int, spec: dict, pk: str, word: str, before: dict, after:
     PRESETS_SEEN_DIR.mkdir(parents=True, exist_ok=True)
     _write_atomic(PRESETS_SEEN_DIR / f"{appid}.json", json.dumps(snaps, ensure_ascii=False))
     return True
+
+
+def _has_goals(appid: int) -> bool:
+    """The game has a profile with goals SweetSpot can write."""
+    presets = (_load_profile(appid) or {}).get("presets") or {}
+    return any(p.get("files") for p in presets.values() if isinstance(p, dict))
+
+
+def _optimized_preset(appid: int) -> tuple:
+    """(goal, checkable): the goal the game's file is optimized for, like the panel decides it (every setting
+    SweetSpot writes for that goal is in the file), the last applied goal first; checkable is False when no goal
+    has settings that can be checked in the file."""
+    presets = (_load_profile(appid) or {}).get("presets") or {}
+    last = (_get_last(appid) or {}).get("preset")
+    checkable = False
+    for k in [last] + [x for x in PRESET_ORDER if x != last]:
+        pr = presets.get(k) if k else None
+        if not pr or not pr.get("files") or pr.get("captured_at"):
+            continue
+        rows = [r for r in _diff_rows(appid, pr) if not r.get("manual")]
+        if rows:
+            checkable = True
+            if not any(r.get("changed") for r in rows):
+                return k, True
+    return None, checkable
 
 
 def _load_seen(appid: int) -> dict:
@@ -2133,8 +2194,21 @@ class Plugin:
     async def _watch(self):
         """Detect game start and exit to learn their settings without user action."""
         active, gone = set(), {}
+        slept = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
         while True:
             try:
+                # Time asleep grows CLOCK_BOOTTIME but not the monotonic clock: a jump means resume from sleep
+                s = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+                resumed, slept = s - slept > 5, s
+                if getattr(self, "_sessions", None):
+                    appid, ses = self._power_own()
+                    if resumed and ses is not None and self._native_ok():
+                        # Steam may put its own limit back a few seconds after waking: same follow-up as at launch
+                        decky.logger.info(f"Power limit {appid}: resumed from sleep, setting {ses['power_w']} W again")
+                        asyncio.get_event_loop().create_task(
+                            self._power_followup(appid, (0,) + POWER_RECHECK_S, "after resume"))
+                    else:
+                        await asyncio.to_thread(self._power_watch)
                 marks: dict = {}
                 now = await asyncio.to_thread(_running_appids, marks)
                 for a, m in marks.items():
@@ -2158,6 +2232,7 @@ class Plugin:
                         await self._on_exit(a)
                 active = now | set(gone)
                 self._watch_active = active
+                self._watch_ticked = True
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -2262,37 +2337,193 @@ class Plugin:
         return True
 
     # ----- Own TDP
+    def _power_backend(self) -> str | None:
+        """Who sets the power limit when Power Control (Panel de Control) isn't on: SteamOS Manager first, then
+        SweetSpot's own helper (ROG Ally). Checked once; None when there's neither."""
+        # SteamOS Manager may not be up yet when the plugin loads: anything but it is checked again after a minute
+        if getattr(self, "_pb", None) != "steamos-manager" and time.monotonic() >= getattr(self, "_pb_at", 0):
+            pb = "steamos-manager" if _som_get() is not None else \
+                "helper" if _TDP_HELPER is not None and _TDP_HELPER.poll() is None else None
+            if pb != getattr(self, "_pb", "?"):
+                decky.logger.info(f"Power limit backend: {pb}")
+            self._pb, self._pb_at = pb, time.monotonic() + 60
+        return self._pb
+
     def _native_ok(self) -> bool:
-        return _TDP_HELPER is not None and _TDP_HELPER.poll() is None and not _panel_active()
+        return self._power_backend() is not None and not _panel_active()
+
+    def _power_read(self) -> dict:
+        """{current, min, max} of the power limit, in W."""
+        if self._power_backend() == "steamos-manager":
+            return {"current": _som_get(), "min": _som_get("TdpLimitMin"), "max": _som_get("TdpLimitMax")}
+        st = _helper("get")
+        return {"current": st.get("pl1"), "min": st.get("min"), "max": st.get("max")} if st.get("ok") else {}
 
     def _native_write(self, watts: int) -> bool:
         if not self._native_ok():
             return False
-        if self._tdp_base is None:  # what was set before we touched anything: restored when the game closes
-            st = _helper("get")
-            if st.get("ok"):
-                self._tdp_base = st["pl1"]
-        r = _helper(f"set {int(watts)}")
-        decky.logger.info(f"Own TDP: {watts} W ({'ok' if r.get('ok') else r.get('error')})")
-        return bool(r.get("ok"))
+        rng = self._power_read()
+        if self._tdp_base is None and rng.get("current") is not None:
+            # what was set before we touched anything, restored when the game closes; on disk, so a plugin
+            # restart mid-game doesn't take the game's own value for it
+            self._tdp_base = rng["current"]
+            try:
+                _write_atomic(POWER_BASE, json.dumps({"base": self._tdp_base}))
+            except OSError:
+                pass
+        if rng.get("min") is not None and rng.get("max") is not None:
+            watts = max(rng["min"], min(rng["max"], int(watts)))
+        if self._power_backend() == "steamos-manager":
+            ok = _som_set(watts)
+            err = None if ok else "busctl"
+        else:
+            r = _helper(f"set {int(watts)}")
+            ok, err = bool(r.get("ok")), r.get("error")
+        decky.logger.info(f"Power limit ({self._power_backend()}): {watts} W ({'ok' if ok else err})")
+        if ok:
+            cur = self._power_read().get("current")  # what the backend really set (it may round)
+            self._power_set = int(cur) if cur is not None else int(watts)
+        return ok
 
     def _native_restore(self):
-        if self._tdp_base is not None and self._native_ok():
-            r = _helper(f"set {int(self._tdp_base)}")
-            decky.logger.info(f"Own TDP: restored to {self._tdp_base} W ({'ok' if r.get('ok') else r.get('error')})")
-        self._tdp_base = None
+        if self._tdp_base is None or not self._native_ok():
+            return
+        base = self._tdp_base
+        ok = _som_set(base) if self._power_backend() == "steamos-manager" else _helper(f"set {int(base)}").get("ok")
+        decky.logger.info(f"Power limit: restored to {base} W ({'ok' if ok else 'failed'})")
+        if ok:
+            self._tdp_base = None
+            self._power_set = None
+            POWER_BASE.unlink(missing_ok=True)
+
+    def _power_reconcile(self, leaving: int | None = None):
+        """After a game closes or drops its own limit: another running game's own limit if there is one, else the
+        limit from before. Runs in a thread."""
+        for a, s in getattr(self, "_sessions", {}).items():
+            if a != leaving and (s.get("power_w") or s.get("lab")):
+                if s.get("power_w") and not s.get("power_user") and not s.get("lab"):
+                    self._native_write(s["power_w"])
+                return
+        self._native_restore()
+
+    def _notices(self) -> dict:
+        try:
+            return json.loads(NOTICES.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    async def _notice(self, appid: int, data: dict):
+        decky.logger.info(f"Notice {appid}: {data}")
+        await decky.emit("ally_event", "notice", appid, json.dumps(data))
+
+    def _notice_mark(self, appid: int, what: str):
+        d = self._notices()
+        d.setdefault(str(appid), {})[what] = int(time.time())
+        _write_atomic(NOTICES, json.dumps(d))
+
+    async def _launch_notice(self, appid: int):
+        """A few seconds after a game opens: the first time, that SweetSpot is getting to know it; later, its goal and
+        whether it is optimized (docs/USER_JOURNEY.md, "What the player sees where")."""
+        await asyncio.sleep(LAUNCH_NOTICE_S)
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses is None:
+            return
+        try:
+            if ses.get("late"):  # already running when the plugin loaded: it was told at its launch
+                return
+            seen = self._notices().get(str(appid), {})
+            last = _get_last(appid) or {}
+            if not last.get("preset") and not await asyncio.to_thread(_has_goals, appid):
+                return  # nothing SweetSpot can optimize: no notice
+            try:
+                played = bool(json.loads(SESSIONS.read_text()).get(str(appid)))
+            except (OSError, ValueError):
+                played = False
+            if not seen and not last.get("preset") and not played:
+                self._notice_mark(appid, "launch")
+                await self._notice(appid, {"kind": "learning"})
+                return
+            if not seen.get("launch"):
+                self._notice_mark(appid, "launch")
+            match, checkable = await asyncio.to_thread(_optimized_preset, appid)
+            if not checkable:
+                return  # its goals can't be checked in the file: saying "not optimized" would be wrong
+            await self._notice(appid, {"kind": "status", "preset": match or last.get("preset"), "ok": bool(match),
+                                       "fps": last.get("fps_cap"), "watts": ses.get("power_w")})
+        except Exception as e:
+            decky.logger.error(f"Launch notice {appid}: {e}")
+
+    async def _close_notice(self, appid: int):
+        """After the first close of a game that hasn't been optimized: where to see how to optimize it. Once."""
+        seen = self._notices().get(str(appid), {})
+        if seen.get("close") or (_get_last(appid) or {}).get("preset") or \
+                not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
+            return
+        self._notice_mark(appid, "close")
+        await self._notice(appid, {"kind": "first_close"})
+
+    async def _power_followup(self, appid: int, delays=POWER_RECHECK_S, why="after launch"):
+        """Steam may set its own limit while the game starts and after resume: check a few times and put the game's
+        back. Until this ends, a different value is Steam's, not the player's."""
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses is None:
+            return
+        tok = ses["power_follow"] = object()  # a newer follow-up (resume) replaces this one
+        ses["power_settled"] = False
+        try:
+            for delay in delays:
+                await asyncio.sleep(delay)
+                ses = getattr(self, "_sessions", {}).get(appid)
+                if ses is None or ses.get("power_follow") is not tok or ses.get("power_user") or not ses.get("power_w"):
+                    return
+                if ses.get("lab"):  # the lab is trying values: leave them
+                    continue
+                w = ses["power_w"]
+                cur = await asyncio.to_thread(self._power_read)
+                if cur.get("current") is not None and cur["current"] != getattr(self, "_power_set", None):
+                    decky.logger.info(f"Power limit {appid}: {cur['current']} W {why}, setting {w} W again")
+                    await asyncio.to_thread(self._native_write, w)
+        finally:
+            ses = getattr(self, "_sessions", {}).get(appid)
+            if ses is not None and ses.get("power_follow") is tok:
+                ses["power_settled"] = True
+
+    async def _restore_stale_base(self):
+        """The plugin stopped while a game had its own limit: once the watcher has looked, with no game left the
+        limit from before comes back."""
+        await asyncio.sleep(15)
+        if self._tdp_base is not None and not getattr(self, "_sessions", {}):
+            await asyncio.to_thread(self._native_restore)
+
+    def _power_own(self):
+        own = [(a, s) for a, s in getattr(self, "_sessions", {}).items() if s.get("power_w") and not s.get("power_user")]
+        return own[0] if len(own) == 1 else (None, None)
+
+    def _power_watch(self):
+        """Every watcher tick while a game with its own power limit runs: once settled, a change by the player
+        (Steam's slider) wins for the rest of the session."""
+        appid, ses = self._power_own()
+        if ses is None or not ses.get("power_settled") or ses.get("lab") or not self._native_ok():
+            return
+        cur = self._power_read().get("current")
+        if cur is not None and getattr(self, "_power_set", None) is not None and cur != self._power_set:
+            ses["power_user"] = True
+            decky.logger.info(f"Power limit {appid}: changed to {cur} W by the player; kept for this session")
 
     async def native_tdp_state(self, appid: int) -> dict:
-        """Own TDP for a game: only available without Power Control and on the ROG Ally."""
-        ok = self._native_ok()
-        st = _helper("get") if ok else {}
-        return {"available": ok and bool(st.get("ok")), "panel": _panel_active(),
-                "min": st.get("min"), "max": st.get("max"), "current": st.get("pl1"),
-                "watts": _native_get().get(str(appid)), "running": int(appid) in getattr(self, "_sessions", {})}
+        """The game's own power limit when Power Control isn't on (SteamOS Manager or SweetSpot's helper)."""
+        def read():
+            ok = self._native_ok()
+            st = self._power_read() if ok else {}
+            return {"available": ok and st.get("current") is not None, "panel": _panel_active(),
+                    "backend": self._power_backend(), "min": st.get("min"), "max": st.get("max"),
+                    "current": st.get("current"), "watts": _native_get().get(str(appid)),
+                    "running": int(appid) in getattr(self, "_sessions", {})}
+        return await asyncio.to_thread(read)
 
     async def set_native_tdp(self, appid: int, watts) -> bool:
         """Save the game's TDP (None = remove it). Applied now if the game is running; otherwise when it starts."""
-        if not self._native_ok():
+        if not await asyncio.to_thread(self._native_ok):
             return False
         d = _native_get()
         if watts is None:
@@ -2300,24 +2531,30 @@ class Plugin:
         else:
             d[str(appid)] = int(watts)
         NATIVE_TDP.write_text(json.dumps(d))
-        if int(appid) in getattr(self, "_sessions", {}):
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is not None:
+            # power_settled stays as it is: in the first seconds the follow-up still tells Steam's limit apart
+            ses.update(power_w=int(watts) if watts is not None else None, power_user=False)
             if watts is None:
-                self._native_restore()
+                await asyncio.to_thread(self._power_reconcile, int(appid))
                 return True
-            return self._native_write(int(watts))
+            return await asyncio.to_thread(self._native_write, int(watts))
         return True
 
     async def try_native_tdp(self, appid: int, watts) -> bool:
         """Lab: apply a TDP without saving it (None = back to the saved one or the previous one). Only while the game is running."""
-        if int(appid) not in self._sessions or not self._native_ok():
+        if int(appid) not in getattr(self, "_sessions", {}) or not await asyncio.to_thread(self._native_ok):
             return False
         if watts is None:
             w = _native_get().get(str(appid))
+            ses = getattr(self, "_sessions", {}).get(int(appid))
             if w:
-                return self._native_write(w)
-            self._native_restore()
+                if ses is not None:
+                    ses.update(power_w=int(w), power_user=False)
+                return await asyncio.to_thread(self._native_write, w)
+            await asyncio.to_thread(self._power_reconcile, int(appid))
             return True
-        return self._native_write(int(watts))
+        return await asyncio.to_thread(self._native_write, int(watts))
 
     async def sample_fps(self, appid: int, seconds: float = 4.0) -> dict:
         """Measure the game's FPS for a few seconds: {fps, low, frames, windows} or {error}."""
@@ -2542,10 +2779,15 @@ class Plugin:
         cap = (_get_last(appid) or {}).get("fps_cap")
         if cap:
             _gamescope_cap(cap)
+        if not getattr(self, "_watch_ticked", False):
+            self._sessions[appid]["late"] = True  # already running when the plugin loaded
         w = _native_get().get(str(appid))
-        if w and self._native_ok():
-            self._native_write(w)
+        if w and await asyncio.to_thread(self._native_ok):
+            self._sessions[appid]["power_w"] = int(w)
+            if await asyncio.to_thread(self._native_write, w):
+                asyncio.get_event_loop().create_task(self._power_followup(appid))
         await decky.emit("ally_event", "started", appid, "")
+        asyncio.get_event_loop().create_task(self._launch_notice(appid))
         try:
             await asyncio.to_thread(self._gfx_start, appid)
         except Exception as e:
@@ -2581,8 +2823,8 @@ class Plugin:
             return
         if CAP_MARK.exists() and not (set(getattr(self, "_sessions", {})) - {appid}):
             _gamescope_cap(0)
-        if self._tdp_base is not None and not (set(getattr(self, "_sessions", {})) - {appid}):
-            self._native_restore()
+        if self._tdp_base is not None:
+            await asyncio.to_thread(self._power_reconcile, appid)
         if getattr(self, "_power_dirty", 0):
             self._power_dirty = 0
             POWER_LOG.write_text(json.dumps(self._power_log))
@@ -2600,6 +2842,10 @@ class Plugin:
             await self._check_graphics(appid)
         except Exception as e:
             decky.logger.error(f"Verification {appid}: {e}")
+        try:
+            await self._close_notice(appid)
+        except Exception as e:
+            decky.logger.error(f"Close notice {appid}: {e}")
         passive = LEARN_DIR / f"{appid}.passive.json"
         if passive.exists():
             before = json.loads(passive.read_text())
@@ -2655,13 +2901,19 @@ class Plugin:
                     _learn_restore(a)
         except Exception as e:
             decky.logger.error(f"Restoring after an interrupted learning run: {e}")
+        try:
+            self._tdp_base = json.loads(POWER_BASE.read_text()).get("base")
+        except (OSError, ValueError):
+            pass
+        if self._tdp_base is not None:
+            asyncio.get_event_loop().create_task(self._restore_stale_base())
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
         decky.logger.info("SweetSpot loaded")
 
     async def _unload(self):
         if getattr(self, "watch_task", None):
             self.watch_task.cancel()
-        self._native_restore()
+        await asyncio.to_thread(self._native_restore)
         if _TDP_HELPER is not None:
             try:
                 _TDP_HELPER.stdin.close()

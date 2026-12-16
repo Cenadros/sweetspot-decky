@@ -2385,6 +2385,33 @@ async function sampleSession(appid: number) {
 
 function onAllyEvent(kind: string, appid: number, detail: string) {
   const name = appName(appid);
+  if (kind === "notice") {
+    // At launch (first time: getting to know it; later: goal and state) and after the first close
+    let d: any = {};
+    try {
+      d = JSON.parse(detail);
+    } catch {}
+    const open = () => {
+      lastTab = "perfil";
+      Navigation.Navigate(`/library/app/${appid}`);
+      setTimeout(openAllyTab, 400);
+    };
+    const show = (title: string, body: string, duration = 5000) =>
+      toaster.toast({ title, body, icon: <AllyIcon size={28} />, duration, onClick: open } as any);
+    if (d.kind === "learning") show("SweetSpot", t("notice.learning", { game: name }), 7000);
+    else if (d.kind === "first_close") show("SweetSpot", t("notice.firstClose", { game: name }), 8000);
+    else if (d.kind === "status") {
+      void (async () => {
+        let w: number | null = d.watts ?? null;
+        if (w == null) w = await pdcTdp(appid).then((p) => (p?.own ? p.watts : null)).catch(() => null);
+        const goal = d.preset ? PRESET_LABEL[d.preset as PresetKey] ?? d.preset : null;
+        const parts = [d.fps ? `${d.fps} FPS` : null, w ? `${w} W` : null].filter(Boolean).join(" · ");
+        if (goal && d.ok) show(`${name} · ${goal} ✓`, parts || t("notice.optimized"));
+        else show(name, goal ? t("notice.notOptimizedGoal", { goal }) : t("notice.notOptimized"));
+      })();
+    }
+    return;
+  }
   if (kind === "learn_cmd") {
     // "Learn this game": the backend asks Steam to open or close the game (closing through Steam lets it save)
     try {

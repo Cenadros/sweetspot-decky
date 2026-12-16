@@ -370,4 +370,9 @@ export const es = {
   "learn.err.preset_not_words": "No puedo aprender este juego automáticamente.",
   "learn.err.nothing": "Ya lo tengo aprendido.",
   "learn.err.cloud": "No puedo aprender este juego automáticamente: Steam Cloud guarda su archivo de ajustes.",
+  "notice.learning": "Aprendiendo {game}. Juega normal; al cerrarlo te enseño cómo optimizarlo.",
+  "notice.firstClose": "{game}: mira cómo optimizarlo.",
+  "notice.optimized": "Optimizado",
+  "notice.notOptimized": "No optimizado · pulsa para ver cómo",
+  "notice.notOptimizedGoal": "{goal} · no optimizado: algún ajuste cambió. Pulsa para verlo.",
 } as const;
