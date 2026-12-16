@@ -10,7 +10,7 @@ Keys the game reverts while playing are dropped automatically ("skip" list).
 """
 import re
 
-from . import device, discovery, keeper
+from . import device, discovery
 from .i18n import tr
 
 PRESET_LEVEL = {"bateria": 0, "rendimiento": 0, "equilibrado": 1, "calidad": None}
@@ -172,7 +172,7 @@ class Val:
 
 def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None) -> tuple:
     """(files, settings) of the automatic profile. baseline: {key: original value}.
-    seen: {key: [values seen while playing]}: a number scale is only lowered once its range is known."""
+    seen: {key: [values seen while playing]}, for when a scale's direction can be learned (quick learn)."""
     fmt, f = spec["format"], spec["file"]
     skip = set(spec.get("skip", []))
     files, settings = [], {}
@@ -234,14 +234,10 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None) -> 
         # "calidad" preset: your original values. Others: lower to the profile's level, never raise.
         if v.kind == "word":
             target = v.num if lvl is None else min(v.num, {0: 2, 1: 3}[lvl])
-        elif v.numeric and v.kind not in ("float", "bool") and 0 <= v.num <= 10:
-            # A bare number: "1" is Low in one game and High in another. Only touched once the values seen
-            # while playing give its range; never below the lowest seen, never raised.
-            rng = keeper.known_range(seen or {}, key)
-            if rng is None:
-                continue
-            target = v.num if lvl is None else max(int(rng[0]), min(v.num, int(rng[0]) + lvl))
         else:
+            # A bare number: "1" is Low in one game and High in another, and the range seen while playing
+            # doesn't say which end is the low one. Left alone until the scale is known (checked profile,
+            # research with its options, or quick learn with the game's own presets).
             continue
         add(key, v.make(target), label_for(name), "Sin cambios" if target == v.num else v.text(target))
     return files, settings

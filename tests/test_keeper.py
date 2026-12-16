@@ -115,16 +115,10 @@ def autoprofile_leaves_unknown_number_scales_alone():
 
 
 @test
-def autoprofile_lowers_a_number_scale_once_its_range_was_seen():
-    seen = {"ShadowQuality": ["3", "0"]}
-    files, _ = autoprofile.build(SPEC, BASE, "equilibrado", seen)
-    vals = {f["key"]: f["value"] for f in files}
-    assert vals.get("ShadowQuality") == "1", vals  # lowest seen + 1 for Balanced
-    assert "TextureQuality" not in vals
-    files, _ = autoprofile.build(SPEC, BASE, "bateria", {"ShadowQuality": ["3", "1"]})
-    assert {f["key"]: f["value"] for f in files}["ShadowQuality"] == "1"  # never below the lowest seen
-    files, _ = autoprofile.build(SPEC, BASE, "calidad", seen)
-    assert {f["key"]: f["value"] for f in files}["ShadowQuality"] == "3"  # Quality keeps the original
+def autoprofile_never_guesses_a_number_scale_direction():
+    """The range seen doesn't say whether 0 is Low or High (0 is the best quality in some games)."""
+    files, _ = autoprofile.build(SPEC, BASE, "bateria", {"ShadowQuality": ["3", "0"]})
+    assert "ShadowQuality" not in {f["key"] for f in files}
 
 
 if __name__ == "__main__":

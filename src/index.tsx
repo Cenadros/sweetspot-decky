@@ -1318,7 +1318,7 @@ function Content() {
             <span>{t("diff.now")}</span>
             <span>{PRESET_LABEL[preset]}</span>
           </div>
-          {diff.map((r) => (
+          {diff.filter((r) => !r.manual).map((r) => (
             <div
               key={r.label}
               className={"aa-diff" + (r.manual ? " aa-man" : r.changed ? " aa-chg" : " aa-ok")}
@@ -1340,10 +1340,25 @@ function Content() {
           <div className="aa-legend">
             <span><FaCheck size={10} className="aa-l-ok" /> {t("diff.legend.ok")}</span>
             <span><span className="aa-ico-bad aa-l-dot" /> {t("diff.legend.change")}</span>
-            {diff.some((r) => r.manual) && (
-              <span><FaHandPaper size={10} className="aa-l-man" /> {t("diff.legend.manual")}</span>
-            )}
           </div>
+          {diff.some((r) => r.manual) && (
+            <>
+              {/* Not written by SweetSpot: advice from the profile, kept apart so the list above is exactly
+                  what gets written and checked */}
+              <div className="aa-diff-head aa-man-head">
+                <span>
+                  <FaHandPaper size={10} className="aa-l-man" /> {t("diff.manualTitle")}
+                </span>
+              </div>
+              {diff.filter((r) => r.manual).map((r) => (
+                <div key={r.label} className="aa-diff aa-man">
+                  <span className="aa-diff-k">{tx(r.label)}</span>
+                  <span className="aa-diff-now" />
+                  <span className="aa-diff-new">{tx(r.new)}</span>
+                </div>
+              ))}
+            </>
+          )}
         </Section>
       )}
 
@@ -2299,7 +2314,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       d = JSON.parse(detail);
     } catch {}
     const label = PRESET_LABEL[d.preset as PresetKey] ?? t("event.status.yourProfile");
-    const ok = d.kept === d.total && !d.outside?.length && !d.changed?.length;
+    const ok = d.by === "ok" || d.by === "game";
     const open = () => {
       Navigation.Navigate(`/library/app/${appid}`);
       setTimeout(openAllyTab, 400);
@@ -2310,18 +2325,19 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       total: d.total,
       n: d.total - d.kept,
       list: d.changed?.length ? ` (${d.changed.map((x: string) => tx(x)).join(", ")})` : "",
-      game: d.n_game ? t("event.status.gameSets", { n: d.n_game }) : "",
     };
     const listOf = (xs?: string[]) => (xs?.length ? ` (${xs.map((x) => tx(x)).join(", ")})` : "");
     // "kept" only when SweetSpot knows the game's settings; otherwise only the file is known to be unchanged
     const sure = d.confidence === "checked" || d.confidence === "learned";
-    const body = ok
-      ? t(sure ? (d.n_game ? "event.status.okGame" : "event.status.ok") : "event.status.okUnchanged", v)
-      : d.by === "user"
-      ? t((d.n_menu ?? d.changed.length) > 1 ? "event.status.changed.other" : "event.status.changed.one", { ...v, n: d.n_menu ?? d.changed.length })
-      : d.by === "outside"
-      ? t("event.status.outside", { ...v, n: d.n_outside ?? d.outside.length, list: listOf(d.outside) })
-      : t("event.status.byGame", { ...v, n: d.n_game, list: listOf(d.game) });
+    const one = (n: number) => (n > 1 ? "other" : "one");
+    const body =
+      d.by === "game"
+        ? t(`event.status.byGame${d.game_dropped ? "Dropped" : ""}.${one(d.n_game)}`, { ...v, n: d.n_game, list: listOf(d.game) })
+        : ok
+        ? t(sure ? "event.status.ok" : "event.status.okUnchanged", v)
+        : d.by === "user"
+        ? t(`event.status.changed.${one(d.n_menu)}`, { ...v, n: d.n_menu })
+        : t(`event.status.outside.${one(d.n_outside)}`, { ...v, n: d.n_outside, list: listOf(d.outside) });
     toaster.toast({
       title: `${ok ? "✓" : "⚠"} ${name}`,
       body,
