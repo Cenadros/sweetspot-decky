@@ -311,8 +311,21 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 ## Must be tested
 
 - **Do games fill in their settings from their own preset setting** when only the preset is written with the game
-  closed? On every installed game with a preset setting (Galactic Racer, Forza Horizon 6, Metro 2033, Need for Speed);
-  Spider-Man stores no preset. Decides whether step 4 of learning is the main path or "pick the lowest preset" is.
+  closed? Still to test on Forza Horizon 6, Metro 2033 and Need for Speed; Spider-Man stores no preset.
+  **Star Wars Galactic Racer, Dec 16 (ROG Ally X): yes.** Only `OverallScalabilityOption` written, game opened to its
+  main menu and closed without touching any setting; the game wrote the whole preset on exit:
+
+  | Preset written | sg.* groups | Textures | sg.ResolutionQuality | Preset after |
+  |---|---|---|---|---|
+  | Low | 0 | 0 | 50 | Low |
+  | Medium | 1 | 1 | 75 | Medium |
+  | High | 2 | 2 | 100 | High |
+  | Max | 4 | 4 | 100 | (INVALID) |
+
+  A control run (nothing changed) left the file identical, so the change is the game's. The values come from the
+  game's own Low and High, so learning step 4 gives each setting's order and ends with no player input; "Max" is not
+  a menu preset (it writes "(INVALID)"), so only the presets the game's menu offers are used. About 2 minutes per
+  preset, most of it the intro and the warning screens.
 - The cost order in gameplay on two games: lowering the top rows must save more than lowering the bottom ones.
 - Frame-budget and GPU-busy readings on both devices, with the FPS limit on: they must tell spare room from a miss.
 - SteamOS Manager on the Ally X, and alongside Power Control; resume from sleep on both devices.
@@ -335,8 +348,10 @@ gameplay on both devices.
 
 ## Open questions
 
-- Whether the preset test (learning step 4) works on enough games; some games only write their file when a setting
-  changes.
+- Whether the preset test (learning step 4) works on enough games: it works on Galactic Racer; some games only write
+  their file when a setting changes. Galactic Racer was closed from its main menu, reached with two button presses
+  (title screen, health warning); whether a game writes its file when closed earlier is not known yet. Steam's list of
+  running games empties some seconds before the game's last processes end, so the readback must wait for those.
 - How to classify settings whose name doesn't say their type (e.g. "Quality1"): left as "don't know yet" for now.
 - Shared mappings: format and review process, when the plugin goes public.
 
