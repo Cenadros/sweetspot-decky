@@ -1,3 +1,4 @@
+import { steamPerfStart, steamPerfStop, steamPerfWant } from "./steamperf";
 import {
   ConfirmModal,
   DialogButton,
@@ -291,6 +292,7 @@ const clearCapture = callable<[appid: number, preset: string], { ok: boolean }>(
 // ------------------------------------------------------------ Steam (internal)
 
 declare const SteamClient: any;
+const steamPerfReady = callable<[], boolean>("steam_perf_ready");
 declare const appStore: any;
 
 /** Target game: the running one or, if none, the game page open in the library. */
@@ -2264,6 +2266,13 @@ async function sampleSession(appid: number) {
 }
 
 function onAllyEvent(kind: string, appid: number, detail: string) {
+  if (kind === "steam_perf") {
+    // The backend's power and FPS limits for a game, written into Steam's own settings (src/steamperf.ts)
+    try {
+      steamPerfWant(appid, JSON.parse(detail));
+    } catch {}
+    return;
+  }
   const name = appName(appid);
   if (kind === "notice") {
     // At launch (first time: getting to know it; later: goal and state) and after the first close
@@ -2584,6 +2593,8 @@ function patchLibraryApp() {
 export default definePlugin(() => {
   setBackendLang(lang).catch(() => {});
   const listener = addEventListener<[kind: string, appid: number, detail: string]>("ally_event", onAllyEvent);
+  steamPerfStart();
+  steamPerfReady().catch(() => {});
   const libraryPatch = patchLibraryApp();
   // The tab is added once Decky has mounted its Quick Access menu hook
   let tries = 0;
@@ -2600,6 +2611,7 @@ export default definePlugin(() => {
     removeQamTab();
     routerHook.removePatch("/library/app/:appid", libraryPatch);
     removeEventListener("ally_event", listener);
+    steamPerfStop();
   },
   };
 });

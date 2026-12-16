@@ -1,0 +1,225 @@
+// Steam's own performance settings: the power limit and the framerate limit, kept in the game's own Steam profile.
+//
+// Steam loads a performance profile when a game opens and applies it again after resume; anything set outside it
+// (SteamOS Manager, gamescope) is overwritten a few seconds later. So SweetSpot turns on Steam's per-game profile
+// for the game ("Use per-game profile") and writes its values there, once. From then on Steam applies them itself,
+// other games keep theirs, and Steam's sliders edit the same values: a change by the player stays, and is reported
+// to the backend so the panel shows it as "Yours".
+//
+// Steam only edits the profile of the game on screen, so a value waits until that game's profile is loaded.
+// The settings are protobuf messages (CMsgClientSettings, CMsgSystemPerfState / CMsgSystemPerfUpdateSettings)
+// passed as bytes or base64; only the fields below are read or written.
+
+import { callable } from "@decky/api";
+
+declare const SteamClient: any;
+
+const F_FPS = 21002; // gamescope_app_target_framerate
+const F_FPS_ON = 21003; // gamescope_enable_app_target_framerate
+const F_FPS_OFF = 21004; // gamescope_disable_framelimit
+const F_REFRESH = 21005; // gamescope_display_refresh_rate
+const F_TDP_ON = 22001; // steamos_tdp_limit_enabled
+const F_TDP = 22002; // steamos_tdp_limit
+const STEAM_UI = 769; // current_game_id with no game on screen
+
+/** watts / fps: write them (fps 0 = no limit); off: back to the profile every game shares. */
+type Want = { watts?: number; fps?: number; off?: boolean };
+
+const steamWritten = callable<[appid: number, data: string], boolean>("steam_written");
+
+const settings = new Map<number, number>();
+const wanted = new Map<number, Want>();
+let current = 0; // the game whose profile Steam has loaded (0: none)
+let loading = false; // Steam said which game is on screen but hasn't sent its settings yet
+let loadTimer: ReturnType<typeof setTimeout> | undefined;
+let profileOn = 0; // game whose per-game profile we turned on in this session: its values can go in now
+let ours = new Map<number, number>(); // field -> value we wrote in this game's session (not the player's)
+const handles: { unregister(): void }[] = [];
+const seen = { settings: 0, perf: 0, err: "" };
+
+function varint(n: number): number[] {
+  const out: number[] = [];
+  do {
+    let b = n % 128;
+    n = Math.floor(n / 128);
+    if (n) b |= 0x80;
+    out.push(b);
+  } while (n);
+  return out;
+}
+
+const field = (num: number, value: number) => [...varint(num * 8), ...varint(value)];
+const bytesField = (num: number, bytes: number[]) => [...varint(num * 8 + 2), ...varint(bytes.length), ...bytes];
+const b64 = (bytes: number[]) => btoa(String.fromCharCode(...bytes));
+
+/** Top-level varint fields of a protobuf message. */
+function parseInts(buf: ArrayBuffer | Uint8Array): Map<number, number> {
+  const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const ints = new Map<number, number>();
+  let i = 0;
+  const v = () => {
+    let r = 0, s = 1, c;
+    do {
+      c = u[i++];
+      r += (c & 0x7f) * s;
+      s *= 128;
+    } while (c & 0x80 && i < u.length);
+    return r;
+  };
+  while (i < u.length) {
+    const key = v(), f = Math.floor(key / 8), w = key & 7;
+    if (w === 0) ints.set(f, v());
+    else if (w === 2) {
+      const len = v(); // not "i += v()": that adds to i as it was before v() moved it
+      i += len;
+    }
+    else if (w === 5) i += 4;
+    else if (w === 1) i += 8;
+    else break;
+  }
+  return ints;
+}
+
+function setSetting(num: number, value: number) {
+  ours.set(num, value);
+  if (settings.get(num) === value) return;
+  SteamClient.Settings.SetSetting(b64(field(num, value)));
+  settings.set(num, value);
+}
+
+/** Steam's "Use per-game profile" for a game. */
+function perGameProfile(appid: number, on: boolean) {
+  const perApp = field(14, on ? 1 : 0); // is_game_perf_profile_enabled
+  const delta = bytesField(2, perApp); // settings_delta.per_app
+  SteamClient.System.Perf.UpdateSettings(b64([...field(1, appid), ...bytesField(3, delta)]));
+}
+
+function flush() {
+  if (!current || loading) return;
+  const w = wanted.get(current);
+  if (!w) return;
+  const appid = current;
+  if (w.off) {
+    wanted.delete(appid);
+    profileOn = 0;
+    perGameProfile(appid, false);
+    ours = new Map();
+    steamWritten(appid, JSON.stringify({ off: true })).catch(() => {});
+    return;
+  }
+  if (profileOn !== appid) {
+    // Turning it on makes Steam load the game's own profile (new: a copy of the shared one) a moment later;
+    // written before that, our values would land in the shared one
+    perGameProfile(appid, true);
+    profileOn = appid;
+    wait(1500);
+    return;
+  }
+  wanted.delete(appid);
+  const done: Record<string, number> = {};
+  if (w.watts != null) {
+    setSetting(F_TDP_ON, 1);
+    setSetting(F_TDP, w.watts);
+    done.watts = w.watts;
+  }
+  if (w.fps != null) {
+    // no limit: the screen's refresh rate, like Steam's slider at its top
+    setSetting(F_FPS_OFF, 0);
+    setSetting(F_FPS_ON, 1);
+    setSetting(F_FPS, w.fps || settings.get(F_REFRESH) || 60);
+    done.fps = w.fps;
+  }
+  steamWritten(appid, JSON.stringify(done)).catch(() => {});
+}
+
+/** What SweetSpot still has to write in a game's Steam profile (the backend sends all of it each time): written
+ * now if that game is on screen, else when it is. */
+export function steamPerfWant(appid: number, want: Want) {
+  wanted.set(appid, want);
+  flush();
+}
+
+function onSettings(buf: ArrayBuffer) {
+  seen.settings++;
+  const ints = parseInts(buf);
+  const changed: number[] = [];
+  for (const f of [F_FPS, F_FPS_ON, F_FPS_OFF, F_REFRESH, F_TDP_ON, F_TDP]) {
+    if (ints.has(f) && settings.get(f) !== ints.get(f)) {
+      settings.set(f, ints.get(f)!);
+      changed.push(f);
+    }
+  }
+  if (loading) {
+    // the game's settings are in: ours can go on top of them now
+    loading = false;
+    clearTimeout(loadTimer);
+    flush();
+    return;
+  }
+  // Steam's sliders moved while a game is on screen: the player's value stays in its profile (the backend keeps
+  // it only for games whose profile SweetSpot wrote)
+  if (!current) return;
+  const d: Record<string, number> = {};
+  if (changed.includes(F_TDP) && settings.get(F_TDP) !== ours.get(F_TDP)) {
+    d.watts = settings.get(F_TDP)!;
+    ours.set(F_TDP, d.watts);
+  }
+  const fpsNow = settings.get(F_FPS_OFF) === 1 ? settings.get(F_REFRESH) ?? 0 : settings.get(F_FPS) ?? 0;
+  if ((changed.includes(F_FPS) || changed.includes(F_FPS_OFF)) && fpsNow !== ours.get(F_FPS)) {
+    ours.set(F_FPS, fpsNow);
+    d.fps = fpsNow >= (settings.get(F_REFRESH) ?? Infinity) ? 0 : fpsNow; // at the refresh rate: no limit
+  }
+  if (Object.keys(d).length) steamWritten(current, JSON.stringify({ ...d, player: true })).catch(() => {});
+}
+
+function onPerfState(buf: ArrayBuffer) {
+  seen.perf++;
+  const g = parseInts(buf).get(3) ?? 0; // current_game_id
+  const game = g > 0 && g !== STEAM_UI ? g : 0;
+  if (game === current) return;
+  current = game;
+  ours = new Map();
+  profileOn = 0;
+  // Steam sends the game's settings right after this; written before them, ours would land in the previous ones
+  wait(3000);
+}
+
+/** Hold writes until Steam sends the settings it is loading (or, if it sends none, they were already these). */
+function wait(ms: number) {
+  loading = true;
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(() => {
+    loading = false;
+    flush();
+  }, ms);
+}
+
+export function steamPerfStart() {
+  // for tests over CDP: what this module knows
+  (window as any).__sweetspotSteamPerf = () => ({ seen, current, loading, wanted: [...wanted], ours: [...ours], settings: [...settings] });
+  const perf = SteamClient.System?.Perf;
+  if (!SteamClient.Settings?.RegisterForSettingsArrayChanges || !perf?.RegisterForStateChanges) {
+    seen.err = "no API";
+    return;
+  }
+  const guard = (f: (b: ArrayBuffer) => void) => (b: ArrayBuffer) => {
+    try {
+      f(b);
+    } catch (e) {
+      seen.err = String(e);
+    }
+  };
+  handles.push(SteamClient.Settings.RegisterForSettingsArrayChanges(guard(onSettings)));
+  handles.push(perf.RegisterForStateChanges(guard(onPerfState)));
+}
+
+export function steamPerfStop() {
+  clearTimeout(loadTimer);
+  for (const h of handles.splice(0)) {
+    try {
+      h.unregister();
+    } catch {
+      /* already gone */
+    }
+  }
+}
