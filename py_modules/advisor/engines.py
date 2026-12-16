@@ -3,7 +3,8 @@
 Unreal Engine — GameUserSettings.ini
   [ScalabilityGroups] sg.<Group>Quality = 0 Low · 1 Medium · 2 High · 3 Epic · 4 Cinematic
   sg.ResolutionQuality = internal resolution percentage (10-100)
-  ResolutionSizeX/Y, FrameRateLimit (0 = unlimited), bUseVSync → in the *GameUserSettings section
+  ResolutionSizeX/Y, bUseVSync → in the *GameUserSettings section. FrameRateLimit is not written: each game
+  offers its own list in the menu (Galactic Racer shows 45 as "Unlimited"), and SweetSpot caps FPS itself.
 """
 import re
 
@@ -99,8 +100,10 @@ def unreal_settings_section(keys: list) -> str:
     return "/Script/Engine.GameUserSettings"
 
 
-def unreal_files(spec: dict, preset: str, cfg: dict | None = None) -> list:
-    """File changes (ini format) for an Unreal profile (generic or from the bundled profile), with readable labels."""
+def unreal_files(spec: dict, preset: str, cfg: dict | None = None, borderless: bool = False) -> list:
+    """File changes (ini format) for an Unreal profile (generic or from the bundled profile), with readable labels.
+    borderless: the game runs in a borderless window (FullscreenMode=1), where it renders at the desktop's
+    resolution whatever ResolutionSizeX/Y say (Galactic Racer greys them out): resolution is not written."""
     cfg = cfg or UE_PRESETS[preset]
     f, keys = spec["file"], spec["keys"]
     sec = unreal_settings_section(keys)
@@ -117,17 +120,21 @@ def unreal_files(spec: dict, preset: str, cfg: dict | None = None) -> list:
         add(f"ScalabilityGroups/sg.{group}", lvl, label)
     # If the game has its own upscaler (FSR/DLSS/XeSS), it decides the internal resolution
     # and overwrites sg.ResolutionQuality on exit: left alone to avoid false "reverted" reports.
-    if not any(k.rpartition("/")[2] in ("FSRQualityMode", "DLSSSuperResolutionMode", "Current3PAAUMode")
-               for k in keys):
+    if not _own_upscaler(keys):
         add("ScalabilityGroups/sg.ResolutionQuality", cfg["rq"], "Resolución interna", "Resolución interna")
     w, h = cfg["res"]
-    for k, v in (("ResolutionSizeX", w), ("ResolutionSizeY", h),
-                 ("LastUserConfirmedResolutionSizeX", w), ("LastUserConfirmedResolutionSizeY", h)):
+    for k, v in (() if borderless else (("ResolutionSizeX", w), ("ResolutionSizeY", h),
+                                         ("LastUserConfirmedResolutionSizeX", w), ("LastUserConfirmedResolutionSizeY", h))):
         add(f"{sec}/{k}", v, "Resolución", "Resolución")
-    add(f"{sec}/FrameRateLimit", f"{cfg['fps']:.6f}", "Límite de FPS", "Límite de FPS")
     add(f"{sec}/bUseVSync", "False", "VSync", "VSync")
     out += _custom_preset_layer(spec, sec, cfg, add)
     return out
+
+
+def _own_upscaler(keys) -> bool:
+    """The game has its own upscaler setting (FSR, DLSS...): its mode sets the internal resolution."""
+    return any(k.rpartition("/")[2] in ("FSRQualityMode", "DLSSSuperResolutionMode", "Current3PAAUMode")
+               for k in keys)
 
 
 def _custom_preset_layer(spec, sec, cfg, add) -> list:
@@ -138,22 +145,24 @@ def _custom_preset_layer(spec, sec, cfg, add) -> list:
     keys = set(spec["keys"])
     if f"{sec}/OverallScalabilityOption" in keys and f"{sec}/CustomScalabilityGroupSettings[11]" in keys:
         add(f"{sec}/OverallScalabilityOption", "Custom", "Preajuste de calidad del juego", "Preajuste de calidad")
-        add(f"{sec}/CustomScalabilityGroupSettings[0]", cfg["rq"], "Resolución interna", "Resolución interna")
+        if not _own_upscaler(keys):  # with FSR/DLSS the menu greys it out: the upscaler's mode decides
+            add(f"{sec}/CustomScalabilityGroupSettings[0]", cfg["rq"], "Resolución interna", "Resolución interna")
         for i, (group, label) in enumerate(UE_GROUP_LABEL.items(), start=1):
             add(f"{sec}/CustomScalabilityGroupSettings[{i}]", cfg["over"].get(group, cfg["level"]), label)
-    if f"{sec}/ResolutionScaling" in keys:
+    if f"{sec}/ResolutionScaling" in keys and not _own_upscaler(keys):
         add(f"{sec}/ResolutionScaling", f"{cfg['rq']:.6f}", "Resolución interna", "Resolución interna")
     if f"{sec}/bIsVSyncEnabled" in keys:
         add(f"{sec}/bIsVSyncEnabled", "False", "VSync", "VSync")
     return []
 
 
-def unreal_display(preset: str, cfg: dict | None = None) -> dict:
+def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bool = False) -> dict:
     cfg = cfg or UE_PRESETS[preset]
     d = {label: UE_LEVEL[cfg["over"].get(g, cfg["level"])] for g, label in UE_GROUP_LABEL.items()}
-    d["Resolución interna"] = f"{cfg['rq']} %"
-    d["Resolución"] = "{}×{}".format(*cfg["res"])
-    d["Límite de FPS"] = str(cfg["fps"]) if cfg["fps"] else "Sin límite"
+    if not _own_upscaler(keys):
+        d["Resolución interna"] = f"{cfg['rq']} %"
+    if not borderless:
+        d["Resolución"] = "{}×{}".format(*cfg["res"])
     d["VSync"] = "Desactivado"
     return d
 

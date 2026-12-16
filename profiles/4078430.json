@@ -40,14 +40,13 @@
         "Visual Effects Quality": "Bajo",
         "Texture Quality": "Bajo",
         "View Distance Quality": "Bajo",
-        "Display Resolution": "1280x720",
-        "Display Mode": "Windowed Fullscreen",
-        "Target Framerate": "30",
-        "Resolution Scaling": "AMD FSR",
-        "Resolution Scaling Quality Mode": "Rendimiento",
-        "Frame Generation": "Desactivado",
-        "VSync": "Desactivado",
-        "Motion Blur": "Activado"
+        "Modo de visualización": "Ventana sin bordes",
+        "Objetivo de tasa de fotogramas": "Sin límite (SweetSpot limita los FPS)",
+        "Escala de resolución": "AMD FSR",
+        "Modo de calidad FSR": "Rendimiento",
+        "Interpolación de fotogramas AMD": "No",
+        "VSync": "No",
+        "Desenfoque de movimiento": "Sí"
       },
       "files": []
     },
@@ -69,13 +68,12 @@
         "Visual Effects Quality": "Medio",
         "Texture Quality": "Alto",
         "View Distance Quality": "Medio",
-        "Display Resolution": "1920x1080",
-        "Display Mode": "Windowed Fullscreen",
-        "Target Framerate": "Sin límite (limitar a 45 desde Steam)",
-        "Resolution Scaling": "AMD FSR",
-        "Resolution Scaling Quality Mode": "Rendimiento",
-        "Frame Generation": "Desactivado",
-        "VSync": "Desactivado"
+        "Modo de visualización": "Ventana sin bordes",
+        "Objetivo de tasa de fotogramas": "Sin límite (SweetSpot limita los FPS)",
+        "Escala de resolución": "AMD FSR",
+        "Modo de calidad FSR": "Rendimiento",
+        "Interpolación de fotogramas AMD": "No",
+        "VSync": "No"
       },
       "files": []
     },
@@ -97,14 +95,13 @@
         "Visual Effects Quality": "Bajo",
         "Texture Quality": "Bajo",
         "View Distance Quality": "Bajo",
-        "Display Resolution": "1280x720",
-        "Display Mode": "Windowed Fullscreen",
-        "Target Framerate": "90",
-        "Resolution Scaling": "AMD FSR",
-        "Resolution Scaling Quality Mode": "Rendimiento",
-        "Frame Generation": "AMD FSR FG",
-        "VSync": "Desactivado",
-        "Motion Blur": "Desactivado"
+        "Modo de visualización": "Ventana sin bordes",
+        "Objetivo de tasa de fotogramas": "Sin límite (SweetSpot limita los FPS)",
+        "Escala de resolución": "AMD FSR",
+        "Modo de calidad FSR": "Rendimiento",
+        "Interpolación de fotogramas AMD": "AMD FSR FG",
+        "VSync": "No",
+        "Desenfoque de movimiento": "No"
       },
       "files": []
     },
@@ -126,13 +123,12 @@
         "Visual Effects Quality": "Medio",
         "Texture Quality": "Medio",
         "View Distance Quality": "Medio",
-        "Display Resolution": "1920x1080",
-        "Display Mode": "Windowed Fullscreen",
-        "Target Framerate": "Sin límite (limitar a 40 desde Steam)",
-        "Resolution Scaling": "AMD FSR",
-        "Resolution Scaling Quality Mode": "Equilibrado",
-        "Frame Generation": "Desactivado",
-        "VSync": "Desactivado"
+        "Modo de visualización": "Ventana sin bordes",
+        "Objetivo de tasa de fotogramas": "Sin límite (SweetSpot limita los FPS)",
+        "Escala de resolución": "AMD FSR",
+        "Modo de calidad FSR": "Equilibrado",
+        "Interpolación de fotogramas AMD": "No",
+        "VSync": "No"
       },
       "files": []
     }
@@ -178,7 +174,36 @@
       "Medio a 1080p con FSR Equilibrado, limitado a 40 fps; estimación sin datos del Ally X.": "Medium at 1080p with FSR Balanced, capped to 40 fps; estimate without Ally X data.",
       "FSR Equilibrado": "FSR Balanced",
       "Sin límite (limitar a 40 desde Steam)": "Unlimited (cap to 40 from Steam)",
-      "Equilibrado": "Balanced"
+      "Equilibrado": "Balanced",
+      "Modo de visualización": "Display mode",
+      "Ventana sin bordes": "Borderless window",
+      "Objetivo de tasa de fotogramas": "Target frame rate",
+      "Sin límite (SweetSpot limita los FPS)": "Unlimited (SweetSpot caps FPS)",
+      "Escala de resolución": "Resolution scaling",
+      "Modo de calidad FSR": "FSR quality mode",
+      "Interpolación de fotogramas AMD": "AMD frame interpolation",
+      "Desenfoque de movimiento": "Motion blur"
     }
-  }
+  },
+  "menu_names": {
+    "Distancia de visión": "Calidad de la visión a distancia",
+    "Suavizado de bordes": "Calidad de anti-aliasing",
+    "Sombras": "Calidad de sombras",
+    "Iluminación global": "Calidad de iluminación global",
+    "Reflejos": "Calidad de los reflejos",
+    "Posprocesado": "Calidad posproceso",
+    "Texturas": "Calidad de textura",
+    "Efectos": "Calidad de efectos visuales",
+    "Vegetación": "Calidad del follaje",
+    "Sombreado": "Calidad de sombreado",
+    "Terreno": "Calidad del paisaje",
+    "Medio": "Moderado",
+    "Custom": "Personalizado"
+  },
+  "checked": {
+    "device": "rog_ally_x",
+    "date": "2026-12-16",
+    "how": "Balanced applied, then the game's Visual elements menu compared setting by setting (Custom, every group Moderate, textures High, VSync off, FSR Performance)."
+  },
+  "mapping_verified": "2026-12-16: the menu has no hardware ray tracing option (bEnableHwrt is left alone); 'Calidad de resolución' is greyed out while FSR is on, so internal resolution is not written; FrameRateLimit=45 showed as 'Sin límite' (not in the game's list), so it is no longer written: SweetSpot caps FPS itself."
 }

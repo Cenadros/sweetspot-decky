@@ -495,25 +495,33 @@ def _load_profile(appid: int):
             prk["target_fps"] = int(fps)
             prk["target_user"] = True
     if engines.is_unreal(spec):
+        try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
+            sec = engines.unreal_settings_section(spec["keys"])
+            mode = _read_values(appid, {**spec, "keys": [f"{sec}/FullscreenMode"]}).get(f"{sec}/FullscreenMode")
+            borderless = str(mode).strip() == "1"
+        except Exception:
+            borderless = False
         for preset in PRESETS:
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
             cur = engines.curated_cfg(preset, pr)  # the bundled profile wins if it describes the levels
             cfg = cur or engines.UE_PRESETS[preset]
-            pr["files"] = engines.unreal_files(spec, preset, cfg)
+            pr["files"] = engines.unreal_files(spec, preset, cfg, borderless)
             if cur:
                 pr["engine_auto"] = tr("engine.unrealCurated")
-                pr["settings"] = {**engines.unreal_display(preset, cfg),
+                pr["settings"] = {**engines.unreal_display(preset, cfg, spec.get("keys") or (), borderless),
                                   **{k: v for k, v in (pr.get("settings") or {}).items()
                                      if k.lower() not in engines._CURATED_GROUP and k != "Display Resolution"}}
                 pr.setdefault("resolution", "{}x{}".format(*cfg["res"]))
             else:
-                pr["settings"] = engines.unreal_display(preset)
+                pr["settings"] = engines.unreal_display(preset, None, spec.get("keys") or (), borderless)
                 pr["engine_auto"] = "Unreal Engine"
                 pr["summary"] = tr(f"summary.unreal.{preset}", **engines.res_vars())
                 pr["target_fps"] = cfg["fps"] or pr.get("target_fps") or 90
                 pr["resolution"] = "{}x{}".format(*cfg["res"])
+            if borderless:  # renders at the screen's resolution; the upscaler's mode sets the internal one
+                pr["resolution"] = "{}x{}".format(*device.detect()["res_native"])
             pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
     elif spec and spec.get("format") in GETTERS:
         try:
@@ -620,6 +628,11 @@ def _diff_rows(appid: int, pr: dict) -> list:
             rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True})
             continue
         rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed})
+    # The game's own words for settings and values, when the profile has them (checked in its Spanish menu)
+    names = ((_read_profile_file(appid) or {}).get("menu_names") or {}) if i18n.get_lang() == "es" else {}
+    if names:
+        for r in rows:
+            r["label"], r["now"], r["new"] = (names.get(r[k], r[k]) for k in ("label", "now", "new"))
     covered = set(groups) | {f.get("label") for f in pr.get("files") or []}
     for label, val in (pr.get("settings") or {}).items():
         if label not in covered and not _is_res_label(label):
