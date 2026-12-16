@@ -337,7 +337,10 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
    the game, confirmed files, Spider-Man and Galactic Racer checked. Remaining: tests on the Deck.
 2. **Learning and the "Optimal" column**: values and order from engine knowledge, checked profiles, the player's
    changes and the preset test; the cost table; the optimal settings per goal; "I don't know how to optimize these
-   yet". Backend and tests, shown in today's panel.
+   yet". Backend and tests, shown in today's panel. Backend in PR #15; the preset test ("Learn this game") and the
+   column in today's panel in the next PR (screens: page "Paso 2" of the design canvas). The "Yours / Optimal" rows
+   shown today come from the profile being applied (what Optimize writes); the generic optimal (get_optimal) fills
+   the "don't know yet" list and the automatic profiles. Both become one table in PR 4.
 3. **Power and FPS backends**: SteamOS Manager, setting on open / a few seconds later / after resume, the Steam
    notices.
 4. **The new panel**: goal, table, state, Optimize, the first-launch notice, the library label, the game list.
@@ -349,9 +352,11 @@ gameplay on both devices.
 ## Open questions
 
 - Whether the preset test (learning step 4) works on enough games: it works on Galactic Racer; some games only write
-  their file when a setting changes. Galactic Racer was closed from its main menu, reached with two button presses
-  (title screen, health warning); whether a game writes its file when closed earlier is not known yet. Steam's list of
-  running games empties some seconds before the game's last processes end, so the readback must wait for those.
+  their file when a setting changes. Measured on Galactic Racer (Dec 16): the game writes its file when it quits, even
+  from its title screen, if it is asked to quit (Alt+F4, which Wine turns into a window close) after about 90 s;
+  Steam's own close sometimes ends it before it saves (High was never saved that way), and closing at 30 s saves
+  nothing. The runner asks the game to quit first and uses Steam's close only if it doesn't within a minute; a step
+  that isn't saved is tried once more with a longer wait (180 s). The whole run (Low, Medium, High) took 6 min.
 - How to classify settings whose name doesn't say their type (e.g. "Quality1"): left as "don't know yet" for now.
 - Shared mappings: format and review process, when the plugin goes public.
 

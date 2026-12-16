@@ -98,6 +98,9 @@ def spider_man_checked_profile():
     assert optimal.optimal("k", "ShadowQuality", shadows, "3", "equilibrado")[0] == "1"
     ao = optimal.scale_from_options({"0": "No", "1": "SSAO", "2": "HBAO+"})
     assert optimal.optimal("k", "AO", ao, "2", "bateria")[0] == "1"  # the cheapest that isn't off
+    onoff = optimal.scale_from_options({"ON": "Activado", "OFF": "Desactivado"})  # Episode I Racer's order
+    assert onoff["order"] == ["OFF", "ON"]
+    assert optimal.optimal("k", "Reflections", onoff, "ON", "bateria")[0] == "OFF"
     ao3 = optimal.scale_from_options({"0": "Bajo", "1": "Medio", "2": "Alto"})
     assert optimal.optimal("k", "AO", ao3, "2", "bateria")[0] == "0"  # Bajo is a real value, not off
     tex = optimal.scale_from_options({"0": "Bajo", "1": "Medio", "2": "Alto", "3": "Muy alto"})
