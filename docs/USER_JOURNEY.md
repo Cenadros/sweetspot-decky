@@ -1,7 +1,7 @@
 # SweetSpot user journey: "optimize this game"
 
-Status: **draft v4 for review** (Dec 16, 2026). Nothing here is implemented yet.
-v4 applies the owner's decisions and the feedback of three blind reviews (see [History](#history)).
+Status: **draft v5 for review** (Dec 16, 2026). Nothing here is implemented yet.
+v5 applies the owner's decisions and the feedback of four blind reviews (see [History](#history)).
 
 ## Why
 
@@ -35,17 +35,14 @@ the journey first and makes the tabs serve it.
   | Steam Deck (3–15 W) | 6 W | 9 W | 15 W | 12 W |
   | ROG Ally X (up to 30 W) | 12 W | 18 W | 25 W | 22 W |
 
-  FPS targets come from the game's own profile when SweetSpot has one (found by research or from the game's settings).
-  For a game without one, these defaults apply (**proposal, owner to confirm**), never above the screen's refresh rate:
-
-  | Screen | Battery | Balanced | Performance | Quality |
-  |---|---|---|---|---|
-  | 60 Hz (Steam Deck LCD, unknown devices) | 30 | 40 | 60 | 40 |
-  | 90 Hz (Steam Deck OLED) | 30 | 45 | 90 | 45 |
-  | 120 Hz or more (ROG Ally X, Legion Go…) | 40 | 60 | 90 | 60 |
+  FPS targets use one **ladder for every device: 30 · 40 · 45 · 60 · 90 · 120**, without the steps above the
+  screen's refresh rate (Deck LCD 60 Hz: up to 60; Deck OLED 90 Hz: up to 90; Ally X 120 Hz and faster screens: up to
+  120). Manual FPS choices and "Lower FPS" use the same ladder. A profile's target comes from the game's own profile
+  when SweetSpot has one; otherwise from a default per screen (**pending owner decision**).
 
   Watts for devices not listed come from each device's own range. All of these are starting values; measurements
   adjust them per game.
+
 - **Chosen profile**: the one the player picked for this game. If the player changes its FPS target, battery hours or
   watts, it is shown as "Balanced · custom".
 - **FPS limit**: the frame-rate cap set while the game runs; it equals the profile's FPS target.
@@ -107,16 +104,22 @@ Exactly one outcome, the first that matches:
    the previous state, with the card "The game closed unexpectedly".
 2. **Nothing was applied** (game started outside the panel and "Apply now" not pressed): stays `new`. The session is
    kept in Measure as "no profile".
-3. **Graphics were found for the first time** (they were "unknown yet"): → `applied`, card "Found this game's graphics
-   settings; they'll be applied next time. Play again to check."
-4. **The game changed applied settings**: → `attention` (settings changed). The session doesn't count.
-5. **The player changed the watts during play**, or the lowest-watts test ran: previous state; the session is kept in
+3. **"Apply now" was pressed during this session**: → `applied`, card "Applied Balanced; graphics next time you start
+   the game. Play again to check." The session doesn't count.
+4. **Watts couldn't be kept** during this session (the power backend refused them, or the limit was reset and setting
+   it again didn't hold): → `attention` (watts not applied). The session doesn't count.
+5. **Graphics were looked for the first time** (they were "unknown yet"): found → `applied`, card "Found this game's
+   graphics settings; they'll be applied next time. Play again to check." Found but not editable → the game is marked
+   "graphics not editable" and the session is judged as in 9.
+6. **The game changed applied settings**: → `attention` (settings changed). The session doesn't count.
+7. **The player changed the watts during play**, or the lowest-watts test ran: previous state; the session is kept in
    Measure but doesn't count.
-6. **Shorter than 5 minutes**: previous state (`applied` if "Apply now" was pressed in it); card "Session too short to
-   check (4 of 5 min)".
-7. **First session after a game update** (Steam reports a new build): meets the target → `optimized`; misses → stays
-   `applied`, card "The first session after an update often loads slowly (shaders); play once more to check."
-8. **Counting session**: meets the target → `optimized`; misses → `attention` (target missed).
+8. **Shorter than 5 minutes**: previous state; card "Session too short to check (4 of 5 min)".
+9. **First counting session after a game update** (Steam reports a new build): meets the target → `optimized`;
+   misses → `applied`, card "The first session after an update often loads slowly (shaders); play once more to check."
+10. **Counting session**: meets the target → `optimized`; misses → `attention` (target missed).
+
+"Read back" below means reading the device's actual limit after setting it.
 
 ### Other transitions
 
@@ -125,17 +128,24 @@ Exactly one outcome, the first that matches:
 | Apply and play / Apply without playing | `new`, `applied`, `attention` | `applied` (the game launches for "and play") |
 | Game opens (from the panel or anywhere else) | any | `playing` |
 | Apply now (in game, nothing applied) | `playing` | stays `playing`; watts and FPS limit set now, graphics at next launch |
+| Play anyway (from `attention`) | `attention` | the game launches; the next counting session is judged normally |
 | Re-apply / Keep the game's settings | `attention` (settings changed) | `applied` ("keep" marks the profile custom) |
 | Try another Proton | `attention` (crash) | `applied`; two more abnormal exits → `attention` with the next version, or "all available versions tried" |
-| How to fix (watts) | `attention` (watts not applied) | stays `attention` until a session's read-back is correct |
+| How to fix (watts) | `attention` (watts not applied) | stays until a session where the watts held; then judged as a normal session |
 | A target-missed option | `attention` (target missed) | `applied` |
-| Use these watts (lowest-watts result) | any but `playing` | `applied`, profile marked custom |
+| Use these watts (lowest-watts result, shown in game) | `playing` | the watts are set now; profile marked custom; on close → `applied` (that session doesn't count) |
 | Change profile / Try better graphics | `applied`, `optimized`, `attention` | `applied` |
 | Restore backup (only with the game closed; disabled in game with "Close the game to restore") | `applied`, `optimized`, `attention` | `new` |
 
 ### Attention reasons
 
-Only the first is shown; the rest are listed under it.
+A game can have several reasons at once; the first in this table is shown, the rest are listed under it. Each one
+clears on its own:
+
+- **Crash**: after a session without an abnormal exit.
+- **Settings changed**: on Re-apply or Keep the game's settings.
+- **Watts not applied**: after a session where the watts held (read back correctly).
+- **Target missed**: when an option is applied, or when a later counting session meets the target.
 
 | Reason | Detected by | Text | Header | Buttons |
 |---|---|---|---|---|
@@ -150,13 +160,14 @@ Only the first is shown; the rest are listed under it.
 - **Lower graphics**: the graphics of the next profile down, keeping the current limit and FPS target (shown as
   "Battery graphics · 9 W · 60 FPS", custom). Not offered for games whose graphics can't be edited, or already at the
   lowest graphics.
-- **More watts**: the next step up to the device's maximum (shown as "12 W"). Not offered at the maximum.
-- **Lower FPS**: the highest FPS choice (30 / 40 / 45 / 60 / 90 / 120) at or below the measured average, e.g. 40 after
-  measuring 42.
+- **More watts**: the next profile's limit above the current one, or the device's maximum (shown as "12 W"). Not
+  offered at the maximum.
+- **Lower FPS**: the highest step of the FPS ladder at or below the measured average, e.g. 40 after measuring 42.
+  Not offered below 30; then only the other options, or none.
 
 Preselected: More watts if the measured draw was at the limit and there is headroom; otherwise Lower graphics;
-otherwise Lower FPS. If two sessions in a row miss after a fix, Lower FPS is preselected. Every option goes to
-`applied`, and the next play checks it.
+otherwise Lower FPS. If the session after a fix misses again, Lower FPS is preselected. If no option is left, the
+block says "This game can't reach 30 FPS on this device" and offers only Play anyway.
 
 ## Screen by screen
 
@@ -170,8 +181,8 @@ The Measure and Game tabs say "Pick a game first" and show the same list.
 
 - The four profile cards, compact: name, FPS target, power limit, estimated battery hours (tag "estimated" until
   measured). The recommended one is preselected and marked "Recommended". For games whose graphics are not editable,
-  the cards show only FPS target, watts and hours, and Quality is hidden (without graphics it would only be a lower
-  limit than Performance).
+  the cards show only FPS target, watts and hours, and Quality is hidden and never recommended (without graphics it
+  would only be a lower limit than Performance).
 - **"Customize"** (collapsed): FPS target, and battery hours. Battery hours pick the watts: SweetSpot uses the highest
   limit whose estimated hours reach the request. If the FPS target then looks unreachable, both are shown with
   "may not reach 60 FPS at 7 W"; the check play decides.
@@ -209,6 +220,23 @@ says so before it starts. Its result is shown with **"Use these watts"**; nothin
 
 Every play is measured the same way, also once the game is optimized.
 
+### `attention`: one decision
+
+- Orange block with the first reason's text, and the other active reasons listed under it in one line each.
+- **Primary: the reason's fix** (table above). For **target missed**, the options are cards like the profile cards,
+  each with expected FPS and battery hours (tagged measured or estimated), one preselected; the primary button is
+  **"Apply and play"** with the selected option (same confirmation as in `new`), and "Apply without playing" is
+  secondary.
+- **Crash with no Proton left**: "All installed Proton versions closed this game. Install the latest GE-Proton with
+  Wine Cellar (in the Decky menu) and come back." No primary button.
+- **How to fix**, per case:
+  - Power Control refused: "Power Control did not accept 18 W. Check that its power control is on for this game",
+    button opens Power Control.
+  - Limit reset by something else: "Something keeps resetting the limit to 15 W. Another power plugin or tool may be
+    doing it", button shows a short checklist (other power plugins, Steam's per-game power profile).
+  - SweetSpot's helper failed (Ally): "SweetSpot couldn't set 18 W", button shows the error and suggests Power Control.
+- Secondary: **Play anyway**, change profile, restore the backup from <date>, and "More" as in `optimized`.
+
 ### After closing the game: the result
 
 A Steam notification with the result, and the same text as a card at the top of the panel until the next play:
@@ -223,7 +251,8 @@ A Steam notification with the result, and the same text as a card at the top of 
 - Green block: **"✓ Optimized · Balanced"**, "Graphics ✓ · limit 9 W ✓ · 60 FPS ✓", and the date of the session that
   proved it.
 - **No primary button.** Under "More": change profile, try better graphics (a profile with better graphics; the next
-  play checks it), find the lowest watts, restore the backup from <date>, edit graphics settings by hand, set watts by
+  play checks it), "Play and find the lowest watts" (launches the game; the test
+  is then the first item in the in-game panel), restore the backup from <date>, edit graphics settings by hand, set watts by
   hand (marks the profile "custom" and needs a new check). For games whose graphics can't be edited, the two graphics
   actions are hidden.
 
@@ -258,7 +287,9 @@ Watts are applied through one backend interface, using the first that exists:
    Ally; if decision 4's test fails on the Ally, the helper stays ahead of SteamOS Manager there.
 
 With none of them (a Deck without SteamOS Manager, an unsupported device), SweetSpot doesn't set watts: the cards
-show the watts to set by hand in the device's own power menu, and "watts not applied" is never raised.
+show the watts to set by hand in the device's own power menu, and "watts not applied" is never raised. The applied
+line says "limit 9 W (set it by hand)", and the game can reach `optimized`: the check measures FPS with whatever limit
+is set.
 
 Measured on the Steam Deck LCD on Dec 16, against Steam's own power menu ("TDP limit" toggle and slider):
 
@@ -313,9 +344,11 @@ with a button to open that menu.
 
 ## Open question for the owner
 
-- **Default FPS targets per screen** (table in [Words](#words)): confirm or change them.
+- **Default FPS target of each profile per screen**, on the ladder (see [Words](#words)).
 
 ## Owner decisions (Dec 16)
+
+0. One FPS ladder for every device, 30 · 40 · 45 · 60 · 90 · 120, without steps above the screen's refresh rate.
 
 1. "Apply without playing" exists as a secondary action and leads to `applied`, never to `optimized`.
 2. The panel launches the game ("Apply and play", "Play").
@@ -326,6 +359,15 @@ with a button to open that menu.
 6. Target missed offers a choice (lower graphics / more watts / lower FPS), one preselected.
 7. A different Proton is suggested only after two abnormal exits in a row, never after a normal quit.
 8. In game with nothing applied, "Apply now" sets watts and FPS at once; graphics at the next launch.
+
+## To settle while drawing the mockups
+
+From blind review 4, not blocking: which game the panel follows when one game runs and another's page is focused;
+whether the result card and the green block can show together; where the Steam warnings appear; whether "set watts by
+hand" is reachable outside `optimized`; whether a crash after 2 minutes still counts as a session; whether "change
+profile" reuses the `new` cards; whether Restore backup also clears watts saved in Power Control; what happens if an
+update moves the config file; how Steam's per-game power profile shows up once tested; the step header for `playing`
+with nothing applied.
 
 ## Plan (separate PRs, in this order)
 
@@ -358,3 +400,6 @@ each PR is tested in real gameplay on both devices and checked again by a review
   FPS); one ordered list of outcomes when the game closes; transitions for every button and failure; the in-game
   screen for every state; game list as a panel mode; Power Control routing and telling the player's slider from a
   reset; fallbacks when no power backend exists; options hidden when they can't apply.
+- **v5**, after blind review 4: the `attention` screen; attention reasons as a set with clearing rules; "Apply now"
+  and "watts not kept" as close outcomes; "Use these watts" in game; the no-power-backend case; "How to fix" per
+  case; the owner's FPS ladder; non-blocking items listed for the mockups.
