@@ -30,26 +30,188 @@
       "upscaling": "FSR 3 Rendimiento",
       "summary": "Preajuste Bajo con FSR Rendimiento limitado a 40 fps; extrapolado de la guía de ASUS para el Ally (Z1E) y del 'golden 40' de SteamDeckHQ.",
       "settings": {
-        "Texture Quality": "Medio",
-        "Texture Filtering": "8x Anisotropic",
-        "Ambient Occlusion": "SSAO",
-        "Ray-Traced Reflections": "Desactivado",
-        "Hair Quality": "Bajo",
         "Depth of Field": "Bajo",
         "Motion Blur": "0",
-        "Preajuste": "Bajo",
         "Upscale Method": "AMD FSR 3",
         "Upscale Quality": "Rendimiento",
         "Frame Generation": "Desactivado",
-        "Shadow Quality": "Bajo",
-        "Level of Detail": "Muy bajo",
-        "Traffic Density": "Muy bajo",
-        "Crowd Density": "Muy bajo",
-        "Weather Particle Quality": "Bajo",
-        "Screen Space Reflections": "Desactivado",
-        "Frame Rate Limit": "40"
+        "Frame Rate Limit": "40",
+        "Calidad de texturas": "Medio",
+        "Filtrado de texturas": "Anisotrópico x8",
+        "Calidad de sombras": "Bajo",
+        "Oclusión ambiental": "SSAO",
+        "Reflejos del espacio en pantalla": "No",
+        "Reflejos de trazado de rayos": "No",
+        "Nivel de detalle": "Muy bajo",
+        "Densidad del tráfico": "Muy bajo",
+        "Densidad de multitudes": "Muy bajo",
+        "Calidad del pelo": "Bajo",
+        "Calidad de partículas meteorológicas": "Bajo",
+        "VSync": "No"
       },
-      "files": []
+      "files": [
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureQuality",
+          "value": "dword:00000001",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureFiltering",
+          "value": "dword:00000003",
+          "label": "Filtrado de texturas",
+          "setting": "Filtrado de texturas",
+          "options": {
+            "dword:00000000": "Trilineal",
+            "dword:00000001": "Anisotrópico x2",
+            "dword:00000002": "Anisotrópico x4",
+            "dword:00000003": "Anisotrópico x8"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ShadowQuality",
+          "value": "dword:00000001",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|AmbientOcclusionQuality",
+          "value": "dword:00000001",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "SSAO",
+            "dword:00000002": "HBAO+"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ScreenSpaceReflections",
+          "value": "dword:00000000",
+          "label": "Reflejos del espacio en pantalla",
+          "setting": "Reflejos del espacio en pantalla",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|RTReflections",
+          "value": "dword:00000000",
+          "label": "Reflejos de trazado de rayos",
+          "setting": "Reflejos de trazado de rayos",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|LevelOfDetail",
+          "value": "dword:00000000",
+          "label": "Nivel de detalle",
+          "setting": "Nivel de detalle",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VehicleDetail",
+          "value": "dword:00000000",
+          "label": "Densidad del tráfico",
+          "setting": "Densidad del tráfico",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|CrowdDetail",
+          "value": "dword:00000000",
+          "label": "Densidad de multitudes",
+          "setting": "Densidad de multitudes",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|HairQuality",
+          "value": "dword:00000001",
+          "label": "Calidad del pelo",
+          "setting": "Calidad del pelo",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ParticleLighting",
+          "value": "dword:00000000",
+          "label": "Calidad de partículas meteorológicas",
+          "setting": "Calidad de partículas meteorológicas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VSync",
+          "value": "dword:00000000",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        }
+      ]
     },
     "equilibrado": {
       "target_fps": 60,
@@ -58,25 +220,188 @@
       "upscaling": "FSR 3 Equilibrado",
       "summary": "Ajustes optimizados de ASUS con FSR Equilibrado: ~55-60 fps en misiones, bajadas a los 40 en mundo abierto (dato Ally Z1E; el Ally X rinde algo más por la RAM 7500).",
       "settings": {
-        "Texture Quality": "Alto",
-        "Texture Filtering": "8x Anisotropic",
-        "Ambient Occlusion": "SSAO",
-        "Ray-Traced Reflections": "Desactivado",
-        "Hair Quality": "Bajo",
         "Depth of Field": "Bajo",
         "Motion Blur": "0",
         "Upscale Method": "AMD FSR 3",
         "Upscale Quality": "Equilibrado",
         "Frame Generation": "Desactivado",
-        "Shadow Quality": "Bajo",
-        "Screen Space Reflections": "Activado",
-        "Level of Detail": "Muy bajo",
-        "Traffic Density": "Muy bajo",
-        "Crowd Density": "Muy bajo",
-        "Weather Particle Quality": "Medio",
-        "Frame Rate Limit": "60"
+        "Frame Rate Limit": "60",
+        "Calidad de texturas": "Alto",
+        "Filtrado de texturas": "Anisotrópico x8",
+        "Calidad de sombras": "Bajo",
+        "Oclusión ambiental": "SSAO",
+        "Reflejos del espacio en pantalla": "Sí",
+        "Reflejos de trazado de rayos": "No",
+        "Nivel de detalle": "Muy bajo",
+        "Densidad del tráfico": "Muy bajo",
+        "Densidad de multitudes": "Muy bajo",
+        "Calidad del pelo": "Bajo",
+        "Calidad de partículas meteorológicas": "Medio",
+        "VSync": "No"
       },
-      "files": []
+      "files": [
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureQuality",
+          "value": "dword:00000002",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureFiltering",
+          "value": "dword:00000003",
+          "label": "Filtrado de texturas",
+          "setting": "Filtrado de texturas",
+          "options": {
+            "dword:00000000": "Trilineal",
+            "dword:00000001": "Anisotrópico x2",
+            "dword:00000002": "Anisotrópico x4",
+            "dword:00000003": "Anisotrópico x8"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ShadowQuality",
+          "value": "dword:00000001",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|AmbientOcclusionQuality",
+          "value": "dword:00000001",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "SSAO",
+            "dword:00000002": "HBAO+"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ScreenSpaceReflections",
+          "value": "dword:00000001",
+          "label": "Reflejos del espacio en pantalla",
+          "setting": "Reflejos del espacio en pantalla",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|RTReflections",
+          "value": "dword:00000000",
+          "label": "Reflejos de trazado de rayos",
+          "setting": "Reflejos de trazado de rayos",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|LevelOfDetail",
+          "value": "dword:00000000",
+          "label": "Nivel de detalle",
+          "setting": "Nivel de detalle",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VehicleDetail",
+          "value": "dword:00000000",
+          "label": "Densidad del tráfico",
+          "setting": "Densidad del tráfico",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|CrowdDetail",
+          "value": "dword:00000000",
+          "label": "Densidad de multitudes",
+          "setting": "Densidad de multitudes",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|HairQuality",
+          "value": "dword:00000001",
+          "label": "Calidad del pelo",
+          "setting": "Calidad del pelo",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ParticleLighting",
+          "value": "dword:00000001",
+          "label": "Calidad de partículas meteorológicas",
+          "setting": "Calidad de partículas meteorológicas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VSync",
+          "value": "dword:00000000",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        }
+      ]
     },
     "rendimiento": {
       "target_fps": 100,
@@ -85,26 +410,188 @@
       "upscaling": "FSR 3 Calidad + Frame Generation",
       "summary": "Guía de ASUS con FSR 3 Calidad y Frame Generation: 80+ fps en Ally (Z1E); con VRR a 120 Hz se nota muy fluido. Añade algo de latencia.",
       "settings": {
-        "Texture Quality": "Alto",
-        "Texture Filtering": "8x Anisotropic",
-        "Ambient Occlusion": "SSAO",
-        "Ray-Traced Reflections": "Desactivado",
-        "Hair Quality": "Bajo",
         "Depth of Field": "Bajo",
         "Motion Blur": "0",
         "Upscale Method": "AMD FSR 3",
         "Upscale Quality": "Calidad",
         "Frame Generation": "Activado",
-        "Shadow Quality": "Bajo",
-        "Screen Space Reflections": "Activado",
-        "Level of Detail": "Muy bajo",
-        "Traffic Density": "Muy bajo",
-        "Crowd Density": "Muy bajo",
-        "Weather Particle Quality": "Medio",
         "Frame Rate Limit": "Sin límite",
-        "VSync": "Desactivado"
+        "Calidad de texturas": "Alto",
+        "Filtrado de texturas": "Anisotrópico x8",
+        "Calidad de sombras": "Bajo",
+        "Oclusión ambiental": "SSAO",
+        "Reflejos del espacio en pantalla": "Sí",
+        "Reflejos de trazado de rayos": "No",
+        "Nivel de detalle": "Muy bajo",
+        "Densidad del tráfico": "Muy bajo",
+        "Densidad de multitudes": "Muy bajo",
+        "Calidad del pelo": "Bajo",
+        "Calidad de partículas meteorológicas": "Medio",
+        "VSync": "No"
       },
-      "files": []
+      "files": [
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureQuality",
+          "value": "dword:00000002",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureFiltering",
+          "value": "dword:00000003",
+          "label": "Filtrado de texturas",
+          "setting": "Filtrado de texturas",
+          "options": {
+            "dword:00000000": "Trilineal",
+            "dword:00000001": "Anisotrópico x2",
+            "dword:00000002": "Anisotrópico x4",
+            "dword:00000003": "Anisotrópico x8"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ShadowQuality",
+          "value": "dword:00000001",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|AmbientOcclusionQuality",
+          "value": "dword:00000001",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "SSAO",
+            "dword:00000002": "HBAO+"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ScreenSpaceReflections",
+          "value": "dword:00000001",
+          "label": "Reflejos del espacio en pantalla",
+          "setting": "Reflejos del espacio en pantalla",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|RTReflections",
+          "value": "dword:00000000",
+          "label": "Reflejos de trazado de rayos",
+          "setting": "Reflejos de trazado de rayos",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|LevelOfDetail",
+          "value": "dword:00000000",
+          "label": "Nivel de detalle",
+          "setting": "Nivel de detalle",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VehicleDetail",
+          "value": "dword:00000000",
+          "label": "Densidad del tráfico",
+          "setting": "Densidad del tráfico",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|CrowdDetail",
+          "value": "dword:00000000",
+          "label": "Densidad de multitudes",
+          "setting": "Densidad de multitudes",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|HairQuality",
+          "value": "dword:00000001",
+          "label": "Calidad del pelo",
+          "setting": "Calidad del pelo",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ParticleLighting",
+          "value": "dword:00000001",
+          "label": "Calidad de partículas meteorológicas",
+          "setting": "Calidad de partículas meteorológicas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VSync",
+          "value": "dword:00000000",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        }
+      ]
     },
     "calidad": {
       "target_fps": 45,
@@ -113,25 +600,188 @@
       "upscaling": "FSR 3 Calidad",
       "summary": "Texturas Altas, sombras y LOD medios con FSR Calidad, limitado a 45 fps con VRR; extrapolado de datos del Ally Z1E.",
       "settings": {
-        "Texture Quality": "Alto",
-        "Texture Filtering": "8x Anisotropic",
-        "Ambient Occlusion": "SSAO",
-        "Ray-Traced Reflections": "Desactivado",
-        "Hair Quality": "Medio",
         "Depth of Field": "Bajo",
         "Motion Blur": "0",
         "Upscale Method": "AMD FSR 3",
         "Upscale Quality": "Calidad",
         "Frame Generation": "Desactivado",
-        "Shadow Quality": "Medio",
-        "Screen Space Reflections": "Activado",
-        "Level of Detail": "Medio",
-        "Traffic Density": "Bajo",
-        "Crowd Density": "Bajo",
-        "Weather Particle Quality": "Medio",
-        "Frame Rate Limit": "Sin límite (limitar a 45 desde Steam)"
+        "Frame Rate Limit": "Sin límite (limitar a 45 desde Steam)",
+        "Calidad de texturas": "Alto",
+        "Filtrado de texturas": "Anisotrópico x8",
+        "Calidad de sombras": "Medio",
+        "Oclusión ambiental": "SSAO",
+        "Reflejos del espacio en pantalla": "Sí",
+        "Reflejos de trazado de rayos": "No",
+        "Nivel de detalle": "Medio",
+        "Densidad del tráfico": "Bajo",
+        "Densidad de multitudes": "Bajo",
+        "Calidad del pelo": "Medio",
+        "Calidad de partículas meteorológicas": "Medio",
+        "VSync": "No"
       },
-      "files": []
+      "files": [
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureQuality",
+          "value": "dword:00000002",
+          "label": "Calidad de texturas",
+          "setting": "Calidad de texturas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|TextureFiltering",
+          "value": "dword:00000003",
+          "label": "Filtrado de texturas",
+          "setting": "Filtrado de texturas",
+          "options": {
+            "dword:00000000": "Trilineal",
+            "dword:00000001": "Anisotrópico x2",
+            "dword:00000002": "Anisotrópico x4",
+            "dword:00000003": "Anisotrópico x8"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ShadowQuality",
+          "value": "dword:00000002",
+          "label": "Calidad de sombras",
+          "setting": "Calidad de sombras",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|AmbientOcclusionQuality",
+          "value": "dword:00000001",
+          "label": "Oclusión ambiental",
+          "setting": "Oclusión ambiental",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "SSAO",
+            "dword:00000002": "HBAO+"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ScreenSpaceReflections",
+          "value": "dword:00000001",
+          "label": "Reflejos del espacio en pantalla",
+          "setting": "Reflejos del espacio en pantalla",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|RTReflections",
+          "value": "dword:00000000",
+          "label": "Reflejos de trazado de rayos",
+          "setting": "Reflejos de trazado de rayos",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|LevelOfDetail",
+          "value": "dword:00000002",
+          "label": "Nivel de detalle",
+          "setting": "Nivel de detalle",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VehicleDetail",
+          "value": "dword:00000001",
+          "label": "Densidad del tráfico",
+          "setting": "Densidad del tráfico",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|CrowdDetail",
+          "value": "dword:00000001",
+          "label": "Densidad de multitudes",
+          "setting": "Densidad de multitudes",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|HairQuality",
+          "value": "dword:00000002",
+          "label": "Calidad del pelo",
+          "setting": "Calidad del pelo",
+          "options": {
+            "dword:00000000": "Muy bajo",
+            "dword:00000001": "Bajo",
+            "dword:00000002": "Medio",
+            "dword:00000003": "Alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|ParticleLighting",
+          "value": "dword:00000001",
+          "label": "Calidad de partículas meteorológicas",
+          "setting": "Calidad de partículas meteorológicas",
+          "options": {
+            "dword:00000000": "Bajo",
+            "dword:00000001": "Medio",
+            "dword:00000002": "Alto",
+            "dword:00000003": "Muy alto"
+          }
+        },
+        {
+          "file": "{prefix}/user.reg",
+          "format": "reg",
+          "key": "Software\\\\Insomniac Games\\\\Marvel's Spider-Man Remastered\\\\Graphics|VSync",
+          "value": "dword:00000000",
+          "label": "VSync",
+          "setting": "VSync",
+          "options": {
+            "dword:00000000": "No",
+            "dword:00000001": "Sí"
+          }
+        }
+      ]
     }
   },
   "config_location": {
@@ -139,7 +789,7 @@
     "format": "binary",
     "notes": "Según PCGamingWiki también hay preferencias en %USERPROFILE%\\Documents\\Marvel's Spider-Man Remastered\\<uid>\\-userprefs.save y en el registro HKCU\\Software\\Insomniac Games\\Marvel's Spider-Man Remastered\\ (en Proton: user.reg del prefijo 1817070). Steam Cloud sincroniza partidas y la mayoría de ajustes, lo que puede sobrescribir cambios locales."
   },
-  "adapter_verified": false,
+  "adapter_verified": true,
   "confidence": "media",
   "sources": [
     "https://www.protondb.com/app/1817070",
@@ -179,7 +829,32 @@
       "VSync": "V-Sync",
       "Texturas Altas, sombras y LOD medios con FSR Calidad, limitado a 45 fps con VRR; extrapolado de datos del Ally Z1E.": "High textures, medium shadows and LOD with FSR Quality, capped to 45 fps with VRR; extrapolated from Ally Z1E data.",
       "FSR 3 Calidad": "FSR 3 Quality",
-      "Sin límite (limitar a 45 desde Steam)": "Unlimited (cap to 45 from Steam)"
+      "Sin límite (limitar a 45 desde Steam)": "Unlimited (cap to 45 from Steam)",
+      "Calidad de texturas": "Texture quality",
+      "Filtrado de texturas": "Texture filtering",
+      "Calidad de sombras": "Shadow quality",
+      "Oclusión ambiental": "Ambient occlusion",
+      "Reflejos del espacio en pantalla": "Screen space reflections",
+      "Reflejos de trazado de rayos": "Ray-traced reflections",
+      "Nivel de detalle": "Level of detail",
+      "Densidad del tráfico": "Traffic density",
+      "Densidad de multitudes": "Crowd density",
+      "Calidad del pelo": "Hair quality",
+      "Calidad de partículas meteorológicas": "Weather particle quality",
+      "Muy alto": "Very high",
+      "Trilineal": "Trilinear",
+      "Anisotrópico x2": "Anisotropic x2",
+      "Anisotrópico x4": "Anisotropic x4",
+      "Anisotrópico x8": "Anisotropic x8",
+      "No": "Off",
+      "Sí": "On",
+      "2026-12-16, ROG Ally X: menu vs registry for every preset. TextureQuality 0-3 Bajo..Muy alto; TextureFiltering 0 Trilineal, 1-3 x2/x4/x8; ShadowQuality 0 Muy bajo, 1 Bajo, 3 Alto (2 Medio inferred); AmbientOcclusion 0 No, 1 SSAO, 2 HBAO+; SSR 0/1; LevelOfDetail, VehicleDetail (traffic), CrowdDetail, HairQuality 0-3 Muy bajo..Alto; ParticleLighting 0-3 Bajo..Muy alto. The game's own preset is not stored: single values are kept as written. Depth of field, upscaler and frame generation are not in the presets: left to the player.": "2026-12-16, ROG Ally X: menu vs registry for every preset. TextureQuality 0-3 Bajo..Muy alto; TextureFiltering 0 Trilineal, 1-3 x2/x4/x8; ShadowQuality 0 Muy bajo, 1 Bajo, 3 Alto (2 Medio inferred); AmbientOcclusion 0 No, 1 SSAO, 2 HBAO+; SSR 0/1; LevelOfDetail, VehicleDetail (traffic), CrowdDetail, HairQuality 0-3 Muy bajo..Alto; ParticleLighting 0-3 Bajo..Muy alto. The game's own preset is not stored: single values are kept as written. Depth of field, upscaler and frame generation are not in the presets: left to the player."
     }
-  }
+  },
+  "checked": {
+    "device": "rog_ally_x",
+    "date": "2026-12-16",
+    "how": "Each of the game's presets (Very low to Very high) picked in its menu, then the Graphics registry section read after wineserver flushed it."
+  },
+  "mapping_verified": "2026-12-16, ROG Ally X: menu vs registry for every preset. TextureQuality 0-3 Bajo..Muy alto; TextureFiltering 0 Trilineal, 1-3 x2/x4/x8; ShadowQuality 0 Muy bajo, 1 Bajo, 3 Alto (2 Medio inferred); AmbientOcclusion 0 No, 1 SSAO, 2 HBAO+; SSR 0/1; LevelOfDetail, VehicleDetail (traffic), CrowdDetail, HairQuality 0-3 Muy bajo..Alto; ParticleLighting 0-3 Bajo..Muy alto. The game's own preset is not stored: single values are kept as written. Depth of field, upscaler and frame generation are not in the presets: left to the player."
 }
