@@ -230,10 +230,6 @@ def _som_get(prop: str = "TdpLimit") -> int | None:
         return None
 
 
-def _som_set(watts: int) -> bool:
-    return _som("set-property", *SOM, "TdpLimit", "u", str(int(watts))) is not None
-
-
 def _helper(cmd: str) -> dict:
     h = _TDP_HELPER
     if h is None or h.poll() is not None:
@@ -256,12 +252,16 @@ def _fps_now(appid: int) -> int | None:
     return last.get("fps_cap")
 
 
+STEAM_SHORTCUT_MIN = 0x80000000  # non-Steam shortcuts' app ids
+
+
 def _steam_or_saved(appid: int, backend) -> int | None:
     """The game's own power limit: with SteamOS Manager, what its Steam profile holds once written (the player may
     have moved Steam's slider since), else the one saved."""
     saved = _native_get().get(str(appid))
     if backend == "steamos-manager" and saved:
-        return ((_get_last(appid) or {}).get("steam") or {}).get("watts") or saved
+        st = (_get_last(appid) or {}).get("steam") or {}
+        return (st["watts"] or None) if "watts" in st else saved  # 0 there: Steam's limit switched off
     return saved
 
 
@@ -1886,7 +1886,7 @@ class Plugin:
             "backups": backups,
             "can_apply_graphics": can_apply,
             "can_capture": bool(profile and profile.get("capture")),
-            "fps_cap": {"available": True, "value": _fps_now(appid)},
+            "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "research": {
                 "available": bool(RESEARCH_LOCAL.exists() and profile and profile.get("capture")
                                   and research.claude_bin(str(HOME))),
@@ -2355,12 +2355,8 @@ class Plugin:
     async def _watch(self):
         """Detect game start and exit to learn their settings without user action."""
         active, gone = set(), {}
-        slept = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
         while True:
             try:
-                # Time asleep grows CLOCK_BOOTTIME but not the monotonic clock: a jump means resume from sleep
-                s = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
-                slept = s
                 if getattr(self, "_sessions", None) and self._power_backend() == "helper":
                     await asyncio.to_thread(self._power_watch)
                 marks: dict = {}
@@ -2530,7 +2526,8 @@ class Plugin:
             watts = max(rng["min"], min(rng["max"], int(watts)))
         if self._power_backend() == "steamos-manager":
             # Steam keeps it in the game's own profile: nothing to put back for other games
-            self._steam_emit(appid, {"watts": int(watts)})
+            pend = {k: v for k, v in ((_get_last(appid) or {}).get("steam_pending") or {}).items() if k != "off"}
+            self._steam_emit(appid, {**pend, "watts": int(watts), "lab": True})
             self._power_set = int(watts)
             return True
         if self._tdp_base is None and rng.get("current") is not None:
@@ -2701,16 +2698,36 @@ class Plugin:
         else:
             self._power_reconcile(appid)
 
+    def _som_mine(self, appid: int) -> int | None:
+        """The game's own power limit when SweetSpot sets it through Steam's profile (SteamOS Manager, Power
+        Control off)."""
+        if self._power_backend() != "steamos-manager" or _panel_active():
+            return None
+        return _native_get().get(str(appid))
+
     def _steam_want(self, appid: int, **want):
         """SweetSpot changed the game's power or FPS limit (watts= / fps=, 0 = no limit): it goes into the game's
         Steam profile, once. Without either of SweetSpot's limits the game goes back to the profile every game
         shares. A change by the player on Steam's sliders is never written over: only what is pending here is."""
+        if int(appid) >= STEAM_SHORTCUT_MIN:
+            return  # non-Steam shortcuts: their profile goes by a 64-bit game id (not handled; see fps_cap)
         last = _get_last(appid) or {}
-        pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k != "off"}
+        pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in ("off", "enable")}
         pend.update(want)
-        som = self._power_backend() == "steamos-manager" and not _panel_active()
-        if not (som and _native_get().get(str(appid))) and not last.get("fps_cap"):
+        mine = self._som_mine(appid)
+        if not mine:
+            # no power limit of SweetSpot's (removed, or Power Control's job): none pending; after lab tries, what
+            # the profile had before; one SweetSpot wrote earlier is switched off in the game's profile
+            pend.pop("watts", None)
+            som = self._power_backend() == "steamos-manager" and not _panel_active()
+            if som and last.get("lab_prev") is not None:
+                pend["watts"] = int(last["lab_prev"])
+            elif som and (last.get("steam") or {}).get("watts"):
+                pend["watts"] = 0
+        if not mine and not last.get("fps_cap"):
             pend = {"off": True} if last.get("steam") else {}
+        elif pend and not last.get("steam"):
+            pend["enable"] = True  # first write: Steam creates the game's profile and loads it a moment later
         _set_last(appid, steam_pending=pend)
         self._steam_sync(appid)
 
@@ -2719,7 +2736,7 @@ class Plugin:
         last = _get_last(appid) or {}
         if "steam_pending" not in last and "steam" not in last:
             # limits saved by an older version (gamescope's limit, SteamOS Manager): into the Steam profile once
-            w = _native_get().get(str(appid)) if self._power_backend() == "steamos-manager" else None
+            w = self._som_mine(appid)
             if w or last.get("fps_cap"):
                 want = {"watts": int(w)} if w else {}
                 if last.get("fps_cap"):
@@ -2738,12 +2755,25 @@ class Plugin:
         if d.get("player"):
             if not (_get_last(appid) or {}).get("steam"):
                 return True  # a profile SweetSpot doesn't keep
-            if not (self._power_backend() == "steamos-manager" and not _panel_active() and _native_get().get(str(appid))):
+            if not self._som_mine(appid):
                 d.pop("watts", None)  # the power limit isn't SweetSpot's here (Power Control, or none of its own)
             if d.get("watts") is None and d.get("fps") is None:
                 return True
         last = _get_last(appid) or {}
         pend = dict(last.get("steam_pending") or {})
+        pend.pop("enable", None)
+        if d.get("lab"):
+            # a lab try: the saved limit goes back to the profile when the lab ends, or at the next sync
+            saved = self._som_mine(appid)
+            before = last.get("lab_prev")
+            if before is None and d.get("prev") is not None:
+                before = int(d["prev"])  # what the game's profile had before the first try
+                _set_last(appid, lab_prev=before)
+            back = int(saved) if saved else before
+            if back is not None:
+                pend["watts"] = back
+            _set_last(appid, steam_pending=pend)
+            return True
         if d.get("off"):
             st, pend = {}, {}
         else:
@@ -2752,7 +2782,7 @@ class Plugin:
                 for k in ("watts", "fps"):
                     if k in d and pend.get(k) == d[k]:
                         pend.pop(k)
-        _set_last(appid, steam=st, steam_pending=pend)
+        _set_last(appid, steam=st, steam_pending=pend, **({"lab_prev": None} if "watts" in d else {}))
         ses = getattr(self, "_sessions", {}).get(appid)
         if d.get("player"):
             if ses is not None and d.get("watts") is not None and not ses.get("lab"):
@@ -2778,6 +2808,9 @@ class Plugin:
             if w:
                 if ses is not None:
                     ses.update(power_w=int(w), power_user=False)
+                if self._power_backend() == "steamos-manager":
+                    self._steam_want(int(appid), watts=int(w))
+                    return True
                 return await asyncio.to_thread(self._native_write, w, int(appid))
             await asyncio.to_thread(self._power_off, int(appid))
             return True
@@ -3046,8 +3079,6 @@ class Plugin:
                 except Exception as e:
                     decky.logger.error(f"Learning {appid}, restoring after exit: {e}")
             return
-        if CAP_MARK.exists() and not (set(getattr(self, "_sessions", {})) - {appid}):
-            _gamescope_cap(0)
         if self._tdp_base is not None:
             await asyncio.to_thread(self._power_reconcile, appid)
         if getattr(self, "_power_dirty", 0):
@@ -3144,6 +3175,10 @@ class Plugin:
             self._tdp_base = json.loads(POWER_BASE.read_text()).get("base")
         except (OSError, ValueError):
             pass
+        if self._tdp_base is not None and await asyncio.to_thread(self._power_backend) == "steamos-manager":
+            # left by an older version: with SteamOS Manager the limits live in each game's Steam profile now
+            self._tdp_base = None
+            POWER_BASE.unlink(missing_ok=True)
         if self._tdp_base is not None:
             asyncio.get_event_loop().create_task(self._restore_stale_base())
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())

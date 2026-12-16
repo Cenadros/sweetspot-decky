@@ -22,8 +22,9 @@ const F_TDP_ON = 22001; // steamos_tdp_limit_enabled
 const F_TDP = 22002; // steamos_tdp_limit
 const STEAM_UI = 769; // current_game_id with no game on screen
 
-/** watts / fps: write them (fps 0 = no limit); off: back to the profile every game shares. */
-type Want = { watts?: number; fps?: number; off?: boolean };
+/** watts / fps: write them (watts 0 = power limit off, fps 0 = no limit); off: back to the profile every game
+ * shares; enable: the game's per-game profile isn't on yet; lab: a lab try (not the game's value). */
+type Want = { watts?: number; fps?: number; off?: boolean; enable?: boolean; lab?: boolean };
 
 const steamWritten = callable<[appid: number, data: string], boolean>("steam_written");
 
@@ -32,7 +33,7 @@ const wanted = new Map<number, Want>();
 let current = 0; // the game whose profile Steam has loaded (0: none)
 let loading = false; // Steam said which game is on screen but hasn't sent its settings yet
 let loadTimer: ReturnType<typeof setTimeout> | undefined;
-let profileOn = 0; // game whose per-game profile we turned on in this session: its values can go in now
+let enabled = 0; // game whose per-game profile we just turned on: its values go in once Steam has loaded it
 let ours = new Map<number, number>(); // field -> value we wrote in this game's session (not the player's)
 const handles: { unregister(): void }[] = [];
 const seen = { settings: 0, perf: 0, err: "" };
@@ -101,26 +102,31 @@ function flush() {
   const appid = current;
   if (w.off) {
     wanted.delete(appid);
-    profileOn = 0;
     perGameProfile(appid, false);
     ours = new Map();
     steamWritten(appid, JSON.stringify({ off: true })).catch(() => {});
     return;
   }
-  if (profileOn !== appid) {
+  if (w.enable && enabled !== appid) {
     // Turning it on makes Steam load the game's own profile (new: a copy of the shared one) a moment later;
-    // written before that, our values would land in the shared one
+    // written before that, our values would land in the shared one. Wait for those settings.
     perGameProfile(appid, true);
-    profileOn = appid;
-    wait(1500);
+    enabled = appid;
+    wait(5000);
     return;
   }
+  perGameProfile(appid, true); // already on: Steam does nothing
   wanted.delete(appid);
-  const done: Record<string, number> = {};
+  const done: Record<string, any> = {};
   if (w.watts != null) {
-    setSetting(F_TDP_ON, 1);
-    setSetting(F_TDP, w.watts);
+    if (w.lab) done.prev = settings.get(F_TDP_ON) === 1 ? settings.get(F_TDP) ?? null : 0;
+    if (w.watts === 0) setSetting(F_TDP_ON, 0);
+    else {
+      setSetting(F_TDP_ON, 1);
+      setSetting(F_TDP, w.watts);
+    }
     done.watts = w.watts;
+    if (w.lab) done.lab = true;
   }
   if (w.fps != null) {
     // no limit: the screen's refresh rate, like Steam's slider at its top
@@ -160,9 +166,12 @@ function onSettings(buf: ArrayBuffer) {
   // it only for games whose profile SweetSpot wrote)
   if (!current) return;
   const d: Record<string, number> = {};
-  if (changed.includes(F_TDP) && settings.get(F_TDP) !== ours.get(F_TDP)) {
-    d.watts = settings.get(F_TDP)!;
-    ours.set(F_TDP, d.watts);
+  const wattsNow = settings.get(F_TDP_ON) === 0 ? 0 : settings.get(F_TDP)!;
+  const oursW = ours.get(F_TDP_ON) === 0 ? 0 : ours.get(F_TDP);
+  if ((changed.includes(F_TDP) || changed.includes(F_TDP_ON)) && wattsNow !== oursW) {
+    d.watts = wattsNow; // 0: the player switched Steam's power limit off
+    ours.set(F_TDP_ON, wattsNow ? 1 : 0);
+    if (wattsNow) ours.set(F_TDP, wattsNow);
   }
   const fpsNow = settings.get(F_FPS_OFF) === 1 ? settings.get(F_REFRESH) ?? 0 : settings.get(F_FPS) ?? 0;
   if ((changed.includes(F_FPS) || changed.includes(F_FPS_OFF)) && fpsNow !== ours.get(F_FPS)) {
@@ -179,7 +188,7 @@ function onPerfState(buf: ArrayBuffer) {
   if (game === current) return;
   current = game;
   ours = new Map();
-  profileOn = 0;
+  enabled = 0;
   // Steam sends the game's settings right after this; written before them, ours would land in the previous ones
   wait(3000);
 }

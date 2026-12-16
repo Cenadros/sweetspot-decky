@@ -277,7 +277,12 @@ applies them from then on, after resume too; other games keep their own or the s
 30 FPS held in the race on the Deck, Stardew Valley kept its 8 W, 40 FPS exactly on the Ally X. If the player moves
 Steam's sliders, the value is saved in the game's profile like any Steam change: SweetSpot never writes over it,
 shows it as "Yours" and the game is no longer optimized until the next Optimize. Removing SweetSpot's limits turns
-the game's per-game profile off (back to the shared one). With Power Control on, the watts stay with Power Control.
+the game's per-game profile off (back to the shared one); removing only the watts switches the power limit off in
+the game's profile. With Power Control on, the watts stay with Power Control. The first write waits until Steam has
+created and loaded the game's profile, so nothing lands in the shared one (checked: the shared 60 FPS / 8 W stayed
+through creating, using and removing a game's profile, with the game open or closed). Lab tries are not kept: the
+saved value (or what the profile had before) goes back when the lab ends or at the next launch. Non-Steam shortcuts
+have no FPS limit for now (Steam keys their profile by a 64-bit game id).
 
 ## FPS limit
 
