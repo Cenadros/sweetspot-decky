@@ -1848,6 +1848,10 @@ class Plugin:
             "running": await asyncio.to_thread(_game_running, appid),
             "known_locations": await asyncio.to_thread(_known_locations, appid),
             "last_applied": _get_last(appid),
+            # The game's goal: remembered once chosen; the first time, from the situation (battery or plugged in)
+            "goal": (_get_last(appid) or {}).get("goal_key") or (_get_last(appid) or {}).get("preset") or
+                    ("bateria" if _situation() == "bateria" else "calidad"),
+            "gfx_pending": (_get_last(appid) or {}).get("gfx_pending"),
             "situation": _suggest(appid, profile),
             "diffs": await asyncio.to_thread(
                 lambda: {k: _diff_rows(appid, v) for k, v in ((profile or {}).get("presets") or {}).items()
@@ -1899,9 +1903,48 @@ class Plugin:
     async def game_status(self, appid: int) -> dict:
         """Lightweight status for the game page button (no network or searches)."""
         profile = await asyncio.to_thread(_load_profile, appid)
+        last = _get_last(appid) or {}
+        panel = last.get("panel")
+        gfx, checkable = await asyncio.to_thread(_optimized_preset, appid)
+        if panel and panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
+            panel = {**panel, "state": "not_optimized"}  # a setting changed since the panel last looked
         return {"has_profile": bool(profile and any((profile.get("presets") or {}).get(p, {}).get("files")
                                                      for p in PRESETS)),
-                "last_applied": _get_last(appid)}
+                "last_applied": last, "panel": panel, "gfx_optimized": gfx}
+
+    async def list_games(self) -> list:
+        """The games SweetSpot knows (applied, played or with a profile), with the state the panel last saw: the
+        panel's list when no game is chosen."""
+        def run():
+            ids = set()
+            for f in APPLIED_DIR.glob("*.last.json"):
+                if f.name.split(".")[0].isdigit():
+                    ids.add(int(f.name.split(".")[0]))
+            try:
+                ids |= {int(a) for a in json.loads(SESSIONS.read_text()) if str(a).isdigit()}
+            except (OSError, ValueError):
+                pass
+            out = []
+            for a in ids:
+                last = _get_last(a) or {}
+                if not last and not _load_profile(a):
+                    continue
+                panel = last.get("panel")
+                gfx, checkable = _optimized_preset(a)
+                if panel and panel.get("state") == "optimized" and checkable and gfx != panel.get("goal"):
+                    panel = {**panel, "state": "not_optimized"}
+                out.append({"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
+                            "goal": last.get("goal_key") or last.get("preset")})
+            return out
+        return await asyncio.to_thread(run)
+
+    async def set_panel_state(self, appid: int, state: dict) -> bool:
+        """The state the panel computed (optimized or not, for which goal): the library label, the game list and
+        the launch notice say the same as the panel."""
+        keep = {k: state.get(k) for k in ("state", "goal", "todo", "known", "total")}
+        if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
+            _set_last(appid, panel={**keep, "at": int(time.time())})
+        return True
 
     async def set_fps_cap(self, appid: int, fps) -> bool:
         """FPS limit for this game: set when it starts and cleared when it closes. Immediately if it is already running."""
@@ -1914,6 +1957,21 @@ class Plugin:
     async def set_goal(self, appid: int, fps, hours) -> bool:
         """What the user wants for this game: FPS and, optionally, battery hours."""
         _set_last(appid, goal={"fps": int(fps) if fps else None, "hours": float(hours) if hours else None})
+        return True
+
+    async def set_game_goal(self, appid: int, goal: str) -> bool:
+        """The player's goal for this game (Battery, Balanced or Quality). Remembered; changes nothing by itself."""
+        if goal not in PRESETS:
+            return False
+        _set_last(appid, goal_key=goal)
+        return True
+
+    async def queue_graphics(self, appid: int, preset) -> bool:
+        """Optimize with the game running: its graphics are written as soon as it has fully closed (games read their
+        settings only at startup). None cancels."""
+        if preset is not None and preset not in PRESETS:
+            return False
+        _set_last(appid, gfx_pending=preset)
         return True
 
     async def set_target(self, appid: int, preset: str, fps) -> bool:
@@ -2448,6 +2506,9 @@ class Plugin:
             match, checkable = await asyncio.to_thread(_optimized_preset, appid)
             if not checkable:
                 return  # its goals can't be checked in the file: saying "not optimized" would be wrong
+            panel = last.get("panel") or {}
+            if match and panel and (panel.get("goal") != match or panel.get("state") != "optimized"):
+                match = None  # graphics match, but the panel saw power or FPS still to change
             await self._notice(appid, {"kind": "status", "preset": match or last.get("preset"), "ok": bool(match),
                                        "fps": last.get("fps_cap"), "watts": ses.get("power_w")})
         except Exception as e:
@@ -2838,6 +2899,16 @@ class Plugin:
             self._close_session(appid)
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
+        pend = (_get_last(appid) or {}).get("gfx_pending")
+        if pend:
+            _set_last(appid, gfx_pending=None)
+            try:
+                r = await self.apply_graphics(appid, pend)
+                decky.logger.info(f"Graphics queued for {appid} ({pend}): {r}")
+                await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": pend,
+                                           "error": r.get("error")})
+            except Exception as e:
+                decky.logger.error(f"Queued graphics {appid}: {e}")
         try:
             await self._check_graphics(appid)
         except Exception as e:

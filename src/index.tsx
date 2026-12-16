@@ -42,16 +42,11 @@ import * as launchMerge from "./launch";
 import { LabResult, LabState, cancelLab, labState, onLab, fpsWindows, runTdpSearch } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import {
-  FaBalanceScale,
-  FaBatteryHalf,
-  FaBolt,
   FaCheck,
   FaCheckCircle,
   FaChevronDown,
-  FaHandPaper,
   FaExclamationTriangle,
   FaInfoCircle,
-  FaStar,
 } from "react-icons/fa";
 
 // ------------------------------------------------------------------ types
@@ -114,14 +109,6 @@ interface Device {
 }
 
 // Display names of the devices bundled profiles can be made for
-const DEVICE_NAMES: Record<string, string> = {
-  rog_ally_x: "ROG Ally X",
-  rog_ally: "ROG Ally",
-  steam_deck_lcd: "Steam Deck LCD",
-  steam_deck_oled: "Steam Deck OLED",
-  legion_go: "Legion Go",
-  legion_go_s: "Legion Go S",
-};
 /** Name for texts about this handheld (the Ally X, where the lab was built, until the device is known). */
 const deviceName = () => deviceCache?.name ?? "ROG Ally X";
 /** Steam owns the power limits here (Steam Deck): SweetSpot only recommends the watts. */
@@ -129,6 +116,8 @@ const steamTdp = (dev: Device | null) => dev?.tdp_backend === "steam";
 
 interface GameInfo {
   appid: number;
+  goal?: string;
+  gfx_pending?: string | null;
   profile: Profile | null;
   protondb: { tier?: string; trendingTier?: string; total?: number; confidence?: string } | null;
   backups: string[];
@@ -158,17 +147,22 @@ const getGame = callable<[appid: number], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
-const setGoal = callable<[appid: number, fps: number | null, hours: number | null], boolean>("set_goal");
-const setTarget = callable<[appid: number, preset: string, fps: number | null], boolean>("set_target");
+type PanelState = { state: "optimized" | "not_optimized" | "learning" | "to_learn"; goal: string; todo: number; known: number; total: number };
+const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
+const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_goal");
+// Optimize with the game open: graphics are written by the backend as soon as it has fully closed
+const queueGraphics = callable<[appid: number, preset: string | null], boolean>("queue_graphics");
 // Decimals in the UI locale
 const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 1 }));
 // Number as-is, with a decimal comma in Spanish
 const decStr = (n: number) => (lang === "es" ? String(n).replace(".", ",") : String(n));
-const TARGET_CHOICES = [30, 40, 45, 60, 90];
 const getDevice = callable<[], Device>("get_device");
 let deviceCache: Device | null = null;
-/** FPS targets the screen can show (all of them until the device is known). */
-const fpsChoices = (dev: Device | null) => TARGET_CHOICES.filter((f) => !dev || f <= dev.max_hz);
+/** The player's goals (docs/USER_JOURNEY.md, "Words"). */
+const GOALS: PresetKey[] = ["bateria", "equilibrado", "calidad"];
+/** Each goal's FPS target, from one ladder for every device: 60 Hz screens 30 · 40 · 40, faster ones 40 · 60 · 60. */
+const goalFps = (k: PresetKey, dev: Device | null) =>
+  (dev?.max_hz ?? 60) < 90 ? (k === "bateria" ? 30 : 40) : k === "bateria" ? 40 : 60;
 const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
   "apply_graphics"
 );
@@ -358,11 +352,6 @@ function labDate(s: string): string {
 }
 
 /** "6 of 8 kept" only when SweetSpot knows the game's settings (checked or learned); otherwise "file unchanged". */
-function keptText(last: { verified: number | null; total: number; confidence?: string }): string {
-  const sure = last.confidence === "checked" || last.confidence === "learned";
-  return t(sure ? "status.verified" : "status.unchanged", { n: last.verified ?? 0, total: last.total });
-}
-
 function dmDate(s: string): string {
   const m = /^(\d{2})\/(\d{2})(,? .*)?$/.exec(s ?? "");
   return m && lang !== "es" ? `${m[2]}/${m[1]}${m[3] ?? ""}` : s;
@@ -391,8 +380,6 @@ const TIER_LABEL: Record<string, string> = {
   pending: t("tier.pending"),
 };
 
-const small: React.CSSProperties = { fontSize: "12px", lineHeight: "16px", opacity: 0.85 };
-
 // ------------------------------------------------------------------- UI
 
 function Content() {
@@ -403,9 +390,21 @@ function Content() {
   const [launchSaved, setLaunchSaved] = useState(false);
   const [presetIdx, setPresetIdx] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [nUnknown, setNUnknown] = useState(0);
+  // The panel's state, sent to the backend for the library label, the game list and the launch notice
+  const panelSent = useRef("");
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState } | null>(null);
+  useEffect(() => {
+    if (!panelToSend) return;
+    const k = JSON.stringify(panelToSend);
+    if (k === panelSent.current) return;
+    panelSent.current = k;
+    setPanelState(panelToSend.appid, panelToSend.s).catch(() => {});
+  }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
+  const [pdcLoaded, setPdcLoaded] = useState<number | null>(null); // the game whose power data have arrived
   const [pdcPending, setPdcPending] = useState<TdpPending | null>(null);
   const [measured, setMeasured] = useState<PdcMeasured | null>(null);
   const [battery, setBattery] = useState<Battery | null>(null);
@@ -449,6 +448,7 @@ function Content() {
     ]);
     if (currentAppId() !== id) return; // arrived late: you are already on another game
     setPdc(t);
+    setPdcLoaded(id);
     setPdcPending((pend as any)?.[String(id)] ?? null);
     setPdcTokens(toks);
     setMeasured(m);
@@ -468,13 +468,9 @@ function Content() {
     setDynamic(g.i18n);
     setInfo(g);
     if (!userPicked || fresh) {
-      const m = PRESETS.findIndex((k) => {
-        const d = g.diffs?.[k];
-        return d && d.some((r) => !r.manual) && d.every((r) => r.manual || !r.changed);
-      });
-      const l = g.last_applied ? PRESETS.indexOf(g.last_applied.preset as PresetKey) : -1;
-      if (m >= 0) setPresetIdx(m);
-      else if (l >= 0) setPresetIdx(l);
+      // The game's goal (remembered; the first time from the situation). An old "Performance" counts as Balanced.
+      const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : "equilibrado") as PresetKey;
+      setPresetIdx(PRESETS.indexOf(gk));
     }
     setDetails(d);
     setCustomTools(tools);
@@ -511,6 +507,7 @@ function Content() {
     if (!id) return;
     if (id !== appid) {
       setInfo(null);
+      setNUnknown(0);
       setTdpDraft(null);
       setAutoMode(null);
       setUserPicked(false); // the profile choice belonged to the previous game
@@ -535,15 +532,7 @@ function Content() {
     return () => reg?.unregister();
   }, [qamVisible, switchTick]);
 
-  if (!appid) {
-    return (
-      <PanelSection title="SweetSpot">
-        <PanelSectionRow>
-          <div style={small}>{t("noGame")}</div>
-        </PanelSectionRow>
-      </PanelSection>
-    );
-  }
+  if (!appid) return <GameList />;
 
   if (!info || !details) {
     return (
@@ -558,8 +547,7 @@ function Content() {
   const p = info.profile;
   const preset: PresetKey = PRESETS[presetIdx];
   const pr = p?.presets?.[preset];
-  // Bundled profile tuned on another handheld (auto and research profiles are made on this one)
-  const otherDevice = p?.device && dev && p.device !== dev.id ? DEVICE_NAMES[p.device] ?? p.device : null;
+  const recFps: number | null = goalFps(preset, dev);
   const rec = p?.proton?.recommended ?? "";
   const recIsCustom = rec && !rec.startsWith("proton_") && !OFFICIAL_TOOL_NAMES[rec];
   const recMissing = recIsCustom && !customTools.includes(rec);
@@ -574,7 +562,7 @@ function Content() {
   // Lab result valid for each profile's current target
   const labFor = (k: PresetKey) => {
     const l = lab[k];
-    return l && l.target === p?.presets?.[k]?.target_fps ? l : undefined;
+    return l && l.target === goalFps(k, dev) ? l : undefined;
   };
   // Recommended TDP: the one the lab measured; otherwise the profile's (or less if Panel saw it has power to spare)
   const tdpMeasuredApplies =
@@ -615,12 +603,7 @@ function Content() {
     const a = sp && sp.min >= 5 ? sp.w : apuUse(k); // actual APU watts in your sessions
     return a == null ? null : { w: Math.round((baseW + a) * 10) / 10, measured: false };
   };
-  const hoursFor = (k: PresetKey) => {
-    const d = drawFor(k);
-    return d && battery?.full_wh ? battery.full_wh / d.w : null;
-  };
   const useAuto = !pdc?.native && (autoMode ?? !!pdc?.auto);
-  const recFps = pr?.target_fps ?? null;
   const tdpOk =
     !pdc ||
     !recTdp ||
@@ -629,81 +612,9 @@ function Content() {
       : pdc.own && (useAuto ? pdc.auto && pdc.targetFps === recFps : !pdc.auto && pdc.watts === recTdp));
   const tdpTodo = !!pdc && pdc.writable && !!recTdp && !tdpOk && (!useAuto || !!recFps);
 
-  const applied = info.last_applied?.preset as PresetKey | undefined;
   const curW = pdcPending?.watts ?? (pdc?.own ? pdc.watts : null);
 
-  // ===== Game goal → single answer (is it possible? with what?) =====
-  const goal = (info.last_applied as any)?.goal as { fps: number | null; hours: number | null } | undefined;
-  const goalK = applied ?? (info.can_apply_graphics ? undefined : preset); // no settings file: the chosen profile
-  const G = goal?.fps ?? (goalK ? p?.presets?.[goalK]?.target_fps : null) ?? null;
-  const goalH = goal?.hours ?? null;
-  // Without a settings file graphics are not changed: only the current profile counts (TDP + limit)
-  const gfx = !!info.can_apply_graphics;
-  const QUALITY_ORDER: PresetKey[] = gfx ? ["calidad", "equilibrado", "rendimiento", "bateria"] : [applied ?? preset];
-  const hasK = (k: PresetKey) => !!p?.presets?.[k] && (!gfx || !!p.presets[k]!.files?.length);
-  const gName = (k: PresetKey) => (gfx ? t("goal.gfx.preset", { preset: PRESET_LABEL[k] }) : t("goal.gfx.current"));
-  // does profile k reach G FPS? using the lab steps (FPS at each TDP) and the play sessions
-  const canDo = (k: PresetKey): { yes: boolean; w?: number; fps?: number; src: string } | null => {
-    if (!G || !hasK(k)) return null;
-    const L = lab[k];
-    if (L?.steps?.length) {
-      const good = L.steps.filter((st) => st.fps >= G * 0.97 && st.low >= G * 0.85).map((st) => st.watts);
-      if (good.length) return { yes: true, w: Math.min(...good), src: t("goal.src.lab") };
-      const top = L.steps.reduce((a, b) => (b.watts > a.watts ? b : a));
-      if (top.watts >= (pdc?.max ?? 25) - 1) return { yes: false, fps: top.fps, src: t("goal.src.lab") };
-    }
-    const S = ses?.presets?.[k] ?? (gfx ? undefined : (ses?.presets as any)?.sin_perfil);
-    const capT = p!.presets![k]!.target_fps ?? 999; // the profile had its own FPS limit
-    if (S && S.min >= 5) {
-      if (S.fps >= G * 0.95 && S.low >= G * 0.8) {
-        // the APU usually draws a bit more than the set TDP: if it matches the profile's TDP, that is the TDP
-        const tdp = p!.presets![k]!.tdp_w;
-        const w = tdp && S.w <= tdp + 3 ? tdp : Math.ceil(S.w);
-        return { yes: true, w, src: t("goal.src.played", { min: S.min }) };
-      }
-      if (S.fps < G * 0.9 && capT >= G && S.w >= (pdc?.max ?? 25) - 2)
-        return { yes: false, fps: S.fps, src: t("goal.src.played", { min: S.min }) };
-    }
-    return null;
-  };
-  const hoursAt = (w: number) => (battery?.full_wh ? battery.full_wh / (baseW + w) : null);
-  const onBattery = info.situation?.situation === "bateria" || !!goalH;
-  const goalAnswer = (() => {
-    if (!G) return null;
-    const res = QUALITY_ORDER.map((k) => ({ k, r: canDo(k) })).filter((x) => hasK(x.k));
-    const yes = res.filter((x) => x.r?.yes) as { k: PresetKey; r: { yes: true; w: number; src: string } }[];
-    const no = res.filter((x) => x.r && !x.r.yes);
-    const unknown = res.filter((x) => !x.r);
-    if (yes.length) {
-      // plugged in: the best image that reaches it; on battery/hours: the one that draws least (and fits the hours)
-      const byW = [...yes].sort((a, b) => a.r.w - b.r.w);
-      let pick = onBattery ? byW[0] : yes[0];
-      if (goalH) {
-        const fit = yes.find((y) => (hoursAt(y.r.w) ?? 0) >= goalH - 0.1); // 6 min margin: rounding
-        pick = fit ?? byW[0];
-      }
-      const alt = onBattery ? yes[0] : byW[0];
-      const better = onBattery ? undefined : unknown.find((u) => QUALITY_ORDER.indexOf(u.k) < QUALITY_ORDER.indexOf(pick.k));
-      return { kind: "yes" as const, pick, alt: alt.k !== pick.k ? alt : null, better: better?.k };
-    }
-    if (unknown.length) {
-      // first the one you already have applied; otherwise the lightest unmeasured one (best chance of reaching it)
-      const mine = unknown.find((u) => u.k === applied);
-      const tryK = mine ?? [...unknown].reverse()[0];
-      return { kind: "unknown" as const, tryK: tryK.k, no, mine: !!mine };
-    }
-    const best = no.reduce((a, b) => ((b.r as any).fps > (a.r as any).fps ? b : a));
-    return { kind: "no" as const, best: best.k, maxFps: (best.r as any).fps as number };
-  })();
-  const doGoal = async (fps: number | null, hours: number | null) => {
-    await setGoal(appid, fps, hours);
-    await reload(appid);
-  };
-  const doApplyGoal = async (k: PresetKey, w: number | null) => {
-    if (G) await setTarget(appid, k, G);
-    await doApplyPreset(k, w);
-  };
-  const goalPick = !!p?.presets;
+
   // Battery life per profile: battery + measured/estimated draw (does not need Panel)
   const autonUi = () => (battery?.full_wh && PRESETS.some((k) => drawFor(k)) && (
                 <div className="aa-auton">
@@ -723,126 +634,6 @@ function Content() {
                   )}
                 </div>
               ));
-  const goalUi = () => goalPick ? (
-    <div className="aa-card aa-pane">
-      <div className="aa-sub">{t("goal.title")}</div>
-      <Focusable className="aa-goal" flow-children="row">
-        <span className="aa-goal-k">FPS</span>
-        {fpsChoices(dev).map((f) => (
-          <Focusable key={f} className={"aa-chip" + (G === f ? " aa-chip-on" : "")}
-            onActivate={() => doGoal(f, goalH)} onClick={() => doGoal(f, goalH)}>
-            {f}
-          </Focusable>
-        ))}
-      </Focusable>
-      {battery?.full_wh && (
-        <Focusable className="aa-goal" flow-children="row">
-          <span className="aa-goal-k">{t("goal.onBattery")}</span>
-          {[null, 2, 3, 4].map((h) => (
-            <Focusable key={String(h)} className={"aa-chip" + (goalH === h ? " aa-chip-on" : "")}
-              onActivate={() => doGoal(G, h)} onClick={() => doGoal(G, h)}>
-              {h ? `${h} h` : t("goal.anyHours")}
-            </Focusable>
-          ))}
-        </Focusable>
-      )}
-      <div className="aa-sub">{t("goal.canDo")}</div>
-      {!G ? (
-        <div className="aa-note aa-pad">{t("goal.pickFps")}</div>
-      ) : goalAnswer?.kind === "yes" ? (() => {
-        const { pick, alt, better } = goalAnswer;
-        const h = hoursAt(pick.r.w);
-        const isOn = (gfx ? applied === pick.k && matching === pick.k : true) && (!pdc || curW === pick.r.w) && p?.presets?.[pick.k]?.target_fps === G && (!capOk || (info as any).fps_cap?.value === G);
-        return (
-          <>
-            <div className="aa-note aa-pad">
-              <b>{t("goal.yes")}</b>{" "}
-              {t(h ? "goal.yes.bodyHours" : "goal.yes.body", {
-                fps: G, gfx: gName(pick.k), w: pick.r.w, h: h ? fmtHours(h) : null, src: pick.r.src,
-              })}
-              {goalH && h != null && h < goalH - 0.1 ? ` ${t("goal.yes.short", { h: goalH })}` : ""}
-            </div>
-            {capOk && (
-              <div className="aa-note aa-pad aa-dim">
-                {(info as any).fps_cap?.value === G
-                  ? t("goal.cap.active", { fps: G })
-                  : t("goal.cap.willApply", { fps: G })}
-              </div>
-            )}
-            {isOn ? (
-              <div className="aa-done"><FaCheckCircle size={16} /><span>{t("goal.alreadyApplied")}</span></div>
-            ) : (
-              <DialogButton className="aa-primary" disabled={busy} onClick={() => doApplyGoal(pick.k, pick.r.w)}>
-                {gfx
-                  ? t("goal.apply.preset", { preset: PRESET_LABEL[pick.k], w: pick.r.w })
-                  : t("goal.apply.noGfx", { w: pick.r.w, fps: G })}
-              </DialogButton>
-            )}
-            {alt && (
-              <DialogButton className="aa-secondary" disabled={busy} onClick={() => doApplyGoal(alt.k, alt.r.w)}>
-                {t(onBattery ? "goal.alt.betterImage" : "goal.alt.lessPower", { preset: PRESET_LABEL[alt.k], w: alt.r.w })}
-              </DialogButton>
-            )}
-            {better && (
-              <DialogButton className="aa-secondary" disabled={busy} onClick={() => doApplyGoal(better, pdc?.max ?? null)}>
-                {t("goal.better", { preset: PRESET_LABEL[better], fps: G })}
-              </DialogButton>
-            )}
-          </>
-        );
-      })() : goalAnswer?.kind === "unknown" ? (
-        <>
-          <div className="aa-note aa-pad">
-            <b>{t("goal.unknown")}</b>{" "}
-            {goalAnswer.no.length
-              ? `${goalAnswer.no
-                  .map((x) => t("goal.unknown.short", { preset: PRESET_LABEL[x.k], fps: Math.round((x.r as any).fps) }))
-                  .join("; ")}. `
-              : ""}
-            {!gfx
-              ? t("goal.unknown.noGfx")
-              : t(goalAnswer.mine ? "goal.unknown.mine" : "goal.unknown.try", { preset: PRESET_LABEL[goalAnswer.tryK] })}
-          </div>
-          {goalAnswer.mine || !gfx ? (
-            p?.presets?.[goalAnswer.tryK]?.target_fps !== G || (capOk && (info as any).fps_cap?.value !== G) ? (
-              <DialogButton className="aa-primary" disabled={busy} onClick={() => doApplyGoal(goalAnswer.tryK, null)}>
-                {gfx
-                  ? t("goal.setToMeasure.preset", { preset: PRESET_LABEL[goalAnswer.tryK], fps: G })
-                  : t("goal.setToMeasure.noGfx", { fps: G })}
-              </DialogButton>
-            ) : (
-              <DialogButton className="aa-secondary" onClick={() => setTab("medir")}>
-                {t("goal.goMeasure")}
-              </DialogButton>
-            )
-          ) : (
-            <DialogButton className="aa-primary" disabled={busy}
-              onClick={() => doApplyGoal(goalAnswer.tryK, pdc?.max ?? null)}>
-              {t("goal.tryPreset", { preset: PRESET_LABEL[goalAnswer.tryK], fps: G })}
-            </DialogButton>
-          )}
-        </>
-      ) : goalAnswer?.kind === "no" ? (() => {
-        const lower = fpsChoices(dev).filter((x) => x <= goalAnswer.maxFps).pop();
-        return (
-          <>
-            <div className="aa-note aa-pad">
-              <b>{t("goal.no")}</b>{" "}
-              {gfx
-                ? t("goal.no.gfx", { fps: Math.round(goalAnswer.maxFps), preset: PRESET_LABEL[goalAnswer.best] })
-                : t("goal.no.noGfx", { fps: Math.round(goalAnswer.maxFps) })}
-            </div>
-            {lower && (
-              <DialogButton className="aa-secondary" disabled={busy} onClick={() => doGoal(lower, goalH)}>
-                {t("goal.settle", { fps: lower })}
-              </DialogButton>
-            )}
-          </>
-        );
-      })() : null}
-    </div>
-  ) : null;
-
   // Applies a profile's graphics (if the game is closed) and TDP in one step
   // The game's FPS limit = its target (null removes it)
   const capOk = !!(info as any)?.fps_cap?.available;
@@ -852,32 +643,52 @@ function Content() {
     const pt = pdc?.own && pdc.auto ? pdc.targetFps : null;
     await setFpsCap(appid, fps != null && pt && fps < pt ? pt : fps);
   };
-  const doApplyPreset = async (k: PresetKey, w: number | null) => {
+  // Optimize: graphics (now if the game is closed, at its close if it's open), power limit and FPS limit, at once.
+  // apply_graphics keeps a copy of the game's settings first.
+  const doOptimize = async () => {
     setBusy(true);
+    let queued = false;
     try {
-      setUserPicked(true);
-      setPresetIdx(PRESETS.indexOf(k));
-      if (info.can_apply_graphics && (k !== applied || matching !== k)) {
-        if (info.running) {
-          toaster.toast({ title: "SweetSpot", body: t("toast.closeForGfx", { preset: PRESET_LABEL[k] }) });
-        } else if (info.can_apply_graphics) {
-          const r = await applyGraphics(appid, k);
+      await setGameGoal(appid, preset).catch(() => {});
+      if (info.can_apply_graphics && nChanged > 0) {
+        if (info.running) queued = await queueGraphics(appid, preset).catch(() => false);
+        else {
+          const r = await applyGraphics(appid, preset);
           if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? t("toast.gfxFailed") });
         }
       }
-      if (w) await doSaveTdp(w, null, true);
-      await doFpsCap(G ?? p?.presets?.[k]?.target_fps ?? null);
+      if (tdpTodo) await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
+      await doFpsCap(recFps);
       toaster.toast({
         title: "SweetSpot",
-        body:
-          t(w && pdc ? "toast.appliedW" : "toast.applied", { preset: PRESET_LABEL[k], w, game: appName(appid) }) +
-          (w && !pdc ? ` ${t(steamTdp(dev) ? "toast.applied.steamTdp" : "toast.applied.noPdc", { w })}` : ""),
+        body: t(queued ? "v8.toast.queued" : "v8.toast.optimized", { game: appName(appid), goal: PRESET_LABEL[preset] }),
       });
     } finally {
       setBusy(false);
       await reload(appid);
     }
   };
+  const doPickGoal = async (k: PresetKey) => {
+    setUserPicked(true);
+    setPresetIdx(PRESETS.indexOf(k));
+    await setGameGoal(appid, k).catch(() => {});
+    // A queued graphics write was for the previous goal: the player presses Optimize again for this one
+    if (info.gfx_pending && info.gfx_pending !== k) await queueGraphics(appid, null).catch(() => {});
+  };
+  const doRestoreMine = () =>
+    showModal(
+      <ConfirmModal
+        strTitle={t("v8.restore")}
+        strDescription={t("v8.restore.desc", { game: appName(appid) })}
+        strOKButtonText={t("v8.restore")}
+        strCancelButtonText={t("common.cancel")}
+        bDestructiveWarning
+        onOK={async () => {
+          await queueGraphics(appid, null).catch(() => {});
+          await doRestoreGraphics();
+        }}
+      />
+    );
 
   // ----- actions
 
@@ -910,52 +721,6 @@ function Content() {
     toaster.toast({ title: "SweetSpot", body: t("toast.launch.restored") });
     await reload(appid);
   };
-
-  const doGraphics = async (): Promise<boolean> => {
-    const r = await applyGraphics(appid, preset);
-    toaster.toast({
-      title: "SweetSpot",
-      body: r.ok ? t("toast.gfx.applied", { preset: PRESET_LABEL[preset], n: r.files }) : r.error ?? t("common.error"),
-    });
-    return r.ok;
-  };
-
-  const doAll = () =>
-    showModal(
-      <ConfirmModal
-        strTitle={t("modal.optimize.title", { game: appName(appid) })}
-        strDescription={t("modal.optimize.desc", {
-          preset: PRESET_LABEL[preset],
-          items: [
-            !protonOk && p?.proton && t("modal.optimize.compat", { tool: toolLabel(p.proton.use ? rec : "") }),
-            !launchOk && t("modal.optimize.launch"),
-            info.can_apply_graphics && t("modal.optimize.gfx"),
-            tdpTodo &&
-              t(pdc?.native ? "modal.optimize.tdp.native" : "modal.optimize.tdp.pdc", {
-                val: useAuto ? `Auto-TDP ${recFps} FPS` : `${recTdp} W`,
-              }) + (pdc!.running ? "" : ` ${t("modal.optimize.tdp.onOpen")}`),
-            capTodo && t("modal.optimize.cap", { fps: recFps }),
-          ]
-            .filter(Boolean)
-            .join(", "),
-        })}
-        strOKButtonText={t("common.optimize")}
-        strCancelButtonText={t("common.cancel")}
-        onOK={async () => {
-          setBusy(true);
-          try {
-            if (!protonOk && !recMissing) await doProton();
-            if (!launchOk) await doLaunch();
-            if (info.can_apply_graphics) await doGraphics();
-            if (tdpTodo) await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
-            await doFpsCap(recFps ?? null);
-          } finally {
-            setBusy(false);
-            await reload(appid);
-          }
-        }}
-      />
-    );
 
   const doCapture = () => {
     const run = async () => {
@@ -1124,43 +889,50 @@ function Content() {
     : [t("chip.gfx.notFound"), "muted"];
 
   const diff = (pr && !pr.captured_at && info.diffs?.[preset]) || [];
-  const last = info.last_applied;
   const nChanged = diff.filter((r) => r.changed).length;
-  const nAuto = diff.filter((r) => !r.manual).length;
-  // Profile the game already has applied (all its settings match)
-  const matching = PRESETS.find((k) => {
-    const d = info.diffs?.[k];
-    return d && d.some((r) => !r.manual) && d.every((r) => r.manual || !r.changed);
-  });
   const capTodo = capOk && recFps != null && (info as any).fps_cap?.value !== recFps;
-  const optimized = !!pr && !pr.captured_at && nAuto > 0 && nChanged === 0 && protonOk && launchOk && !tdpTodo && !capTodo;
-  const drifted = !!last && last.preset === preset && nChanged > 0 && nAuto > 0;
 
-  const statusOld = info.running
-    ? t("status.closeGame")
-    : last?.preset
-    ? t("status.applied", { preset: PRESET_LABEL[last.preset as PresetKey] ?? last.preset, at: dmDate(last.at) }) +
-      (last.verified != null
-        ? ` · ${keptText(last)}`
-        : ` · ${t("status.willVerify")}`)
-    : info.backups.length
-    ? t("status.hasBackup")
-    : t("status.backupFirst");
+  // ===== The v8 panel: state of the game for its goal (docs/USER_JOURNEY.md, "States")
+  const gRows = diff.filter((r) => !r.manual);
+  const gTodo = gRows.filter((r) => r.changed);
+  const gOk = gRows.filter((r) => !r.changed);
+  const gManual = diff.filter((r) => r.manual);
+  // rows: a table to show; learn: settings found but their values not known yet; learning: file not found yet;
+  // none: graphics SweetSpot can't change
+  const gState: "rows" | "learn" | "learning" | "none" =
+    gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
+  const gfxQueued = !!info.running && info.gfx_pending === preset;
+  const nTodo = (gfxQueued ? 0 : gTodo.length) + (tdpTodo ? 1 : 0) + (capTodo ? 1 : 0);
+  const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none");
+  const nKnown = gRows.length;
+  const sesNow = ses?.presets?.[preset] && ses.presets[preset].min >= 5 ? ses.presets[preset] : null;
+  const bm = battery?.measured?.[preset];
+  const hoursMeasured = battery?.full_wh && bm && bm.min >= 5 ? battery.full_wh / bm.w : null;
+  const stateChip: [string, Tone] = optimizedNow
+    ? [t("v8.state.optimized"), "ok"]
+    : gState === "learning"
+    ? [t("v8.state.learning"), "info"]
+    : gState === "learn"
+    ? [t("v8.state.toLearn"), "info"]
+    : [t("v8.state.notOptimized"), "warn"];
+  const knownText = nUnknown > 0 && nKnown > 0 ? t("v8.line.known", { k: nKnown, t: nKnown + nUnknown }) : "";
+  const stateLine = optimizedNow
+    ? [PRESET_LABEL[preset], knownText].filter(Boolean).join(" · ")
+    : [
+        nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : "",
+        gfxQueued ? t("v8.line.atClose") : "",
+        knownText,
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
-  const changesCount = !protonOk || !launchOk || info.can_apply_graphics || tdpTodo;
-  const status = info.running
-    ? t("status.closeGame")
-    : optimized
-    ? t("status.already", { preset: PRESET_LABEL[preset] }) +
-      (last?.preset === preset && last.verified != null
-        ? ` · ${keptText(last)}`
-        : "")
-    : drifted
-    ? t(nChanged > 1 ? "status.drifted.other" : "status.drifted.one", { n: nChanged })
-    : nChanged
-    ? `${t(nChanged > 1 ? "status.willChange.other" : "status.willChange.one", { n: nChanged })} · ${t("status.withBackup")}`
-    : statusOld;
-
+  const panelState: PanelState = {
+    state: optimizedNow ? "optimized" : gState === "learning" ? "learning" : gState === "learn" ? "to_learn" : "not_optimized",
+    goal: preset,
+    todo: nTodo,
+    known: nKnown,
+    total: nKnown + nUnknown,
+  };
   const crashed = !!crashes?.last?.reasons?.length;
   const toolOk = (t: string) => !t || t.startsWith("proton_") || !!OFFICIAL_TOOL_NAMES[t] || customTools.includes(t);
   const newestGE = [...customTools].filter((t) => /^GE-Proton/i.test(t)).sort().reverse()[0];
@@ -1193,11 +965,14 @@ function Content() {
     await reload(appid);
   };
   const tabMarks: Partial<Record<TabKey, boolean>> = {
-    perfil: !!pr && !!info.can_apply_graphics && matching !== preset,
-    energia: !!tdpTodo,
+    perfil: !optimizedNow && nTodo > 0,
     medir: (labSt.running && labSt.appid === appid) || !!ses?.regress,
     juego: crashed || !!((p?.proton && !protonOk && !recMissing) || (recLaunch && !launchOk)),
   };
+
+  // pdc data arrive after the game's: send once they're in (a stale value is replaced at the next look)
+  if (pdcLoaded === appid && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState })))
+    setTimeout(() => setPanelToSend({ appid, s: panelState }), 0);
 
   return (
     <div className="aa-root">
@@ -1208,200 +983,168 @@ function Content() {
         <div className="aa-chips">
           <Chip tone="muted">{toolLabel(details.compat)}</Chip>
           {tier && <Chip tone="gold">ProtonDB {TIER_LABEL[tier] ?? tier}</Chip>}
-          {matching ? (
-            <Chip tone="ok">{t("chip.optimized", { preset: PRESET_LABEL[matching] })}</Chip>
-          ) : (
-            <Chip tone={gfxChip[1]}>{gfxChip[0]}</Chip>
-          )}
-          {pr?.engine_auto && !pr.captured_at && (
-            <Chip tone="info">{pr.engine_auto === "Automático" ? t("chip.autoProfile") : tx(pr.engine_auto)}</Chip>
-          )}
+          <Chip tone={stateChip[1]}>{stateChip[0]}</Chip>
         </div>
+        {stateLine && <div className="aa-state-line">{stateLine}</div>}
       </div>
 
       <Tabs tab={tab} setTab={setTab} marks={tabMarks} />
 
-      {tab === "perfil" && goalUi()}
-
-      {tab === "perfil" && (<>
-      {p?.presets || info.can_apply_graphics ? (
-        <div className="aa-card">
-          {goalPick && <div className="aa-sub aa-sub-in">{t("profile.pickManually")}</div>}
-          <Focusable className="aa-presets" flow-children="column">
-            {[0, 2].map((start) => (
-            <Focusable key={start} className="aa-preset-row" flow-children="row">
-            {PRESETS.slice(start, start + 2).map((k, j) => {
-              const i = start + j;
-              const Icon = PRESET_ICON[k];
-              return (
+      {tab === "perfil" && (
+        <>
+          <div className="aa-card aa-pane">
+            <div className="aa-goal-h">
+              <span className="aa-sub">{t("v8.goal.title")}</span>
+              <span className="aa-goal-hint">{t("v8.goal.hint")}</span>
+            </div>
+            <Focusable className="aa-goals" flow-children="row">
+              {GOALS.map((k) => (
                 <Focusable
                   key={k}
-                  className={"aa-tile" + (i === presetIdx ? " aa-on" : "")}
-                  onActivate={() => {
-                    setUserPicked(true);
-                    setPresetIdx(i);
-                  }}
-                  onClick={() => {
-                    setUserPicked(true);
-                    setPresetIdx(i);
-                  }}
+                  className={"aa-goalbtn" + (k === preset ? " aa-on" : "")}
+                  onActivate={() => doPickGoal(k)}
+                  onClick={() => doPickGoal(k)}
                 >
-                  {matching === k && <FaCheckCircle size={11} className="aa-tile-ok" />}
-                  <Icon size={18} />
-                  <span>{PRESET_LABEL[k]}</span>
+                  <b>{PRESET_LABEL[k]}</b>
+                  <span>{t(("v8.goal.sub." + k) as any, { fps: goalFps(k, dev) })}</span>
                 </Focusable>
-              );
-            })}
-            </Focusable>
-            ))}
-          </Focusable>
-          {pr ? (
-            <>
-              <div className="aa-stats">
-                <Stat k={t("profile.stat.resolution")} v={shortRes(tx(pr.resolution))} />
-                <Stat k="FPS" v={pr.target_fps ? String(pr.target_fps) : "—"} />
-                <Stat k={t("profile.stat.upscaling")} v={pr.upscaling ? tx(pr.upscaling).replace(/^AMD\s+/, "") : "—"} />
-              </div>
-              {hoursFor(preset) != null && (
-                <div className="aa-batt">
-                  <FaBatteryHalf size={14} />
-                  <span>
-                    <b>≈ {fmtHours(hoursFor(preset)!)}</b> {t("profile.battery.of")}
-                    {battery?.status === "Discharging" && battery.now_wh && drawFor(preset)
-                      ? ` · ${t("profile.battery.left", { h: fmtHours(battery.now_wh / drawFor(preset)!.w) })}`
-                      : ""}
-                  </span>
-                  <span className="aa-batt-src">{drawFor(preset)!.measured ? t("common.measured") : t("common.estimated")}</span>
-                </div>
-              )}
-              {otherDevice && !pr.captured_at && (
-                <div className="aa-note">{t("profile.otherDevice", { device: otherDevice })}</div>
-              )}
-              {(pr.summary || pr.captured_at) && (
-                <div className="aa-note">
-                  {pr.captured_at
-                    ? t("profile.captured", { n: pr.captured_count, at: shortDate(pr.captured_at) })
-                    : tx(pr.summary)}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="aa-note">
-              {t("profile.noRec", { preset: PRESET_LABEL[preset] })}
-              {info.can_capture && ` ${t("profile.noRec.capture")}`}
-            </div>
-          )}
-          {!info.can_apply_graphics && (binary || pending) && (
-            <Notice tone={binary ? "warn" : "info"}>
-              {binary
-                ? t("profile.binary")
-                : t("profile.playOnce")}
-            </Notice>
-          )}
-          {optimized ? (
-            <div className="aa-done">
-              <FaCheckCircle size={18} />
-              <span>{t("chip.optimized", { preset: PRESET_LABEL[preset] })}</span>
-            </div>
-          ) : (
-            <DialogButton
-              className="aa-primary"
-              disabled={busy || info.running || !changesCount}
-              onClick={doAll}
-            >
-              {busy
-                ? t("profile.applying")
-                : t(drifted ? "profile.reapply" : "profile.optimize", { preset: PRESET_LABEL[preset] })}
-            </DialogButton>
-          )}
-          <div className={"aa-status" + (drifted ? " aa-warn-t" : "")}>{status}</div>
-        </div>
-      ) : (
-        <div className="aa-card">
-          <Notice tone={binary ? "warn" : "info"}>
-            {binary
-              ? t("profile.binaryGame")
-              : pending
-              ? t("profile.playOnceAuto")
-              : t("profile.none")}
-          </Notice>
-        </div>
-      )}
-
-      {diff.length > 0 && (
-        <Section
-          id="cambios"
-          title={t("diff.title")}
-          hint={nChanged ? t("diff.hint", { n: nChanged, total: nAuto }) : t("diff.allDone")}
-          open={open}
-          setOpen={setOpen}
-        >
-          <div className="aa-diff-head">
-            <span />
-            <span>{t("diff.now")}</span>
-            <span>{t("diff.optimal", { preset: PRESET_LABEL[preset] })}</span>
-          </div>
-          {diff.filter((r) => !r.manual).map((r) => (
-            <div
-              key={r.label}
-              className={"aa-diff" + (r.manual ? " aa-man" : r.changed ? " aa-chg" : " aa-ok")}
-            >
-              <span className="aa-diff-k">
-                {r.manual ? (
-                  <FaHandPaper size={11} className="aa-ico" />
-                ) : r.changed ? (
-                  <span className="aa-ico aa-ico-bad" />
-                ) : (
-                  <FaCheck size={11} className="aa-ico" />
-                )}
-                {tx(r.label)}
-              </span>
-              <span className="aa-diff-now">{r.manual ? t("diff.setManually") : tx(r.now)}</span>
-              <span className="aa-diff-new">{r.game ? t("diff.gameSets") : tx(r.new)}</span>
-            </div>
-          ))}
-          {diff.some((r) => r.manual) && (
-            <>
-              {/* Not written by SweetSpot: advice from the profile, kept apart so the list above is exactly
-                  what gets written and checked */}
-              <div className="aa-diff-head aa-man-head">
-                <span>
-                  <FaHandPaper size={10} className="aa-l-man" /> {t("diff.manualTitle")}
-                </span>
-              </div>
-              {diff.filter((r) => r.manual).map((r) => (
-                <div key={r.label} className="aa-diff aa-man">
-                  <span className="aa-diff-k">{tx(r.label)}</span>
-                  <span className="aa-diff-now" />
-                  <span className="aa-diff-new">{tx(r.new)}</span>
-                </div>
               ))}
-            </>
+            </Focusable>
+            {optimizedNow && sesNow && (
+              <div className="aa-stats">
+                <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(sesNow.fps)} />
+                <Stat k={t("v8.stat.w")} v={`${dec(sesNow.w)} W`} />
+                {hoursMeasured != null && <Stat k={t("v8.stat.hours")} v={fmtHours(hoursMeasured)} />}
+              </div>
+            )}
+          </div>
+
+          <div className="aa-card aa-pane">
+            <div className="aa-goal-h">
+              <span className="aa-sub">{t("v8.gfx.title")}</span>
+              <span className="aa-goal-hint">
+                {gState === "rows"
+                  ? gTodo.length
+                    ? t("v8.gfx.todo", { n: gTodo.length })
+                    : t("v8.gfx.allOk")
+                  : gState === "learn"
+                  ? t("v8.gfx.known", { k: 0, t: nUnknown })
+                  : ""}
+              </span>
+            </div>
+            {gState === "learning" && <Notice tone="info">{t("v8.learning.note")}</Notice>}
+            {gState === "none" && <Notice tone="warn">{t("v8.noGfx")}</Notice>}
+            {gState === "learn" && (
+              <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
+                onUnknown={setNUnknown} alone />
+            )}
+            {gState === "rows" && (
+              <>
+                {gTodo.length > 0 && (
+                  <>
+                    <div className="aa-diff-head">
+                      <span>{t("v8.col.setting")}</span>
+                      <span>{t("diff.now")}</span>
+                      <span>{t("v8.col.optimal")}</span>
+                    </div>
+                    {gTodo.map((r) => (
+                      <div key={r.label} className="aa-diff aa-chg">
+                        <span className="aa-diff-k">
+                          <span className="aa-ico aa-ico-bad" />
+                          {tx(r.label)}
+                        </span>
+                        <span className="aa-diff-now">{tx(r.now)}</span>
+                        <span className="aa-diff-new">
+                          {r.game ? t("diff.gameSets") : tx(r.new)}
+                          {gfxQueued && <span className="aa-later"> · {t("v8.atClose")}</span>}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {gOk.length > 0 && (
+                  <Fold id="okrows" open={open} setOpen={setOpen}
+                    title={t(gOk.length === 1 ? "v8.okCount.one" : "v8.okCount.other", { n: gOk.length })} ok>
+                    {gOk.map((r) => (
+                      <div key={r.label} className="aa-row">
+                        <span className="aa-row-k">{tx(r.label)}</span>
+                        <span className="aa-row-v">{r.game ? t("diff.gameSets") : tx(r.new)}</span>
+                      </div>
+                    ))}
+                  </Fold>
+                )}
+                <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
+                  onUnknown={setNUnknown} />
+                {gManual.length > 0 && (
+                  <Fold id="manual" open={open} setOpen={setOpen} title={t("diff.manualTitle")}>
+                    {gManual.map((r) => (
+                      <div key={r.label} className="aa-row">
+                        <span className="aa-row-k">{tx(r.label)}</span>
+                        <span className="aa-row-v">{tx(r.new)}</span>
+                      </div>
+                    ))}
+                  </Fold>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="aa-card aa-pane">
+            <span className="aa-sub">{t("v8.power.title")}</span>
+            {recTdp != null && (
+              <div className={"aa-diff" + (pdc && !tdpTodo ? " aa-ok" : " aa-chg")}>
+                <span className="aa-diff-k">
+                  {pdc && !tdpTodo ? <FaCheck size={11} className="aa-ico" /> : <span className="aa-ico aa-ico-bad" />}
+                  {t("v8.power.limit")}
+                </span>
+                <span className="aa-diff-now">{curW != null ? `${curW} W` : "—"}</span>
+                <span className="aa-diff-new">{useAuto && recFps ? `Auto · ${recFps} FPS` : `${recTdp} W`}</span>
+              </div>
+            )}
+            {capOk && (
+              <div className={"aa-diff" + (capTodo ? " aa-chg" : " aa-ok")}>
+                <span className="aa-diff-k">
+                  {capTodo ? <span className="aa-ico aa-ico-bad" /> : <FaCheck size={11} className="aa-ico" />}
+                  {t("v8.fps.limit")}
+                </span>
+                <span className="aa-diff-now">{(info as any).fps_cap?.value ?? "—"}</span>
+                <span className="aa-diff-new">{recFps}</span>
+              </div>
+            )}
+            {recTdp != null && !pdc && (
+              <div className="aa-note">
+                {pdcInstalled()
+                  ? t("energy.pdcNoResponse")
+                  : steamTdp(dev)
+                  ? t("energy.steamTdp", { w: recTdp, device: dev!.name })
+                  : t("energy.noPdc", { w: recTdp })}
+              </div>
+            )}
+            {recTdp == null && <div className="aa-note">{t("v8.power.unknown")}</div>}
+          </div>
+
+          {!optimizedNow && (
+            <div className="aa-card aa-pane">
+              <DialogButton className="aa-primary" disabled={busy || nTodo === 0} onClick={doOptimize}>
+                {busy ? t("profile.applying") : gState === "rows" ? t("v8.optimize") : t("v8.optimizePowerOnly")}
+              </DialogButton>
+              <div className="aa-status">{gfxQueued ? t("v8.pendingClose") : t("v8.optimize.note")}</div>
+            </div>
           )}
-          <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)} />
-        </Section>
-      )}
-      {diff.length === 0 && info.capture_info && (
-        <div className="aa-card aa-pane">
-          <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)} alone />
-        </div>
+
+          {info.can_apply_graphics && pr && !pr.captured_at && (
+            <Section id="editor" title={t("editor.title")}
+              hint={pr.overridden ? t("editor.changedByYou", { n: pr.overridden }) : PRESET_LABEL[preset]}
+              open={open} setOpen={setOpen}>
+              <Editor appid={appid} preset={preset} onChange={() => reload(appid)} />
+            </Section>
+          )}
+        </>
       )}
 
-      {info.can_apply_graphics && pr && !pr.captured_at && (
-        <Section
-          id="editor"
-          title={t("editor.title")}
-          hint={pr.overridden ? t("editor.changedByYou", { n: pr.overridden }) : PRESET_LABEL[preset]}
-          open={open}
-          setOpen={setOpen}
-        >
-          <Editor appid={appid} preset={preset} onChange={() => reload(appid)} />
-        </Section>
-      )}
-      </>)}
-
-      {tab === "energia" && (
+      {tab === "medir" && (
         <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("tab.power")}</div>
           {pdc ? (
             <>
               <Row
@@ -1876,6 +1619,12 @@ function Content() {
       </Section>
       )}
 
+      {tab === "perfil" && info.backups.length > 0 && (
+        <DialogButton className="aa-danger" disabled={busy || info.running} onClick={doRestoreMine}>
+          {t("v8.restore")}
+        </DialogButton>
+      )}
+
       {tab === "perfil" && info.research?.available && (
         <div className="aa-card aa-pane">
           <div className="aa-sub">{t("research.title")}</div>
@@ -1906,19 +1655,10 @@ function Content() {
         </div>
       )}
 
-      {tab === "perfil" && (info.backups.length > 0 || info.can_capture) && (
-        <Focusable className="aa-pair" flow-children="horizontal">
-          {info.backups.length > 0 && (
-            <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doRestoreGraphics}>
-              {t("profile.restoreBackup")}
-            </DialogButton>
-          )}
-          {info.can_capture && (
-            <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doCapture}>
-              {t("profile.saveMine")}
-            </DialogButton>
-          )}
-        </Focusable>
+      {tab === "perfil" && info.can_capture && (
+        <DialogButton className="aa-secondary" disabled={busy || info.running} onClick={doCapture}>
+          {t("profile.saveMine")}
+        </DialogButton>
       )}
 
       <div className="aa-foot">{t("footer.onlyThisGame")}</div>
@@ -1989,20 +1729,14 @@ function Editor({ appid, preset, onChange }: { appid: number; preset: PresetKey;
 
 type Tone = "ok" | "warn" | "info" | "muted" | "gold";
 
-const PRESET_ICON: Record<PresetKey, React.ComponentType<{ size?: number }>> = {
-  bateria: FaBatteryHalf,
-  equilibrado: FaBalanceScale,
-  rendimiento: FaBolt,
-  calidad: FaStar,
-};
-
-function shortRes(r?: string): string {
-  if (!r) return "—";
-  const m = r.match(/(\d+)\s*[x×]\s*(\d+)/);
-  return m ? `${m[2]}p` : r;
-}
-
-function OptimalExtras(props: { appid: number; preset: PresetKey; running: boolean; onDone: () => void; alone?: boolean }) {
+function OptimalExtras(props: {
+  appid: number;
+  preset: PresetKey;
+  running: boolean;
+  onDone: () => void;
+  alone?: boolean;
+  onUnknown?: (n: number) => void;
+}) {
   const { appid, preset } = props;
   const [opt, setOpt] = useState<Optimal | null>(null);
   const [ls, setLs] = useState<LearnState | null>(null);
@@ -2039,6 +1773,9 @@ function OptimalExtras(props: { appid: number; preset: PresetKey; running: boole
   }, [appid, ls?.active]);
 
   const unknown = opt?.unknown ?? [];
+  useEffect(() => {
+    if (opt) props.onUnknown?.(unknown.length);
+  }, [opt]);
   const stepText = (s: LearnStep, i: number) =>
     s.state === "learned"
       ? t("learn.step.learned")
@@ -2106,6 +1843,135 @@ function OptimalExtras(props: { appid: number; preset: PresetKey; running: boole
   );
 }
 
+type ListItem = {
+  appid: number;
+  panel: PanelState | null;
+  gfx_optimized: string | null;
+  has_goals: boolean;
+  goal: string | null;
+};
+const listGames = callable<[], ListItem[]>("list_games");
+
+/** No game chosen: the games SweetSpot knows, with their state (design board "Tus juegos"). */
+function GameList() {
+  const [items, setItems] = useState<ListItem[] | null>(null);
+  useEffect(() => {
+    listGames().then(setItems).catch(() => setItems([]));
+  }, []);
+  const installed = (id: number) => {
+    try {
+      return !!(window as any).appStore?.GetAppOverviewByAppID(id)?.installed;
+    } catch {
+      return false;
+    }
+  };
+  const goalName = (g?: string | null) => (g ? PRESET_LABEL[g as PresetKey] ?? g : "");
+  const rows = (items ?? [])
+    .filter((x) => installed(x.appid) && (x.panel || x.gfx_optimized || x.has_goals))
+    .map((x) => {
+      const p = x.panel;
+      // Never looked at in the panel: only the graphics are known, so it isn't called optimized (power and FPS unchecked)
+      const st = p?.state ?? "unchecked";
+      const goal = goalName(p?.goal ?? x.gfx_optimized ?? x.goal);
+      const line =
+        st === "learning"
+          ? t("list.learning")
+          : st === "to_learn"
+          ? [goal, t("list.toLearn")].filter(Boolean).join(" · ")
+          : st === "unchecked"
+          ? x.gfx_optimized
+            ? t("list.gfxOnly", { goal: goalName(x.gfx_optimized) })
+            : t("list.open")
+          : st === "optimized"
+          ? [goal, p && p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
+          : [goal, p ? t("v8.gfx.todo", { n: p.todo }) : t("list.open")].filter(Boolean).join(" · ");
+      return { ...x, st, line };
+    })
+    .sort((a, b) => ORDER[a.st] - ORDER[b.st] || appName(a.appid).localeCompare(appName(b.appid)));
+  const count = (s: string) => rows.filter((r) => r.st === s).length;
+  const open = (id: number) => {
+    Navigation.Navigate(`/library/app/${id}`);
+    setTimeout(openAllyTab, 400);
+  };
+  return (
+    <div className="aa-root">
+      <style>{CSS}</style>
+      <div className="aa-head">
+        <div className="aa-title">{t("list.title")}</div>
+      </div>
+      {items == null ? (
+        <Spinner style={{ width: "32px", margin: "auto" }} />
+      ) : rows.length === 0 ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-note">{t("noGame")}</div>
+        </div>
+      ) : (
+        <>
+          <div className="aa-stats">
+            <Stat k={t("list.optimized")} v={String(count("optimized"))} />
+            <Stat k={t("list.notOptimized")} v={String(count("not_optimized"))} />
+            <Stat k={t("list.learningN")} v={String(count("learning") + count("to_learn"))} />
+          </div>
+          <div className="aa-note">{t("list.hint")}</div>
+          <Focusable className="aa-card aa-pane" flow-children="column">
+            {rows.map((r) => (
+              <Focusable key={r.appid} className="aa-game" onActivate={() => open(r.appid)} onClick={() => open(r.appid)}>
+                <div className="aa-game-t">
+                  <span className="aa-game-n">{appName(r.appid)}</span>
+                  <span className="aa-game-l">{r.line}</span>
+                </div>
+                <Chip tone={TONE[r.st]}>{t(STATE_KEY[r.st] as any)}</Chip>
+              </Focusable>
+            ))}
+          </Focusable>
+        </>
+      )}
+    </div>
+  );
+}
+const ORDER: Record<string, number> = { not_optimized: 0, to_learn: 1, learning: 2, unchecked: 3, optimized: 4 };
+const TONE: Record<string, Tone> = {
+  not_optimized: "warn",
+  to_learn: "info",
+  learning: "info",
+  unchecked: "muted",
+  optimized: "ok",
+};
+const STATE_KEY: Record<string, string> = {
+  not_optimized: "v8.state.notOptimized",
+  to_learn: "v8.state.toLearn",
+  learning: "v8.state.learning",
+  optimized: "v8.state.optimized",
+  unchecked: "list.unchecked",
+};
+
+/** A collapsed list inside a card ("3 already optimal", "Set by hand"). */
+function Fold(props: {
+  id: string;
+  title: string;
+  open: string | null;
+  setOpen: (v: string | null) => void;
+  ok?: boolean;
+  children: React.ReactNode;
+}) {
+  const isOpen = props.open === props.id;
+  return (
+    <>
+      <Focusable
+        className="aa-fold"
+        onActivate={() => props.setOpen(isOpen ? null : props.id)}
+        onClick={() => props.setOpen(isOpen ? null : props.id)}
+      >
+        <span>
+          {props.ok && <FaCheck size={11} className="aa-ico aa-l-ok" />} {props.title}
+        </span>
+        <FaChevronDown size={11} style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />
+      </Focusable>
+      {isOpen && <div className="aa-fold-body">{props.children}</div>}
+    </>
+  );
+}
+
 function Chip({ tone, children }: { tone: Tone; children: React.ReactNode }) {
   return <span className={`aa-chip aa-${tone}`}>{children}</span>;
 }
@@ -2142,7 +2008,6 @@ type TabKey = "perfil" | "energia" | "medir" | "juego";
 let lastTab: TabKey = "perfil"; // remembered while Steam is running
 const TABS: [TabKey, string][] = [
   ["perfil", t("tab.profile")],
-  ["energia", t("tab.power")],
   ["medir", t("tab.measure")],
   ["juego", t("tab.game")],
 ];
@@ -2198,7 +2063,7 @@ const CSS = `
 .aa-head{display:flex;flex-direction:column;gap:6px;padding:0 2px}
 .aa-title{font-size:17px;font-weight:700;color:#fff;line-height:1.2}
 .aa-chips{display:flex;flex-wrap:wrap;gap:5px}
-.aa-chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:#2a2f38;color:#c7cbd1}
+.aa-chip{white-space:nowrap;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:#2a2f38;color:#c7cbd1}
 .aa-chip.aa-gold{background:#3a3120;color:#f0c674}
 .aa-chip.aa-ok{background:#17322a;color:#6fdcae}
 .aa-chip.aa-warn{background:#3a2a18;color:#f0b35a}
@@ -2273,6 +2138,26 @@ const CSS = `
 .aa-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #2f333c;font-size:12.5px}
 .aa-row-k{color:#a9b0b8}
 .aa-row-v{color:#fff;font-weight:500;text-align:right}
+.aa-game{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 4px;border-top:1px solid #2f333c;border-radius:6px}
+.aa-game:first-child{border-top:none}
+.aa-game.gpfocus{background:#2a2f38}
+.aa-game-t{display:flex;flex-direction:column;min-width:0}
+.aa-game-n{font-size:13px;color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aa-game-l{font-size:11px;color:#8b929a}
+.aa-state-line{font-size:12px;color:#b8bcbf;line-height:1.3}
+.aa-goal-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.aa-goal-hint{font-size:11px;color:#8b929a;text-align:right}
+.aa-goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.aa-goalbtn{display:flex;flex-direction:column;gap:2px;padding:8px 6px;border-radius:8px;background:#23262e;border:1px solid #2f333c;font-size:12px;line-height:1.25}
+.aa-goalbtn span{font-size:10.5px;color:#8b929a}
+.aa-goalbtn.aa-on{border-color:#1a9fff;background:#1a2d40}
+.aa-goalbtn.gpfocus{border-color:#4cb4ff}
+.aa-fold{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #2f333c;font-size:12px;color:#b8bcbf}
+.aa-fold.gpfocus{background:#2a2f38}
+.aa-fold-body{padding-bottom:4px}
+.aa-later{color:#8b929a;font-size:10.5px}
+.aa-danger.DialogButton,.aa-danger{background:transparent !important;border:1px solid #6b2b2b !important;color:#ff8a80 !important;min-height:40px}
+.aa-danger.gpfocus{background:#3a1f1f !important}
 .aa-sub{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#8b929a;margin-top:6px}
 .aa-code{font-family:monospace;font-size:11px;color:#c7cbd1;background:#1a1d23;border-radius:6px;padding:6px 8px;word-break:break-all}
 .aa-notice{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45;border-radius:8px;padding:10px}
@@ -2632,12 +2517,21 @@ function LibraryButton({ appid }: { appid: number }) {
       alive = false;
     };
   }, [appid]);
-  const last = st?.last_applied;
-  const label = last?.preset
-    ? `${PRESET_LABEL[last.preset as PresetKey] ?? last.preset}` + (last.verified != null ? " ✓" : "")
-    : st?.has_profile
-    ? t("common.optimize")
-    : "SweetSpot";
+  const ps = (st as any)?.panel as PanelState | undefined;
+  const gfxOk = (st as any)?.gfx_optimized as string | undefined;
+  // Same state as the panel; before the panel has looked, what the graphics alone say
+  const label =
+    ps?.state === "optimized"
+      ? `${t("v8.state.optimized")} · ${PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
+      : ps?.state === "learning"
+      ? `${t("v8.state.learning")}…`
+      : ps?.state === "to_learn"
+      ? t("v8.state.toLearn")
+      : ps || st?.has_profile
+      ? gfxOk && !ps
+        ? `${t("v8.state.optimized")} · ${PRESET_LABEL[gfxOk as PresetKey] ?? gfxOk}`
+        : t("v8.state.notOptimized")
+      : "SweetSpot";
   return (
     <div style={{ position: "absolute", top: "60px", right: "20px", zIndex: 7 }}>
       <DialogButton
@@ -2651,8 +2545,9 @@ function LibraryButton({ appid }: { appid: number }) {
           height: "36px",
           padding: "0 14px",
           borderRadius: "18px",
-          background: last ? "rgba(23,50,42,.92)" : "rgba(26,159,255,.92)",
-          color: last ? "#6fdcae" : "#fff",
+          // neutral: it informs, it doesn't nag
+          background: "rgba(35,38,46,.92)",
+          color: "#dcdedf",
           fontSize: "13px",
           fontWeight: 700,
         }}
