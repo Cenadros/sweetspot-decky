@@ -148,6 +148,26 @@ def fine_tuning_puts_the_games_preset_on_custom():
     assert "GraphicsPreset" not in {f["key"] for f in files}
 
 
+
+@test
+def learned_booleans_are_written_as_words():
+    """A True/False setting learned from presets is written True/False, never 0/1 (Unity's bool.Parse fails)."""
+    from advisor import optimal
+    spec = {"file": "f.ini", "format": "ini", "keys": ["DynamicShadows"]}
+    sc = optimal.scale_from_presets({"Low": {"DynamicShadows": "False"}, "High": {"DynamicShadows": "True"}})
+    files, _ = autoprofile.build(spec, {"DynamicShadows": "True"}, "bateria", {}, sc)
+    assert {f["key"]: f["value"] for f in files}["DynamicShadows"] == "False"
+
+
+@test
+def a_quality_level_setting_is_not_the_preset():
+    from advisor import optimal
+    spec = {"file": "f.ini", "format": "ini", "keys": ["ShadowQualityLevel"]}
+    sc = optimal.scale_from_presets({"Low": {"ShadowQualityLevel": "0"}, "High": {"ShadowQualityLevel": "2"}})
+    files, _ = autoprofile.build(spec, {"ShadowQualityLevel": "2"}, "bateria", {"ShadowQualityLevel": ["Custom"]}, sc)
+    assert {f["key"]: f["value"] for f in files}.get("ShadowQualityLevel") in (0, "0")
+
+
 if __name__ == "__main__":
     bad = 0
     for fn in TESTS:

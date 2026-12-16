@@ -37,18 +37,25 @@ def presets_give_order_and_ends():
 def inverted_scale_is_learned_not_guessed():
     """Some games store 0 as the best quality (Unity mipmap levels): the presets say so."""
     sc = optimal.scale_from_presets({"Low": {"Tex": "3"}, "High": {"Tex": "0"}})["Tex"]
-    assert sc["inverted"] and sc["order"] == ["3", "2", "1", "0"]
+    assert sc["inverted"] and sc["order"] == ["3", "0"]
     v, _ = optimal.optimal("Tex", "TextureQuality", sc, "3", "bateria")
     assert v == "0"  # textures stay at the game's High even on Battery
 
 
 @test
-def steps_between_two_presets_are_filled():
-    sc = optimal.scale_from_presets({"Low": {"S": "0"}, "High": {"S": "3"}})["S"]
-    assert sc["order"] == ["0", "1", "2", "3"]
-    assert optimal.optimal("S", "ShadowQuality", sc, "3", "equilibrado")[0] == "1"
-    reg = optimal.scale_from_presets({"Low": {"S": "dword:00000000"}, "High": {"S": "dword:00000002"}})["S"]
-    assert reg["order"] == ["dword:00000000", "dword:00000001", "dword:00000002"]
+def only_values_the_game_wrote():
+    """0, 2, 4 may have no 1: nothing in between is assumed."""
+    sc = optimal.scale_from_presets({"Low": {"F": "0"}, "Medium": {"F": "2"}, "High": {"F": "4"}})["F"]
+    assert sc["order"] == ["0", "2", "4"]
+    for g in optimal.GOALS:
+        assert optimal.optimal("F", "FoliageLOD", sc, "4", g)[0] in sc["order"]
+
+
+@test
+def booleans_learned_from_presets_keep_their_words():
+    sc = optimal.scale_from_presets({"Low": {"D": "False"}, "High": {"D": "True"}})["D"]
+    assert sc["order"] == ["False", "True"]
+    assert optimal.optimal("D", "DynamicShadows", sc, "True", "bateria")[0] == "False"
 
 
 @test
@@ -56,6 +63,10 @@ def preset_key_is_not_a_row():
     r = optimal.rows([("P", "GraphicsPreset")], {}, {"P": "High"}, "bateria", skip={"P"})
     assert r == {"rows": [], "unknown": []}
     assert optimal.is_custom("Custom") and not optimal.is_custom("High")
+    for n in ("OverallScalabilityOption", "GraphicsPreset", "Graphics Preset", "UnityGraphicsQuality", "QualityLevel"):
+        assert optimal.is_preset_key(n), n
+    for n in ("ShadowQualityLevel", "TextureQualityLevel", "DLSSQualityLevel", "UpscalerQualityPreset"):
+        assert not optimal.is_preset_key(n), n
 
 
 @test
@@ -87,6 +98,8 @@ def spider_man_checked_profile():
     assert optimal.optimal("k", "ShadowQuality", shadows, "3", "equilibrado")[0] == "1"
     ao = optimal.scale_from_options({"0": "No", "1": "SSAO", "2": "HBAO+"})
     assert optimal.optimal("k", "AO", ao, "2", "bateria")[0] == "1"  # the cheapest that isn't off
+    ao3 = optimal.scale_from_options({"0": "Bajo", "1": "Medio", "2": "Alto"})
+    assert optimal.optimal("k", "AO", ao3, "2", "bateria")[0] == "0"  # Bajo is a real value, not off
     tex = optimal.scale_from_options({"0": "Bajo", "1": "Medio", "2": "Alto", "3": "Muy alto"})
     assert optimal.optimal("k", "TextureQuality", tex, "3", "bateria")[0] == "2"
     assert optimal.text(tex, "2") == "Alto"
@@ -115,6 +128,15 @@ def toggles_and_words_keep_the_games_spelling():
     # "Off" may not exist among a game's words: not proposed
     assert optimal.optimal("k", "MotionBlur", optimal.scale_from_value("MotionBlur", "High"), "High",
                            "bateria")[0] is None
+    # never raised, the game's own word kept, spaces kept
+    assert optimal.optimal("k", "VolumetricFog", optimal.scale_from_value("k", "Off"), "Off", "bateria")[0] == "Off"
+    assert optimal.optimal("k", "PostProcess", optimal.scale_from_value("k", "Normal"), "Normal", "calidad")[0] == "Normal"
+    assert optimal.optimal("k", "ShadowQuality", optimal.scale_from_value("k", "Very High"), "Very High",
+                           "bateria")[0] == "Low"
+    assert optimal.optimal("k", "AnisotropicFiltering", optimal.scale_from_value("k", "High"), "High",
+                           "bateria")[0] == "High"  # no crash on the top value
+    t = optimal.scale_from_value("k", "True")
+    assert optimal.optimal("k", "bAnisotropicFiltering", t, "True", "calidad")[0] == "True"
 
 
 @test
@@ -131,6 +153,11 @@ def name_types():
     assert optimal.category("CrowdDetail") == "detail"
     assert optimal.category("AO") == "ambient_occlusion"
     assert optimal.category("TextureFiltering") == "filtering"  # cheap: always the top value
+    assert optimal.category("ShortShadows") == "shadows"
+    assert optimal.category("bRTShadows") == "raytracing"
+    assert optimal.category("LightingQuality") == "lighting"
+    for n in ("SoundEffects", "HapticEffects", "CameraDistance", "VariableRateShading", "ShaderCache"):
+        assert optimal.category(n) is None, n
     assert optimal.category("Quality1") is None
 
 

@@ -233,7 +233,7 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
             continue
         if not discovery.is_gfx(name):
             continue
-        if (optimal.is_preset_key(name) or label_for(name) == "Preajuste de calidad") and any(
+        if optimal.is_preset_key(name) and any(
                 s.get("source") in ("presets", "profile") for s in (scales or {}).values()):
             # Fine-tuned settings need the game's preset on its own "Custom", or the game expands its preset over
             # them at launch. Written only if the game was seen using a Custom value.
@@ -246,7 +246,10 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
             val, _ = optimal.optimal(key, name, sc, baseline[key], preset)
             if val is not None:
                 n = Val(val).num
-                out = v.make(n) if (n is not None and v.numeric) else val
+                if n is not None and v.numeric and Val(val).numeric:
+                    out = v.make(n)
+                else:  # the game's own spelling (True/False, words), with its quotes
+                    out = f'"{val}"' if v.wrap == '"{}"' and not isinstance(val, bool) else val
                 same = optimal._norm(val) == optimal._norm(baseline[key])
                 add(key, out, label_for(name), "Sin cambios" if same else optimal.text(sc, val))
             continue

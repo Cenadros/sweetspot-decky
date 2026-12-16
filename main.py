@@ -534,7 +534,9 @@ def _load_profile(appid: int):
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
-            files, settings = autoprofile.build(spec, base, preset, _load_seen(appid),
+            hidden = set(data.get("not_in_menu") or [])
+            files, settings = autoprofile.build(spec, {k: v for k, v in base.items() if k not in hidden}, preset,
+                                                _load_seen(appid),
                                                 _scales(appid, spec, base, data))
             if not files:
                 continue
@@ -1361,7 +1363,8 @@ class Plugin:
         current = await asyncio.to_thread(_read_values, appid, spec)
         scales = _scales(appid, spec, current, profile)
         pk = _preset_key(spec)
-        names = [(k, autoprofile._base_name(spec["format"], k)) for k in spec.get("keys") or []]
+        names = [(k, n) for k in spec.get("keys") or [] if (n := autoprofile._base_name(spec["format"], k))
+                 and discovery.is_gfx(n) and not autoprofile.SKIP.search(re.sub(r"[\s_\-.]", "", n))]
         # Unreal's CustomScalabilityGroupSettings mirror the sg.* groups: one row per setting, not two
         skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
         skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
@@ -1376,12 +1379,21 @@ class Plugin:
         names = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}
         for r in res["rows"]:
             lab = menu.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", ""))
-            r["label"] = names.get(lab, i18n.tx(lab or autoprofile.label_for(r["name"]), m))
+            lab = i18n.tx(lab or autoprofile.label_for(r["name"]), m) if lab not in names else lab
+            r["label"] = names.get(lab, lab)
             r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
         # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
-        res["unknown"] = [autoprofile.label_for(n) for n in res["unknown"]
-                          if discovery.is_gfx(n) and not autoprofile.SKIP.search(re.sub(r"[\s_\-.]", "", n))
-                          and not NOT_QUALITY.search(n)]
+        res["unknown"] = [autoprofile.label_for(n) for n in res["unknown"] if not NOT_QUALITY.search(n)]
+        # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
+        rows, by_label = [], {}
+        for r in res["rows"]:
+            if r["label"] in by_label:
+                by_label[r["label"]]["ok"] &= r["ok"]
+                by_label[r["label"]].setdefault("also", []).append(r["key"])
+                continue
+            by_label[r["label"]] = r
+            rows.append(r)
+        res["rows"] = rows
         known = len(res["rows"])
         return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
                 "to_change": len([r for r in res["rows"] if not r["ok"]])}
@@ -2243,7 +2255,9 @@ class Plugin:
             after = await asyncio.to_thread(_read_values, appid, spec)
             last.unlink()
             try:
-                _record_preset_snapshot(appid, spec, after)
+                pk = _preset_key(spec)
+                if pk and before.get(pk) != after.get(pk):  # the game wrote it, not SweetSpot
+                    _record_preset_snapshot(appid, spec, after)
             except Exception as e:
                 decky.logger.error(f"Preset snapshot {appid}: {e}")
             seen = _load_seen(appid)

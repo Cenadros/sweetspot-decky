@@ -23,9 +23,9 @@ GOAL_OF_PRESET = {"bateria": "bateria", "rendimiento": "bateria", "equilibrado":
 #   lowest / low / medium / high: positions on the learned scale; off: the toggle off or the scale's first value;
 #   on_min: the cheapest value that isn't off.
 CATEGORIES = [
-    ("raytracing", r"ray_?trac|rtx|^rt[A-Z_]|rt_?(reflect|shadow|gi|ao)|path_?trac|lumen|hwrt", ("off", "off", "off")),
+    ("raytracing", r"ray_?trac|rtx|path_?trac|lumen|hwrt", ("off", "off", "off")),
     ("shadows", r"shadow", ("lowest", "low", "medium")),
-    ("lighting", r"global_?illum|^gi$|gi_?quality|volumetric|fog|cloud|light_?shaft|god_?ray",
+    ("lighting", r"global_?illum|^gi$|gi_?quality|volumetric|fog|cloud|light_?shaft|god_?ray|^lighting",
      ("lowest", "low", "medium")),
     ("reflections", r"reflect|ssr", ("lowest", "low", "medium")),
     ("ambient_occlusion", r"ambient_?occl|^ao$|ssao|hbao|^ao_?|occlusion", ("on_min", "on_min", "medium")),
@@ -42,10 +42,21 @@ _CAT_RE = [(n, re.compile(p, re.I), pos) for n, p, pos in CATEGORIES]
 COST_ORDER = [n for n, _, _ in CATEGORIES]
 
 
+# Names that look like graphics but aren't, or that cost less when on (variable rate shading, shader caches)
+NOT_GRAPHICS = re.compile(r"sound|audio|haptic|vibrat|rumble|camera_?(distance|shake|height)|subtitle|variable_?rate|"
+                          r"^vrs|cache|precompil|shake", re.I)
+# "RT" as its own word: RTReflections, bRTShadows, rt_ao; not ShortShadows
+RT_WORD = re.compile(r"(^|[_a-z])RT(?=[A-Z_]|$)|(^|_)rt_")
+
+
 def category(name: str) -> str | None:
     """Type of a setting from its name (or the game's words for it). A name matching several types takes the most
     expensive one ("RTReflections" is ray tracing, "ShadowResolution" is shadows)."""
     flat = re.sub(r"[\s.\-]", "_", name.replace("sg.", ""))
+    if NOT_GRAPHICS.search(flat):
+        return None
+    if RT_WORD.search(flat):
+        return "raytracing"
     for n, rx, _ in _CAT_RE:
         if rx.search(flat):
             return n
@@ -105,13 +116,7 @@ def scale_from_presets(snapshots: dict) -> dict:
             if raw not in order:
                 order.append(raw)
             labels.setdefault(raw, w)
-        # Small whole numbers with a gap (Low 0, High 3): the steps in between exist too, written the same way
-        if all(isinstance(n, int) for n in nums) and 0 < abs(nums[-1] - nums[0]) <= 8 and not order[0].lower().startswith("dword:"):
-            step = 1 if up else -1
-            order = [str(i) for i in range(nums[0], nums[-1] + step, step)]
-        elif all(isinstance(n, int) for n in nums) and order[0].lower().startswith("dword:") and abs(nums[-1] - nums[0]) <= 8:
-            step = 1 if up else -1
-            order = [f"dword:{i:08x}" for i in range(nums[0], nums[-1] + step, step)]
+        # Only values the game itself wrote: steps in between are never assumed (0, 2, 4 may have no 1)
         out[k] = {"kind": "scale", "order": order, "labels": labels, "source": "presets", "inverted": down and not up}
     return out
 
@@ -158,7 +163,12 @@ def _pick(scale: dict, pos: str):
     if pos == "highest":
         return order[-1]
     if pos == "on_min":
-        first_off = labels.get(order[0]) == "off" or _num(order[0]) == 0 and scale.get("source") != "presets"
+        texts = scale.get("texts") or {}
+        if order[0] in labels or order[0] in texts:
+            first_off = labels.get(order[0]) == "off" or str(texts.get(order[0], "")).strip().lower() in (
+                "no", "off", "desactivado", "ninguno", "none", "disabled")
+        else:
+            first_off = _num(order[0]) == 0 and scale.get("source") != "presets"
         return order[1] if first_off and n > 1 else order[0]
     if n <= 2:
         return order[0] if pos in ("low", "medium") else order[-1]
@@ -182,7 +192,10 @@ def _word_value(current, rank: int) -> str:
     """A word level written like the game writes it (LOW, Low, low)."""
     raw = _norm(current)
     w = LEVEL_WORDS[rank][0]
-    pretty = {"verylow": "VeryLow", "veryhigh": "VeryHigh"}.get(w, w.capitalize())
+    sep = " " if " " in raw else "_" if "_" in raw else ""
+    pretty = {"verylow": f"Very{sep}Low", "veryhigh": f"Very{sep}High"}.get(w, w.capitalize())
+    if sep and w in ("verylow", "veryhigh"):
+        w = w[:4] + sep + w[4:]
     if raw.isupper():
         return w.upper()
     if raw[:1].isupper():
@@ -201,7 +214,7 @@ def optimal(key: str, name: str, scale: dict | None, current, goal: str):
     if kind == "toggle":
         if pos == "off":
             n = 0
-        elif pos in ("high", "medium", "on_min"):
+        elif pos in ("high", "highest", "medium", "on_min"):
             n = 1
         else:  # lowest/low on a toggle: off
             n = 0
@@ -217,7 +230,14 @@ def optimal(key: str, name: str, scale: dict | None, current, goal: str):
     if kind == "words":
         if pos == "off":  # "Off" may not be one of the game's words: only when it already is
             return (current, cat) if WORD_RANK.get(_word(current) or "", -1) == 0 else (None, cat)
+        cur = WORD_RANK.get(_word(current) or "")
+        if pos == "highest":  # the top word isn't known: keep it
+            return current, cat
         target = {"lowest": 2, "low": 2, "on_min": 2, "medium": 3, "high": 4}[pos]
+        if cur is not None and pos != "high":
+            target = min(target, cur)  # a type that is lowered is never raised (Off stays Off)
+        if cur == target:
+            return current, cat  # same level, the game's own word (Normal stays Normal)
         return _word_value(current, target), cat
     if kind == "upscaler":
         mode = {"bateria": "performance", "equilibrado": "balanced", "calidad": "quality"}[goal]
@@ -244,13 +264,18 @@ def text(scale: dict | None, value) -> str:
     return v
 
 
-PRESET_KEY = re.compile(r"overall\w*(option|quality|preset)|quality_?preset|graphics_?preset|"
-                        r"(graphics_?)?quality_?level$|^preset$", re.I)
+PRESET_NAMES = {"preset", "graphicspreset", "qualitypreset", "graphicsqualitypreset", "qualitylevel",
+                "graphicsqualitylevel", "graphicsquality", "unitygraphicsquality", "overallquality", "videopreset",
+                "overallqualitylevel", "overallpreset", "detailpreset", "graphicsdetail"}
 
 
 def is_preset_key(name: str) -> bool:
-    """The game's own preset setting (Low / Medium / High / Custom)."""
-    return bool(PRESET_KEY.search(name))
+    """The game's own preset setting (Low / Medium / High / Custom). Exact names only: ShadowQualityLevel or
+    UpscalerQualityPreset are ordinary settings."""
+    flat = re.sub(r"[\s_\-.]", "", name).lower()
+    if flat.startswith("b"):
+        flat = flat[1:] if flat[1:] in PRESET_NAMES else flat
+    return flat in PRESET_NAMES or bool(re.fullmatch(r"overall\w*(option|quality|preset)", flat))
 
 
 CUSTOM_WORDS = ("custom", "personalizado", "user", "userdefined")
