@@ -38,7 +38,21 @@ the journey first and makes the tabs serve it.
   FPS targets use one **ladder for every device: 30 · 40 · 45 · 60 · 90 · 120**, without the steps above the
   screen's refresh rate (Deck LCD 60 Hz: up to 60; Deck OLED 90 Hz: up to 90; Ally X 120 Hz and faster screens: up to
   120). Manual FPS choices and "Lower FPS" use the same ladder. A profile's target comes from the game's own profile
-  when SweetSpot has one; otherwise from a default per screen (**pending owner decision**).
+  when SweetSpot has one; otherwise from this default, based on the screen's top step:
+
+  - **Performance**: the top step.
+  - **Balanced** and **Quality**: 60 if the screen goes above 60 Hz, otherwise 40 (they differ in graphics and
+    watts, not FPS).
+  - **Battery**: 40 if the screen goes above 60 Hz, otherwise 30.
+
+  | Screen | Battery | Balanced | Performance | Quality |
+  |---|---|---|---|---|
+  | 60 Hz | 30 | 40 | 60 | 40 |
+  | 90 Hz | 40 | 60 | 90 | 60 |
+  | 120 Hz or more | 40 | 60 | 120 | 60 |
+
+  On screens without variable refresh rate (Deck LCD), only 30 and 60 divide 60 Hz evenly; 40 and 45 may stutter
+  unless the refresh rate is lowered to match. To be tested on the Deck (see the test list).
 
   Watts for devices not listed come from each device's own range. All of these are starting values; measurements
   adjust them per game.
@@ -324,6 +338,8 @@ with a button to open that menu.
 - A game with a Steam per-game power profile, on both devices.
 - Steam's framerate limit on the Deck together with SweetSpot's FPS limit.
 - Whether Steam's power menu resets the limit on the Ally X as it does on the Deck.
+- 40 FPS on the Deck LCD at 60 Hz versus at 40 Hz (smoothness), to decide whether SweetSpot should also set the refresh
+  rate there.
 
 ## Tabs after the change
 
@@ -342,13 +358,10 @@ with a button to open that menu.
 - No jargon on the first screen: "watts", "limit" and "graphics", not "TDP"; "FPS" stays.
 - "Only affects this game" is said once, in the apply confirmation.
 
-## Open question for the owner
-
-- **Default FPS target of each profile per screen**, on the ladder (see [Words](#words)).
-
 ## Owner decisions (Dec 16)
 
 0. One FPS ladder for every device, 30 · 40 · 45 · 60 · 90 · 120, without steps above the screen's refresh rate.
+   Default targets per profile follow the rule in [Words](#words).
 
 1. "Apply without playing" exists as a secondary action and leads to `applied`, never to `optimized`.
 2. The panel launches the game ("Apply and play", "Play").
@@ -402,4 +415,4 @@ each PR is tested in real gameplay on both devices and checked again by a review
   reset; fallbacks when no power backend exists; options hidden when they can't apply.
 - **v5**, after blind review 4: the `attention` screen; attention reasons as a set with clearing rules; "Apply now"
   and "watts not kept" as close outcomes; "Use these watts" in game; the no-power-backend case; "How to fix" per
-  case; the owner's FPS ladder; non-blocking items listed for the mockups.
+  case; the owner's FPS ladder and default targets per profile; non-blocking items listed for the mockups.
