@@ -170,8 +170,9 @@ class Val:
 
 # ------------------------------------------------------------ generator
 
-def build(spec: dict, baseline: dict, preset: str) -> tuple:
-    """(files, settings) of the automatic profile. baseline: {key: original value}."""
+def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None) -> tuple:
+    """(files, settings) of the automatic profile. baseline: {key: original value}.
+    seen: {key: [values seen while playing]}, for when a scale's direction can be learned (quick learn)."""
     fmt, f = spec["format"], spec["file"]
     skip = set(spec.get("skip", []))
     files, settings = [], {}
@@ -233,9 +234,10 @@ def build(spec: dict, baseline: dict, preset: str) -> tuple:
         # "calidad" preset: your original values. Others: lower to the profile's level, never raise.
         if v.kind == "word":
             target = v.num if lvl is None else min(v.num, {0: 2, 1: 3}[lvl])
-        elif v.numeric and v.kind not in ("float", "bool") and 0 <= v.num <= 10:
-            target = v.num if lvl is None else min(v.num, lvl)
         else:
+            # A bare number: "1" is Low in one game and High in another, and the range seen while playing
+            # doesn't say which end is the low one. Left alone until the scale is known (checked profile,
+            # research with its options, or quick learn with the game's own presets).
             continue
         add(key, v.make(target), label_for(name), "Sin cambios" if target == v.num else v.text(target))
     return files, settings

@@ -88,7 +88,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, device, discovery, engines, ludusavi, research, sensors  # noqa: E402
+from advisor import autoprofile, device, discovery, engines, keeper, ludusavi, research, sensors  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -100,6 +100,9 @@ CAPTURES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "captures"
 DISCOVERED_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "discovered"
 LEARN_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "learn"
 APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
+SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
+CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
+CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
 PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
 POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # real battery drain per game and profile
@@ -492,25 +495,33 @@ def _load_profile(appid: int):
             prk["target_fps"] = int(fps)
             prk["target_user"] = True
     if engines.is_unreal(spec):
+        try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
+            sec = engines.unreal_settings_section(spec["keys"])
+            mode = _read_values(appid, {**spec, "keys": [f"{sec}/FullscreenMode"]}).get(f"{sec}/FullscreenMode")
+            borderless = str(mode).strip() == "1"
+        except Exception:
+            borderless = False
         for preset in PRESETS:
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
             cur = engines.curated_cfg(preset, pr)  # the bundled profile wins if it describes the levels
             cfg = cur or engines.UE_PRESETS[preset]
-            pr["files"] = engines.unreal_files(spec, preset, cfg)
+            pr["files"] = engines.unreal_files(spec, preset, cfg, borderless)
             if cur:
                 pr["engine_auto"] = tr("engine.unrealCurated")
-                pr["settings"] = {**engines.unreal_display(preset, cfg),
+                pr["settings"] = {**engines.unreal_display(preset, cfg, spec.get("keys") or (), borderless),
                                   **{k: v for k, v in (pr.get("settings") or {}).items()
                                      if k.lower() not in engines._CURATED_GROUP and k != "Display Resolution"}}
                 pr.setdefault("resolution", "{}x{}".format(*cfg["res"]))
             else:
-                pr["settings"] = engines.unreal_display(preset)
+                pr["settings"] = engines.unreal_display(preset, None, spec.get("keys") or (), borderless)
                 pr["engine_auto"] = "Unreal Engine"
                 pr["summary"] = tr(f"summary.unreal.{preset}", **engines.res_vars())
                 pr["target_fps"] = cfg["fps"] or pr.get("target_fps") or 90
                 pr["resolution"] = "{}x{}".format(*cfg["res"])
+            if borderless:  # renders at the screen's resolution; the upscaler's mode sets the internal one
+                pr["resolution"] = "{}x{}".format(*device.detect()["res_native"])
             pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
     elif spec and spec.get("format") in GETTERS:
         try:
@@ -522,7 +533,7 @@ def _load_profile(appid: int):
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
-            files, settings = autoprofile.build(spec, base, preset)
+            files, settings = autoprofile.build(spec, base, preset, _load_seen(appid))
             if not files:
                 continue
             curated = pr.get("settings") or {}
@@ -582,7 +593,9 @@ def _is_res_label(label: str) -> bool:
 def _diff_rows(appid: int, pr: dict) -> list:
     """Per setting: current in-game value → profile value (like the GeForce Now view)."""
     texts, groups = {}, {}
+    game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
     for f in pr.get("files") or []:
+        f = {**f, "_gk": _gkey(f)}
         path = _expand(f["file"], appid)
         if path not in texts:
             try:
@@ -611,7 +624,15 @@ def _diff_rows(appid: int, pr: dict) -> list:
             now_t = _value_text(f0, now0) if now0 is not None else None
             new_t = _value_text(f0, f0["value"])
             changed = any(n is None or not _same(n, f["value"]) for f, n in items)
+        if all(f["_gk"] in game_sets for f, _ in items):
+            rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True})
+            continue
         rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed})
+    # The game's own words for settings and values, when the profile has them (checked in its Spanish menu)
+    names = ((_read_profile_file(appid) or {}).get("menu_names") or {}) if i18n.get_lang() == "es" else {}
+    if names:
+        for r in rows:
+            r["label"], r["now"], r["new"] = (names.get(r[k], r[k]) for k in ("label", "now", "new"))
     covered = set(groups) | {f.get("label") for f in pr.get("files") or []}
     for label, val in (pr.get("settings") or {}).items():
         if label not in covered and not _is_res_label(label):
@@ -885,7 +906,7 @@ def _set_last(appid: int, **kw):
     data = _get_last(appid) or {}
     data.update(kw)
     APPLIED_DIR.mkdir(parents=True, exist_ok=True)
-    _last_file(appid).write_text(json.dumps(data))
+    _write_atomic(_last_file(appid), json.dumps(data))
 
 
 # ------------------------------------------------ situation (battery / plugged in / TV)
@@ -1103,6 +1124,161 @@ def _check_values(appid: int, changes: list) -> dict:
     return {"total": len(changes), "reverted": reverted}
 
 
+def _applied_file(appid: int) -> Path:
+    """What SweetSpot wrote for a game: {preset, at (epoch), changes, known}. Kept until restore or the next
+    apply. known: {key: value} differences already reported to the player (not reported again)."""
+    return APPLIED_DIR / f"{appid}.json"
+
+
+def _get_applied(appid: int):
+    try:
+        rec = json.loads(_applied_file(appid).read_text())
+        rec.setdefault("at", 0)
+        rec.setdefault("known", {})
+        return rec
+    except (OSError, ValueError):
+        return None
+
+
+def _save_applied(appid: int, rec: dict):
+    APPLIED_DIR.mkdir(parents=True, exist_ok=True)
+    _write_atomic(_applied_file(appid), json.dumps(rec))
+
+
+def _write_atomic(path: Path, text: str):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def _gkey(c: dict) -> str:
+    """A written setting's identity: file and key (two files may share a key name)."""
+    return f"{c['file']}::{c['key']}"
+
+
+def _compare_applied(appid: int, rec: dict) -> list:
+    """Every setting SweetSpot wrote (except those the game sets itself) against its file, by meaning."""
+    game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
+    changes = [c for c in rec.get("changes") or [] if _gkey(c) not in game_sets]
+    texts = {}
+
+    def read(c):
+        path = _expand(c["file"], appid)
+        if path not in texts:
+            texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+        return GETTERS[c["format"]](texts[path], c["key"]) if texts[path] is not None else None
+
+    rows = keeper.compare(changes, read, _same)
+    for r, c in zip(rows, changes):
+        r["gkey"] = _gkey(c)
+    return rows
+
+
+_REG_HEAD = re.compile(r"^\[(.+?)\]\s+(\d+)\s*$", re.M)
+
+
+def _write_times(appid: int, rec: dict) -> dict:
+    """When each written place was last written: {place: epoch}. For files, their modification time; for the
+    Wine registry, the timestamp Wine keeps on each section, because wineserver rewrites user.reg all the time
+    (and only flushes it every ~30 s), so the file's own time says nothing about the game."""
+    out, regs = {}, {}
+    for c in rec.get("changes") or []:
+        path = _expand(c["file"], appid)
+        if c["format"] == "reg":
+            sec = c["key"].partition("|")[0]
+            if path not in regs:
+                try:
+                    regs[path] = {m.group(1): int(m.group(2)) for m in _REG_HEAD.finditer(_read_raw(path))}
+                except OSError:
+                    regs[path] = {}
+            out[f"{path}|{sec}"] = regs[path].get(sec)
+        elif str(path) not in out:
+            try:
+                out[str(path)] = path.stat().st_mtime
+            except OSError:
+                out[str(path)] = None
+    return out
+
+
+def _place(appid: int, c: dict) -> str:
+    path = _expand(c["file"], appid)
+    return f"{path}|{c['key'].partition('|')[0]}" if c["format"] == "reg" else str(path)
+
+
+def _game_t0(appid: int):
+    """Start time (epoch) of the game's oldest running process, or None."""
+    target = f"SteamAppId={appid}".encode()
+    pfx = f"/compatdata/{appid}/".encode()
+    try:
+        boot = time.time() - float(open("/proc/uptime").read().split()[0])
+        hz = os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError):
+        return None
+    best = None
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                env = f.read().split(b"\0")
+            if target not in env and not any(e.startswith(b"STEAM_COMPAT_DATA_PATH=") and pfx in e + b"/"
+                                             for e in env):
+                continue
+            with open(f"/proc/{pid}/stat") as f:
+                start = boot + int(f.read().rsplit(")", 1)[1].split()[19]) / hz
+        except (OSError, ValueError, IndexError):
+            continue
+        best = start if best is None else min(best, start)
+    return best
+
+
+def _load_seen(appid: int) -> dict:
+    try:
+        return json.loads((SEEN_DIR / f"{appid}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_seen(appid: int, seen: dict):
+    SEEN_DIR.mkdir(parents=True, exist_ok=True)
+    _write_atomic(SEEN_DIR / f"{appid}.json", json.dumps(seen, ensure_ascii=False))
+
+
+def _mark_confirmed(appid: int, places):
+    """The game was seen writing these files (or registry sections) while running: it uses them."""
+    files = {p.rsplit("|", 1)[0] if "|" in p and not Path(p).exists() else p for p in places}
+    last = _get_last(appid) or {}
+    conf = set(last.get("confirmed") or [])
+    if not files - conf:
+        return
+    _set_last(appid, confirmed=sorted(conf | files))
+    decky.logger.info(f"Graphics {appid}: the game writes {', '.join(Path(f).name for f in files)} (confirmed)")
+
+
+def _migrate_applied():
+    """Before v0.2 the record of what was written was deleted after the first close. Rebuild it from the profile
+    for games that still have a preset applied, so every close is checked from now on. Whatever differs today
+    is taken as known (nothing tracked who changed it), so it raises no warning."""
+    for lf in APPLIED_DIR.glob("*.last.json"):
+        try:
+            appid = int(lf.name.split(".")[0])
+        except ValueError:
+            continue
+        preset = (_get_last(appid) or {}).get("preset")
+        if not preset or _applied_file(appid).exists():
+            continue
+        files = (((_load_profile(appid) or {}).get("presets") or {}).get(preset) or {}).get("files") or []
+        if not files:
+            continue
+        rec = {"preset": preset, "at": 0, "migrated": True, "known": {},
+               "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
+                            "label": c.get("setting") or c.get("label") or c["key"]} for c in files]}
+        rec["known"] = {r["gkey"]: str(r["now"]) for r in _compare_applied(appid, rec) if not r["kept"]}
+        _save_applied(appid, rec)
+        decky.logger.info(f"Rebuilt the applied record of {appid} ({preset}, {len(files)} settings, "
+                          f"{len(rec['known'])} already different)")
+
+
 # -------------------------------------------------------------------- plugin
 
 class Plugin:
@@ -1257,11 +1433,13 @@ class Plugin:
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
                                or pr_data.get("engine_auto")):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
-        if await asyncio.to_thread(_game_running, appid):
+        if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToApply")}
-        changes = (profile["presets"].get(preset) or {}).get("files") or []
+        game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
+        every = (profile["presets"].get(preset) or {}).get("files") or []
+        changes = [c for c in every if _gkey(c) not in game_sets]
         if not changes:
-            return {"ok": False, "error": tr("err.presetNoFiles")}
+            return {"ok": False, "error": tr("err.allSetByGame" if every else "err.presetNoFiles")}
 
         # Group by file and compute the new contents before writing anything
         by_file: dict[Path, list] = {}
@@ -1299,7 +1477,9 @@ class Plugin:
             manifest["files"].append(entry)
         (bdir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
-        # Atomic write
+        # Atomic write, checking once more that the game didn't start meanwhile
+        if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
+            return {"ok": False, "error": tr("err.closeGameToApply")}
         for path, text in new_contents.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".ally-tmp")
@@ -1309,15 +1489,16 @@ class Plugin:
                 shutil.copymode(path, tmp)
             os.replace(tmp, path)
         APPLIED_DIR.mkdir(parents=True, exist_ok=True)
-        (APPLIED_DIR / f"{appid}.json").write_text(json.dumps(
-            {"preset": preset, "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
-                                            "label": c.get("label") or c["key"]} for c in changes]}))
+        _save_applied(appid,
+            {"preset": preset, "at": time.time(), "known": {},
+             "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
+                          "label": c.get("setting") or c.get("label") or c["key"]} for c in changes]})
         situ = _situation()
         prefs = (_get_last(appid) or {}).get("situ") or {}
         prefs[situ] = preset  # what you pick in each situation is your preference for it
         _set_last(appid, preset=preset, at=time.strftime("%d/%m %H:%M"), total=len(changes), verified=None,
                   situation=situ, situ=prefs)
-        decky.logger.info(f"Applied preset {preset} to {appid} ({len(new_contents)} files)")
+        decky.logger.info(f"Applied preset {preset} to {appid} ({len(changes)} settings in {len(new_contents)} files)")
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
     async def restore_backup(self, appid: int, stamp: str = "") -> dict:
@@ -1327,7 +1508,7 @@ class Plugin:
         if not stamps:
             return {"ok": False, "error": tr("err.noBackups")}
         stamp = stamp if stamp in stamps else stamps[0]
-        if await asyncio.to_thread(_game_running, appid):
+        if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
         manifest = json.loads((root / stamp / "manifest.json").read_text())
         for entry in manifest["files"]:
@@ -1342,6 +1523,7 @@ class Plugin:
                 shutil.rmtree(root / s, ignore_errors=True)
         decky.logger.info(f"Restored backup {stamp} of {appid}")
         _last_file(appid).unlink(missing_ok=True)
+        _applied_file(appid).unlink(missing_ok=True)
         return {"ok": True, "restored": stamp}
 
     async def capture_preset(self, appid: int, preset: str) -> dict:
@@ -1510,6 +1692,8 @@ class Plugin:
                     await asyncio.to_thread(self._sample_power, now)
                 for a in now - active:
                     await self._on_start(a)
+                for a in now:
+                    await asyncio.to_thread(self._watch_graphics, a)
                 for a in active - now:
                     gone.setdefault(a, time.monotonic())
                 for a in list(gone):
@@ -1519,6 +1703,7 @@ class Plugin:
                         del gone[a]
                         await self._on_exit(a)
                 active = now | set(gone)
+                self._watch_active = active
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -1775,6 +1960,115 @@ class Plugin:
                     for p, e in (log.get(str(appid)) or {}).items() if e.get("secs", 0) >= 60}
         return {**_battery(), "measured": measured}
 
+    async def _wait_closed(self, appid: int) -> bool:
+        """True once no process of the game or its Wine prefix has been alive for CLOSED_QUIET_S seconds and
+        the watcher has finished its close. Immediate when the game was closed long ago; waits up to
+        CLOSED_WAIT_S for a game that is still closing."""
+        deadline = time.monotonic() + CLOSED_WAIT_S
+        while True:
+            busy = appid in getattr(self, "_watch_active", set()) or await asyncio.to_thread(_game_running, appid)
+            if busy:
+                self._last_seen = {**getattr(self, "_last_seen", {}), appid: time.monotonic()}
+            elif time.monotonic() - getattr(self, "_last_seen", {}).get(appid, -1e9) >= CLOSED_QUIET_S:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(1)
+
+    def _gfx_start(self, appid: int):
+        """At launch: compare with what was written. New differences already here came from outside the game.
+        If the plugin started with the game already running, nothing can be said about who changed what."""
+        rec = _get_applied(appid)
+        if not hasattr(self, "_gfx"):
+            self._gfx = {}
+        if not rec:
+            self._gfx.pop(appid, None)
+            return
+        t0 = _game_t0(appid) or time.time()
+        late = time.time() - t0 > 20  # detected late (plugin restart): launch-time state unknown
+        rows = _compare_applied(appid, rec)
+        known = rec.get("known") or {}
+        pre = {} if late else {r["key"]: "pre" for r in rows
+                               if not r["kept"] and known.get(r["gkey"]) != str(r["now"])}
+        if pre:
+            decky.logger.info(f"Graphics {appid}: {len(pre)} settings already differ at launch: {sorted(pre)}")
+        self._gfx[appid] = {"t0": None if late else t0, "first": pre, "times": _write_times(appid, rec)}
+
+    def _watch_graphics(self, appid: int):
+        """While playing: when a written file (or registry section) is rewritten, note which settings now differ
+        and when they were written (who changed them), that the game uses that file, and the values seen."""
+        g = getattr(self, "_gfx", {}).get(appid)
+        rec = _get_applied(appid) if g else None
+        if not g or not rec:
+            return
+        now_t = _write_times(appid, rec)
+        touched = {p: tm for p, tm in now_t.items() if tm is not None and tm != g["times"].get(p)}
+        if not touched:
+            return
+        g["times"] = now_t
+        _mark_confirmed(appid, touched)
+        rows = _compare_applied(appid, rec)
+        by_key = {c["key"]: _place(appid, c) for c in rec.get("changes") or []}
+        for r in rows:
+            if not r["kept"] and r["key"] not in g["first"]:
+                when = touched.get(by_key.get(r["key"])) or time.time()
+                g["first"][r["key"]] = when
+                since = f"{int(when - g['t0'])} s after launch" if g["t0"] else "(launch time unknown)"
+                decky.logger.info(f"Graphics {appid}: {r['key']} {r['applied']} → {r['now']} {since}")
+        seen = _load_seen(appid)
+        if keeper.remember_seen(seen, {r["key"]: r["now"] for r in rows}):
+            _save_seen(appid, seen)
+
+    async def _check_graphics(self, appid: int) -> bool:
+        """At every close: does the file still hold what SweetSpot wrote? Emits the result. False if nothing was
+        applied, or it was applied during this session (the game hasn't used it yet)."""
+        rec = _get_applied(appid)
+        g = getattr(self, "_gfx", {}).pop(appid, None)
+        if not rec or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):
+            return False
+        if g:
+            self._gfx[appid] = g  # last look: a change written on exit counts from now
+            try:
+                await asyncio.to_thread(self._watch_graphics, appid)
+            finally:
+                self._gfx.pop(appid, None)
+        rows = await asyncio.to_thread(_compare_applied, appid, rec)
+        known = rec.get("known") or {}
+        # Differences already reported (same value as last time) are not reported again
+        new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]
+        split = keeper.classify(new_rows, (g or {}).get("first") or {}, (g or {}).get("t0"))
+        last = _get_last(appid) or {}
+        # The game resetting a setting at launch counts once as a suspicion; if it does it again after being
+        # written again, it is the game's own doing: not written any more
+        suspects = set(last.get("game_suspects") or [])
+        game_now = {r["gkey"] for r in split["game"]}
+        confirmed_game = game_now & suspects
+        if confirmed_game:
+            _set_last(appid, game_sets=sorted(set(last.get("game_sets") or []) | confirmed_game))
+            decky.logger.info(f"Graphics {appid}: the game sets {sorted(confirmed_game)} itself; not written again")
+        _set_last(appid, game_suspects=sorted((suspects | game_now) - confirmed_game))
+        rec["known"] = {r["gkey"]: str(r["now"]) for r in rows if not r["kept"]
+                        and r["gkey"] not in confirmed_game}
+        rec.pop("migrated", None)
+        _save_applied(appid, rec)
+        profile = _load_profile(appid)
+        conf = keeper.confidence(profile, rec.get("preset"))
+        counted = len(rows) - len(confirmed_game)
+        kept = len([r for r in rows if r["kept"]])
+        _set_last(appid, verified=kept, total=counted, confidence=conf, checked_at=time.strftime("%d/%m %H:%M"))
+        decky.logger.info(f"Graphics check {appid}: {kept}/{counted} kept, game {sorted(game_now)}, "
+                          f"menu {[r['key'] for r in split['menu']]}, outside {[r['key'] for r in split['outside']]}, "
+                          f"already known {len(rows) - len(new_rows)}")
+        m = i18n.display_map(_read_profile_file(appid))
+        lab = lambda rs: [i18n.tx(r["label"], m) for r in rs][:3]  # noqa: E731
+        by = "user" if split["menu"] else "outside" if split["outside"] else "game" if split["game"] else "ok"
+        await decky.emit("ally_event", "status", appid, json.dumps({
+            "preset": rec.get("preset"), "total": counted, "kept": kept, "confidence": conf,
+            "changed": lab(split["menu"]), "outside": lab(split["outside"]), "game": lab(split["game"]),
+            "n_game": len(split["game"]), "n_menu": len(split["menu"]), "n_outside": len(split["outside"]),
+            "game_dropped": bool(confirmed_game), "by": by}))
+        return True
+
     async def _on_start(self, appid: int):
         decky.logger.info(f"Game started: {appid}")
         if not hasattr(self, "_sessions"):
@@ -1790,6 +2084,10 @@ class Plugin:
         if w and self._native_ok():
             self._native_write(w)
         await decky.emit("ally_event", "started", appid, "")
+        try:
+            await asyncio.to_thread(self._gfx_start, appid)
+        except Exception as e:
+            decky.logger.error(f"Graphics check at launch {appid}: {e}")
         profile = _load_profile(appid)
         ses = self._sessions[appid]
         ses["target"] = (((profile or {}).get("presets") or {}).get(ses["preset"]) or {}).get("target_fps")
@@ -1826,8 +2124,7 @@ class Plugin:
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
         try:
-            if not await self._verify_applied(appid):
-                await self._report_status(appid)
+            await self._check_graphics(appid)
         except Exception as e:
             decky.logger.error(f"Verification {appid}: {e}")
         passive = LEARN_DIR / f"{appid}.passive.json"
@@ -1851,51 +2148,12 @@ class Plugin:
             before = json.loads(last.read_text())
             after = await asyncio.to_thread(_read_values, appid, spec)
             last.unlink()
+            seen = _load_seen(appid)
+            if keeper.remember_seen(seen, before) | keeper.remember_seen(seen, after):
+                _save_seen(appid, seen)
             changed = [k for k in after if before.get(k) != after[k]]
-            if before and changed and not _get_last(appid):  # with a profile applied, _report_status already notifies
+            if before and changed and not _get_last(appid):  # with a profile applied, _check_graphics already notifies
                 await decky.emit("ally_event", "changed", appid, str(len(changed)))
-
-    async def _report_status(self, appid: int):
-        """When a game with an applied profile closes: is it unchanged, or was something changed in-game?"""
-        last = _get_last(appid)
-        if not last or not last.get("preset"):
-            return
-        pr = ((_load_profile(appid) or {}).get("presets") or {}).get(last["preset"])
-        if not pr or not pr.get("files"):
-            return
-        rows = [r for r in await asyncio.to_thread(_diff_rows, appid, pr) if not r.get("manual")]
-        m = i18n.display_map(_read_profile_file(appid))
-        changed = [i18n.tx(r["label"], m) for r in rows if r["changed"]]
-        await decky.emit("ally_event", "status", appid, json.dumps({
-            "preset": last["preset"], "total": len(rows), "kept": len(rows) - len(changed),
-            "changed": changed[:3], "by": "user", "first": False}))
-
-    async def _verify_applied(self, appid: int):
-        """After the first session with an applied profile: did the game keep the values?"""
-        f = APPLIED_DIR / f"{appid}.json"
-        if not f.exists():
-            return False
-        rec = json.loads(f.read_text())
-        f.unlink()
-        r = await asyncio.to_thread(_check_values, appid, rec["changes"])
-        decky.logger.info(f"Verification {appid}: {r}")
-        _set_last(appid, verified=r["total"] - len(r["reverted"]), total=r["total"])
-        # Self-correction: whatever the game reverts is not written again in automatic profiles
-        disc = _load_discovered(appid)
-        learned = False
-        if disc and r["reverted"]:
-            keys = {x["key"] for x in r["reverted"]} & set(disc.get("keys", []))
-            if keys:
-                disc["skip"] = sorted(set(disc.get("skip", [])) | keys)
-                learned = True
-                (DISCOVERED_DIR / f"{appid}.json").write_text(json.dumps(disc, indent=2, ensure_ascii=False))
-                decky.logger.info(f"Dropped {len(keys)} keys that {appid} reverts")
-        last = _get_last(appid) or {}
-        m = i18n.display_map(_read_profile_file(appid))
-        await decky.emit("ally_event", "status", appid, json.dumps({
-            "preset": last.get("preset"), "total": r["total"], "kept": r["total"] - len(r["reverted"]),
-            "changed": [i18n.tx(x["label"], m) for x in r["reverted"]][:3], "learned": learned, "by": "game", "first": True}))
-        return True
 
     async def _main(self):
         USER_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
@@ -1904,6 +2162,10 @@ class Plugin:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         if CAP_MARK.exists():  # left over from before (e.g. the plugin restarted with a game running)
             _gamescope_cap(0)
+        try:
+            await asyncio.to_thread(_migrate_applied)
+        except Exception as e:
+            decky.logger.error(f"Migrating applied records: {e}")
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
         decky.logger.info("SweetSpot loaded")
 
