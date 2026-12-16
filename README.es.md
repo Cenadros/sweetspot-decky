@@ -74,7 +74,7 @@ de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones co
   - ROG Ally X: probado a diario.
   - ROG Ally: debería funcionar (misma interfaz de TDP `asus-armoury`), sin probar.
 - **Valve**
-  - Steam Deck LCD: instalado y revisado en una unidad real (detección, sensores, interfaz); aún sin probar jugando.
+  - Steam Deck LCD: probado en una unidad real, jugando (Ep I Racer con batería: 60 FPS estables a unos 9 W).
     Steam conserva el control de los vatios: SweetSpot los recomienda y te dice dónde ponerlos en el menú de
     rendimiento de Steam.
   - Steam Deck OLED: debería funcionar igual (pantalla de 90 Hz), sin probar.

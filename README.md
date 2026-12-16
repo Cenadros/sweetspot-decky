@@ -74,7 +74,7 @@ limit. It measures how each game runs while you play and refines its recommendat
   - ROG Ally X: tested daily.
   - ROG Ally: should work (same `asus-armoury` TDP interface), untested.
 - **Valve**
-  - Steam Deck LCD: installed and checked on a real unit (detection, sensors, UI); not yet tested in gameplay.
+  - Steam Deck LCD: tested on a real unit, in gameplay (Ep I Racer on battery: steady 60 FPS at about 9 W).
     Steam keeps control of the wattage: SweetSpot recommends it and tells you where to set it in Steam's
     Performance menu.
   - Steam Deck OLED: should work the same way (90 Hz screen), untested.
