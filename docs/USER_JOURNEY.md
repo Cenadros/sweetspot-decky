@@ -237,6 +237,22 @@ been settled for three sessions, it stops changing until the game, the goal or t
 its target with every known setting at its lowest and the device's highest power limit, the panel says "This game
 can't reach 40 FPS on this device" and offers the next lower step of the FPS ladder as the goal's target.
 
+How it is built (step 5 of the plan):
+
+- **What a session records**: besides FPS and watts, the GPU's average busy time (amdgpu `gpu_busy_percent`, on both
+  the Ally X and the Deck) and, when it was played optimized (the panel's state, the file and the FPS limit all agree),
+  the goal, its FPS target and the power limit in Steam's profile for the game. "GPU busy" is 85 % or more; "room to
+  spare" is under 70 %; "the whole power limit" is 90 % of it or more.
+- **What it learns** goes in `tune.json`, per game and goal: a power limit and graphics values that replace the
+  "Optimal" column's for that goal, applied by Optimize like any other. The player's own captured settings are never
+  changed. Nothing is applied by itself.
+- **What the player sees**: the game's state becomes **Improvement available** (also on the library label and in the
+  list), the rows just learned say "new", and the button reads **Apply improvement**. A note above the graphics says
+  why: "It can look better", "To reach 40 FPS" or "Power adjustment". A processor-limited game, or one that can't
+  reach its target, shows its note while it is optimized, with a button to switch to the lower goal. One
+  notification per new recommendation.
+- After a change, sessions count again only once it has been applied (the game is optimized again).
+
 ## Making sure the game uses them
 
 Implemented in PR #13.

@@ -1729,8 +1729,9 @@ def _apply_tune(appid: int, data: dict):
         for f in pr.get("files") or []:
             if f["key"] in g:
                 v = g[f["key"]]
-                if isinstance(f.get("value"), (int, float)) and not isinstance(f.get("value"), bool) \
-                        and optimal._num(v) is not None:
+                if isinstance(f.get("value"), bool):
+                    v = str(v).strip().lower() in ("true", "1", "on", "yes", "enabled")
+                elif isinstance(f.get("value"), (int, float)) and optimal._num(v) is not None:
                     n = optimal._num(v)
                     v = int(n) if float(n).is_integer() else n
                 f["value"] = v
@@ -2085,9 +2086,12 @@ class Plugin:
         """The state the panel computed (optimized or not, for which goal): the library label, the game list and
         the launch notice say the same as the panel."""
         keep = {k: state.get(k) for k in ("state", "goal", "todo", "known", "total")}
-        if keep["state"] == "optimized" and keep["goal"] in PRESETS and \
-                (_load_tune().get(str(appid), {}).get(keep["goal"]) or {}).get("new"):
-            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None))  # the improvement was applied
+        gt = _load_tune().get(str(appid), {}).get(keep["goal"]) or {}
+        if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
+                _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
+                (not gt.get("watts") or _steam_or_saved(appid, self._power_backend()) == gt["watts"]):
+            # the improvement was applied: the file and the power limit hold the learned values
+            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None))
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -2936,30 +2940,49 @@ class Plugin:
             return {}
         if _optimized_preset(appid, goal)[0] != goal or _fps_now(appid) != _goal_fps(goal):
             return {}
-        return {"opt": goal, "target": _goal_fps(goal), "limit": _steam_or_saved(appid, self._power_backend())}
+        gt = _load_tune().get(str(appid), {}).get(goal) or {}
+        limit = _steam_or_saved(appid, self._power_backend())
+        if gt.get("new") or (gt.get("watts") and limit != gt["watts"]):
+            return {}  # an improvement not applied yet: the game isn't playing what was recommended
+        if _panel_active():
+            limit = None  # Power Control sets the power (maybe by FPS target): learn graphics only
+        return {"opt": goal, "target": _goal_fps(goal), "limit": limit, "build": _buildid(appid)}
 
     async def _learn_from(self, appid: int, rec: dict):
         """A session played optimized: two in a row that agree change the goal's recommendation one step
         (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it."""
-        goal = rec["opt"]
+        goal = optimal.GOAL_OF_PRESET.get(rec["opt"], rec["opt"])
         dev = device.detect()
         lo, hi = dev["tdp_range"]
         kind = learn.classify(rec, rec.get("target"), rec.get("limit"), hi)
         table = await asyncio.to_thread(_optimal_table, appid, goal)
         scales = table.get("scales") or {}
+        # Each step starts from what Optimize writes for the goal (a curated preset may differ from the column)
+        pr = (((await asyncio.to_thread(_load_profile, appid)) or {}).get("presets") or {}).get(goal) or {}
+        written = {f["key"]: f.get("value") for f in pr.get("files") or []}
+        mine = set(_load_overrides(appid).get(goal) or {})  # the player's own choices are never moved
         rows = []
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
-            down, up = optimal.shift(sc, r["optimal"], -1), optimal.shift(sc, r["optimal"], 1)
+            if r["key"] in mine or pr.get("captured_at"):
+                continue
+            base = written.get(r["key"], r["optimal"])
+            down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
+            if down is None or up is None:
+                continue  # can't move along its scale: not a candidate
             rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [],
-                         "lowest": down is None or _same_value(down, r["optimal"]),
-                         "highest": up is None or _same_value(up, r["optimal"]), "optimal": r["optimal"],
-                         "label": r.get("label"), "optimal_text": r.get("optimal_text")})
+                         "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
+                         "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         lower = next((g for g in reversed(PRESETS) if g in optimal.GOALS and _goal_fps(g) < rec.get("target", 0)), None)
         ctx = {"limit": rec.get("limit"), "min_w": lo, "max_w": hi, "step_w": _tdp_step(), "rows": rows,
                "fps_lower": _goal_fps(lower) if lower else None}
 
         def step(gt):
+            if rec.get("build") and gt.get("build") != rec["build"]:
+                gt["kinds"], gt["build"] = [], rec["build"]  # an update can change how the game runs: start over
+                gt.pop("settled", None)
+            if kind in ("ok", "spare"):
+                gt.pop("note", None)  # it reaches its target now
             if gt.get("settled"):
                 return None
             gt["kinds"] = ((gt.get("kinds") or []) + [kind])[-learn.SETTLED_AFTER:]
@@ -2989,8 +3012,8 @@ class Plugin:
                         "to": optimal.text(scales.get(r["key"]), v)}
             note = {"kind": d["kind"], "avg": rec.get("fps"), "target": rec.get("target")}
             if d["kind"] == "cant_reach":
-                if not lower:
-                    return None
+                if not lower or not rows:
+                    return None  # no known graphics to lower: "everything at its lowest" can't be said
                 note.update(fps=d["fps"], goal=lower)
             same = (gt.get("note") or {}).get("kind") == note["kind"]
             gt["note"] = note
@@ -3215,7 +3238,10 @@ class Plugin:
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         self._steam_sync(appid)
-        self._sessions[appid]["learn"] = await asyncio.to_thread(self._learn_context, appid)
+        ctx = await asyncio.to_thread(self._learn_context, appid)
+        if appid not in self._sessions:
+            return  # closed meanwhile
+        self._sessions[appid]["learn"] = ctx
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded
         w = _native_get().get(str(appid))
