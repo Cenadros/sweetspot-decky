@@ -114,7 +114,7 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | Notice at launch | First time: "Learning Spider-Man…". Later: goal and status ("Battery ✓" or "not optimized") |
 | Library page of the game | A small SweetSpot label in a neutral colour (it informs, it doesn't nag): "Not optimized", "Optimized · Battery ✓", "Improvement available", "Learning…"; opens the panel |
 | Panel, game closed or running | The table, the goal, the state, Optimize |
-| Panel, no game | The list of games with their state |
+| Panel, no game | The list of games with their state. A game the panel hasn't looked at yet is "Not checked" (only its graphics are known; power and FPS aren't), never "Optimized" |
 
 ## States
 
@@ -125,6 +125,10 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | **Improvement available** | The game was optimized and learning from sessions changed the recommendation | The new value explained ("there were spare FPS"), "Apply improvement" |
 | **Optimized** | Every row matches | The rows collapsed under "✓ 11 already optimal", the last measured session, no primary button |
 | **Graphics not editable** | The game keeps its settings where SweetSpot can't write them | Only the power and FPS rows, plus "This game's graphics can't be changed from here" |
+
+The panel saves the state it computed, so the library label, the game list and the launch notice say the same as the
+panel. The panel's tabs are Optimize, Measure (with the manual power controls that were their own tab) and
+Compatibility.
 
 Rows SweetSpot doesn't know how to optimize yet are listed collapsed under "I don't know how to optimize these yet (3)";
 they don't count for the state, but the state line says how many there are (see **Optimized** in [Words](#words)).
@@ -351,6 +355,11 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 3. **Power and FPS backends**: SteamOS Manager, setting on open / a few seconds later / after resume, the Steam
    notices.
 4. **The new panel**: goal, table, state, Optimize, the first-launch notice, the library label, the game list.
+   Done (screens: the v8 boards). Found while testing: Steam also replaces gamescope's FPS limit a few seconds after
+   a game opens (Deck, in a race: 60 FPS with a 30 limit), so the limit is set again like the power limit (30 FPS,
+   low 30, measured again). Unreal games whose quality scales are known take each group from the optimal settings,
+   so "Quality" never comes out below "Balanced". "Restore my settings" goes back to the copy from before the last
+   Optimize and keeps the goal. Not done yet: older copies under "Advanced".
 5. **Learning from sessions**: the session table above, "New: …" lines, "can't reach".
 
 Each PR's screens are drawn first and checked by a reviewer with no context; after the code, each PR is tested in real
