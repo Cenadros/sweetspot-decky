@@ -325,3 +325,46 @@ def rows(settings: list, scales: dict, current: dict, goal: str, skip=()) -> dic
                     "yours_text": text(sc, current[key]), "optimal_text": text(sc, val)})
     out.sort(key=lambda r: COST_ORDER.index(r["category"]))
     return {"rows": out, "unknown": unknown}
+
+
+def shift(scale: dict | None, value, steps: int):
+    """value moved steps along its scale (negative: cheaper), staying inside the values that are known; None when
+    the scale can't say. Used by learning from sessions to lower or raise one setting a step."""
+    if not scale or not steps:
+        return value if scale else None
+    kind = scale.get("kind")
+    if kind == "scale":
+        order = scale["order"]
+        raw = _norm(value)
+        i = order.index(raw) if raw in order else next(
+            (j for j, o in enumerate(order) if _num(o) is not None and _num(o) == _num(value)), None)
+        if i is None:
+            return None
+        j = max(0, min(len(order) - 1, i + steps))
+        n = _num(value)
+        out = order[j]
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and _num(out) is not None:
+            out = int(_num(out)) if float(_num(out)).is_integer() else _num(out)
+        return out if j != i else value
+    if kind == "toggle":
+        raw = _norm(value).lower()
+        on = raw in ("true", "on", "yes", "enabled", "1") or value is True
+        if (steps > 0) == on:
+            return value
+        if isinstance(value, bool):
+            return not value
+        pairs = {"true": "false", "on": "off", "yes": "no", "enabled": "disabled"}
+        back = {v: k for k, v in pairs.items()}
+        new = pairs.get(raw) or back.get(raw)
+        if new is None:
+            return None
+        txt = _norm(value)
+        return new.upper() if txt.isupper() else new.capitalize() if txt[:1].isupper() else new
+    if kind == "words":
+        cur = WORD_RANK.get(_word(value) or "")
+        if cur is None:
+            return None
+        # Only Low, Medium and High are sure to exist among a game's words
+        new = max(2, min(4, cur + steps)) if 2 <= cur <= 4 else cur
+        return value if new == cur else _word_value(value, new)
+    return None

@@ -1,0 +1,63 @@
+"""Learning from sessions: python3 tests/test_learn.py"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py_modules"))
+from advisor import learn, optimal  # noqa: E402
+
+ok = fail = 0
+
+
+def check(name, got, want):
+    global ok, fail
+    if got == want:
+        ok += 1
+    else:
+        fail += 1
+        print(f"FAIL {name}: got {got!r}, want {want!r}")
+
+
+C = lambda fps, gpu, w: learn.classify({"fps": fps, "gpu": gpu, "w": w}, 40, 12, 30)
+check("missed, whole power limit", C(34, 95, 11.8), "power")
+check("missed, GPU busy", C(34, 95, 8), "gpu")
+check("far below", C(28, 98, 8), "gpu_far")
+check("missed, GPU idle: processor", C(34, 50, 8), "cpu")
+check("spare", C(40, 55, 7), "spare")
+check("settled band", C(40, 80, 9), "ok")
+check("no target", learn.classify({"fps": 40, "gpu": 50}, None, 12, 30), None)
+check("power at the device's top: GPU", learn.classify({"fps": 34, "gpu": 95, "w": 29.5}, 40, 30, 30), "gpu")
+
+rows = [{"key": "shadows", "category": "shadows", "lowest": True, "highest": False},
+        {"key": "crowd", "category": "detail", "lowest": False, "highest": False},
+        {"key": "vsync", "category": "vsync", "lowest": True, "highest": False},
+        {"key": "tex", "category": "textures", "lowest": False, "highest": True}]
+ctx = {"limit": 12, "min_w": 7, "max_w": 30, "step_w": 2, "rows": rows, "fps_lower": 30}
+D = lambda kinds, **kw: learn.decide(kinds, {**ctx, **kw})
+check("one session: nothing", D(["gpu"]), None)
+check("two disagree: nothing", D(["gpu", "spare"]), None)
+check("power up", D(["power", "power"]), {"kind": "power", "watts": 14})
+check("gpu: most expensive not at lowest", D(["gpu", "gpu"]), {"kind": "gfx", "key": "crowd", "steps": -1})
+check("far twice: two steps", D(["gpu_far", "gpu_far"]), {"kind": "gfx", "key": "crowd", "steps": -2})
+check("gpu and far agree, one step", D(["gpu", "gpu_far"]), {"kind": "gfx", "key": "crowd", "steps": -1})
+low = [dict(r, lowest=True) for r in rows]
+check("all lowest: power up", D(["gpu", "gpu"], rows=low), {"kind": "power", "watts": 14})
+check("all lowest, top power: can't reach", D(["gpu", "gpu"], rows=low, limit=30), {"kind": "cant_reach", "fps": 30})
+check("cpu limited", D(["cpu", "cpu"]), {"kind": "cpu_limited"})
+check("spare: power down", D(["spare", "spare"]), {"kind": "power", "watts": 10})
+check("spare at the lowest power: cheapest visible up", D(["spare", "spare"], limit=7),
+      {"kind": "gfx", "key": "crowd", "steps": 1})
+check("settled", D(["ok", "ok", "ok"]), {"kind": "settled"})
+check("ok twice: nothing", D(["ok", "ok"]), None)
+
+S = {"kind": "scale", "order": ["0", "1", "2", "3"], "source": "presets"}
+check("scale down", optimal.shift(S, 2, -1), 1)
+check("scale floor", optimal.shift(S, 0, -1), 0)
+check("scale text", optimal.shift(S, "3", -2), "1")
+check("toggle off", optimal.shift({"kind": "toggle"}, "True", -1), "False")
+check("toggle stays", optimal.shift({"kind": "toggle"}, "False", -1), "False")
+check("words up", optimal.shift({"kind": "words"}, "Low", 1), "Medium")
+check("words never below Low", optimal.shift({"kind": "words"}, "Low", -1), "Low")
+check("unknown value", optimal.shift(S, "9", -1), None)
+
+print(f"{ok}/{ok + fail} passed")
+sys.exit(1 if fail else 0)
