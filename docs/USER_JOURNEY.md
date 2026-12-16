@@ -272,8 +272,8 @@ Measured again with SteamOS Manager (Dec 16, Deck LCD, Episode I Racer at 6 W): 
 10 s after the game opens; SweetSpot checks at 5, 10, 20 and 30 s and puts the game's back, then held 6 W (the APU
 drew 6 W). A later change (as Steam's slider does) was kept for the session, and the limit from before (15 W) came
 back when the game closed. On the ROG Ally X with Power Control on, SweetSpot hands the watts to it and doesn't touch
-SteamOS Manager. Resume from sleep is detected (the boot clock jumps ahead of the monotonic one) but not yet tested
-on a device.
+SteamOS Manager. Resume from sleep (the boot clock jumps ahead of the monotonic one) was tested on the Deck: detected
+on waking, the limit checked again and still 6 W.
 
 ## FPS limit
 
@@ -335,7 +335,7 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
   preset, most of it the intro and the warning screens.
 - The cost order in gameplay on two games: lowering the top rows must save more than lowering the bottom ones.
 - Frame-budget and GPU-busy readings on both devices, with the FPS limit on: they must tell spare room from a miss.
-- SteamOS Manager on the Ally X without Power Control; resume from sleep on both devices.
+- SteamOS Manager on the Ally X without Power Control; resume from sleep on the Ally X.
 - 40 FPS on the Deck LCD at 60 Hz.
 
 ## Plan (separate PRs, in this order)
