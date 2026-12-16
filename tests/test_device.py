@@ -340,6 +340,42 @@ def main_sensors_and_get_device():
     eq(dev["max_hz"], 120)
 
 
+@test
+def tdp_range_and_defaults_per_device():
+    ally, deck = device.detect(ROOTS["rog_ally_x"]), device.detect(ROOTS["steam_deck_lcd"])
+    eq(ally["tdp_range"], [8, 30], "ally range")
+    eq(ally["tdp_defaults"], {"bateria": 12, "equilibrado": 18, "rendimiento": 25, "calidad": 22}, "ally defaults")
+    eq(deck["tdp_range"], [3, 15], "deck range")
+    eq(device.detect(ROOTS["steam_deck_oled"])["tdp_range"], [3, 15], "oled range")
+    assert all(3 <= w <= 15 for w in deck["tdp_defaults"].values()), deck["tdp_defaults"]
+    eq(device.detect(ROOTS["unknown"])["tdp_range"], [8, 30], "unknown range")
+    eq([device.clamp_tdp(w, deck) for w in (2, 7, 16, 25)], [3, 7, 15, 15], "deck clamp")
+    eq(device.clamp_tdp(None, deck), None, "None")
+    p = research.build_prompt("G", None, "ini", {"a": "1"}, dev=deck)
+    assert '"tdp_w" entre 3 y 15;' in p, p
+
+
+@test
+def other_device_profile_fitted_to_this_one():
+    main = import_main()
+    old = os.environ["SWEETSPOT_SYSROOT"]
+    prof = lambda: {"device": "rog_ally_x", "presets": {  # noqa: E731
+        "bateria": {"tdp_w": 7, "target_fps": 60}, "rendimiento": {"tdp_w": 25, "target_fps": 120},
+        "calidad": {"tdp_w": None, "target_fps": 45}}}
+    try:
+        os.environ["SWEETSPOT_SYSROOT"] = str(ROOTS["steam_deck_lcd"])
+        d = prof()
+        main._fit_device(d)
+        eq({k: (v["tdp_w"], v["target_fps"]) for k, v in d["presets"].items()},
+           {"bateria": (7, 60), "rendimiento": (15, 60), "calidad": (None, 45)}, "deck")
+        os.environ["SWEETSPOT_SYSROOT"] = str(ROOTS["rog_ally_x"])
+        d = prof()
+        main._fit_device(d)
+        eq(d, prof(), "same device: untouched (Ally X profiles may go below the 8 W research floor)")
+    finally:
+        os.environ["SWEETSPOT_SYSROOT"] = old
+
+
 def run():
     failed = 0
     for fn in TESTS:

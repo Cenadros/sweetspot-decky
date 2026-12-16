@@ -73,7 +73,12 @@ de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones co
 - **ASUS**
   - ROG Ally X: probado a diario.
   - ROG Ally: debería funcionar (misma interfaz de TDP `asus-armoury`), sin probar.
-- **Otras consolas** (Steam Deck, Legion Go, MSI Claw…): en desarrollo. Las recomendaciones, la medición y el límite
+- **Valve**
+  - Steam Deck LCD: probado en una unidad real, jugando (Ep I Racer con batería: 60 FPS estables a unos 9 W).
+    Steam conserva el control de los vatios: SweetSpot los recomienda y te dice dónde ponerlos en el menú de
+    rendimiento de Steam.
+  - Steam Deck OLED: debería funcionar igual (pantalla de 90 Hz), sin probar.
+- **Otras consolas** (Legion Go, MSI Claw…): en desarrollo. Las recomendaciones, la medición y el límite
   de FPS no dependen del modelo; el control de TDP aún es solo para ASUS.
 
 Requisitos: SteamOS (modo juego) y [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).
@@ -123,7 +128,7 @@ bash scripts/package.sh    # crea out/sweetspot.zip
 ```
 
 `scripts/actualizar.sh` compila e instala en la consola en un paso (necesita Steam con la depuración CEF activa en el
-puerto 8080). Los perfiles de cada juego están en [`profiles/`](profiles); los textos de la interfaz, en
+puerto 8080); con `--host NOMBRE` instala en otra consola por SSH (con clave). Los perfiles de cada juego están en [`profiles/`](profiles); los textos de la interfaz, en
 [`src/i18n/`](src/i18n), y los del backend, en [`py_modules/advisor/i18n.py`](py_modules/advisor/i18n.py). Las notas de
 diseño y el registro de pruebas (en inglés) están en [`docs/`](docs).
 

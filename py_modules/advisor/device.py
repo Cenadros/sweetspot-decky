@@ -9,6 +9,8 @@ tdp_backend is a label of who can change the power limits:
   "steam"         Steam's own performance overlay (Steam Deck)
   "lenovo"        Lenovo's firmware/WMI interface (label only for now: nothing writes it)
   None            unknown / not supported
+
+tdp_range is the span profiles may ask for (W) and tdp_defaults the per-preset watts used when a profile has none.
 """
 import os
 from pathlib import Path
@@ -16,6 +18,9 @@ from pathlib import Path
 # desc_es / short_es feed the research prompt (kept in Spanish: it steers the language of the answer).
 # The ROG Ally X text must stay byte-identical to the prompt written before multi-device support.
 _PROTON = "los juegos de Windows van con Proton"
+TDP_RANGE = (8, 30)
+TDP_DEFAULTS = {"bateria": 12, "equilibrado": 18, "rendimiento": 25, "calidad": 22}
+_DECK_TDP = {"tdp_range": (3, 15), "tdp_defaults": {"bateria": 6, "equilibrado": 9, "rendimiento": 15, "calidad": 12}}
 KNOWN = {
     "rog_ally_x": {
         "name": "ROG Ally X", "vendor": "ASUS", "screen": (1920, 1080), "max_hz": 120,
@@ -37,6 +42,7 @@ KNOWN = {
         "desc_es": "consola portátil Valve Steam Deck LCD con SteamOS\n(APU AMD Van Gogh, GPU RDNA2 de 8 CU, 16 GB de"
                    f" RAM, pantalla 1280x800 a 60 Hz, TDP de 3 a 15 W; {_PROTON})",
         "short_es": "la Steam Deck",
+        **_DECK_TDP,
     },
     "steam_deck_oled": {
         "name": "Steam Deck OLED", "vendor": "Valve", "screen": (1280, 800), "max_hz": 90,
@@ -44,6 +50,7 @@ KNOWN = {
         "desc_es": "consola portátil Valve Steam Deck OLED con SteamOS\n(APU AMD Sephiroth, GPU RDNA2 de 8 CU, 16 GB de"
                    f" RAM, pantalla 1280x800 a 90 Hz, TDP de 3 a 15 W; {_PROTON})",
         "short_es": "la Steam Deck",
+        **_DECK_TDP,
     },
     "legion_go": {
         "name": "Legion Go", "vendor": "Lenovo", "screen": (2560, 1600), "max_hz": 144,
@@ -155,7 +162,8 @@ def build(dmi: dict, root="/") -> dict:
         return {"id": did, "name": k["name"], "vendor": k["vendor"], "screen": list(k["screen"]),
                 "max_hz": k["max_hz"], "res_low": list(k["res_low"]), "res_native": list(k["screen"]),
                 "tdp_backend": k["tdp_backend"], "apu": k["apu"], "known": True,
-                "desc_es": k["desc_es"], "short_es": k["short_es"]}
+                "desc_es": k["desc_es"], "short_es": k["short_es"],
+                "tdp_range": list(k.get("tdp_range", TDP_RANGE)), "tdp_defaults": dict(k.get("tdp_defaults", TDP_DEFAULTS))}
     screen = _panel_mode(root)
     vendor = dmi.get("sys_vendor", "")
     vendor = "" if vendor.lower() in _JUNK else vendor
@@ -165,7 +173,8 @@ def build(dmi: dict, root="/") -> dict:
             "res_low": list(low_res(screen)), "res_native": list(screen), "tdp_backend": None,
             "apu": _apu(root), "known": False,
             "desc_es": f"consola portátil con Linux\n(pantalla {screen[0]}x{screen[1]}; {_PROTON})",
-            "short_es": "esta consola"}
+            "short_es": "esta consola",
+            "tdp_range": list(TDP_RANGE), "tdp_defaults": dict(TDP_DEFAULTS)}
 
 
 def detect(root=None) -> dict:
@@ -174,7 +183,7 @@ def detect(root=None) -> dict:
     if root not in _cache:
         _cache[root] = build(read_dmi(root), root)
     d = _cache[root]
-    return {k: (list(v) if isinstance(v, list) else v) for k, v in d.items()}
+    return {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v) for k, v in d.items()}
 
 
 def clear_cache():
@@ -185,3 +194,11 @@ def fps_choices(choices, dev=None) -> list:
     """FPS targets the screen can show."""
     hz = (dev or detect())["max_hz"]
     return [f for f in choices if f <= hz]
+
+
+def clamp_tdp(w, dev=None):
+    """Watts kept inside the device's tdp_range (None stays None)."""
+    if w is None:
+        return None
+    lo, hi = (dev or detect())["tdp_range"]
+    return max(lo, min(hi, int(w)))

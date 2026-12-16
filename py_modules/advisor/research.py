@@ -122,7 +122,7 @@ Reglas estrictas:
 - "label" en español y corto (p. ej. "Sombras"); "text" = el valor legible en español (p. ej. "Alto").
 - "manual": ajustes que el usuario debe poner a mano en el menú del juego porque no están en el archivo
   (label + text en español, p. ej. {{"label": "Escalado", "text": "FSR Calidad"}}). Inclúyelos solo si importan.
-- "summary": una frase en español; "tdp_w" entre 8 y 30; "sources": las URLs que usaste.
+- "summary": una frase en español; "tdp_w" entre {dev["tdp_range"][0]} y {dev["tdp_range"][1]}; "sources": las URLs que usaste.
 - "confidence": "alta" solo si encontraste documentación clara de las claves.
 Devuelve solo el JSON pedido."""
 
@@ -219,7 +219,7 @@ def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> t
             "settings": settings,
             "summary": str(src.get("summary") or "")[:200],
             "target_fps": max(30, min(144, int(src.get("target_fps") or 60))),
-            "tdp_w": max(8, min(30, int(src.get("tdp_w") or 15))),
+            "tdp_w": device.clamp_tdp(src.get("tdp_w") or 15),
             "engine_auto": "IA",
         }
         if src.get("resolution"):

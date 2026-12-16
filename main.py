@@ -272,7 +272,6 @@ LAB_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "lab.json"  # lab results per
 def _battery() -> dict:
     """Real battery: current capacity (not design capacity), charge and instantaneous draw."""
     return sensors.battery()
-DEFAULT_TDP = {"bateria": 12, "equilibrado": 18, "rendimiento": 25, "calidad": 22}
 HOME = Path(decky.DECKY_USER_HOME)
 STEAM = HOME / ".local/share/Steam"
 
@@ -512,7 +511,7 @@ def _load_profile(appid: int):
                 pr["summary"] = tr(f"summary.unreal.{preset}", **engines.res_vars())
                 pr["target_fps"] = cfg["fps"] or pr.get("target_fps") or 90
                 pr["resolution"] = "{}x{}".format(*cfg["res"])
-            pr.setdefault("tdp_w", DEFAULT_TDP[preset])
+            pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
     elif spec and spec.get("format") in GETTERS:
         try:
             base = _baseline(appid, spec)
@@ -534,7 +533,7 @@ def _load_profile(appid: int):
             for k, v in autoprofile.summarize(settings, preset, changed).items():
                 if v is not None:
                     pr.setdefault(k, v)
-            pr.setdefault("tdp_w", DEFAULT_TDP[preset])
+            pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
     skip = set((disc or {}).get("skip", []))
     if skip:
         for pr in (data.get("presets") or {}).values():
@@ -559,7 +558,20 @@ def _load_profile(appid: int):
                 pr.setdefault("settings", {})[f.get("setting") or f.get("label") or f["key"]] = _value_text(f, ov[f["key"]])
                 n += 1
         pr["overridden"] = n
+    _fit_device(data)
     return data
+
+
+def _fit_device(data: dict):
+    """A bundled profile tuned on another handheld: keep its watts and FPS targets within what this one can do."""
+    dev = device.detect()
+    if not data.get("device") or data["device"] == dev["id"]:
+        return
+    for pr in (data.get("presets") or {}).values():
+        if pr.get("tdp_w") is not None:
+            pr["tdp_w"] = device.clamp_tdp(pr["tdp_w"], dev)
+        if pr.get("target_fps") and int(pr["target_fps"]) > dev["max_hz"]:
+            pr["target_fps"] = dev["max_hz"]
 
 
 def _is_res_label(label: str) -> bool:
