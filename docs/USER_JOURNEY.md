@@ -62,7 +62,7 @@ the one GeForce Experience uses:
 ## The journey
 
 1. **First launch of a game.** A notice in the corner, a few seconds after the game opens, only the first time:
-   "SweetSpot is getting to know Spider-Man. Play as usual; when you close it I'll show you how to optimize it." The
+   "Learning Spider-Man. Play as usual; when you close it I'll show you how to optimize it." The
    player plays normally. SweetSpot finds the game's settings file and learns from any setting the player changes.
 2. **When the game closes for the first time**, a notification: "Spider-Man: see how to optimize it" → opens the
    panel on that game. After that, a notification only when there is something new to apply (see step 6), at most
@@ -103,14 +103,16 @@ the one GeForce Experience uses:
 7. **Afterwards**, the table simply reflects reality: if the player changes a setting in the game's menu, or a game
    update resets the file, that row turns ● and the game "not optimized". No extra questions or screens.
 
-**Restore** (under "More"): goes back to the settings before the most recent Optimize, with confirmation.
+**Restore my settings**: always visible at the bottom of the panel, destructive style; goes back to the settings before
+the most recent Optimize, with confirmation. Next to Optimize, one line says what happens: "If the game is open, power
+and FPS change now and graphics when it closes. I keep a copy of your settings first."
 
 ## What the player sees where
 
 | Place | Shows |
 |---|---|
-| Notice at launch | First time: "getting to know…". Later: goal and status ("Battery ✓" or "not optimized") |
-| Library page of the game | A small SweetSpot label: "Not optimized", "Optimized · Battery ✓", "Learning…"; opens the panel |
+| Notice at launch | First time: "Learning Spider-Man…". Later: goal and status ("Battery ✓" or "not optimized") |
+| Library page of the game | A small SweetSpot label in a neutral colour (it informs, it doesn't nag): "Not optimized", "Optimized · Battery ✓", "Improvement available", "Learning…"; opens the panel |
 | Panel, game closed or running | The table, the goal, the state, Optimize |
 | Panel, no game | The list of games with their state |
 
@@ -119,8 +121,9 @@ the one GeForce Experience uses:
 | State | When | Panel |
 |---|---|---|
 | **Learning** | The settings file hasn't been found yet (before the first close) | "Play once and close the game: I'll find its settings." The power and FPS rows already show, and Optimize applies them |
-| **Not optimized** | At least one row differs | The table with ● rows, Optimize |
-| **Optimized** | Every row matches | The table all ✓; Optimize disabled with "Already optimized" |
+| **Not optimized** | At least one row differs | Only the rows to change (your value marked ●), the rest collapsed under "✓ n already optimal"; Optimize |
+| **Improvement available** | The game was optimized and learning from sessions changed the recommendation | The new value explained ("there were spare FPS"), "Apply improvement" |
+| **Optimized** | Every row matches | The rows collapsed under "✓ 11 already optimal", the last measured session, no primary button |
 | **Graphics not editable** | The game keeps its settings where SweetSpot can't write them | Only the power and FPS rows, plus "This game's graphics can't be changed from here" |
 
 Rows SweetSpot doesn't know how to optimize yet are listed collapsed under "I don't know how to optimize these yet (3)";
@@ -348,4 +351,8 @@ gameplay on both devices.
   also for games without presets; the session loop needs two agreeing sessions, has a dead band and settles; a
   processor-limited game doesn't lower graphics; notifications only the first time and for new recommendations; the
   remembered goal wins over battery/plugged in; battery hours only once measured; one backup per Optimize; Steam
-  Cloud, updates and a missing power backend.
+  Cloud, updates and a missing power backend. Screens drawn (canvas page "v8") and reviewed blind; applied: only the
+  rows to change shown, the rest collapsed; the player's value marked, not the recommendation; "Improvement available"
+  instead of "not optimized" after a better recommendation; Restore always visible; what Optimize does said next to
+  it; "Learn this game" as the primary button with cancel and reassurance; one verb (learning); goals with a short
+  difference ("40 FPS · more hours", "60 FPS · better image"); a neutral library label.
