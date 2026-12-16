@@ -2141,6 +2141,32 @@ class Plugin:
         _applied_file(appid).unlink(missing_ok=True)
         return {"ok": True, "restored": stamp}
 
+    async def restore_last(self, appid: int) -> dict:
+        """"Restore my settings": back to the copy taken right before the most recent Optimize (older copies stay,
+        the oldest being the original settings). The goal is kept; the FPS limit and the queued graphics go."""
+        root = BACKUP_DIR / str(appid)
+        stamps = sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []
+        if not stamps:
+            return {"ok": False, "error": tr("err.noBackups")}
+        stamp = stamps[-1]
+        if not await self._wait_closed(appid):
+            return {"ok": False, "error": tr("err.closeGameToRestore")}
+        manifest = json.loads((root / stamp / "manifest.json").read_text())
+        for entry in manifest["files"]:
+            path = Path(entry["path"])
+            if entry.get("existed"):
+                shutil.copy2(root / stamp / entry["backup"], path)
+            elif path.exists():
+                path.unlink()
+        if len(stamps) > 1:  # the oldest copy (the original settings) is never removed here
+            shutil.rmtree(root / stamp, ignore_errors=True)
+        last = _get_last(appid) or {}
+        keep = {k: last[k] for k in ("goal_key", "targets", "goal") if k in last}
+        _write_atomic(_last_file(appid), json.dumps(keep))
+        _applied_file(appid).unlink(missing_ok=True)
+        decky.logger.info(f"Restored backup {stamp} of {appid} (before the last Optimize)")
+        return {"ok": True, "restored": stamp}
+
     async def capture_preset(self, appid: int, preset: str) -> dict:
         """Save the game's current graphics settings as a preset."""
         if preset not in PRESETS:

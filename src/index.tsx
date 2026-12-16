@@ -166,7 +166,7 @@ const goalFps = (k: PresetKey, dev: Device | null) =>
 const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
   "apply_graphics"
 );
-const restoreBackup = callable<[appid: number, stamp: string], { ok: boolean; error?: string }>("restore_backup");
+const restoreLast = callable<[appid: number], { ok: boolean; error?: string }>("restore_last");
 const saveLaunchOriginal = callable<[appid: number, original: string], boolean>("save_launch_original");
 const popLaunchOriginal = callable<[appid: number], string | null>("pop_launch_original");
 type Battery = {
@@ -684,8 +684,10 @@ function Content() {
         strCancelButtonText={t("common.cancel")}
         bDestructiveWarning
         onOK={async () => {
-          await queueGraphics(appid, null).catch(() => {});
-          await doRestoreGraphics();
+          const r = await restoreLast(appid);
+          if (r.ok) await doFpsCap(null);
+          toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
+          await reload(appid);
         }}
       />
     );
@@ -774,13 +776,6 @@ function Content() {
   };
   const doLearnCancel = async () => {
     await learnCancel(appid);
-    await reload(appid);
-  };
-
-  const doRestoreGraphics = async () => {
-    const r = await restoreBackup(appid, "");
-    if (r.ok) await doFpsCap(null); // we also set the FPS limit
-    toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
     await reload(appid);
   };
 
