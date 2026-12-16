@@ -90,7 +90,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, device, discovery, engines, keeper, ludusavi, optimal, research, sensors  # noqa: E402
+from advisor import autoprofile, device, discovery, engines, keeper, learn, ludusavi, optimal, research, sensors  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -116,6 +116,7 @@ CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # session hist
 SHORT_S = 60      # shorter than this: "closed right away"
 STABLE_S = 600    # 10 min without failures: that Proton version works
 SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS and watts per session and profile
+TUNE_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "tune.json"  # learned from sessions, per game and goal
 MIN_SESSION_S = 300
 WARMUP_S = 240  # title screen, menus and loading: not representative of the game
 
@@ -654,6 +655,7 @@ def _load_profile(appid: int):
                 pr.setdefault("settings", {})[f.get("setting") or f.get("label") or f["key"]] = _value_text(f, ov[f["key"]])
                 n += 1
         pr["overridden"] = n
+    _apply_tune(appid, data)
     _fit_device(data)
     return data
 
@@ -712,7 +714,8 @@ def _diff_rows(appid: int, pr: dict) -> list:
         if all(f["_gk"] in game_sets for f, _ in items):
             rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True})
             continue
-        rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed})
+        rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed,
+                     "tuned": any(f.get("tuned_new") for f, _ in items)})  # just learned from sessions
     # The game's own words for settings and values, when the profile has them (checked in its Spanish menu)
     names = ((_read_profile_file(appid) or {}).get("menu_names") or {}) if i18n.get_lang() == "es" else {}
     if names:
@@ -1619,6 +1622,132 @@ def _migrate_applied():
 
 # -------------------------------------------------------------------- plugin
 
+def _optimal_table(appid: int, goal: str) -> dict:
+    """get_optimal's table, with each row's scale under "scales" (learning moves settings along them). The
+    "Optimal" column includes what was learned from sessions (tune.json); rows it just changed carry "new"."""
+    profile = _load_profile(appid) or {}
+    spec = profile.get("capture")
+    if not spec or spec.get("format") not in GETTERS:
+        return {"ok": False, "rows": [], "unknown": []}
+    current = _read_values(appid, spec)
+    scales = _scales(appid, spec, current, profile)
+    pk = _preset_key(spec)
+    names = [(k, n) for k in spec.get("keys") or [] if (n := autoprofile._base_name(spec["format"], k))
+             and discovery.is_gfx(n) and not autoprofile.SKIP.search(re.sub(r"[\s_\-.]", "", n))]
+    # Unreal's CustomScalabilityGroupSettings mirror the sg.* groups: one row per setting, not two
+    skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
+    skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
+    res = optimal.rows(names, scales, current, goal, skip=skip)
+    gt = _load_tune().get(str(appid), {}).get(optimal.GOAL_OF_PRESET.get(goal, goal)) or {}
+    for r in res["rows"]:
+        if r["key"] in (gt.get("gfx") or {}):
+            v = gt["gfx"][r["key"]]
+            r["optimal"], r["optimal_text"] = v, optimal.text(scales.get(r["key"]), v)
+            r["ok"] = _same_value(v, current.get(r["key"]))
+            r["new"] = r["key"] in (gt.get("new") or [])
+    # The game's own words when the profile has them (checked profiles name settings like the menu)
+    menu = {}
+    for pr in (profile.get("presets") or {}).values():
+        for f in pr.get("files") or []:
+            if f.get("key") and f.get("label"):
+                menu.setdefault(f["key"], f["label"])
+    m = i18n.display_map(_read_profile_file(appid))
+    names = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}
+    for r in res["rows"]:
+        lab = menu.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", ""))
+        lab = i18n.tx(lab or autoprofile.label_for(r["name"]), m) if lab not in names else lab
+        r["label"] = names.get(lab, lab)
+        r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
+    # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
+    res["unknown"] = [names.get(x, x) for n in res["unknown"] if not NOT_QUALITY.search(n)
+                      for x in [i18n.tx(autoprofile.label_for(n), m)]]
+    # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
+    rows, by_label = [], {}
+    for r in res["rows"]:
+        if r["label"] in by_label:
+            by_label[r["label"]]["ok"] &= r["ok"]
+            by_label[r["label"]].setdefault("also", []).append(r["key"])
+            continue
+        by_label[r["label"]] = r
+        rows.append(r)
+    res["rows"] = rows
+    known = len(res["rows"])
+    tune = {k: gt[k] for k in ("note", "settled") if gt.get(k)}
+    if "watts" in (gt.get("new") or []):
+        tune["new_watts"] = gt.get("watts")
+    return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
+            "to_change": len([r for r in res["rows"] if not r["ok"]]), "tune": tune,
+            "scales": {r["key"]: scales.get(r["key"]) for r in res["rows"]}}
+
+
+_TUNE_LOCK = threading.Lock()
+
+
+def _load_tune() -> dict:
+    """What sessions taught, per game and goal: {appid: {goal: {gfx: {key: value}, watts, kinds, new, note,
+    settled}}} (docs/USER_JOURNEY.md, "Learning from sessions")."""
+    try:
+        return json.loads(TUNE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _update_tune(appid: int, goal: str, fn):
+    """fn(goal's entry) changes it in place, under a lock; returns what fn returns."""
+    with _TUNE_LOCK:
+        d = _load_tune()
+        gt = d.setdefault(str(appid), {}).setdefault(goal, {})
+        out = fn(gt)
+        _write_atomic(TUNE_FILE, json.dumps(d))
+        return out
+
+
+def _goal_fps(goal: str) -> int:
+    """Each goal's FPS target, the panel's ladder: 60 Hz screens 30 · 40 · 40, faster ones 40 · 60 · 60."""
+    slow = device.detect()["max_hz"] < 90
+    return (30 if slow else 40) if goal == "bateria" else (40 if slow else 60)
+
+
+def _tdp_step() -> int:
+    """One step of the power limit: 1 W on handhelds that top out at 15 W (Steam Deck), 2 W on the bigger ones."""
+    return 1 if device.detect()["tdp_range"][1] <= 15 else 2
+
+
+def _apply_tune(appid: int, data: dict):
+    """The learned power limit and graphics go into the profile's goals: Optimize writes them like any other."""
+    for goal, gt in _load_tune().get(str(appid), {}).items():
+        pr = (data.get("presets") or {}).get(goal)
+        if not pr:
+            continue
+        new = set(gt.get("new") or [])
+        if gt.get("watts"):
+            pr["tdp_w"], pr["tdp_tuned"], pr["tdp_new"] = gt["watts"], True, "watts" in new
+        g = gt.get("gfx") or {}
+        if not g or pr.get("captured_at"):
+            continue  # the player's own captured settings are never changed
+        labels = {}
+        for f in pr.get("files") or []:
+            if f["key"] in g:
+                v = g[f["key"]]
+                if isinstance(f.get("value"), bool):
+                    v = str(v).strip().lower() in ("true", "1", "on", "yes", "enabled")
+                elif isinstance(f.get("value"), (int, float)) and optimal._num(v) is not None:
+                    n = optimal._num(v)
+                    v = int(n) if float(n).is_integer() else n
+                f["value"] = v
+                f["tuned_new"] = f["key"] in new
+                labels[f.get("label")] = v
+        for f in pr.get("files") or []:  # Unreal's mirror of the sg.* groups follows them
+            if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in labels:
+                f["value"] = labels[f["label"]]
+
+
+def _same_value(a, b) -> bool:
+    """Same setting value, written either way (2 and "2", "High" and "high")."""
+    return optimal._norm(a) == optimal._norm(b) or (optimal._num(a) is not None and optimal._num(a) == optimal._num(b)
+                                                    and optimal._word(a) is None)
+
+
 class Plugin:
     _tdp_base = None  # TDP from before our own TDP changed it
 
@@ -1815,48 +1944,10 @@ class Plugin:
     async def get_optimal(self, appid: int, goal: str = "bateria") -> dict:
         """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most
         expensive first, plus the settings SweetSpot doesn't know how to optimize yet. Read-only."""
-        profile = _load_profile(appid) or {}
-        spec = profile.get("capture")
-        if not spec or spec.get("format") not in GETTERS:
-            return {"ok": False, "rows": [], "unknown": []}
-        current = await asyncio.to_thread(_read_values, appid, spec)
-        scales = _scales(appid, spec, current, profile)
-        pk = _preset_key(spec)
-        names = [(k, n) for k in spec.get("keys") or [] if (n := autoprofile._base_name(spec["format"], k))
-                 and discovery.is_gfx(n) and not autoprofile.SKIP.search(re.sub(r"[\s_\-.]", "", n))]
-        # Unreal's CustomScalabilityGroupSettings mirror the sg.* groups: one row per setting, not two
-        skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
-        skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
-        res = optimal.rows(names, scales, current, goal, skip=skip)
-        # The game's own words when the profile has them (checked profiles name settings like the menu)
-        menu = {}
-        for pr in (profile.get("presets") or {}).values():
-            for f in pr.get("files") or []:
-                if f.get("key") and f.get("label"):
-                    menu.setdefault(f["key"], f["label"])
-        m = i18n.display_map(_read_profile_file(appid))
-        names = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}
-        for r in res["rows"]:
-            lab = menu.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", ""))
-            lab = i18n.tx(lab or autoprofile.label_for(r["name"]), m) if lab not in names else lab
-            r["label"] = names.get(lab, lab)
-            r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
-        # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
-        res["unknown"] = [names.get(x, x) for n in res["unknown"] if not NOT_QUALITY.search(n)
-                          for x in [i18n.tx(autoprofile.label_for(n), m)]]
-        # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
-        rows, by_label = [], {}
-        for r in res["rows"]:
-            if r["label"] in by_label:
-                by_label[r["label"]]["ok"] &= r["ok"]
-                by_label[r["label"]].setdefault("also", []).append(r["key"])
-                continue
-            by_label[r["label"]] = r
-            rows.append(r)
-        res["rows"] = rows
-        known = len(res["rows"])
-        return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
-                "to_change": len([r for r in res["rows"] if not r["ok"]])}
+        res = await asyncio.to_thread(_optimal_table, appid, goal)
+        res.pop("scales", None)
+        return res
+
 
     async def get_game(self, appid: int) -> dict:
         """Profile + ProtonDB data + backup status."""
@@ -1885,6 +1976,7 @@ class Plugin:
             "protondb": protondb,
             "backups": backups,
             "can_apply_graphics": can_apply,
+            "tune": _load_tune().get(str(appid), {}),
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "research": {
@@ -1994,6 +2086,12 @@ class Plugin:
         """The state the panel computed (optimized or not, for which goal): the library label, the game list and
         the launch notice say the same as the panel."""
         keep = {k: state.get(k) for k in ("state", "goal", "todo", "known", "total")}
+        gt = _load_tune().get(str(appid), {}).get(keep["goal"]) or {}
+        if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
+                _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
+                (not gt.get("watts") or _steam_or_saved(appid, self._power_backend()) == gt["watts"]):
+            # the improvement was applied: the file and the power limit hold the learned values
+            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None))
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -2397,6 +2495,10 @@ class Plugin:
             if ses is not None and w and not ses.get("lab") and time.time() - ses["t0"] >= WARMUP_S:  # the lab changes the TDP: doesn't count
                 ses["apu_s"] += w
                 ses["apu_n"] += 1
+                g = sensors.gpu_busy()
+                if g is not None:
+                    ses["gpu_s"] = ses.get("gpu_s", 0.0) + g
+                    ses["gpu_n"] = ses.get("gpu_n", 0) + 1
                 t = _apu_temp()
                 if t:
                     ses["t_s"] = ses.get("t_s", 0.0) + t
@@ -2828,6 +2930,106 @@ class Plugin:
             return []
         return _live_warnings(ses, time.time(), fps, _apu_temp(), _battery())
 
+    def _learn_context(self, appid: int) -> dict:
+        """What a session was played with, when it counts for learning: the game optimized for its goal (graphics,
+        power and FPS, as the panel last saw it and the file still says), with that goal's FPS limit on. An
+        improvement counts as applied once the file and the game's power limit hold it, panel open or not."""
+        last = _get_last(appid) or {}
+        panel = last.get("panel") or {}
+        goal = panel.get("goal")
+        if panel.get("state") not in ("optimized", "improve") or goal not in PRESETS:
+            return {}
+        if _optimized_preset(appid, goal)[0] != goal or _fps_now(appid) != _goal_fps(goal):
+            return {}
+        gt = _load_tune().get(str(appid), {}).get(goal) or {}
+        limit = _steam_or_saved(appid, self._power_backend())
+        if gt.get("watts") and limit != gt["watts"]:
+            return {}  # the learned power limit isn't the game's: not what was recommended
+        if panel.get("state") == "improve":
+            if not gt.get("new"):
+                return {}  # something else is left to change
+            _update_tune(appid, goal, lambda g: g.pop("new", None))  # the improvement is in place
+            _set_last(appid, panel={**panel, "state": "optimized", "todo": 0, "at": int(time.time())})
+        if _panel_active():
+            limit = None  # Power Control sets the power (maybe by FPS target): learn graphics only
+        return {"opt": goal, "target": _goal_fps(goal), "limit": limit, "build": _buildid(appid)}
+
+    async def _learn_from(self, appid: int, rec: dict):
+        """A session played optimized: two in a row that agree change the goal's recommendation one step
+        (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it."""
+        goal = optimal.GOAL_OF_PRESET.get(rec["opt"], rec["opt"])
+        dev = device.detect()
+        lo, hi = dev["tdp_range"]
+        kind = learn.classify(rec, rec.get("target"), rec.get("limit"), hi)
+        table = await asyncio.to_thread(_optimal_table, appid, goal)
+        scales = table.get("scales") or {}
+        # Each step starts from what Optimize writes for the goal (a curated preset may differ from the column)
+        pr = (((await asyncio.to_thread(_load_profile, appid)) or {}).get("presets") or {}).get(goal) or {}
+        written = {f["key"]: f.get("value") for f in pr.get("files") or []}
+        mine = set(_load_overrides(appid).get(goal) or {})  # the player's own choices are never moved
+        rows = []
+        for r in table.get("rows") or []:
+            sc = scales.get(r["key"])
+            if r["key"] in mine or pr.get("captured_at"):
+                continue
+            base = written.get(r["key"], r["optimal"])
+            down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
+            if down is None or up is None:
+                continue  # can't move along its scale: not a candidate
+            rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [],
+                         "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
+                         "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
+        lower = next((g for g in reversed(PRESETS) if g in optimal.GOALS and _goal_fps(g) < rec.get("target", 0)), None)
+        ctx = {"limit": rec.get("limit"), "min_w": lo, "max_w": hi, "step_w": _tdp_step(), "rows": rows,
+               "fps_lower": _goal_fps(lower) if lower else None}
+
+        def step(gt):
+            if rec.get("build") and gt.get("build") != rec["build"]:
+                gt["kinds"], gt["build"] = [], rec["build"]  # an update can change how the game runs: start over
+                gt.pop("settled", None)
+            if kind in ("ok", "spare"):
+                gt.pop("note", None)  # it reaches its target now
+            if gt.get("settled"):
+                return None
+            gt["kinds"] = ((gt.get("kinds") or []) + [kind])[-learn.SETTLED_AFTER:]
+            d = learn.decide(gt["kinds"], ctx)
+            if not d:
+                return None
+            if d["kind"] == "settled":
+                gt["settled"] = True
+                return None
+            gt["kinds"] = []
+            if d["kind"] == "power":
+                gt["watts"], gt["new"] = d["watts"], ["watts"]
+                gt["dir"] = "up" if d["watts"] > (rec.get("limit") or 0) else "down"
+                gt.pop("note", None)
+                return {**d, "from": rec.get("limit")}
+            if d["kind"] == "gfx":
+                r = next(x for x in rows if x["key"] == d["key"])
+                v = optimal.shift(scales.get(r["key"]), r["optimal"], d["steps"])
+                if v is None or _same_value(v, r["optimal"]):
+                    return None
+                g = gt.setdefault("gfx", {})
+                for k in [r["key"]] + r["also"]:
+                    g[k] = v
+                gt["new"], gt["dir"] = [r["key"]], "up" if d["steps"] > 0 else "down"
+                gt.pop("note", None)
+                return {**d, "label": r["label"], "from": r["optimal_text"],
+                        "to": optimal.text(scales.get(r["key"]), v)}
+            note = {"kind": d["kind"], "avg": rec.get("fps"), "target": rec.get("target")}
+            if d["kind"] == "cant_reach":
+                if not lower or not rows:
+                    return None  # no known graphics to lower: "everything at its lowest" can't be said
+                note.update(fps=d["fps"], goal=lower)
+            same = (gt.get("note") or {}).get("kind") == note["kind"]
+            gt["note"] = note
+            return None if same else note
+
+        change = await asyncio.to_thread(_update_tune, appid, goal, step)
+        decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
+        if change:
+            await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
+
     def _close_session(self, appid: int):
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
@@ -2846,6 +3048,10 @@ class Plugin:
                "low": min(lows[len(lows) // 10], round(fps, 1)), "w": round(ses["apu_s"] / ses["apu_n"], 1),
                "at": time.strftime("%Y-%m-%d %H:%M"), "build": ses.get("build"), "tool": ses.get("tool"),
                "situ": ses.get("situ")}
+        if ses.get("gpu_n"):
+            rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])
+        if ses.get("learn"):
+            rec.update(ses["learn"])  # goal, FPS target and power limit when played optimized
         if ses.get("t_n"):
             rec["temp"] = round(ses["t_s"] / ses["t_n"])
             rec["tmax"] = round(ses["t_max"])
@@ -2861,6 +3067,7 @@ class Plugin:
         d[str(appid)] = lst[-30:]
         SESSIONS.write_text(json.dumps(d))
         decky.logger.info(f"Session {appid} recorded: {rec}")
+        return rec
 
     async def get_sessions(self, appid: int) -> dict:
         """Per-profile average of recorded sessions (weighted by minutes)."""
@@ -3090,10 +3297,23 @@ class Plugin:
                 await decky.emit("ally_event", "crash", appid, json.dumps(crash, ensure_ascii=False))
         except Exception as e:
             decky.logger.error(f"Crash detection {appid}: {e}")
+        rec = None
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses is not None:
+            try:
+                # judged at the close: Steam writes the game's profile a few seconds after it starts
+                ses["learn"] = await asyncio.to_thread(self._learn_context, appid)
+            except Exception as e:
+                decky.logger.error(f"Learning context {appid}: {e}")
         try:
-            self._close_session(appid)
+            rec = self._close_session(appid)
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
+        if rec and rec.get("opt"):
+            try:
+                await self._learn_from(appid, rec)
+            except Exception as e:
+                decky.logger.error(f"Learning from the session {appid}: {e}")
         pend = (_get_last(appid) or {}).get("gfx_pending")
         if pend:
             # In its own task: apply_graphics waits until the watcher has finished this close

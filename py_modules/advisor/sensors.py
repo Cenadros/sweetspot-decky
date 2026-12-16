@@ -110,3 +110,14 @@ def _label(inp: Path) -> str:
         return _txt(inp.with_name(inp.name.replace("_input", "_label")))
     except OSError:
         return ""
+
+
+def gpu_busy(root=None):
+    """Share of the time the GPU was working, in % (amdgpu gpu_busy_percent of the first card that has it)."""
+    base = Path(root or sysroot()) / "sys/class/drm"
+    for card in sorted(base.glob("card[0-9]")) if base.exists() else []:
+        try:
+            return int(_txt(card / "device" / "gpu_busy_percent"))
+        except (OSError, ValueError):
+            pass
+    return None

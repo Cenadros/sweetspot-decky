@@ -65,6 +65,8 @@ interface Preset {
   target_fps?: number;
   target_user?: boolean;
   tdp_w?: number;
+  tdp_tuned?: boolean; // the power limit learned from sessions
+  tdp_new?: boolean; // ... just learned, not applied yet
   resolution?: string;
   upscaling?: string;
   summary?: string;
@@ -136,7 +138,12 @@ interface GameInfo {
   running: boolean;
   known_locations?: { source: string; version: string; files: { file: string; format: string }[]; expected: string[]; registry: string[] };
   last_applied?: { preset: string; at: string; total: number; verified: number | null; confidence?: string } | null;
-  diffs?: Record<string, { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean }[]>;
+  diffs?: Record<
+    string,
+    { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean; tuned?: boolean }[]
+  >;
+  /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
+  tune?: Record<string, { dir?: "up" | "down"; note?: { kind: "cpu_limited" | "cant_reach"; avg?: number; target?: number; fps?: number; goal?: string } }>;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
   /** Spanish → UI-language map for this game's profile/setting text (empty in Spanish). */
   i18n?: Record<string, string>;
@@ -148,7 +155,7 @@ const getGame = callable<[appid: number], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
-type PanelState = { state: "optimized" | "not_optimized" | "learning" | "to_learn"; goal: string; todo: number; known: number; total: number };
+type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
 const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_goal");
 // Optimize with the game open: graphics are written by the backend as soon as it has fully closed
@@ -578,7 +585,7 @@ function Content() {
   const lastK = info?.last_applied?.preset;
   const keepMine =
     !labFor(preset)?.best && !!pdc?.own && !pdc.auto && measured?.pl1 === pdc.watts && (!lastK || lastK === preset);
-  const recTdp: number | null =
+  const recTdp: number | null = pr?.tdp_tuned && pr.tdp_w ? pr.tdp_w : // learned from sessions: newer than the lab
     labFor(preset)?.best ??
     (keepMine ? measured!.suggest ?? pdc!.watts : pr?.tdp_w ? (tdpMeasuredApplies ? measured!.suggest! : pr.tdp_w) : null);
   // Battery life: total draw on battery per profile (measured if played unplugged ≥5 min; otherwise estimated)
@@ -913,8 +920,15 @@ function Content() {
   const sesNow = ses?.presets?.[preset] && ses.presets[preset].min >= 5 ? ses.presets[preset] : null;
   const bm = battery?.measured?.[preset];
   const hoursMeasured = battery?.full_wh && bm && bm.min >= 5 ? battery.full_wh / bm.w : null;
+  // Everything left to change was just learned from the player's sessions: an improvement, not a fault
+  const improve =
+    !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
+  const note = info.tune?.[preset]?.note;
+  const tuneDir = info.tune?.[preset]?.dir;
   const stateChip: [string, Tone] = optimizedNow
     ? [t("v8.state.optimized"), "ok"]
+    : improve
+    ? [t("v8.state.improve"), "info"]
     : gState === "learning"
     ? [t("v8.state.learning"), "info"]
     : gState === "learn"
@@ -943,7 +957,7 @@ function Content() {
         .join(" · ");
 
   const panelState: PanelState = {
-    state: optimizedNow ? "optimized" : gState === "learning" ? "learning" : gState === "learn" ? "to_learn" : "not_optimized",
+    state: optimizedNow ? "optimized" : improve ? "improve" : gState === "learning" ? "learning" : gState === "learn" ? "to_learn" : "not_optimized",
     goal: preset,
     todo: nTodo,
     known: nKnown,
@@ -1035,6 +1049,49 @@ function Content() {
             )}
           </div>
 
+          {improve && (
+            <div className="aa-card aa-pane aa-improve">
+              <span className="aa-sub">
+                {tdpTodo && !gTodo.length
+                  ? t("v8.improve.powerTitle")
+                  : tuneDir === "down"
+                  ? t("v8.improve.titleDown", { fps: recFps })
+                  : t("v8.improve.title")}
+              </span>
+              <div className="aa-note">
+                {tdpTodo && !gTodo.length
+                  ? (recTdp ?? 0) > (curW ?? 0)
+                    ? t("v8.improve.powerUp", { fps: recFps })
+                    : t("v8.improve.powerDown")
+                  : tuneDir === "down"
+                  ? t("v8.improve.gfxDown", { fps: recFps })
+                  : t("v8.improve.gfx", { fps: recFps })}
+              </div>
+            </div>
+          )}
+          {optimizedNow && note?.kind === "cpu_limited" && (
+            <div className="aa-card aa-pane">
+              <span className="aa-sub">{t("v8.note.cpu.title")}</span>
+              <div className="aa-note">{t("v8.note.cpu.body", { fps: note.target, avg: Math.round(note.avg ?? 0) })}</div>
+              {preset !== "bateria" && (
+                <DialogButton onClick={() => doPickGoal("bateria")}>
+                  {t("v8.note.switch", { goal: PRESET_LABEL.bateria, fps: goalFps("bateria", dev) })}
+                </DialogButton>
+              )}
+            </div>
+          )}
+          {optimizedNow && note?.kind === "cant_reach" && note.goal && (
+            <div className="aa-card aa-pane">
+              <span className="aa-sub">{t("v8.note.reach.title", { fps: note.target, device: dev?.name ?? "" })}</span>
+              <div className="aa-note">
+                {t("v8.note.reach.body", { avg: Math.round(note.avg ?? 0), fps: note.fps, goal: PRESET_LABEL[note.goal as PresetKey] })}
+              </div>
+              <DialogButton className="aa-primary" onClick={() => doPickGoal(note.goal as PresetKey)}>
+                {t("v8.note.switch", { goal: PRESET_LABEL[note.goal as PresetKey], fps: note.fps })}
+              </DialogButton>
+            </div>
+          )}
+
           <div className="aa-card aa-pane">
             <div className="aa-goal-h">
               <span className="aa-sub">{t("v8.gfx.title")}</span>
@@ -1072,6 +1129,7 @@ function Content() {
                         <span className="aa-diff-now">{tx(r.now)}</span>
                         <span className="aa-diff-new">
                           {r.game ? t("diff.gameSets") : tx(r.new)}
+                          {r.tuned && <span className="aa-later"> · {t("v8.new")}</span>}
                           {gfxQueued && <span className="aa-later"> · {t("v8.atClose")}</span>}
                         </span>
                       </div>
@@ -1119,7 +1177,10 @@ function Content() {
                   {t("v8.power.limit")}
                 </span>
                 <span className="aa-diff-now">{curW != null ? `${curW} W` : "—"}</span>
-                <span className="aa-diff-new">{useAuto && recFps ? `Auto · ${recFps} FPS` : `${recTdp} W`}</span>
+                <span className="aa-diff-new">
+                  {useAuto && recFps ? `Auto · ${recFps} FPS` : `${recTdp} W`}
+                  {pr?.tdp_new && tdpTodo && <span className="aa-later"> · {t("v8.new")}</span>}
+                </span>
               </div>
             )}
             {capOk && (
@@ -1147,9 +1208,23 @@ function Content() {
           {!optimizedNow && (
             <div className="aa-card aa-pane">
               <DialogButton className="aa-primary" disabled={busy || nTodo === 0} onClick={doOptimize}>
-                {busy ? t("profile.applying") : gState === "rows" ? t("v8.optimize") : t("v8.optimizePowerOnly")}
+                {busy
+                  ? t("profile.applying")
+                  : improve
+                  ? t("v8.improve.apply")
+                  : gState === "rows"
+                  ? t("v8.optimize")
+                  : t("v8.optimizePowerOnly")}
               </DialogButton>
-              <div className="aa-status">{gfxQueued ? t("v8.pendingClose") : t("v8.optimize.note")}</div>
+              <div className="aa-status">
+                {gfxQueued
+                  ? t("v8.pendingClose")
+                  : improve
+                  ? gTodo.length
+                    ? t("v8.improve.noteGfx")
+                    : t("v8.improve.notePower")
+                  : t("v8.optimize.note")}
+              </div>
             </div>
           )}
 
@@ -1953,9 +2028,10 @@ function GameList() {
     </div>
   );
 }
-const ORDER: Record<string, number> = { not_optimized: 0, to_learn: 1, learning: 2, unchecked: 3, optimized: 4 };
+const ORDER: Record<string, number> = { not_optimized: 0, improve: 1, to_learn: 2, learning: 3, unchecked: 4, optimized: 5 };
 const TONE: Record<string, Tone> = {
   not_optimized: "warn",
+  improve: "info",
   to_learn: "info",
   learning: "info",
   unchecked: "muted",
@@ -1963,6 +2039,7 @@ const TONE: Record<string, Tone> = {
 };
 const STATE_KEY: Record<string, string> = {
   not_optimized: "v8.state.notOptimized",
+  improve: "v8.state.improve",
   to_learn: "v8.state.toLearn",
   learning: "v8.state.learning",
   optimized: "v8.state.optimized",
@@ -2320,6 +2397,16 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     else if (d.kind === "gfx_applied")
       show("SweetSpot", t("notice.gfxApplied", { game: name, goal: PRESET_LABEL[d.preset as PresetKey] ?? d.preset }));
     else if (d.kind === "gfx_failed") show("SweetSpot", t("notice.gfxFailed", { game: name, error: d.error ?? "" }), 8000);
+    else if (d.kind === "improve") {
+      const c = d.change ?? {};
+      const body =
+        c.kind === "cpu_limited"
+          ? t("notice.cpuLimited", { game: name })
+          : c.kind === "cant_reach"
+          ? t("notice.cantReach", { game: name, fps: c.target })
+          : t("notice.improve", { game: name });
+      show("SweetSpot", body, 8000);
+    }
     else if (d.kind === "status") {
       void (async () => {
         let w: number | null = d.watts ?? null;
@@ -2564,6 +2651,8 @@ function LibraryButton({ appid }: { appid: number }) {
   const label =
     ps?.state === "optimized"
       ? `${t("v8.state.optimized")} · ${PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
+      : ps?.state === "improve"
+      ? t("v8.state.improve")
       : ps?.state === "learning"
       ? `${t("v8.state.learning")}…`
       : ps?.state === "to_learn"
