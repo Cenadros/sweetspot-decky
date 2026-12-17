@@ -285,8 +285,15 @@ def _fmt_h(h: float) -> str:
 
 
 def _played(ses: dict) -> float:
-    """Seconds a session has been running, not counting time the device spent asleep."""
+    """Seconds a session has been running, not counting time the device spent asleep
+    (Linux's monotonic clock stops during suspend)."""
     return time.monotonic() - ses["m0"]
+
+
+def _slept(ses: dict) -> bool:
+    """Whether the device was suspended during the session (boot time counts the sleep, monotonic doesn't;
+    neither moves when the wall clock is changed). 60 s of slack for clock jitter."""
+    return (time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"]) - _played(ses) > 60
 
 
 def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
@@ -3092,8 +3099,7 @@ class Plugin:
             rec["temp"] = round(ses["t_s"] / ses["t_n"])
             rec["tmax"] = round(ses["t_max"])
         b1 = _battery()
-        slept = (time.time() - ses["t0"]) - secs > 60  # the device was suspended: the drain includes the sleep
-        if not slept and not ses.get("plug0") and b1["status"] == "Discharging" and ses.get("bat0") and b1["pct"] is not None:
+        if not _slept(ses) and not ses.get("plug0") and b1["status"] == "Discharging" and ses.get("bat0") and b1["pct"] is not None:
             rec["bat"] = round(ses["bat0"] - b1["pct"])  # % of battery used during the session
         try:
             d = json.loads(SESSIONS.read_text())
@@ -3277,7 +3283,8 @@ class Plugin:
         if not hasattr(self, "_sessions"):
             self._sessions = {}
         b0 = _battery()
-        self._sessions[appid] = {"t0": time.time(), "m0": time.monotonic(), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
+        self._sessions[appid] = {"t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         self._steam_sync(appid)
