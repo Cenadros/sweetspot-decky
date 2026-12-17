@@ -46,6 +46,16 @@ check("cpu limited", D(["cpu", "cpu"]), {"kind": "cpu_limited"})
 check("spare: power down", D(["spare", "spare"]), {"kind": "power", "watts": 10})
 check("spare at the lowest power: cheapest visible up", D(["spare", "spare"], limit=7),
       {"kind": "gfx", "key": "crowd", "steps": 1})
+check("Balanced, spare: graphics up first", D(["spare", "spare"], priority="equilibrado"),
+      {"kind": "gfx", "key": "crowd", "steps": 1})
+check("Image at its ceiling: then fewer watts", D(["spare", "spare"], priority="calidad",
+      rows=[dict(r, cap=True) for r in rows]), {"kind": "power", "watts": 10})
+check("Battery, spare: watts first", D(["spare", "spare"], priority="bateria"), {"kind": "power", "watts": 10})
+check("missed: the last raise goes back first", D(["gpu", "gpu"], priority="calidad", last_raised="shadows"),
+      {"kind": "gfx", "key": "shadows", "steps": -1, "undo_raise": True})
+check("missed on power: the raise goes back before more watts", D(["power", "power"], last_raised="crowd"),
+      {"kind": "gfx", "key": "crowd", "steps": -1, "undo_raise": True})
+check("Battery at the lowest watts: no graphics raise", D(["spare", "spare"], priority="bateria", limit=7), None)
 check("settled", D(["ok", "ok", "ok"]), {"kind": "settled"})
 check("ok twice: nothing", D(["ok", "ok"]), None)
 check("check: one session", learn.check_step(33.5, [33.0]), None)

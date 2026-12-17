@@ -42,6 +42,7 @@ KNOWN = {
         "desc_es": "consola portátil Valve Steam Deck LCD con SteamOS\n(APU AMD Van Gogh, GPU RDNA2 de 8 CU, 16 GB de"
                    f" RAM, pantalla 1280x800 a 60 Hz, TDP de 3 a 15 W; {_PROTON})",
         "short_es": "la Steam Deck",
+        "refresh_min": 40,  # no variable refresh rate: Steam can set the screen between 40 and 60 Hz
         **_DECK_TDP,
     },
     "steam_deck_oled": {
@@ -50,6 +51,7 @@ KNOWN = {
         "desc_es": "consola portátil Valve Steam Deck OLED con SteamOS\n(APU AMD Sephiroth, GPU RDNA2 de 8 CU, 16 GB de"
                    f" RAM, pantalla 1280x800 a 90 Hz, TDP de 3 a 15 W; {_PROTON})",
         "short_es": "la Steam Deck",
+        "refresh_min": 45,  # no variable refresh rate: Steam can set the screen between 45 and 90 Hz
         **_DECK_TDP,
     },
     "legion_go": {
@@ -163,7 +165,8 @@ def build(dmi: dict, root="/") -> dict:
                 "max_hz": k["max_hz"], "res_low": list(k["res_low"]), "res_native": list(k["screen"]),
                 "tdp_backend": k["tdp_backend"], "apu": k["apu"], "known": True,
                 "desc_es": k["desc_es"], "short_es": k["short_es"],
-                "tdp_range": list(k.get("tdp_range", TDP_RANGE)), "tdp_defaults": dict(k.get("tdp_defaults", TDP_DEFAULTS))}
+                "tdp_range": list(k.get("tdp_range", TDP_RANGE)), "tdp_defaults": dict(k.get("tdp_defaults", TDP_DEFAULTS)),
+                "refresh_min": k.get("refresh_min")}
     screen = _panel_mode(root)
     vendor = dmi.get("sys_vendor", "")
     vendor = "" if vendor.lower() in _JUNK else vendor
@@ -174,7 +177,7 @@ def build(dmi: dict, root="/") -> dict:
             "apu": _apu(root), "known": False,
             "desc_es": f"consola portátil con Linux\n(pantalla {screen[0]}x{screen[1]}; {_PROTON})",
             "short_es": "esta consola",
-            "tdp_range": list(TDP_RANGE), "tdp_defaults": dict(TDP_DEFAULTS)}
+            "tdp_range": list(TDP_RANGE), "tdp_defaults": dict(TDP_DEFAULTS), "refresh_min": None}
 
 
 def detect(root=None) -> dict:

@@ -41,7 +41,7 @@ de FPS. Mide cómo va cada juego mientras juegas y ajusta sus recomendaciones co
 
 ## Funciones
 
-- **Perfiles por juego**: Batería, Equilibrado, Rendimiento y Calidad, cada uno con ajustes gráficos, TDP y objetivo de FPS.
+- **Prioridad y FPS objetivo por juego**: Batería, Equilibrado o Imagen, con FPS automáticos o el número de FPS que elijas (de 20 a la frecuencia de la pantalla). A los mismos FPS se juega gastando menos o con mejor imagen.
 - **¿Qué quieres? ¿Se puede?**: eliges cuántos FPS quieres y cuántas horas de batería, y SweetSpot te dice si es posible
   con lo que ha medido y con qué perfil.
 - **Ajustes gráficos de verdad**: edita el archivo de configuración del juego, con copia de seguridad y «Restaurar copia».

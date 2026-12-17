@@ -156,9 +156,11 @@ const getGame = callable<[appid: number], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
-type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; todo: number; known: number; total: number };
+type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
 const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_goal");
+// The game's FPS target (one per game); null: Automatic FPS, the priority's
+const setFpsTarget = callable<[appid: number, fps: number | null], boolean>("set_fps_target");
 // Optimize with the game open: graphics are written by the backend as soon as it has fully closed
 const queueGraphics = callable<[appid: number, preset: string | null], boolean>("queue_graphics");
 // Decimals in the UI locale
@@ -169,7 +171,7 @@ const getDevice = callable<[], Device>("get_device");
 let deviceCache: Device | null = null;
 /** The player's goals (docs/USER_JOURNEY.md, "Words"). */
 const GOALS: PresetKey[] = ["bateria", "equilibrado", "calidad"];
-/** Each goal's FPS target, from one ladder for every device: 60 Hz screens 30 · 40 · 40, faster ones 40 · 60 · 60. */
+/** Each priority's Automatic FPS, from one ladder for every device: under 90 Hz 30 · 40 · 40, faster screens 40 · 60 · 60. */
 const goalFps = (k: PresetKey, dev: Device | null) =>
   (dev?.max_hz ?? 60) < 90 ? (k === "bateria" ? 30 : 40) : k === "bateria" ? 40 : 60;
 const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
@@ -204,6 +206,7 @@ type HistItem = {
   build?: string | null;
   tool?: string | null;
   reasons?: string[];
+  target?: number | null;
 };
 type Regress = { preset: string; fps_before: number; fps_after: number; w_before: number; w_after: number; build: string };
 type Sessions = {
@@ -464,6 +467,15 @@ function Content() {
   }, []);
   const [pdcTokens, setPdcTokens] = useState<string[]>([]);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
+  // The FPS target while it is being saved: a number, null (Automatic FPS) or undefined (nothing pending)
+  const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
+  const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fpsSeq = useRef(0);
+  useEffect(() => {
+    clearTimeout(fpsTimer.current); // another game: a draft of the previous one is dropped
+    fpsSeq.current++;
+    setFpsDraft(undefined);
+  }, [appid]);
 
   const reloadPdc = async (id: number) => {
     const [t, pend, toks] = await Promise.all([pdcTdp(id), getTdpPending().catch(() => ({})), pdcLaunchTokens(id)]);
@@ -497,8 +509,8 @@ function Content() {
     setDynamic(g.i18n);
     setInfo(g);
     if (!userPicked || fresh) {
-      // The game's goal (remembered; the first time from the situation). An old "Performance" counts as Balanced.
-      const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : "equilibrado") as PresetKey;
+      // The game's priority (remembered; the first time from the situation). An old "Performance" is Battery now.
+      const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : g.goal === "rendimiento" ? "bateria" : "equilibrado") as PresetKey;
       setPresetIdx(PRESETS.indexOf(gk));
     }
     setDetails(d);
@@ -577,7 +589,11 @@ function Content() {
   const p = info.profile;
   const preset: PresetKey = PRESETS[presetIdx];
   const pr = p?.presets?.[preset];
-  const recFps: number | null = goalFps(preset, dev);
+  // The game's FPS target: the player's number, or with Automatic FPS the priority's
+  const fpsUser: number | null = (info as any).fps_target ?? null;
+  const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
+  const recFps: number | null = fpsFor(preset);
+  const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
   const recIsCustom = rec && !rec.startsWith("proton_") && !OFFICIAL_TOOL_NAMES[rec];
   const recMissing = recIsCustom && !customTools.includes(rec);
@@ -592,7 +608,7 @@ function Content() {
   // Lab result valid for each profile's current target
   const labFor = (k: PresetKey) => {
     const l = lab[k];
-    return l && l.target === goalFps(k, dev) ? l : undefined;
+    return l && l.target === fpsFor(k) ? l : undefined;
   };
   // Recommended TDP: the one the lab measured; otherwise the profile's (or less if Panel saw it has power to spare)
   const tdpMeasuredApplies =
@@ -711,6 +727,18 @@ function Content() {
       await queueGraphics(appid, null).catch(() => {});
       await reload(appid);
     }
+  };
+  const doFpsTarget = (fps: number | null) => {
+    setFpsDraft(fps);
+    clearTimeout(fpsTimer.current);
+    const seq = ++fpsSeq.current;
+    const id = appid;
+    // the slider moves one FPS at a time: saved once it stops
+    fpsTimer.current = setTimeout(async () => {
+      await setFpsTarget(id, fps).catch(() => {});
+      await reload(id);
+      if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
+    }, fps == null ? 0 : 600);
   };
   const doRestoreMine = () =>
     showModal(
@@ -990,8 +1018,16 @@ function Content() {
       : capTodo
       ? `${t("v8.fps.limit")}: ${(info as any).fps_cap?.value ?? "—"} → ${recFps}`
       : "";
+  // The target missed: what it does reach (the learning note's average, else the last sessions')
+  const reachAvg =
+    (note?.kind === "cpu_limited" || note?.kind === "cant_reach") && note.avg
+      ? note.avg
+      : sesNow && recFps && sesNow.fps < recFps * 0.95
+      ? sesNow.fps
+      : null;
+  const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
   const stateLine = optimizedNow
-    ? [PRESET_LABEL[preset], knownText].filter(Boolean).join(" · ")
+    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, knownText].filter(Boolean).join(" · ")
     : [
         oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
         gfxQueued ? t("v8.line.atClose") : "",
@@ -1003,6 +1039,8 @@ function Content() {
   const panelState: PanelState = {
     state: optimizedNow ? "optimized" : improve ? "improve" : gState === "learning" ? "learning" : gState === "learn" ? "to_learn" : "not_optimized",
     goal: preset,
+    fps: recFps,
+    auto: fpsUser == null,
     todo: nTodo,
     known: nKnown,
     total: nKnown + nUnknown,
@@ -1071,6 +1109,7 @@ function Content() {
               <span className="aa-sub">{t("v8.goal.title")}</span>
               <span className="aa-goal-hint">{t("v8.goal.hint")}</span>
             </div>
+            <span className="aa-cap">{t("v9.priority")}</span>
             <Focusable className="aa-goals" flow-children="row">
               {GOALS.map((k) => (
                 <Focusable
@@ -1080,10 +1119,51 @@ function Content() {
                   onClick={() => doPickGoal(k)}
                 >
                   <b>{PRESET_LABEL[k]}</b>
-                  <span>{t(("v8.goal.sub." + k) as any, { fps: goalFps(k, dev) })}</span>
+                  <span>{t(("v9.prio.sub." + k) as any)}</span>
                 </Focusable>
               ))}
             </Focusable>
+            <div className="aa-note">{t("v9.prio.explain")}</div>
+            <ToggleField
+              label={t("v9.fps.auto")}
+              description={
+                fpsShown == null ? t("v9.fps.autoOn", { fps: goalFps(preset, dev) }) : t("v9.fps.autoOff")
+              }
+              checked={fpsShown == null}
+              onChange={(v) => doFpsTarget(v ? null : recFps ?? goalFps(preset, dev))}
+            />
+            {fpsShown != null && (() => {
+              const v = fpsShown;
+              const hz = dev?.max_hz ?? 60;
+              const rmin = (dev as any)?.refresh_min as number | null | undefined;
+              // screens without variable refresh rate: a whole multiple of the FPS that Steam can set (as the backend)
+              const even = rmin ? [1, 2, 3, 4, 5, 6].map((k) => v * k).find((x) => x >= rmin && x <= hz) : undefined;
+              const tn = (info.tune as any)?.[preset];
+              const learnedAbove = fpsUser != null && !!tn?.inherited && !!(tn?.gfx || tn?.watts); // learning it starts from
+              return (
+                <>
+                  <div className="aa-slider">
+                    <SliderField
+                      label={t("v9.fps.target")}
+                      value={v}
+                      min={20}
+                      max={hz}
+                      step={1}
+                      showValue
+                      valueSuffix=" FPS"
+                      onChange={(x: number) => doFpsTarget(x)}
+                    />
+                  </div>
+                  {rmin && even && even < hz ? (
+                    <div className="aa-note">{t("v9.fps.deckHz", { n: even })}</div>
+                  ) : rmin && !even ? (
+                    <div className="aa-note">{t("v9.fps.deckStutter", { min: rmin })}</div>
+                  ) : learnedAbove && fpsDraft === undefined ? (
+                    <div className="aa-note">{t("v9.fps.inherit")}</div>
+                  ) : null}
+                </>
+              );
+            })()}
             {optimizedNow && sesNow && (
               <div className="aa-stats">
                 <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(sesNow.fps)} />
@@ -1125,26 +1205,25 @@ function Content() {
                   ? t("v8.note.cpu.bodyCheck", { setting: note.label ?? "", base: dec(note.base), after: dec(note.after), fps: note.target })
                   : t("v8.note.cpu.body", { fps: note.target, avg: Math.round(note.avg ?? 0) })}
               </div>
-              {note.goal && note.fps ? (
-                <DialogButton onClick={() => doPickGoal(note.goal as PresetKey)}>
-                  {t("v8.note.switch", { goal: PRESET_LABEL[note.goal as PresetKey], fps: note.fps })}
-                </DialogButton>
-              ) : preset !== "bateria" && (
-                <DialogButton onClick={() => doPickGoal("bateria")}>
-                  {t("v8.note.switch", { goal: PRESET_LABEL.bateria, fps: goalFps("bateria", dev) })}
-                </DialogButton>
-              )}
+              {note.fps ? (
+                <>
+                  <DialogButton onClick={() => doFpsTarget(note.fps!)}>{t("v9.lower", { fps: note.fps })}</DialogButton>
+                  <div className="aa-note">{t("v9.lower.hint", { fps: note.fps })}</div>
+                </>
+              ) : null}
             </div>
           )}
-          {optimizedNow && note?.kind === "cant_reach" && note.goal && (
+          {optimizedNow && note?.kind === "cant_reach" && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.reach.title", { fps: note.target, device: dev?.name ?? "" })}</span>
               <div className="aa-note">
-                {t("v8.note.reach.body", { avg: Math.round(note.avg ?? 0), fps: note.fps, goal: PRESET_LABEL[note.goal as PresetKey] })}
+                {note.fps ? t("v9.reach.body", { avg: Math.round(note.avg ?? 0), fps: note.fps }) : t("v9.reach.bodyMin", { avg: Math.round(note.avg ?? 0) })}
               </div>
-              <DialogButton className="aa-primary" onClick={() => doPickGoal(note.goal as PresetKey)}>
-                {t("v8.note.switch", { goal: PRESET_LABEL[note.goal as PresetKey], fps: note.fps })}
-              </DialogButton>
+              {note.fps ? (
+                <DialogButton className="aa-primary" onClick={() => doFpsTarget(note.fps!)}>
+                  {t("v9.lower", { fps: note.fps })}
+                </DialogButton>
+              ) : null}
             </div>
           )}
 
@@ -1573,7 +1652,8 @@ function Content() {
                   <div className="aa-hist-t">
                     <span>{shortDate(h.at)}</span>
                     <span>
-                      {PRESET_LABEL[h.preset as PresetKey] ?? t("measure.noProfile")} · {h.min} min
+                      {PRESET_LABEL[h.preset as PresetKey] ?? t("measure.noProfile")}
+                      {h.target ? ` · ${h.target} FPS` : ""} · {h.min} min
                     </span>
                   </div>
                   <div className="aa-hist-d">
@@ -2067,7 +2147,7 @@ function GameList() {
             ? t("list.gfxOnly", { goal: goalName(x.gfx_optimized) })
             : t("list.open")
           : st === "optimized"
-          ? [goal, p && p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
+          ? [goal, p?.fps ? `${p.fps} FPS${p.auto ? " auto" : ""}` : "", p && p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
           : [goal, p ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
               .filter(Boolean)
               .join(" · ");
@@ -2343,6 +2423,7 @@ const CSS = `
 .aa-state-line{font-size:12px;color:#b8bcbf;line-height:1.3}
 .aa-goal-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .aa-goal-hint{font-size:11px;color:#8b929a;text-align:right}
+.aa-cap{display:block;font-size:11px;color:#8b929a;margin-top:6px}
 .aa-goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
 .aa-goalbtn{display:flex;flex-direction:column;gap:2px;padding:8px 6px;border-radius:8px;background:#23262e;border:1px solid #2f333c;font-size:12px;line-height:1.25}
 .aa-goalbtn span{font-size:10.5px;color:#8b929a}
@@ -2507,7 +2588,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
         if (w == null) w = await pdcTdp(appid).then((p) => (p?.own ? p.watts : null)).catch(() => null);
         const goal = d.preset ? PRESET_LABEL[d.preset as PresetKey] ?? d.preset : null;
         const parts = [d.fps ? `${d.fps} FPS` : null, w ? `${w} W` : null].filter(Boolean).join(" · ");
-        if (goal && d.ok) show(`${name} · ${goal} ✓`, parts || t("notice.optimized"));
+        if (goal && d.ok) show(`${name} · ${t("notice.optimized")}`, [goal, parts].filter(Boolean).join(" · "));
         else show(name, goal ? t("notice.notOptimizedGoal", { goal }) : t("notice.notOptimized"));
       })();
     }
@@ -2744,7 +2825,7 @@ function LibraryButton({ appid }: { appid: number }) {
   // Same state as the panel; before the panel has looked, what the graphics alone say
   const label =
     ps?.state === "optimized"
-      ? `${t("v8.state.optimized")} · ${PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
+      ? `${t("v8.state.optimized")} · ${ps.fps ? `${ps.fps} FPS` : PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
       : ps?.state === "improve"
       ? t("v8.state.improve")
       : ps?.state === "learning"

@@ -41,7 +41,7 @@ limit. It measures how each game runs while you play and refines its recommendat
 
 ## Features
 
-- **Per-game profiles**: Battery, Balanced, Performance and Quality, each with graphics settings, TDP and an FPS target.
+- **Per-game priority and FPS target**: Battery, Balanced or Image, plus Automatic FPS or any FPS target you choose (20 up to the screen's refresh rate). The same FPS can be played with fewer watts or a better image.
 - **What do you want? Can it?**: pick the FPS you want and how many hours of battery, and SweetSpot tells you whether
   it's possible based on what it has measured, and with which profile.
 - **Real graphics settings**: it edits the game's own config file, with a backup and "Restore backup".
