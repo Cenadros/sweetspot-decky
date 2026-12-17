@@ -525,6 +525,8 @@ def _baseline(appid: int, spec: dict) -> dict:
             man = json.loads((root / stamp / "manifest.json").read_text())
         except (OSError, ValueError):
             continue
+        if (man.get("kind") or "optimize") != "optimize":  # a copy taken before a restore may hold optimized values
+            continue
         hit = next((e for e in man["files"] if e["path"] == str(path) and e.get("backup")), None)
         if hit:
             src = root / stamp / hit["backup"]
@@ -1666,11 +1668,36 @@ def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
     return stamp
 
 
-def _prune_backups(appid: int):
-    """Keep the oldest copy (the original settings) and the KEEP_BACKUPS most recent ones."""
+def _prune_backups(appid: int, protect: str | None = None):
+    """Keep the oldest copy (the original settings), the KEEP_BACKUPS most recent ones and `protect`."""
     stamps = _stamps(appid)
     for stamp in stamps[1:-KEEP_BACKUPS] if len(stamps) > KEEP_BACKUPS + 1 else []:
+        if stamp == protect:
+            continue
         shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
+
+
+def _copy_ok(appid: int, stamp: str) -> bool:
+    """A copy can be put back: it lists files, its saved files are there and the game's folders still exist."""
+    files = _manifest(appid, stamp).get("files") or []
+    return bool(files) and all(
+        (BACKUP_DIR / str(appid) / stamp / e["backup"]).exists() and Path(e["path"]).parent.is_dir()
+        if e.get("existed") else True for e in files)
+
+
+def _same_as_copy(appid: int, stamp: str, paths) -> bool:
+    """The game's files are exactly the ones in this copy (a new copy would be a duplicate)."""
+    files = _manifest(appid, stamp).get("files") or []
+    if {e["path"] for e in files} != {str(p) for p in paths}:
+        return False
+    for e in files:
+        path = Path(e["path"])
+        if not e.get("existed"):
+            if path.exists():
+                return False
+        elif not path.exists() or path.read_bytes() != (BACKUP_DIR / str(appid) / stamp / e["backup"]).read_bytes():
+            return False
+    return True
 
 
 def _put_back(appid: int, stamp: str):
@@ -2073,6 +2100,7 @@ class Plugin:
                 protondb = await asyncio.to_thread(_http_json, PROTONDB_SUMMARY.format(appid=appid))
             except Exception as e:  # no network or no reports
                 decky.logger.info(f"ProtonDB {appid}: {e}")
+        await asyncio.to_thread(_prune_backups, appid)  # copies left from before the limit existed
         backups = await asyncio.to_thread(_backup_list, appid)
         can_apply = bool(profile and any(
             (pr := (profile.get("presets", {}).get(p) or {})).get("files")
@@ -2083,6 +2111,7 @@ class Plugin:
             "profile": profile,
             "protondb": protondb,
             "backups": backups,
+            "backups_keep": KEEP_BACKUPS,
             "can_apply_graphics": can_apply,
             "tune": _load_tune().get(str(appid), {}),
             "can_capture": bool(profile and profile.get("capture")),
@@ -2308,12 +2337,11 @@ class Plugin:
         except Exception as e:
             return {"ok": False, "error": tr("err.prepareFailed", error=e)}
 
-        stamp = _snapshot(appid, list(new_contents), "optimize", preset)
-        _prune_backups(appid)
-
         # Atomic write, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
             return {"ok": False, "error": tr("err.closeGameToApply")}
+        stamp = _snapshot(appid, list(new_contents), "optimize", preset)
+        _prune_backups(appid)
         for path, text in new_contents.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".ally-tmp")
@@ -2354,12 +2382,19 @@ class Plugin:
         stamps = _stamps(appid)
         if stamp not in stamps:
             return {"ok": False, "error": tr("err.noBackups")}
+        if not await asyncio.to_thread(_copy_ok, appid, stamp):
+            return {"ok": False, "error": tr("err.copyUnusable")}
         paths = [Path(e["path"]) for e in _manifest(appid, stamp).get("files", [])]
-        _snapshot(appid, paths, "restore")
-        _put_back(appid, stamp)
+        if not await asyncio.to_thread(_same_as_copy, appid, stamps[-1], paths):  # pressing twice adds no duplicate
+            _snapshot(appid, paths, "restore")
+        try:
+            _put_back(appid, stamp)
+        except OSError as e:
+            decky.logger.error(f"Restore {stamp} of {appid} failed: {e}")
+            return {"ok": False, "error": tr("err.copyUnusable")}
         if drop and stamp != stamps[0]:
             shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
-        _prune_backups(appid)
+        _prune_backups(appid, protect=None if drop else stamp)
         self._forget_optimize(appid)
         decky.logger.info(f"Restored backup {stamp} of {appid}")
         return {"ok": True, "restored": stamp}

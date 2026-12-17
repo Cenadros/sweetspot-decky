@@ -124,6 +124,7 @@ interface GameInfo {
   profile: Profile | null;
   protondb: { tier?: string; trendingTier?: string; total?: number; confidence?: string } | null;
   backups: Backup[];
+  backups_keep?: number;
   can_apply_graphics: boolean;
   can_capture: boolean;
   research?: {
@@ -716,7 +717,7 @@ function Content() {
         strCancelButtonText={t("common.cancel")}
         bDestructiveWarning
         onOK={async () => {
-          const r = await restoreLast(appid);
+          const r = await restoreLast(appid).catch((e) => ({ ok: false, error: String(e) }));
           if (r.ok) await doFpsCap(null);
           toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
           await reload(appid);
@@ -739,7 +740,7 @@ function Content() {
         strCancelButtonText={t("common.cancel")}
         bDestructiveWarning
         onOK={async () => {
-          const r = await restoreBackup(appid, b.stamp);
+          const r = await restoreBackup(appid, b.stamp).catch((e) => ({ ok: false, error: String(e) }));
           if (r.ok) await doFpsCap(null);
           toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
           await reload(appid);
@@ -1759,7 +1760,7 @@ function Content() {
                         <span className="aa-copy-d">{b.original ? t("copies.original") : copyDate(b.at)}</span>
                         <span className="aa-copy-s">
                           {b.original
-                            ? `${copyDate(b.at)} · ${t("copies.beforeSweetSpot")}`
+                            ? [copyDate(b.at), t("copies.beforeSweetSpot")].filter(Boolean).join(" · ")
                             : b.kind === "restore"
                             ? t("copies.beforeRestore")
                             : b.preset && b.preset in PRESET_LABEL
@@ -1778,7 +1779,7 @@ function Content() {
                   </Fragment>
                 ))}
                 {info.running && <div className="aa-note aa-pad">{t("copies.closeGame")}</div>}
-                <div className="aa-note aa-pad">{t("copies.keep", { n: 5 })}</div>
+                <div className="aa-note aa-pad">{t("copies.keep", { n: info.backups_keep ?? 5 })}</div>
               </>
             )}
           </>
