@@ -284,11 +284,22 @@ def _fmt_h(h: float) -> str:
     return f"{m // 60} h {m % 60:02d} min" if m >= 60 else f"{m} min"
 
 
-def _live_warnings(ses: dict, now: float, fps, temp, bat: dict) -> list:
-    """Decide what to warn about from the session so far. Marks already-sent warnings in the session."""
+def _played(ses: dict) -> float:
+    """Seconds a session has been running, not counting time the device spent asleep
+    (Linux's monotonic clock stops during suspend)."""
+    return time.monotonic() - ses["m0"]
+
+
+def _slept(ses: dict) -> bool:
+    """Whether the device was suspended during the session (boot time counts the sleep, monotonic doesn't;
+    neither moves when the wall clock is changed). 60 s of slack for clock jitter."""
+    return (time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"]) - _played(ses) > 60
+
+
+def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
+    """Decide what to warn about from the session so far (el: seconds played). Marks already-sent warnings in the session."""
     warned = ses.setdefault("warned", [])
     out = []
-    el = now - ses["t0"]
     if el < 180:  # initial loading and menus don't count
         return out
     T = ses.get("target")
@@ -2523,7 +2534,7 @@ class Plugin:
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
-            if ses is not None and w and not ses.get("lab") and time.time() - ses["t0"] >= WARMUP_S:  # the lab changes the TDP: doesn't count
+            if ses is not None and w and not ses.get("lab") and _played(ses) >= WARMUP_S:  # the lab changes the TDP: doesn't count
                 ses["apu_s"] += w
                 ses["apu_n"] += 1
                 g = sensors.gpu_busy()
@@ -2567,7 +2578,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(appid)
         if not ses:
             return None
-        dur = time.time() - ses["t0"]
+        dur = _played(ses)
         reasons = list(dict.fromkeys(tr(CRASH_PROCS[k]) for k in sorted(ses.get("marks", ()))))
         why = _engine_crash(appid, ses["t0"])
         if why:
@@ -2616,7 +2627,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or n < 4 or avg <= 0:
             return False
-        ses["fps"].append([round(avg, 1), round(low, 1), int(n), round(time.time() - ses["t0"])])
+        ses["fps"].append([round(avg, 1), round(low, 1), int(n), round(_played(ses))])
         return True
 
     # ----- Own TDP
@@ -2959,7 +2970,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or ses.get("lab"):
             return []
-        return _live_warnings(ses, time.time(), fps, _apu_temp(), _battery())
+        return _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
 
     def _learn_context(self, appid: int) -> dict:
         """What a session was played with, when it counts for learning: the game optimized for its goal (graphics,
@@ -3066,7 +3077,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
-        secs = time.time() - ses["t0"]
+        secs = _played(ses)
         if secs < MIN_SESSION_S or len(ses["fps"]) < 5 or not ses["apu_n"]:
             decky.logger.info(f"Session {appid} not recorded ({round(secs)} s, {len(ses['fps'])} samples)")
             return
@@ -3088,7 +3099,7 @@ class Plugin:
             rec["temp"] = round(ses["t_s"] / ses["t_n"])
             rec["tmax"] = round(ses["t_max"])
         b1 = _battery()
-        if not ses.get("plug0") and b1["status"] == "Discharging" and ses.get("bat0") and b1["pct"] is not None:
+        if not _slept(ses) and not ses.get("plug0") and b1["status"] == "Discharging" and ses.get("bat0") and b1["pct"] is not None:
             rec["bat"] = round(ses["bat0"] - b1["pct"])  # % of battery used during the session
         try:
             d = json.loads(SESSIONS.read_text())
@@ -3119,7 +3130,7 @@ class Plugin:
         cur = getattr(self, "_sessions", {}).get(int(appid))
         live = None
         if cur:
-            live = {"preset": cur["preset"], "min": round((time.time() - cur["t0"]) / 60), "samples": len(cur["fps"])}
+            live = {"preset": cur["preset"], "min": round(_played(cur) / 60), "samples": len(cur["fps"])}
         return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst)}
 
     async def get_lab(self, appid: int) -> dict:
@@ -3272,7 +3283,8 @@ class Plugin:
         if not hasattr(self, "_sessions"):
             self._sessions = {}
         b0 = _battery()
-        self._sessions[appid] = {"t0": time.time(), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
+        self._sessions[appid] = {"t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         self._steam_sync(appid)
