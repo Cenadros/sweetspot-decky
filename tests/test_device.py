@@ -376,6 +376,28 @@ def other_device_profile_fitted_to_this_one():
         os.environ["SWEETSPOT_SYSROOT"] = old
 
 
+@test
+def limits_chosen_with_the_game_closed_count_as_set():
+    """Optimize with the game closed: the new watts and FPS wait in steam_pending until the game opens. The panel
+    (and so the launch notice) must see them as set, not Steam's older values."""
+    main = import_main()
+    appid = 990001
+    main.NATIVE_TDP.parent.mkdir(parents=True, exist_ok=True)
+    main.NATIVE_TDP.write_text('{"%d": 8}' % appid)
+    main._set_last(appid, steam={"watts": 3, "fps": 30}, steam_pending={"watts": 8, "fps": 40}, fps_cap=40)
+    eq(main._steam_or_saved(appid, "steamos-manager"), 8, "pending watts")
+    eq(main._fps_now(appid), 40, "pending fps")
+    main._set_last(appid, steam_pending={"fps": 40, "enable": True})
+    eq(main._steam_or_saved(appid, "steamos-manager"), 3, "only FPS pending: the watts Steam holds")
+    main.NATIVE_TDP.write_text("{}")
+    main._set_last(appid, steam_pending={"watts": 8})
+    eq(main._steam_or_saved(appid, "steamos-manager"), None, "no limit of SweetSpot's: none")
+    main.NATIVE_TDP.write_text('{"%d": 8}' % appid)
+    main._set_last(appid, steam_pending={}, steam={"watts": 8, "fps": 40})
+    eq(main._steam_or_saved(appid, "steamos-manager"), 8, "written")
+    eq(main._steam_or_saved(appid, "helper"), 8, "SweetSpot's helper: the saved one")
+
+
 def run():
     failed = 0
     for fn in TESTS:
