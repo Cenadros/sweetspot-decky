@@ -11,6 +11,7 @@ SPARE_GPU = 70  # GPU busy under 70 % of the time: room to spare
 BUSY_GPU = 85  # GPU busy at least 85 %: the GPU is what's short
 AT_LIMIT = 0.9  # the processor drew at least 90 % of the power limit: it used all of it
 SETTLED_AFTER = 3  # sessions that change nothing before the recommendation stops changing
+CHECK_GAIN = 0.06  # the first graphics step down must raise the average FPS this much, or it didn't help
 
 # Raised first when there is room: the cheapest settings that show (the cost table, from the bottom), never the
 # ones that are off for every goal (ray tracing, camera effects, VSync)
@@ -74,3 +75,13 @@ def decide(kinds: list, ctx: dict) -> dict | None:
             if r.get("category") not in NEVER_RAISE and not r.get("highest"):
                 return {"kind": "gfx", "key": r["key"], "steps": 1}
     return None
+
+
+def check_step(base: float, after: list) -> str | None:
+    """The first graphics step down, checked (USER_JOURNEY.md, "A busy GPU doesn't prove the graphics are what's
+    short"): base, the mean FPS of the two sessions that asked for it; after, the FPS of the sessions played with it
+    since, same goal, target and power limit. "pass", "fail" (under CHECK_GAIN better) or None (fewer than two)."""
+    if len(after) < 2 or not base:
+        return None
+    mean = sum(after[-2:]) / 2
+    return "pass" if mean / base - 1 >= CHECK_GAIN - 1e-9 else "fail"

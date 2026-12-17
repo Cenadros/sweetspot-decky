@@ -398,6 +398,33 @@ def limits_chosen_with_the_game_closed_count_as_set():
     eq(main._steam_or_saved(appid, "helper"), 8, "SweetSpot's helper: the saved one")
 
 
+
+@test
+def first_graphics_step_down_is_checked():
+    """USER_JOURNEY.md, "Learning from sessions": the first graphics step down must raise the FPS 6 % at the same
+    target and power limit, or it is undone and the game marked limited by the processor (Galactic Racer)."""
+    main = import_main()
+    ck = lambda: {"key": "sg.ShadowQuality", "also": ["Mirror"], "before": "1", "steps": -1, "base": 33.5,
+                  "target": 60, "limit": 30, "label": "Shadows", "from": "Medium", "to": "Low", "after": []}
+    rec = lambda fps, **kw: {"fps": fps, "target": 60, "limit": 30, **kw}
+    gt = {"gfx": {"sg.ShadowQuality": "0", "Mirror": "0"}, "check": ck()}
+    eq(main._check_session(gt, gt["check"], rec(33.4, limit=25)), None, "another power limit: doesn't count")
+    eq(gt["check"]["after"], [], "not counted")
+    gt["new"] = ["sg.ShadowQuality"]
+    eq(main._check_session(gt, gt["check"], rec(33.4)), None, "step not applied yet: doesn't count")
+    gt.pop("new")
+    eq(main._check_session(gt, gt["check"], rec(33.4)), None, "one session: wait")
+    ch = main._check_session(gt, gt["check"], rec(33.9), "bateria")
+    eq(ch and ch["kind"], "cpu_limited", "no gain: processor-limited")
+    eq(gt["gfx"], {"sg.ShadowQuality": "1", "Mirror": "1"}, "the step undone, its mirror too")
+    eq((gt["new"], gt["dir"], "check" in gt), (["sg.ShadowQuality"], "undo", False), "a new recommendation")
+    eq((gt["note"]["kind"], gt["note"]["via"], gt["note"]["goal"]), ("cpu_limited", "check", "bateria"), "note")
+    gt = {"gfx": {"sg.ShadowQuality": "0"}, "check": ck()}
+    main._check_session(gt, gt["check"], rec(36.0))
+    eq(main._check_session(gt, gt["check"], rec(35.8)), None, "+7 %: it helped")
+    eq((gt.get("checked"), "check" in gt, gt["gfx"]), (True, False, {"sg.ShadowQuality": "0"}), "kept, checked")
+
+
 def run():
     failed = 0
     for fn in TESTS:

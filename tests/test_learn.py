@@ -48,6 +48,11 @@ check("spare at the lowest power: cheapest visible up", D(["spare", "spare"], li
       {"kind": "gfx", "key": "crowd", "steps": 1})
 check("settled", D(["ok", "ok", "ok"]), {"kind": "settled"})
 check("ok twice: nothing", D(["ok", "ok"]), None)
+check("check: one session", learn.check_step(33.5, [33.0]), None)
+check("check: no gain", learn.check_step(33.5, [33.4, 33.9]), "fail")
+check("check: under 6 %", learn.check_step(40, [42, 42.2]), "fail")
+check("check: 6 % or more", learn.check_step(40, [42.4, 42.4]), "pass")
+check("check: last two only", learn.check_step(40, [30, 43, 43]), "pass")
 
 S = {"kind": "scale", "order": ["0", "1", "2", "3"], "source": "presets"}
 check("scale down", optimal.shift(S, 2, -1), 1)
