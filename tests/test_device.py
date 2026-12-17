@@ -454,9 +454,16 @@ def fps_target_per_game_and_stops():
     main._update_tune(7, "equilibrado", lambda gt: gt.update(settled=True))
     eq(main._load_tune()["7"]["equilibrado@45"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
     main._set_last(7, fps_target=None, targets={"calidad": 50}, goal_key="calidad")
-    eq(main._game_fps(7, "calidad"), 50, "an old per-goal target counts for the game's goal")
-    main._set_last(7, targets={}, goal_key=None)
+    eq(main._game_fps(7, "calidad"), 50, "an old per-goal target becomes the game's")
+    eq((main._game_fps(7, "bateria"), main._get_last(7).get("targets")), (50, {}), "once, for every priority")
+    main._set_last(7, fps_target=None)
     eq(main._game_fps(7, "bateria"), 40, "Automatic FPS: the priority's")
+    main.TUNE_FILE.write_text(main.json.dumps({"7": {"bateria@40": {"cpu_limited": {"label": "x"}, "build": "1"},
+                                                     "bateria@60": {"build": "2"}, "bateria@x": {}}}))
+    eq(main._tune_get(7, "bateria", 60).get("cpu_limited"), None, "a mark from another build doesn't hold")
+    lcd = {"refresh_min": 40, "max_hz": 60}
+    eq([main._even_refresh(x, lcd) for x in (47, 25, 30, 35, 20)], [47, 50, 30 * 2, None, 40], "LCD refresh")
+    eq(main._even_refresh(40, {"refresh_min": 45, "max_hz": 90}), 80, "OLED: 40 FPS at 80 Hz")
 
 
 def run():

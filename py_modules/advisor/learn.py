@@ -59,12 +59,13 @@ def decide(kinds: list, ctx: dict) -> dict | None:
     limit, lo, hi, step = ctx.get("limit"), ctx.get("min_w"), ctx.get("max_w"), ctx.get("step_w") or 1
     rows = ctx.get("rows") or []
     can_up = limit is not None and hi is not None and limit < hi
+    raised = ctx.get("last_raised")
+    if b in ("power", "gpu", "gpu_far") and raised and any(r["key"] == raised for r in rows):
+        # Balanced and Image: a miss first takes back the last graphics raise (before more watts or other settings)
+        return {"kind": "gfx", "key": raised, "steps": -1, "undo_raise": True}
     if b == "power":
         return {"kind": "power", "watts": min(hi, limit + step)} if can_up else None
     if base(b) == "gpu":
-        raised = ctx.get("last_raised")
-        if raised and any(r["key"] == raised for r in rows):
-            return {"kind": "gfx", "key": raised, "steps": -1, "undo_raise": True}  # the last raise goes back first
         for r in rows:
             if not r.get("lowest"):
                 return {"kind": "gfx", "key": r["key"], "steps": -2 if a == b == "gpu_far" else -1}
@@ -81,9 +82,9 @@ def decide(kinds: list, ctx: dict) -> dict | None:
             if up:
                 return {"kind": "gfx", "key": up["key"], "steps": 1}
             return {"kind": "power", "watts": max(lo, limit - step)} if can_down else None
-        if can_down:  # Battery: watts first
+        if can_down:  # Battery: fewer watts
             return {"kind": "power", "watts": max(lo, limit - step)}
-        if up:
+        if up and ctx.get("priority") != "bateria":  # (no priority given: the cheapest visible setting up)
             return {"kind": "gfx", "key": up["key"], "steps": 1}
     return None
 

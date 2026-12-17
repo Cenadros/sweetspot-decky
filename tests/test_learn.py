@@ -53,6 +53,9 @@ check("Image at its ceiling: then fewer watts", D(["spare", "spare"], priority="
 check("Battery, spare: watts first", D(["spare", "spare"], priority="bateria"), {"kind": "power", "watts": 10})
 check("missed: the last raise goes back first", D(["gpu", "gpu"], priority="calidad", last_raised="shadows"),
       {"kind": "gfx", "key": "shadows", "steps": -1, "undo_raise": True})
+check("missed on power: the raise goes back before more watts", D(["power", "power"], last_raised="crowd"),
+      {"kind": "gfx", "key": "crowd", "steps": -1, "undo_raise": True})
+check("Battery at the lowest watts: no graphics raise", D(["spare", "spare"], priority="bateria", limit=7), None)
 check("settled", D(["ok", "ok", "ok"]), {"kind": "settled"})
 check("ok twice: nothing", D(["ok", "ok"]), None)
 check("check: one session", learn.check_step(33.5, [33.0]), None)

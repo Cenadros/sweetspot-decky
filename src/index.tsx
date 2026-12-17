@@ -467,9 +467,15 @@ function Content() {
   }, []);
   const [pdcTokens, setPdcTokens] = useState<string[]>([]);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
-  // The FPS slider's value while it moves (saved once it stops)
-  const [fpsDraft, setFpsDraft] = useState<number | null>(null);
+  // The FPS target while it is being saved: a number, null (Automatic FPS) or undefined (nothing pending)
+  const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fpsSeq = useRef(0);
+  useEffect(() => {
+    clearTimeout(fpsTimer.current); // another game: a draft of the previous one is dropped
+    fpsSeq.current++;
+    setFpsDraft(undefined);
+  }, [appid]);
 
   const reloadPdc = async (id: number) => {
     const [t, pend, toks] = await Promise.all([pdcTdp(id), getTdpPending().catch(() => ({})), pdcLaunchTokens(id)]);
@@ -587,6 +593,7 @@ function Content() {
   const fpsUser: number | null = (info as any).fps_target ?? null;
   const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
   const recFps: number | null = fpsFor(preset);
+  const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
   const recIsCustom = rec && !rec.startsWith("proton_") && !OFFICIAL_TOOL_NAMES[rec];
   const recMissing = recIsCustom && !customTools.includes(rec);
@@ -724,11 +731,13 @@ function Content() {
   const doFpsTarget = (fps: number | null) => {
     setFpsDraft(fps);
     clearTimeout(fpsTimer.current);
+    const seq = ++fpsSeq.current;
+    const id = appid;
     // the slider moves one FPS at a time: saved once it stops
     fpsTimer.current = setTimeout(async () => {
-      await setFpsTarget(appid, fps).catch(() => {});
-      await reload(appid);
-      setFpsDraft(null);
+      await setFpsTarget(id, fps).catch(() => {});
+      await reload(id);
+      if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
     }, fps == null ? 0 : 600);
   };
   const doRestoreMine = () =>
@@ -1118,19 +1127,19 @@ function Content() {
             <ToggleField
               label={t("v9.fps.auto")}
               description={
-                fpsDraft == null && fpsUser == null
-                  ? t("v9.fps.autoOn", { fps: goalFps(preset, dev) })
-                  : t("v9.fps.autoOff")
+                fpsShown == null ? t("v9.fps.autoOn", { fps: goalFps(preset, dev) }) : t("v9.fps.autoOff")
               }
-              checked={(fpsDraft ?? fpsUser) == null}
+              checked={fpsShown == null}
               onChange={(v) => doFpsTarget(v ? null : recFps ?? goalFps(preset, dev))}
             />
-            {(fpsDraft ?? fpsUser) != null && (() => {
-              const v = fpsDraft ?? fpsUser!;
+            {fpsShown != null && (() => {
+              const v = fpsShown;
               const hz = dev?.max_hz ?? 60;
               const rmin = (dev as any)?.refresh_min as number | null | undefined;
+              // screens without variable refresh rate: a whole multiple of the FPS that Steam can set (as the backend)
+              const even = rmin ? [1, 2, 3, 4, 5, 6].map((k) => v * k).find((x) => x >= rmin && x <= hz) : undefined;
               const tn = (info.tune as any)?.[preset];
-              const learnedAbove = fpsUser != null && !!(tn?.gfx || tn?.watts); // learning it starts from
+              const learnedAbove = fpsUser != null && !!tn?.inherited && !!(tn?.gfx || tn?.watts); // learning it starts from
               return (
                 <>
                   <div className="aa-slider">
@@ -1145,11 +1154,11 @@ function Content() {
                       onChange={(x: number) => doFpsTarget(x)}
                     />
                   </div>
-                  {rmin && v >= rmin && v < hz ? (
-                    <div className="aa-note">{t("v9.fps.deckHz", { n: v })}</div>
-                  ) : rmin && v < rmin && v !== 30 && v !== 40 ? (
+                  {rmin && even && even < hz ? (
+                    <div className="aa-note">{t("v9.fps.deckHz", { n: even })}</div>
+                  ) : rmin && !even ? (
                     <div className="aa-note">{t("v9.fps.deckStutter", { min: rmin })}</div>
-                  ) : learnedAbove && fpsDraft == null ? (
+                  ) : learnedAbove && fpsDraft === undefined ? (
                     <div className="aa-note">{t("v9.fps.inherit")}</div>
                   ) : null}
                 </>

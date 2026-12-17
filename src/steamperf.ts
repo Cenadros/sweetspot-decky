@@ -128,17 +128,18 @@ function flush() {
     done.watts = w.watts;
     if (w.lab) done.lab = true;
   }
+  if (w.refresh != null) {
+    // screens without variable refresh rate (Steam Deck): the refresh rate follows the FPS target where it can.
+    // Before the FPS limit: "no limit" is the refresh rate the screen will have
+    setSetting(F_REFRESH, w.refresh);
+    done.refresh = w.refresh;
+  }
   if (w.fps != null) {
     // no limit: the screen's refresh rate, like Steam's slider at its top
     setSetting(F_FPS_OFF, 0);
     setSetting(F_FPS_ON, 1);
-    setSetting(F_FPS, w.fps || settings.get(F_REFRESH) || 60);
+    setSetting(F_FPS, w.fps || w.refresh || settings.get(F_REFRESH) || 60);
     done.fps = w.fps;
-  }
-  if (w.refresh != null) {
-    // screens without variable refresh rate (Steam Deck): the refresh rate follows the FPS target where it can
-    setSetting(F_REFRESH, w.refresh);
-    done.refresh = w.refresh;
   }
   steamWritten(appid, JSON.stringify(done)).catch(() => {});
 }

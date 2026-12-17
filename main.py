@@ -653,6 +653,7 @@ def _load_profile(appid: int):
         for pr in (data.get("presets") or {}).values():
             if pr.get("files") and not pr.get("captured_at"):
                 pr["files"] = [f for f in pr["files"] if f["key"] not in skip]
+    _fit_device(data)
     # The game's FPS target rules over a profile's own (USER_JOURNEY.md, "FPS target and priority"); the starting
     # watts follow it from the priority's Automatic FPS
     own = _fps_user(appid)
@@ -681,7 +682,6 @@ def _load_profile(appid: int):
                 n += 1
         pr["overridden"] = n
     _apply_tune(appid, data)
-    _fit_device(data)
     return data
 
 
@@ -1736,7 +1736,7 @@ def _backup_list(appid: int) -> list:
     return out
 
 
-def _optimal_table(appid: int, goal: str) -> dict:
+def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     """get_optimal's table, with each row's scale under "scales" (learning moves settings along them). The
     "Optimal" column includes what was learned from sessions (tune.json); rows it just changed carry "new"."""
     profile = _load_profile(appid) or {}
@@ -1752,7 +1752,7 @@ def _optimal_table(appid: int, goal: str) -> dict:
     skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
     skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
     res = optimal.rows(names, scales, current, goal, skip=skip)
-    gt = _tune_get(appid, goal)
+    gt = _tune_get(appid, goal) if learned else {}
     for r in res["rows"]:
         if r["key"] in (gt.get("gfx") or {}):
             v = gt["gfx"][r["key"]]
@@ -1824,7 +1824,8 @@ def _update_tune(appid: int, goal: str, fn, fps=None):
         if key not in game:
             game[key] = _tune_inherit(game, goal, stop)
         gt = game[key]
-        if not gt.get("cpu_limited") and (mark := _tune_mark(game, goal, stop)):
+        gt.pop("inherited", None)
+        if not gt.get("cpu_limited") and (mark := _tune_mark(game, goal, stop, gt.get("build"))):
             gt["cpu_limited"] = mark
         out = fn(gt)
         _write_atomic(TUNE_FILE, json.dumps(d))
@@ -1899,10 +1900,20 @@ def _fps_user(appid: int) -> int | None:
     """The player's FPS target for the game (Automatic FPS off), or None. A target stored per goal before Dec 17
     counts for the game's goal."""
     last = _get_last(appid) or {}
-    if last.get("fps_target"):
-        return int(last["fps_target"])
-    old = (last.get("targets") or {}).get((last.get("panel") or {}).get("goal") or last.get("goal_key"))
-    return int(old) if old else None
+    if last.get("targets"):  # once: the target of the game's goal becomes the game's
+        old = last["targets"].get((last.get("panel") or {}).get("goal") or last.get("goal_key"))
+        _set_last(appid, targets={}, fps_target=last.get("fps_target") or (int(old) if old else None))
+        last = _get_last(appid) or {}
+    return int(last["fps_target"]) if last.get("fps_target") else None
+
+
+def _even_refresh(fps, dev: dict) -> int | None:
+    """The lowest refresh rate Steam can set that shows every frame for the same time (a whole multiple of the FPS),
+    on screens without variable refresh rate; None when there is none (Steam Deck LCD at 31–39 FPS)."""
+    lo, hi = dev.get("refresh_min"), dev["max_hz"]
+    if not lo or not fps:
+        return None
+    return next((int(fps) * k for k in range(1, 7) if lo <= int(fps) * k <= hi), None)
 
 
 def _game_fps(appid: int, goal: str) -> int:
@@ -1922,23 +1933,35 @@ def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
     return int(max(lo, min(hi, round(v / step) * step)))
 
 
-def _tune_mark(d: dict, goal: str, stop: int):
-    """The processor mark found at a lower stop of the goal: it holds at that stop and those above."""
-    return next((v["cpu_limited"] for k, v in sorted(d.items(), key=lambda kv: -int(kv[0].split("@")[1]))
-                 if k.startswith(goal + "@") and int(k.split("@")[1]) < stop and v.get("cpu_limited")), None)
+def _stops(d: dict, goal: str) -> list:
+    """(stop, entry) of a goal's learned FPS stops, lowest first; unreadable keys skipped."""
+    out = []
+    for k, v in d.items():
+        g, _, st = k.partition("@")
+        if g == goal and st.isdigit() and isinstance(v, dict):
+            out.append((int(st), v))
+    return sorted(out, key=lambda x: x[0])
+
+
+def _tune_mark(d: dict, goal: str, stop: int, build=None):
+    """The processor mark found at a lower stop of the goal: it holds at that stop and those above (not across a
+    game update: a mark learned on another build doesn't count)."""
+    return next((v["cpu_limited"] for s, v in reversed(_stops(d, goal)) if s < stop and v.get("cpu_limited")
+                 and (not build or not v.get("build") or v["build"] == build)), None)
 
 
 def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
     """A stop not learned yet: the graphics and (scaled) watts of the nearest learned stop above (what held more FPS
     holds this), and the processor mark found at a stop below."""
-    out = {}
-    stops = sorted((int(k.split("@")[1]), v) for k, v in d.items() if k.startswith(goal + "@"))
-    for s, v in stops:
+    out = {"inherited": True}
+    for s, v in _stops(d, goal):
         if s > stop and (v.get("gfx") or v.get("watts")):
             if v.get("gfx"):
                 out["gfx"] = dict(v["gfx"])
             if v.get("watts"):
                 out["watts"] = _scale_watts(v["watts"], s, stop)
+            if v.get("build"):
+                out["build"] = v["build"]
             break
     mark = _tune_mark(d, goal, stop)
     if mark:
@@ -1954,7 +1977,7 @@ def _tune_get(appid: int, goal: str, fps=None) -> dict:
     gt = d.get(f"{goal}@{stop}")
     if gt is None:
         return _tune_inherit(d, goal, stop)
-    mark = not gt.get("cpu_limited") and _tune_mark(d, goal, stop)
+    mark = not gt.get("cpu_limited") and _tune_mark(d, goal, stop, gt.get("build"))
     return {**gt, "cpu_limited": mark} if mark else gt
 
 
@@ -2369,7 +2392,7 @@ class Plugin:
     async def set_panel_state(self, appid: int, state: dict) -> bool:
         """The state the panel computed (optimized or not, for which goal): the library label, the game list and
         the launch notice say the same as the panel."""
-        keep = {k: state.get(k) for k in ("state", "goal", "fps", "todo", "known", "total")}
+        keep = {k: state.get(k) for k in ("state", "goal", "fps", "auto", "todo", "known", "total")}
         gt = _tune_get(appid, keep["goal"])
         if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
                 _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
@@ -2386,11 +2409,10 @@ class Plugin:
         cap = int(fps) if fps else None
         _set_last(appid, fps_cap=cap)
         dev = device.detect()
-        if dev.get("refresh_min"):
-            # no variable refresh rate (Steam Deck): the screen runs at the FPS target where it can, so 47 FPS shows
-            # evenly at 47 Hz; elsewhere at its top (30 FPS: every other refresh)
-            hz = cap if cap and dev["refresh_min"] <= cap <= dev["max_hz"] else dev["max_hz"]
-            self._steam_want(int(appid), fps=cap or 0, refresh=hz)
+        if dev.get("refresh_min") and (cap or (_get_last(appid) or {}).get("steam", {}).get("refresh")):
+            # no variable refresh rate (Steam Deck): the screen runs at a whole multiple of the FPS target, so each
+            # frame shows for the same time (47 → 47 Hz, 25 → 50 Hz); without a limit, back to its top
+            self._steam_want(int(appid), fps=cap or 0, refresh=_even_refresh(cap, dev) or dev["max_hz"])
         else:
             self._steam_want(int(appid), fps=cap or 0)
         return True
@@ -3144,9 +3166,9 @@ class Plugin:
         if d.get("off"):
             st, pend = {}, {}
         else:
-            st = {**(last.get("steam") or {}), **{k: d[k] for k in ("watts", "fps") if d.get(k) is not None}}
+            st = {**(last.get("steam") or {}), **{k: d[k] for k in ("watts", "fps", "refresh") if d.get(k) is not None}}
             if not d.get("player"):
-                for k in ("watts", "fps"):
+                for k in ("watts", "fps", "refresh"):
                     if k in d and pend.get(k) == d[k]:
                         pend.pop(k)
         _set_last(appid, steam=st, steam_pending=pend, **({"lab_prev": None} if "watts" in d else {}))
@@ -3247,7 +3269,7 @@ class Plugin:
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
-            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad")).get("rows") or []}
+            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False)).get("rows") or []}
             for r in rows:
                 if r["key"] in cal:
                     r["cap"] = not _below(scales.get(r["key"]), r["optimal"], cal[r["key"]])
@@ -3258,7 +3280,7 @@ class Plugin:
         def step(gt):
             if rec.get("build") and gt.get("build") != rec["build"]:
                 gt["kinds"], gt["fpss"], gt["build"] = [], [], rec["build"]  # an update can change how the game runs: start over
-                for k in ("settled", "check", "cpu_limited"):
+                for k in ("settled", "check", "cpu_limited", "raised"):
                     gt.pop(k, None)
             if kind in ("ok", "spare"):
                 gt.pop("note", None)  # it reaches its target now
@@ -3277,7 +3299,7 @@ class Plugin:
                 gt["settled"] = True
                 return None
             asked = [f for f in gt["fpss"][-2:] if f is not None]
-            if d["kind"] == "gfx" and d["steps"] < 0 and gt.get("cpu_limited"):
+            if d["kind"] == "gfx" and d["steps"] < 0 and gt.get("cpu_limited") and not d.get("undo_raise"):
                 # lowering the graphics was shown not to help: say so instead (and offer the lower FPS step)
                 d = {"kind": "cpu_limited"}
             gt["kinds"], gt["fpss"] = [], []
@@ -3298,8 +3320,8 @@ class Plugin:
                 gt.pop("note", None)
                 if d["steps"] > 0:
                     gt["raised"] = ((gt.get("raised") or []) + [r["key"]])[-8:]
-                elif d.get("undo_raise"):
-                    gt["raised"] = (gt.get("raised") or [])[:-1]
+                else:  # lowered (an undo or not): no longer a raise to undo
+                    gt["raised"] = [k for k in gt.get("raised") or [] if k != r["key"]]
                 if d["steps"] < 0 and not d.get("undo_raise") and not gt.get("checked") and len(asked) == 2:
                     gt["check"] = {"key": r["key"], "also": r["also"], "before": r["optimal"], "steps": d["steps"],
                                    "base": round(sum(asked) / 2, 1), "target": rec.get("target"),
