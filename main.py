@@ -1814,6 +1814,36 @@ def _update_tune(appid: int, goal: str, fn):
         return out
 
 
+def _check_session(gt: dict, ck: dict, rec: dict, lower: str | None = None) -> dict | None:
+    """A session while the first graphics step down is checked (USER_JOURNEY.md, "Learning from sessions"): only
+    sessions with the step applied, at the goal's target and the power limit that asked for it, count. Two of them
+    under 6 % better than the two that asked undo the step (a new recommendation) and mark the game limited by the
+    processor for the goal. Returns the change to tell the player, or None."""
+    if gt.get("new") or rec.get("target") != ck.get("target") or rec.get("limit") != ck.get("limit"):
+        return None
+    ck["after"] = (ck.get("after") or []) + [rec.get("fps")]
+    verdict = learn.check_step(ck.get("base"), [f for f in ck["after"] if f is not None])
+    if verdict is None:
+        return None
+    gt.pop("check", None)
+    gt["kinds"], gt["fpss"] = [], []
+    if verdict == "pass":
+        gt["checked"] = True  # the graphics do limit it: later steps aren't checked
+        return None
+    after = [f for f in ck["after"] if f is not None][-2:]
+    g = gt.setdefault("gfx", {})
+    for k in [ck["key"]] + (ck.get("also") or []):
+        g[k] = ck.get("before")
+    gt["new"], gt["dir"] = [ck["key"]], "undo"
+    gt["cpu_limited"] = {"label": ck.get("label"), "base": ck.get("base"), "after": round(sum(after) / 2, 1)}
+    gt["note"] = {"kind": "cpu_limited", "via": "check", "avg": round(sum(after) / 2, 1), "target": ck.get("target"),
+                  **gt["cpu_limited"]}
+    if lower:
+        gt["note"].update(fps=_goal_fps(lower), goal=lower)  # the next lower step of the FPS ladder
+    return {"kind": "cpu_limited", "undo": ck["key"], "label": ck.get("label"), "from": ck.get("to"),
+            "to": ck.get("from")}
+
+
 def _goal_fps(goal: str) -> int:
     """Each goal's FPS target, the panel's ladder: 60 Hz screens 30 · 40 · 40, faster ones 40 · 60 · 60."""
     slow = device.detect()["max_hz"] < 90
@@ -3109,20 +3139,29 @@ class Plugin:
 
         def step(gt):
             if rec.get("build") and gt.get("build") != rec["build"]:
-                gt["kinds"], gt["build"] = [], rec["build"]  # an update can change how the game runs: start over
-                gt.pop("settled", None)
+                gt["kinds"], gt["fpss"], gt["build"] = [], [], rec["build"]  # an update can change how the game runs: start over
+                for k in ("settled", "check", "cpu_limited"):
+                    gt.pop(k, None)
             if kind in ("ok", "spare"):
                 gt.pop("note", None)  # it reaches its target now
+            ck = gt.get("check")
+            if ck:  # the first graphics step down is being checked: nothing else until it is
+                return _check_session(gt, ck, rec, lower)
             if gt.get("settled"):
                 return None
             gt["kinds"] = ((gt.get("kinds") or []) + [kind])[-learn.SETTLED_AFTER:]
+            gt["fpss"] = ((gt.get("fpss") or []) + [rec.get("fps")])[-learn.SETTLED_AFTER:]
             d = learn.decide(gt["kinds"], ctx)
             if not d:
                 return None
             if d["kind"] == "settled":
                 gt["settled"] = True
                 return None
-            gt["kinds"] = []
+            asked = [f for f in gt["fpss"][-2:] if f is not None]
+            if d["kind"] == "gfx" and d["steps"] < 0 and gt.get("cpu_limited"):
+                # lowering the graphics was shown not to help: say so instead (and offer the lower FPS step)
+                d = {"kind": "cpu_limited"}
+            gt["kinds"], gt["fpss"] = [], []
             if d["kind"] == "power":
                 gt["watts"], gt["new"] = d["watts"], ["watts"]
                 gt["dir"] = "up" if d["watts"] > (rec.get("limit") or 0) else "down"
@@ -3138,9 +3177,18 @@ class Plugin:
                     g[k] = v
                 gt["new"], gt["dir"] = [r["key"]], "up" if d["steps"] > 0 else "down"
                 gt.pop("note", None)
+                if d["steps"] < 0 and not gt.get("checked") and len(asked) == 2:
+                    gt["check"] = {"key": r["key"], "also": r["also"], "before": r["optimal"], "steps": d["steps"],
+                                   "base": round(sum(asked) / 2, 1), "target": rec.get("target"),
+                                   "limit": rec.get("limit"), "label": r["label"], "from": r["optimal_text"],
+                                   "to": optimal.text(scales.get(r["key"]), v), "after": []}
                 return {**d, "label": r["label"], "from": r["optimal_text"],
                         "to": optimal.text(scales.get(r["key"]), v)}
             note = {"kind": d["kind"], "avg": rec.get("fps"), "target": rec.get("target")}
+            if d["kind"] == "cpu_limited" and gt.get("cpu_limited"):
+                note.update(via="check", **gt["cpu_limited"])
+                if lower:
+                    note.update(fps=_goal_fps(lower), goal=lower)
             if d["kind"] == "cant_reach":
                 if not lower or not rows:
                     return None  # no known graphics to lower: "everything at its lowest" can't be said

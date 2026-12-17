@@ -144,7 +144,7 @@ interface GameInfo {
     { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean; tuned?: boolean }[]
   >;
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
-  tune?: Record<string, { dir?: "up" | "down"; note?: { kind: "cpu_limited" | "cant_reach"; avg?: number; target?: number; fps?: number; goal?: string } }>;
+  tune?: Record<string, { dir?: "up" | "down" | "undo"; note?: { kind: "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
   /** Spanish → UI-language map for this game's profile/setting text (empty in Spanish). */
   i18n?: Record<string, string>;
@@ -1098,6 +1098,8 @@ function Content() {
               <span className="aa-sub">
                 {tdpTodo && !gTodo.length
                   ? t("v8.improve.powerTitle")
+                  : tuneDir === "undo"
+                  ? t("v8.improve.titleUndo")
                   : tuneDir === "down"
                   ? t("v8.improve.titleDown", { fps: recFps })
                   : t("v8.improve.title")}
@@ -1107,6 +1109,8 @@ function Content() {
                   ? (recTdp ?? 0) > (curW ?? 0)
                     ? t("v8.improve.powerUp", { fps: recFps })
                     : t("v8.improve.powerDown")
+                  : tuneDir === "undo"
+                  ? t("v8.improve.undo", { setting: note?.label ?? "", base: dec(note?.base), after: dec(note?.after) })
                   : tuneDir === "down"
                   ? t("v8.improve.gfxDown", { fps: recFps })
                   : t("v8.improve.gfx", { fps: recFps })}
@@ -1116,8 +1120,16 @@ function Content() {
           {optimizedNow && note?.kind === "cpu_limited" && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.cpu.title")}</span>
-              <div className="aa-note">{t("v8.note.cpu.body", { fps: note.target, avg: Math.round(note.avg ?? 0) })}</div>
-              {preset !== "bateria" && (
+              <div className="aa-note">
+                {note.via === "check"
+                  ? t("v8.note.cpu.bodyCheck", { setting: note.label ?? "", base: dec(note.base), after: dec(note.after), fps: note.target })
+                  : t("v8.note.cpu.body", { fps: note.target, avg: Math.round(note.avg ?? 0) })}
+              </div>
+              {note.goal && note.fps ? (
+                <DialogButton onClick={() => doPickGoal(note.goal as PresetKey)}>
+                  {t("v8.note.switch", { goal: PRESET_LABEL[note.goal as PresetKey], fps: note.fps })}
+                </DialogButton>
+              ) : preset !== "bateria" && (
                 <DialogButton onClick={() => doPickGoal("bateria")}>
                   {t("v8.note.switch", { goal: PRESET_LABEL.bateria, fps: goalFps("bateria", dev) })}
                 </DialogButton>
