@@ -267,7 +267,11 @@ def _steam_or_saved(appid: int, backend) -> int | None:
     have moved Steam's slider since), else the one saved."""
     saved = _native_get().get(str(appid))
     if backend == "steamos-manager" and saved:
-        st = (_get_last(appid) or {}).get("steam") or {}
+        last = _get_last(appid) or {}
+        pend = last.get("steam_pending") or {}
+        if "watts" in pend:  # set with the game closed: written to Steam's profile when it next opens
+            return pend["watts"] or None
+        st = last.get("steam") or {}
         return (st["watts"] or None) if "watts" in st else saved  # 0 there: Steam's limit switched off
     return saved
 
