@@ -24,7 +24,7 @@ const STEAM_UI = 769; // current_game_id with no game on screen
 
 /** watts / fps: write them (watts 0 = power limit off, fps 0 = no limit); off: back to the profile every game
  * shares; enable: the game's per-game profile isn't on yet; lab: a lab try (not the game's value). */
-type Want = { watts?: number; fps?: number; off?: boolean; enable?: boolean; lab?: boolean };
+type Want = { watts?: number; fps?: number; refresh?: number; off?: boolean; enable?: boolean; lab?: boolean };
 
 const steamWritten = callable<[appid: number, data: string], boolean>("steam_written");
 
@@ -134,6 +134,11 @@ function flush() {
     setSetting(F_FPS_ON, 1);
     setSetting(F_FPS, w.fps || settings.get(F_REFRESH) || 60);
     done.fps = w.fps;
+  }
+  if (w.refresh != null) {
+    // screens without variable refresh rate (Steam Deck): the refresh rate follows the FPS target where it can
+    setSetting(F_REFRESH, w.refresh);
+    done.refresh = w.refresh;
   }
   steamWritten(appid, JSON.stringify(done)).catch(() => {});
 }

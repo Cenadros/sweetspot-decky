@@ -15,7 +15,7 @@ CHECK_GAIN = 0.06  # the first graphics step down must raise the average FPS thi
 
 # Raised first when there is room: the cheapest settings that show (the cost table, from the bottom), never the
 # ones that are off for every goal (ray tracing, camera effects, VSync)
-NEVER_RAISE = {"raytracing", "camera", "vsync"}
+NEVER_RAISE = {"raytracing", "camera", "vsync", "textures"}  # textures stay as the table sets them (memory)
 
 
 def classify(ses: dict, target: float | None, limit: float | None, max_w: float | None) -> str | None:
@@ -42,7 +42,9 @@ def classify(ses: dict, target: float | None, limit: float | None, max_w: float 
 def decide(kinds: list, ctx: dict) -> dict | None:
     """The change two agreeing sessions ask for. kinds: classify() of the sessions played since the last change,
     oldest first. ctx: limit, min_w, max_w, step_w (the power limit, the device's range and step), rows (graphics
-    settings, most expensive first: {key, category, lowest, highest}), fps_lower (the next step down the FPS ladder).
+    settings, most expensive first: {key, category, lowest, highest, cap}), fps_lower (the next step down the FPS ladder),
+    priority (bateria, equilibrado, calidad: where room to spare goes) and last_raised (the setting raised last, if
+    the recommendation still holds it raised).
     → {"kind": "power", "watts"} | {"kind": "gfx", "key", "steps"} | {"kind": "cpu_limited"} |
       {"kind": "cant_reach", "fps"} | {"kind": "settled"} | None (nothing yet)."""
     kinds = [k for k in kinds if k]
@@ -60,6 +62,9 @@ def decide(kinds: list, ctx: dict) -> dict | None:
     if b == "power":
         return {"kind": "power", "watts": min(hi, limit + step)} if can_up else None
     if base(b) == "gpu":
+        raised = ctx.get("last_raised")
+        if raised and any(r["key"] == raised for r in rows):
+            return {"kind": "gfx", "key": raised, "steps": -1, "undo_raise": True}  # the last raise goes back first
         for r in rows:
             if not r.get("lowest"):
                 return {"kind": "gfx", "key": r["key"], "steps": -2 if a == b == "gpu_far" else -1}
@@ -69,11 +74,17 @@ def decide(kinds: list, ctx: dict) -> dict | None:
     if b == "cpu":
         return {"kind": "cpu_limited"}
     if b == "spare":
-        if limit is not None and lo is not None and limit > lo:
+        up = next((r for r in reversed(rows)
+                   if r.get("category") not in NEVER_RAISE and not r.get("highest") and not r.get("cap")), None)
+        can_down = limit is not None and lo is not None and limit > lo
+        if ctx.get("priority") in ("equilibrado", "calidad"):  # Balanced and Image: the image first
+            if up:
+                return {"kind": "gfx", "key": up["key"], "steps": 1}
+            return {"kind": "power", "watts": max(lo, limit - step)} if can_down else None
+        if can_down:  # Battery: watts first
             return {"kind": "power", "watts": max(lo, limit - step)}
-        for r in reversed(rows):
-            if r.get("category") not in NEVER_RAISE and not r.get("highest"):
-                return {"kind": "gfx", "key": r["key"], "steps": 1}
+        if up:
+            return {"kind": "gfx", "key": up["key"], "steps": 1}
     return None
 
 

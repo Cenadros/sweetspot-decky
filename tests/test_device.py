@@ -414,15 +414,49 @@ def first_graphics_step_down_is_checked():
     eq(main._check_session(gt, gt["check"], rec(33.4)), None, "step not applied yet: doesn't count")
     gt.pop("new")
     eq(main._check_session(gt, gt["check"], rec(33.4)), None, "one session: wait")
-    ch = main._check_session(gt, gt["check"], rec(33.9), "bateria")
+    ch = main._check_session(gt, gt["check"], rec(33.9), 45, "calidad")
     eq(ch and ch["kind"], "cpu_limited", "no gain: processor-limited")
     eq(gt["gfx"], {"sg.ShadowQuality": "1", "Mirror": "1"}, "the step undone, its mirror too")
     eq((gt["new"], gt["dir"], "check" in gt), (["sg.ShadowQuality"], "undo", False), "a new recommendation")
-    eq((gt["note"]["kind"], gt["note"]["via"], gt["note"]["goal"]), ("cpu_limited", "check", "bateria"), "note")
+    eq((gt["note"]["kind"], gt["note"]["via"], gt["note"]["goal"]), ("cpu_limited", "check", "calidad"), "note")
     gt = {"gfx": {"sg.ShadowQuality": "0"}, "check": ck()}
     main._check_session(gt, gt["check"], rec(36.0))
     eq(main._check_session(gt, gt["check"], rec(35.8)), None, "+7 %: it helped")
     eq((gt.get("checked"), "check" in gt, gt["gfx"]), (True, False, {"sg.ShadowQuality": "0"}), "kept, checked")
+
+
+
+@test
+def fps_target_per_game_and_stops():
+    """USER_JOURNEY.md v9: one FPS target per game, learning kept per priority @ FPS stop, a new stop starts from the
+    nearest learned stop above, watts scaled from the priority's Automatic FPS, lower offers on the ladder."""
+    main = import_main()
+    eq([main._fps_stop(x) for x in (20, 30, 31, 47, 50, 60, 61, 120)], [30, 30, 40, 60, 60, 60, 90, 120], "stops")
+    eq([main._fps_lower(x) for x in (60, 50, 45, 40, 30, 25)], [45, 45, 40, 30, None, None], "lower offers")
+    eq(main._scale_watts(25, 60, 50), 22, "Ally: 8 + 17 × 50/60, rounded")
+    eq(main._scale_watts(25, 60, 20), 14, "never below the scaled floor")
+    eq(main._scale_watts(12, 40, 120), 20, "kept in range")
+    main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado": {"watts": 20, "gfx": {"a": "1"}},
+                                                     "rendimiento": {"watts": 25}}}))
+    d = main._load_tune()["7"]
+    eq(sorted(d), ["bateria@40", "equilibrado@60"], "old goal keys move to their old stop; Performance is Battery")
+    main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado@60": {"watts": 20, "gfx": {"a": "1"}},
+                                                     "equilibrado@40": {"cpu_limited": {"label": "x"}}}}))
+    main._set_last(7, fps_target=50)
+    eq(main._game_fps(7, "equilibrado"), 50, "the player's number")
+    got = main._tune_get(7, "equilibrado")
+    eq((got.get("gfx"), got.get("watts"), "cpu_limited" in got), ({"a": "1"}, 20, True),
+       "50 → stop 60, learned there; the processor mark found at 40 holds above it")
+    main._set_last(7, fps_target=45)
+    got = main._tune_get(7, "equilibrado")
+    eq((got.get("gfx"), got.get("watts"), bool(got.get("cpu_limited"))), ({"a": "1"}, 16, True),
+       "45 inherits 60's graphics, scaled watts, and the mark found at 40")
+    main._update_tune(7, "equilibrado", lambda gt: gt.update(settled=True))
+    eq(main._load_tune()["7"]["equilibrado@45"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
+    main._set_last(7, fps_target=None, targets={"calidad": 50}, goal_key="calidad")
+    eq(main._game_fps(7, "calidad"), 50, "an old per-goal target counts for the game's goal")
+    main._set_last(7, targets={}, goal_key=None)
+    eq(main._game_fps(7, "bateria"), 40, "Automatic FPS: the priority's")
 
 
 def run():
