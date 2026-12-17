@@ -598,10 +598,12 @@ function Content() {
   const tdpMeasuredApplies =
     !!measured?.suggest && !!pr?.tdp_w && measured.suggest < pr.tdp_w && (preset === "bateria" || preset === "equilibrado");
   // Your Panel TDP, measured while playing with this profile: it is respected (only lowered if Panel saw power to spare).
-  // Not while one chosen here waits for the game to open: Panel's watts are then the old ones, not the player's choice.
+  // Not while different watts chosen here wait for the game to open: Panel's are then the old ones, not the player's
+  // choice (pending equal to Panel's, as when a lab try is undone before its first step, still counts as theirs).
   const lastK = info?.last_applied?.preset;
+  const pendOther = !!pdcPending && (!!pdcPending.fps || pdcPending.watts !== pdc?.watts);
   const keepMine =
-    !labFor(preset)?.best && !pdcPending && !!pdc?.own && !pdc.auto && measured?.pl1 === pdc.watts &&
+    !labFor(preset)?.best && !pendOther && !!pdc?.own && !pdc.auto && measured?.pl1 === pdc.watts &&
     (!lastK || lastK === preset);
   const recTdp: number | null = pr?.tdp_tuned && pr.tdp_w ? pr.tdp_w : // learned from sessions: newer than the lab
     labFor(preset)?.best ??
