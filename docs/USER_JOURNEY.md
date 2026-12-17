@@ -348,7 +348,11 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 ## Must be tested
 
 - **Do games fill in their settings from their own preset setting** when only the preset is written with the game
-  closed? Still to test on Forza Horizon 6, Metro 2033 and Need for Speed; Spider-Man stores no preset.
+  closed? Still to test on Metro 2033 (needs its EULA accepted first) and Need for Speed; Spider-Man stores no preset.
+  **Forza Horizon 6, Dec 17 (ROG Ally X):** it has no preset setting, but the same holds one level down. Its menu
+  options (`<selections>`) are what SweetSpot writes; with six of them changed (Balanced → Quality) and the game
+  closed, the game kept all six and recomputed only its derived `<settings>` from them (object shadows, car
+  reflection detail, cubemap and shadow screen-area tests). The close check found the 22 managed settings kept.
   **Star Wars Galactic Racer, Dec 16 (ROG Ally X): yes.** Only `OverallScalabilityOption` written, game opened to its
   main menu and closed without touching any setting; the game wrote the whole preset on exit:
 
@@ -366,12 +370,16 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 - The cost order in gameplay on two games: lowering the top rows must save more than lowering the bottom ones.
 - Frame-budget and GPU-busy readings on both devices, with the FPS limit on: they must tell spare room from a miss.
 - SteamOS Manager on the Ally X without Power Control; resume from sleep on the Ally X.
-- 40 FPS on the Deck LCD at 60 Hz.
+- ~~40 FPS on the Deck LCD at 60 Hz.~~ Done Dec 17: Ep I Racer on Balanced, Steam profile 40 FPS / 8 W / 60 Hz,
+  steady 40.0 FPS (1% low 40.0) in a race.
 
 ## Plan (separate PRs, in this order)
 
 1. **Graphics the game really uses** (PR #13): writing only when closed, checking at every launch and close, set by
-   the game, confirmed files, Spider-Man and Galactic Racer checked. Remaining: tests on the Deck.
+   the game, confirmed files, Spider-Man and Galactic Racer checked. Deck tests done Dec 17 (Ep I Racer): a setting
+   changed with the game closed is found at launch (notice "not optimized") and filed at close as changed outside
+   the game; Optimize with the game open leaves the file untouched until the close, then takes a copy, writes it
+   and shows "graphics applied".
 2. **Learning and the "Optimal" column**: values and order from engine knowledge, checked profiles, the player's
    changes and the preset test; the cost table; the optimal settings per goal; "I don't know how to optimize these
    yet". Backend and tests, shown in today's panel. Backend in PR #15; the preset test ("Learn this game") and the
