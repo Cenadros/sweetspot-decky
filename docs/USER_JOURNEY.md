@@ -232,12 +232,36 @@ busy time and the watts used against the limit.
 | The target was missed (average below 90 %) and the processor used the whole power limit, with the device's highest still above | Power limit up one step (Ally X: 2 W; Deck: 1 W) |
 | The target was missed and the GPU was busy | The most expensive setting not yet at its lowest (cost table, top first) one step down; two steps if far below target (under 75 %) |
 | The target was missed but the GPU was not busy (the game is limited by the processor) | Graphics unchanged; the panel says "this game is limited by the processor, graphics settings won't help" |
+| The first graphics step down didn't raise the FPS by 6 % (see below) | That setting back to where it was; the game is limited by the processor, with the same note |
 | Frames used under 70 % of their budget | Power limit down one step; if already at the device's lowest, the cheapest visible setting (bottom of the cost table) one step up |
 | Anything in between | Nothing: settled |
 
+**A busy GPU doesn't prove the graphics are what's short.** On the Ally X the GPU reads busy 99 % of the time in
+Star Wars Galactic Racer with the player's settings and with every setting at its lowest, and the FPS are the same
+(33.5 at 15 W, 45 at 25 W); only more watts raise them. Its work is spread over about 4.5 cores, none of them full, so
+no processor reading shows it either. Hence:
+
+- **Power comes first.** A miss with the whole power limit used and the device's highest above is always a power
+  step, never a graphics one; graphics steps down happen only at the device's highest limit or when the limit isn't
+  fully used. One change at a time.
+- **The first graphics step down is checked.** It is the most expensive one (the top row not yet at its lowest), so
+  its gain is the easiest to see (shadows one step down: +10 % in Forza Horizon 6). The two optimized sessions after
+  it is applied must raise the average FPS by at least 6 % over the two sessions that asked for it, at the same goal,
+  FPS target and power limit. A step is only taken below 90 % of the target, so the FPS limit leaves room to show the
+  gain. 6 % is above the spread of two runs of the same scene (3 % in Forza's benchmark); real sessions will be
+  measured to confirm it.
+- **If it doesn't**, the step is undone (the whole step, two steps if it took two) as a new recommendation, applied
+  with **Apply improvement**, and the game is marked limited by the processor for that goal: no more graphics steps
+  down, the note shown, and the next lower step of the FPS ladder offered as the goal's target, as when a game
+  can't reach its target. At most one useless step is ever kept, and only for two sessions.
+- While a step is being checked nothing else is proposed and the recommendation isn't settled. Sessions at another
+  goal, target or power limit don't count; a game update or a different device cancels the check and clears the
+  mark.
+
 Two agreeing sessions and the gap between 70 % and 90 % keep it from going back and forth. After a recommendation has
 been settled for three sessions, it stops changing until the game, the goal or the device does. If a game can't meet
-its target with every known setting at its lowest and the device's highest power limit, the panel says "This game
+its target with every known setting at its lowest (or it is marked limited by the processor) and the device's highest
+power limit, the panel says "This game
 can't reach 40 FPS on this device" and offers the next lower step of the FPS ladder as the goal's target.
 
 How it is built (step 5 of the plan):
@@ -257,6 +281,12 @@ How it is built (step 5 of the plan):
   reach its target, shows its note while it is optimized, with a button to switch to the lower goal. One
   notification per new recommendation.
 - After a change, sessions count again only once it has been applied (the game is optimized again).
+- **Checking a graphics step**: when the first graphics step down for a goal is recommended, `tune.json` keeps a
+  pending check for it: the setting and its value before, the steps, the mean of the two asking sessions' average
+  FPS (gameplay only, as sessions already are), the goal, FPS target and power limit. Once applied, the next two
+  optimized sessions with the same goal, target and limit are averaged the same way and compared; under 6 % better
+  undoes it and records `cpu_limited` for that goal. Later steps down and steps up (room to spare) aren't checked:
+  later ones gain too little to tell from noise, and steps up can only cost FPS, which the frame budget watches.
 
 ## Making sure the game uses them
 
@@ -367,8 +397,17 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
   game's own Low and High, so learning step 4 gives each setting's order and ends with no player input; "Max" is not
   a menu preset (it writes "(INVALID)"), so only the presets the game's menu offers are used. About 2 minutes per
   preset, most of it the intro and the warning screens.
-- The cost order in gameplay on two games: lowering the top rows must save more than lowering the bottom ones.
 - Frame-budget and GPU-busy readings on both devices, with the FPS limit on: they must tell spare room from a miss.
+  **Dec 17, Galactic Racer (Ally X): GPU busy can't tell a processor limit.** It read 99 % with every setting at its
+  lowest; the FPS didn't change (33.5 at 15 W, 44.9 vs 45.7 at 25 W) and rose only with watts. Hence the check of
+  the first graphics step in "Learning from sessions". Its own "Run benchmark" only rates the device and sets the Low
+  preset, so it's not a test scene; the measurements were taken at the start line of the Jakku time trial.
+- The spread of the average FPS between optimized sessions of the same game at the same settings, to confirm the 6 %
+  of the graphics step check.
+- The cost order on a second game: Galactic Racer can't show it (its graphics don't change its FPS). **Forza Horizon
+  6, Dec 17 (Ally X, its benchmark, 15 W, no FPS limit, GPU-limited)**: base 31.9 / 32.9; shadows one step down
+  +3.1 FPS, environment geometry +0.7, particles +1.2. The top row saves clearly the most; geometry and particles
+  are within noise.
 - SteamOS Manager on the Ally X without Power Control; resume from sleep on the Ally X.
 - ~~40 FPS on the Deck LCD at 60 Hz.~~ Done Dec 17: Ep I Racer on Balanced, Steam profile 40 FPS / 8 W / 60 Hz,
   steady 40.0 FPS (1% low 40.0) in a race.
