@@ -98,6 +98,7 @@ PLUGIN_DIR = Path(decky.DECKY_PLUGIN_DIR)
 PROFILES_DIR = PLUGIN_DIR / "profiles"
 USER_PROFILES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "profiles"
 BACKUP_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "backups"
+KEEP_BACKUPS = 5  # recent copies kept besides the oldest one (the player's original settings)
 CAPTURES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "captures"
 DISCOVERED_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "discovered"
 LEARN_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "learn"
@@ -1633,6 +1634,70 @@ def _migrate_applied():
 
 # -------------------------------------------------------------------- plugin
 
+def _stamps(appid: int) -> list:
+    """A game's settings copies, oldest first (the oldest holds the settings from before SweetSpot)."""
+    root = BACKUP_DIR / str(appid)
+    return sorted(p.name for p in root.glob("*") if (p / "manifest.json").exists()) if root.exists() else []
+
+
+def _manifest(appid: int, stamp: str) -> dict:
+    try:
+        return json.loads((BACKUP_DIR / str(appid) / stamp / "manifest.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
+    """Copy the game's settings files before SweetSpot changes them. kind: "optimize" or "restore"."""
+    stamp = max([time.strftime("%Y%m%d-%H%M%S"), *(x[:15] for x in _stamps(appid))])  # never sorts before an older copy
+    root = BACKUP_DIR / str(appid)
+    taken = [int(p.name[16:]) for p in root.glob(stamp + "-*") if p.name[16:].isdigit()] if root.exists() else []
+    stamp = f"{stamp}-{max(taken, default=-1) + 1:02d}"
+    bdir = root / stamp
+    bdir.mkdir(parents=True)
+    manifest = {"preset": preset, "kind": kind, "files": []}
+    for i, path in enumerate(paths):
+        entry = {"path": str(path), "existed": path.exists()}
+        if path.exists():
+            shutil.copy2(path, bdir / f"{i}.bak")
+            entry["backup"] = f"{i}.bak"
+        manifest["files"].append(entry)
+    (bdir / "manifest.json").write_text(json.dumps(manifest, indent=2))  # last: a copy without it doesn't count
+    return stamp
+
+
+def _prune_backups(appid: int):
+    """Keep the oldest copy (the original settings) and the KEEP_BACKUPS most recent ones."""
+    stamps = _stamps(appid)
+    for stamp in stamps[1:-KEEP_BACKUPS] if len(stamps) > KEEP_BACKUPS + 1 else []:
+        shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
+
+
+def _put_back(appid: int, stamp: str):
+    """Write a copy's files back where they were (and remove the ones that didn't exist then)."""
+    for entry in _manifest(appid, stamp).get("files", []):
+        path = Path(entry["path"])
+        if entry.get("existed"):
+            shutil.copy2(BACKUP_DIR / str(appid) / stamp / entry["backup"], path)
+        elif path.exists():
+            path.unlink()
+
+
+def _backup_list(appid: int) -> list:
+    """The copies for the panel, newest first."""
+    stamps = _stamps(appid)
+    out = []
+    for stamp in reversed(stamps):
+        m = _manifest(appid, stamp)
+        try:
+            at = time.mktime(time.strptime(stamp[:15], "%Y%m%d-%H%M%S"))
+        except ValueError:
+            at = None
+        out.append({"stamp": stamp, "at": at, "kind": m.get("kind") or "optimize", "preset": m.get("preset"),
+                    "original": stamp == stamps[0]})
+    return out
+
+
 def _optimal_table(appid: int, goal: str) -> dict:
     """get_optimal's table, with each row's scale under "scales" (learning moves settings along them). The
     "Optimal" column includes what was learned from sessions (tune.json); rows it just changed carry "new"."""
@@ -2008,8 +2073,7 @@ class Plugin:
                 protondb = await asyncio.to_thread(_http_json, PROTONDB_SUMMARY.format(appid=appid))
             except Exception as e:  # no network or no reports
                 decky.logger.info(f"ProtonDB {appid}: {e}")
-        backups = sorted((p.name for p in (BACKUP_DIR / str(appid)).glob("*") if p.is_dir()), reverse=True) \
-            if (BACKUP_DIR / str(appid)).exists() else []
+        backups = await asyncio.to_thread(_backup_list, appid)
         can_apply = bool(profile and any(
             (pr := (profile.get("presets", {}).get(p) or {})).get("files")
             and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto"))
@@ -2244,22 +2308,8 @@ class Plugin:
         except Exception as e:
             return {"ok": False, "error": tr("err.prepareFailed", error=e)}
 
-        # Backup
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        n = 0
-        while (BACKUP_DIR / str(appid) / f"{stamp}-{n:02d}").exists():
-            n += 1
-        stamp = f"{stamp}-{n:02d}"
-        bdir = BACKUP_DIR / str(appid) / stamp
-        bdir.mkdir(parents=True)
-        manifest = {"preset": preset, "files": []}
-        for i, path in enumerate(new_contents):
-            entry = {"path": str(path), "existed": path.exists()}
-            if path.exists():
-                shutil.copy2(path, bdir / f"{i}.bak")
-                entry["backup"] = f"{i}.bak"
-            manifest["files"].append(entry)
-        (bdir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+        stamp = _snapshot(appid, list(new_contents), "optimize", preset)
+        _prune_backups(appid)
 
         # Atomic write, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
@@ -2285,52 +2335,9 @@ class Plugin:
         decky.logger.info(f"Applied preset {preset} to {appid} ({len(changes)} settings in {len(new_contents)} files)")
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
-    async def restore_backup(self, appid: int, stamp: str = "") -> dict:
-        """Restore a backup (by default the oldest one = original settings)."""
-        root = BACKUP_DIR / str(appid)
-        stamps = sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []
-        if not stamps:
-            return {"ok": False, "error": tr("err.noBackups")}
-        stamp = stamp if stamp in stamps else stamps[0]
-        if not await self._wait_closed(appid):
-            return {"ok": False, "error": tr("err.closeGameToRestore")}
-        manifest = json.loads((root / stamp / "manifest.json").read_text())
-        for entry in manifest["files"]:
-            path = Path(entry["path"])
-            if entry.get("existed"):
-                shutil.copy2(root / stamp / entry["backup"], path)
-            elif path.exists():
-                path.unlink()
-        # Restoring the originals makes later backups obsolete
-        if stamp == stamps[0]:
-            for s in stamps:
-                shutil.rmtree(root / s, ignore_errors=True)
-        decky.logger.info(f"Restored backup {stamp} of {appid}")
-        _last_file(appid).unlink(missing_ok=True)
-        _applied_file(appid).unlink(missing_ok=True)
-        return {"ok": True, "restored": stamp}
-
-    async def restore_last(self, appid: int) -> dict:
-        """"Restore my settings": back to the copy taken right before the most recent Optimize (older copies stay,
-        the oldest being the original settings). The goal is kept; the FPS limit and the queued graphics go."""
-        root = BACKUP_DIR / str(appid)
-        stamps = sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []
-        if not stamps:
-            return {"ok": False, "error": tr("err.noBackups")}
-        stamp = stamps[-1]
-        if not await self._wait_closed(appid):
-            return {"ok": False, "error": tr("err.closeGameToRestore")}
-        manifest = json.loads((root / stamp / "manifest.json").read_text())
-        for entry in manifest["files"]:
-            path = Path(entry["path"])
-            if entry.get("existed"):
-                shutil.copy2(root / stamp / entry["backup"], path)
-            elif path.exists():
-                path.unlink()
-        if len(stamps) > 1:  # the oldest copy (the original settings) is never removed here
-            shutil.rmtree(root / stamp, ignore_errors=True)
-        # what this Optimize did goes; what SweetSpot learned about the game (which files it uses, which settings
-        # it sets itself) and the goal stay
+    def _forget_optimize(self, appid: int):
+        """After a restore: what the Optimize did goes; what SweetSpot learned about the game (which files it uses,
+        which settings it sets itself) and the goal stay."""
         with _LAST_LOCK:
             last = _get_last(appid) or {}
             keep = {k: v for k, v in last.items() if k not in
@@ -2338,8 +2345,38 @@ class Plugin:
                  "panel")}
             _write_atomic(_last_file(appid), json.dumps(keep))
         _applied_file(appid).unlink(missing_ok=True)
-        decky.logger.info(f"Restored backup {stamp} of {appid} (before the last Optimize)")
+
+    async def _restore(self, appid: int, stamp: str, drop: bool) -> dict:
+        """Put a copy back, after copying the current settings (so a restore can be undone). drop: remove the
+        restored copy afterwards (never the oldest one, the original settings)."""
+        if not await self._wait_closed(appid):
+            return {"ok": False, "error": tr("err.closeGameToRestore")}
+        stamps = _stamps(appid)
+        if stamp not in stamps:
+            return {"ok": False, "error": tr("err.noBackups")}
+        paths = [Path(e["path"]) for e in _manifest(appid, stamp).get("files", [])]
+        _snapshot(appid, paths, "restore")
+        _put_back(appid, stamp)
+        if drop and stamp != stamps[0]:
+            shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
+        _prune_backups(appid)
+        self._forget_optimize(appid)
+        decky.logger.info(f"Restored backup {stamp} of {appid}")
         return {"ok": True, "restored": stamp}
+
+    async def restore_backup(self, appid: int, stamp: str) -> dict:
+        """Restore one copy from the list under "Advanced". No copy is removed; the goal is kept."""
+        return await self._restore(int(appid), stamp, drop=False)
+
+    async def restore_last(self, appid: int) -> dict:
+        """"Restore my settings": back to the copy taken right before the most recent Optimize, which then goes
+        (the oldest copy, the original settings, always stays). The goal is kept; the frontend removes the FPS
+        limit."""
+        appid = int(appid)
+        opt = [s for s in _stamps(appid) if (_manifest(appid, s).get("kind") or "optimize") == "optimize"]
+        if not opt:
+            return {"ok": False, "error": tr("err.noBackups")}
+        return await self._restore(appid, opt[-1], drop=True)
 
     async def capture_preset(self, appid: int, preset: str) -> dict:
         """Save the game's current graphics settings as a preset."""
