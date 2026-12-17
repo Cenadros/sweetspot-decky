@@ -70,7 +70,7 @@ the one GeForce Experience uses:
    ```
    Spider-Man                                   Not optimized
    Priority:  (•) Battery   ( ) Balanced   ( ) Image
-   FPS target:  [ − ]  40  [ + ]   (auto)
+   Automatic FPS  [on]   40 FPS, from the priority
                                                  Yours       Optimal
    Texture quality                               High        High       ✓
    Shadow quality                                Very high   Very low   ●
@@ -314,14 +314,14 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
 **The FPS target.**
 - Any whole number from 20 to the screen's refresh rate, **one per game** (not per priority). Steam's per-game FPS
   limit applies it, as today.
-- **Auto** until the player sets a number: it follows the priority (Battery 40, Balanced and Image 60; screens under
-  90 Hz: 30 and 40), also when the priority changes. Once the player sets a number it stays when the priority
-  changes. Choosing Auto again goes back. Taking a "can't reach" or "processor" offer sets the number (it's the
+- **Automatic FPS** (on until the player turns it off): it follows the priority (Battery 40, Balanced and Image 60;
+  screens under 90 Hz: 30 and 40), also when the priority changes. Off, the player's number stays when the priority
+  changes. Turning it on again goes back. Taking a "can't reach" or "processor" offer sets the number (it's the
   player's choice).
 - **Smoothness.** A screen without variable refresh rate (Steam Deck) shows a target that doesn't divide its refresh
   rate unevenly. Where Steam lets SweetSpot set the screen's refresh rate (Deck LCD 40–60 Hz, OLED 45–90 Hz),
   SweetSpot sets it equal to the target, so 47 FPS runs at 47 Hz; to be tested. Below that range, or where it
-  can't, the control shows one quiet line: "may stutter on this screen". Screens with variable refresh rate (Ally X,
+  can't, the control shows one line saying so and which FPS run smoothly. Screens with variable refresh rate (Ally X,
   48–120 Hz) need nothing.
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
   30). Below 30 there's no stop: the note shows without a button.
@@ -346,10 +346,16 @@ Auto. The keys are renamed in tune.json, sessions, the lab and the battery log. 
 their three presets as the three priorities' starting graphics and watts (Quality → Image; a curated profile's own
 values win over the cost table, as today); a profile's own FPS target is ignored: the game's FPS target rules.
 
-**Panel.** The goal row becomes two rows: **Priority** (three choices, each with its short line) and **FPS target**
-(− / +, the number, and Auto as the first position before 20, so a gamepad reaches it with left/right). Changing
-either recomputes "Optimal" at once. Notices, the library label and the list say "Battery 40 ✓". The Measure tab's
-session list shows "priority · FPS". Screens are drawn and validated by the owner before any code.
+**Panel** (screens: canvas page "v9"). The goal card has **Priority** (three choices: Battery "fewest watts",
+Balanced "good image, moderate use", Image "best image", and one line under them: "At the same FPS, Battery uses the
+least; Image raises the graphics even if it uses more") and an **Automatic FPS** switch ("40 FPS, from the
+priority"). Turned off, one slider appears: "FPS target", 20 to the refresh rate, left/right by 1 (one focus stop on
+the gamepad, no tick marks). Changing anything recomputes "Optimal" at once. A note under the FPS says what follows
+from it: "the screen will run at 47 Hz" (Deck, in range), or "may stutter on this screen: below 40 FPS it can't adjust
+its refresh rate; 30 or 40 FPS run smoothly" (Deck, below its range). The header says the state and, under it,
+"Balanced · 50 FPS", plus "reaches 46" when a processor-limited game misses its target; the processor note's button
+("Lower to 45 FPS") says it turns Automatic FPS off. Notices, the library label ("Optimized · 50 FPS"), the list and the
+Measure tab's sessions (columns Date, Goal, Average FPS, Use) always write "FPS".
 
 ## Making sure the game uses them
 
@@ -546,4 +552,7 @@ gameplay on both devices.
   Battery; learning kept by FPS stop, not by every number; starting watts scaled above the device's lowest; one FPS
   target per game with Auto reachable on the gamepad; the Deck's refresh rate set to the target and a stutter line
   where it can't be; migration of player targets, Performance and curated profiles spelled out; Image's ceiling and
-  the undo of the last raise on a miss; lower offers at the edges.
+  the undo of the last raise on a miss; lower offers at the edges. Screens (canvas "v9") reviewed blind; applied: Auto became a
+  switch and the number one slider (no tick marks, which read as the steps), priority lines that say the trade-off
+  at the same FPS, "FPS" written everywhere, the state line shows when the target isn't reached, warnings say what
+  runs smoothly, the processor button says it turns Auto off, session columns renamed.
