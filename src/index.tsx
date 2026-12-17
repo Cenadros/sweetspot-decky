@@ -27,7 +27,7 @@ import {
   toaster,
   useQuickAccessVisible,
 } from "@decky/api";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   PdcMeasured,
   PdcTdp,
@@ -123,7 +123,8 @@ interface GameInfo {
   gfx_pending?: string | null;
   profile: Profile | null;
   protondb: { tier?: string; trendingTier?: string; total?: number; confidence?: string } | null;
-  backups: string[];
+  backups: Backup[];
+  backups_keep?: number;
   can_apply_graphics: boolean;
   can_capture: boolean;
   research?: {
@@ -175,6 +176,8 @@ const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; e
   "apply_graphics"
 );
 const restoreLast = callable<[appid: number], { ok: boolean; error?: string }>("restore_last");
+const restoreBackup = callable<[appid: number, stamp: string], { ok: boolean; error?: string }>("restore_backup");
+type Backup = { stamp: string; at: number | null; kind: "optimize" | "restore"; preset: string | null; original: boolean };
 const saveLaunchOriginal = callable<[appid: number, original: string], boolean>("save_launch_original");
 const popLaunchOriginal = callable<[appid: number], string | null>("pop_launch_original");
 type Battery = {
@@ -371,6 +374,19 @@ function shortDate(s: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(s);
   if (!m) return s;
   return lang === "es" ? `${m[2]}/${m[1]} ${m[3]}` : `${m[1]}/${m[2]} ${m[3]}`;
+}
+
+// "Today, 18:52" / "Yesterday, 21:10" / "14 Dec, 20:54"
+function copyDate(at: number | null): string {
+  if (at == null) return "";
+  const d = new Date(at * 1000);
+  const hm = d.toLocaleTimeString(lang === "es" ? "es-ES" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+  if (diff === 0) return t("copies.today", { time: hm });
+  if (diff === 1) return t("copies.yesterday", { time: hm });
+  const date = d.toLocaleDateString(lang === "es" ? "es-ES" : "en-GB", { day: "numeric", month: "short" }).replace(".", "");
+  return t("copies.date", { date, time: hm });
 }
 
 function toolLabel(name: string): string {
@@ -701,13 +717,37 @@ function Content() {
         strCancelButtonText={t("common.cancel")}
         bDestructiveWarning
         onOK={async () => {
-          const r = await restoreLast(appid);
+          const r = await restoreLast(appid).catch((e) => ({ ok: false, error: String(e) }));
           if (r.ok) await doFpsCap(null);
           toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
           await reload(appid);
         }}
       />
     );
+
+  const doRestoreCopy = (b: Backup) => {
+    const when = copyDate(b.at);
+    showModal(
+      <ConfirmModal
+        strTitle={t(b.original ? "copies.confirm.titleOriginal" : "copies.confirm.title", { when: when.charAt(0).toLowerCase() + when.slice(1) })}
+        strDescription={
+          <>
+            <div>{t(b.original ? "copies.confirm.bodyOriginal" : "copies.confirm.body", { game: appName(appid), when: when.charAt(0).toLowerCase() + when.slice(1) })}</div>
+            <div style={{ marginTop: 8 }}>{t("copies.confirm.what")}</div>
+          </>
+        }
+        strOKButtonText={t("copies.restore")}
+        strCancelButtonText={t("common.cancel")}
+        bDestructiveWarning
+        onOK={async () => {
+          const r = await restoreBackup(appid, b.stamp).catch((e) => ({ ok: false, error: String(e) }));
+          if (r.ok) await doFpsCap(null);
+          toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
+          await reload(appid);
+        }}
+      />
+    );
+  };
 
   // ----- actions
 
@@ -1643,14 +1683,8 @@ function Content() {
       {tab === "juego" && (
       <Section
         id="archivo"
-        title={t("game.file.title")}
-        hint={
-          info.learning
-            ? t("game.file.detecting")
-            : info.capture_info
-            ? t("game.file.keys", { n: info.capture_info.count })
-            : gfxChip[0]
-        }
+        title={t("game.adv.title")}
+        hint={info.learning ? t("game.file.detecting") : t(info.backups.length ? "game.adv.hint" : "game.adv.hintFile")}
         open={open}
         setOpen={setOpen}
       >
@@ -1668,6 +1702,10 @@ function Content() {
           </>
         ) : (
           <>
+            <div className="aa-sub">
+              {t("game.file.title")}
+              {` · ${info.capture_info ? t("game.file.keys", { n: info.capture_info.count }) : gfxChip[0]}`}
+            </div>
             {info.capture_info && (
               <>
                 <Row k={t("game.file.engine")} v={tx(info.capture_info.engine ?? info.capture_info.format)} />
@@ -1708,6 +1746,40 @@ function Content() {
                 <DialogButton className="aa-secondary" disabled={busy} onClick={doLearnStart}>
                   {t("game.file.guidedStart")}
                 </DialogButton>
+              </>
+            )}
+            {info.backups.length > 0 && (
+              <>
+                <div className="aa-sub" style={{ marginTop: 8 }}>{t("copies.title")}</div>
+                <div className="aa-note aa-pad">{t("copies.intro")}</div>
+                {[...info.backups.filter((b) => b.original), ...info.backups.filter((b) => !b.original)].map((b, i) => (
+                  <Fragment key={b.stamp}>
+                    {i === 1 && <div className="aa-sub">{t("copies.recent")}</div>}
+                    <div className={"aa-copy" + (b.original ? " aa-copy-orig" : "")}>
+                      <div className="aa-copy-w">
+                        <span className="aa-copy-d">{b.original ? t("copies.original") : copyDate(b.at)}</span>
+                        <span className="aa-copy-s">
+                          {b.original
+                            ? [copyDate(b.at), t("copies.beforeSweetSpot")].filter(Boolean).join(" · ")
+                            : b.kind === "restore"
+                            ? t("copies.beforeRestore")
+                            : b.preset && b.preset in PRESET_LABEL
+                            ? t("copies.beforeOptimize", { goal: PRESET_LABEL[b.preset as PresetKey] })
+                            : t("copies.beforeOptimizeAny")}
+                        </span>
+                      </div>
+                      <DialogButton
+                        className="aa-danger aa-copy-btn"
+                        disabled={busy || info.running}
+                        onClick={() => doRestoreCopy(b)}
+                      >
+                        {t("copies.restore")}
+                      </DialogButton>
+                    </div>
+                  </Fragment>
+                ))}
+                {info.running && <div className="aa-note aa-pad">{t("copies.closeGame")}</div>}
+                <div className="aa-note aa-pad">{t("copies.keep", { n: info.backups_keep ?? 5 })}</div>
               </>
             )}
           </>
@@ -2160,6 +2232,12 @@ function Section(props: {
 }
 
 const CSS = `
+.aa-copy{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.aa-copy-orig{box-shadow:inset 0 0 0 1px rgba(78,161,255,.35)}
+.aa-copy-w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.aa-copy-d{font-size:13px;font-weight:700;color:#fff}
+.aa-copy-s{font-size:11px;color:rgba(255,255,255,.55)}
+.aa-copy-btn{flex:none !important;width:auto !important;min-width:0 !important;padding:6px 12px !important;font-size:13px !important}
 .aa-root{display:flex;flex-direction:column;gap:10px;padding:4px 2px 16px;color:#dcdedf}
 .aa-head{display:flex;flex-direction:column;gap:6px;padding:0 2px}
 .aa-title{font-size:17px;font-weight:700;color:#fff;line-height:1.2}

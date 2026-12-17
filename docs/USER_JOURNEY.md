@@ -56,8 +56,11 @@ the one GeForce Experience uses:
 - **Session**: one play of the game, measured in the background (FPS, watts, temperature, battery). Only sessions of 5
   minutes or more count; the first minutes (menus, loading) are left out.
 - **Meets the target**: the session's average FPS is at least 90 % of the FPS target.
-- **Backup**: SweetSpot copies the game's settings right before every Optimize. "Restore" goes back to the copy taken
-  before the most recent Optimize; older copies are listed under "Advanced".
+- **Backup**: SweetSpot copies the game's settings right before every Optimize and every restore. "Restore my
+  settings" goes back to the copy taken before the most recent Optimize; every copy is listed under "Advanced"
+  (Compatibility tab): the original settings (the oldest copy, never removed) and the 5 most recent. Restoring any
+  copy saves the current settings first, changes only the graphics, removes the FPS limit, keeps the goal and leaves
+  the game "Not optimized".
 
 ## The journey
 
@@ -381,7 +384,7 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
    Done (screens: the v8 boards). Found while testing: Steam also replaces gamescope's FPS limit a few seconds after
    a game opens, so both limits now go into Steam's per-game profile (see "Watts"). Unreal games whose quality scales are known take each group from the optimal settings,
    so "Quality" never comes out below "Balanced". "Restore my settings" goes back to the copy from before the last
-   Optimize and keeps the goal. Not done yet: older copies under "Advanced".
+   Optimize and keeps the goal. Older copies are under "Advanced" (screens: the v8 "copias" boards).
 5. **Learning from sessions**: the session table above, "New: …" lines, "can't reach".
 
 Each PR's screens are drawn first and checked by a reviewer with no context; after the code, each PR is tested in real
