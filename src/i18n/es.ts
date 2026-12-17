@@ -263,7 +263,7 @@ export const es = {
   "copies.date": "{date}, {time}",
   "copies.confirm.title": "¿Restaurar tus ajustes de {when}?",
   "copies.confirm.titleOriginal": "¿Restaurar tus ajustes originales?",
-  "copies.confirm.body": "Los gráficos de {game} vuelven a como estaban: {when}. Antes se guarda una copia de tus ajustes actuales, por si quieres volver a ellos.",
+  "copies.confirm.body": "Los gráficos de {game} vuelven a los de esta copia ({when}). Antes se guarda una copia de tus ajustes actuales, por si quieres volver a ellos.",
   "copies.confirm.bodyOriginal": "Los gráficos de {game} vuelven a como estaban antes de usar SweetSpot ({when}). Antes se guarda una copia de tus ajustes actuales, por si quieres volver a ellos.",
   "copies.confirm.what": "Solo cambian los gráficos y se quita el límite de FPS; el límite de potencia sigue igual. El juego quedará como «No optimizado»: SweetSpot no vuelve a tocar los gráficos hasta que pulses Optimizar.",
   "game.file.detecting": "Detectando…",

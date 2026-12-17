@@ -265,7 +265,7 @@ export const en: Record<keyof typeof es, string> = {
   "copies.date": "{date}, {time}",
   "copies.confirm.title": "Restore your settings from {when}?",
   "copies.confirm.titleOriginal": "Restore your original settings?",
-  "copies.confirm.body": "{game}'s graphics go back to how they were: {when}. A copy of your current settings is saved first, in case you want them back.",
+  "copies.confirm.body": "{game}'s graphics go back to this copy ({when}). A copy of your current settings is saved first, in case you want them back.",
   "copies.confirm.bodyOriginal": "{game}'s graphics go back to how they were before using SweetSpot ({when}). A copy of your current settings is saved first, in case you want them back.",
   "copies.confirm.what": "Only the graphics change, and the FPS limit is removed; the power limit stays. The game will show as \"Not optimized\": SweetSpot won't touch the graphics again until you press Optimize.",
   "game.file.detecting": "Detecting…",

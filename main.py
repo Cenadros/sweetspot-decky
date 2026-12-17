@@ -245,9 +245,14 @@ def _helper(cmd: str) -> dict:
 
 
 def _fps_now(appid: int) -> int | None:
-    """The game's FPS limit: what its Steam profile holds once SweetSpot wrote it (the player may have moved
-    Steam's slider since; 0 there is no limit), else the one saved."""
+    """The game's FPS limit: one still to be written to its Steam profile, else what the profile holds once
+    SweetSpot wrote it (the player may have moved Steam's slider since; 0 there is no limit), else the one saved."""
     last = _get_last(appid) or {}
+    pend = last.get("steam_pending") or {}
+    if "fps" in pend:  # set with the game closed: written to Steam's profile when it next opens
+        return pend["fps"] or None
+    if pend.get("off"):  # going back to the shared profile: no limit of SweetSpot's
+        return last.get("fps_cap")
     st = last.get("steam") or {}
     if "fps" in st:
         return st["fps"] or None
