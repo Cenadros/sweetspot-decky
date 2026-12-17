@@ -1,6 +1,6 @@
 # SweetSpot design: "optimize this game"
 
-Status: **draft v8, reviewed** (Dec 16, 2026). Replaces v1–v7 (see [History](#history)). Partly implemented: the
+Status: **draft v9, reviewed** (Dec 17, 2026; v8 Dec 16). Replaces v1–v8 (see [History](#history)). Partly implemented: the
 graphics check in PR #13.
 
 ## Why
@@ -14,8 +14,8 @@ the one GeForce Experience uses:
 
 - **SweetSpot shows, the player applies.** One table: the player's settings next to the optimal ones. One state:
   optimized or not. One button: Optimize. SweetSpot never changes anything on its own.
-- **The player decides one thing: the goal** (Battery, Balanced or Quality). SweetSpot decides the graphics, the watts
-  and the FPS limit that reach it.
+- **The player decides two things: a priority** (Battery, Balanced or Image) **and an FPS target**. SweetSpot decides
+  the graphics, the watts and the FPS limit that reach them.
 - **It works for any game**, learning on the player's device. Checking games one by one doesn't scale: the community
   won't have the games we have.
 
@@ -33,20 +33,15 @@ the one GeForce Experience uses:
 
 ## Words
 
-- **Goal**: *Battery* (longest play at a smooth rate), *Balanced* (good image at a higher rate) or *Quality* (best
-  image the device can hold smoothly). Each goal has an **FPS target** from one ladder for every device, **30 · 40 ·
-  45 · 60 · 90 · 120**, without the steps above the screen's refresh rate:
+- **Goal**: the game's **priority** and **FPS target** together, written "Balanced · 60 FPS". Both are chosen per game
+  and remembered for that game only (see [FPS target and priority](#fps-target-and-priority)):
+  - **Priority**: *Battery* (fewest watts at your FPS), *Balanced* (a better image, still few watts) or *Image* (the
+    best image at your FPS). It says where the room left at that FPS goes: fewer watts or more graphics.
+  - **FPS target**: any whole number from 20 to the screen's refresh rate, one per game. Until the player picks one
+    it is **Auto** and follows the priority: Battery 40, Balanced and Image 60 (screens under 90 Hz: 30 and 40).
 
-  | Screen | Battery | Balanced | Quality |
-  |---|---|---|---|
-  | 60 Hz (Deck LCD) | 30 | 40 | 40 |
-  | 90 Hz (Deck OLED) | 40 | 60 | 60 |
-  | 120 Hz or more (Ally X) | 40 | 60 | 60 |
-
-  Balanced and Quality share the target and differ in graphics and watts: Quality spends more watts on a better image
-  at the same smoothness. The higher steps (90, 120) are for the player to choose in "More options" (FPS target);
-  above 60 a handheld rarely keeps both the image and the battery. On 60 Hz screens without variable refresh rate, 40
-  and 45 may stutter: to be tested on the Deck.
+  Until Dec 17 each goal came with its own FPS target (a ladder step; the backend could store another one per goal,
+  but the panel never offered it). The old Quality goal is now the Image priority.
 - **Optimal settings**: SweetSpot's recommendation for this game, this device and this goal: each graphics setting,
   the power limit and the FPS limit.
 - **Optimized**: every row SweetSpot knows how to optimize matches the optimal settings. Otherwise **not optimized**.
@@ -74,7 +69,8 @@ the one GeForce Experience uses:
 
    ```
    Spider-Man                                   Not optimized
-   Goal:  (•) Battery · 40 FPS   ( ) Balanced · 60   ( ) Quality · 60
+   Priority:  (•) Battery   ( ) Balanced   ( ) Image
+   FPS target:  [ − ]  40  [ + ]   (auto)
                                                  Yours       Optimal
    Texture quality                               High        High       ✓
    Shadow quality                                Very high   Very low   ●
@@ -82,14 +78,15 @@ the one GeForce Experience uses:
    Crowd density                                 Medium      Very low   ●
    Motion blur                                   On          Off        ●
    …8 more, 6 already optimal
-   Power limit                                   15 W        9 W        ●
+   Power limit                                   15 W        12 W       ●
    FPS limit                                     none        40         ●
    [ Optimize ]
    ```
 
-   - **The goal**: the first time, preselected from the situation (on battery: Battery; plugged in: Quality). After
-     that, the game's own goal is remembered and wins; plugging in or unplugging never changes it, nor the state.
-     Changing it recomputes the "Optimal" column at once.
+   - **The goal**: the first time, the priority is preselected from the situation (on battery: Battery; plugged in:
+     Image) and the FPS target follows it. After that, the game's own priority and FPS are remembered and win;
+     plugging in or unplugging never changes them, nor the state. Changing either recomputes the "Optimal" column at
+     once.
    - **Battery hours** are shown only once a session has been measured ("about 3 h, measured").
    - **If the first session taught too little** (an unknown game where the player changed nothing), the graphics rows
      say what's needed to learn them (see [Learning](#1-learn-each-settings-values-and-order)); Optimize still applies
@@ -97,8 +94,8 @@ the one GeForce Experience uses:
 4. **Optimize.** With the game closed, everything is applied at once, after a backup of the game's settings.
    With the game running, the power limit and FPS limit apply now; the graphics rows show "at the next launch" and
    are written as soon as the game has fully closed, because games read their settings only at startup.
-5. **Play.** SweetSpot measures each session in the background. Notice at launch: "Spider-Man · Battery ✓ 40 FPS,
-   9 W".
+5. **Play.** SweetSpot measures each session in the background. Notice at launch: "Spider-Man · Battery 40 ✓ · 12
+   W".
 6. **After a few sessions, the recommendation may improve** (see [Learning from sessions](#4-learning-from-sessions)).
    The panel shows "Recommendation improved: Crowd density Very low → Low (you had room to spare)", the game turns
    "not optimized", and one notification says so. Nothing is applied until the player presses Optimize. Changes are
@@ -114,8 +111,8 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 
 | Place | Shows |
 |---|---|
-| Notice at launch | First time: "Learning Spider-Man…". Later: goal and status ("Battery ✓" or "not optimized") |
-| Library page of the game | A small SweetSpot label in a neutral colour (it informs, it doesn't nag): "Not optimized", "Optimized · Battery ✓", "Improvement available", "Learning…"; opens the panel |
+| Notice at launch | First time: "Learning Spider-Man…". Later: goal and status ("Battery 40 ✓" or "not optimized") |
+| Library page of the game | A small SweetSpot label in a neutral colour (it informs, it doesn't nag): "Not optimized", "Optimized · Battery 40 ✓", "Improvement available", "Learning…"; opens the panel |
 | Panel, game closed or running | The table, the goal, the state, Optimize |
 | Panel, no game | The list of games with their state. A game the panel hasn't looked at yet is "Not checked" (only its graphics are known; power and FPS aren't), never "Optimized" |
 
@@ -178,7 +175,7 @@ order:
 What makes the difference on these devices is known by the type of setting, not by the game, and setting names nearly
 always say their type:
 
-| Type (name contains) | Cost on a handheld | Visible | Optimal for Battery / Balanced / Quality |
+| Type (name contains) | Cost on a handheld | Visible | Starting value for Battery / Balanced / Image |
 |---|---|---|---|
 | Ray tracing | Very high | Medium | Off / Off / Off |
 | Shadows, global illumination, volumetrics, fog | High | Medium | Lowest / Low / Medium |
@@ -189,7 +186,7 @@ always say their type:
 | Textures, texture filtering | Low (enough shared memory) | High | High / High / High (one step lower on 16 GB devices, like the Steam Deck, when the game runs out of memory) |
 | Motion blur, depth of field, film grain, chromatic aberration, vignette, lens flares | Low | Taste | Off / Off / Off |
 | Resolution in the game | — | — | Native: the game's own upscaler or the internal resolution does the scaling |
-| Game's own upscaler (FSR, DLSS…) | — | — | Performance / Balanced / Quality mode |
+| Game's own upscaler (FSR, DLSS…) | — | — | Its Performance / Balanced / Quality mode |
 | VSync | Latency | — | Off (SweetSpot sets the FPS limit) |
 
 These are starting values, for scales and toggles. "Lowest", "Low" and "Medium" are positions in a scale learned in
@@ -217,11 +214,15 @@ Lessons from real games, applied to every game of that kind:
 
 ### 3. Power limit and FPS limit
 
-- **FPS limit** = the goal's FPS target.
-- **Power limit**: starts from the device's value for the goal (Steam Deck: 6 / 9 / 12 W; ROG Ally X: 12 / 18 / 22 W)
-  and becomes the lowest measured value that meets the target.
+- **FPS limit** = the FPS target.
+- **Power limit**: starts from the device's value for the priority (Steam Deck: 6 / 9 / 12 W; ROG Ally X: 12 / 18 /
+  22 W), scaled by the FPS target against the priority's default FPS (45 instead of 60: three quarters), within the
+  device's range; then learning from sessions moves it.
 
 ### 4. Learning from sessions
+
+Here a goal's learning is kept per priority and **FPS stop** (the ladder value at or above the target: see
+[FPS target and priority](#fps-target-and-priority)); "the goal" below means that pair.
 
 Only sessions played with the game optimized count. FPS can't show spare room, because the FPS limit caps it at the
 target; so SweetSpot looks at **how much of each frame's time budget is used** (25 ms at 40 FPS) and at the GPU's
@@ -252,7 +253,7 @@ no processor reading shows it either. Hence:
   measured to confirm it.
 - **If it doesn't**, the step is undone (the whole step, two steps if it took two) as a new recommendation, applied
   with **Apply improvement**, and the game is marked limited by the processor for that goal: no more graphics steps
-  down, the note shown, and the next lower step of the FPS ladder offered as the goal's target, as when a game
+  down, the note shown, and the next lower stop of the ladder offered as the FPS target, as when a game
   can't reach its target. At most one useless step is ever kept, and only for two sessions.
 - While a step is being checked nothing else is proposed and the recommendation isn't settled. Sessions at another
   goal, target or power limit don't count; a game update or a different device cancels the check and clears the
@@ -262,7 +263,7 @@ Two agreeing sessions and the gap between 70 % and 90 % keep it from going back 
 been settled for three sessions, it stops changing until the game, the goal or the device does. If a game can't meet
 its target with every known setting at its lowest (or it is marked limited by the processor) and the device's highest
 power limit, the panel says "This game
-can't reach 40 FPS on this device" and offers the next lower step of the FPS ladder as the goal's target.
+can't reach {target} FPS on this device" and offers the next lower stop of the ladder as the FPS target.
 
 How it is built (step 5 of the plan):
 
@@ -278,7 +279,7 @@ How it is built (step 5 of the plan):
 - **What the player sees**: the game's state becomes **Improvement available** (also on the library label and in the
   list), the rows just learned say "new", and the button reads **Apply improvement**. A note above the graphics says
   why: "It can look better", "To reach 40 FPS" or "Power adjustment". A processor-limited game, or one that can't
-  reach its target, shows its note while it is optimized, with a button to switch to the lower goal. One
+  reach its target, shows its note while it is optimized, with a button to lower the FPS target to the next stop. One
   notification per new recommendation.
 - After a change, sessions count again only once it has been applied (the game is optimized again).
 - **Checking a graphics step**: when the first graphics step down for a goal is recommended, `tune.json` keeps a
@@ -287,6 +288,68 @@ How it is built (step 5 of the plan):
   optimized sessions with the same goal, target and limit are averaged the same way and compared; under 6 % better
   undoes it and records `cpu_limited` for that goal. Later steps down and steps up (room to spare) aren't checked:
   later ones gain too little to tell from noise, and steps up can only cost FPS, which the frame budget watches.
+
+## FPS target and priority
+
+Decided Dec 17 (owner): the FPS target is free and separate from the priority. With the FPS fixed, two things are
+left to trade: the image and the battery. The priority says how; the FPS target is whatever the player wants.
+
+**What each priority does.** It sets where the graphics start (the cost table's columns) and what learning does
+with room to spare. Misses are the same for all three: power first, then graphics down (with the check of the first
+step).
+
+| Priority | Graphics start at | Room to spare goes to | Ceiling for graphics |
+|---|---|---|---|
+| Battery | lowest | fewer watts; graphics up only at the device's lowest power | the Battery column |
+| Balanced | low | graphics up first, then fewer watts | the cost table's **Medium** for each setting |
+| Image | medium | graphics up first; fewer watts only when graphics reach their ceiling | each setting's highest |
+
+So the three differ after learning too: Battery saves every watt it can, Balanced spends spare room on the image up
+to Medium and then saves watts, Image spends it all on the image. "Graphics up" raises the cheapest visible setting
+first (bottom of the cost table), as today. The ceiling never includes ray tracing or the taste rows (motion blur
+and the others stay Off), and textures stay as in the cost table; settings SweetSpot doesn't know aren't counted.
+When Balanced or Image miss the target after raising graphics, the last setting raised goes back first, before the
+power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
+
+**The FPS target.**
+- Any whole number from 20 to the screen's refresh rate, **one per game** (not per priority). Steam's per-game FPS
+  limit applies it, as today.
+- **Auto** until the player sets a number: it follows the priority (Battery 40, Balanced and Image 60; screens under
+  90 Hz: 30 and 40), also when the priority changes. Once the player sets a number it stays when the priority
+  changes. Choosing Auto again goes back. Taking a "can't reach" or "processor" offer sets the number (it's the
+  player's choice).
+- **Smoothness.** A screen without variable refresh rate (Steam Deck) shows a target that doesn't divide its refresh
+  rate unevenly. Where Steam lets SweetSpot set the screen's refresh rate (Deck LCD 40–60 Hz, OLED 45–90 Hz),
+  SweetSpot sets it equal to the target, so 47 FPS runs at 47 Hz; to be tested. Below that range, or where it
+  can't, the control shows one quiet line: "may stutter on this screen". Screens with variable refresh rate (Ally X,
+  48–120 Hz) need nothing.
+- **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
+  30). Below 30 there's no stop: the note shows without a button.
+
+**FPS stops: what learning is kept by.** Learning (tune.json: learned watts and graphics, the check of the first step,
+the "processor" mark, "settled"), the lab and the battery hours are kept per priority and **FPS stop**: the ladder
+value at or above the target (30 · 40 · 45 · 60 · 90 · 120), e.g. 50 → "equilibrado@60". What held 60 holds 50, so
+moving the target by a few FPS keeps what was learned; at most six stops per priority. A stop learned for the first
+time starts from the nearest learned stop above it of the same priority (its graphics and, scaled, its watts), else
+from the defaults. The "processor" mark found at one stop applies at that stop and those above it. Sessions record
+the exact target and count for their stop. Battery hours show the stop's measurement, or the nearest one labelled
+"measured at 60".
+
+**Starting watts.** The device's value for the priority (Steam Deck: 6 / 9 / 12 W; ROG Ally X: 12 / 18 / 22 W) is for
+its Auto target; another target scales the part above the device's lowest: W = lowest + (W₀ − lowest) × target /
+auto target, rounded to the device's step (1 W / 2 W) and kept within its range. Learning moves it from there.
+
+**Existing data moves over once** (a version mark in the settings, so it runs one time): each old goal becomes its
+priority (Battery → bateria, Balanced → equilibrado, Quality → imagen; the old fourth preset, Performance, → bateria)
+at its stop. A player FPS target already stored for the game's current goal becomes the game's FPS target; otherwise
+Auto. The keys are renamed in tune.json, sessions, the lab and the battery log. Curated and automatic profiles keep
+their three presets as the three priorities' starting graphics and watts (Quality → Image; a curated profile's own
+values win over the cost table, as today); a profile's own FPS target is ignored: the game's FPS target rules.
+
+**Panel.** The goal row becomes two rows: **Priority** (three choices, each with its short line) and **FPS target**
+(− / +, the number, and Auto as the first position before 20, so a gamepad reaches it with left/right). Changing
+either recomputes "Optimal" at once. Notices, the library label and the list say "Battery 40 ✓". The Measure tab's
+session list shows "priority · FPS". Screens are drawn and validated by the owner before any code.
 
 ## Making sure the game uses them
 
@@ -344,7 +407,7 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 
 - **Optimize**: the journey above. Nothing else on its first screen.
 - **Measure**: averages of the game's sessions, the session being played (FPS, watts, temperature, live), FPS per
-  session against the target, and the list of sessions (date, goal, length, FPS, watts, temperature, battery used,
+  session against the target, and the list of sessions (date, priority · FPS, length, FPS, watts, temperature, battery used,
   "after an update"). No manual tests: the old 2-minute lowest-watts test is gone, learning from sessions does it.
 - **Compatibility**: ProtonDB rating, Proton version and launch options, crash history, the settings file under
   "Advanced".
@@ -363,17 +426,20 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 1. Graphics come first; watts and FPS are secondary.
 2. GeForce Experience model: a table of the player's settings and the optimal ones, optimized / not optimized, one
    Optimize button. SweetSpot never applies anything by itself.
-3. The player chooses only the goal (and optionally the FPS target or hours); SweetSpot chooses graphics, watts and
-   FPS limit.
+3. ~~The player chooses only the goal (and optionally the FPS target or hours)~~ Superseded by 11 (Dec 17): a
+   priority and an FPS target. Choosing by hours is dropped for now. SweetSpot chooses graphics, watts and FPS limit.
 4. "Optimal" has no exceptions for taste: a differing setting is marked not optimal. (Both reviews of v8 suggested
    a "keep mine" pin; not taken, by this decision. The notification never repeats for it.)
 5. It must work for any game, learning on the device, with as few player steps as possible.
 6. Learned mappings stay on each device; we keep a private curated repository, published with the plugin; community
    contributions only through review, later.
 7. A notice on a game's first launch says SweetSpot is getting to know it.
-8. FPS ladder 30 · 40 · 45 · 60 · 90 · 120, without steps above the screen's refresh rate.
+8. FPS ladder 30 · 40 · 45 · 60 · 90 · 120, without steps above the screen's refresh rate. Since Dec 17: the FPS
+   control's stops, what learning is kept by, and the lower offers.
 9. No manual lowest-watts test; the power limit is learned from sessions only.
 10. Screens follow Panel de Control's visual language (dark cards, its blue accent, green/amber states).
+11. (Dec 17) The FPS target is any number and separate from the priority (Battery · Balanced · Image), both per game;
+    see [FPS target and priority](#fps-target-and-priority). Replaces "the player chooses only the goal".
 
 ## Must be tested
 
@@ -409,6 +475,10 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
   +3.1 FPS, environment geometry +0.7, particles +1.2. The top row saves clearly the most; geometry and particles
   are within noise.
 - SteamOS Manager on the Ally X without Power Control; resume from sleep on the Ally X.
+- FPS targets that don't divide the refresh rate (50 at 120 Hz on the Ally X, 47 and 55 on the Deck LCD): Steam's
+  per-game profile keeps any whole number (not snapped to a step); the Deck's refresh rate set equal to the target;
+  steady frame times in a race.
+- 20 FPS on the Deck: playable at all, worth offering?
 - ~~40 FPS on the Deck LCD at 60 Hz.~~ Done Dec 17: Ep I Racer on Balanced, Steam profile 40 FPS / 8 W / 60 Hz,
   steady 40.0 FPS (1% low 40.0) in a race.
 
@@ -433,6 +503,8 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
    so "Quality" never comes out below "Balanced". "Restore my settings" goes back to the copy from before the last
    Optimize and keeps the goal. Older copies are under "Advanced" (screens: the v8 "copias" boards).
 5. **Learning from sessions**: the session table above, "New: …" lines, "can't reach".
+6. **FPS target and priority**: the two rows, data per priority and FPS, the move of existing data, Image's "graphics
+   up first". Screens first, reviewed blind.
 
 Each PR's screens are drawn first and checked by a reviewer with no context; after the code, each PR is tested in real
 gameplay on both devices.
@@ -468,3 +540,10 @@ gameplay on both devices.
   instead of "not optimized" after a better recommendation; Restore always visible; what Optimize does said next to
   it; "Learn this game" as the primary button with cancel and reassurance; one verb (learning); goals with a short
   difference ("40 FPS · more hours", "60 FPS · better image"); a neutral library label.
+- **v9** (Dec 17), after the owner asked why the FPS target couldn't be chosen and what Balanced 60 and Quality 60
+  differ in: the goal becomes a priority (Battery, Balanced, Image) and a free FPS target, both per game. Reviewed
+  blind; applied: Balanced gets its own rule (spare room on the image up to Medium, then watts) so it differs from
+  Battery; learning kept by FPS stop, not by every number; starting watts scaled above the device's lowest; one FPS
+  target per game with Auto reachable on the gamepad; the Deck's refresh rate set to the target and a stutter line
+  where it can't be; migration of player targets, Performance and curated profiles spelled out; Image's ceiling and
+  the undo of the last raise on a miss; lower offers at the edges.
