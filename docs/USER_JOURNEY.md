@@ -320,8 +320,10 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
   player's choice).
 - **Smoothness.** A screen without variable refresh rate (Steam Deck) shows a target that doesn't divide its refresh
   rate unevenly. Where Steam lets SweetSpot set the screen's refresh rate (Deck LCD 40–60 Hz, OLED 45–90 Hz),
-  SweetSpot sets it equal to the target, so 47 FPS runs at 47 Hz; to be tested. Below that range, or where it
-  can't, the control shows one line saying so and which FPS run smoothly. Screens with variable refresh rate (Ally X,
+  SweetSpot sets it to the lowest whole multiple of the target in that range: 47 FPS at 47 Hz, 25 at 50 Hz, 40 at
+  80 Hz on the OLED; to be tested. It writes it only when it changes the FPS limit, and puts the screen back at its
+  top when the limit is removed. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and
+  which FPS run smoothly (owner decision 12). Screens with variable refresh rate (Ally X,
   48–120 Hz) need nothing.
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
   30). Below 30 there's no stop: the note shows without a button.
@@ -351,8 +353,8 @@ Balanced "good image, moderate use", Image "best image", and one line under them
 least; Image raises the graphics even if it uses more") and an **Automatic FPS** switch ("40 FPS, from the
 priority"). Turned off, one slider appears: "FPS target", 20 to the refresh rate, left/right by 1 (one focus stop on
 the gamepad, no tick marks). Changing anything recomputes "Optimal" at once. A note under the FPS says what follows
-from it: "the screen will run at 47 Hz" (Deck, in range), or "may stutter on this screen: below 40 FPS it can't adjust
-its refresh rate; 30 or 40 FPS run smoothly" (Deck, below its range). The header says the state and, under it,
+from it: "the screen will run at 47 Hz" (Deck; 50 Hz for 25 FPS), or "may stutter on this screen: below 40 FPS it
+can't adjust its refresh rate; 30 or 40 FPS run smoothly" (Deck LCD at 31–39 FPS, where no multiple fits). The header says the state and, under it,
 "Balanced · 50 FPS", plus "reaches 46" when a processor-limited game misses its target; the processor note's button
 ("Lower to 45 FPS") says it turns Automatic FPS off. Notices, the library label ("Optimized · 50 FPS"), the list and the
 Measure tab's sessions (columns Date, Goal, Average FPS, Use) always write "FPS".
@@ -446,6 +448,10 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 10. Screens follow Panel de Control's visual language (dark cards, its blue accent, green/amber states).
 11. (Dec 17) The FPS target is any number and separate from the priority (Battery · Balanced · Image), both per game;
     see [FPS target and priority](#fps-target-and-priority). Replaces "the player chooses only the goal".
+12. (Dec 17) On the Steam Deck the screen's refresh rate is set to the lowest whole multiple of the FPS target that
+    Steam allows (25 FPS → 50 Hz, OLED 40 FPS → 80 Hz) instead of warning about stutter; the warning stays only
+    where no multiple fits (LCD 31–39 FPS). Found by the blind review of the code (the OLED's Battery 40 FPS ran at
+    90 Hz).
 
 ## Must be tested
 
@@ -482,7 +488,7 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
   are within noise.
 - SteamOS Manager on the Ally X without Power Control; resume from sleep on the Ally X.
 - FPS targets that don't divide the refresh rate (50 at 120 Hz on the Ally X, 47 and 55 on the Deck LCD): Steam's
-  per-game profile keeps any whole number (not snapped to a step); the Deck's refresh rate set equal to the target;
+  per-game profile keeps any whole number (not snapped to a step); the Deck's refresh rate set to a multiple of the target;
   steady frame times in a race.
 - 20 FPS on the Deck: playable at all, worth offering?
 - ~~40 FPS on the Deck LCD at 60 Hz.~~ Done Dec 17: Ep I Racer on Balanced, Steam profile 40 FPS / 8 W / 60 Hz,
