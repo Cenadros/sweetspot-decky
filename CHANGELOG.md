@@ -6,6 +6,16 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+### What's new
+
+- Fixed: texts with a count of one ("1 sessions"), a check for new versions that waited for the next boot after
+  Steam restarted, and a phantom game while Steam starts.
+
+### Novedades
+
+- Corregido: textos con una sola unidad («1 partidas»), la búsqueda de versiones nuevas que esperaba al siguiente
+  arranque tras reiniciar Steam, y un juego fantasma mientras arranca Steam.
+
 ## [0.1.0] - 2026-12-18
 
 ### What's new

@@ -1184,7 +1184,7 @@ def _running_appids(marks: dict | None = None) -> set:
         for e in env:
             if e.startswith(b"STEAM_COMPAT_DATA_PATH="):
                 m = re.search(rb"/compatdata/(\d+)/?$", e)
-                if m:
+                if m and int(m.group(1)) > 0:  # compatdata/0: Steam's own setup when it starts, not a game
                     found.add(int(m.group(1)))
             elif e.startswith(b"SteamAppId="):
                 v = e.split(b"=", 1)[1]
@@ -3498,9 +3498,10 @@ class Plugin:
         except OSError as e:
             decky.logger.error(f"Saving update state: {e}")
 
-    async def update_info(self, force: bool = False) -> dict:
-        """What the panel shows: this version, newer releases (checked once per plugin load, or now with force),
-        the version the player chose not to hear about, and whether an update just finished."""
+    async def update_info(self, force: bool = False, startup: bool = False) -> dict:
+        """What the panel shows: this version, newer releases (checked once per plugin load, again on a Steam start
+        if the last check is over 10 min old, or now with force), the version the player chose not to hear about,
+        and whether an update just finished."""
         st = self._upd_state()
         current = _plugin_version()
         just = None
@@ -3515,7 +3516,9 @@ class Plugin:
                "skip": st.get("skip"), "just_updated": just}
         cache = getattr(self, "_upd_cache", None)
         # A failed check (Steam often starts before the Wi-Fi) is tried again when the panel opens, at most every 2 min
-        stale = cache is not None and cache["error"] and time.time() - cache["at"] > 120
+        # Steam restarted without the plugin (startup): the last check may be hours old, check again past 10 min
+        age = time.time() - cache["at"] if cache is not None else 0
+        stale = cache is not None and ((cache["error"] and age > 120) or (startup and age > 600))
         if (enabled or force) and (cache is None or force or stale):
             # "api" in updater.json, honoured only by test builds: a local releases list to try an update end to end
             # (docs/RELEASING.md). Never in a release: that file is writable without root and Decky installs as root.

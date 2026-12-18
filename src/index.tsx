@@ -2741,7 +2741,7 @@ export default definePlugin(() => {
   const listener = addEventListener<[kind: string, appid: number, detail: string]>("ally_event", onAllyEvent);
   steamPerfStart();
   steamPerfReady().catch(() => {});
-  checkUpdates().catch(() => {}); // once per plugin load: on Steam start and right after an update
+  checkUpdates(false, true).catch(() => {}); // on each Steam start (the backend may have stayed loaded) and after an update
   const libraryPatch = patchLibraryApp();
   // The tab is added once Decky has mounted its Quick Access menu hook
   let tries = 0;

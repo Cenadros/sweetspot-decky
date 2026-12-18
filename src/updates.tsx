@@ -20,7 +20,7 @@ export type UpdateInfo = {
 };
 type Prepared = { ok: boolean; error?: string; url?: string; sha256?: string; version?: string };
 
-const updateInfo = callable<[force: boolean], UpdateInfo>("update_info");
+const updateInfo = callable<[force: boolean, startup: boolean], UpdateInfo>("update_info");
 const updateSettings = callable<[enabled: boolean | null, skip: string | null], boolean>("update_settings");
 const updatePrepare = callable<[version: string], Prepared>("update_prepare");
 
@@ -46,10 +46,10 @@ function use(): State {
   return s;
 }
 
-export async function checkUpdates(force = false) {
+export async function checkUpdates(force = false, startup = false) {
   set({ checking: true, note: null });
   try {
-    const info = await updateInfo(force);
+    const info = await updateInfo(force, startup);
     set({ info, checking: false });
     if (info.just_updated) {
       toaster.toast({ title: t("upd.toast", { v: info.just_updated }), body: t("upd.toast.body"), duration: 6000 } as any);
