@@ -89,7 +89,7 @@ node "$CDP" SharedJSContext "DeckyBackend.call('utilities/install_plugin','http:
 n=0
 for i in $(seq 20); do
   sleep 1
-  n=$(node "$CDP" BigPicture '(()=>{const b=[...document.querySelectorAll("button, .DialogButton, [role=button]")].filter(e=>["Actualizar","Instalar","Update","Install"].includes(e.innerText.trim())); b.forEach(x=>x.click()); return b.length})()' 2>/dev/null || echo 0)
+  n=$(node "$CDP" BigPicture '(()=>{const b=[...document.querySelectorAll("button, .DialogButton, [role=button]")].filter(e=>["Actualizar","Instalar","Update","Install"].includes(e.innerText.trim())&&!e.closest(".aa-upd-m")); b.forEach(x=>x.click()); return b.length})()' 2>/dev/null || echo 0)
   [[ "$n" != "0" ]] && break
 done
 [[ "$n" == "0" ]] && { echo "Decky's confirmation dialog did not appear"; exit 1; }

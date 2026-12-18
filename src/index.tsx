@@ -42,6 +42,7 @@ import {
 import * as launchMerge from "./launch";
 import { LabResult, fpsWindows } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
+import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import {
   FaCheck,
   FaChevronDown,
@@ -1013,6 +1014,7 @@ function Content() {
       </div>
 
       <Tabs tab={tab} setTab={setTab} marks={tabMarks} />
+      <UpdateCard />
 
       {tab === "perfil" && (
         <>
@@ -1748,6 +1750,7 @@ function Content() {
       )}
 
       <div className="aa-foot">{t("footer.onlyThisGame")}</div>
+      <UpdateFooter />
     </div>
   );
 }
@@ -2015,6 +2018,9 @@ function GameList() {
           </Focusable>
         </>
       )}
+      <UpdateCard />
+      <UpdateFooter />
+      <UpdateToggle />
     </div>
   );
 }
@@ -2149,7 +2155,7 @@ function Section(props: {
   );
 }
 
-const CSS = `
+const CSS = UPDATE_CSS + `
 .aa-copy{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .aa-copy-orig{box-shadow:inset 0 0 0 1px rgba(78,161,255,.35)}
 .aa-copy-w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -2735,6 +2741,7 @@ export default definePlugin(() => {
   const listener = addEventListener<[kind: string, appid: number, detail: string]>("ally_event", onAllyEvent);
   steamPerfStart();
   steamPerfReady().catch(() => {});
+  checkUpdates().catch(() => {}); // once per plugin load: on Steam start and right after an update
   const libraryPatch = patchLibraryApp();
   // The tab is added once Decky has mounted its Quick Access menu hook
   let tries = 0;
