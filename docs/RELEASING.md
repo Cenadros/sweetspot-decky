@@ -23,6 +23,20 @@ workflow publishes the section of the tagged version as the release notes, and f
 - **Pre-release**: add `## [X.Y.Z-beta.N] - YYYY-MM-DD` with a copy of the Unreleased notes, and leave
   `## [Unreleased]` as it is, so the stable release still has all the notes.
 
+## Saved data
+
+The data lives outside the plugin folder (Decky's `settings/sweetspot` and `data/sweetspot`), so updates keep it.
+When a change needs that data in another shape, add a migration instead of handling both shapes forever:
+
+1. Write a function in `main.py` that converts the old shape, safe to run twice (a failed run is retried on the next
+   start).
+2. Append it to `DATA_STEPS`; never reorder or remove a step. Its position is the new data version.
+3. Add a test, and mention it in the release pull request.
+
+On start, `advisor/datastore.py` runs the steps newer than `settings/sweetspot/data_version.json`, after keeping a
+copy of both folders in `data/sweetspot/migrations/` (the last 3). Fresh installs start at the latest version;
+data from a newer SweetSpot is left alone.
+
 ## Steps
 
 1. Every change goes through a pull request; the `Check` workflow (type-check, build, tests on Python 3.11 and 3.14)
