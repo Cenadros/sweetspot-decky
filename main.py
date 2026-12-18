@@ -3499,8 +3499,9 @@ class Plugin:
             decky.logger.error(f"Saving update state: {e}")
 
     async def update_info(self, force: bool = False, startup: bool = False) -> dict:
-        """What the panel shows: this version, newer releases (checked once per plugin load, or now with force),
-        the version the player chose not to hear about, and whether an update just finished."""
+        """What the panel shows: this version, newer releases (checked once per plugin load, again on a Steam start
+        if the last check is over 10 min old, or now with force), the version the player chose not to hear about,
+        and whether an update just finished."""
         st = self._upd_state()
         current = _plugin_version()
         just = None

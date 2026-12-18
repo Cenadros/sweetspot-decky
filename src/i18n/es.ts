@@ -203,7 +203,7 @@ export const es = {
   "event.status.byGameDropped.one": "El juego pone {n} ajuste de «{label}» por su cuenta{list}. Ya no lo toco.",
   "event.status.byGameDropped.other": "El juego pone {n} ajustes de «{label}» por su cuenta{list}. Ya no los toco.",
   "event.status.changed.one": "Cambiaste {n} ajuste de «{label}» en el juego{list}. Pulsa para volver a aplicarlo o guardarlo.",
-  "event.status.changed.other": "Cambiaste {n} ajustes de «{label}» en el juego{list}. Pulsa para volver a aplicarlo o guardarlo.",
+  "event.status.changed.other": "Cambiaste {n} ajustes de «{label}» en el juego{list}. Pulsa para volver a aplicarlos o guardarlos.",
   "event.changed": "Has cambiado los gráficos de {game}. Ábreme si quieres guardarlos como perfil.",
   "optimal.unknownTitle": "No se cambian ({n}): aún no sé su óptimo",
   "optimal.unknownKept": "Se mantienen como están.",

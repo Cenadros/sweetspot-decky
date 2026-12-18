@@ -26,7 +26,7 @@ const dict: Record<Key, string> = lang === "es" ? es : en;
 export function t(key: Key, vars?: Record<string, string | number | null | undefined>): string {
   // singular: with n = 1, a "<key>.one" text wins when there is one ("1 partida", not "1 partidas")
   const one: string | undefined =
-    vars?.n === 1 ? ((dict as Record<string, string>)[key + ".one"] ?? (es as Record<string, string>)[key + ".one"]) : undefined;
+    Number(vars?.n) === 1 ? ((dict as Record<string, string>)[key + ".one"] ?? (es as Record<string, string>)[key + ".one"]) : undefined;
   let s: string = one ?? dict[key] ?? es[key] ?? key;
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? "") : m));
   return s;
