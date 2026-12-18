@@ -94,24 +94,31 @@ Requirements: SteamOS (Game Mode) and [Decky Loader](https://github.com/SteamDec
 ## Installation
 
 SweetSpot is not in the Decky store: it is installed from its [GitHub releases](https://github.com/Cenadros/sweetspot-decky/releases/latest),
-straight from the handheld.
+straight from the handheld. It needs [Decky Loader](https://decky.xyz): if you don't have it, install it first (in
+Desktop Mode, open decky.xyz in the browser, download the installer, run it and go back to Game Mode).
 
-1. In Decky (the plug icon in the Quick Access menu), open the settings (gear), *General*, and turn on
-   **Developer mode**.
-2. A *Developer* tab appears in Decky's settings. In **Install Plugin from URL**, enter
+1. Press the `···` button (Quick Access menu), open Decky's tab (the plug icon), press the gear at the top right,
+   then *General*, and turn on **Developer mode**. It is safe to leave on; turning it off only hides the next tab.
+2. In Decky's settings, open the new *Developer* tab. Select the **Install Plugin from URL** field (the on-screen
+   keyboard opens) and type this address exactly, capitals and all:
 
    ```
    https://github.com/Cenadros/sweetspot-decky/releases/latest/download/sweetspot.zip
    ```
 
-   and press *Install*, then confirm. That address always points to the latest release.
-3. Open the Quick Access menu (`···` button): SweetSpot has its own tab.
+   Typing it is easier in Desktop Mode: open this page in the browser, copy the address and paste it into a note
+   or straight into Decky with Steam running.
+3. Press *Install*. Decky asks whether to install SweetSpot: choose *Install*. After a few seconds SweetSpot appears
+   in Decky's plugin list. If Decky shows an error, the address was mistyped or the handheld has no internet.
+4. Open the Quick Access menu again: SweetSpot is in Decky's tab.
 
-Without network on the handheld, download `sweetspot.zip` on another device, copy it over and use *Install Plugin
-from ZIP* in the same tab instead.
+If the handheld has no internet, download `sweetspot.zip` on another device, copy it to the handheld (USB stick,
+microSD card…) and use *Install Plugin from ZIP File* in the same tab: it opens a file browser to choose it.
 
-**Updating**: install the same address again; your settings, sessions and backups are kept (they live outside the
-plugin's folder, and are converted to the new version's format automatically, after a copy).
+**Updating**: Decky doesn't announce new versions of plugins installed this way; see the
+[releases page](https://github.com/Cenadros/sweetspot-decky/releases). To update, install from the same address
+again and accept when Decky asks to reinstall. Your settings, your session history and the backups of your games'
+settings are kept; SweetSpot backs them up before adapting them to the new version.
 
 ## Uninstalling
 
