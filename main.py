@@ -1070,8 +1070,8 @@ def _live_stats(ses: dict) -> dict:
         out["w"] = round(ses["apu_s"] / ses["apu_n"], 1)
     t = _apu_temp()
     out["temp"] = round(t) if t else None
-    if ses.get("t_max"):
-        out["tmax"] = round(ses["t_max"])
+    if ses.get("t_max") or out["temp"]:
+        out["tmax"] = round(max(ses.get("t_max") or 0, t or 0))  # the reading now counts too: max never below it
     return out
 
 
