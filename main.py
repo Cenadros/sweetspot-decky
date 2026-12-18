@@ -2287,7 +2287,7 @@ class Plugin:
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
-            "live": self._live_info(appid),  # the in-game FPS warning of the session still open
+            "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
             "research": {
                 "available": bool(RESEARCH_LOCAL.exists() and profile and profile.get("capture")
                                   and research.claude_bin(str(HOME))),
@@ -3216,6 +3216,8 @@ class Plugin:
         if ses is None or ses.get("lab"):
             return []
         ses["cap"] = _fps_now(appid)
+        if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
+            ses["target"] = _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses["preset"], ses["preset"]))
         out = _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
         for w in out:
             decky.logger.info(f"Live warning {appid}: {w['kind']} {ses.get('live_warn') if w['kind'] == 'fps' else ''}")
@@ -3229,14 +3231,25 @@ class Plugin:
         ses["live_warn"] = None
         return True
 
+    def _live_info_safe(self, appid: int) -> dict | None:
+        try:
+            return self._live_info(appid)
+        except Exception as e:  # never let the warning card break the panel
+            decky.logger.error(f"Live info {appid}: {e}")
+            return None
+
     def _live_info(self, appid: int) -> dict | None:
-        """The in-game FPS warning still open in this session, for the panel; nolimit: no power limit below the maximum."""
+        """The in-game FPS warning still open in this session, for the panel (dropped once the target changes);
+        nolimit: the power limit is already the device's maximum, so there are no watts to offer."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
         lw = (ses or {}).get("live_warn")
-        if not lw:
+        if not lw or lw["target"] != _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses.get("preset"), ses.get("preset"))):
             return None
-        limit, hi = _steam_or_saved(appid, self._power_backend()), device.detect()["tdp_range"][1]
-        return {**lw, "nolimit": limit is None or limit >= hi}
+        hi = device.detect()["tdp_range"][1]
+        limit = _steam_or_saved(appid, self._power_backend())
+        if limit is None:
+            limit = self._power_read().get("current")  # no per-game limit: what the device runs at now
+        return {**lw, "nolimit": limit is not None and limit >= hi}
 
     def _learn_context(self, appid: int) -> dict:
         """What a session was played with, when it counts for learning: the game optimized for its goal (graphics,

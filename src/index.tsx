@@ -1219,6 +1219,7 @@ function Content() {
                     onClick={async () => {
                       await dismissLive(appid).catch(() => {});
                       doFpsTarget(live.fps!);
+                      await doFpsCap(live.fps!); // the game's FPS limit now, as the card says (not only at Optimize)
                     }}
                   >
                     {t("v9.lower", { fps: live.fps })}
@@ -1237,7 +1238,7 @@ function Content() {
               <div className="aa-note">{t("v10.live.leaveHint", { fps: live.target })}</div>
             </div>
           )}
-          {optimizedNow && note?.kind === "cpu_limited" && (
+          {!live && optimizedNow && note?.kind === "cpu_limited" && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.cpu.title")}</span>
               <div className="aa-note">
@@ -1253,7 +1254,7 @@ function Content() {
               ) : null}
             </div>
           )}
-          {optimizedNow && note?.kind === "cant_reach" && (
+          {!live && optimizedNow && note?.kind === "cant_reach" && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.reach.title", { fps: note.target, device: dev?.name ?? "" })}</span>
               <div className="aa-note">
