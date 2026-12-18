@@ -40,11 +40,10 @@ import {
   pdcWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
-import { LabResult, LabState, cancelLab, labState, onLab, fpsWindows, runTdpSearch } from "./lab";
+import { LabResult, LabState, labState, onLab, fpsWindows } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import {
   FaCheck,
-  FaCheckCircle,
   FaChevronDown,
   FaExclamationTriangle,
   FaInfoCircle,
@@ -169,7 +168,6 @@ const queueGraphics = callable<[appid: number, preset: string | null], boolean>(
 // Decimals in the UI locale
 const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 1 }));
 // Number as-is, with a decimal comma in Spanish
-const decStr = (n: number) => (lang === "es" ? String(n).replace(".", ",") : String(n));
 const getDevice = callable<[], Device>("get_device");
 let deviceCache: Device | null = null;
 /** The player's goals (docs/USER_JOURNEY.md, "Words"). */
@@ -190,6 +188,7 @@ type Battery = {
   now_wh: number | null;
   pct: number | null;
   status: string;
+  power_w?: number | null;
   measured: Record<string, { w: number; min: number }>;
 };
 const getBattery = callable<[appid: number], Battery>("get_battery");
@@ -212,13 +211,18 @@ type HistItem = {
   target?: number | null;
 };
 type Regress = { preset: string; fps_before: number; fps_after: number; w_before: number; w_after: number; build: string };
+type SesGroup = { n: number; min: number; fps: number | null; w: number | null; pct_h?: number | null; rows: { at: string; fps: number }[] };
 type Sessions = {
   presets: Record<string, SesAgg>;
-  live: { preset: string; min: number; samples: number } | null;
+  live: {
+    preset: string; min: number; samples: number; target?: number | null;
+    fps?: number | null; low?: number | null; w?: number | null; temp?: number | null; tmax?: number | null;
+  } | null;
+  group?: SesGroup | null;
   history?: HistItem[];
   regress?: Regress | null;
 };
-const getSessions = callable<[appid: number], Sessions>("get_sessions");
+const getSessions = callable<[appid: number, goal?: string, fps?: number | null], Sessions>("get_sessions");
 type CrashRec = { at: string; dur: number; tool: string | null; short: boolean; reasons: string[] };
 type Crashes = {
   last: CrashRec | null;
@@ -255,13 +259,11 @@ const learnPresets = callable<[appid: number], { ok: boolean; error?: string }>(
 const presetsCancel = callable<[appid: number], { ok: boolean }>("presets_cancel");
 const learnedListeners = new Set<(appid: number) => void>();
 const getCrashes = callable<[appid: number], Crashes>("get_crashes");
-const setLabActive = callable<[appid: number, on: boolean], boolean>("lab_active");
 type LiveWarn = { kind: string; title: string; body: string };
 const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("live_check");
 const addFps = callable<[appid: number, avg: number, low: number, n: number], boolean>("add_fps");
-const saveLab = callable<[appid: number, preset: string, result: LabResult], boolean>("save_lab");
+const BASE_W = 6; // screen, RAM, SSD…: what the APU reading leaves out, when no battery use was measured
 
-const BASE_W = 6; // screen, RAM, SSD… when nothing has been measured yet
 
 function fmtHours(h: number): string {
   if (!isFinite(h) || h <= 0) return "—";
@@ -356,25 +358,11 @@ const OFFICIAL_TOOL_NAMES: Record<string, string> = {
   proton_experimental: "Proton Experimental",
   proton_hotfix: "Proton Hotfix",
 };
-// What to do when not even the maximum TDP reaches the target: the real ceiling and the two possible ways out
-function labFailText(preset: PresetKey, w: number, target: number, fps: number, low: number): string {
-  const f = Math.round(fps);
-  const v = { w, target, f, low: Math.round(low), preset: PRESET_LABEL[preset], battery: PRESET_LABEL.bateria, device: deviceName() };
-  return preset === "bateria" ? t("lab.fail.battery", v) : t("lab.fail.other", v);
-}
 
 // "2026-12-14 17:54" → "14/12 17:54"
 /** "DD/MM HH:MM" (how applies are stored) in the UI language. */
-/** Lab result time: new results are "YYYY-MM-DD HH:MM", older ones "DD/MM, HH:MM". */
-function labDate(s: string): string {
-  return /^\d{4}-/.test(s ?? "") ? shortDate(s) : dmDate(s);
-}
 
 /** "6 of 8 kept" only when SweetSpot knows the game's settings (checked or learned); otherwise "file unchanged". */
-function dmDate(s: string): string {
-  const m = /^(\d{2})\/(\d{2})(,? .*)?$/.exec(s ?? "");
-  return m && lang !== "es" ? `${m[2]}/${m[1]}${m[3] ?? ""}` : s;
-}
 
 function shortDate(s: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(s);
@@ -459,6 +447,7 @@ function Content() {
   }, []);
   const [autoMode, setAutoMode] = useState<boolean | null>(null);
   const [dev, setDev] = useState<Device | null>(deviceCache);
+  const [openRow, setOpenRow] = useState<string | null>(null); // the Measure tab's expanded session
   useEffect(() => {
     if (deviceCache) return;
     getDevice()
@@ -469,7 +458,7 @@ function Content() {
       .catch(() => {});
   }, []);
   const [pdcTokens, setPdcTokens] = useState<string[]>([]);
-  const [tdpDraft, setTdpDraft] = useState<number | null>(null);
+  const [, setTdpDraft] = useState<number | null>(null);
   // The FPS target while it is being saved: a number, null (Automatic FPS) or undefined (nothing pending)
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -497,7 +486,7 @@ function Content() {
     setMeasured(m);
     setBattery(b);
     setLab(l as any);
-    setSes(se);
+    setSes((prev) => (se && !se.group && prev?.group ? { ...se, group: prev.group } : se));
     setCrashes(cr);
   };
 
@@ -523,6 +512,27 @@ function Content() {
   };
 
   const qamVisible = useQuickAccessVisible();
+  // Measure tab: sessions at the current priority and FPS target, and the live session, refreshed every 30 s
+  useEffect(() => {
+    if (tab !== "medir" || !appid || !info || !qamVisible) return;
+    const goal = PRESETS[presetIdx];
+    const fps = (info as any).fps_target ?? goalFps(goal, dev);
+    let alive = true;
+    const load = () =>
+      Promise.all([getSessions(appid, goal, fps), getBattery(appid).catch(() => null)])
+        .then(([r, b]) => {
+          if (!alive || currentAppId() !== appid) return;
+          setSes(r);
+          if (b) setBattery(b);
+        })
+        .catch(() => {});
+    load();
+    const iv = setInterval(load, 30000);
+    return () => {
+      alive = false;
+      clearInterval(iv);
+    };
+  }, [tab, appid, presetIdx, (info as any)?.fps_target, dev, !!info, qamVisible]);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
@@ -562,6 +572,7 @@ function Content() {
       setMeasured(null);
       setLab({});
       setSes(null);
+      setOpenRow(null);
       setCrashes(null);
     }
     reload(id, id !== appid);
@@ -627,35 +638,7 @@ function Content() {
   const recTdp: number | null = pr?.tdp_tuned && pr.tdp_w ? pr.tdp_w : // learned from sessions: newer than the lab
     labFor(preset)?.best ??
     (keepMine ? measured!.suggest ?? pdc!.watts : pr?.tdp_w ? (tdpMeasuredApplies ? measured!.suggest! : pr.tdp_w) : null);
-  // Battery life: total draw on battery per profile (measured if played unplugged ≥5 min; otherwise estimated)
-  const tdpFor = (k: PresetKey): number | null => {
-    const lb = labFor(k)?.best;
-    if (lb) return lb;
-    const t = p?.presets?.[k]?.tdp_w;
-    if (!t) return null;
-    return measured?.suggest && measured.suggest < t && (k === "bateria" || k === "equilibrado") ? measured.suggest : t;
-  };
-  const apuUse = (k: PresetKey): number | null => {
-    const t = tdpFor(k);
-    if (t == null) return null;
-    const cap = Math.min(t, pdc?.max ?? 25); // on battery Panel does not allow going above its maximum
-    return measured?.suggest ? Math.min(cap, measured.watts) : cap; // if the game has power to spare, it draws what was measured
-  };
-  const baseW = (() => {
-    for (const k of PRESETS) {
-      const m = battery?.measured?.[k];
-      const a = apuUse(k);
-      if (m && m.min >= 5 && a != null) return Math.max(3, Math.min(12, m.w - a));
-    }
-    return BASE_W;
-  })();
-  const drawFor = (k: PresetKey): { w: number; measured: boolean } | null => {
-    const m = battery?.measured?.[k];
-    if (m && m.min >= 5) return { w: m.w, measured: true };
-    const sp = ses?.presets?.[k];
-    const a = sp && sp.min >= 5 ? sp.w : apuUse(k); // actual APU watts in your sessions
-    return a == null ? null : { w: Math.round((baseW + a) * 10) / 10, measured: false };
-  };
+
   const useAuto = !pdc?.native && (autoMode ?? !!pdc?.auto);
   const tdpOk =
     !pdc ||
@@ -668,25 +651,6 @@ function Content() {
   const curW = pdcPending?.watts ?? (pdc?.own ? pdc.watts : null);
 
 
-  // Battery life per profile: battery + measured/estimated draw (does not need Panel)
-  const autonUi = () => (battery?.full_wh && PRESETS.some((k) => drawFor(k)) && (
-                <div className="aa-auton">
-                  <div className="aa-sub">{t("energy.autonomy.title", { wh: Math.round(battery.full_wh) })}</div>
-                  {PRESETS.map((k) => {
-                    const d = drawFor(k);
-                    return d ? (
-                      <div key={k} className={"aa-auton-r" + (k === preset ? " aa-sel" : "")}>
-                        <span>{PRESET_LABEL[k]}</span>
-                        <span>{decStr(d.w)} W{d.measured ? ` · ${t("common.measured")}` : ""}</span>
-                        <span>{fmtHours(battery.full_wh! / d.w)}</span>
-                      </div>
-                    ) : null;
-                  })}
-                  {pdc && PRESETS.some((k) => (tdpFor(k) ?? 0) > pdc.max) && (
-                    <div className="aa-note">{t("energy.autonomy.capNote", { max: pdc.max })}</div>
-                  )}
-                </div>
-              ));
   // Applies a profile's graphics (if the game is closed) and TDP in one step
   // The game's FPS limit = its target (null removes it)
   const capOk = !!(info as any)?.fps_cap?.available;
@@ -907,71 +871,7 @@ function Content() {
     setTdpDraft(null);
     await reloadPdc(appid);
   };
-  const doLab = () => {
-    if (!pdc || !pdc.running || labState().running) return;
-    const target = recFps ?? 60;
-    const start = Math.min(pdc.max, Math.max(pdc.watts, recTdp ?? 0));
-    const restore = { watts: pdc.watts, auto: pdc.auto, fps: pdc.targetFps };
-    const presetNow = preset;
-    const modal = showModal(
-      <ConfirmModal
-        strTitle={t("lab.find")}
-        strDescription={t("lab.modal.desc", {
-          start,
-          min: pdc.min,
-          mins: Math.ceil(((start - pdc.min) / 2 + 1) * 18 / 60),
-          fps: target,
-        })}
-        strOKButtonText={t("common.start")}
-        strCancelButtonText={t("common.cancel")}
-        onOK={() => {
-          // Close now and return to the game; the search continues on its own (waiting here would keep the window open for minutes)
-          modal.Close();
-          Navigation.CloseSideMenus();
-          try {
-            (Router as any).NavigateToRunningApp?.(true);
-          } catch {}
-          void (async () => {
-          toaster.toast({
-            title: t("lab.toastTitle"),
-            body: t("lab.toast.start", { game: appName(appid) }),
-            duration: 8000,
-          } as any);
-          await setLabActive(appid, true).catch(() => {});
-          const r = await runTdpSearch({
-            delay: 15,
-            appid,
-            key: pdc.key,
-            target,
-            start,
-            min: pdc.min,
-            restore,
-            native: !!pdc.native,
-            onRestoreLater: (x) => setTdpPending(appid, pdc.key, x.watts, x.auto ? x.fps : null),
-          });
-          await setLabActive(appid, false).catch(() => {});
-          if (r.steps.length) await saveLab(appid, presetNow, r);
-          toaster.toast({
-            title: t("lab.toastTitle"),
-            body: r.best
-              ? t("lab.toast.best", { game: appName(appid), fps: target, w: r.best })
-              : r.aborted
-              ? t("lab.toast.aborted", { game: appName(appid), reason: r.aborted })
-              : `${appName(appid)}: ${labFailText(presetNow, start, target, r.steps[0]?.fps ?? 0, r.steps[0]?.low ?? 0)}`,
-            duration: 10000,
-          } as any);
-          await reloadPdc(appid);
-          })();
-        }}
-      />
-    );
-  };
 
-  const doCancelTdp = async () => {
-    await setTdpPending(appid, null, null);
-    setTdpDraft(null);
-    await reloadPdc(appid);
-  };
 
   // ----- render
 
@@ -1429,302 +1329,175 @@ function Content() {
         </>
       )}
 
-      {tab === "medir" && (
-        <div className="aa-card aa-pane">
-          <div className="aa-sub">{t("tab.power")}</div>
-          {pdc ? (
-            <>
-              <Row
-                k={pdc.native ? "TDP (SweetSpot)" : "Panel de Control"}
-                v={
-                  pdc.auto
-                    ? `Auto-TDP${pdc.targetFps ? ` · ${pdc.targetFps} FPS` : ""}`
-                    : `${pdc.watts} W${pdc.own ? "" : ` ${t(pdc.native ? "energy.tdp.system" : "energy.tdp.global")}`}`
-                }
-              />
-              {recTdp != null && (
-                <Row
-                  k={t("energy.profileRow", { preset: PRESET_LABEL[preset] })}
-                  v={
-                    useAuto && recFps
-                      ? `${recFps} FPS`
-                      : `${recTdp} W${
-                          keepMine && !measured?.suggest
-                            ? ` ${t("energy.tdp.yours")}`
-                            : tdpMeasuredApplies || keepMine
-                            ? ` (${t("common.measured")})`
-                            : ""
-                        }`
-                  }
-                />
-              )}
-              {measured && (
-                <Row
-                  k={t("energy.measured.k")}
-                  v={t("energy.measured.v", { w: decStr(measured.watts), pl1: measured.pl1, gpu: measured.gpu })}
-                />
-              )}
-              {autonUi()}
-              {measured?.suggest != null && (
-                <div className="aa-note aa-pad">
-                  {t("energy.suggest", {
-                    min: measured.minutes,
-                    pl1: measured.pl1,
-                    w: decStr(measured.watts),
-                    s: measured.suggest,
-                  })}
+      {tab === "medir" && (() => {
+        const live = ses?.live ?? null;
+        const grp = ses?.group ?? null;
+        const fullWh = battery?.full_wh ?? null;
+        const discharging = battery?.status === "Discharging";
+        const liveLeft = discharging && battery?.power_w && battery?.now_wh ? battery.now_wh / battery.power_w : null; // whole-device drain
+        const tgt = live?.target ?? recFps;
+        const hist = ses?.history ?? [];
+        const maxBar = Math.max(recFps ?? 0, ...(grp?.rows ?? []).map((r) => r.fps), 1);
+        return (
+          <>
+            <div className="aa-note aa-pad">
+              {t("m.setBy", { power: recTdp != null ? `${recTdp} W` : t("m.noLimit"), fps: recFps ?? "—" })}
+            </div>
+            {live && (
+              <div className="aa-card aa-pane">
+                <div className="aa-goal-h">
+                  <span className="aa-sub"><span className="aa-livedot" />{t("m.live.title")}</span>
+                  <span className="aa-goal-hint">{t("m.live.min", { n: live.min })}</span>
                 </div>
-              )}
-              {tdpOk && recTdp != null && (
-                <div className="aa-done aa-done-s">
-                  <FaCheckCircle size={14} />
-                  <span>
-                    {t(pdcPending ? "energy.pendingMatch" : "energy.matches", { preset: PRESET_LABEL[preset] })}
-                  </span>
-                </div>
-              )}
-              {pdcPending && (
-                <Notice tone="info">
-                  {t("energy.pendingNotice", {
-                    what: pdcPending.fps ? t("tdp.what.auto", { fps: pdcPending.fps }) : `${pdcPending.watts} W`,
-                  })}
-                </Notice>
-              )}
-              {!pdc.native && <ToggleField
-                label={t("energy.auto.label")}
-                description={
-                  useAuto
-                    ? t("energy.auto.on", { fps: recFps ?? pdc.targetFps ?? 40 })
-                    : t("energy.auto.off")
-                }
-                checked={useAuto}
-                onChange={(v) => setAutoMode(v)}
-              />}
-              {(() => {
-                const v = Math.max(pdc.min, Math.min(pdc.maxAc, tdpDraft ?? pdcPending?.watts ?? recTdp ?? pdc.watts));
-                const fps = useAuto ? recFps ?? pdc.targetFps ?? 40 : null;
-                const same = useAuto
-                  ? pdc.own && pdc.auto && pdc.targetFps === fps && !pdcPending
-                  : pdc.own && !pdc.auto && v === pdc.watts && !pdcPending;
-                const pendSame = !!pdcPending && pdcPending.watts === v && (pdcPending.fps ?? null) === fps;
-                return (
-                  <>
-                    <div className="aa-slider">
-                      <SliderField
-                        label={useAuto ? t("energy.slider.initial") : t("energy.slider.game")}
-                        value={v}
-                        min={pdc.min}
-                        max={pdc.maxAc}
-                        step={1}
-                        showValue
-                        valueSuffix=" W"
-                        resetValue={recTdp ?? undefined}
-                        onChange={(x) => setTdpDraft(x)}
-                      />
-                    </div>
-                    {v > pdc.max && (
-                      <div className="aa-note aa-pad">{t("energy.batteryCap", { max: pdc.max })}</div>
+                {live.fps != null ? (
+                  <div className="aa-stats">
+                    <Stat k={tgt ? t("m.fpsVs", { fps: tgt }) : "FPS"} v={String(Math.round(live.fps))} />
+                    {live.w != null && <Stat k={t("m.use")} v={`${Math.round(live.w)} W`} />}
+                    {live.temp != null && (
+                      <Stat k={live.tmax ? t("m.tempMax", { max: live.tmax }) : t("m.temp")} v={`${live.temp} °C`} />
                     )}
-                    {!pdc.writable ? (
-                      <Notice tone="warn">{t("energy.pdcDisabled")}</Notice>
-                    ) : (
-                      !same && (
-                        <DialogButton className="aa-secondary" disabled={pendSame} onClick={() => doSaveTdp(v, fps)}>
-                          {t(pdc.native ? "energy.save" : pdc.running ? "energy.save.panel" : "energy.save.onOpen", {
-                            what: useAuto ? `Auto-TDP ${fps} FPS` : `${v} W`,
-                          })}
-                        </DialogButton>
-                      )
-                    )}
-                    {pdcPending && (
-                      <DialogButton className="aa-secondary" onClick={doCancelTdp}>
-                        {t("energy.cancelPending")}
-                      </DialogButton>
-                    )}
-                  </>
-                );
-              })()}
-            </>
-          ) : (
-            <>
-              <Row k={t("energy.profileRow", { preset: PRESET_LABEL[preset] })} v={`${recTdp} W`} />
-              {autonUi()}
-              <div className="aa-note aa-pad">
-                {pdcInstalled()
-                  ? t("energy.pdcNoResponse")
-                  : steamTdp(dev)
-                    ? t("energy.steamTdp", { w: recTdp, device: dev!.name })
-                    : t("energy.noPdc", { w: recTdp })}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {tab === "medir" && (
-        <div className="aa-card aa-pane">
-              <div className="aa-lab">
-                
-                {(() => {
-                  const rows = PRESETS.filter((k) => p?.presets?.[k]).map((k) => ({ k, d: ses?.presets?.[k] }));
-                  const done = rows.filter((r) => r.d);
-                  const eff = (d: SesAgg) => d.fps / Math.max(1, d.w);
-                  // the best: the one with the most FPS per watt while meeting (≥95 %) its profile's target
-                  const meets = done.filter((r) => r.d!.fps >= (p?.presets?.[r.k]?.target_fps ?? 0) * 0.95);
-                  const best = (meets.length ? meets : done).reduce<typeof done[0] | null>(
-                    (b, r) => (!b || eff(r.d!) > eff(b.d!) ? r : b), null);
-                  const next = rows.find((r) => !r.d);
-                  return (
-                    <>
-                      {done.length > 0 && (
-                        <Focusable className="aa-cmp aa-read" onActivate={() => {}}>
-                          <div className="aa-cmp-r aa-cmp-h">
-                            <span>{t("measure.sessions")}</span><span>FPS</span><span>W</span><span>FPS/W</span>
-                          </div>
-                          {done.map(({ k, d }) => (
-                            <div key={k} className={"aa-cmp-r" + (best?.k === k && done.length > 1 ? " aa-sel" : "")}>
-                              <span>{PRESET_LABEL[k]} <i>{d!.min} min</i></span>
-                              <span>{Math.round(d!.fps)}<i> / {Math.round(d!.low)}</i></span>
-                              <span>{Math.round(d!.w)}</span>
-                              <span>{dec(eff(d!))}</span>
-                            </div>
-                          ))}
-                        </Focusable>
-                      )}
-                      {done.length > 1 && best && (
-                        <div className="aa-note aa-pad">
-                          {t(meets.length ? "measure.bestEffMeets" : "measure.bestEff", { preset: PRESET_LABEL[best.k] })}
-                        </div>
-                      )}
-                      {ses?.live && (
-                        <div className="aa-note aa-pad">
-                          {t("measure.live", {
-                            preset: PRESET_LABEL[ses.live.preset as PresetKey] ?? t("measure.noProfileLower"),
-                            min: ses.live.min,
-                          })}
-                        </div>
-                      )}
-                      {!ses?.live && next && (
-                        <div className="aa-note aa-pad">
-                          {done.length
-                            ? t("measure.compareNext", { preset: PRESET_LABEL[next.k] })
-                            : t("measure.playFirst")}
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-                {!pdc ? (
-                  <div className="aa-note aa-pad">
-                    {steamTdp(dev) ? t("measure.steamTdp", { device: dev!.name }) : t("measure.needPdc")}
                   </div>
-                ) : labSt.running && labSt.appid === appid ? (
-                  <>
-                    <div className="aa-note aa-pad">{labSt.progress || t("measure.measuring")} {t("measure.playNormally")}</div>
-                    <DialogButton className="aa-secondary" onClick={cancelLab}>
-                      {t("measure.cancelTest")}
-                    </DialogButton>
-                  </>
                 ) : (
-                  <>
-                    {lab[preset] && (
-                      <>
-                        <div className="aa-note aa-pad">
-                          {lab[preset].best
-                            ? t("lab.result.best", { at: labDate(lab[preset].at), fps: lab[preset].target, w: lab[preset].best })
-                            : lab[preset].aborted
-                            ? `${labDate(lab[preset].at)}: ${lab[preset].aborted}.`
-                            : `${labDate(lab[preset].at)}: ` +
-                              labFailText(preset, lab[preset].steps[0]?.watts ?? 0, lab[preset].target,
-                                lab[preset].steps[0]?.fps ?? 0, lab[preset].steps[0]?.low ?? 0)}
-                        </div>
-                        <div className="aa-lab-steps">
-                          {lab[preset].steps.map((st) => (
-                            <span key={st.watts} className={st.ok ? "aa-lab-ok" : "aa-lab-bad"}>
-                              {st.watts} W · {Math.round(st.fps)}
-                            </span>
-                          ))}
-                        </div>
-                        {lab[preset].best != null && !(pdc.own && !pdc.auto && pdc.watts === lab[preset].best) && (
-                          <DialogButton className="aa-secondary" onClick={() => doSaveTdp(lab[preset].best!, null)}>
-                            {t(pdc.native ? "energy.save" : pdc.running ? "energy.save.panel" : "energy.save.onOpen", {
-                              what: `${lab[preset].best} W`,
-                            })}
-                          </DialogButton>
-                        )}
-                      </>
-                    )}
-                    {pdc.running ? (
-                      <DialogButton className="aa-secondary" disabled={labSt.running} onClick={doLab}>
-                        {lab[preset] ? t("lab.repeat") : t("lab.find")} · {recFps ?? 60} FPS
-                      </DialogButton>
-                    ) : (
-                      !lab[preset] && (
-                        <div className="aa-note aa-pad">
-                          {t("measure.canFind", { fps: recFps ?? 60 })}
-                        </div>
-                      )
-                    )}
-                  </>
+                  <div className="aa-note">{t("m.live.warming")}</div>
                 )}
+                <div className="aa-note">
+                  {[
+                    live.low != null ? t("m.live.low", { low: Math.round(live.low) }) : "",
+                    liveLeft != null ? t("m.live.left", { pct: battery?.pct ?? "—", h: fmtHours(liveLeft) }) : "",
+                    live.min < 5 ? t("m.live.saveAt") : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </div>
               </div>
-        </div>
-      )}
-
-      {tab === "medir" && (ses?.history?.length || ses?.regress) && (
-        <div className="aa-card aa-pane">
-          <div className="aa-sub">{t("history.title")}</div>
-          {ses?.regress && (
-            <Notice tone="warn">
-              {t(ses.regress.w_after !== ses.regress.w_before ? "history.regressW" : "history.regress", {
-                preset: PRESET_LABEL[ses.regress.preset as PresetKey] ?? ses.regress.preset,
-                after: ses.regress.fps_after,
-                before: ses.regress.fps_before,
-                wb: ses.regress.w_before,
-                wa: ses.regress.w_after,
-              })}{" "}
-              {t("history.regressHint")}
-            </Notice>
-          )}
-          <div className="aa-hist">
-            {(ses?.history ?? []).slice(0, 8).map((h, i, arr) => {
-              const older = arr.slice(i + 1).find((x) => x.kind === "ses");
-              const updated = h.kind === "ses" && h.build && older?.build && older.build !== h.build;
-              return h.kind === "crash" ? (
-                <Focusable key={i} className="aa-hist-r aa-hist-bad aa-read" onActivate={() => {}}>
-                  <div className="aa-hist-t">
-                    <span>{shortDate(h.at)}</span>
-                    <span>⚠ {t("history.crashed")}</span>
-                  </div>
-                  <div className="aa-hist-d">
-                    {h.min < 2
-                      ? t("history.atSec", { n: Math.round(h.min * 60) })
-                      : t("history.atMin", { n: Math.round(h.min) })}
-                    {h.tool ? ` ${t("history.withTool", { tool: toolLabel(h.tool) })}` : ""} · {(h.reasons ?? []).map((x) => tx(x)).join("; ")}
-                  </div>
-                </Focusable>
-              ) : (
-                <Focusable key={i} className="aa-hist-r aa-read" onActivate={() => {}}>
-                  <div className="aa-hist-t">
-                    <span>{shortDate(h.at)}</span>
-                    <span>
-                      {PRESET_LABEL[h.preset as PresetKey] ?? t("measure.noProfile")}
-                      {h.target ? ` · ${h.target} FPS` : ""} · {h.min} min
+            )}
+            {grp && grp.n > 0 && recFps ? (
+              <div className="aa-card aa-pane">
+                <div className="aa-goal-h">
+                  <span className="aa-sub">{t("m.group.title", { fps: recFps, goal: PRESET_LABEL[preset] })}</span>
+                  <span className="aa-goal-hint">{t("m.group.n", { n: grp.n, min: grp.min })}</span>
+                </div>
+                <div className="aa-stats">
+                  <Stat k={t("m.fpsAvg")} v={String(Math.round(grp.fps ?? 0))} />
+                  <Stat k={t("m.useAvg")} v={`${Math.round(grp.w ?? 0)} W`} />
+                  {grp.pct_h ? <Stat k={t("m.full")} v={fmtHours(100 / grp.pct_h)} /> : fullWh && grp.w ? <Stat k={t("m.full")} v={fmtHours(fullWh / (grp.w + BASE_W))} /> : null}
+                </div>
+                <div className="aa-sub2">{t("m.bars")}</div>
+                <div className="aa-bars">
+                  <span className="aa-bars-t" style={{ bottom: `${(recFps / maxBar) * 100}%` }} />
+                  {grp.rows.map((r, i) => (
+                    <i
+                      key={i}
+                      className={r.fps < recFps * 0.95 ? "aa-lo" : ""}
+                      style={{ height: `${Math.max(4, (r.fps / maxBar) * 100)}%` }}
+                    />
+                  ))}
+                </div>
+                <div className="aa-bars-x">
+                  {grp.rows.map((r, i) => (
+                    <span key={i}>
+                      {shortDate(r.at).split(" ")[0]} · {Math.round(r.fps)}
                     </span>
+                  ))}
+                </div>
+                <div className="aa-note">
+                  {t("m.group.note")}
+                  {grp.min < 60 ? ` ${t("m.group.few", { min: grp.min })}` : ""}
+                </div>
+              </div>
+            ) : null}
+            {ses?.regress && (
+              <Notice tone="warn">
+                {t(ses.regress.w_after !== ses.regress.w_before ? "history.regressW" : "history.regress", {
+                  preset: PRESET_LABEL[ses.regress.preset as PresetKey] ?? ses.regress.preset,
+                  after: ses.regress.fps_after,
+                  before: ses.regress.fps_before,
+                  wb: ses.regress.w_before,
+                  wa: ses.regress.w_after,
+                })}{" "}
+                {t("history.regressHint")}
+              </Notice>
+            )}
+            <div className="aa-card aa-pane">
+              <div className="aa-goal-h">
+                <span className="aa-sub">{hist.length ? t("m.list.title") : t("m.empty.title")}</span>
+                {hist.length > 0 && <span className="aa-goal-hint">{t("m.list.hint")}</span>}
+              </div>
+              {hist.length === 0 ? (
+                <>
+                  <div className="aa-note">{t("m.empty.body")}</div>
+                  <div className="aa-note">{t("m.empty.hint")}</div>
+                </>
+              ) : (
+                <div className="aa-sesl">
+                  <div className="aa-sesr aa-sesh">
+                    <span>{t("m.col.date")}</span>
+                    <span>{t("m.col.setting")}</span>
+                    <span>{t("m.col.fps")}</span>
+                    <span>{t("m.col.use")}</span>
                   </div>
-                  <div className="aa-hist-d">
-                    {t("history.fps", { fps: dec(h.fps), low: dec(h.low), w: dec(h.w) })}
-                    {h.temp ? ` · ${t("history.temp", { t: h.temp, max: h.tmax })}` : ""}
-                    {h.bat != null ? ` · ${t("history.battery", { pct: h.bat })}` : ` · ${t("history.pluggedIn")}`}
-                    {updated ? ` · ${t("history.afterUpdate")}` : ""}
-                  </div>
-                </Focusable>
-              );
-            })}
-          </div>
-          <div className="aa-note">{t("history.note")}</div>
-        </div>
-      )}
+                  {hist.slice(0, 8).map((h, i, arr) => {
+                    const older = arr.slice(i + 1).find((x) => x.kind === "ses");
+                    const updated = h.kind === "ses" && h.build && older?.build && older.build !== h.build;
+                    const key = `${h.at}|${h.kind}`;
+                    const open = openRow === key;
+                    const goalT = h.target ?? (h.preset ? goalFps(h.preset as PresetKey, dev) : null);
+                    return (
+                      <div key={key} className="aa-sesb">
+                      <Focusable onActivate={() => setOpenRow(open ? null : key)} onClick={() => setOpenRow(open ? null : key)}>
+                        <div className="aa-sesr">
+                          <span>{shortDate(h.at)}</span>
+                          {h.kind === "crash" ? (
+                            <span className="aa-crash">{t("m.crashed")}</span>
+                          ) : (
+                            <span>
+                              {PRESET_LABEL[h.preset as PresetKey] ?? t("measure.noProfile")}
+                              {goalT ? ` · ${t("m.obj", { fps: goalT })}` : ""}
+                            </span>
+                          )}
+                          <span className={h.kind === "ses" && goalT && (h.fps ?? 0) < goalT * 0.95 ? "aa-warn-t" : ""}>
+                            {h.kind === "ses" ? Math.round(h.fps ?? 0) : "—"}
+                          </span>
+                          <span>
+                            {h.kind === "ses" ? `${dec(h.w)} W` : "—"} {open ? "⌄" : "›"}
+                          </span>
+                        </div>
+                      </Focusable>
+                        {open && (
+                          <div className="aa-sesd">
+                            {h.kind === "crash" ? (
+                              <>
+                                {h.min < 2
+                                  ? t("history.atSec", { n: Math.round(h.min * 60) })
+                                  : t("history.atMin", { n: Math.round(h.min) })}
+                                {h.tool ? ` ${t("history.withTool", { tool: toolLabel(h.tool) })}` : ""} ·{" "}
+                                {(h.reasons ?? []).map((x) => tx(x)).join("; ")}
+                                <DialogButton className="aa-secondary aa-mt" onClick={() => setTab("juego")}>
+                                  {t("m.seeCompat")}
+                                </DialogButton>
+                              </>
+                            ) : (
+                              [
+                                t("m.d.min", { n: h.min }),
+                                h.low != null ? t("m.d.low", { low: dec(h.low) }) : "",
+                                h.temp ? t("history.temp", { t: h.temp, max: h.tmax }) : "",
+                                h.bat != null ? t("m.d.bat", { pct: h.bat }) : t("history.pluggedIn"),
+                                updated ? t("history.afterUpdate") : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       {tab === "juego" && (crashed || crashes?.works) && (
         <div className="aa-card aa-pane">
@@ -2421,6 +2194,24 @@ const CSS = `
 .aa-chip-on{background:#1a9fff;color:#fff;font-weight:600}
 .aa-chip.gpfocus{outline:2px solid #fff}
 .aa-read.gpfocus{outline:2px solid rgba(255,255,255,.55);outline-offset:1px}
+.aa-stats{display:flex;gap:6px}
+.aa-sub2{font-size:12px;font-weight:600;color:#9aa3b2;margin-top:4px}
+.aa-livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7ee0a0;margin-right:6px;vertical-align:middle}
+.aa-bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:64px;border-bottom:1px solid rgba(255,255,255,.12)}
+.aa-bars i{flex:1;border-radius:4px 4px 0 0;background:#4ea1ff;display:block}
+.aa-bars i.aa-lo{background:#f0b35a}
+.aa-bars-t{position:absolute;left:0;right:0;border-top:1px dashed rgba(255,255,255,.55)}
+.aa-bars-x{display:flex;gap:6px;font-size:10.5px;color:#9aa3b2}
+.aa-bars-x span{flex:1;text-align:center;white-space:nowrap;overflow:hidden}
+.aa-sesl{display:flex;flex-direction:column}
+.aa-sesr{display:grid;grid-template-columns:1fr 1.35fr .7fr .9fr;gap:4px;padding:6px 4px;font-size:12px;align-items:baseline}
+.aa-sesr>span:nth-child(n+3){text-align:right}
+.aa-sesh{color:#8b929a;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
+.aa-sesb{border-top:1px solid rgba(255,255,255,.06);border-radius:6px}
+.aa-sesb .gpfocus{background:rgba(255,255,255,.08);border-radius:6px}
+.aa-sesd{font-size:11px;color:#9aa3b2;padding:0 4px 8px;line-height:1.4}
+.aa-crash{color:#ff8f8f;font-weight:700}
+.aa-mt{margin-top:6px}
 .aa-hist{display:flex;flex-direction:column;gap:6px}
 .aa-hist-r{padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04)}
 .aa-hist-bad{background:rgba(255,170,60,.10)}

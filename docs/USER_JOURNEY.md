@@ -129,8 +129,8 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | **Graphics not editable** | The game keeps its settings where SweetSpot can't write them | Only the power and FPS rows, plus "This game's graphics can't be changed from here" |
 
 The panel saves the state it computed, so the library label, the game list and the launch notice say the same as the
-panel. The panel's tabs are Optimize, Measure (with the manual power controls that were their own tab) and
-Compatibility.
+panel. The panel's tabs are Optimize, Measure (read-only since Dec 18: no power controls; watts and FPS are set by
+Optimize, or by hand in Steam's Performance menu) and Compatibility.
 
 Rows SweetSpot doesn't know how to optimize yet are listed collapsed under "I don't know how to optimize these yet (3)";
 they don't count for the state, but the state line says how many there are (see **Optimized** in [Words](#words)).
@@ -416,9 +416,13 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 ## Tabs
 
 - **Optimize**: the journey above. Nothing else on its first screen.
-- **Measure**: averages of the game's sessions, the session being played (FPS, watts, temperature, live), FPS per
-  session against the target, and the list of sessions (date, priority · FPS, length, FPS, watts, temperature, battery used,
-  "after an update"). No manual tests: the old 2-minute lowest-watts test is gone, learning from sessions does it.
+- **Measure** (design v11, Dec 18; read-only): a line saying Optimize sets watts and FPS (Steam's Performance menu
+  to change them by hand); the session being played (FPS against the target, watts, processor temperature, battery
+  left at this rate; saved after 5 min); the sessions at the current priority and FPS target (minutes-weighted
+  averages, battery life on a full charge = capacity ÷ average draw, one bar per session against the target, a
+  "rough estimate" note under an hour); and the finished sessions in four columns (date, priority · target, average
+  FPS, draw), each opening to length, worst moments, temperature and battery used, crashes in red with a link to
+  Compatibility. No manual tests and no power controls: the lab and the watts slider are gone.
 - **Compatibility**: ProtonDB rating, Proton version and launch options, crash history, the settings file under
   "Advanced".
 

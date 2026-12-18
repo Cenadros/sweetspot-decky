@@ -58,8 +58,7 @@ for the rest it reads the game's own settings file and learns its options on you
   target it does reach.
 - **In-game warnings**: FPS below the target for a few minutes (the panel then shows what to change), high
   temperature or low battery.
-- **Measure**: FPS, power draw and temperature of every session, estimated battery life, and a power lab that finds the
-  fewest watts for your target (with the [Power Control](https://github.com/mengmeet/PowerControl) plugin).
+- **Measure**: FPS against your target, power draw and temperature of every session, and estimated battery life.
 - **Compatibility**: recommended Proton version and launch options, and a warning when a Proton version makes the game crash.
 - **Your games at a glance**: every game's state in the panel, and a label on each game's page.
 - **English and Spanish**, following Steam's language.
