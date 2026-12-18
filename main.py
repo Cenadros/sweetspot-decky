@@ -1048,7 +1048,11 @@ def _session_group(sessions: list, goal: str, fps: int) -> dict:
     rows = [r for r in sessions if r.get("min") and optimal.GOAL_OF_PRESET.get(r["preset"], r["preset"]) == goal
             and int(r.get("target") or _goal_fps(goal)) == int(fps)]
     m = sum(r["min"] for r in rows)
+    on_bat = [r for r in rows if r.get("bat") is not None and r["min"] >= 5]
+    mb = sum(r["min"] for r in on_bat)
     return {"n": len(rows), "min": m,
+            # measured battery use, whole device (screen included): % per hour over the sessions played on battery
+            "pct_h": round(sum(r["bat"] for r in on_bat) * 60 / mb, 1) if mb and sum(r["bat"] for r in on_bat) > 0 else None,
             "fps": round(sum(r["fps"] * r["min"] for r in rows) / m, 1) if m else None,
             "w": round(sum(r["w"] * r["min"] for r in rows) / m, 1) if m else None,
             "rows": [{"at": r["at"], "fps": r["fps"]} for r in sorted(rows, key=lambda r: r["at"])[-8:]]}
@@ -3436,6 +3440,8 @@ class Plugin:
             rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])
         if ses.get("learn"):
             rec.update(ses["learn"])  # goal, FPS target and power limit when played optimized
+        if not rec.get("target") and ses.get("target"):
+            rec["target"] = ses["target"]  # the FPS target it was played at, optimized or not (Measure groups by it)
         if ses.get("t_n"):
             rec["temp"] = round(ses["t_s"] / ses["t_n"])
             rec["tmax"] = round(ses["t_max"])

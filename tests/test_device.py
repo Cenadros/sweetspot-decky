@@ -495,7 +495,7 @@ def measure_tab_groups_by_priority_and_fps():
     main = import_main()
     auto = main._goal_fps("equilibrado")
     lst = [
-        {"preset": "equilibrado", "min": 10, "fps": 60, "w": 26, "at": "2026-12-17 22:37", "target": auto},
+        {"preset": "equilibrado", "min": 10, "fps": 60, "w": 26, "at": "2026-12-17 22:37", "target": auto, "bat": 8},
         {"preset": "equilibrado", "min": 10, "fps": 45, "w": 28, "at": "2026-12-15 09:30"},  # old: no target
         {"preset": "equilibrado", "min": 20, "fps": 40, "w": 20, "at": "2026-12-16 10:00", "target": 40},
         {"preset": "bateria", "min": 10, "fps": 40, "w": 12, "at": "2026-12-16 11:00", "target": 40},
@@ -504,6 +504,7 @@ def measure_tab_groups_by_priority_and_fps():
     g = main._session_group(lst, "equilibrado", auto)
     eq((g["n"], g["min"], g["fps"], g["w"]), (2, 20, 52.5, 27.0), "same priority and FPS, minutes-weighted")
     eq([r["at"][:10] for r in g["rows"]], ["2026-12-15", "2026-12-17"], "oldest first")
+    eq(g["pct_h"], 48.0, "8 % in 10 min on battery: 48 %/h, about 2 h on a full charge")
     eq(main._session_group(lst, "bateria", 40)["n"], 2, "Performance sessions count as Battery")
     eq(main._session_group(lst, "calidad", 60)["n"], 0)
     ses = {"fps": [[50, 40, 4, 100], [58, 47, 4, 300], [60, 50, 4, 330], [59, 48, 4, 360]], "apu_s": 52.0, "apu_n": 2, "t_max": 82.4}

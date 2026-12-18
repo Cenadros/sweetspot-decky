@@ -188,6 +188,7 @@ type Battery = {
   now_wh: number | null;
   pct: number | null;
   status: string;
+  power_w?: number | null;
   measured: Record<string, { w: number; min: number }>;
 };
 const getBattery = callable<[appid: number], Battery>("get_battery");
@@ -210,7 +211,7 @@ type HistItem = {
   target?: number | null;
 };
 type Regress = { preset: string; fps_before: number; fps_after: number; w_before: number; w_after: number; build: string };
-type SesGroup = { n: number; min: number; fps: number | null; w: number | null; rows: { at: string; fps: number }[] };
+type SesGroup = { n: number; min: number; fps: number | null; w: number | null; pct_h?: number | null; rows: { at: string; fps: number }[] };
 type Sessions = {
   presets: Record<string, SesAgg>;
   live: {
@@ -261,6 +262,7 @@ const getCrashes = callable<[appid: number], Crashes>("get_crashes");
 type LiveWarn = { kind: string; title: string; body: string };
 const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("live_check");
 const addFps = callable<[appid: number, avg: number, low: number, n: number], boolean>("add_fps");
+const BASE_W = 6; // screen, RAM, SSD…: what the APU reading leaves out, when no battery use was measured
 
 
 function fmtHours(h: number): string {
@@ -445,24 +447,7 @@ function Content() {
   }, []);
   const [autoMode, setAutoMode] = useState<boolean | null>(null);
   const [dev, setDev] = useState<Device | null>(deviceCache);
-  const [openRow, setOpenRow] = useState<number | null>(null); // the Measure tab's expanded session
-  // Measure tab: sessions at the current priority and FPS target, and the live session, refreshed every 30 s
-  useEffect(() => {
-    if (tab !== "medir" || !appid || !info) return;
-    const goal = PRESETS[presetIdx];
-    const fps = (info as any).fps_target ?? goalFps(goal, dev);
-    let alive = true;
-    const load = () =>
-      getSessions(appid, goal, fps)
-        .then((r) => alive && currentAppId() === appid && setSes(r))
-        .catch(() => {});
-    load();
-    const iv = setInterval(load, 30000);
-    return () => {
-      alive = false;
-      clearInterval(iv);
-    };
-  }, [tab, appid, presetIdx, (info as any)?.fps_target, dev, !!info]);
+  const [openRow, setOpenRow] = useState<string | null>(null); // the Measure tab's expanded session
   useEffect(() => {
     if (deviceCache) return;
     getDevice()
@@ -501,7 +486,7 @@ function Content() {
     setMeasured(m);
     setBattery(b);
     setLab(l as any);
-    setSes(se);
+    setSes((prev) => (se && !se.group && prev?.group ? { ...se, group: prev.group } : se));
     setCrashes(cr);
   };
 
@@ -527,6 +512,27 @@ function Content() {
   };
 
   const qamVisible = useQuickAccessVisible();
+  // Measure tab: sessions at the current priority and FPS target, and the live session, refreshed every 30 s
+  useEffect(() => {
+    if (tab !== "medir" || !appid || !info || !qamVisible) return;
+    const goal = PRESETS[presetIdx];
+    const fps = (info as any).fps_target ?? goalFps(goal, dev);
+    let alive = true;
+    const load = () =>
+      Promise.all([getSessions(appid, goal, fps), getBattery(appid).catch(() => null)])
+        .then(([r, b]) => {
+          if (!alive || currentAppId() !== appid) return;
+          setSes(r);
+          if (b) setBattery(b);
+        })
+        .catch(() => {});
+    load();
+    const iv = setInterval(load, 30000);
+    return () => {
+      alive = false;
+      clearInterval(iv);
+    };
+  }, [tab, appid, presetIdx, (info as any)?.fps_target, dev, !!info, qamVisible]);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
@@ -566,6 +572,7 @@ function Content() {
       setMeasured(null);
       setLab({});
       setSes(null);
+      setOpenRow(null);
       setCrashes(null);
     }
     reload(id, id !== appid);
@@ -1327,7 +1334,7 @@ function Content() {
         const grp = ses?.group ?? null;
         const fullWh = battery?.full_wh ?? null;
         const discharging = battery?.status === "Discharging";
-        const liveLeft = live?.w && discharging && battery?.now_wh ? battery.now_wh / live.w : null;
+        const liveLeft = discharging && battery?.power_w && battery?.now_wh ? battery.now_wh / battery.power_w : null; // whole-device drain
         const tgt = live?.target ?? recFps;
         const hist = ses?.history ?? [];
         const maxBar = Math.max(recFps ?? 0, ...(grp?.rows ?? []).map((r) => r.fps), 1);
@@ -1373,7 +1380,7 @@ function Content() {
                 <div className="aa-stats">
                   <Stat k={t("m.fpsAvg")} v={String(Math.round(grp.fps ?? 0))} />
                   <Stat k={t("m.useAvg")} v={`${Math.round(grp.w ?? 0)} W`} />
-                  {fullWh && grp.w ? <Stat k={t("m.full")} v={fmtHours(fullWh / grp.w)} /> : null}
+                  {grp.pct_h ? <Stat k={t("m.full")} v={fmtHours(100 / grp.pct_h)} /> : fullWh && grp.w ? <Stat k={t("m.full")} v={fmtHours(fullWh / (grp.w + BASE_W))} /> : null}
                 </div>
                 <div className="aa-sub2">{t("m.bars")}</div>
                 <div className="aa-bars">
@@ -1432,10 +1439,12 @@ function Content() {
                   {hist.slice(0, 8).map((h, i, arr) => {
                     const older = arr.slice(i + 1).find((x) => x.kind === "ses");
                     const updated = h.kind === "ses" && h.build && older?.build && older.build !== h.build;
-                    const open = openRow === i;
+                    const key = `${h.at}|${h.kind}`;
+                    const open = openRow === key;
                     const goalT = h.target ?? (h.preset ? goalFps(h.preset as PresetKey, dev) : null);
                     return (
-                      <Focusable key={i} className="aa-sesb" onActivate={() => setOpenRow(open ? null : i)}>
+                      <div key={key} className="aa-sesb">
+                      <Focusable onActivate={() => setOpenRow(open ? null : key)} onClick={() => setOpenRow(open ? null : key)}>
                         <div className="aa-sesr">
                           <span>{shortDate(h.at)}</span>
                           {h.kind === "crash" ? (
@@ -1453,6 +1462,7 @@ function Content() {
                             {h.kind === "ses" ? `${dec(h.w)} W` : "—"} {open ? "⌄" : "›"}
                           </span>
                         </div>
+                      </Focusable>
                         {open && (
                           <div className="aa-sesd">
                             {h.kind === "crash" ? (
@@ -1479,7 +1489,7 @@ function Content() {
                             )}
                           </div>
                         )}
-                      </Focusable>
+                      </div>
                     );
                   })}
                 </div>
@@ -2198,7 +2208,7 @@ const CSS = `
 .aa-sesr>span:nth-child(n+3){text-align:right}
 .aa-sesh{color:#8b929a;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
 .aa-sesb{border-top:1px solid rgba(255,255,255,.06);border-radius:6px}
-.aa-sesb.gpfocus{background:rgba(255,255,255,.08)}
+.aa-sesb .gpfocus{background:rgba(255,255,255,.08);border-radius:6px}
 .aa-sesd{font-size:11px;color:#9aa3b2;padding:0 4px 8px;line-height:1.4}
 .aa-crash{color:#ff8f8f;font-weight:700}
 .aa-mt{margin-top:6px}
