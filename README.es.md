@@ -94,14 +94,26 @@ Requisitos: SteamOS (modo juego) y [Decky Loader](https://github.com/SteamDeckHo
 
 ## Instalación
 
-SweetSpot no está en la tienda de Decky: se instala desde las [Releases](https://github.com/Cenadros/sweetspot-decky/releases/latest).
+SweetSpot no está en la tienda de Decky: se instala desde sus [versiones en GitHub](https://github.com/Cenadros/sweetspot-decky/releases/latest),
+directamente desde la consola.
 
-1. En Decky, abre *Ajustes → General* y activa el **Modo desarrollador**.
-2. Descarga `sweetspot.zip` de la última versión.
-3. En Decky, *Ajustes → Desarrollador → Instalar plugin desde ZIP* y elige el archivo.
-4. Abre el menú rápido (botón `···`): SweetSpot tiene su propia pestaña.
+1. En Decky (el icono del enchufe en el menú rápido), abre los ajustes (engranaje), *General*, y activa el
+   **Modo desarrollador**.
+2. Aparece la pestaña *Desarrollador* en los ajustes de Decky. En **Instalar plugin desde URL**, escribe
 
-Para actualizar, instala igual el zip de la nueva versión.
+   ```
+   https://github.com/Cenadros/sweetspot-decky/releases/latest/download/sweetspot.zip
+   ```
+
+   y pulsa *Instalar*; después confirma. Esa dirección lleva siempre a la última versión.
+3. Abre el menú rápido (botón `···`): SweetSpot tiene su propia pestaña.
+
+Sin conexión en la consola, descarga `sweetspot.zip` en otro dispositivo, cópialo y usa *Instalar plugin desde
+archivo ZIP* en la misma pestaña.
+
+**Para actualizar**: instala otra vez desde la misma dirección; se conservan tus ajustes, partidas y copias de
+seguridad (están fuera de la carpeta del plugin y, tras hacer una copia, se convierten solos al formato de la nueva
+versión).
 
 ## Desinstalación
 

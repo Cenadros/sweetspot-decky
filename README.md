@@ -93,14 +93,25 @@ Requirements: SteamOS (Game Mode) and [Decky Loader](https://github.com/SteamDec
 
 ## Installation
 
-SweetSpot is not in the Decky store: install it from the [Releases](https://github.com/Cenadros/sweetspot-decky/releases/latest).
+SweetSpot is not in the Decky store: it is installed from its [GitHub releases](https://github.com/Cenadros/sweetspot-decky/releases/latest),
+straight from the handheld.
 
-1. In Decky, open *Settings → General* and turn on **Developer mode**.
-2. Download `sweetspot.zip` from the latest release.
-3. In Decky, *Settings → Developer → Install plugin from ZIP* and pick the file.
-4. Open the Quick Access menu (`···` button): SweetSpot has its own tab.
+1. In Decky (the plug icon in the Quick Access menu), open the settings (gear), *General*, and turn on
+   **Developer mode**.
+2. A *Developer* tab appears in Decky's settings. In **Install Plugin from URL**, enter
 
-To update, install the new release's zip the same way.
+   ```
+   https://github.com/Cenadros/sweetspot-decky/releases/latest/download/sweetspot.zip
+   ```
+
+   and press *Install*, then confirm. That address always points to the latest release.
+3. Open the Quick Access menu (`···` button): SweetSpot has its own tab.
+
+Without network on the handheld, download `sweetspot.zip` on another device, copy it over and use *Install Plugin
+from ZIP* in the same tab instead.
+
+**Updating**: install the same address again; your settings, sessions and backups are kept (they live outside the
+plugin's folder, and are converted to the new version's format automatically, after a copy).
 
 ## Uninstalling
 
