@@ -114,6 +114,40 @@ def keeps_the_last_copies():
     eq(len(list((r / "migrations").glob("*.tar.gz"))), datastore.KEEP_SNAPSHOTS)
 
 
+@test
+def a_retry_reuses_the_first_copy():
+    s, r = dirs()
+    (s / "tune.json").write_text("{}")
+
+    def bad():
+        raise ValueError("boom")
+
+    datastore.migrate(s, r, [bad], "0.2.0", lambda m: None)
+    (s / "tune.json").write_text('{"changed": 1}')  # what a partly run step could leave
+    datastore.migrate(s, r, [bad], "0.2.0", lambda m: None)
+    snaps = list((r / "migrations").glob("*.tar.gz"))
+    eq(len(snaps), 1, "one copy, from before the first try")
+    eq(tarfile.open(snaps[0]).extractfile("settings/tune.json").read(), b"{}")
+
+
+@test
+def an_unreadable_file_does_not_block_the_copy():
+    s, r = dirs()
+    (s / "ok.json").write_text("{}")
+    bad = s / "root-owned.json"
+    bad.write_text("{}")
+    bad.chmod(0)
+    try:
+        ran, steps = recorder()
+        eq(datastore.migrate(s, r, steps, "0.2.0", lambda m: None), 2)
+        snaps = list((r / "migrations").glob("*"))
+        eq([p.suffix for p in snaps], [".gz"], "a finished archive, no .tmp left")
+        names = tarfile.open(snaps[0]).getnames()
+        assert "settings/ok.json" in names, names
+    finally:
+        bad.chmod(0o600)
+
+
 def run():
     ok = 0
     for f in TESTS:

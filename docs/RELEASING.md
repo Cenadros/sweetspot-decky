@@ -26,16 +26,26 @@ workflow publishes the section of the tagged version as the release notes, and f
 ## Saved data
 
 The data lives outside the plugin folder (Decky's `settings/sweetspot` and `data/sweetspot`), so updates keep it.
-When a change needs that data in another shape, add a migration instead of handling both shapes forever:
+When a change needs that data in another shape, add a migration:
 
-1. Write a function in `main.py` that converts the old shape, safe to run twice (a failed run is retried on the next
-   start).
-2. Append it to `DATA_STEPS`; never reorder or remove a step. Its position is the new data version.
-3. Add a test, and mention it in the release pull request.
+1. Write a function in `main.py` that converts the old shape. It must be safe to run twice (a failed run is retried
+   on the next start) and must not raise for one bad record: log it and go on, because a step that raises blocks
+   every later version too.
+2. Append it to `DATA_STEPS`; never reorder or remove a step. Its position is the new data version (a counter of
+   its own, unrelated to the plugin's version).
+3. Test it: `tests/test_device.py` shows how to import `main.py` with a stub `decky` (`import_main()`).
+4. Keep reading the old shape too where it costs little: data from an older SweetSpot installed over a newer one is
+   left as it is and not migrated again later.
 
-On start, `advisor/datastore.py` runs the steps newer than `settings/sweetspot/data_version.json`, after keeping a
-copy of both folders in `data/sweetspot/migrations/` (the last 3). Fresh installs start at the latest version;
-data from a newer SweetSpot is left alone.
+How it runs: on start, before the plugin answers any call from the panel, `advisor/datastore.py` compares
+`settings/sweetspot/data_version.json` with `DATA_STEPS` and runs the missing steps. Before the first one it
+keeps a copy of both folders in `data/sweetspot/migrations/<date>-v<old version>.tar.gz` (without the graphics
+`backups/`, which are copies already, and the downloadable `ludusavi.json.gz`); the last 3 copies are kept.
+Fresh installs start at the latest version.
+
+To restore a copy: uninstall nothing; stop Decky (`sudo systemctl stop plugin_loader`), extract the archive's
+`settings/` into `~/homebrew/settings/sweetspot/` and its `runtime/` into `~/homebrew/data/sweetspot/`, and start
+Decky again.
 
 ## Steps
 
