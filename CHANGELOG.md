@@ -23,6 +23,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Compatibility tab: recommended Proton and launch options, and crash warnings per Proton version.
 - Your games at a glance, and a label on each game's page.
 - English and Spanish, following Steam's language.
+- Tells you about new versions, with their notes in your language, and updates through Decky when you choose.
 
 ### Novedades
 
@@ -42,3 +43,5 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   la versión de Proton.
 - Tus juegos de un vistazo, y una etiqueta en la página de cada juego.
 - Inglés y español, según el idioma de Steam.
+- Te avisa de las versiones nuevas, con sus novedades en tu idioma, y se actualiza a través de Decky cuando tú
+  decides.

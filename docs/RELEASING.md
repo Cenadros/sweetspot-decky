@@ -25,6 +25,10 @@ as the release notes; the plugin shows the one in the player's language.
 - **Pre-release**: add `## [X.Y.Z-beta.N] - YYYY-MM-DD` with a copy of the Unreleased notes, and leave
   `## [Unreleased]` as it is, so the stable release still has all the notes.
 
+An item that players must read before updating (a change in behaviour, data that is reset) starts with
+`- **Important:** ` in English and `- **Importante:** ` in Spanish: the plugin's update window shows those in a
+highlighted box above the rest of the notes.
+
 Each version section has exactly those two `###` headings and nothing else (no `### Fixed`); items are `- ` bullets
 and may wrap onto indented lines. `python3 scripts/release_notes.py --check` checks every section, as `Check` does.
 
@@ -41,6 +45,21 @@ bash scripts/actualizar.sh --zip out/beta-<run id>/sweetspot.zip [--host NAME]
 
 It is never published, so the in-plugin updater never offers it. A pre-release tag (`vX.Y.Z-beta.N`) is for a build
 that other people should be able to install.
+
+## Testing an update
+
+The plugin checks `releases?per_page=30` on GitHub when it loads and offers the newest stable release with both
+`sweetspot.zip` and `sweetspot.zip.sha256`; pre-releases are never offered. To try the whole flow without
+publishing, serve a fake release from the handheld:
+
+1. Install a test build (a `-dev.N` version, as the `Beta` workflow makes): only test builds honour the override
+   below, so a release can never be pointed elsewhere by its settings file. Then build a zip with a higher version
+   in `package.json` (do not commit it), and write `sweetspot.zip.sha256` next to it with `sha256sum`.
+2. Write a `releases.json` with one release in GitHub's format (`tag_name`, `body`, `published_at`, `html_url`, and
+   `assets` with both files' `browser_download_url` pointing at `http://127.0.0.1:…`, the only host a test list may use), and serve the folder with
+   `python3 -m http.server 28765 --bind 127.0.0.1`.
+3. Add `"api": "http://127.0.0.1:28765/releases.json"` to `~/homebrew/settings/sweetspot/updater.json` and reload
+   the plugin. Remove it when done.
 
 ## Dependencies
 

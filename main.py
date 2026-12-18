@@ -5,6 +5,7 @@ Proton, launch options, graphics settings (editing the game's config files,
 with a backup) and FPS/TDP limits.
 """
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import ssl
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -90,7 +92,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, datastore, device, discovery, engines, keeper, learn, ludusavi, optimal, research, sensors  # noqa: E402
+from advisor import autoprofile, datastore, device, discovery, engines, keeper, learn, ludusavi, optimal, research, sensors, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -360,14 +362,21 @@ HTTP_TIMEOUT = 8
 
 # ---------------------------------------------------------------- utilities
 
-def _http_json(url: str):
+def _http_bytes(url: str, timeout: float = HTTP_TIMEOUT, limit: int = 32 << 20) -> bytes:
     # Decky ships its own Python without certificates: use the system's.
     ca = next((c for c in ("/etc/ssl/certs/ca-certificates.crt", "/etc/ca-certificates/extracted/tls-ca-bundle.pem")
                if os.path.exists(c)), None)
     ctx = ssl.create_default_context(cafile=ca)
     req = urllib.request.Request(url, headers={"User-Agent": "sweetspot-decky"})
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT, context=ctx) as r:
-        return json.loads(r.read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("response too large")
+    return data
+
+
+def _http_json(url: str):
+    return json.loads(_http_bytes(url).decode("utf-8"))
 
 
 def _library_paths() -> list[Path]:
@@ -1448,6 +1457,7 @@ LEARN_CLOSE_TIMEOUT_S = 120
 PRESET_ORDER = ("bateria", "equilibrado", "rendimiento", "calidad")
 LAUNCH_NOTICE_S = 8  # the game's own splash screens take the first seconds
 POWER_BASE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_base.json"  # limit from before SweetSpot changed it
+UPDATER_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "updater.json"  # updates: on/off, skipped version, pending install
 NOTICES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "notices.json"  # which first-launch / first-close notices were shown
 LEARN_QUIT_TIMEOUT_S = 75  # after Alt+F4 (it includes the 10 s the watcher waits for Wine to finish)
 
@@ -3474,6 +3484,87 @@ class Plugin:
         SESSIONS.write_text(json.dumps(d))
         decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
+
+    # ----- Updates (advisor/updater.py): GitHub releases, installed with Decky's own installer from the panel
+    def _upd_state(self) -> dict:
+        try:
+            return json.loads(UPDATER_FILE.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _upd_save(self, st: dict):
+        try:
+            _write_atomic(UPDATER_FILE, json.dumps(st))
+        except OSError as e:
+            decky.logger.error(f"Saving update state: {e}")
+
+    async def update_info(self, force: bool = False) -> dict:
+        """What the panel shows: this version, newer releases (checked once per plugin load, or now with force),
+        the version the player chose not to hear about, and whether an update just finished."""
+        st = self._upd_state()
+        current = _plugin_version()
+        just = None
+        if st.get("pending"):
+            if st["pending"] == current:
+                just = current  # the new version reports its own update, after the reload
+            if st["pending"] == current or not updater.newer_than(st["pending"], current):
+                st.pop("pending", None)
+                self._upd_save(st)
+        enabled = st.get("enabled", True)
+        out = {"current": current, "test": updater.is_test_build(current), "enabled": enabled,
+               "skip": st.get("skip"), "just_updated": just}
+        cache = getattr(self, "_upd_cache", None)
+        # A failed check (Steam often starts before the Wi-Fi) is tried again when the panel opens, at most every 2 min
+        stale = cache is not None and cache["error"] and time.time() - cache["at"] > 120
+        if (enabled or force) and (cache is None or force or stale):
+            # "api" in updater.json, honoured only by test builds: a local releases list to try an update end to end
+            # (docs/RELEASING.md). Never in a release: that file is writable without root and Decky installs as root.
+            test_api = st.get("api") if updater.is_test_build(current) else None
+            try:
+                releases = await asyncio.to_thread(_http_json, test_api or updater.API)
+                newer = updater.pending(releases, current, "http://127.0.0.1:" if test_api else updater.DOWNLOADS)
+                cache = {"newer": newer, "error": None, "at": int(time.time())}
+            except Exception as e:  # noqa: BLE001 — the panel says which, and offers to retry
+                decky.logger.info(f"Update check failed: {e}")
+                err = "github" if isinstance(e, (urllib.error.HTTPError, ValueError)) else "network"
+                cache = {"newer": (cache or {}).get("newer", []), "error": err, "at": int(time.time())}
+            self._upd_cache = cache
+        if cache:
+            out.update(newer=cache["newer"], error=cache["error"], checked_at=cache["at"])
+        return out
+
+    async def update_settings(self, enabled: bool | None = None, skip: str | None = None) -> bool:
+        st = self._upd_state()
+        if enabled is not None:
+            st["enabled"] = bool(enabled)
+        if skip is not None:
+            st["skip"] = skip or None
+        self._upd_save(st)
+        return True
+
+    async def update_prepare(self, version: str) -> dict:
+        """Downloads that release and checks it against its published hash before Decky is asked to install it,
+        so "no network" and "damaged download" can be told apart. Decky downloads and checks it again."""
+        rel = next((r for r in (getattr(self, "_upd_cache", None) or {}).get("newer", []) if r["version"] == version),
+                   None)
+        if not rel:
+            return {"ok": False, "error": "unknown"}
+        try:
+            sha = updater.parse_sha((await asyncio.to_thread(_http_bytes, rel["sha_url"])).decode("utf-8", "replace"))
+            # a whole-download limit too: urllib's timeout is per read, a trickling link would never end
+            blob = await asyncio.wait_for(asyncio.to_thread(_http_bytes, rel["zip"], 60), 180)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.info(f"Update {version}: download failed: {e}")
+            return {"ok": False, "error": "network"}
+        got = hashlib.sha256(blob).hexdigest()
+        if not sha or got != sha:
+            decky.logger.warning(f"Update {version}: hash mismatch ({got} vs {sha})")
+            return {"ok": False, "error": "corrupt"}
+        st = self._upd_state()
+        st["pending"] = version
+        self._upd_save(st)
+        decky.logger.info(f"Update {version}: downloaded and checked, handing it to Decky")
+        return {"ok": True, "url": rel["zip"], "sha256": sha, "version": version}
 
     async def get_sessions(self, appid: int, goal: str | None = None, fps: int | None = None) -> dict:
         """Per-profile average of recorded sessions (weighted by minutes); with goal and fps, also the sessions played

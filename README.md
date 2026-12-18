@@ -115,10 +115,11 @@ Desktop Mode, open decky.xyz in the browser, download the installer, run it and 
 If the handheld has no internet, download `sweetspot.zip` on another device, copy it to the handheld (USB stick,
 microSD card…) and use *Install Plugin from ZIP File* in the same tab: it opens a file browser to choose it.
 
-**Updating**: Decky doesn't announce new versions of plugins installed this way; see the
-[releases page](https://github.com/Cenadros/sweetspot-decky/releases). To update, install from the same address
-again and accept when Decky asks to reinstall. Your settings, your session history and the backups of your games'
-settings are kept; SweetSpot backs them up before adapting them to the new version.
+**Updating**: SweetSpot tells you itself. When a new version is out, a card under the tabs (and in "Your games")
+shows it, with its notes in your language; "Update" downloads it, checks it and hands it to Decky, which asks you to
+confirm. It never updates on its own, and not while a game is running. Your settings, your session history and the
+backups of your games' settings are kept; SweetSpot backs them up before adapting them to the new version. You can
+also install from the same address again, as above.
 
 ## Uninstalling
 
@@ -144,7 +145,9 @@ When it starts as root, SweetSpot:
 SweetSpot doesn't send your data anywhere. It only looks up:
 
 - **ProtonDB** (`protondb.com`), for each game's compatibility rating;
-- the **Ludusavi manifest** (GitHub), to know where each game stores its settings.
+- the **Ludusavi manifest** (GitHub), to know where each game stores its settings;
+- **GitHub releases**, when SweetSpot starts or when you check, to tell you about new versions of SweetSpot. It only reads the
+  list of releases; turn it off with "Tell me about new versions" in "Your games".
 
 "Research this game" is optional and only runs when you press it: it uses your own Claude Code (installed on the
 handheld) in a safe mode limited to web search, and sends only the game's name, its engine and the names of its

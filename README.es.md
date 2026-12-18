@@ -117,11 +117,11 @@ modo escritorio, abre decky.xyz en el navegador, descarga el instalador, ejecút
 Si la consola no tiene conexión, descarga `sweetspot.zip` en otro dispositivo, cópialo a la consola (memoria USB,
 tarjeta microSD…) y usa *Instalar plugin desde archivo ZIP* en la misma pestaña: se abre un explorador para elegirlo.
 
-**Para actualizar**: Decky no avisa de las versiones nuevas de los plugins instalados así; míralas en la
-[página de versiones](https://github.com/Cenadros/sweetspot-decky/releases). Para actualizar, instala otra vez desde
-la misma dirección y acepta cuando Decky pregunte si quieres reinstalar. Se conservan tus ajustes, el historial de
-tus partidas y las copias de seguridad de la configuración de tus juegos; SweetSpot hace una copia antes de
-adaptarlos a la nueva versión.
+**Para actualizar**: SweetSpot te avisa él mismo. Cuando sale una versión nueva, una tarjeta bajo las pestañas (y en
+«Tus juegos») la muestra con sus novedades en tu idioma; «Actualizar» la descarga, la comprueba y se la pasa a Decky,
+que te pide confirmación. Nunca se actualiza solo, ni con un juego abierto. Se conservan tus ajustes, tu historial de
+partidas y las copias de seguridad de la configuración de tus juegos; SweetSpot hace una copia antes de adaptarlos a
+la versión nueva. También puedes volver a instalar desde la misma dirección, como arriba.
 
 ## Desinstalación
 
@@ -147,7 +147,9 @@ Al arrancar como root, SweetSpot:
 SweetSpot no envía datos tuyos a ningún sitio. Solo consulta:
 
 - **ProtonDB** (`protondb.com`), para la valoración de compatibilidad de cada juego;
-- el **manifiesto de Ludusavi** (GitHub), para saber dónde guarda cada juego su configuración.
+- el **manifiesto de Ludusavi** (GitHub), para saber dónde guarda cada juego su configuración;
+- las **versiones de GitHub**, al arrancar SweetSpot o cuando lo compruebas, para avisarte de versiones nuevas de SweetSpot. Solo
+  lee la lista de versiones; puedes apagarlo con «Avisar de versiones nuevas» en «Tus juegos».
 
 «Investigar este juego» es opcional y solo se ejecuta cuando lo pulsas: usa tu propio Claude Code (instalado en la
 consola) en un modo seguro limitado a buscar en la web, y solo envía el nombre del juego, su motor y los nombres de
