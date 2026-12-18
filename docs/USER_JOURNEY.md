@@ -358,7 +358,7 @@ the gamepad, no tick marks). Changing anything recomputes "Optimal" at once. A n
 from it: "the screen will run at 47 Hz" (Deck; 50 Hz for 25 FPS), or "may stutter on this screen: below 40 FPS it
 can't adjust its refresh rate; 30 or 40 FPS run smoothly" (Deck LCD at 31–39 FPS, where no multiple fits). The header says the state and, under it,
 "Balanced · 50 FPS", plus "reaches 46" when a processor-limited game misses its target; the processor note's button
-("Lower to 45 FPS") says it turns Automatic FPS off. Notices, the library label ("Optimized · 50 FPS"), the list and the
+("Lower to 45 FPS") says it turns Automatic FPS off; it sets the game's FPS limit right away (since Dec 18; with Power Control's Auto-TDP, its FPS target too), the power limit waits for Optimize. A session whose FPS limit changed while playing doesn't count for learning. Notices, the library label ("Optimized · 50 FPS"), the list and the
 Measure tab's sessions (columns Date, Goal, Average FPS, Use) always write "FPS".
 
 ## Making sure the game uses them

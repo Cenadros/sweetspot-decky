@@ -2407,6 +2407,9 @@ class Plugin:
         """FPS limit for this game, kept in Steam's per-game profile: written now if the game is on screen, else
         when it next opens."""
         cap = int(fps) if fps else None
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is not None and cap != _fps_now(appid):
+            ses["mixed"] = True  # played at two FPS limits: the session can't tell how either one does
         _set_last(appid, fps_cap=cap)
         dev = device.detect()
         if dev.get("refresh_min") and (cap or (_get_last(appid) or {}).get("steam", {}).get("refresh")):
@@ -3654,7 +3657,7 @@ class Plugin:
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
-                ses["learn"] = await asyncio.to_thread(self._learn_context, appid)
+                ses["learn"] = {} if ses.get("mixed") else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
         try:
