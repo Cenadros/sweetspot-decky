@@ -62,6 +62,9 @@ Fixed rule: everything is per game, never global, and nothing is applied automat
 - live_check(appid, fps) from the 30 s sampling; _live_warnings: FPS < 90% of target averaged over 3 min; Tctl ≥ 94 °C for ~2 min;
   with an hours target, if it won't be reached; battery ≤ 20%. Once per session; nothing in the first 3 minutes or during the lab.
 - Toast; tapping it opens SweetSpot (Profile, or Power if it's temperature). Still needs to be seen in a real session.
+- Dec 18 (seen in a real session, Galactic Racer on the Ally): tapping the FPS toast did nothing and the panel showed
+  nothing. Now the text says where to look, opening from Notifications waits for Decky to close the menu, and the panel
+  shows a card with the proposal while the game is open (USER_JOURNEY.md, owner decision 13). Hours warning removed.
 
 ## Phase 3 — Detect crashes and fix them  ✓ done (Dec 14)
 - ✓ Signals: crash reporter processes (CrashReportClient, winedbg, WerFault…), Unity/Unreal logs written during the session,

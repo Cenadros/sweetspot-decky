@@ -313,6 +313,8 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
     if el < 180:  # initial loading and menus don't count
         return out
     T = ses.get("target")
+    if T and ses.get("cap") and ses["cap"] < T:
+        T = None  # the FPS limit is below the target (not optimized): running at the limit is no fault
     if fps:
         ring = ses.setdefault("live_fps", [])
         ring.append(float(fps))
@@ -322,6 +324,9 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
             avg = sum(ring) / len(ring)  # most samples below: not a single dip
             if avg < T * 0.9:
                 warned.append("fps")
+                # What the panel offers while the game stays open: the highest stop below the target it does reach
+                lower = max((x for x in FPS_LADDER if x < T and x <= avg), default=None)
+                ses["live_warn"] = {"kind": "fps", "avg": round(avg, 1), "target": T, "fps": lower}
                 out.append({"kind": "fps", "title": tr("warn.fps.title", fps=round(avg), target=T),
                             "body": tr("warn.fps.body")})
     if temp is not None:
@@ -332,13 +337,7 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
                         "body": tr("warn.temp.body")})
     if bat.get("status") == "Discharging" and bat.get("power_w") and bat.get("now_wh"):
         left = bat["now_wh"] / bat["power_w"]
-        gh = ses.get("goal_h")
-        played = el / 3600
-        if gh and "goal" not in warned and played > 0.25 and played + left < gh - 0.25:
-            warned.append("goal")
-            out.append({"kind": "goal", "title": tr("warn.goal.title", hours=f"{gh:g}"),
-                        "body": tr("warn.goal.body", left=_fmt_h(left), played=_fmt_h(played))})
-        elif (bat.get("pct") or 100) <= LIVE_BAT_PCT and "bat" not in warned:
+        if (bat.get("pct") or 100) <= LIVE_BAT_PCT and "bat" not in warned:
             warned.append("bat")
             out.append({"kind": "bat", "title": tr("warn.bat.title", pct=round(bat["pct"])),
                         "body": tr("warn.bat.body", left=_fmt_h(left))})
@@ -2288,6 +2287,7 @@ class Plugin:
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
+            "live": self._live_info(appid),  # the in-game FPS warning of the session still open
             "research": {
                 "available": bool(RESEARCH_LOCAL.exists() and profile and profile.get("capture")
                                   and research.claude_bin(str(HOME))),
@@ -3215,7 +3215,28 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or ses.get("lab"):
             return []
-        return _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
+        ses["cap"] = _fps_now(appid)
+        out = _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
+        for w in out:
+            decky.logger.info(f"Live warning {appid}: {w['kind']} {ses.get('live_warn') if w['kind'] == 'fps' else ''}")
+        return out
+
+    async def dismiss_live(self, appid: int) -> bool:
+        """«Leave it»: the in-game proposal leaves the panel for the rest of the session (learning still sees it)."""
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is None or not ses.get("live_warn"):
+            return False
+        ses["live_warn"] = None
+        return True
+
+    def _live_info(self, appid: int) -> dict | None:
+        """The in-game FPS warning still open in this session, for the panel; nolimit: no power limit below the maximum."""
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        lw = (ses or {}).get("live_warn")
+        if not lw:
+            return None
+        limit, hi = _steam_or_saved(appid, self._power_backend()), device.detect()["tdp_range"][1]
+        return {**lw, "nolimit": limit is None or limit >= hi}
 
     def _learn_context(self, appid: int) -> dict:
         """What a session was played with, when it counts for learning: the game optimized for its goal (graphics,
@@ -3579,7 +3600,6 @@ class Plugin:
         profile = _load_profile(appid)
         ses = self._sessions[appid]
         ses["target"] = (((profile or {}).get("presets") or {}).get(ses["preset"]) or {}).get("target_fps")
-        ses["goal_h"] = ((_get_last(appid) or {}).get("goal") or {}).get("hours")
         spec = (profile or {}).get("capture")
         LEARN_DIR.mkdir(parents=True, exist_ok=True)
         if spec:

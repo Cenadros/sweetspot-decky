@@ -11,11 +11,9 @@ _lang = "es"
 ES = {
     # Live warnings during a game
     "warn.fps.title": "Va a {fps} FPS (objetivo {target})",
-    "warn.fps.body": "Lleva unos minutos por debajo. Pulsa y te propongo qué cambiar: menos gráficos, más W u otro objetivo.",
+    "warn.fps.body": "Lleva unos minutos por debajo. Abre SweetSpot en el menú ··· para ver qué cambiar.",
     "warn.temp.title": "Procesador a {temp} °C",
     "warn.temp.body": "Lleva un rato muy caliente y puede empezar a frenarse. Bajar el TDP unos W o los gráficos lo alivia; revisa que las rejillas no estén tapadas.",
-    "warn.goal.title": "No llegarás a las {hours} h",
-    "warn.goal.body": "A este ritmo quedan {left} (llevas {played}). Pulsa para ver una opción que gaste menos.",
     "warn.bat.title": "Batería al {pct} %",
     "warn.bat.body": "A este ritmo quedan unos {left}.",
     # Errors returned to the UI
@@ -74,11 +72,9 @@ ES = {
 
 EN = {
     "warn.fps.title": "Running at {fps} FPS (target {target})",
-    "warn.fps.body": "It's been below target for a few minutes. Tap and I'll suggest what to change: lower graphics, more W or another target.",
+    "warn.fps.body": "It's been below target for a few minutes. Open SweetSpot in the ··· menu to see what to change.",
     "warn.temp.title": "CPU at {temp} °C",
     "warn.temp.body": "It's been running very hot for a while and may start throttling. Lowering the TDP a few W or the graphics helps; make sure the vents aren't blocked.",
-    "warn.goal.title": "You won't reach {hours} h",
-    "warn.goal.body": "At this rate {left} left ({played} played). Tap to see an option that uses less power.",
     "warn.bat.title": "Battery at {pct}%",
     "warn.bat.body": "At this rate about {left} left.",
     "err.researchDisabled": "Research isn't enabled on this device",

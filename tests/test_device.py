@@ -466,6 +466,30 @@ def fps_target_per_game_and_stops():
     eq(main._even_refresh(40, {"refresh_min": 45, "max_hz": 90}), 80, "OLED: 40 FPS at 80 Hz")
 
 
+@test
+def live_fps_warning_kept_for_the_panel():
+    main = import_main()
+    bat = {"status": "Charging"}
+    ses = {"target": 60}
+    for f in (52, 50, 51, 49, 52, 51):
+        out = main._live_warnings(ses, 600, f, 70, bat)
+    eq([w["kind"] for w in out], ["fps"], "warned once, at the 6th sample")
+    eq(ses["live_warn"], {"kind": "fps", "avg": 50.8, "target": 60, "fps": 45}, "offers the stop below that it reaches")
+    eq(main._live_warnings(ses, 630, 50, 70, bat), [], "once per session")
+    ses = {"target": 60}
+    for f in (29, 28, 27, 29, 28, 29):
+        main._live_warnings(ses, 600, f, 70, bat)
+    eq(ses["live_warn"]["fps"], None, "nothing to lower to below 30")
+    ses = {"target": 40}
+    for f in (31, 32, 33, 31, 32, 33):
+        main._live_warnings(ses, 600, f, 70, bat)
+    eq(ses["live_warn"]["fps"], 30, "40 → 30")
+    ses = {"target": 120, "cap": 60}
+    for f in (60,) * 6:
+        out = main._live_warnings(ses, 600, f, 70, bat)
+    eq(out, [], "capped below the target: no FPS warning")
+
+
 def run():
     failed = 0
     for fn in TESTS:
