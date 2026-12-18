@@ -69,6 +69,7 @@ for the rest it reads the game's own settings file and learns its options on you
   <tr>
     <td align="center"><img src="assets/screenshots/en/optimize.png" alt="Optimize" width="200"><br><sub><b>Optimize</b> tab: the priority; "reaches 56" is the measured average</sub></td>
     <td align="center"><img src="assets/screenshots/en/graphics.png" alt="Graphics" width="200"><br><sub><b>Graphics</b> (Optimize tab): every setting at its optimal value</sub></td>
+    <td align="center"><img src="assets/screenshots/en/measure.png" alt="Measure" width="200"><br><sub><b>Measure</b> tab: your sessions at the current target, battery life</sub></td>
     <td align="center"><img src="assets/screenshots/en/compat.png" alt="Compatibility" width="200"><br><sub><b>Compatibility</b> tab: Proton and stability</sub></td>
     <td align="center"><img src="assets/screenshots/en/list.png" alt="Your games" width="200"><br><sub><b>Your games</b>, with no game selected</sub></td>
   </tr>

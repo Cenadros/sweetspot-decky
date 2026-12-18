@@ -40,7 +40,7 @@ import {
   pdcWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
-import { LabResult, LabState, labState, onLab, fpsWindows } from "./lab";
+import { LabResult, fpsWindows } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import {
   FaCheck,
@@ -433,18 +433,11 @@ function Content() {
   const [lab, setLab] = useState<Record<string, LabResult>>({});
   const [ses, setSes] = useState<Sessions | null>(null);
   const [crashes, setCrashes] = useState<Crashes | null>(null);
-  const [tab, setTabState] = useState<TabKey>(labState().running ? "medir" : lastTab);
+  const [tab, setTabState] = useState<TabKey>(lastTab);
   const setTab = (t: TabKey) => {
     lastTab = t;
     setTabState(t);
   };
-  const [labSt, setLabSt] = useState<LabState>(labState());
-  useEffect(() => {
-    const off = onLab(setLabSt);
-    return () => {
-      off();
-    };
-  }, []);
   const [autoMode, setAutoMode] = useState<boolean | null>(null);
   const [dev, setDev] = useState<Device | null>(deviceCache);
   const [openRow, setOpenRow] = useState<string | null>(null); // the Measure tab's expanded session
@@ -997,7 +990,7 @@ function Content() {
   };
   const tabMarks: Partial<Record<TabKey, boolean>> = {
     perfil: !optimizedNow && nTodo > 0,
-    medir: (labSt.running && labSt.appid === appid) || !!ses?.regress,
+    medir: !!ses?.regress,
     juego: crashed || !!((p?.proton && !protonOk && !recMissing) || (recLaunch && !launchOk)),
   };
 
@@ -2362,7 +2355,7 @@ async function sampleSession(appid: number) {
   try {
     await new Promise((r) => setTimeout(r, 60000)); // let the initial loading pass
     while ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid)) {
-      if (!labState().running && Number((Router as any).MainRunningApp?.appid) === appid) {
+      if (Number((Router as any).MainRunningApp?.appid) === appid) {
         // 4 s of FPS with our own reader (Panel as fallback)
         const f = await fpsWindows(appid, 4);
         let avg: number | null = null;

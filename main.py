@@ -2897,12 +2897,6 @@ class Plugin:
         last = g["history"][-1] if g["history"] else None
         return {"last": last, "works": g["works"], "bad_tools": bad, "history": g["history"][-5:]}
 
-    async def lab_active(self, appid: int, on: bool) -> bool:
-        ses = getattr(self, "_sessions", {}).get(int(appid))
-        if ses is not None:
-            ses["lab"] = bool(on)
-        return True
-
     async def add_fps(self, appid: int, avg: float, low: float, n: int) -> bool:
         """FPS sample for the current session (the frontend takes it from Power Control)."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
@@ -3488,16 +3482,6 @@ class Plugin:
             return json.loads(LAB_FILE.read_text()).get(str(appid), {})
         except Exception:
             return {}
-
-    async def save_lab(self, appid: int, preset: str, result: dict) -> bool:
-        try:
-            d = json.loads(LAB_FILE.read_text())
-        except Exception:
-            d = {}
-        d.setdefault(str(appid), {})[preset] = result
-        LAB_FILE.write_text(json.dumps(d, indent=1, ensure_ascii=False))
-        decky.logger.info(f"Lab {appid}/{preset}: best {result.get('best')} W, target {result.get('target')}")
-        return True
 
     async def get_battery(self, appid: int) -> dict:
         """Battery and measured power draw for this game per profile (average W, minutes)."""
