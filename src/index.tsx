@@ -1248,7 +1248,10 @@ function Content() {
               </div>
               {note.fps ? (
                 <>
-                  <DialogButton onClick={() => doFpsTarget(note.fps!)}>{t("v9.lower", { fps: note.fps })}</DialogButton>
+                  <DialogButton onClick={async () => {
+                    doFpsTarget(note.fps!);
+                    await doFpsCap(note.fps!); // the FPS limit now too, not only at Optimize
+                  }}>{t("v9.lower", { fps: note.fps })}</DialogButton>
                   <div className="aa-note">{t("v9.lower.hint", { fps: note.fps })}</div>
                 </>
               ) : null}
@@ -1261,7 +1264,10 @@ function Content() {
                 {note.fps ? t("v9.reach.body", { avg: Math.round(note.avg ?? 0), fps: note.fps }) : t("v9.reach.bodyMin", { avg: Math.round(note.avg ?? 0) })}
               </div>
               {note.fps ? (
-                <DialogButton className="aa-primary" onClick={() => doFpsTarget(note.fps!)}>
+                <DialogButton className="aa-primary" onClick={async () => {
+                    doFpsTarget(note.fps!);
+                    await doFpsCap(note.fps!); // the FPS limit now too, not only at Optimize
+                  }}>
                   {t("v9.lower", { fps: note.fps })}
                 </DialogButton>
               ) : null}
