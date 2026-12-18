@@ -90,7 +90,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, device, discovery, engines, keeper, learn, ludusavi, optimal, research, sensors  # noqa: E402
+from advisor import autoprofile, datastore, device, discovery, engines, keeper, learn, ludusavi, optimal, research, sensors  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -1662,19 +1662,41 @@ def _migrate_applied():
             appid = int(lf.name.split(".")[0])
         except ValueError:
             continue
-        preset = (_get_last(appid) or {}).get("preset")
-        if not preset or _applied_file(appid).exists():
-            continue
-        files = (((_load_profile(appid) or {}).get("presets") or {}).get(preset) or {}).get("files") or []
-        if not files:
-            continue
-        rec = {"preset": preset, "at": 0, "migrated": True, "known": {},
-               "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
-                            "label": c.get("setting") or c.get("label") or c["key"]} for c in files]}
-        rec["known"] = {r["gkey"]: str(r["now"]) for r in _compare_applied(appid, rec) if not r["kept"]}
-        _save_applied(appid, rec)
-        decky.logger.info(f"Rebuilt the applied record of {appid} ({preset}, {len(files)} settings, "
-                          f"{len(rec['known'])} already different)")
+        try:  # one game's broken files must not block the migration of the rest
+            preset = (_get_last(appid) or {}).get("preset")
+            if not preset or _applied_file(appid).exists():
+                continue
+            files = (((_load_profile(appid) or {}).get("presets") or {}).get(preset) or {}).get("files") or []
+            if not files:
+                continue
+            rec = {"preset": preset, "at": 0, "migrated": True, "known": {},
+                   "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
+                                "label": c.get("setting") or c.get("label") or c["key"]} for c in files]}
+            rec["known"] = {r["gkey"]: str(r["now"]) for r in _compare_applied(appid, rec) if not r["kept"]}
+            _save_applied(appid, rec)
+            decky.logger.info(f"Rebuilt the applied record of {appid} ({preset}, {len(files)} settings, "
+                              f"{len(rec['known'])} already different)")
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Rebuilding the applied record of {appid}: {e}")
+
+
+# Data migrations, oldest first: DATA_STEPS[0] brings the data to version 1 (see advisor/datastore.py).
+# Append new steps at the end; never reorder or remove one. Each must be safe to run twice.
+DATA_STEPS = [
+    _migrate_applied,  # v1: rebuild the applied records deleted before v0.2
+]
+
+
+def _plugin_version() -> str:
+    try:
+        return json.loads((PLUGIN_DIR / "package.json").read_text()).get("version") or "?"
+    except (OSError, ValueError):
+        return "?"
+
+
+def _migrate_data() -> int:
+    return datastore.migrate(Path(decky.DECKY_PLUGIN_SETTINGS_DIR), Path(decky.DECKY_PLUGIN_RUNTIME_DIR),
+                             DATA_STEPS, _plugin_version(), decky.logger.info)
 
 
 # -------------------------------------------------------------------- plugin
@@ -3746,9 +3768,10 @@ class Plugin:
         if CAP_MARK.exists():  # left over from an older version that set gamescope's limit itself
             _gamescope_cap(0)
         try:
-            await asyncio.to_thread(_migrate_applied)
+            # On the event loop on purpose: no call from the panel is served until the data is in its new shape
+            _migrate_data()
         except Exception as e:
-            decky.logger.error(f"Migrating applied records: {e}")
+            decky.logger.error(f"Migrating saved data: {e}")
         try:
             running = _running_appids()
             for f in LEARN_DIR.glob("*.orig.json") if LEARN_DIR.exists() else []:
