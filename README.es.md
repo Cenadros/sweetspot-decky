@@ -147,6 +147,8 @@ bash scripts/package.sh    # crea out/sweetspot.zip
 puerto 8080); con `--host NOMBRE` instala en otra consola por SSH (con clave). Los perfiles de cada juego están en [`profiles/`](profiles); los textos de la interfaz, en
 [`src/i18n/`](src/i18n), y los del backend, en [`py_modules/advisor/i18n.py`](py_modules/advisor/i18n.py). Las notas de
 diseño y el registro de pruebas (en inglés) están en [`docs/`](docs).
+Tests: `python3 tests/test_<nombre>.py` (scripts sin pytest). Publicar versiones: [`docs/RELEASING.md`](docs/RELEASING.md) y
+[`CHANGELOG.md`](CHANGELOG.md) (en inglés).
 
 ## Créditos y licencia
 
