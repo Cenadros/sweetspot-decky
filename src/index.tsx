@@ -145,6 +145,8 @@ interface GameInfo {
   >;
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
   tune?: Record<string, { dir?: "up" | "down" | "undo"; note?: { kind: "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
+  /** The in-game FPS warning of the session still open (main.py, _live_warnings) */
+  live?: { kind: "fps"; avg: number; target: number; fps: number | null; nolimit: boolean } | null;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
   /** Spanish → UI-language map for this game's profile/setting text (empty in Spanish). */
   i18n?: Record<string, string>;
@@ -161,6 +163,7 @@ const setPanelState = callable<[appid: number, state: PanelState], boolean>("set
 const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_goal");
 // The game's FPS target (one per game); null: Automatic FPS, the priority's
 const setFpsTarget = callable<[appid: number, fps: number | null], boolean>("set_fps_target");
+const dismissLive = callable<[appid: number], boolean>("dismiss_live");
 // Optimize with the game open: graphics are written by the backend as soon as it has fully closed
 const queueGraphics = callable<[appid: number, preset: string | null], boolean>("queue_graphics");
 // Decimals in the UI locale
@@ -997,7 +1000,10 @@ function Content() {
     !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
   const note = info.tune?.[preset]?.note;
   const tuneDir = info.tune?.[preset]?.dir;
-  const stateChip: [string, Tone] = optimizedNow
+  const live = info.live?.kind === "fps" ? info.live : null;
+  const stateChip: [string, Tone] = live && optimizedNow
+    ? [t("v10.live.chip", { fps: live.target }), "warn"]
+    : optimizedNow
     ? [t("v8.state.optimized"), "ok"]
     : improve
     ? [t("v8.state.improve"), "info"]
@@ -1019,8 +1025,9 @@ function Content() {
       ? `${t("v8.fps.limit")}: ${(info as any).fps_cap?.value ?? "—"} → ${recFps}`
       : "";
   // The target missed: what it does reach (the learning note's average, else the last sessions')
-  const reachAvg =
-    (note?.kind === "cpu_limited" || note?.kind === "cant_reach") && note.avg
+  const reachAvg = live
+    ? live.avg
+    : (note?.kind === "cpu_limited" || note?.kind === "cant_reach") && note.avg
       ? note.avg
       : sesNow && recFps && sesNow.fps < recFps * 0.95
       ? sesNow.fps
@@ -1197,7 +1204,41 @@ function Content() {
               </div>
             </div>
           )}
-          {optimizedNow && note?.kind === "cpu_limited" && (
+          {live && (
+            <div className="aa-card aa-pane aa-live">
+              <span className="aa-sub">{t("v10.live.title", { fps: live.target })}</span>
+              <div className="aa-note">
+                {live.fps
+                  ? t("v10.live.body", { avg: Math.round(live.avg), lower: live.fps })
+                  : t("v10.live.bodyNoLower", { avg: Math.round(live.avg) })}
+                {live.nolimit ? ` ${t("v10.live.noPower")}` : ""}
+              </div>
+              {live.fps ? (
+                <>
+                  <DialogButton
+                    onClick={async () => {
+                      await dismissLive(appid).catch(() => {});
+                      doFpsTarget(live.fps!);
+                      await doFpsCap(live.fps!); // the game's FPS limit now, as the card says (not only at Optimize)
+                    }}
+                  >
+                    {t("v9.lower", { fps: live.fps })}
+                  </DialogButton>
+                  <div className="aa-note">{t("v10.live.hint")}</div>
+                </>
+              ) : null}
+              <DialogButton
+                onClick={async () => {
+                  await dismissLive(appid).catch(() => {});
+                  await reload(appid);
+                }}
+              >
+                {t("v10.live.leave")}
+              </DialogButton>
+              <div className="aa-note">{t("v10.live.leaveHint", { fps: live.target })}</div>
+            </div>
+          )}
+          {!live && optimizedNow && note?.kind === "cpu_limited" && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.cpu.title")}</span>
               <div className="aa-note">
@@ -1213,7 +1254,7 @@ function Content() {
               ) : null}
             </div>
           )}
-          {optimizedNow && note?.kind === "cant_reach" && (
+          {!live && optimizedNow && note?.kind === "cant_reach" && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.reach.title", { fps: note.target, device: dev?.name ?? "" })}</span>
               <div className="aa-note">
@@ -2423,6 +2464,7 @@ const CSS = `
 .aa-state-line{font-size:12px;color:#b8bcbf;line-height:1.3}
 .aa-goal-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .aa-goal-hint{font-size:11px;color:#8b929a;text-align:right}
+.aa-live{box-shadow:inset 0 0 0 1px rgba(240,179,90,.45)}
 .aa-cap{display:block;font-size:11px;color:#8b929a;margin-top:6px}
 .aa-goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
 .aa-goalbtn{display:flex;flex-direction:column;gap:2px;padding:8px 6px;border-radius:8px;background:#23262e;border:1px solid #2f333c;font-size:12px;line-height:1.25}
@@ -2533,7 +2575,8 @@ async function sampleSession(appid: number) {
             duration: 10000,
             onClick: () => {
               lastTab = w.kind === "temp" ? "energia" : "perfil";
-              openAllyTab();
+              // From the Notifications list Decky closes the side menu right after this: open it once that's done
+              setTimeout(openAllyTab, 300);
             },
           } as any);
         }

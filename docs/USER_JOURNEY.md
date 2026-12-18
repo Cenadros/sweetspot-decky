@@ -114,6 +114,8 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | Notice at launch | First time: "Learning Spider-Man…". Later: goal and status ("Battery 40 ✓" or "not optimized") |
 | Library page of the game | A small SweetSpot label in a neutral colour (it informs, it doesn't nag): "Not optimized", "Optimized · Battery 40 ✓", "Improvement available", "Learning…"; opens the panel |
 | Panel, game closed or running | The table, the goal, the state, Optimize |
+| Warning while playing | Once per session, when the game stays under 90% of its FPS target for about 3 minutes (not when its FPS limit is below the target): "Galactic Racer: running at 51 FPS (target 60). Open SweetSpot in the ··· menu to see what to change." The toast can't be tapped in game, so it says where to look; from the Notifications list it opens the panel |
+| Panel, after that warning, game still running | State "Doesn't reach 60" and a card: the next FPS stop below what it reaches ("Lower to 45 FPS", applied right away), why there is no "more watts" when it already runs at full power, and "Leave it" (learning sees the session at close, as always) |
 | Panel, no game | The list of games with their state. A game the panel hasn't looked at yet is "Not checked" (only its graphics are known; power and FPS aren't), never "Optimized" |
 
 ## States
@@ -452,6 +454,8 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
     Steam allows (25 FPS → 50 Hz, OLED 40 FPS → 80 Hz) instead of warning about stutter; the warning stays only
     where no multiple fits (LCD 31–39 FPS). Found by the blind review of the code (the OLED's Battery 40 FPS ran at
     90 Hz).
+13. (Dec 18) An in-game warning must lead somewhere: its text says where to look, and the panel keeps its proposal
+    while the game is open (design v10). The hours warning is removed with the hours goal.
 
 ## Must be tested
 
