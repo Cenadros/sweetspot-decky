@@ -7,7 +7,7 @@
 **El punto dulce de cada juego en tu consola portátil con SteamOS: los mejores ajustes gráficos para los FPS y la batería que quieres.**
 
 [![Licencia: GPL-3.0](https://img.shields.io/github/license/Cenadros/sweetspot-decky)](LICENSE)
-[![Última versión](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky?include_prereleases&label=versi%C3%B3n)](https://github.com/Cenadros/sweetspot-decky/releases)
+[![Última versión](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky?label=versi%C3%B3n)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Descargas](https://img.shields.io/github/downloads/Cenadros/sweetspot-decky/total?label=descargas)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Decky Loader](https://img.shields.io/badge/Decky%20Loader-plugin-1a9fff)](https://github.com/SteamDeckHomebrew/decky-loader)
 
@@ -94,7 +94,7 @@ Requisitos: SteamOS (modo juego) y [Decky Loader](https://github.com/SteamDeckHo
 
 ## Instalación
 
-SweetSpot no está en la tienda de Decky: se instala desde las [Releases](https://github.com/Cenadros/sweetspot-decky/releases).
+SweetSpot no está en la tienda de Decky: se instala desde las [Releases](https://github.com/Cenadros/sweetspot-decky/releases/latest).
 
 1. En Decky, abre *Ajustes → General* y activa el **Modo desarrollador**.
 2. Descarga `sweetspot.zip` de la última versión.

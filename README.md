@@ -7,7 +7,7 @@
 **The sweet spot for every game on your SteamOS handheld: the best graphics settings for the FPS and battery you want.**
 
 [![License: GPL-3.0](https://img.shields.io/github/license/Cenadros/sweetspot-decky)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky?include_prereleases)](https://github.com/Cenadros/sweetspot-decky/releases)
+[![Latest release](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Downloads](https://img.shields.io/github/downloads/Cenadros/sweetspot-decky/total)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Decky Loader](https://img.shields.io/badge/Decky%20Loader-plugin-1a9fff)](https://github.com/SteamDeckHomebrew/decky-loader)
 
@@ -93,7 +93,7 @@ Requirements: SteamOS (Game Mode) and [Decky Loader](https://github.com/SteamDec
 
 ## Installation
 
-SweetSpot is not in the Decky store: install it from the [Releases](https://github.com/Cenadros/sweetspot-decky/releases).
+SweetSpot is not in the Decky store: install it from the [Releases](https://github.com/Cenadros/sweetspot-decky/releases/latest).
 
 1. In Decky, open *Settings → General* and turn on **Developer mode**.
 2. Download `sweetspot.zip` from the latest release.

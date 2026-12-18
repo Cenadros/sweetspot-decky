@@ -1,7 +1,7 @@
 # Releasing SweetSpot
 
 SweetSpot is not on the Decky store; it is published as GitHub releases. Every release is a tag on `main`, built
-and published by `.github/workflows/release.yml`.
+and published by `.github/workflows/release.yml`. Users install the `sweetspot.zip` of the latest release.
 
 ## Versions
 
@@ -11,31 +11,65 @@ and published by `.github/workflows/release.yml`.
 - **minor** (0.3.0): new features or UI changes.
 - **major** (1.0.0): a change that needs the user to do something, or drops a supported device.
 
-A suffix (`0.3.0-beta.1`) makes it a pre-release: test builds for our own handhelds before the stable one.
+A suffix (`0.3.0-beta.1`) makes it a pre-release: a test build, not shown as the latest release.
+
+## Changelog
+
+Every pull request that users will notice adds a line under `## [Unreleased]` in `CHANGELOG.md`. The release
+workflow publishes the section of the tagged version as the release notes, and fails if it is missing or empty.
+
+- **Stable release**: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]`
+  above it. If there were betas of this version, delete their sections: the stable notes already list everything.
+- **Pre-release**: add `## [X.Y.Z-beta.N] - YYYY-MM-DD` with a copy of the Unreleased notes, and leave
+  `## [Unreleased]` as it is, so the stable release still has all the notes.
 
 ## Steps
 
-1. Every change goes through a pull request; `Check` (type-check, build, tests on Python 3.11 and 3.14) must pass.
-   Each PR that users will notice adds a line under `## [Unreleased]` in `CHANGELOG.md`.
-2. Release PR, from an up-to-date `main`:
-   - `package.json`: the new version.
-   - `CHANGELOG.md`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]`
-     above it. Pre-releases get their own section too (`## [0.3.0-beta.1]`).
-3. Test the release build on both handhelds (`scripts/package.sh`, then `sweetspot-actualizar --sin-compilar`, and
-   with `--host` on the Deck), in real gameplay for anything about FPS or power.
-4. Merge, then tag the merge commit and push the tag:
+1. Every change goes through a pull request; the `Check` workflow (type-check, build, tests on Python 3.11 and 3.14)
+   must pass.
+2. Release pull request, on a branch such as `release/vX.Y.Z` from an up-to-date `main`: the new version in
+   `package.json` and the changelog as above.
+3. Test the build on the handhelds you have, in real gameplay for anything about FPS or power:
 
    ```bash
-   git checkout main && git pull
-   git tag -a vX.Y.Z -m "SweetSpot X.Y.Z" && git push origin vX.Y.Z
+   python3 -I tools/build_ludusavi.py      # once: the settings-location index the package needs (needs PyYAML)
+   bash scripts/package.sh                 # out/sweetspot.zip; fails if something the plugin needs is missing
+   bash scripts/actualizar.sh --no-build   # installs it here; add --host NAME for another handheld over SSH
    ```
 
-5. The workflow checks that the tag matches `package.json` and that the changelog has notes for it, runs the checks,
-   builds `sweetspot.zip` with its `.sha256`, and publishes the release.
+   `actualizar.sh` needs Steam running with CEF remote debugging on port 8080 (Decky: *Settings → Developer → Allow
+   remote CEF debugging*), and for `--host`, SSH key authentication to that handheld.
+4. Merge the release pull request, then tag **its merge commit** (not whatever `main` points to later) and push the
+   tag:
+
+   ```bash
+   git fetch origin
+   git tag -a vX.Y.Z <merge-commit-sha> -m "SweetSpot X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+5. The workflow checks that the tag is on `main`, matches `package.json` and has notes; runs the checks; builds the
+   settings-location index from the current Ludusavi manifest; packages `sweetspot.zip` with its `.sha256`; and
+   publishes the release.
+6. Check the result: the run is green in the *Actions* tab, the release page has `sweetspot.zip` and
+   `sweetspot.zip.sha256`, and the published zip installs and opens on a handheld (Decky: *Install plugin from ZIP*,
+   or from its URL). That is the build users get, not the local one from step 3.
 
 ## If something goes wrong
 
-- The workflow failed before publishing: fix it in a PR, delete the tag (`git push origin :vX.Y.Z`,
-  `git tag -d vX.Y.Z`) and tag again.
-- A published release is broken: never replace its zip. Publish a fixed patch version; meanwhile mark the broken
-  one as a pre-release so it stops being "latest", and users can reinstall the previous zip from its release page.
+- **A step failed for a passing reason** (network, GitHub): *Re-run failed jobs* in the Actions tab.
+- **The workflow failed because of the code or the changelog**: fix it in a pull request, then move the tag:
+
+  ```bash
+  gh release delete vX.Y.Z --yes          # only if a partial release was left behind; keeps the tag
+  git push origin :vX.Y.Z && git tag -d vX.Y.Z
+  ```
+
+  and tag the fixed commit again (step 4).
+- **A published release is broken**: never replace its zip. Point users back to the previous one and publish a fixed
+  patch version:
+
+  ```bash
+  gh release edit vX.Y.Z --prerelease     # stops being the latest release
+  gh release edit vPREVIOUS --latest
+  ```
