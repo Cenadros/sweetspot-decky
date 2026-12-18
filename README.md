@@ -7,7 +7,7 @@
 **The sweet spot for every game on your SteamOS handheld: the best graphics settings for the FPS and battery you want.**
 
 [![License: GPL-3.0](https://img.shields.io/github/license/Cenadros/sweetspot-decky)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky?include_prereleases)](https://github.com/Cenadros/sweetspot-decky/releases)
+[![Latest release](https://img.shields.io/github/v/release/Cenadros/sweetspot-decky)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Downloads](https://img.shields.io/github/downloads/Cenadros/sweetspot-decky/total)](https://github.com/Cenadros/sweetspot-decky/releases)
 [![Decky Loader](https://img.shields.io/badge/Decky%20Loader-plugin-1a9fff)](https://github.com/SteamDeckHomebrew/decky-loader)
 
@@ -93,7 +93,7 @@ Requirements: SteamOS (Game Mode) and [Decky Loader](https://github.com/SteamDec
 
 ## Installation
 
-SweetSpot is not in the Decky store: install it from the [Releases](https://github.com/Cenadros/sweetspot-decky/releases).
+SweetSpot is not in the Decky store: install it from the [Releases](https://github.com/Cenadros/sweetspot-decky/releases/latest).
 
 1. In Decky, open *Settings → General* and turn on **Developer mode**.
 2. Download `sweetspot.zip` from the latest release.
@@ -145,6 +145,8 @@ bash scripts/package.sh    # creates out/sweetspot.zip
 `scripts/actualizar.sh` builds and installs on the handheld in one step (needs Steam with CEF debugging enabled on
 port 8080); `--host NAME` installs on another handheld over SSH (key auth). Per-game profiles live in [`profiles/`](profiles); UI texts are in [`src/i18n/`](src/i18n) and backend
 messages in [`py_modules/advisor/i18n.py`](py_modules/advisor/i18n.py). Design notes and test logs are in [`docs/`](docs).
+Tests: `python3 tests/test_<name>.py` (plain scripts, no pytest). Releases: [`docs/RELEASING.md`](docs/RELEASING.md) and
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Credits and license
 

@@ -1,0 +1,59 @@
+# Pushing a tag vX.Y.Z (or vX.Y.Z-beta.N) builds sweetspot.zip and publishes it as a GitHub release.
+# Tags with a suffix after the version are published as pre-releases. See docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Tag matches package.json
+        run: |
+          V=$(node -p 'require("./package.json").version')
+          [ "v$V" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but package.json says $V"; exit 1; }
+      - name: Tag is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: Notes from CHANGELOG.md
+        run: python3 -I scripts/release_notes.py "${GITHUB_REF_NAME#v}" > notes.md
+      - run: pnpm install --frozen-lockfile
+      - run: npx tsc --noEmit -p . --skipLibCheck
+      - name: Tests
+        run: for f in tests/test_*.py; do echo "== $f"; python3 "$f" || exit 1; done
+      - name: Settings-location index (Ludusavi manifest, fresh for each release)
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 -I tools/build_ludusavi.py
+          curl -fsSL https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/LICENSE \
+            -o py_modules/advisor/data/ludusavi-manifest.LICENSE
+      - name: Package
+        run: |
+          scripts/package.sh
+          cd out && sha256sum sweetspot.zip > sweetspot.zip.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""; case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" out/sweetspot.zip out/sweetspot.zip.sha256 \
+            --title "SweetSpot ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag $PRE

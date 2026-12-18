@@ -1,0 +1,44 @@
+# Type-check, build and run the tests on every pull request and on main.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npx tsc --noEmit -p . --skipLibCheck
+      - run: pnpm build
+
+  backend:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Decky Loader bundles its own Python: 3.11 on older loaders, 3.14 on current ones
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tests
+        run: for f in tests/test_*.py; do echo "== $f"; python3 "$f" || exit 1; done
