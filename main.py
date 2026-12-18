@@ -1042,6 +1042,35 @@ def _timeline(appid: int, sessions: list) -> list:
     return items[:12]
 
 
+def _session_group(sessions: list, goal: str, fps: int) -> dict:
+    """The sessions played at a priority and FPS target (older ones without a target count at the priority's
+    automatic FPS): minutes-weighted averages and each session's FPS, oldest first (the last 8)."""
+    rows = [r for r in sessions if r.get("min") and optimal.GOAL_OF_PRESET.get(r["preset"], r["preset"]) == goal
+            and int(r.get("target") or _goal_fps(goal)) == int(fps)]
+    m = sum(r["min"] for r in rows)
+    return {"n": len(rows), "min": m,
+            "fps": round(sum(r["fps"] * r["min"] for r in rows) / m, 1) if m else None,
+            "w": round(sum(r["w"] * r["min"] for r in rows) / m, 1) if m else None,
+            "rows": [{"at": r["at"], "fps": r["fps"]} for r in sorted(rows, key=lambda r: r["at"])[-8:]]}
+
+
+def _live_stats(ses: dict) -> dict:
+    """The session being played so far: median FPS, its low (10th percentile), watts and temperature."""
+    smp = [x for x in ses.get("fps") or [] if x[3] >= WARMUP_S] or ses.get("fps") or []
+    out: dict = {"fps": None, "low": None, "w": None, "temp": None, "tmax": None}
+    if smp:
+        avgs, lows = sorted(x[0] for x in smp), sorted(x[1] for x in smp)
+        out["fps"] = round(avgs[len(avgs) // 2], 1)
+        out["low"] = min(lows[len(lows) // 10], out["fps"])
+    if ses.get("apu_n"):
+        out["w"] = round(ses["apu_s"] / ses["apu_n"], 1)
+    t = _apu_temp()
+    out["temp"] = round(t) if t else None
+    if ses.get("t_max"):
+        out["tmax"] = round(ses["t_max"])
+    return out
+
+
 def _regression(sessions: list):
     """Did the game's latest update lower FPS with the same profile? (≥10 min before and after)"""
     by: dict = {}
@@ -3424,8 +3453,9 @@ class Plugin:
         decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
 
-    async def get_sessions(self, appid: int) -> dict:
-        """Per-profile average of recorded sessions (weighted by minutes)."""
+    async def get_sessions(self, appid: int, goal: str | None = None, fps: int | None = None) -> dict:
+        """Per-profile average of recorded sessions (weighted by minutes); with goal and fps, also the sessions played
+        at that priority and FPS target ("group", the Measure tab); "live" is the session being played."""
         try:
             lst = json.loads(SESSIONS.read_text()).get(str(appid), [])
         except Exception:
@@ -3442,8 +3472,10 @@ class Plugin:
         cur = getattr(self, "_sessions", {}).get(int(appid))
         live = None
         if cur:
-            live = {"preset": cur["preset"], "min": round(_played(cur) / 60), "samples": len(cur["fps"])}
-        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst)}
+            live = {"preset": cur["preset"], "min": round(_played(cur) / 60), "samples": len(cur["fps"]),
+                    "target": cur.get("target"), **_live_stats(cur)}
+        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst),
+                "group": _session_group(lst, goal, fps) if goal and fps else None}
 
     async def get_lab(self, appid: int) -> dict:
         try:
