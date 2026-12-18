@@ -15,13 +15,38 @@ A suffix (`0.3.0-beta.1`) makes it a pre-release: a test build, not shown as the
 
 ## Changelog
 
-Every pull request that users will notice adds a line under `## [Unreleased]` in `CHANGELOG.md`. The release
-workflow publishes the section of the tagged version as the release notes, and fails if it is missing or empty.
+Every pull request that users will notice adds one item under `## [Unreleased]` in `CHANGELOG.md`, in both
+`### What's new` (English) and `### Novedades` (Spanish): the `Check` workflow fails if a language is missing or the
+two have different numbers of items. The release workflow publishes the tagged version's section, both languages,
+as the release notes; the plugin shows the one in the player's language.
 
 - **Stable release**: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]`
   above it. If there were betas of this version, delete their sections: the stable notes already list everything.
 - **Pre-release**: add `## [X.Y.Z-beta.N] - YYYY-MM-DD` with a copy of the Unreleased notes, and leave
   `## [Unreleased]` as it is, so the stable release still has all the notes.
+
+Each version section has exactly those two `###` headings and nothing else (no `### Fixed`); items are `- ` bullets
+and may wrap onto indented lines. `python3 scripts/release_notes.py --check` checks every section, as `Check` does.
+
+## Test builds
+
+To try a branch on a handheld without releasing anything: *Actions → Beta build → Run workflow*, pick the branch.
+The run keeps `sweetspot.zip` as an artifact for 14 days, versioned `X.Y.(Z+1)-dev.N` (above the current release,
+so going back to a release is a deliberate reinstall):
+
+```bash
+gh run download <run id> -n sweetspot-beta -D out/beta-<run id>
+bash scripts/actualizar.sh --zip out/beta-<run id>/sweetspot.zip [--host NAME]
+```
+
+It is never published, so the in-plugin updater never offers it. A pre-release tag (`vX.Y.Z-beta.N`) is for a build
+that other people should be able to install.
+
+## Dependencies
+
+Actions are pinned to a commit (with the version in a comment) so a changed tag upstream can't alter a release.
+Dependabot opens weekly pull requests to update them and the npm packages; merge them like any other PR, after
+`Check` passes.
 
 ## Saved data
 

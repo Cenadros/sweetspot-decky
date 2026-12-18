@@ -1,0 +1,26 @@
+# Weekly pull requests to update the pinned GitHub Actions (by commit) and the npm dependencies, grouped to keep
+# the noise down, and only for releases at least a week old.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      # match the React that Steam's UI ships, not the newest
+      - dependency-name: "@types/react"
+      - dependency-name: "@types/react-dom"
