@@ -1,14 +1,14 @@
 # Changelog
 
-All notable changes to SweetSpot. Versions follow [Semantic Versioning](https://semver.org/); each section below
-is published as the notes of its GitHub release (see [docs/RELEASING.md](docs/RELEASING.md)).
+All notable changes to SweetSpot. Versions follow [Semantic Versioning](https://semver.org/). Each version has the
+same notes in English (`### What's new`) and Spanish (`### Novedades`): they are published as its GitHub release
+notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## [Unreleased]
 
-First public release.
+### What's new
 
-### Added
-
+- First public release.
 - Optimal graphics per game: each setting as you have it and its optimal value for your handheld, written into the
   game's own config file after a backup, with "Restore my settings" to bring yours back.
 - Games without a built-in profile are learned on the device; "Research this game" can prepare one with Claude
@@ -23,3 +23,22 @@ First public release.
 - Compatibility tab: recommended Proton and launch options, and crash warnings per Proton version.
 - Your games at a glance, and a label on each game's page.
 - English and Spanish, following Steam's language.
+
+### Novedades
+
+- Primera versión pública.
+- Gráficos óptimos para cada juego: cada ajuste como lo tienes y su valor óptimo para tu consola, escritos en el
+  archivo de configuración del propio juego tras una copia, con «Restaurar mis ajustes» para recuperar los tuyos.
+- Los juegos sin perfil incluido se aprenden en la consola; «Investigar este juego» puede prepararle uno con Claude
+  (opcional).
+- Prioridad (Batería, Equilibrado, Imagen) y objetivo de FPS para cada juego, con FPS automáticos.
+- Límites de potencia y de FPS guardados en los ajustes de rendimiento por juego del propio Steam; en la Steam Deck la
+  frecuencia de la pantalla sigue a los FPS.
+- Aprende de tus partidas: tras dos partidas parecidas propone un único cambio pequeño, y un objetivo de FPS más bajo
+  cuando lo que frena al juego es el procesador.
+- Avisos durante la partida: FPS por debajo del objetivo, temperatura alta y batería baja.
+- Pestaña Medir: la partida en curso, tus partidas al objetivo actual y la autonomía.
+- Pestaña Compatibilidad: versión de Proton y opciones de lanzamiento recomendadas, y avisos de cierres por versión de
+  Proton.
+- Tus juegos de un vistazo, y una etiqueta en la página de cada juego.
+- Inglés y español, según el idioma de Steam.
