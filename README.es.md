@@ -70,6 +70,7 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   <tr>
     <td align="center"><img src="assets/screenshots/es/optimize.png" alt="Optimizar" width="200"><br><sub>Pestaña <b>Optimizar</b>: la prioridad; «llega a 56» es la media medida</sub></td>
     <td align="center"><img src="assets/screenshots/es/graphics.png" alt="Gráficos" width="200"><br><sub><b>Gráficos</b> (pestaña Optimizar): cada ajuste en su valor óptimo</sub></td>
+    <td align="center"><img src="assets/screenshots/es/measure.png" alt="Medir" width="200"><br><sub>Pestaña <b>Medir</b>: tus partidas al objetivo actual y la autonomía</sub></td>
     <td align="center"><img src="assets/screenshots/es/compat.png" alt="Compatibilidad" width="200"><br><sub>Pestaña <b>Compatibilidad</b>: Proton y estabilidad</sub></td>
     <td align="center"><img src="assets/screenshots/es/list.png" alt="Tus juegos" width="200"><br><sub><b>Tus juegos</b>, sin ningún juego elegido</sub></td>
   </tr>
