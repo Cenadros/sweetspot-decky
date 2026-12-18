@@ -743,6 +743,18 @@ function Content() {
       if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
     }, fps == null ? 0 : 600);
   };
+  // "Lower to N FPS" from a card: target and the game's FPS limit at once, no debounce (no window where they differ).
+  // With Power Control's Auto-TDP its FPS target moves too, or it would hold the limit at the old one.
+  const doLowerNow = async (fps: number) => {
+    clearTimeout(fpsTimer.current);
+    const seq = ++fpsSeq.current;
+    setFpsDraft(fps);
+    await setFpsTarget(appid, fps).catch(() => {});
+    if (pdc?.own && pdc.auto) await doSaveTdp(pdc.watts, fps, true);
+    if (capOk) await setFpsCap(appid, fps).catch(() => {});
+    await reload(appid);
+    if (fpsSeq.current === seq) setFpsDraft(undefined);
+  };
   const doRestoreMine = () =>
     showModal(
       <ConfirmModal
@@ -1218,8 +1230,7 @@ function Content() {
                   <DialogButton
                     onClick={async () => {
                       await dismissLive(appid).catch(() => {});
-                      doFpsTarget(live.fps!);
-                      await doFpsCap(live.fps!); // the game's FPS limit now, as the card says (not only at Optimize)
+                      await doLowerNow(live.fps!);
                     }}
                   >
                     {t("v9.lower", { fps: live.fps })}
@@ -1249,8 +1260,7 @@ function Content() {
               {note.fps ? (
                 <>
                   <DialogButton onClick={async () => {
-                    doFpsTarget(note.fps!);
-                    await doFpsCap(note.fps!); // the FPS limit now too, not only at Optimize
+                    await doLowerNow(note.fps!);
                   }}>{t("v9.lower", { fps: note.fps })}</DialogButton>
                   <div className="aa-note">{t("v9.lower.hint", { fps: note.fps })}</div>
                 </>
@@ -1265,8 +1275,7 @@ function Content() {
               </div>
               {note.fps ? (
                 <DialogButton className="aa-primary" onClick={async () => {
-                    doFpsTarget(note.fps!);
-                    await doFpsCap(note.fps!); // the FPS limit now too, not only at Optimize
+                    await doLowerNow(note.fps!);
                   }}>
                   {t("v9.lower", { fps: note.fps })}
                 </DialogButton>
