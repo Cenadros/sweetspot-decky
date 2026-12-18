@@ -94,14 +94,34 @@ Requisitos: SteamOS (modo juego) y [Decky Loader](https://github.com/SteamDeckHo
 
 ## Instalación
 
-SweetSpot no está en la tienda de Decky: se instala desde las [Releases](https://github.com/Cenadros/sweetspot-decky/releases/latest).
+SweetSpot no está en la tienda de Decky: se instala desde sus [versiones en GitHub](https://github.com/Cenadros/sweetspot-decky/releases/latest),
+directamente desde la consola. Necesita [Decky Loader](https://decky.xyz): si no lo tienes, instálalo antes (en el
+modo escritorio, abre decky.xyz en el navegador, descarga el instalador, ejecútalo y vuelve al modo juego).
 
-1. En Decky, abre *Ajustes → General* y activa el **Modo desarrollador**.
-2. Descarga `sweetspot.zip` de la última versión.
-3. En Decky, *Ajustes → Desarrollador → Instalar plugin desde ZIP* y elige el archivo.
-4. Abre el menú rápido (botón `···`): SweetSpot tiene su propia pestaña.
+1. Pulsa el botón `···` (menú rápido), abre la pestaña de Decky (el icono del enchufe), pulsa el engranaje de arriba
+   a la derecha, después *General*, y activa el **Modo desarrollador**. Puedes dejarlo activado; desactivarlo solo
+   oculta la pestaña del paso siguiente.
+2. En los ajustes de Decky, abre la nueva pestaña *Desarrollador*. Selecciona el campo **Instalar plugin desde URL**
+   (se abre el teclado en pantalla) y escribe esta dirección tal cual, con mayúsculas incluidas:
 
-Para actualizar, instala igual el zip de la nueva versión.
+   ```
+   https://github.com/Cenadros/sweetspot-decky/releases/latest/download/sweetspot.zip
+   ```
+
+   Es más fácil en el modo escritorio: abre esta página en el navegador, copia la dirección y pégala en Decky con
+   Steam abierto.
+3. Pulsa *Instalar*. Decky pregunta si quieres instalar SweetSpot: elige *Instalar*. En unos segundos aparece en la
+   lista de plugins de Decky. Si Decky muestra un error, la dirección está mal escrita o la consola no tiene internet.
+4. Vuelve a abrir el menú rápido: SweetSpot está en la pestaña de Decky.
+
+Si la consola no tiene conexión, descarga `sweetspot.zip` en otro dispositivo, cópialo a la consola (memoria USB,
+tarjeta microSD…) y usa *Instalar plugin desde archivo ZIP* en la misma pestaña: se abre un explorador para elegirlo.
+
+**Para actualizar**: Decky no avisa de las versiones nuevas de los plugins instalados así; míralas en la
+[página de versiones](https://github.com/Cenadros/sweetspot-decky/releases). Para actualizar, instala otra vez desde
+la misma dirección y acepta cuando Decky pregunte si quieres reinstalar. Se conservan tus ajustes, el historial de
+tus partidas y las copias de seguridad de la configuración de tus juegos; SweetSpot hace una copia antes de
+adaptarlos a la nueva versión.
 
 ## Desinstalación
 
