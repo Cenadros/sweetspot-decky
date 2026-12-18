@@ -28,17 +28,17 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 - Primera versión pública.
 - Gráficos óptimos para cada juego: cada ajuste como lo tienes y su valor óptimo para tu consola, escritos en el
-  archivo de configuración del propio juego tras una copia, con «Restaurar mis ajustes» para recuperar los tuyos.
+  archivo de configuración del propio juego tras hacer una copia de seguridad, con «Restaurar mis ajustes» para recuperar los tuyos.
 - Los juegos sin perfil incluido se aprenden en la consola; «Investigar este juego» puede prepararle uno con Claude
   (opcional).
 - Prioridad (Batería, Equilibrado, Imagen) y objetivo de FPS para cada juego, con FPS automáticos.
 - Límites de potencia y de FPS guardados en los ajustes de rendimiento por juego del propio Steam; en la Steam Deck la
-  frecuencia de la pantalla sigue a los FPS.
+  frecuencia de actualización de la pantalla se ajusta a los FPS.
 - Aprende de tus partidas: tras dos partidas parecidas propone un único cambio pequeño, y un objetivo de FPS más bajo
   cuando lo que frena al juego es el procesador.
 - Avisos durante la partida: FPS por debajo del objetivo, temperatura alta y batería baja.
-- Pestaña Medir: la partida en curso, tus partidas al objetivo actual y la autonomía.
-- Pestaña Compatibilidad: versión de Proton y opciones de lanzamiento recomendadas, y avisos de cierres por versión de
-  Proton.
+- Pestaña Medir: la partida en curso, tus partidas con el objetivo actual y la autonomía.
+- Pestaña Compatibilidad: versión de Proton y opciones de lanzamiento recomendadas, y avisos de cierres inesperados según
+  la versión de Proton.
 - Tus juegos de un vistazo, y una etiqueta en la página de cada juego.
 - Inglés y español, según el idioma de Steam.

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds SweetSpot and installs it into Decky with a single command (Game Mode, or Desktop with Steam running).
 # Usage: sweetspot-actualizar                    (build from the project and install here)
-#        sweetspot-actualizar --sin-compilar     (alias: --no-build; install the existing out/sweetspot.zip)
+#        sweetspot-actualizar --sin-compilar     (alias: --no-build; repackage without building the frontend)
+#        sweetspot-actualizar --zip PATH         (install that zip as it is, e.g. a beta build from CI)
 #        sweetspot-actualizar --host NAME        (install on another handheld over SSH; NAME is an ssh host,
 #                                                 e.g. one from ~/.ssh/config. Needs key auth and, there,
 #                                                 Decky's "Allow remote CEF debugging")
@@ -13,10 +14,12 @@ CDP="$DIR/tools/cdp/eval.mjs"
 
 BUILD=1
 HOST=""
+GIVEN_ZIP=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --sin-compilar|--no-build) BUILD=0 ;;
     --host) HOST="${2:?--host needs an ssh host}"; shift ;;
+    --zip) GIVEN_ZIP="$(readlink -f "${2:?--zip needs a path}")"; BUILD=0; shift ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac
   shift
@@ -49,13 +52,17 @@ fi
 curl -s --max-time 3 "http://localhost:$CDP_PORT/json" >/dev/null \
   || { echo "Steam is not running with CEF debugging on ${HOST:-this machine}:8080"; exit 1; }
 
-if [[ $BUILD == 1 ]]; then
-  echo "· Building…"
-  (cd "$DIR" && pnpm run build >/dev/null 2>&1) || { echo "Build failed"; exit 1; }
+if [[ -n "$GIVEN_ZIP" ]]; then
+  ZIP="$GIVEN_ZIP"  # installed as it is: nothing is built or repackaged
+else
+  if [[ $BUILD == 1 ]]; then
+    echo "· Building…"
+    (cd "$DIR" && pnpm run build >/dev/null 2>&1) || { echo "Build failed"; exit 1; }
+  fi
+  # Always repackage: with --no-build the zip must still hold the current dist/
+  (cd "$DIR" && bash scripts/package.sh >/dev/null 2>&1) || { echo "Packaging failed"; exit 1; }
+  ZIP="$DIR/out/sweetspot.zip"
 fi
-# Always repackage: with --no-build the zip must still hold the current dist/
-(cd "$DIR" && bash scripts/package.sh >/dev/null 2>&1) || { echo "Packaging failed"; exit 1; }
-ZIP="$DIR/out/sweetspot.zip"
 [[ -f "$ZIP" ]] || { echo "$ZIP does not exist"; exit 1; }
 H=$(sha256sum "$ZIP" | cut -d' ' -f1)
 PORT=$(( 20000 + RANDOM % 20000 ))

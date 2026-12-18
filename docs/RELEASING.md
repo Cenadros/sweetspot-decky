@@ -25,16 +25,18 @@ as the release notes; the plugin shows the one in the player's language.
 - **Pre-release**: add `## [X.Y.Z-beta.N] - YYYY-MM-DD` with a copy of the Unreleased notes, and leave
   `## [Unreleased]` as it is, so the stable release still has all the notes.
 
-`python3 scripts/release_notes.py --check [VERSION]` runs the same check locally.
+Each version section has exactly those two `###` headings and nothing else (no `### Fixed`); items are `- ` bullets
+and may wrap onto indented lines. `python3 scripts/release_notes.py --check` checks every section, as `Check` does.
 
 ## Test builds
 
 To try a branch on a handheld without releasing anything: *Actions → Beta build → Run workflow*, pick the branch.
-The run keeps `sweetspot.zip` (version `X.Y.Z-dev.N`) as an artifact for 14 days:
+The run keeps `sweetspot.zip` as an artifact for 14 days, versioned `X.Y.(Z+1)-dev.N` (above the current release,
+so going back to a release is a deliberate reinstall):
 
 ```bash
-gh run download <run id> -n sweetspot-beta -D out
-bash scripts/actualizar.sh --no-build [--host NAME]
+gh run download <run id> -n sweetspot-beta -D out/beta-<run id>
+bash scripts/actualizar.sh --zip out/beta-<run id>/sweetspot.zip [--host NAME]
 ```
 
 It is never published, so the in-plugin updater never offers it. A pre-release tag (`vX.Y.Z-beta.N`) is for a build
