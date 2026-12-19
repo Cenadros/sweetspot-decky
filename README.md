@@ -109,7 +109,7 @@ Desktop Mode, open decky.xyz in the browser, download the installer, run it and 
    Typing it is easier in Desktop Mode: open this page in the browser, copy the address and paste it into a note
    or straight into Decky with Steam running.
 3. Press *Install* (on the *Install Plugin from URL* row). Decky first warns that SweetSpot is a third-party plugin
-   (not reviewed by Decky's team): wait a few seconds and choose *Continue*. Then Decky asks whether to install
+   (not reviewed by Decky's team): *Continue* unlocks after a few seconds the first time; choose it. Then Decky asks whether to install
    SweetSpot: choose *Install*. After a few seconds SweetSpot appears
    in Decky's plugin list. If Decky shows an error, the address was mistyped or the handheld has no internet.
 4. Open the Quick Access menu again: SweetSpot is in Decky's tab.

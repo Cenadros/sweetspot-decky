@@ -111,7 +111,7 @@ modo escritorio, abre decky.xyz en el navegador, descarga el instalador, ejecút
    Es más fácil en el modo escritorio: abre esta página en el navegador, copia la dirección y pégala en Decky con
    Steam abierto.
 3. Pulsa *Instalar* (en la fila *Instalar plugin desde URL*). Decky avisa antes de que SweetSpot es un plugin de
-   terceros (no revisado por el equipo de Decky); el aviso sale en inglés: espera unos segundos y elige *Continue*.
+   terceros (no revisado por el equipo de Decky); el aviso sale en inglés: el botón *Continue* se activa a los pocos segundos la primera vez; elígelo.
    Después Decky pregunta si quieres instalar SweetSpot: elige *Instalar*. En unos segundos aparece en la
    lista de plugins de Decky. Si Decky muestra un error, la dirección está mal escrita o la consola no tiene internet.
 4. Vuelve a abrir el menú rápido: SweetSpot está en la pestaña de Decky.

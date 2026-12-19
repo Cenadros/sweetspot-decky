@@ -1024,7 +1024,8 @@ def _proc_start(pid) -> int:
 def _older_backends() -> list:
     """Other processes running this backend (same command line and user) that started before this one. Decky can
     lose track of one (two installs at once) and start another next to it: the old one would keep watching games
-    and writing the same files (notices twice, saved data racing)."""
+    and writing the same files (notices twice, saved data racing). Decky titles each plugin's process
+    "Name (path/main.py)": the same command line means the same plugin."""
     try:
         me, mine = Path("/proc/self/cmdline").read_bytes(), _proc_start("self")
     except (OSError, ValueError, IndexError):
@@ -2559,9 +2560,6 @@ class Plugin:
         """The game's FPS target, one per game (20 to the screen's refresh rate); None turns Automatic FPS back on:
         the priority's. Changes nothing by itself: the "Optimal" column follows it, Optimize applies it."""
         v = max(FPS_MIN, min(int(fps), device.detect()["max_hz"])) if fps else None
-        ses = getattr(self, "_sessions", {}).get(int(appid))
-        if ses is not None and v != (_get_last(appid) or {}).get("fps_target"):
-            ses["mixed"] = True  # played at two FPS targets: the session can't tell how either one does
         _set_last(appid, fps_target=v, targets={})
         return True
 
@@ -3892,7 +3890,7 @@ class Plugin:
         if self._tdp_base is not None:
             asyncio.get_event_loop().create_task(self._restore_stale_base())
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
-        asyncio.get_event_loop().create_task(self._stop_older_backends())
+        self.older_task = asyncio.get_event_loop().create_task(self._stop_older_backends())
         decky.logger.info("SweetSpot loaded")
 
     async def _stop_older_backends(self):
@@ -3905,8 +3903,9 @@ class Plugin:
                 decky.logger.error(f"Stopping an older SweetSpot backend (pid {pid}): {e}")
 
     async def _unload(self):
-        if getattr(self, "watch_task", None):
-            self.watch_task.cancel()
+        for task in (getattr(self, "watch_task", None), getattr(self, "older_task", None)):
+            if task is not None:
+                task.cancel()
         await asyncio.to_thread(self._native_restore)
         if _TDP_HELPER is not None:
             try:

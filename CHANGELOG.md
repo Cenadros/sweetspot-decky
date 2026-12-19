@@ -10,21 +10,21 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 - Fixed: texts with a count of one ("1 sessions"), a check for new versions that waited for the next boot after
   Steam restarted, and a phantom game while Steam starts.
-- Fixed: notifications shown twice when an earlier SweetSpot had been left running in the background (after two
-  installs at once); SweetSpot now stops it.
+- Fixed: notifications shown twice when an earlier copy of SweetSpot was left running in the background (after
+  installing or updating twice in a row); SweetSpot now stops it.
 - Fixed: a session where the FPS target or limit changed mid-game ("Lower to N FPS") no longer skews the averages in
   Measure.
-- Install steps in the README match Decky's Developer tab (the URL field, and the third-party plugin warning).
+- Fixed: the install steps in the README match Decky's Developer tab (the URL field, and the third-party plugin warning).
 
 ### Novedades
 
 - Corregido: textos con una sola unidad («1 partidas»), la búsqueda de versiones nuevas que esperaba al siguiente
   arranque tras reiniciar Steam, y un juego fantasma mientras arranca Steam.
-- Corregido: notificaciones repetidas cuando quedaba en segundo plano un SweetSpot anterior (tras dos instalaciones a
-  la vez); ahora SweetSpot lo detiene.
+- Corregido: notificaciones repetidas cuando quedaba en segundo plano una copia anterior de SweetSpot (tras instalar
+  o actualizar dos veces seguidas); ahora SweetSpot la detiene.
 - Corregido: una partida en la que cambia el objetivo o el límite de FPS («Bajar a N FPS») ya no descuadra las medias
   de Medir.
-- Los pasos de instalación del README coinciden con la pestaña Desarrollador de Decky (el campo URL y el aviso de
+- Corregido: los pasos de instalación del README coinciden con la pestaña Desarrollador de Decky (el campo URL y el aviso de
   plugin de terceros).
 
 ## [0.1.0] - 2026-12-18
