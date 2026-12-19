@@ -464,7 +464,8 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 ## Must be tested
 
 - **Do games fill in their settings from their own preset setting** when only the preset is written with the game
-  closed? Still to test on Need for Speed; Spider-Man stores no preset.
+  closed? Still to test on Need for Speed (it opens through the EA app, which needs the player's account; no
+  settings file yet on the Ally X); Spider-Man stores no preset.
   **Metro 2033 Redux, Dec 19 (ROG Ally X): no.** Only `r_quality_level` written (3 → 1): its menu showed Medium, the
   game kept the value on exit and moved no other `r_*` setting, so each one must be written. Its options live in
   `user.cfg`; values matched against its menu so far, for a future checked profile: quality 0 Low, 1 Medium, 3 Very
@@ -504,7 +505,11 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 - FPS targets that don't divide the refresh rate (50 at 120 Hz on the Ally X, 47 and 55 on the Deck LCD): Steam's
   per-game profile keeps any whole number (not snapped to a step); the Deck's refresh rate set to a multiple of the target;
   steady frame times in a race.
-- 20 FPS on the Deck: playable at all, worth offering?
+  **Dec 19, Deck LCD (Ep I Racer, 3 W):** Steam sets the screen to what SweetSpot asks: 21 FPS at 42 Hz, 24 at 48, 25 at
+  50, 40 at 40, 47 at 47, read from gamescope; 25, 40 and 47 measured steady for 5 s. Only 20 FPS differs: Steam runs
+  it at 60 Hz, not 40, which is also a whole multiple. Still to test: 50 on the Ally X and 55 on the Deck.
+- 20 FPS on the Deck: worth offering? **Dec 19 (Deck LCD, Ep I Racer, 3 W): it holds**, 20.0 FPS with every half second
+  at 20 in a race. Whether it feels playable is for a player to say.
 - ~~40 FPS on the Deck LCD at 60 Hz.~~ Done Dec 17: Ep I Racer on Balanced, Steam profile 40 FPS / 8 W / 60 Hz,
   steady 40.0 FPS (1% low 40.0) in a race.
 
