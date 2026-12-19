@@ -99,8 +99,8 @@ Desktop Mode, open decky.xyz in the browser, download the installer, run it and 
 
 1. Press the `···` button (Quick Access menu), open Decky's tab (the plug icon), press the gear at the top right,
    then *General*, and turn on **Developer mode**. It is safe to leave on; turning it off only hides the next tab.
-2. In Decky's settings, open the new *Developer* tab. Select the **Install Plugin from URL** field (the on-screen
-   keyboard opens) and type this address exactly, capitals and all:
+2. In Decky's settings, open the new *Developer* tab. Under *Install Plugin from URL*, select the **URL** field
+   (the on-screen keyboard opens) and type this address exactly, capitals and all:
 
    ```
    https://github.com/Cenadros/sweetspot-decky/releases/latest/download/sweetspot.zip
@@ -108,12 +108,15 @@ Desktop Mode, open decky.xyz in the browser, download the installer, run it and 
 
    Typing it is easier in Desktop Mode: open this page in the browser, copy the address and paste it into a note
    or straight into Decky with Steam running.
-3. Press *Install*. Decky asks whether to install SweetSpot: choose *Install*. After a few seconds SweetSpot appears
+3. Press *Install* (on the *Install Plugin from URL* row). Decky first warns that SweetSpot is a third-party plugin
+   (not reviewed by Decky's team): *Continue* unlocks after a few seconds the first time; choose it. Then Decky asks whether to install
+   SweetSpot: choose *Install*. After a few seconds SweetSpot appears
    in Decky's plugin list. If Decky shows an error, the address was mistyped or the handheld has no internet.
 4. Open the Quick Access menu again: SweetSpot is in Decky's tab.
 
 If the handheld has no internet, download `sweetspot.zip` on another device, copy it to the handheld (USB stick,
-microSD card…) and use *Install Plugin from ZIP File* in the same tab: it opens a file browser to choose it.
+microSD card…) and press *Browse* next to *Install Plugin from ZIP File* in the same tab: after the same warning, a
+file browser opens to choose it.
 
 **Updating**: SweetSpot tells you itself. When a new version is out, a card under the tabs (and in "Your games")
 shows it, with its notes in your language; "Update" downloads it, checks it and hands it to Decky, which asks you to

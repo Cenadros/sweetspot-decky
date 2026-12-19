@@ -101,8 +101,8 @@ modo escritorio, abre decky.xyz en el navegador, descarga el instalador, ejecút
 1. Pulsa el botón `···` (menú rápido), abre la pestaña de Decky (el icono del enchufe), pulsa el engranaje de arriba
    a la derecha, después *General*, y activa el **Modo desarrollador**. Puedes dejarlo activado; desactivarlo solo
    oculta la pestaña del paso siguiente.
-2. En los ajustes de Decky, abre la nueva pestaña *Desarrollador*. Selecciona el campo **Instalar plugin desde URL**
-   (se abre el teclado en pantalla) y escribe esta dirección tal cual, con mayúsculas incluidas:
+2. En los ajustes de Decky, abre la nueva pestaña *Desarrollador*. Bajo *Instalar plugin desde URL*, selecciona el
+   campo **URL** (se abre el teclado en pantalla) y escribe esta dirección tal cual, con mayúsculas incluidas:
 
    ```
    https://github.com/Cenadros/sweetspot-decky/releases/latest/download/sweetspot.zip
@@ -110,12 +110,15 @@ modo escritorio, abre decky.xyz en el navegador, descarga el instalador, ejecút
 
    Es más fácil en el modo escritorio: abre esta página en el navegador, copia la dirección y pégala en Decky con
    Steam abierto.
-3. Pulsa *Instalar*. Decky pregunta si quieres instalar SweetSpot: elige *Instalar*. En unos segundos aparece en la
+3. Pulsa *Instalar* (en la fila *Instalar plugin desde URL*). Decky avisa antes de que SweetSpot es un plugin de
+   terceros (no revisado por el equipo de Decky); el aviso sale en inglés: el botón *Continue* se activa a los pocos segundos la primera vez; elígelo.
+   Después Decky pregunta si quieres instalar SweetSpot: elige *Instalar*. En unos segundos aparece en la
    lista de plugins de Decky. Si Decky muestra un error, la dirección está mal escrita o la consola no tiene internet.
 4. Vuelve a abrir el menú rápido: SweetSpot está en la pestaña de Decky.
 
 Si la consola no tiene conexión, descarga `sweetspot.zip` en otro dispositivo, cópialo a la consola (memoria USB,
-tarjeta microSD…) y usa *Instalar plugin desde archivo ZIP* en la misma pestaña: se abre un explorador para elegirlo.
+tarjeta microSD…) y pulsa *Navegar* junto a *Instalar plugin desde archivo ZIP* en la misma pestaña: tras el mismo
+aviso, se abre un explorador para elegirlo.
 
 **Para actualizar**: SweetSpot te avisa él mismo. Cuando sale una versión nueva, una tarjeta bajo las pestañas (y en
 «Tus juegos») la muestra con sus novedades en tu idioma; «Actualizar» la descarga, la comprueba y se la pasa a Decky,
