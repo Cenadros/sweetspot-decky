@@ -2601,12 +2601,12 @@ function AllyIcon({ size = 20 }: { size?: number }) {
 
 const ALLY_TAB_ID = 7331;
 
-// Only adds and removes its own tab. It does not touch the menu's render function: when it was replaced, two copies
-// of the plugin (e.g. after a rename) chained unloaded code and Steam froze.
+// Registers only its own tab, and has Decky rebuild the menu's plugin tabs when it does (qamTabs.ts). It does not touch
+// the menu's render function: when it was replaced, two copies of the plugin (e.g. after a rename) chained unloaded
+// code and Steam froze.
 //
-// Decky rebuilds the menu's plugin tabs only when their number changes, so after an update (tab removed and added
-// again) Steam keeps the panel it built from the previous version until it restarts. The tab therefore mounts
-// QamHost, which renders whichever version registered last in window[QAM_UI] and re-renders when a new one does.
+// If the tabs can't be rebuilt, Steam keeps the panel of the previous version until it restarts. The tab therefore
+// mounts QamHost, which renders whichever version registered last in window[QAM_UI] and re-renders when a new one does.
 const QAM_UI = "__sweetspotQamUi";
 
 function QamHost() {
@@ -2625,7 +2625,7 @@ function addQamTab(): boolean {
   if (!hook?.add) return false;
   (window as any)[QAM_UI] = { Content };
   window.dispatchEvent(new Event(QAM_UI)); // panels already on screen switch to this version
-  resetSteamTabs(hook, ALLY_TAB_ID);
+  resetSteamTabs();
   hook.removeById?.(ALLY_TAB_ID);
   hook.add({
     id: ALLY_TAB_ID,
@@ -2642,9 +2642,8 @@ function addQamTab(): boolean {
 
 function removeQamTab() {
   if ((window as any)[QAM_UI]?.Content === Content) delete (window as any)[QAM_UI];
-  const hook = (window as any).__TABS_HOOK_INSTANCE;
-  resetSteamTabs(hook, ALLY_TAB_ID);
-  hook?.removeById?.(ALLY_TAB_ID);
+  resetSteamTabs();
+  (window as any).__TABS_HOOK_INSTANCE?.removeById?.(ALLY_TAB_ID);
 }
 
 function openAllyTab() {

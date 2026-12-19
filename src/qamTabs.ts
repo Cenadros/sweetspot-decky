@@ -5,15 +5,7 @@
  * renders, so a tab removed and added again (an update) leaves the numbers different for good: the tabs repeat, with
  * more copies each time the menu opens, until Steam restarts. */
 
-type SteamTab = { key?: unknown; decky?: boolean } | null | undefined;
-
-/** Takes the registered Decky tabs, and copies left by an earlier version, out of a Steam tab list, in place. */
-export function dropDeckyTabs(list: SteamTab[], registered: Set<string>): void {
-  for (let i = list.length - 1; i >= 0; i--) {
-    const tab = list[i];
-    if (tab?.decky && registered.has(String(tab.key))) list.splice(i, 1);
-  }
-}
+type SteamTab = { decky?: boolean } | null | undefined;
 
 /** Every tab list with Decky tabs in Steam's React tree (the menu is drawn from the SharedJSContext root). */
 function steamTabLists(): Set<SteamTab[]> {
@@ -33,13 +25,14 @@ function steamTabLists(): Set<SteamTab[]> {
   return found;
 }
 
-/** Call right before changing the registered tabs, in the same tick: with none of them left in Steam's list, Decky's
- * next render adds each one once. If Steam's tree can't be read, nothing is touched. */
-export function resetSteamTabs(hook: any, ownId: number): void {
+/** Call right before changing the registered tabs, in the same tick. Takes every Decky tab out of Steam's list, also
+ * those of other plugins and the ones nobody has registered any more: with none left, Decky's next render adds each
+ * registered tab once. If Steam's tree can't be read, nothing is touched. */
+export function resetSteamTabs(): void {
   try {
-    const registered = new Set<string>([String(ownId)]);
-    for (const tab of hook?.qamState?._tabs ?? []) registered.add(String(tab.id));
-    for (const list of steamTabLists()) dropDeckyTabs(list, registered);
+    for (const list of steamTabLists()) {
+      for (let i = list.length - 1; i >= 0; i--) if (list[i]?.decky) list.splice(i, 1);
+    }
   } catch (e) {
     console.warn("[SweetSpot] Quick Access tabs not reset", e);
   }
