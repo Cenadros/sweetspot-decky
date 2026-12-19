@@ -932,7 +932,7 @@ function Content() {
       : "";
   // The target missed: what it does reach (the learning note's average, else the last sessions')
   const reachAvg = live
-    ? live.avg
+    ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
     : (note?.kind === "cpu_limited" || note?.kind === "cant_reach") && note.avg
       ? note.avg
       : sesNow && recFps && sesNow.fps < recFps * 0.95
