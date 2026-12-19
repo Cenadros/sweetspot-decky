@@ -15,6 +15,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Fixed: a session where the FPS target or limit changed mid-game ("Lower to N FPS") no longer skews the averages in
   Measure.
 - Fixed: the install steps in the README match Decky's Developer tab (the URL field, and the third-party plugin warning).
+- Clearer in-game warning when a game runs just short of an FPS step: it says why it offers 45 and not 60.
 
 ### Novedades
 
@@ -26,6 +27,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   de Medir.
 - Corregido: los pasos de instalación del README coinciden con la pestaña Desarrollador de Decky (el campo URL y el aviso de
   plugin de terceros).
+- Aviso en partida más claro cuando el juego se queda rozando un escalón de FPS: dice por qué ofrece 45 y no 60.
 
 ## [0.1.0] - 2026-12-18
 
