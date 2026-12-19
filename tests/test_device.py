@@ -341,6 +341,23 @@ def main_sensors_and_get_device():
 
 
 @test
+def saved_key_list_with_statistics():
+    """A game detected by an earlier version still lists Metro's st_* keys: neither shown nor written."""
+    main = import_main()
+    cfg = {"r_vsync": "on", "st_particles": "off", "st_physics": "off"}
+    spec = {"format": "kv", "file": "user.cfg", "keys": list(cfg)}
+    old = main._load_profile, main._read_values
+    main._load_profile, main._read_values = lambda a: {"capture": spec}, lambda a, sp: dict(cfg)
+    try:
+        table = main._optimal_table(1, "equilibrado", learned=False)
+    finally:
+        main._load_profile, main._read_values = old
+    eq([r["key"] for r in table["rows"]], ["r_vsync"], "rows")
+    eq(main._tune_entry(spec, "st_particles", "on"), None, "learned by an earlier version")
+    eq(main._tune_entry(spec, "r_vsync", "off")["key"], "r_vsync")
+
+
+@test
 def tdp_range_and_defaults_per_device():
     ally, deck = device.detect(ROOTS["rog_ally_x"]), device.detect(ROOTS["steam_deck_lcd"])
     eq(ally["tdp_range"], [8, 30], "ally range")
