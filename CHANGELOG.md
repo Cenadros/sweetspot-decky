@@ -6,6 +6,17 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+### What's new
+
+- Fixed: after updating SweetSpot, the Quick Access menu could show the Decky and SweetSpot tabs several times, with
+  overlapping text, until Steam restarted. This version also cleans up the copies left by the update.
+
+### Novedades
+
+- Corregido: tras actualizar SweetSpot, el menú de acceso rápido podía mostrar varias veces las pestañas de Decky y de
+  SweetSpot, con textos superpuestos, hasta reiniciar Steam. Esta versión también limpia las copias que deje la
+  actualización.
+
 ## [0.1.1] - 2026-12-19
 
 ### What's new
