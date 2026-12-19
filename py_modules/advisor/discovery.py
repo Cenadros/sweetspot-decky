@@ -29,7 +29,8 @@ NOT_GFX = re.compile(
     r"account|telemetry|crossplay|tutorial|controller|steering|narration|colou?r_?blind|gamma|brightness|"
     r"session|installation|newzoo|analytics|position_?[xy]|window_?position|last_?camera|chat|tts|"
     r"screen_?reader|camera_?shake|hud|crosshair|center_?dot|font|cursor|mute|filter_?flags|win_?left|win_?top|"
-    r"ui_?opt|chroma_?effect|safe_?zone)",
+    r"ui_?opt|chroma_?effect|safe_?zone|debug|profiler|"
+    r"^st_(particles|physics|sounds|tracks|net_props|motions_hud)$)",  # 4A Engine (Metro): statistics on screen
     re.I,
 )
 
