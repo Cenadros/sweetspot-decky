@@ -2847,7 +2847,7 @@ class Plugin:
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
-            if ses is not None and w and not ses.get("lab") and _played(ses) >= WARMUP_S:  # the lab changes the TDP: doesn't count
+            if ses is not None and w and _played(ses) >= WARMUP_S:
                 ses["apu_s"] += w
                 ses["apu_n"] += 1
                 g = sensors.gpu_busy()
@@ -2967,20 +2967,13 @@ class Plugin:
             asyncio.run_coroutine_threadsafe(decky.emit("ally_event", "steam_perf", int(appid), json.dumps(data)), loop)
 
     def _native_write(self, watts: int, appid: int) -> bool:
-        """With SteamOS Manager the value goes into Steam's own power setting: Steam applies it through SteamOS
-        Manager, puts it back itself when a game opens or the device wakes, and its slider edits the same value.
-        Set outside Steam it would be overwritten a few seconds into the game."""
-        if not self._native_ok():
+        """SweetSpot's helper only. (With SteamOS Manager the value goes into the game's Steam profile instead:
+        _steam_want. Set outside Steam it would be overwritten a few seconds into the game.)"""
+        if not self._native_ok() or self._power_backend() != "helper":
             return False
         rng = self._power_read()
         if rng.get("min") is not None and rng.get("max") is not None:
             watts = max(rng["min"], min(rng["max"], int(watts)))
-        if self._power_backend() == "steamos-manager":
-            # Steam keeps it in the game's own profile: nothing to put back for other games
-            pend = {k: v for k, v in ((_get_last(appid) or {}).get("steam_pending") or {}).items() if k != "off"}
-            self._steam_emit(appid, {**pend, "watts": int(watts), "lab": True})
-            self._power_set = int(watts)
-            return True
         if self._tdp_base is None and rng.get("current") is not None:
             # what was set before we touched anything, restored when the game closes; on disk, so a plugin
             # restart mid-game doesn't take the game's own value for it
@@ -3016,8 +3009,8 @@ class Plugin:
         if self._power_backend() != "helper":
             return
         for a, s in getattr(self, "_sessions", {}).items():
-            if a != leaving and (s.get("power_w") or s.get("lab")):
-                if s.get("power_w") and not s.get("power_user") and not s.get("lab"):
+            if a != leaving and s.get("power_w"):
+                if not s.get("power_user"):
                     self._native_write(s["power_w"], a)
                 return
         self._native_restore()
@@ -3100,7 +3093,7 @@ class Plugin:
         runs: a change by someone else wins for the rest of the session. With SteamOS Manager, Steam's settings
         tell it (steam_written)."""
         appid, ses = self._power_own()
-        if ses is None or ses.get("lab") or not self._native_ok():
+        if ses is None or not self._native_ok():
             return
         cur = self._power_read().get("current")
         if cur is not None and getattr(self, "_power_set", None) is not None and cur != self._power_set:
@@ -3167,13 +3160,11 @@ class Plugin:
         pend.update(want)
         mine = self._som_mine(appid)
         if not mine:
-            # no power limit of SweetSpot's (removed, or Power Control's job): none pending; after lab tries, what
-            # the profile had before; one SweetSpot wrote earlier is switched off in the game's profile
+            # no power limit of SweetSpot's (removed, or Power Control's job): none pending; one SweetSpot wrote
+            # earlier is switched off in the game's profile
             pend.pop("watts", None)
             som = self._power_backend() == "steamos-manager" and not _panel_active()
-            if som and last.get("lab_prev") is not None:
-                pend["watts"] = int(last["lab_prev"])
-            elif som and (last.get("steam") or {}).get("watts"):
+            if som and (last.get("steam") or {}).get("watts"):
                 pend["watts"] = 0
         if not mine and not last.get("fps_cap"):
             pend = {"off": True} if last.get("steam") else {}
@@ -3213,18 +3204,6 @@ class Plugin:
         last = _get_last(appid) or {}
         pend = dict(last.get("steam_pending") or {})
         pend.pop("enable", None)
-        if d.get("lab"):
-            # a lab try: the saved limit goes back to the profile when the lab ends, or at the next sync
-            saved = self._som_mine(appid)
-            before = last.get("lab_prev")
-            if before is None and d.get("prev") is not None:
-                before = int(d["prev"])  # what the game's profile had before the first try
-                _set_last(appid, lab_prev=before)
-            back = int(saved) if saved else before
-            if back is not None:
-                pend["watts"] = back
-            _set_last(appid, steam_pending=pend)
-            return True
         if d.get("off"):
             st, pend = {}, {}
         else:
@@ -3233,10 +3212,10 @@ class Plugin:
                 for k in ("watts", "fps", "refresh"):
                     if k in d and pend.get(k) == d[k]:
                         pend.pop(k)
-        _set_last(appid, steam=st, steam_pending=pend, **({"lab_prev": None} if "watts" in d else {}))
+        _set_last(appid, steam=st, steam_pending=pend)
         ses = getattr(self, "_sessions", {}).get(appid)
         if d.get("player"):
-            if ses is not None and d.get("watts") is not None and not ses.get("lab"):
+            if ses is not None and d.get("watts") is not None:
                 ses["power_user"] = True
             decky.logger.info(f"Steam profile {appid}: changed by the player: {d}")
         else:
@@ -3249,24 +3228,6 @@ class Plugin:
             self._steam_sync(a)
         return True
 
-    async def try_native_tdp(self, appid: int, watts) -> bool:
-        """Lab: apply a TDP without saving it (None = back to the saved one or the previous one). Only while the game is running."""
-        if int(appid) not in getattr(self, "_sessions", {}) or not await asyncio.to_thread(self._native_ok):
-            return False
-        if watts is None:
-            w = _native_get().get(str(appid))
-            ses = getattr(self, "_sessions", {}).get(int(appid))
-            if w:
-                if ses is not None:
-                    ses.update(power_w=int(w), power_user=False)
-                if self._power_backend() == "steamos-manager":
-                    self._steam_want(int(appid), watts=int(w))
-                    return True
-                return await asyncio.to_thread(self._native_write, w, int(appid))
-            await asyncio.to_thread(self._power_off, int(appid))
-            return True
-        return await asyncio.to_thread(self._native_write, int(watts), int(appid))
-
     async def sample_fps(self, appid: int, seconds: float = 4.0) -> dict:
         """Measure the game's FPS for a few seconds: {fps, low, frames, windows} or {error}."""
         seconds = max(0.5, min(float(seconds), 20.0))
@@ -3275,7 +3236,7 @@ class Plugin:
     async def live_check(self, appid: int, fps) -> list:
         """In-game warnings (suggestions only; each one once per session)."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
-        if ses is None or ses.get("lab"):
+        if ses is None:
             return []
         ses["cap"] = _fps_now(appid)
         if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
