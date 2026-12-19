@@ -10,7 +10,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import ssl
 import threading
@@ -1013,7 +1012,7 @@ def _game_running(appid: int) -> bool:
     return False
 
 
-STALE_CHECK_S = 30  # a reload stops the old backend within a second or two: one still running after this was lost
+STALE_CHECK_S = 60  # how often a backend checks whether a newer one runs next to it
 
 
 def _proc_start(pid) -> int:
@@ -1021,8 +1020,8 @@ def _proc_start(pid) -> int:
     return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
 
 
-def _older_backends() -> list:
-    """Other processes running this backend (same command line and user) that started before this one. Decky can
+def _newer_backends() -> list:
+    """Other processes running this backend (same command line and user) that started after this one. Decky can
     lose track of one (two installs at once) and start another next to it: the old one would keep watching games
     and writing the same files (notices twice, saved data racing). Decky titles each plugin's process
     "Name (path/main.py)": the same command line means the same plugin."""
@@ -1035,7 +1034,7 @@ def _older_backends() -> list:
         if not p.name.isdigit() or int(p.name) == os.getpid():
             continue
         try:
-            if p.stat().st_uid == uid and (p / "cmdline").read_bytes() == me and _proc_start(p.name) < mine:
+            if p.stat().st_uid == uid and (p / "cmdline").read_bytes() == me and _proc_start(p.name) > mine:
                 out.append(int(p.name))
         except (OSError, ValueError, IndexError):
             continue
@@ -3890,17 +3889,21 @@ class Plugin:
         if self._tdp_base is not None:
             asyncio.get_event_loop().create_task(self._restore_stale_base())
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
-        self.older_task = asyncio.get_event_loop().create_task(self._stop_older_backends())
+        self.older_task = asyncio.get_event_loop().create_task(self._yield_to_newer())
         decky.logger.info("SweetSpot loaded")
 
-    async def _stop_older_backends(self):
-        await asyncio.sleep(STALE_CHECK_S)
-        for pid in await asyncio.to_thread(_older_backends):
-            try:
-                os.kill(pid, signal.SIGTERM)
-                decky.logger.warning(f"Stopped an older SweetSpot backend still running next to this one (pid {pid})")
-            except OSError as e:
-                decky.logger.error(f"Stopping an older SweetSpot backend (pid {pid}): {e}")
+    async def _yield_to_newer(self):
+        """A backend Decky lost track of stops watching games once a newer one runs: it stays idle, without exiting
+        (Decky v4 hangs when a plugin process it no longer tracks closes its connection), until Decky restarts."""
+        while True:
+            await asyncio.sleep(STALE_CHECK_S)
+            newer = await asyncio.to_thread(_newer_backends)
+            if newer:
+                if getattr(self, "watch_task", None):
+                    self.watch_task.cancel()
+                self._sessions = {}
+                decky.logger.warning(f"A newer SweetSpot backend runs next to this one (pid {newer[0]}): this one is idle")
+                return
 
     async def _unload(self):
         for task in (getattr(self, "watch_task", None), getattr(self, "older_task", None)):
