@@ -6,6 +6,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-19
+
 ### What's new
 
 - Fixed: after updating SweetSpot, the Quick Access menu could show the Decky and SweetSpot tabs several times, with
