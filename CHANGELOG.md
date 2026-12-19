@@ -6,6 +6,16 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
+### What's new
+
+- Maintenance: updated the libraries SweetSpot is built with. Nothing changes in how it works.
+
+### Novedades
+
+- Mantenimiento: actualizadas las librerías con las que se construye SweetSpot. No cambia nada en su funcionamiento.
+
 ## [0.1.2] - 2026-12-19
 
 ### What's new
