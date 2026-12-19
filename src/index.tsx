@@ -43,6 +43,7 @@ import * as launchMerge from "./launch";
 import { LabResult, fpsWindows } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
+import { resetSteamTabs } from "./qamTabs";
 import {
   FaCheck,
   FaChevronDown,
@@ -2624,6 +2625,7 @@ function addQamTab(): boolean {
   if (!hook?.add) return false;
   (window as any)[QAM_UI] = { Content };
   window.dispatchEvent(new Event(QAM_UI)); // panels already on screen switch to this version
+  resetSteamTabs(hook, ALLY_TAB_ID);
   hook.removeById?.(ALLY_TAB_ID);
   hook.add({
     id: ALLY_TAB_ID,
@@ -2640,7 +2642,9 @@ function addQamTab(): boolean {
 
 function removeQamTab() {
   if ((window as any)[QAM_UI]?.Content === Content) delete (window as any)[QAM_UI];
-  (window as any).__TABS_HOOK_INSTANCE?.removeById?.(ALLY_TAB_ID);
+  const hook = (window as any).__TABS_HOOK_INSTANCE;
+  resetSteamTabs(hook, ALLY_TAB_ID);
+  hook?.removeById?.(ALLY_TAB_ID);
 }
 
 function openAllyTab() {
