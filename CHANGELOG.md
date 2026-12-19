@@ -6,6 +6,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
 ### What's new
 
 - Fixed: texts with a count of one ("1 sessions"), a check for new versions that waited for the next boot after
