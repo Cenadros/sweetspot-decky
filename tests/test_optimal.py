@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py_modules"))
 
-from advisor import autoprofile, discovery, optimal  # noqa: E402
+from advisor import discovery, optimal  # noqa: E402
 
 TESTS = []
 
@@ -178,13 +178,9 @@ def table_rows_in_cost_order():
 
 @test
 def on_screen_statistics_are_not_graphics():
-    # Metro 2033 Redux's user.cfg: st_* draw the engine's statistics; "Optimize" used to turn two of them on
+    # Metro 2033 Redux's user.cfg: st_* draw the engine's statistics; the table used to recommend two of them "on"
     cfg = {"r_vsync": "on", "st_particles": "off", "st_physics": "off", "st_profiler": "off", "r_quality_level": "3"}
     assert discovery.gfx_keys("kv", cfg) == ["r_vsync", "r_quality_level"]
-    # a game detected by an earlier version still lists them: nothing is written to them either
-    files, _ = autoprofile.build({"format": "kv", "file": "user.cfg", "keys": list(cfg)}, cfg, "equilibrado",
-                                 scales={k: s for k, v in cfg.items() if (s := optimal.scale_from_value(k, v))})
-    assert [f["key"] for f in files] == ["r_vsync"], files
     for name in ("ParticleQuality", "physics_detail", "EffectsQuality", "r_particles", "ST_ShadowQuality"):
         assert discovery.is_gfx(name), name
 

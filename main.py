@@ -2088,6 +2088,8 @@ def _tune_entry(spec: dict | None, key: str, value):
     if not spec or not spec.get("file") or key not in (spec.get("keys") or []):
         return None
     name = autoprofile._base_name(spec["format"], key) or key
+    if not discovery.is_gfx(name):
+        return None  # learned by an earlier version, no longer taken as graphics
     lab = autoprofile.label_for(name)
     return {"file": spec["file"], "format": spec["format"], "key": key, "value": value, "label": lab, "setting": lab}
 
