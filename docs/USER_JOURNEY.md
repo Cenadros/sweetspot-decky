@@ -464,7 +464,13 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 ## Must be tested
 
 - **Do games fill in their settings from their own preset setting** when only the preset is written with the game
-  closed? Still to test on Metro 2033 (needs its EULA accepted first) and Need for Speed; Spider-Man stores no preset.
+  closed? Still to test on Need for Speed; Spider-Man stores no preset.
+  **Metro 2033 Redux, Dec 19 (ROG Ally X): no.** Only `r_quality_level` written (3 → 1): its menu showed Medium, the
+  game kept the value on exit and moved no other `r_*` setting, so each one must be written. Its options live in
+  `user.cfg`; values matched against its menu so far, for a future checked profile: quality 0 Low, 1 Medium, 3 Very
+  High; `r_af_level` 0 4X, 1 16X; `r_blur_level` 0 Off, 1 Normal; tessellation takes two keys (`r_dx11_tess` 1 with
+  `r_tess_ss` 0 Normal, 1 High); `r_upscaler_type` 1 4A TSR; the menu hides SSGI on Low. Detection misses
+  `r_af_level`, `r_dx11_tess`, `r_tess_ss` and `r_ssgi`.
   **Forza Horizon 6, Dec 17 (ROG Ally X):** it has no preset setting, but the same holds one level down. Its menu
   options (`<selections>`) are what SweetSpot writes; with six of them changed (Balanced → Quality) and the game
   closed, the game kept all six and recomputed only its derived `<settings>` from them (object shadows, car

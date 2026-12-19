@@ -17,6 +17,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Fixed: the install steps in the README match Decky's Developer tab (the URL field, and the third-party plugin warning).
 - Clearer in-game warning when a game falls just short of an FPS limit: for example, why it offers 45 FPS if the
   game runs at almost 60.
+- Fixed: in Metro 2033 Redux, the panel no longer recommends turning on two of the game's internal diagnostics options,
+  mistaken for graphics settings.
 
 ### Novedades
 
@@ -30,6 +32,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   plugin de terceros).
 - Aviso en partida más claro cuando el juego se queda a punto de alcanzar un límite de FPS: por ejemplo, por qué ofrece
   45 FPS si el juego va casi a 60.
+- Corregido: en Metro 2033 Redux, el panel ya no recomienda activar dos opciones internas de diagnóstico del juego, que
+  confundía con ajustes gráficos.
 
 ## [0.1.0] - 2026-12-18
 
