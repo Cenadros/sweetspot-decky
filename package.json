@@ -1,6 +1,6 @@
 {
   "name": "sweetspot",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Find each game's sweet spot between FPS, battery and temperature: graphics settings, Proton, TDP and FPS limit in one click. Tested on the ROG Ally X.",
   "type": "module",
   "scripts": {
