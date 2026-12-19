@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import ssl
 import threading
@@ -1012,6 +1013,34 @@ def _game_running(appid: int) -> bool:
     return False
 
 
+STALE_CHECK_S = 30  # a reload stops the old backend within a second or two: one still running after this was lost
+
+
+def _proc_start(pid) -> int:
+    """When a process started (clock ticks since boot)."""
+    return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+
+
+def _older_backends() -> list:
+    """Other processes running this backend (same command line and user) that started before this one. Decky can
+    lose track of one (two installs at once) and start another next to it: the old one would keep watching games
+    and writing the same files (notices twice, saved data racing)."""
+    try:
+        me, mine = Path("/proc/self/cmdline").read_bytes(), _proc_start("self")
+    except (OSError, ValueError, IndexError):
+        return []
+    uid, out = os.getuid(), []
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit() or int(p.name) == os.getpid():
+            continue
+        try:
+            if p.stat().st_uid == uid and (p / "cmdline").read_bytes() == me and _proc_start(p.name) < mine:
+                out.append(int(p.name))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
 def _last_file(appid: int) -> Path:
     return APPLIED_DIR / f"{appid}.last.json"
 
@@ -1054,7 +1083,8 @@ def _timeline(appid: int, sessions: list) -> list:
 def _session_group(sessions: list, goal: str, fps: int) -> dict:
     """The sessions played at a priority and FPS target (older ones without a target count at the priority's
     automatic FPS): minutes-weighted averages and each session's FPS, oldest first (the last 8)."""
-    rows = [r for r in sessions if r.get("min") and optimal.GOAL_OF_PRESET.get(r["preset"], r["preset"]) == goal
+    rows = [r for r in sessions if r.get("min") and not r.get("mixed")
+            and optimal.GOAL_OF_PRESET.get(r["preset"], r["preset"]) == goal
             and int(r.get("target") or _goal_fps(goal)) == int(fps)]
     m = sum(r["min"] for r in rows)
     on_bat = [r for r in rows if r.get("bat") is not None and r["min"] >= 5]
@@ -1088,7 +1118,7 @@ def _regression(sessions: list):
     """Did the game's latest update lower FPS with the same profile? (≥10 min before and after)"""
     by: dict = {}
     for r in sessions:
-        if r.get("build"):
+        if r.get("build") and not r.get("mixed"):
             by.setdefault(r["preset"], []).append(r)
     for preset, lst in by.items():
         builds = []
@@ -2529,6 +2559,9 @@ class Plugin:
         """The game's FPS target, one per game (20 to the screen's refresh rate); None turns Automatic FPS back on:
         the priority's. Changes nothing by itself: the "Optimal" column follows it, Optimize applies it."""
         v = max(FPS_MIN, min(int(fps), device.detect()["max_hz"])) if fps else None
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is not None and v != (_get_last(appid) or {}).get("fps_target"):
+            ses["mixed"] = True  # played at two FPS targets: the session can't tell how either one does
         _set_last(appid, fps_target=v, targets={})
         return True
 
@@ -3429,6 +3462,8 @@ class Plugin:
             rec.update(ses["learn"])  # goal, FPS target and power limit when played optimized
         if not rec.get("target") and ses.get("target"):
             rec["target"] = ses["target"]  # the FPS target it was played at, optimized or not (Measure groups by it)
+        if ses.get("mixed"):
+            rec["mixed"] = True  # its FPS target or limit changed mid-game: listed, but averaged with neither
         if ses.get("t_n"):
             rec["temp"] = round(ses["t_s"] / ses["t_n"])
             rec["tmax"] = round(ses["t_max"])
@@ -3857,7 +3892,17 @@ class Plugin:
         if self._tdp_base is not None:
             asyncio.get_event_loop().create_task(self._restore_stale_base())
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
+        asyncio.get_event_loop().create_task(self._stop_older_backends())
         decky.logger.info("SweetSpot loaded")
+
+    async def _stop_older_backends(self):
+        await asyncio.sleep(STALE_CHECK_S)
+        for pid in await asyncio.to_thread(_older_backends):
+            try:
+                os.kill(pid, signal.SIGTERM)
+                decky.logger.warning(f"Stopped an older SweetSpot backend still running next to this one (pid {pid})")
+            except OSError as e:
+                decky.logger.error(f"Stopping an older SweetSpot backend (pid {pid}): {e}")
 
     async def _unload(self):
         if getattr(self, "watch_task", None):
