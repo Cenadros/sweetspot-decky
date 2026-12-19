@@ -328,7 +328,9 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
                 warned.append("fps")
                 # What the panel offers while the game stays open: the highest stop below the target it does reach
                 lower = max((x for x in FPS_LADDER if x < T and x <= avg), default=None)
-                ses["live_warn"] = {"kind": "fps", "avg": round(avg, 1), "target": T, "fps": lower}
+                # The stop it only just misses (59.8 → 60): the card says so, or "about 60 FPS, lower to 45" reads wrong
+                near = min((x for x in FPS_LADDER if avg < x < T and avg >= x * 0.95), default=None) if lower else None
+                ses["live_warn"] = {"kind": "fps", "avg": round(avg, 1), "target": T, "fps": lower, "near": near}
                 out.append({"kind": "fps", "title": tr("warn.fps.title", fps=round(avg), target=T),
                             "body": tr("warn.fps.body")})
     if temp is not None:

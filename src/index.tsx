@@ -146,7 +146,7 @@ interface GameInfo {
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
   tune?: Record<string, { dir?: "up" | "down" | "undo"; note?: { kind: "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
   /** The in-game FPS warning of the session still open (main.py, _live_warnings) */
-  live?: { kind: "fps"; avg: number; target: number; fps: number | null; nolimit: boolean } | null;
+  live?: { kind: "fps"; avg: number; target: number; fps: number | null; near?: number | null; nolimit: boolean } | null;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
   /** Spanish → UI-language map for this game's profile/setting text (empty in Spanish). */
   i18n?: Record<string, string>;
@@ -932,7 +932,7 @@ function Content() {
       : "";
   // The target missed: what it does reach (the learning note's average, else the last sessions')
   const reachAvg = live
-    ? live.avg
+    ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
     : (note?.kind === "cpu_limited" || note?.kind === "cant_reach") && note.avg
       ? note.avg
       : sesNow && recFps && sesNow.fps < recFps * 0.95
@@ -1115,7 +1115,9 @@ function Content() {
             <div className="aa-card aa-pane aa-live">
               <span className="aa-sub">{t("v10.live.title", { fps: live.target })}</span>
               <div className="aa-note">
-                {live.fps
+                {live.fps && live.near
+                  ? t("v10.live.bodyNear", { near: live.near, lower: live.fps })
+                  : live.fps
                   ? t("v10.live.body", { avg: Math.round(live.avg), lower: live.fps })
                   : t("v10.live.bodyNoLower", { avg: Math.round(live.avg) })}
                 {live.nolimit ? ` ${t("v10.live.noPower")}` : ""}
