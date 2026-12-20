@@ -6,6 +6,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-20
+
 ### What's new
 
 - Fixed: in games that store their settings in quotes (Diablo IV), SweetSpot could write them without the quotes. The
