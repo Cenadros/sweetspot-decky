@@ -342,7 +342,7 @@ def why_untouched(name: str, value, rt_off: bool) -> dict:
     cat = category(name)
     if cat == "raytracing" and rt_off and not RT_MASTER.match(re.sub(r"[\s_\-.]", "", name)):
         return {"group": "inactive", "off": False}
-    if cat == "camera" and not re.match(r"b?(disable|no_?[A-Z])", name):
+    if cat == "camera" and not re.match(r"b?([Dd]isable|[Nn]o_?[A-Z])", name):
         return {"group": "taste", "off": _num(value) == 0}
     return {"group": "unclear", "off": False}
 
