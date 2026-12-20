@@ -206,23 +206,6 @@ def scale_from_list(values: list) -> dict:
     return {**sc, "cap": True}
 
 
-# Games played against others whose anti-cheat hasn't been checked to accept a changed settings file: read, never
-# written. Steam's categories tell most of them (online_only); these are the ones they miss or that aren't known yet.
-# Counter-Strike 2, Dota 2, Deadlock, Apex Legends, Left 4 Dead 2, PUBG, Rainbow Six Siege, Dead by Daylight, Warframe,
-# Overwatch, Team Fortress 2, War Thunder, Rust, Call of Duty, Battlefield 6, Destiny 2, Lost Ark, Final Fantasy XIV,
-# Path of Exile, Path of Exile 2
-ONLINE_UNCHECKED = {730, 570, 1422450, 1172470, 550, 578080, 359550, 381210, 230410, 2357570, 440, 236390, 252490,
-                    1938090, 2807960, 1085660, 1599340, 39210, 238960, 2694490}
-AT_HOME = {2, 24, 37, 39}  # single-player, or on one screen: It Takes Two is a story for two on the sofa
-MULTIPLAYER = {1, 9, 20, 27, 36, 38, 49}  # multi-player, co-op, MMO, cross-platform, online PvP, online co-op, PvP
-
-
-def online_only(categories) -> bool:
-    """Steam's store categories: played with others, and neither alone nor on one screen."""
-    cats = set(categories or ())
-    return bool(cats & MULTIPLAYER) and not cats & AT_HOME
-
-
 # What each game's numbers mean: {appids: {setting: [(value, level word), lowest first]}}. Only values the game's own
 # menu offers. GTA V: fivelaunch.help/reference/gta-settings, which matches 30 public settings files.
 _UP = [("0", "normal"), ("1", "high"), ("2", "veryhigh"), ("3", "ultra")]

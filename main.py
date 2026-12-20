@@ -395,25 +395,6 @@ def _library_paths() -> list[Path]:
     return paths
 
 
-def _online_seen() -> dict:
-    """{appid: whether it's an online game} for the games whose categories Steam has given."""
-    try:
-        return {int(k): bool(v) for k, v in json.loads(ONLINE_FILE.read_text()).items()}
-    except (OSError, ValueError, AttributeError, TypeError):
-        return {}
-
-
-def _online(appid: int) -> bool:
-    """An online game whose graphics are left alone (advisor/optimal.py, ONLINE_UNCHECKED)."""
-    return int(appid) in optimal.ONLINE_UNCHECKED or _online_seen().get(int(appid), False)
-
-
-def _queue_ready(appid: int, last: dict) -> bool:
-    """Queued graphics wait until it's known that the game isn't an online one. Those queued by this version are
-    checked (the panel gives the categories first), and a non-Steam game has none."""
-    return bool(last.get("gfx_vetted")) or int(appid) in _online_seen() or int(appid) >= 1 << 31
-
-
 def _find_app(appid: int) -> dict:
     """Locate a Steam game's install folder and Proton prefix."""
     for lib in _library_paths():
@@ -701,9 +682,7 @@ def _load_profile(appid: int):
             base = {}
         for preset in PRESETS:
             pr = data.setdefault("presets", {}).setdefault(preset, {})
-            if _online(appid):
-                pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
-            if pr.get("files") or _online(appid):
+            if pr.get("files"):
                 continue
             hidden = set(data.get("not_in_menu") or [])
             files, settings = autoprofile.build(spec, {k: v for k, v in base.items() if k not in hidden}, preset,
@@ -754,11 +733,6 @@ def _load_profile(appid: int):
                 n += 1
         pr["overridden"] = n
     _apply_tune(appid, data)
-    if _online(appid):  # whichever way its settings came: engine, captured, researched
-        for pr in (data.get("presets") or {}).values():
-            pr.update(files=[], settings={})
-            for k in ("engine_auto", "captured_at", "captured_count", "resolution", "summary"):
-                pr.pop(k, None)
     return data
 
 
@@ -1543,8 +1517,6 @@ def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) 
     """{key: scale} for every setting whose values and order are known (see advisor/optimal.py), strongest source
     last: what the value says, then the game's own presets, then a checked profile's option lists."""
     out = {}
-    if _online(appid):
-        return out  # nothing is written, so nothing is proposed either
     engine = "Unreal" if engines.is_unreal(spec) else spec.get("engine")
     for k, v in current.items():
         sc = optimal.scale_from_value(k, v, engine)
@@ -1580,7 +1552,6 @@ LEARN_CLOSE_TIMEOUT_S = 120
 PRESET_ORDER = ("bateria", "equilibrado", "rendimiento", "calidad")
 LAUNCH_NOTICE_S = 8  # the game's own splash screens take the first seconds
 POWER_BASE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_base.json"  # limit from before SweetSpot changed it
-ONLINE_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "online.json"  # online-only games, by Steam's categories
 UPDATER_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "updater.json"  # updates: on/off, skipped version, pending install
 NOTICES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "notices.json"  # which first-launch / first-close notices were shown
 LEARN_QUIT_TIMEOUT_S = 75  # after Alt+F4 (it includes the 10 s the watcher waits for Wine to finish)
@@ -1648,7 +1619,7 @@ def _learn_plan(appid: int) -> dict:
     """Whether the game can be learned this way and with which words, in the game's own spelling."""
     profile = _load_profile(appid) or {}
     spec = profile.get("capture")
-    if not spec or spec.get("format") not in SETTERS or spec["format"] == "reg" or _online(appid):
+    if not spec or spec.get("format") not in SETTERS or spec["format"] == "reg":
         return {"ok": False, "reason": "format"}
     pk = _preset_key(spec)
     if not pk:
@@ -2268,8 +2239,6 @@ def _apply_tune(appid: int, data: dict):
 def _panel_now(appid: int, panel: dict | None, gfx, checkable) -> dict | None:
     """The panel's last state, corrected for what changed since it looked: a setting changed in the file, or an
     improvement that is no longer pending."""
-    if panel and panel.get("state") == "optimized" and _online(appid):
-        return None  # by an earlier version: SweetSpot doesn't vouch for its graphics any more
     if not panel:
         return panel
     if panel.get("state") == "improve" and \
@@ -2487,22 +2456,6 @@ class Plugin:
         return res
 
 
-    async def set_categories(self, appid: int, categories: list) -> bool:
-        """Steam's store categories of a game, which only the frontend knows. Kept, so the game stays recognised when
-        Steam doesn't have them at hand. True if it's one whose graphics aren't touched."""
-        appid, cats = int(appid), [int(c) for c in categories or []]
-        seen = _online_seen()
-        if cats and seen.get(appid) != optimal.online_only(cats):
-            seen[appid] = optimal.online_only(cats)
-            _write_atomic(ONLINE_FILE, json.dumps(seen))
-        last = _get_last(appid) or {}
-        if last.get("gfx_pending"):
-            if _online(appid):
-                _set_last(appid, gfx_pending=None)
-            elif not last.get("gfx_vetted") and _queue_ready(appid, last) and appid not in _running_appids():
-                asyncio.get_event_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))
-        return _online(appid)
-
     async def get_game(self, appid: int) -> dict:
         """Profile + ProtonDB data + backup status."""
         try:
@@ -2536,10 +2489,9 @@ class Plugin:
             "backups_keep": KEEP_BACKUPS,
             "can_apply_graphics": can_apply,
             "gfx_gave_up": await asyncio.to_thread(_gfx_gave_up, appid, profile),
-            "gfx_manual": _online(appid) or await asyncio.to_thread(_graphics_manual, appid, profile),
-            "online": _online(appid),
+            "gfx_manual": await asyncio.to_thread(_graphics_manual, appid, profile),
             "tune": {g: _tune_get(appid, g) for g in optimal.GOALS},  # at the game's FPS stop
-            "can_capture": bool(profile and profile.get("capture")) and not _online(appid),
+            "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
             "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
@@ -2616,8 +2568,6 @@ class Plugin:
         panel = last.get("panel")
         gfx, checkable = await asyncio.to_thread(_optimized_preset, appid, (panel or {}).get("goal") or last.get("goal_key"))
         panel = _panel_now(appid, panel, gfx, checkable)
-        if _online(appid):
-            gfx = None
         return {"has_profile": bool(profile and any((profile.get("presets") or {}).get(p, {}).get("files")
                                                      for p in PRESETS)),
                 "last_applied": last, "panel": panel, "gfx_optimized": gfx}
@@ -2642,7 +2592,7 @@ class Plugin:
                 panel = last.get("panel")
                 gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
                 panel = _panel_now(a, panel, gfx, checkable)
-                out.append({"appid": a, "panel": panel, "gfx_optimized": None if _online(a) else gfx, "has_goals": _has_goals(a),
+                out.append({"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
                             "goal": last.get("goal_key") or last.get("preset")})
             return out
         return await asyncio.to_thread(run)
@@ -2695,9 +2645,7 @@ class Plugin:
         settings only at startup). None cancels."""
         if preset is not None and preset not in PRESETS:
             return False
-        if preset is not None and _online(appid):
-            return False
-        _set_last(appid, gfx_pending=preset, gfx_vetted=bool(preset))
+        _set_last(appid, gfx_pending=preset)
         return True
 
     async def _apply_queued(self, appid: int, preset: str):
@@ -2741,8 +2689,6 @@ class Plugin:
         """Apply a preset's graphics settings. Makes a backup first."""
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
-        if _online(appid):  # whatever the profile says (captured, researched, learned)
-            return {"ok": False, "error": tr("err.onlineUnchecked")}
         profile = _load_profile(appid)
         pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
@@ -2866,8 +2812,6 @@ class Plugin:
             return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
         text = _read_raw(path).replace("\r\n", "\n")
         get = GETTERS[spec["format"]]
-        if _online(appid):
-            return {"ok": False, "error": tr("err.onlineUnchecked")}
         files = []
         for key in spec["keys"]:
             try:
@@ -3839,7 +3783,7 @@ class Plugin:
         applied, or it was applied during this session (the game hasn't used it yet)."""
         rec = _get_applied(appid)
         g = getattr(self, "_gfx", {}).pop(appid, None)
-        if not rec or _online(appid) or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):
+        if not rec or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):
             return False
         if g:
             self._gfx[appid] = g  # last look: a change written on exit counts from now
@@ -3972,9 +3916,8 @@ class Plugin:
                 await self._learn_from(appid, rec)
             except Exception as e:
                 decky.logger.error(f"Learning from the session {appid}: {e}")
-        last = _get_last(appid) or {}
-        pend = last.get("gfx_pending")
-        if pend and _queue_ready(appid, last):
+        pend = (_get_last(appid) or {}).get("gfx_pending")
+        if pend:
             # In its own task: apply_graphics waits until the watcher has finished this close
             asyncio.get_event_loop().create_task(self._apply_queued(appid, pend))
         try:
@@ -4053,9 +3996,8 @@ class Plugin:
             # graphics queued by Optimize for a game that closed while the plugin wasn't running
             for f in APPLIED_DIR.glob("*.last.json") if APPLIED_DIR.exists() else []:
                 a = f.name.split(".")[0]
-                last = (json.loads(f.read_text()) or {}) if a.isdigit() else {}
-                pend = last.get("gfx_pending")
-                if pend and int(a) not in running and _queue_ready(int(a), last):
+                pend = (json.loads(f.read_text()) or {}).get("gfx_pending") if a.isdigit() else None
+                if pend and int(a) not in running:
                     asyncio.get_event_loop().create_task(self._apply_queued(int(a), pend))
         except Exception as e:
             decky.logger.error(f"Queued graphics at load: {e}")
