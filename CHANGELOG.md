@@ -6,6 +6,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-20
+
 ### What's new
 
 - SweetSpot understands more settings of Counter-Strike 2, Deadlock, Warframe and Rust, such as shadows, ambient
