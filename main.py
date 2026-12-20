@@ -480,7 +480,7 @@ def _bundled_checked(appid: int) -> bool:
         p = json.loads((PROFILES_DIR / f"{appid}.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False
-    return bool(p.get("adapter_verified") and (p.get("mapping_verified") or p.get("checked"))
+    return bool(p.get("adapter_verified") and (p.get("mapping_verified") or p.get("menu_check") or p.get("checked"))
                 and any(pr.get("files") for pr in (p.get("presets") or {}).values()))
 
 
@@ -886,8 +886,8 @@ def _as_written(old: str, value) -> str:
     """The new value with the quotes the file has around the old one: Diablo IV (Key "1") drops a bare 1 and puts its
     own default back."""
     old, new = old.strip(), str(value)
-    if len(old) > 1 and old[0] == old[-1] and old[0] in "\"'" and not new.startswith(old[0]):
-        return f"{old[0]}{new}{old[0]}"
+    if len(old) > 1 and old[0] == old[-1] == '"' and not new.startswith('"'):
+        return f'"{new}"'
     return new
 
 
