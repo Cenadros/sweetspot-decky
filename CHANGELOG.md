@@ -6,6 +6,16 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+### What's new
+
+- Fixed: in games that store their settings in quotes (Diablo IV), SweetSpot could write them without the quotes. The
+  game then ignored them and went back to its own values, such as 150 FPS instead of 60.
+
+### Novedades
+
+- Corregido: en juegos que guardan sus ajustes entre comillas (Diablo IV), SweetSpot podía escribirlos sin ellas. El
+  juego los ignoraba y volvía a sus propios valores, como 150 FPS en vez de 60.
+
 ## [0.1.3] - 2026-12-19
 
 ### What's new

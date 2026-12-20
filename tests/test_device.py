@@ -539,6 +539,48 @@ def measure_tab_groups_by_priority_and_fps():
     eq((st["fps"], st["low"], st["w"], st["tmax"]), (59, 47, 26.0, 82), "warm-up samples left out")
 
 
+@test
+def writers_keep_the_files_quotes():
+    """Diablo IV writes Key "1": a bare 1 is dropped and the game puts its own default back."""
+    main = import_main()
+    eq(main._set_kv('LowFX "0"\nFSR2 "3"\n', "LowFX", "1"), 'LowFX "1"\nFSR2 "3"\n', "quoted")
+    eq(main._set_kv('LowFX "0"\n', "LowFX", '"1"'), 'LowFX "1"\n', "already quoted")
+    eq(main._set_kv('LowFX 0\n', "LowFX", '"1"'), 'LowFX "1"\n', "repairs a bare value")
+    eq(main._set_kv("r_vsync off\n", "r_vsync", "on"), "r_vsync on\n", "unquoted stays unquoted")
+    eq(main._set_kv('K "10"  \n', "K", "2"), 'K "2"   \n', "fixed width")
+    eq(main._set_ini('[G]\nA="1"\nB=1\n', "G/A", "2"), '[G]\nA="2"\nB=1\n', "ini quoted")
+    eq(main._set_ini('[G]\nA="1"\nB=1\n', "G/B", "2"), '[G]\nA="1"\nB=2\n', "ini unquoted")
+
+
+@test
+def a_generated_profile_never_hides_a_checked_one():
+    import json
+    main = import_main()
+    bundled, own = TMP / "bundled", TMP / "own"
+    old = main.PROFILES_DIR, main.USER_PROFILES_DIR
+    main.PROFILES_DIR, main.USER_PROFILES_DIR = bundled, own
+    files = {"calidad": {"files": [{"key": "A", "value": "1"}]}}
+
+    def put(d, **kw):
+        d.mkdir(exist_ok=True)
+        (d / "7.json").write_text(json.dumps({"presets": files, "adapter_verified": True, **kw}))
+        return None
+
+    try:
+        put(bundled, mapping_verified="menu")
+        put(own, research={"by": "x"})
+        eq(main._read_profile_file(7)["_source"], "incluido", "generated over checked")
+        put(own)
+        eq(main._read_profile_file(7)["_source"], "usuario", "the player's own profile still wins")
+        put(own, research={"by": "x"})
+        put(bundled)
+        eq(main._read_profile_file(7)["_source"], "usuario", "bundled not checked")
+        put(bundled, mapping_verified="menu", presets={"calidad": {}})
+        eq(main._read_profile_file(7)["_source"], "usuario", "bundled without settings")
+    finally:
+        main.PROFILES_DIR, main.USER_PROFILES_DIR = old
+
+
 def run():
     failed = 0
     for fn in TESTS:
