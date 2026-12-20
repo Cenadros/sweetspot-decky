@@ -129,6 +129,7 @@ interface GameInfo {
   can_apply_graphics: boolean;
   gfx_manual?: boolean;
   gfx_gave_up?: boolean;
+  online?: boolean; // played against others: its graphics are never changed
   can_capture: boolean;
   research?: {
     available: boolean;
@@ -158,6 +159,7 @@ interface GameInfo {
 // --------------------------------------------------------------- backend
 
 const getGame = callable<[appid: number], GameInfo>("get_game");
+const setCategories = callable<[appid: number, categories: number[]], boolean>("set_categories");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
@@ -490,6 +492,8 @@ function Content() {
   };
 
   const reload = async (id: number, fresh = false) => {
+    const cats = [...(appStore?.GetAppOverviewByAppID(id)?.store_category ?? [])].map(Number);
+    if (cats.length) await setCategories(id, cats).catch(() => false); // before its profile is read
     const [g, d, tools, saved] = await Promise.all([
       getGame(id),
       getAppDetails(id),
@@ -898,7 +902,7 @@ function Content() {
   // rows: a table to show; learn: settings found but their values not known yet; learning: file not found yet;
   // none: graphics SweetSpot can't change
   const gState: "rows" | "learn" | "learning" | "none" =
-    gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
+    gRows.length > 0 ? "rows" : info.capture_info || info.online ? "learn" : pending ? "learning" : "none";
   const gManualOnly = gState === "learn" && !!info.gfx_manual;
   const rev = `${info.last_applied?.at ?? ""} ${gTodo.length}`;
   const gfxQueued = !!info.running && info.gfx_pending === preset;
@@ -1207,7 +1211,7 @@ function Content() {
             {gState === "none" && <Notice tone="warn">{t("v8.noGfx")}</Notice>}
             {gState === "learn" && (
               <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
-                onUnknown={setNUnknown} manual={gManualOnly} rev={rev} open={open} setOpen={setOpen} alone />
+                onUnknown={setNUnknown} manual={gManualOnly} online={info.online} rev={rev} open={open} setOpen={setOpen} alone />
             )}
             {gState === "rows" && (
               <>
@@ -1841,6 +1845,7 @@ function OptimalExtras(props: {
   onUnknown?: (n: number) => void;
   /** Its graphics can be neither optimized nor learned */
   manual?: boolean;
+  online?: boolean;
   /** Changes when Optimize writes the graphics: the list is read again */
   rev?: string;
   open: string | null;
@@ -1913,11 +1918,11 @@ function OptimalExtras(props: {
     <>
       {props.manual && (
         <>
-          <div className="aa-note">{t("v13.manual.body")}</div>
+          <div className="aa-note">{t(props.online ? "online.body" : "v13.manual.body")}</div>
           <div className="aa-note"><b>{t("v13.manual.what")}</b> {t("v13.manual.do")}</div>
         </>
       )}
-      {untouched.length > 0 && (
+      {untouched.length > 0 && !props.online && (
         <Fold id="untouched" open={props.open} setOpen={props.setOpen}
           title={props.alone
             ? t("v13.manual.list", { n: untouched.length })
