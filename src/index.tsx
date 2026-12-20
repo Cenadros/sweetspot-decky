@@ -915,14 +915,14 @@ function Content() {
   const live = info.live?.kind === "fps" ? info.live : null;
   const stateChip: [string, Tone] = live && optimizedNow
     ? [t("v10.live.chip", { fps: live.target }), "warn"]
+    : gManualOnly && !improve
+    ? [t("v13.manual.chip"), "muted"] // never "Optimized": its graphics are up to the player
     : optimizedNow
     ? [t("v8.state.optimized"), "ok"]
     : improve
     ? [t("v8.state.improve"), "info"]
     : gState === "learning"
     ? [t("v8.state.learning"), "info"]
-    : gManualOnly
-    ? [t("v13.manual.chip"), "muted"]
     : gState === "learn"
     ? [t("v8.state.toLearn"), "info"]
     : [t("v8.state.notOptimized"), "warn"];
@@ -948,7 +948,7 @@ function Content() {
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
   const stateLine = optimizedNow
-    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, knownText].filter(Boolean).join(" · ")
+    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
     : [
         oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
         gfxQueued ? t("v8.line.atClose") : "",
