@@ -12,6 +12,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   the other way round.
 - Fixed: Battery could draw more pixels than you had before, or shrink the image twice in games with their own
   upscaler. Now it never raises your resolution and lowers it only once.
+- SweetSpot understands more games' quality words, such as Red Dead Redemption 2's, and volumetric fog, clouds and
+  lighting, which it used to take for sound settings.
+- With a new game, SweetSpot waits for it to create its own graphics file instead of taking another one, as happened
+  with Cyberpunk 2077, and tells you what to do meanwhile.
 
 ### Novedades
 
@@ -19,6 +23,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   interpretaban al revés.
 - Corregido: Batería podía dibujar más píxeles de los que tenías, o reducir la imagen dos veces en juegos con escalado
   propio. Ahora nunca sube tu resolución y la baja una sola vez.
+- SweetSpot entiende las palabras de calidad de más juegos, como Red Dead Redemption 2, y la niebla, las nubes y la
+  iluminación volumétricas, que antes tomaba por ajustes de sonido.
+- Con un juego nuevo, SweetSpot espera a que cree su archivo de gráficos en vez de elegir otro, como pasaba con
+  Cyberpunk 2077, y te dice qué hacer mientras tanto.
 
 ## [0.1.4] - 2026-12-20
 

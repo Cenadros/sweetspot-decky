@@ -126,7 +126,26 @@ PHRASES_ES = [(re.compile(rx, re.I), lab) for rx, lab in [
     (r"^(view|draw)distance(quality)?$", "Distancia de visión"),
     (r"^watersim(ulation)?(quality)?$", "Simulación de agua"),
     (r"^clutter(quality)?$", "Objetos decorativos"),
-    (r"^fur(quality)?$", "Pelaje"),
+    (r"^fur(display)?(quality)?$", "Pelaje"),
+    (r"^(farshadow)(quality)?$", "Sombras lejanas"),
+    (r"^(shadowsoftshadows)(quality)?$", "Sombras suaves"),
+    (r"^(shadowgrassshadows)(quality)?$", "Sombras de la hierba"),
+    (r"^(terrainshadow)(quality)?$", "Sombras del terreno"),
+    (r"^(ambientlighting)(quality)?$", "Iluminación ambiental"),
+    (r"^(particlelighting)(quality)?$", "Iluminación de partículas"),
+    (r"^(waterlighting)(quality)?$", "Iluminación del agua"),
+    (r"^(waterreflections?)(quality)?$", "Reflejos en el agua"),
+    (r"^(waterrefractions?)(quality)?$", "Refracción del agua"),
+    (r"^(mirror)(quality)?$", "Espejos"),
+    (r"^(decals?)(quality)?$", "Marcas en superficies"),
+    (r"^(trees?)(quality)?$", "Árboles"),
+    (r"^(deepsurface)(quality)?$", "Relieve de nieve y barro"),
+    (r"^(pom|parallax(occlusionmapping)?)(quality)?$", "Relieve de superficies"),
+    (r"^(volumetrics)(quality)?$", "Efectos volumétricos"),
+    (r"^(volumetricslighting)(quality)?$", "Iluminación volumétrica"),
+    (r"^(volumetricsraymarch)(quality)?$", "Trazado volumétrico"),
+    (r"^(volumetricfog)(quality)?$", "Niebla volumétrica"),
+    (r"^(volumetricclouds?)(quality)?$", "Nubes volumétricas"),
     (r"^(geocomplexity|geometrycomplexity)$", "Complejidad geométrica"),
 ]]
 
@@ -179,8 +198,10 @@ class Val:
             self.kind, self.num = "int", int(s)
         elif re.fullmatch(r"-?\d+\.\d+", s):
             self.kind, self.num = "float", float(s)
-        elif s.lower() in WORD_LEVEL:
-            self.kind, self.num, self.case = "word", WORD_LEVEL[s.lower()], s
+        elif (lvl := re.sub(r"[\s_\-]", "", (word := optimal.split_level(s))[1].lower())) in WORD_LEVEL:
+            before, s, after = word
+            self.kind, self.num, self.case = "word", WORD_LEVEL[lvl], s
+            self.wrap = self.wrap.format(before + "{}" + after)
 
     @property
     def numeric(self):
@@ -217,7 +238,7 @@ class Val:
 
     def text(self, n):
         if self.kind == "word":
-            return self.make(n).strip('"')
+            return optimal.split_level(self.make(n))[1]
         if self.kind in ("bool", "boolw", "onoff"):
             return "Sí" if n else "No"
         # The game's own scale, unknown: we only know 0 is the lowest
@@ -315,13 +336,20 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
             continue
         # "calidad" preset: your original values. Others: lower to the profile's level, never raise.
         if v.kind == "word":
+            label = phrase_for(name) if optimal.split_level(baseline[key])[0] else label_for(name)
+            val, _ = optimal.optimal(key, name, {"kind": "words", "source": "value"}, baseline[key], preset)
+            if val is not None:  # its type is known: the same level the "Optimal" table gives
+                to = Val(val).num
+                same = to == v.num  # the same level keeps the game's own word ("DISABLED" isn't rewritten as "OFF")
+                add(key, baseline[key] if same else v.make(to), label, "Sin cambios" if same else v.text(to))
+                continue
             target = v.num if lvl is None else min(v.num, {0: 2, 1: 3}[lvl])
         else:
             # A bare number: "1" is Low in one game and High in another, and the range seen while playing
             # doesn't say which end is the low one. Left alone until the scale is known (checked profile,
             # research with its options, or quick learn with the game's own presets).
             continue
-        add(key, v.make(target), label_for(name), "Sin cambios" if target == v.num else v.text(target))
+        add(key, v.make(target), label, "Sin cambios" if target == v.num else v.text(target))
     return files, settings
 
 

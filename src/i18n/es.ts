@@ -400,7 +400,7 @@ export const es = {
   "v9.reach.bodyMin": "Ya está todo al mínimo y con la potencia más alta, y en tus dos últimas partidas se quedó en {avg} FPS de media.",
   "v8.goal.hint": "la tabla se recalcula al cambiarlo",
   "v8.goal.title": "Objetivo",
-  "v8.learning.note": "Juega una vez y cierra el juego: encontraré sus ajustes. Mientras, Optimizar ya aplica la potencia y los FPS.",
+  "v8.learning.note": "Este juego crea su archivo de gráficos al abrirlo. Ábrelo, entra en el menú y ciérralo: luego te diré qué gráficos puedo mejorar. Mientras, Optimizar ya aplica la potencia y los FPS.",
   "v8.line.atClose": "gráficos al cerrar el juego",
   "v8.line.known": "conozco {k} de {t} ajustes",
   "v8.line.todo.one": "1 ajuste por cambiar",

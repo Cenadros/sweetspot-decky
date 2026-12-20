@@ -263,6 +263,76 @@ def unreal_battery_never_draws_more_pixels():
 
 
 @test
+def words_the_game_wraps():
+    w = lambda v, rank: optimal._word_value(v, rank)
+    for raw, word, medium in (("kSettingLevel_Low", "low", "kSettingLevel_Medium"), ("TQ_HIGH", "high", "TQ_MEDIUM"),
+                              ("TextureQualityHigh", "high", "TextureQualityMedium"), ("GD_VERY_HIGH", "veryhigh", "GD_MEDIUM"),
+                              ("Low Quality", "low", "Medium Quality"), ("Very_Low", "verylow", "Medium"),
+                              ("High", "high", "Medium")):
+        assert optimal._word(raw) == word and w(raw, 3) == medium, (raw, optimal._word(raw), w(raw, 3))
+    assert w("TextureQualityVeryHigh", 2) == "TextureQualityLow"
+    for raw in ("UltraHigh", "ExtraHigh", "MediumHigh", "Ultra_High", "kSettingLevel_Custom", "Below", "Follow", "Glow", "UltraQuality", "MODE_BORDERLESS", "ATF_4X"):
+        assert optimal._word(raw) is None, raw
+    assert discovery.is_gfx("volumetricsQuality") and not discovery.is_gfx("MusicVolume")
+
+
+@test
+def red_dead_redemption_2():
+    from advisor import autoprofile
+    hi = "kSettingLevel_High"
+    base = {"shadowQuality": hi, "textureQuality": "kSettingLevel_Ultra", "farShadowQuality": "kSettingLevel_Low",
+            "ssao": "kSettingLevel_Off", "volumetricsQuality": hi, "waterQuality": "kSettingLevel_Custom"}
+    files, shown = autoprofile.build({"format": "xml_elem", "file": "f", "keys": list(base)}, base, "bateria")
+    got = {f["key"]: f["value"] for f in files}
+    low = "kSettingLevel_Low"
+    assert got == {"shadowQuality": low, "textureQuality": hi, "farShadowQuality": low, "ssao": "kSettingLevel_Off",
+                   "volumetricsQuality": low}, got
+    assert shown["Sombras"] == "Low" and shown["Sombras lejanas"] == "Sin cambios", shown
+
+
+@test
+def written_levels_of_wrapped_words():
+    from advisor import autoprofile
+
+    def write(name, value, preset="bateria"):
+        files, _ = autoprofile.build({"format": "kv", "file": "f", "keys": [name]}, {name: value}, preset)
+        return files[0]["value"] if files else None
+    assert write("ShadowQuality", "TextureQualityVeryHigh") == "TextureQualityLow"
+    assert write("ShadowQuality", "TQ_VERY_HIGH") == "TQ_LOW"
+    assert write("ShadowQuality", "TQ_VERY_HIGH", "calidad") == "TQ_MEDIUM"
+    assert write("ShadowQuality", "UltraHigh") is None
+    assert write("TextureStreaming", "None") == "None" and write("TextureQuality", "Low") == "High"
+    assert write("ShadowQuality", '"High"') == '"Low"'
+
+
+@test
+def waits_for_the_games_own_file():
+    c = lambda f, keys, src="búsqueda", eng=None: {"file": f, "format": "json", "keys": keys, "source": src, "engine": eng}
+    good = ["ShadowQuality", "TextureQuality", "MotionBlur"]
+    hints = {"patterns": ["/p/Cyberpunk 2077"], "files": [], "registry": []}
+    intro = c("bumpersSettings.json", ["RTX"])
+    pick = lambda cands, h=hints, n=0: discovery.choose(cands, h, n)
+    assert pick([intro]) == (None, True)  # Cyberpunk before its first real start
+    assert pick([intro], n=2) == (None, False)  # never taken, however long it takes
+    assert pick([intro, c("a", good, "ludusavi")])[0]["file"] == "a"
+    other = c("b", good)
+    assert pick([other]) == (None, True) and pick([other], n=2)[0] == other  # the index may be wrong
+    assert pick([other], {"patterns": [], "registry": []})[0] == other  # a game the index doesn't know
+    basic = c("config.ini", ["Width", "Height", "Fullscreen", "VSync"])
+    assert pick([basic], n=2)[0] == basic  # only screen settings, but it's the game's
+    seen = {"patterns": ["/p"], "registry": [], "files": [Path("settings.dat")]}
+    assert pick([other], seen)[0] == other  # Spider-Man: its own file is there and can't be read, the registry can
+    own = c("settings.ini", ["Width", "VSync"], "ludusavi")
+    assert pick([other, own])[0] == own  # the place the index knows goes before a lookalike
+    few = c("prefs", ["zoom", "vsync"], "ludusavi")
+    assert pick([few])[0] == few  # a game with few settings of its own
+    like = lambda n: discovery.settings_like(Path(n))
+    assert like("UserSettings.json") and like("videoconfig.txt") and like("config.blk")
+    assert not like("GamePipelineLibrary.cache") and not like("save_01.dat")
+    assert pick([c("g", ["sg.ShadowQuality"], eng="Unreal Engine")])[0]["file"] == "g"
+
+
+@test
 def names_read_as_a_phrase():
     from advisor import autoprofile
     for n, lab in {"RaytracedShadowsQuality": "Sombras con trazado de rayos", "Raytracing": "Trazado de rayos",

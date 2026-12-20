@@ -25,7 +25,7 @@ GFX = re.compile(
     re.I,
 )
 NOT_GFX = re.compile(
-    r"(volume|audio|sound|music|voice|subtitle|language|locale|keybind|binding|sensitiv|invert|vibration|rumble|"
+    r"(volume(?!tric)|audio|sound|music|voice|subtitle|language|locale|keybind|binding|sensitiv|invert|vibration|rumble|"
     r"account|telemetry|crossplay|tutorial|controller|steering|narration|colou?r_?blind|gamma|brightness|"
     r"session|installation|newzoo|analytics|position_?[xy]|window_?position|last_?camera|chat|tts|"
     r"screen_?reader|camera_?shake|hud|crosshair|center_?dot|font|cursor|mute|filter_?flags|win_?left|win_?top|"
@@ -238,6 +238,35 @@ def search_roots(prefix: Path, install_dir):
     if install_dir:
         roots.append((Path(install_dir), 4))
     return roots
+
+
+def is_weak(c: dict) -> bool:
+    """Fewer than three graphics settings: may not be the game's graphics file at all (Cyberpunk's
+    bumpersSettings.json has a single "RTX", for the intro logos)."""
+    return not c.get("engine") and len(c["keys"]) < 3
+
+
+def settings_like(p: Path) -> bool:
+    """By its name, a settings file: not the caches and saves that games keep in the same folder."""
+    return bool(NAME_HINT.search(p.name)) and p.suffix.lower() not in (".cache", ".log", ".dmp", ".bak")
+
+
+WAIT_CLOSES = 2  # times the game is played and closed before settling for a file that isn't the known one
+
+
+def choose(cands: list, hints: dict | None, closes: int = 0):
+    """(candidate or None, waiting). A game creates its settings file when it first runs, often after its launcher:
+    until the place the index knows has one, another file is only taken if it's clearly the engine's."""
+    known = [c for c in cands if c.get("source") == "ludusavi"]
+    strong = [c for c in cands if not is_weak(c)]
+    best = next((c for c in strong if c.get("engine") or c in known), None) or next(iter(known), None)
+    if best:
+        return best, False
+    hints = hints or {}
+    there = any(settings_like(p) for p in hints.get("files") or [])  # it's there but can't be read: no use waiting
+    if cands and (hints.get("patterns") or hints.get("registry")) and not there and closes < WAIT_CLOSES:
+        return None, True
+    return next(iter(strong), None), False
 
 
 def to_token(path: Path, prefix: Path, install_dir) -> str:
