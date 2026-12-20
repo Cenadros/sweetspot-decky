@@ -28,8 +28,8 @@ CATEGORIES = [
     ("lighting", r"globa_?l?_?illum|^gi$|gi_?quality|volumetric|fog|cloud|light_?shaft|god_?ray|^lighting",
      ("lowest", "low", "medium")),
     ("reflections", r"reflect|ssr", ("lowest", "low", "medium")),
-    ("ambient_occlusion", r"ambient_?occl|^ao$|ssao|hbao|^ao_?|occlusion", ("on_min", "on_min", "medium")),
-    ("detail", r"view_?dist|draw_?dist|distance|lod|level_?of_?detail|foliage|vegetation|grass|crowd|traffic|"
+    ("ambient_occlusion", r"ambient_?occl|^ao$|ssao|hbao|^ao_?|(^|_)ao(_|$)|occlusion", ("on_min", "on_min", "medium")),
+    ("detail", r"view_?dist|draw_?dist|distance|lod|parallax|level_?of_?detail|foliage|vegetation|grass|crowd|traffic|"
                r"density|terrain|landscape|object_?detail|geometry|mesh|tessell|hair|vehicle", ("lowest", "low", "medium")),
     ("post", r"post_?proc|post_?fx|particle|effect|shading|shader|bloom|water|physics", ("low", "medium", "medium")),
     ("filtering", r"aniso|texture_?filter|filtering", ("highest", "highest", "highest")),
@@ -217,6 +217,38 @@ CATALOGUE = {
         "TextureQuality": _UP[:3], "ParticleQuality": _UP[:3], "WaterQuality": _UP[:3], "ShaderQuality": _UP[:3],
         "SSAO": [("0", "off"), ("1", "normal"), ("2", "high")],
         "AnisotropicFiltering": [("0", "off"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x")],
+    },
+    # Counter-Strike 2 and Deadlock: their menus and preset files (video_defaults_0..3.txt), as SteamDB's
+    # GameTracking-CS2 and GameTracking-Deadlock mirror them
+    (730,): {
+        "shaderquality": [("0", "low"), ("1", "high")],
+        "r_texturefilteringquality": [("0", "off"), ("1", "low"), ("2", "2x"), ("3", "4x"), ("4", "8x"), ("5", "16x")],
+        "videocfg_shadow_quality": [("0", "low"), ("1", "medium"), ("2", "high"), ("3", "veryhigh")],
+        "videocfg_texture_detail": [("0", "low"), ("1", "medium"), ("2", "high")],
+        "videocfg_particle_detail": [("0", "low"), ("1", "medium"), ("2", "high"), ("3", "veryhigh")],
+        "videocfg_ao_detail": [("0", "off"), ("2", "medium"), ("3", "high")],
+    },
+    (1422450,): {
+        "r_citadel_ssao_quality": [("0", "off"), ("1", "low"), ("2", "medium"), ("3", "high"), ("4", "ultra")],
+        "r_citadel_shadow_quality": [("0", "low"), ("1", "medium"), ("2", "high"), ("3", "ultra")],
+        "r_citadel_fog_quality": [("0", "low"), ("1", "high")],
+        "r_texture_stream_mip_bias": [("2", "low"), ("1", "medium"), ("0", "high")],  # Texture Quality, backwards
+        "r_citadel_shader_quality": [("0", "low"), ("1", "medium"), ("2", "high")],
+    },
+    # Warframe: wiki.warframe.com/w/Options. A value it doesn't list (Ludicrous shadows) is left alone
+    (230410,): {
+        "Graphics.GeometryDetail": [("GD_LOW", "low"), ("GD_MEDIUM", "medium"), ("GD_HIGH", "high"),
+                                    ("GD_LUDICROUS", "ultra")],
+        "Graphics.TextureQuality": [("TQ_LOW", "low"), ("TQ_MEDIUM", "medium"), ("TQ_HIGH", "high")],
+        "Graphics.AnisotropicFiltering": [("ATF_NONE", "off"), ("ATF_2X", "2x"), ("ATF_4X", "4x"), ("ATF_8X", "8x")],
+        "Graphics.ShadowQuality": [("SQ_LOW", "low"), ("SQ_MEDIUM", "medium"), ("SQ_HIGH", "high")],
+        "Graphics.ParticleSysQuality": [("PQ_LOW", "low"), ("PQ_MEDIUM", "medium"), ("PQ_HIGH", "high")],
+    },
+    # Rust: corrosionhour.com/rust-settings-guide and pcoptimizedsettings.com agree on these
+    (252490,): {
+        "graphics.shadowcascades": [("0", "off"), ("1", "medium"), ("2", "high")],
+        "water.quality": [("0", "low"), ("1", "medium"), ("2", "high")],
+        "graphics.parallax": [("0", "off"), ("1", "low"), ("2", "high")],
     },
 }
 

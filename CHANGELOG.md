@@ -6,6 +6,17 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+### What's new
+
+- SweetSpot understands more settings of Counter-Strike 2, Deadlock, Warframe and Rust, such as shadows, ambient
+  occlusion or model detail, and sets them for your goal: it lowers shadows and effects, and keeps textures high.
+
+### Novedades
+
+- SweetSpot entiende más ajustes de Counter-Strike 2, Deadlock, Warframe y Rust, como las sombras, la oclusión
+  ambiental o el detalle de los modelos, y los ajusta a tu objetivo: baja las sombras y los efectos, y deja las
+  texturas altas.
+
 ## [0.1.5] - 2026-12-20
 
 ### What's new
