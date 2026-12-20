@@ -6,6 +6,20 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+### What's new
+
+- Fixed: some settings that save power when they are on, such as "cheap water" or "disable motion blur", were read
+  the other way round.
+- Fixed: Battery could draw more pixels than you had before, or shrink the image twice in games with their own
+  upscaler. Now it never raises your resolution and lowers it only once.
+
+### Novedades
+
+- Corregido: algunos ajustes que ahorran cuando están activados, como «agua barata» o «desactivar el desenfoque», se
+  interpretaban al revés.
+- Corregido: Batería podía dibujar más píxeles de los que tenías, o reducir la imagen dos veces en juegos con escalado
+  propio. Ahora nunca sube tu resolución y la baja una sola vez.
+
 ## [0.1.4] - 2026-12-20
 
 ### What's new

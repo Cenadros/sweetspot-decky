@@ -49,6 +49,17 @@ NOT_GRAPHICS = re.compile(r"sound|audio|haptic|vibrat|rumble|camera_?(distance|s
 RT_WORD = re.compile(r"(^|[_a-z])RT(?=[A-Z_]|$)|(^|_)rt_")
 
 
+# Names whose "on" or high value is the cheap one (r_cheap_water, HalfResolutionReflections, DisableMotionBlur)
+_REVERSED = re.compile(r"^(b?disabled?|half|quarter|cheap|skip|simpl|reduc|lowres|downsampl|fallback)")
+
+
+def is_reversed(name: str) -> bool:
+    """The name says that turning it on lowers the quality: what its value means can't be read from the value alone."""
+    words = [w.lower() for w in re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+", name)]
+    return any(_REVERSED.match(w) or w in ("no", "fast") or (w == "low" and nxt in ("res", "resolution", "quality"))
+               for w, nxt in zip(words, words[1:] + [""]))
+
+
 def category(name: str) -> str | None:
     """Type of a setting from its name (or the game's words for it). A name matching several types takes the most
     expensive one ("RTReflections" is ray tracing, "ShadowResolution" is shadows)."""
@@ -228,7 +239,7 @@ def optimal(key: str, name: str, scale: dict | None, current, goal: str):
     """(value, category) of the optimal setting, or (None, category) when it isn't known how to optimize it."""
     cat = category(name)
     goal = GOAL_OF_PRESET.get(goal, goal)
-    if cat is None or scale is None:
+    if cat is None or scale is None or (scale.get("source") == "value" and is_reversed(name)):
         return None, cat
     pos = dict((n, p) for n, _, p in CATEGORIES)[cat][GOALS.index(goal)]
     kind = scale["kind"]

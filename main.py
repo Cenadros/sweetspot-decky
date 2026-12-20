@@ -619,16 +619,18 @@ def _load_profile(appid: int):
     if engines.is_unreal(spec):
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
             sec = engines.unreal_settings_section(spec["keys"])
-            mode = _read_values(appid, {**spec, "keys": [f"{sec}/FullscreenMode"]}).get(f"{sec}/FullscreenMode")
-            borderless = str(mode).strip() == "1"
+            want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
+                + ["ScalabilityGroups/sg.ResolutionQuality"]
+            now = {k.rpartition("/")[2]: v for k, v in _read_values(appid, {**spec, "keys": want}).items()}
+            borderless = str(now.get("FullscreenMode")).strip() == "1"
         except Exception:
-            borderless = False
+            now, borderless = {}, False
         for preset in PRESETS:
             pr = data.setdefault("presets", {}).setdefault(preset, {})
             if pr.get("files"):
                 continue
             cur = engines.curated_cfg(preset, pr)  # the bundled profile wins if it describes the levels
-            cfg = cur or engines.UE_PRESETS[preset]
+            cfg = cur or engines.fit_current(preset, engines.UE_PRESETS[preset], now, borderless)
             pr["files"] = engines.unreal_files(spec, preset, cfg, borderless)
             if cur:
                 pr["engine_auto"] = tr("engine.unrealCurated")
@@ -637,7 +639,7 @@ def _load_profile(appid: int):
                                      if k.lower() not in engines._CURATED_GROUP and k != "Display Resolution"}}
                 pr.setdefault("resolution", "{}x{}".format(*cfg["res"]))
             else:
-                pr["settings"] = engines.unreal_display(preset, None, spec.get("keys") or (), borderless)
+                pr["settings"] = engines.unreal_display(preset, cfg, spec.get("keys") or (), borderless)
                 pr["engine_auto"] = "Unreal Engine"
                 pr["summary"] = tr(f"summary.unreal.{preset}", **engines.res_vars())
                 pr["target_fps"] = cfg["fps"] or pr.get("target_fps") or 90

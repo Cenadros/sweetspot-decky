@@ -49,6 +49,33 @@ LOWSPEC = re.compile(r"low_?spec|low_?power|battery_?sav|power_?sav|potato|low_?
 EFFECT = re.compile(r"motion_?blur|depth_?of_?field|^dof|chromatic|film_?grain|^grain|lens_?flare|vignette",
                     re.I)
 
+SCALE_KEY = re.compile(r"renderscal|resolutionscal|screenpercent", re.I)
+UPSCALER_KEY = re.compile(r"upscal|fsr|dlss|xess", re.I)
+UPSCALER_MAIN = re.compile(r"^(b?(enable|use))?(upscal(e|er|ing)|resolutionscaling)(type|method|mode|technique)?$", re.I)
+
+
+def renders_below_screen(fmt: str, values: dict) -> bool:
+    """The game already draws fewer pixels than its resolution (render scale under 100 %, or an upscaler on)."""
+    found = False
+    for key, raw in values.items():
+        flat = re.sub(r"[\s_\-.]", "", _base_name(fmt, key))
+        if raw is None or "sharp" in flat.lower() or not (SCALE_KEY.search(flat) or UPSCALER_KEY.search(flat)):
+            continue
+        n = optimal._num(raw)
+        if n is None:
+            off = optimal._norm(raw).lower() in ("", "none", "native", "nativeaa", "disabled")
+        elif SCALE_KEY.search(flat):
+            off = not (0.2 < n < 1 or 20 <= n < 100)  # 1 and 100 are full size; a bare 2 or 3 is a menu index
+        elif optimal._norm(raw).lower() in ("true", "on", "yes", "enabled"):
+            off = False
+        else:
+            off = True  # a bare number doesn't say which mode it is
+        if off and UPSCALER_MAIN.match(flat) and (n is None or n == 0):
+            return False  # the upscaler itself is off: its modes don't count
+        found = found or not off
+    return found
+
+
 # Ladder of text levels: index → variants
 LADDER = [("off", "none", "disabled"), ("verylow", "very low", "lowest"), ("low",), ("medium", "med", "normal"),
           ("high",), ("veryhigh", "very high"), ("ultra",), ("epic", "max", "maximum", "extreme"),
@@ -208,6 +235,8 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
     skip = set(spec.get("skip", []))
     files, settings = [], {}
     w, h = PRESET_RES[preset]
+    if renders_below_screen(fmt, baseline):  # lowering the resolution as well would shrink the image twice
+        w, h = PRESET_RES["calidad"]
     fps = PRESET_FPS[preset]
     lvl = PRESET_LEVEL[preset]
 
@@ -252,6 +281,8 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
                 on = preset in ("bateria", "rendimiento")
                 add(key, v.make(1 if on else v.num), "Modo de bajo consumo", "Sí" if (on or v.num) else "No")
             continue
+        if optimal.is_reversed(name) and (scales or {}).get(key, {}).get("source") not in ("presets", "profile"):
+            continue  # "DisableMotionBlur", "CheapWater": off would raise the quality
         if VSYNC.search(flat):
             if v.kind in ("bool", "boolw", "onoff") or (v.numeric and v.num in (0, 1)):
                 add(key, v.make(0), "VSync", "No")
