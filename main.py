@@ -682,7 +682,7 @@ def _load_profile(appid: int):
             base = {}
         for preset in PRESETS:
             pr = data.setdefault("presets", {}).setdefault(preset, {})
-            if pr.get("files"):
+            if pr.get("files") or appid in optimal.ONLINE_UNCHECKED:
                 continue
             hidden = set(data.get("not_in_menu") or [])
             files, settings = autoprofile.build(spec, {k: v for k, v in base.items() if k not in hidden}, preset,
@@ -909,6 +909,7 @@ def _editor_rows(appid: int, preset: str) -> list:
 #   kv       key = "Key"            ("Key = value" or "Key value" lines)
 #   json     key = "a.b.c"          (dotted path)
 #   xml_attr key = "Tag@attribute"  (first match)
+#   vdf, options: see advisor/discovery.py
 
 def _as_written(old: str, value) -> str:
     """The new value with the quotes the file has around the old one: Diablo IV (Key "1") drops a bare 1 and puts its
@@ -1032,7 +1033,7 @@ def _set_xml_elem(text: str, key: str, value) -> str:
 
 
 GETTERS = {"kv": _get_kv, "ini": _get_ini, "json": _get_json, "xml_elem": _get_xml_elem, "xml_attr": _get_xml_attr,
-           "reg": discovery.get_reg}
+           "reg": discovery.get_reg, "vdf": discovery.get_vdf, "options": discovery.get_option}
 
 
 def _read_raw(path: Path) -> str:
@@ -1042,7 +1043,8 @@ def _read_raw(path: Path) -> str:
 
 
 SETTERS = {"ini": _set_ini, "kv": _set_kv, "json": _set_json, "xml_attr": _set_xml_attr,
-           "xml_elem": _set_xml_elem, "reg": discovery.set_reg}
+           "xml_elem": _set_xml_elem, "reg": discovery.set_reg, "vdf": discovery.set_vdf,
+           "options": discovery.set_option}
 
 
 def _game_running(appid: int) -> bool:
@@ -1515,12 +1517,24 @@ def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) 
     """{key: scale} for every setting whose values and order are known (see advisor/optimal.py), strongest source
     last: what the value says, then the game's own presets, then a checked profile's option lists."""
     out = {}
+    if appid in optimal.ONLINE_UNCHECKED:
+        return out  # nothing is written, so nothing is proposed either
     engine = "Unreal" if engines.is_unreal(spec) else spec.get("engine")
     for k, v in current.items():
         sc = optimal.scale_from_value(k, v, engine)
         if sc:
             out[k] = sc
+    if spec.get("format") == "options":
+        try:
+            lists = discovery.option_lists(_read_raw(_expand(spec["file"], appid)))
+        except (OSError, ValueError):
+            lists = {}
+        out.update({k: optimal.scale_from_list(v) for k, v in lists.items() if k in current})
     out.update(optimal.scale_from_presets(_load_preset_snapshots(appid)))
+    for k, v in current.items():
+        sc = optimal.scale_from_catalogue(appid, discovery.key_name(spec["format"], k), v)
+        if sc:
+            out[k] = sc
     if profile and (profile.get("checked") or profile.get("adapter_verified")):
         for pr in (profile.get("presets") or {}).values():
             for f in pr.get("files") or []:
@@ -1607,7 +1621,7 @@ def _learn_plan(appid: int) -> dict:
     """Whether the game can be learned this way and with which words, in the game's own spelling."""
     profile = _load_profile(appid) or {}
     spec = profile.get("capture")
-    if not spec or spec.get("format") not in SETTERS or spec["format"] == "reg":
+    if not spec or spec.get("format") not in SETTERS or spec["format"] == "reg" or appid in optimal.ONLINE_UNCHECKED:
         return {"ok": False, "reason": "format"}
     pk = _preset_key(spec)
     if not pk:
@@ -1915,6 +1929,10 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
         return {"ok": False, "rows": [], "unknown": []}
     current = _read_values(appid, spec)
     scales = _scales(appid, spec, current, profile)
+    capped = [k for k, sc in scales.items() if sc.get("cap")]
+    if capped:  # "never raised" is about the player's own values, not those of the last Optimize
+        base = _baseline(appid, spec)
+        scales.update({k: {**scales[k], "from": base[k]} for k in capped if base.get(k) is not None})
     pk = _preset_key(spec)
     names = [(k, n) for k in spec.get("keys") or [] if (n := autoprofile._base_name(spec["format"], k))
              and discovery.is_gfx(n) and not autoprofile.SKIP.search(re.sub(r"[\s_\-.]", "", n))]
@@ -2475,7 +2493,7 @@ class Plugin:
             "gfx_gave_up": await asyncio.to_thread(_gfx_gave_up, appid, profile),
             "gfx_manual": await asyncio.to_thread(_graphics_manual, appid, profile),
             "tune": {g: _tune_get(appid, g) for g in optimal.GOALS},  # at the game's FPS stop
-            "can_capture": bool(profile and profile.get("capture")),
+            "can_capture": bool(profile and profile.get("capture")) and appid not in optimal.ONLINE_UNCHECKED,
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
             "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
@@ -2673,6 +2691,8 @@ class Plugin:
         """Apply a preset's graphics settings. Makes a backup first."""
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
+        if appid in optimal.ONLINE_UNCHECKED:  # whatever the profile says (captured, researched, learned)
+            return {"ok": False, "error": tr("err.onlineUnchecked")}
         profile = _load_profile(appid)
         pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
@@ -2796,10 +2816,14 @@ class Plugin:
             return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
         text = _read_raw(path).replace("\r\n", "\n")
         get = GETTERS[spec["format"]]
+        if appid in optimal.ONLINE_UNCHECKED:
+            return {"ok": False, "error": tr("err.onlineUnchecked")}
         files = []
         for key in spec["keys"]:
             try:
                 val = get(text, key)
+                if spec["format"] == "options" and not discovery.settable(text, key):
+                    continue
             except Exception:
                 val = None
             if val is not None:

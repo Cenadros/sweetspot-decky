@@ -25,13 +25,13 @@ GOAL_OF_PRESET = {"bateria": "bateria", "rendimiento": "bateria", "equilibrado":
 CATEGORIES = [
     ("raytracing", r"ray_?trac|rtx|path_?trac|lumen|hwrt", ("off", "off", "off")),
     ("shadows", r"shadow", ("lowest", "low", "medium")),
-    ("lighting", r"global_?illum|^gi$|gi_?quality|volumetric|fog|cloud|light_?shaft|god_?ray|^lighting",
+    ("lighting", r"globa_?l?_?illum|^gi$|gi_?quality|volumetric|fog|cloud|light_?shaft|god_?ray|^lighting",
      ("lowest", "low", "medium")),
     ("reflections", r"reflect|ssr", ("lowest", "low", "medium")),
     ("ambient_occlusion", r"ambient_?occl|^ao$|ssao|hbao|^ao_?|occlusion", ("on_min", "on_min", "medium")),
     ("detail", r"view_?dist|draw_?dist|distance|lod|level_?of_?detail|foliage|vegetation|grass|crowd|traffic|"
                r"density|terrain|landscape|object_?detail|geometry|mesh|tessell|hair|vehicle", ("lowest", "low", "medium")),
-    ("post", r"post_?proc|particle|effect|shading|shader|bloom|water|physics", ("low", "medium", "medium")),
+    ("post", r"post_?proc|post_?fx|particle|effect|shading|shader|bloom|water|physics", ("low", "medium", "medium")),
     ("filtering", r"aniso|texture_?filter|filtering", ("highest", "highest", "highest")),
     ("textures", r"texture|mip", ("high", "high", "high")),
     ("camera", r"motion_?blur|depth_?of_?field|^dof|chromatic|film_?grain|^grain|lens_?flare|vignette|blur",
@@ -199,6 +199,39 @@ def scale_from_options(options: dict) -> dict | None:
     return {"kind": "scale", "order": order, "labels": labels, "source": "profile", "texts": dict(options)}
 
 
+def scale_from_list(values: list) -> dict:
+    """The file itself lists the values a setting takes, lowest first (Cyberpunk 2077)."""
+    sc = scale_from_options({_norm(v): v for v in values})
+    sc.pop("texts")
+    return {**sc, "cap": True}
+
+
+# Online games whose anti-cheat hasn't been checked to accept a changed settings file: read, never written
+# (Counter-Strike 2, Dota 2, Deadlock, Apex Legends, Left 4 Dead 2)
+ONLINE_UNCHECKED = {730, 570, 1422450, 1172470, 550}
+
+# What each game's numbers mean: {appids: {setting: [(value, level word), lowest first]}}. Only values the game's own
+# menu offers. GTA V: fivelaunch.help/reference/gta-settings, which matches 30 public settings files.
+_UP = [("0", "normal"), ("1", "high"), ("2", "veryhigh"), ("3", "ultra")]
+CATALOGUE = {
+    (271590,): {  # GTA V Legacy; Enhanced is another version of the game, not checked
+        "Tessellation": [("0", "off"), ("1", "normal"), ("2", "high"), ("3", "veryhigh")],
+        "ShadowQuality": [("1", "normal"), ("2", "high"), ("3", "veryhigh")],
+        "ReflectionQuality": _UP, "GrassQuality": _UP, "PostFX": _UP,
+        "TextureQuality": _UP[:3], "ParticleQuality": _UP[:3], "WaterQuality": _UP[:3], "ShaderQuality": _UP[:3],
+        "SSAO": [("0", "off"), ("1", "normal"), ("2", "high")],
+        "AnisotropicFiltering": [("0", "off"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x")],
+    },
+}
+
+
+def scale_from_catalogue(appid: int, name: str, current) -> dict | None:
+    steps = next((c.get(name) for ids, c in CATALOGUE.items() if appid in ids), None)
+    if not steps or _norm(current) not in (order := [v for v, _ in steps]):
+        return None  # a value the menu doesn't have was put there by hand: left alone
+    return {"kind": "scale", "order": order, "labels": dict(steps), "source": "profile", "cap": True}
+
+
 # ------------------------------------------------------------ positions
 
 def _pick(scale: dict, pos: str):
@@ -298,7 +331,11 @@ def optimal(key: str, name: str, scale: dict | None, current, goal: str):
         raw = _norm(current)
         return (mode.capitalize() if raw[:1].isupper() else mode), cat
     if kind == "scale":
-        return _pick(scale, pos), cat
+        v, order, cur = _pick(scale, pos), scale["order"], _norm(scale.get("from", current))
+        if scale.get("cap") and pos not in ("high", "highest") and cur in order and v in order \
+                and order.index(v) > order.index(cur):
+            return order[order.index(cur)], cat  # no session has shown there's room: a type that is lowered is never raised
+        return v, cat
     return None, cat
 
 
@@ -312,7 +349,7 @@ def text(scale: dict | None, value) -> str:
         if w:
             return {"off": "No", "low": "Bajo", "medium": "Medio", "high": "Alto", "epic": "Épico",
                     "cinematic": "Cinemático", "verylow": "Muy bajo", "veryhigh": "Muy alto",
-                    "ultra": "Ultra"}.get(w, w)
+                    "ultra": "Ultra", "normal": "Normal"}.get(w, w)
         if scale["kind"] == "toggle":
             return "Sí" if _num(v) else "No"
         if scale["kind"] == "words":

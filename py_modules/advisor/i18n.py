@@ -22,6 +22,7 @@ ES = {
     "err.noSettingsFileKnown": "Aún no conozco el archivo de ajustes de este juego",
     "err.cantReadSettings": "No pude leer el archivo de ajustes",
     "err.unknownPreset": "Preset desconocido: {preset}",
+    "err.onlineUnchecked": "No cambio los gráficos de este juego online: no se sabe si su sistema antitrampas lo acepta.",
     "err.noVerifiedAdapter": "Este juego no tiene adaptador de ajustes verificado.",
     "err.closeGameToApply": "Cierra el juego antes de aplicar ajustes gráficos.",
     "err.presetNoFiles": "Este preset no cambia archivos.",
@@ -82,6 +83,7 @@ EN = {
     "err.noSettingsFileKnown": "I don't know this game's settings file yet",
     "err.cantReadSettings": "Couldn't read the settings file",
     "err.unknownPreset": "Unknown preset: {preset}",
+    "err.onlineUnchecked": "I don't change this online game's graphics: it isn't known whether its anti-cheat accepts it.",
     "err.noVerifiedAdapter": "This game has no verified settings adapter.",
     "err.closeGameToApply": "Close the game before applying graphics settings.",
     "err.presetNoFiles": "This preset doesn't change any files.",
@@ -141,7 +143,7 @@ def get_lang() -> str:
     return _lang
 
 
-def tr(key: str, **vars) -> str:
+def tr(key: str, /, **vars) -> str:
     s = (EN if _lang == "en" else ES).get(key) or ES.get(key) or key
     if vars:
         try:

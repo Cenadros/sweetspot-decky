@@ -305,6 +305,139 @@ def written_levels_of_wrapped_words():
     assert write("ShadowQuality", '"High"') == '"Low"'
 
 
+VDF = '"video.cfg"\n{\n\t"setting.defaultres"\t\t"1280"\n\t"setting.defaultresheight"\t\t"720"\n' \
+      '\t"setting.mat_vsync"\t\t"1"\n\t"setting.videocfg_shadow_quality"\t\t"3"\n\t"setting.r_ssao"\t\t"true"\n}\n'
+
+
+@test
+def valve_format():
+    from advisor import autoprofile
+    assert discovery.detect_format(Path("cs2_video.txt"), VDF) == "vdf"
+    keys = discovery.parse_keys("vdf", VDF)
+    assert keys["setting.videocfg_shadow_quality"] == "3" and "video.cfg" not in keys
+    assert discovery.get_vdf(VDF, "setting.mat_vsync") == "1" and discovery.get_vdf(VDF, "mat_vsync") is None
+    out = discovery.set_vdf(VDF, "setting.mat_vsync", '"0"')
+    assert out == VDF.replace('vsync"\t\t"1"', 'vsync"\t\t"0"')  # nothing else moves
+    files, _ = autoprofile.build({"format": "vdf", "file": "f", "keys": discovery.gfx_keys("vdf", keys)}, keys, "bateria")
+    assert [f["key"] for f in files] == ["setting.mat_vsync"], files  # never half a resolution nor a bare number
+
+
+CP77 = """{
+    "version": 140,
+    "data": [
+        {
+            "group_name": "/controls/graphic",
+            "options": [{"name": "MotionBlur", "type": "bool", "value": true}]
+        },
+        {
+            "group_name": "/graphics/presets",
+            "options": [
+                {
+                    "name": "QuickPresets",
+                    "type": "string_list",
+                    "value": "High",
+                    "index": 3
+                },
+                {
+                    "name": "TextureQuality",
+                    "value": "Low",
+                    "index": 0,
+                    "default_index": 2,
+                    "values": [
+                        "Low",
+                        "Medium",
+                        "High"
+                    ]
+                }
+            ]
+        },
+        {
+            "group_name": "/graphics/raytracing",
+            "options": [{"name": "RayTracing", "type": "bool", "value": true, "default_value": false}]
+        },
+        {
+            "group_name": "/graphics/advanced",
+            "options": [
+                {"name": "CascadedShadowsRange", "value": "High", "index": 2, "values": ["Low", "Medium", "High"]},
+                {"name": "LocalShadowsQuality", "value": "Off", "index": 0, "values": ["Off", "Low", "Medium", "High"]},
+                {"name": "ScreenSpaceReflectionsQuality", "value": "Insane", "index": 5,
+                 "values": ["Off", "Low", "Medium", "High", "Ultra", "Insane"]},
+                {"name": "Anisotropy", "type": "int_list", "value": 4, "index": 1, "values": [1, 4, 8, 16]},
+                {"name": "MotionBlur", "value": "High", "index": 2, "values": ["Off", "Low", "High"]},
+                {"name": "FOV", "value": 80.0500000007}
+            ]
+        }
+    ]
+}"""
+
+
+@test
+def cyberpunk_format():
+    from advisor import autoprofile
+    import json
+    assert discovery.detect_format(Path("UserSettings.json"), CP77) == "options"
+    assert discovery.detect_format(Path("x.json"), '{"data": [1], "shadowQuality": 2}') == "json"
+    keys = discovery.parse_keys("options", CP77)
+    assert "/controls/graphic|MotionBlur" not in keys
+    scales = {k: optimal.scale_from_list(v) for k, v in discovery.option_lists(CP77).items()}
+    spec = {"format": "options", "file": "f", "keys": list(keys)}
+
+    def write(preset):
+        files, _ = autoprofile.build(spec, keys, preset, None, scales)
+        return {f["key"].partition("|")[2]: f["value"] for f in files}, files
+    got, files = write("bateria")
+    assert got == {"QuickPresets": "Custom", "TextureQuality": "High", "RayTracing": False, "Anisotropy": 16,
+                   "CascadedShadowsRange": "Low", "LocalShadowsQuality": "Off", "MotionBlur": "Off",
+                   "ScreenSpaceReflectionsQuality": "Off"}, got
+    by = {f["key"].partition("|")[2]: f for f in files}
+    assert list(by["LocalShadowsQuality"]["options"]) == ["Off", "Low", "Medium", "High"]
+    assert by["QuickPresets"]["editable"] is False
+    assert not discovery.settable(CP77, "/graphics/presets|QuickPresets")
+    assert discovery.settable(CP77, "/graphics/raytracing|RayTracing")
+    # after Battery left it on Low, Quality still aims at what the player had allowed
+    sc = {**scales["/graphics/advanced|CascadedShadowsRange"], "from": "High"}
+    assert optimal.optimal("k", "CascadedShadowsRange", sc, "Low", "calidad")[0] == "Medium"
+    assert write("equilibrado")[0]["ScreenSpaceReflectionsQuality"] == "Low"
+    assert write("calidad")[0]["LocalShadowsQuality"] == "Off"  # off stays off
+    assert "MotionBlur" not in write("calidad")[0]
+    text = CP77
+    for f in files:
+        text = discovery.set_option(text, f["key"], f["value"])
+    new = discovery._options(text)
+    for k, o in new.items():
+        if "values" in o:
+            assert o["values"][o["index"]] == o["value"], k
+    assert new["/graphics/presets|QuickPresets"]["index"] == 0 and new["/graphics/presets|TextureQuality"]["default_index"] == 2
+    assert json.loads(text)["data"][0] == json.loads(CP77)["data"][0] and "80.0500000007" in text
+    assert len(text.splitlines()) == len(CP77.splitlines())
+    assert discovery.get_option(text, "/graphics/raytracing|RayTracing") is False
+    for k, v in (("/graphics/presets|TextureQuality", "Ultra"), ("/graphics/presets|Nope", 1)):
+        try:
+            discovery.set_option(CP77, k, v)
+        except ValueError:
+            continue
+        raise AssertionError(k)
+
+
+@test
+def gta_v():
+    text = '<Settings>\n  <configSource>SMC_AUTO</configSource>\n  <graphics>\n    <ShadowQuality value="3" />\n' \
+           '    <TextureQuality value="0" />\n  </graphics>\n</Settings>'
+    assert discovery.detect_format(Path("settings.xml"), text) == "xml_attr"
+    assert discovery.detect_format(Path("s.xml"), '<a><shadow>1</shadow><water>1</water><reflection>1</reflection><fog value="1"/></a>') == "xml_elem"
+    few = '<a><ShadowQuality>High</ShadowQuality><VSync>true</VSync><Key value="W"/></a>'
+    assert discovery.detect_format(Path("s.xml"), few) == "xml_elem"
+
+    def best(name, cur, goal, app=271590):
+        return optimal.optimal(name, name, optimal.scale_from_catalogue(app, name, cur), cur, goal)[0]
+    assert [best("ShadowQuality", "3", g) for g in optimal.GOALS] == ["1", "2", "2"]
+    assert best("ShadowQuality", "1", "equilibrado") == "1"  # never raised
+    assert best("ShadowQuality", "0", "bateria") is None  # not in the game's menu: put there by hand
+    assert best("TextureQuality", "0", "bateria") == "1" and best("AnisotropicFiltering", "4", "bateria") == "16"
+    assert best("SSAO", "0", "calidad") == "0" and best("PostFX", "3", "bateria") == "1"
+    assert best("ShadowQuality", "3", "bateria", 3240220) is None  # Enhanced: not checked
+
+
 @test
 def waits_for_the_games_own_file():
     c = lambda f, keys, src="búsqueda", eng=None: {"file": f, "format": "json", "keys": keys, "source": src, "engine": eng}

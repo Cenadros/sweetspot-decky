@@ -5,6 +5,9 @@ Supported formats (keys):
   kv        "Key"                      "Key value" or "Key = value" lines
   json      "a.b.c"                    dotted path
   xml_elem  "Tag"                      <Tag>value</Tag> (first match)
+  vdf       "setting.x"                Valve's "Key" "Value" lines inside { } (CS2, Dota 2, Apex, Portal 2)
+  options   "/group|Name"              JSON where each setting is an entry with its value and, often, the list of
+                                       values it takes (REDengine: Cyberpunk 2077)
   reg       "Software\\\\X\\\\Y|Value"     Wine registry (user.reg), Unity games
 """
 import json
@@ -64,21 +67,95 @@ def read_text(path: Path) -> str:
         return f.read().replace("\r\n", "\n")
 
 
+_VDF_LINE = re.compile(r'^([ \t]*"([^"\n]+)"[ \t]+")([^"\n]*)(")', re.M)
+
+
+def get_vdf(text: str, key: str):
+    return next((m.group(3) for m in _VDF_LINE.finditer(text) if m.group(2) == key), None)
+
+
+def set_vdf(text: str, key: str, value) -> str:
+    m = next((m for m in _VDF_LINE.finditer(text) if m.group(2) == key), None)
+    if not m:
+        raise ValueError(tr("err.keyNotFound", key=key))
+    return text[:m.start(3)] + str(value).strip('"') + text[m.end(3):]
+
+
+def _is_options(data) -> bool:
+    groups = data.get("data") if isinstance(data, dict) else None
+    return isinstance(groups, list) and bool(groups) and all(
+        isinstance(g, dict) and "group_name" in g and isinstance(g.get("options"), list) for g in groups)
+
+
+def _options(text: str) -> dict:
+    """{"/group|Name": entry} of the graphics and display groups."""
+    return {f"{g['group_name']}|{o['name']}": o for g in json.loads(text.lstrip("\ufeff"))["data"]
+            if re.match(r"/?(graphics|video)\b", g["group_name"], re.I)
+            for o in g["options"] if isinstance(o, dict) and "name" in o and "value" in o}
+
+
+def get_option(text: str, key: str):
+    return (_options(text).get(key) or {}).get("value")
+
+
+def set_option(text: str, key: str, value) -> str:
+    """Change one entry in place, its position in the list included: the rest of the file stays as the game wrote it."""
+    cur = _options(text).get(key)
+    if cur is None:
+        raise ValueError(tr("err.keyNotFound", key=key))
+    if type(value) is type(cur["value"]) and value == cur["value"]:
+        return text
+    new = {"value": value}
+    if "index" in cur:
+        values = cur.get("values") or []
+        if value in values:
+            new["index"] = values.index(value)
+        elif key.endswith("|QuickPresets") and value == "Custom":  # its list isn't in the file; Custom is the first
+            new["index"] = 0
+        else:
+            raise ValueError(tr("err.keyNotFound", key=f"{key}={value}"))
+    group, _, name = key.partition("|")
+    start = re.search(rf'"group_name"\s*:\s*{re.escape(json.dumps(group))}', text).end()
+    obj = re.compile(rf'\{{[^{{}}]*"name"\s*:\s*{re.escape(json.dumps(name))}[^{{}}]*\}}').search(text, start)
+    body = obj.group(0)
+    for k, v in new.items():
+        body = re.sub(rf'("{k}"\s*:\s*)("(?:[^"\\]|\\.)*"|[^,\s}}]+)',
+                      lambda m, v=v: m.group(1) + json.dumps(v, ensure_ascii=False), body, count=1)
+    out = text[:obj.start()] + body + text[obj.end():]
+    if _options(out) != {**_options(text), key: {**cur, **new}}:
+        raise ValueError(tr("err.keyNotFound", key=key))
+    return out
+
+
+def settable(text: str, key: str) -> bool:
+    """False for an entry that has a position in a list the file doesn't give (resolution, upscaler mode)."""
+    o = _options(text).get(key) or {}
+    return "index" not in o or o["value"] in (o.get("values") or [])
+
+
+def option_lists(text: str) -> dict:
+    """{key: [values, in the game's order]} the file itself gives."""
+    return {k: o["values"] for k, o in _options(text).items()
+            if isinstance(o.get("values"), list) and len(o["values"]) > 1 and o["value"] in o["values"]}
+
+
 def detect_format(path: Path, text: str):
     s = text.lstrip("﻿").strip()
     ext = path.suffix.lower()
     if ext == ".json" or (s.startswith("{") and s.endswith("}")):
         try:
-            json.loads(s)
-            return "json"
+            return "options" if _is_options(json.loads(s)) else "json"
         except ValueError:
             pass
     if ext in (".xml", ".config") or s.startswith("<"):
-        if re.search(r"<(\w+)>[^<>\n]{0,64}</\1>", s):
-            return "xml_elem"
-        if re.search(r'<\w+\b[^>]*\b(value|dynamicValue)\s*=\s*"', s):
-            return "xml_attr"
-        return None
+        elem = bool(re.search(r"<(\w+)>[^<>\n]{0,64}</\1>", s))
+        attr = bool(re.search(r'<\w+\b[^>]*\b(value|dynamicValue)\s*=\s*"', s))
+        if elem and attr:  # both in one file: Red Dead Redemption 2 has its qualities as elements, GTA V none
+            n = {f: len(gfx_keys(f, parse_keys(f, s))) for f in ("xml_elem", "xml_attr")}
+            return "xml_elem" if n["xml_elem"] >= min(3, n["xml_attr"]) else "xml_attr"
+        return "xml_elem" if elem else "xml_attr" if attr else None
+    if re.match(r'(\s*//.*\n)*\s*"[^"\n]+"\s*\{', s) and _VDF_LINE.search(s):
+        return "vdf"
     if re.search(r"^\s*\[[^\]]+\]\s*$", s, re.M) and re.search(r"^\s*[^;#\s][^=\n]*=", s, re.M):
         return "ini"
     if re.search(r"^\s*[A-Za-z_][\w.\- ]*(\s*=\s*|\s+)\S", s, re.M):
@@ -116,6 +193,11 @@ def parse_keys(fmt: str, text: str) -> dict:
             elif not isinstance(node, list):
                 out[prefix] = node
         walk(json.loads(text.lstrip("﻿")), "")
+    elif fmt == "vdf":
+        for m in _VDF_LINE.finditer(text):
+            out.setdefault(m.group(2), m.group(3))
+    elif fmt == "options":
+        out = {k: o["value"] for k, o in _options(text).items()}
     elif fmt == "xml_elem":
         for m in re.finditer(r"<(\w+)>([^<>\n]{0,64})</\1>", text):
             out.setdefault(m.group(1), m.group(2))
@@ -137,6 +219,10 @@ def key_name(fmt: str, key: str) -> str:
     if fmt == "xml_attr":
         m = re.match(r"\w+\[id=([^\]]+)\]@", key)
         return m.group(1) if m else key.partition("@")[0]
+    if fmt == "vdf":
+        return re.sub(r"^setting\.", "", key)
+    if fmt == "options":
+        return key.partition("|")[2]
     return key
 
 
