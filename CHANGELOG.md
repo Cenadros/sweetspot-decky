@@ -6,6 +6,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-20
+
 ### What's new
 
 - Fixed: some settings that save power when they are on, such as "cheap water" or "disable motion blur", were read
@@ -18,6 +20,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   with Cyberpunk 2077, and tells you what to do meanwhile.
 - SweetSpot can now optimize the graphics of Cyberpunk 2077 and GTA V Legacy.
 - It turns ray tracing off in more games: it costs too much on a handheld.
+- It reads Valve's settings files too, such as those of Counter-Strike 2, Dota 2 or Deadlock.
 
 ### Novedades
 
@@ -31,6 +34,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   Cyberpunk 2077, y te dice qué hacer mientras tanto.
 - SweetSpot ya puede optimizar los gráficos de Cyberpunk 2077 y GTA V Legacy.
 - Quita el trazado de rayos en más juegos: gasta demasiado en una consola portátil.
+- También lee los archivos de ajustes de los juegos de Valve, como Counter-Strike 2, Dota 2 o Deadlock.
 
 ## [0.1.4] - 2026-12-20
 
