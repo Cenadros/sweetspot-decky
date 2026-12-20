@@ -203,6 +203,66 @@ def why_a_setting_is_left_alone():
 
 
 @test
+def settings_that_cost_less_when_on():
+    # Real names: Dota 2, Call of Duty, Deadlock, Apex
+    for n in ("dota_cheap_water", "ReflectionProbeHalfResolution", "r_citadel_half_res_noisy_effects",
+              "bDisableMotionBlur", "ssao_downsample", "LowResReflections", "SkipShadows", "bNoMotionBlur"):
+        assert optimal.is_reversed(n), n
+        sc = optimal.scale_from_value(n, "true")
+        assert optimal.optimal("k", n, sc, "true", "bateria")[0] is None, n
+    for n in ("MotionBlur", "ShadowQuality", "VolumetricFog", "FullResReflections", "FilmGrain", "Noise",
+              "FlowShadows", "ReflectionQuality"):
+        assert not optimal.is_reversed(n), n
+    # learned from the game's own presets, the direction is known
+    sc = {"kind": "scale", "order": ["1", "0"], "labels": {"1": "low", "0": "high"}, "source": "presets"}
+    assert optimal.optimal("k", "HalfResReflections", sc, "0", "bateria")[0] == "1"
+
+
+@test
+def the_automatic_profile_never_turns_an_effect_back_on():
+    from advisor import autoprofile
+    base = {"S/DisableMotionBlur": "True", "S/MotionBlur": "True", "S/bDisableVSync": "True"}
+    spec = {"format": "ini", "file": "f", "keys": list(base)}
+    files, _ = autoprofile.build(spec, base, "bateria")
+    assert {f["key"]: f["value"] for f in files} == {"S/MotionBlur": "False"}, files
+
+
+@test
+def resolution_is_lowered_once():
+    from advisor import autoprofile
+    low, full = autoprofile.PRESET_RES["bateria"], autoprofile.PRESET_RES["calidad"]
+
+    def size(extra):
+        base = {"D/ResolutionWidth": "1920", "D/ResolutionHeight": "1080", **extra}
+        files, _ = autoprofile.build({"format": "ini", "file": "f", "keys": list(base)}, base, "bateria")
+        return tuple(int(f["value"]) for f in files if f["label"] == "Resolución")
+    assert size({}) == low
+    assert size({"D/RenderScaling": "50"}) == full  # Rainbow Six Siege
+    assert size({"D/RenderScaling": "100"}) == low and size({"D/RenderScale": "1.0"}) == low
+    assert size({"D/upscale": "DLSS", "D/upscale_quality": "UltraQuality"}) == full  # Path of Exile 2
+    assert size({"D/upscale": "None", "D/upscale_quality": "UltraQuality"}) == low  # its modes don't count
+    assert size({"D/upscale_sharpness": "0.15"}) == low
+
+
+@test
+def unreal_battery_never_draws_more_pixels():
+    from advisor import engines
+    gen = engines.UE_PRESETS["bateria"]
+    fit = lambda cur, b=False, p="bateria": engines.fit_current(p, engines.UE_PRESETS[p], cur, b)
+    size = lambda w, h, q: {"ResolutionSizeX": w, "ResolutionSizeY": h, "sg.ResolutionQuality": q}
+    c = fit(size("1600", "900", "65"))  # Dead by Daylight: 585 lines, the preset's 720 would cost more
+    assert (c["res"], c["rq"]) == ((1600, 900), 65)
+    assert fit(size("1920", "1080", "100.000000")) == gen and fit({}) == gen
+    assert fit(size("1920", "1080", "0")) == gen  # 0: not set
+    # A borderless window draws at the screen's resolution: the percentage does the lowering
+    h = engines.UE_PRESETS["calidad"]["res"][1]
+    assert abs(fit({}, True)["rq"] * h / 100 - gen["res"][1]) <= 10
+    assert fit({"sg.ResolutionQuality": "50"}, True)["rq"] == 50
+    for p in ("equilibrado", "calidad"):
+        assert fit(size("1280", "720", "50"), p=p) == engines.UE_PRESETS[p]
+
+
+@test
 def names_read_as_a_phrase():
     from advisor import autoprofile
     for n, lab in {"RaytracedShadowsQuality": "Sombras con trazado de rayos", "Raytracing": "Trazado de rayos",

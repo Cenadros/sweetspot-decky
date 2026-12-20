@@ -91,6 +91,30 @@ def curated_cfg(preset: str, pr: dict):
             "rq": gen["rq"], "fps": int(pr.get("target_fps") or gen["fps"]), "summary": pr.get("summary") or gen["summary"]}
 
 
+def fit_current(preset: str, cfg: dict, cur: dict, borderless: bool = False) -> dict:
+    """cfg with the resolution that really costs less in the low resolution presets. cur: {key name: value} of the
+    game's file. In a borderless window the game draws at the screen's resolution, so the internal percentage does the
+    lowering; and what the player already draws below the preset is never raised."""
+    if preset not in LOW_RES_PRESETS:
+        return cfg
+    low, native = cfg["res"], tuple(UE_PRESETS["calidad"]["res"])
+    if borderless:
+        cfg = {**cfg, "rq": round(cfg["rq"] * low[1] / native[1])}
+
+    def num(name):
+        try:
+            return float(str(cur.get(name)).strip())
+        except ValueError:
+            return None
+    w, h, rq = num("ResolutionSizeX"), num("ResolutionSizeY"), num("sg.ResolutionQuality")
+    rq = rq if rq and rq > 10 else 100.0  # 0 is Unreal's "not set"
+    if borderless:
+        return {**cfg, "rq": min(cfg["rq"], int(rq))}
+    if w and h and h * rq < low[1] * cfg["rq"]:
+        return {**cfg, "res": (int(w), int(h)), "rq": int(rq)}
+    return cfg
+
+
 def unreal_settings_section(keys: list) -> str:
     """Section where the game stores resolution/FPS (may be a game-specific subclass)."""
     for k in keys:

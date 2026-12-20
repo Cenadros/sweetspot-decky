@@ -524,6 +524,22 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 - Diablo IV (Battle.net, Ally X, Dec 20): it keeps its settings in quotes and drops a value without them. With the
   quotes kept, the game rewrote its file at start and kept 28 of 28.
 
+## Any new game (design v14, Dec 20, approved)
+
+Goal: a player who has just downloaded any game can optimize it. Measured on public settings files of 22 of Steam's 30
+most played games: 0.1.4 finds the right file in 12 and really changes the graphics quality in 4. The same files are
+measured again after each step:
+
+1. **Reversed settings and resolution lowered twice.** A name that says "cheaper when on" (cheap, half, disable...)
+   is left alone unless its scale was learned. One owner of the resolution: if the game already renders below its
+   resolution, Battery doesn't lower it again, and it never draws more pixels than the player had.
+2. **More games read**: quality words with prefixes; wait for the known settings file instead of taking another.
+3. **Resolution through Steam's per-game setting**, for nearly any game. First measured in play; it works from the
+   game's next launch. Shown as a row, saved and restored with the rest; "Partly optimized" when it's all there is.
+4. **Cyberpunk 2077 and GTA V** formats.
+5. **Catalogue** of what each game's numbers mean: first inside the plugin, then online, fetched whole. Only values
+   and their order, never which file to write. Online games: only after checking each one.
+
 ## Plan (separate PRs, in this order)
 
 1. **Graphics the game really uses** (PR #13): writing only when closed, checking at every launch and close, set by
