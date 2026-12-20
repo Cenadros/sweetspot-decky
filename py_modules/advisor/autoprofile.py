@@ -86,12 +86,12 @@ def _base_name(fmt: str, key: str) -> str:
 _RT = "con trazado de rayos"
 PHRASES_ES = [(re.compile(rx, re.I), lab) for rx, lab in [
     (r"^(b?(enable|use)?)?raytrac(ing|ed)(enabled|on)?$", "Trazado de rayos"),
-    (r"^(raytrac(ed|ing)|rt)shadows?(quality)?$", f"Sombras {_RT}"),
-    (r"^(raytrac(ed|ing)|rt)reflections?(quality)?$", f"Reflejos {_RT}"),
-    (r"^(raytrac(ed|ing)|rt)(foliage|vegetation)(quality)?$", f"Vegetación {_RT}"),
-    (r"^(raytrac(ed|ing)|rt)particles?(quality)?$", f"Partículas {_RT}"),
-    (r"^(raytrac(ed|ing)|rt)(ao|ambientocclusion)(quality)?$", f"Oclusión ambiental {_RT}"),
-    (r"^(raytrac(ed|ing)|rt)(gi|globalillumination)(quality)?$", f"Iluminación global {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)shadows?(quality)?$", f"Sombras {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)reflections?(quality)?$", f"Reflejos {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)(foliage|vegetation)(quality)?$", f"Vegetación {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)particles?(quality)?$", f"Partículas {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)(ao|ambientocclusion)(quality)?$", f"Oclusión ambiental {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)(gi|globalillumination)(quality)?$", f"Iluminación global {_RT}"),
     (r"^(gtao|ssao|hbao|ambientocclusion)(quality)?$", "Oclusión ambiental"),
     (r"^texturefilter(ing)?(quality)?$", "Filtrado de texturas"),
     (r"^disabletrilinear(filtering)?$", "Desactivar filtrado trilineal"),
@@ -104,11 +104,14 @@ PHRASES_ES = [(re.compile(rx, re.I), lab) for rx, lab in [
 ]]
 
 
-def label_for(name: str) -> str:
+def phrase_for(name: str) -> str:
+    """label_for, with whole phrases where word by word reads badly. Only to show: label_for's names also decide how
+    values are written out and which keys share a row."""
     letters = re.sub(r"[\s_\-.]", "", name.replace("sg.", ""))
-    for rx, lab in PHRASES_ES:
-        if rx.match(letters):
-            return lab
+    return next((lab for rx, lab in PHRASES_ES if rx.match(letters)), None) or label_for(name)
+
+
+def label_for(name: str) -> str:
     if re.fullmatch(r"(Unity)?(Graphics)?Quality_?Level|UnityGraphicsQuality|(Overall|Graphics)?Quality_?Preset",
                     name, re.I):
         return "Preajuste de calidad"

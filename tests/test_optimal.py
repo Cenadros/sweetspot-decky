@@ -196,6 +196,7 @@ def why_a_setting_is_left_alone():
     assert why("RaytracedShadowsQuality", "2")["group"] == "inactive"
     assert why("RaytracedShadowsQuality", "2", False)["group"] == "unclear"
     assert why("Raytracing", "0")["group"] == "unclear"
+    assert why("LumenQuality", "2")["group"] == "unclear"  # works without the ray tracing setting
     assert why("ChromaticAberration", '"0"') == {"group": "taste", "off": True}
     assert why("DisableMotionBlur", "0")["group"] == "unclear"  # 0 means it is on
     assert why("ViewDistance", "0") == {"group": "unclear", "off": False}
@@ -206,8 +207,9 @@ def names_read_as_a_phrase():
     from advisor import autoprofile
     for n, lab in {"RaytracedShadowsQuality": "Sombras con trazado de rayos", "Raytracing": "Trazado de rayos",
                    "TextureFilterQuality": "Filtrado de texturas", "ViewDistance": "Distancia de visión",
-                   "FullResReflections": "Reflejos a resolución completa", "ShadowQuality": "Sombras"}.items():
-        assert autoprofile.label_for(n) == lab, (n, autoprofile.label_for(n))
+                   "FullResReflections": "Reflejos a resolución completa", "ShadowQuality": "Sombras",
+                   "bRTReflections": "Reflejos con trazado de rayos"}.items():
+        assert autoprofile.phrase_for(n) == lab, (n, autoprofile.phrase_for(n))
 
 
 if __name__ == "__main__":

@@ -1601,6 +1601,18 @@ def _learn_plan(appid: int) -> dict:
     return {"ok": True, "spec": spec, "pk": pk, "path": str(path), "words": words, "quoted": str(cur).startswith('"')}
 
 
+def _graphics_manual(appid: int, profile: dict | None) -> bool:
+    """The game's settings are found, but SweetSpot can neither optimize them nor learn how: set in its own menu."""
+    if not (profile or {}).get("capture") or any(p.get("files") for p in (profile.get("presets") or {}).values()):
+        return False
+    try:
+        plan = _learn_plan(appid)
+    except Exception as e:
+        decky.logger.error(f"Learning plan {appid}: {e}")
+        return False
+    return not (plan["ok"] and plan["words"])
+
+
 def _learn_backup(appid: int, path: Path):
     LEARN_DIR.mkdir(parents=True, exist_ok=True)
     mark = LEARN_DIR / f"{appid}.orig.json"
@@ -1900,10 +1912,10 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     for k, n in res["unknown"]:
         if NOT_QUALITY.search(re.sub("full_?res", "", n, flags=re.I)) or k in written:
             continue
-        lab = i18n.tx(autoprofile.label_for(n), m)
+        lab = i18n.tx(autoprofile.phrase_for(n), m)
         lab = names.get(lab, lab)
-        if any(x["label"] == lab for x in left):
-            lab = f"{lab} ({n})"  # two settings that read the same
+        taken = {x["label"] for x in res["rows"] + left}
+        lab = next((x for x in (lab, f"{lab} ({n})") if x not in taken), f"{lab} ({k})")  # others read the same
         left.append({"label": lab, **optimal.why_untouched(n, current.get(k), rt_off)})
     res["untouched"], res["unknown"] = left, [x["label"] for x in left]
     # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
@@ -2417,6 +2429,7 @@ class Plugin:
             "backups": backups,
             "backups_keep": KEEP_BACKUPS,
             "can_apply_graphics": can_apply,
+            "gfx_manual": await asyncio.to_thread(_graphics_manual, appid, profile),
             "tune": {g: _tune_get(appid, g) for g in optimal.GOALS},  # at the game's FPS stop
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},

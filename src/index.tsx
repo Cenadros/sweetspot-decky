@@ -127,6 +127,7 @@ interface GameInfo {
   backups: Backup[];
   backups_keep?: number;
   can_apply_graphics: boolean;
+  gfx_manual?: boolean;
   can_capture: boolean;
   research?: {
     available: boolean;
@@ -415,9 +416,6 @@ function Content() {
   const [presetIdx, setPresetIdx] = useState(1);
   const [busy, setBusy] = useState(false);
   const [nUnknown, setNUnknown] = useState(0);
-  // The game whose graphics can't be optimized nor learned: they are set in its own menu
-  const [manualFor, setManualFor] = useState<number | null>(null);
-  const onManual = (a: number, v: boolean) => setManualFor((x) => (v ? a : x === a ? null : x));
   // The panel's state, sent to the backend for the library label, the game list and the launch notice
   const panelSent = useRef("");
   const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState } | null>(null);
@@ -900,7 +898,8 @@ function Content() {
   // none: graphics SweetSpot can't change
   const gState: "rows" | "learn" | "learning" | "none" =
     gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
-  const gManualOnly = gState === "learn" && manualFor === appid;
+  const gManualOnly = gState === "learn" && !!info.gfx_manual;
+  const rev = `${info.last_applied?.at ?? ""} ${gTodo.length}`;
   const gfxQueued = !!info.running && info.gfx_pending === preset;
   const nTodo = (gfxQueued ? 0 : gTodo.length) + (tdpTodo ? 1 : 0) + (capTodo ? 1 : 0);
   const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none" || gManualOnly);
@@ -1207,7 +1206,7 @@ function Content() {
             {gState === "none" && <Notice tone="warn">{t("v8.noGfx")}</Notice>}
             {gState === "learn" && (
               <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
-                onUnknown={setNUnknown} onManual={onManual} rev={info.last_applied?.at} open={open} setOpen={setOpen} alone />
+                onUnknown={setNUnknown} manual={gManualOnly} rev={rev} open={open} setOpen={setOpen} alone />
             )}
             {gState === "rows" && (
               <>
@@ -1246,7 +1245,7 @@ function Content() {
                   </Fold>
                 )}
                 <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
-                  onUnknown={setNUnknown} onManual={onManual} rev={info.last_applied?.at} open={open} setOpen={setOpen} />
+                  onUnknown={setNUnknown} rev={rev} open={open} setOpen={setOpen} />
                 {gManual.length > 0 && (
                   <Fold id="manual" open={open} setOpen={setOpen} title={t("diff.manualTitle")}>
                     {gManual.map((r) => (
@@ -1839,7 +1838,8 @@ function OptimalExtras(props: {
   onDone: () => void;
   alone?: boolean;
   onUnknown?: (n: number) => void;
-  onManual?: (appid: number, manual: boolean) => void;
+  /** Its graphics can be neither optimized nor learned */
+  manual?: boolean;
   /** Changes when Optimize writes the graphics: the list is read again */
   rev?: string;
   open: string | null;
@@ -1887,10 +1887,6 @@ function OptimalExtras(props: {
 
   const unknown = opt?.unknown ?? [];
   const untouched = opt?.untouched ?? [];
-  const manual = !!props.alone && !!ls && !ls.active && !ls.possible && !ls.result && unknown.length > 0;
-  useEffect(() => {
-    if (ls && opt) props.onManual?.(appid, manual);
-  }, [appid, manual, !!ls, !!opt]);
   useEffect(() => {
     if (opt) props.onUnknown?.(unknown.length);
   }, [opt]);
@@ -1914,7 +1910,7 @@ function OptimalExtras(props: {
 
   return (
     <>
-      {manual && (
+      {props.manual && (
         <>
           <div className="aa-note">{t("v13.manual.body")}</div>
           <div className="aa-note"><b>{t("v13.manual.what")}</b> {t("v13.manual.do")}</div>
@@ -1932,8 +1928,8 @@ function OptimalExtras(props: {
               <div key={g} className="aa-unk">
                 <div className="aa-unk-t">{t(`v13.${g}`)}</div>
                 <div className="aa-note">{t(`v13.${g}.why`)}</div>
-                {list.map((u) => (
-                  <div key={u.label} className="aa-row">
+                {list.map((u, i) => (
+                  <div key={i} className="aa-row">
                     <span className="aa-row-k">{tx(u.label)}</span>
                     <span className="aa-row-v">
                       {g === "inactive" ? t("v13.noEffect") : u.off ? t("v13.off") : t("v13.asIs")}
@@ -2354,6 +2350,7 @@ const CSS = UPDATE_CSS + `
 .aa-diff-head span:last-child{text-align:right}
 .aa-diff{padding:6px 0;border-top:1px solid #2f333c;font-size:12px;color:#8b929a}
 .aa-diff-k{min-width:0}
+.aa-unk .aa-row-v{white-space:nowrap;flex:none}
 .aa-unk{padding-top:6px;display:flex;flex-direction:column;gap:4px}
 .aa-unk-t{font-size:12px;font-weight:600;color:#c7cbd1;margin-top:4px}
 .aa-diff-now,.aa-diff-new{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

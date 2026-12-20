@@ -340,7 +340,9 @@ def why_untouched(name: str, value, rt_off: bool) -> dict:
     """Why a setting without a known optimal is left alone: {group, off}.
     inactive: needs ray tracing, which is off; taste: changes the look of the picture; unclear: the rest."""
     cat = category(name)
-    if cat == "raytracing" and rt_off and not RT_MASTER.match(re.sub(r"[\s_\-.]", "", name)):
+    # Lumen and path tracing don't depend on the ray tracing setting
+    needs_rt = cat == "raytracing" and not re.search(r"lumen|path_?trac", name, re.I)
+    if needs_rt and rt_off and not RT_MASTER.match(re.sub(r"[\s_\-.]", "", name)):
         return {"group": "inactive", "off": False}
     if cat == "camera" and not re.match(r"b?([Dd]isable|[Nn]o_?[A-Z])", name):
         return {"group": "taste", "off": _num(value) == 0}
