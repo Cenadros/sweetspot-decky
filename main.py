@@ -1870,6 +1870,7 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     # Unreal's CustomScalabilityGroupSettings mirror the sg.* groups: one row per setting, not two
     skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
     skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
+    all_names = names
     res = optimal.rows(names, scales, current, goal, skip=skip)
     gt = _tune_get(appid, goal) if learned else {}
     for r in res["rows"]:
@@ -1892,8 +1893,19 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
         r["label"] = names.get(lab, lab)
         r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
     # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
-    res["unknown"] = [names.get(x, x) for n in res["unknown"] if not NOT_QUALITY.search(n)
-                      for x in [i18n.tx(autoprofile.label_for(n), m)]]
+    # and not those the profile sets or the player sees in the table already
+    written = {f.get("key") for f in ((profile.get("presets") or {}).get(goal) or {}).get("files") or []}
+    rt_off = optimal.ray_tracing_off(all_names, current)
+    left = []
+    for k, n in res["unknown"]:
+        if NOT_QUALITY.search(re.sub("full_?res", "", n, flags=re.I)) or k in written:
+            continue
+        lab = i18n.tx(autoprofile.label_for(n), m)
+        lab = names.get(lab, lab)
+        if any(x["label"] == lab for x in left):
+            lab = f"{lab} ({n})"  # two settings that read the same
+        left.append({"label": lab, **optimal.why_untouched(n, current.get(k), rt_off)})
+    res["untouched"], res["unknown"] = left, [x["label"] for x in left]
     # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
     rows, by_label = [], {}
     for r in res["rows"]:

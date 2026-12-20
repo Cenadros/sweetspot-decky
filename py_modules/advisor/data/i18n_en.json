@@ -127,5 +127,17 @@
   "90 (ponlo en el menú de rendimiento de Steam)": "90 (set it in Steam's performance menu)",
   "Sin límite (limitar a 90 desde Steam)": "Unlimited (cap to 90 from Steam)",
   "120 (ponlo en el menú de rendimiento de Steam)": "120 (set it in Steam's performance menu)",
-  "Sin límite (limitar a 120 desde Steam)": "Unlimited (cap to 120 from Steam)"
+  "Sin límite (limitar a 120 desde Steam)": "Unlimited (cap to 120 from Steam)",
+  "Sombras con trazado de rayos": "Ray-traced shadows",
+  "Reflejos con trazado de rayos": "Ray-traced reflections",
+  "Vegetación con trazado de rayos": "Ray-traced foliage",
+  "Partículas con trazado de rayos": "Ray-traced particles",
+  "Oclusión ambiental con trazado de rayos": "Ray-traced ambient occlusion",
+  "Iluminación global con trazado de rayos": "Ray-traced global illumination",
+  "Desactivar filtrado trilineal": "Disable trilinear filtering",
+  "Reflejos a resolución completa": "Full-resolution reflections",
+  "Simulación de agua": "Water simulation",
+  "Objetos decorativos": "Clutter",
+  "Pelaje": "Fur",
+  "Complejidad geométrica": "Geometric complexity"
 }
