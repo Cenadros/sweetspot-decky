@@ -402,7 +402,7 @@ export const en: Record<keyof typeof es, string> = {
   "v9.reach.bodyMin": "Everything is already at its lowest with the most power, and in your last two sessions it stayed at {avg} FPS on average.",
   "v8.goal.hint": "the table is recomputed when you change it",
   "v8.goal.title": "Goal",
-  "v8.learning.note": "Play once and close the game: I'll find its settings. Meanwhile, Optimize already sets power and FPS.",
+  "v8.learning.note": "This game creates its graphics file when you open it. Open it, get to its menu and close it: then I'll tell you which graphics I can improve. Meanwhile, Optimize already sets power and FPS.",
   "v8.line.atClose": "graphics when the game closes",
   "v8.line.known": "I know {k} of {t} settings",
   "v8.line.todo.one": "1 setting to change",

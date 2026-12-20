@@ -96,8 +96,24 @@ def _num(v):
         return None
 
 
+_LEVEL = r"(?:very[\s_\-]?)?(?:low|high)|lowest|medium|normal|ultra|epic|off|none|disabled"
+
+
+def split_level(v) -> tuple:
+    """(before, level word, after): many games wrap the word (kSettingLevel_Low, TQ_HIGH, TextureQualityHigh, "Low
+    Quality"). ("", value, "") when it isn't wrapped."""
+    raw = _norm(v)
+    m = re.fullmatch(rf"([A-Za-z]\w*?_)?({_LEVEL})([\s_]quality)?", raw, re.I) \
+        or re.fullmatch(r"([A-Za-z]\w*?[a-z])((?:Very)?(?:Low|High)|Lowest|Medium|Normal|Ultra|Epic|Off|None|Disabled)()", raw)
+    if not m or re.sub(r"[\s_\-]", "", raw.lower()) in WORD_RANK:  # "very_low" is a word, not "very_" + "low"
+        return "", raw, ""
+    if re.search(r"(ultra|extra|super|very|medium|low|high|epic|not?|semi|mid)_?$", m.group(1) or "", re.I):
+        return "", raw, ""  # "UltraHigh", "MediumHigh": a level of the game's own, not a wrapped "High"
+    return m.group(1) or "", m.group(2), m.group(3) or ""
+
+
 def _word(v) -> str | None:
-    s = re.sub(r"[\s_\-]", "", _norm(v).lower())
+    s = re.sub(r"[\s_\-]", "", split_level(v)[1].lower())
     return s if s in WORD_RANK else None
 
 
@@ -221,8 +237,12 @@ def _pick(scale: dict, pos: str):
 
 
 def _word_value(current, rank: int) -> str:
-    """A word level written like the game writes it (LOW, Low, low)."""
-    raw = _norm(current)
+    """A word level written like the game writes it (LOW, Low, low, kSettingLevel_Low)."""
+    before, raw, after = split_level(current)
+    return before + _styled(raw, rank) + after
+
+
+def _styled(raw: str, rank: int) -> str:
     w = LEVEL_WORDS[rank][0]
     sep = " " if " " in raw else "_" if "_" in raw else ""
     pretty = {"verylow": f"Very{sep}Low", "veryhigh": f"Very{sep}High"}.get(w, w.capitalize())
@@ -266,6 +286,8 @@ def optimal(key: str, name: str, scale: dict | None, current, goal: str):
         if pos == "highest":  # the top word isn't known: keep it
             return current, cat
         target = {"lowest": 2, "low": 2, "on_min": 2, "medium": 3, "high": 4}[pos]
+        if cur == 0 and pos == "high":
+            return current, cat  # off on purpose: not turned on
         if cur is not None and pos != "high":
             target = min(target, cur)  # a type that is lowered is never raised (Off stays Off)
         if cur == target:
@@ -293,6 +315,8 @@ def text(scale: dict | None, value) -> str:
                     "ultra": "Ultra"}.get(w, w)
         if scale["kind"] == "toggle":
             return "Sí" if _num(v) else "No"
+        if scale["kind"] == "words":
+            return split_level(v)[1]
     return v
 
 

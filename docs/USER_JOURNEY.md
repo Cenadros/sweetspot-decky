@@ -534,6 +534,9 @@ measured again after each step:
    is left alone unless its scale was learned. One owner of the resolution: if the game already renders below its
    resolution, Battery doesn't lower it again, and it never draws more pixels than the player had.
 2. **More games read**: quality words with prefixes; wait for the known settings file instead of taking another.
+   A file with fewer than three graphics settings is only taken from the place the index knows. The wait ends after
+   two played closes, or at once if the game's own file is there but can't be read. After it: 5 of 22 (Red Dead
+   Redemption 2, 25 settings). Cyberpunk 2077 doesn't write its file at the title screen (checked up to 139 s).
 3. **Resolution through Steam's per-game setting**, for nearly any game. First measured in play; it works from the
    game's next launch. Shown as a row, saved and restored with the rest; "Partly optimized" when it's all there is.
 4. **Cyberpunk 2077 and GTA V** formats.

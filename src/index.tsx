@@ -128,6 +128,7 @@ interface GameInfo {
   backups_keep?: number;
   can_apply_graphics: boolean;
   gfx_manual?: boolean;
+  gfx_gave_up?: boolean;
   can_capture: boolean;
   research?: {
     available: boolean;
@@ -876,7 +877,7 @@ function Content() {
   const tier = info.protondb?.tier;
   const loc = info.known_locations;
   const binary = !info.capture_info && !!loc?.files.length && loc.files.every((f) => f.format === "binario");
-  const pending = !info.capture_info && !binary && !!loc?.expected.length;
+  const pending = !info.capture_info && !binary && !info.gfx_gave_up && !!loc?.expected.length;
   const gfxChip: [string, Tone] = info.capture_info
     ? [t("chip.gfx.detected"), "ok"]
     : binary

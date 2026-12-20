@@ -525,6 +525,33 @@ def _save_discovered(appid: int, cand: dict, method: str) -> dict:
     return spec
 
 
+def _closes(appid: int) -> int:
+    """Times the game was played and closed without its settings file being found."""
+    try:
+        return int((LEARN_DIR / f"{appid}.closes").read_text())
+    except (OSError, ValueError):
+        return 0
+
+
+def _drop_wrong_file(appid: int):
+    """A file taken by an earlier version that is nearly empty of graphics settings is forgotten, so the right one can
+    be found; kept if SweetSpot wrote to it or it's still the best there is."""
+    spec = _load_discovered(appid)
+    if not spec or not str(spec.get("method", "")).startswith("auto") or _applied_file(appid).exists() \
+            or not discovery.is_weak(spec) or _load_captures(appid):
+        return
+    loc = _find_app(appid)
+    if not Path(loc["prefix"]).exists() or not _expand(spec["file"], appid).exists():
+        return  # uninstalled, or its drive isn't mounted: nothing to compare with
+    hints = _hints(appid, loc)
+    best, _ = discovery.choose(discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints), hints, _closes(appid))
+    if (best or {}).get("file") == spec["file"] or not (best or hints["patterns"]):
+        return
+    decky.logger.info(f"Settings file of {appid} dropped: {spec['file']}")
+    for n in (f"{appid}.json", f"{appid}.baseline.json"):
+        (DISCOVERED_DIR / n).unlink(missing_ok=True)
+
+
 def _auto_detect(appid: int):
     """Automatic detection (only if there is no capture spec yet)."""
     loc = _find_app(appid)
@@ -532,10 +559,9 @@ def _auto_detect(appid: int):
     hints = _hints(appid, loc)
     if not prefix.exists() and not hints["files"]:
         return None
-    cands = discovery.discover(prefix, loc["install_dir"], hints)
-    if not cands:
+    best, _ = discovery.choose(discovery.discover(prefix, loc["install_dir"], hints), hints, _closes(appid))
+    if not best:
         return None
-    best = cands[0]
     decky.logger.info(f"Detected settings for {appid}: {best['file']} ({best['format']}, {len(best['keys'])} keys)")
     return _save_discovered(appid, best, "auto")
 
@@ -1597,6 +1623,8 @@ def _learn_plan(appid: int) -> dict:
         return {"ok": False, "reason": "preset_not_words"}  # a number index: its order isn't known
     sample = next((s.strip('"') for s in seen if optimal._word(s) or optimal.is_custom(s)), "Custom")
     def spell(w):
+        if optimal.split_level(sample)[0]:
+            return optimal._word_value(sample, optimal.WORD_RANK[w])
         return w.upper() if sample.isupper() else w if sample.islower() else w.capitalize()
     snaps = _load_preset_snapshots(appid)
     words = [spell(w) for w in LEARN_WORDS if w not in snaps]
@@ -1613,6 +1641,15 @@ def _graphics_manual(appid: int, profile: dict | None) -> bool:
         decky.logger.error(f"Learning plan {appid}: {e}")
         return False
     return not (plan["ok"] and plan["words"])
+
+
+def _gfx_gave_up(appid: int, profile: dict | None) -> bool:
+    """No settings found and playing again won't change it: the game's files are there but can't be read, or it was
+    already played and closed several times."""
+    if (profile or {}).get("capture"):
+        return False
+    return _closes(appid) >= discovery.WAIT_CLOSES or any(
+        discovery.settings_like(p) for p in _hints(appid, _find_app(appid))["files"])
 
 
 def _learn_backup(appid: int, path: Path):
@@ -2405,6 +2442,10 @@ class Plugin:
 
     async def get_game(self, appid: int) -> dict:
         """Profile + ProtonDB data + backup status."""
+        try:
+            await asyncio.to_thread(_drop_wrong_file, appid)
+        except Exception as e:
+            decky.logger.error(f"Settings file check {appid}: {e}")
         profile = _load_profile(appid)
         if not (profile and profile.get("capture")):
             try:
@@ -2431,6 +2472,7 @@ class Plugin:
             "backups": backups,
             "backups_keep": KEEP_BACKUPS,
             "can_apply_graphics": can_apply,
+            "gfx_gave_up": await asyncio.to_thread(_gfx_gave_up, appid, profile),
             "gfx_manual": await asyncio.to_thread(_graphics_manual, appid, profile),
             "tune": {g: _tune_get(appid, g) for g in optimal.GOALS},  # at the game's FPS stop
             "can_capture": bool(profile and profile.get("capture")),
@@ -3840,6 +3882,7 @@ class Plugin:
             decky.logger.error(f"Crash detection {appid}: {e}")
         rec = None
         ses = getattr(self, "_sessions", {}).get(appid)
+        played = time.monotonic() - ses["m0"] if ses and ses.get("m0") else 0
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
@@ -3875,11 +3918,18 @@ class Plugin:
             prefix = Path(loc["prefix"])
             if not prefix.exists():
                 return
+            if played >= SHORT_S:
+                (LEARN_DIR / f"{appid}.closes").write_text(str(_closes(appid) + 1))
             res = await asyncio.to_thread(discovery.learn, before, prefix, loc["install_dir"], True)
-            if not res:
-                res = await asyncio.to_thread(discovery.discover, prefix, loc["install_dir"], _hints(appid, loc))
-            if res:
-                spec = _save_discovered(appid, res[0], "automático")
+            # a file the game changed while playing is its own, if it really holds graphics settings
+            best = next((c for c in res if not discovery.is_weak(c)), None)
+            if not best:
+                hints = await asyncio.to_thread(_hints, appid, loc)
+                found = await asyncio.to_thread(discovery.discover, prefix, loc["install_dir"], hints)
+                best, _ = discovery.choose(found, hints, _closes(appid))
+            if best:
+                (LEARN_DIR / f"{appid}.closes").unlink(missing_ok=True)
+                spec = _save_discovered(appid, best, "automático")
                 await decky.emit("ally_event", "detected", appid, str(len(spec["keys"])))
             return
         last = LEARN_DIR / f"{appid}.last.json"
