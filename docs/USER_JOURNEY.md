@@ -549,8 +549,10 @@ measured again after each step:
    file only when leaving its settings screen, so that is what the panel asks for.
    **Online games are treated like any other** (owner's decision, Dec 20): their graphics are written too. A block
    for them was tried (#64) and removed.
-5. **Catalogue** of what each game's numbers mean: first inside the plugin (started: GTA V Legacy; Enhanced not
-   checked), then online, fetched whole. Only values and their order, never which file to write. A value the game's
+5. **Catalogue** of what each game's numbers mean: first inside the plugin (GTA V Legacy; then Counter-Strike 2 and
+   Deadlock from their own menus and preset files, Warframe from its wiki, Rust from two guides that agree. Not yet:
+   Apex, Rainbow Six Siege, Battlefield 6, Overwatch 2 and GTA V Enhanced, whose public sources are thin or disagree;
+   they need the menu changed level by level in the game), then online, fetched whole. Only values and their order, never which file to write. A value the game's
    menu doesn't have is left alone, and a setting that is lowered is never raised.
 
 ## Plan (separate PRs, in this order)

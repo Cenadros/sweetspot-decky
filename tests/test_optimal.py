@@ -439,6 +439,19 @@ def gta_v():
 
 
 @test
+def catalogue_of_more_games():
+    c = optimal.scale_from_catalogue
+    assert c(730, "videocfg_shadow_quality", "3")["order"] == ["0", "1", "2", "3"]
+    assert c(730, "videocfg_ao_detail", "1") is None  # its menu has no 1: put there by hand
+    assert c(1422450, "r_texture_stream_mip_bias", "0")["order"][0] == "2"  # backwards: 2 is the lowest
+    assert c(230410, "Graphics.GeometryDetail", "GD_LUDICROUS")["order"][-1] == "GD_LUDICROUS"
+    assert c(230410, "Graphics.ShadowQuality", "SQ_LUDICROUS") is None  # not listed: left alone
+    assert c(252490, "water.quality", '"2"') and c(570, "videocfg_shadow_quality", "3") is None
+    assert optimal.category("videocfg_ao_detail") == "ambient_occlusion" and optimal.category("chaos") != "ambient_occlusion"
+    assert optimal.category("graphics.parallax") == "detail"
+
+
+@test
 def waits_for_the_games_own_file():
     c = lambda f, keys, src="búsqueda", eng=None: {"file": f, "format": "json", "keys": keys, "source": src, "engine": eng}
     good = ["ShadowQuality", "TextureQuality", "MotionBlur"]
