@@ -513,6 +513,17 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 - ~~40 FPS on the Deck LCD at 60 Hz.~~ Done Dec 17: Ep I Racer on Balanced, Steam profile 40 FPS / 8 W / 60 Hz,
   steady 40.0 FPS (1% low 40.0) in a race.
 
+## Settings left alone (design v13, Dec 20)
+
+- Settings without a known optimal go in a fold, "8 no los toco: mira por qué", each under its reason: no effect right
+  now (needs ray tracing, which is off), up to you (changes the style), or not understood. Those the profile sets are in
+  the table, never here.
+- A game whose settings are found but can be neither optimized nor learned says "Gráficos: a mano" and what to do;
+  Optimize still sets power and FPS.
+- A profile generated on the device never replaces a bundled one checked in the game's menu.
+- Diablo IV (Battle.net, Ally X, Dec 20): it keeps its settings in quotes and drops a value without them. With the
+  quotes kept, the game rewrote its file at start and kept 28 of 28.
+
 ## Plan (separate PRs, in this order)
 
 1. **Graphics the game really uses** (PR #13): writing only when closed, checking at every launch and close, set by

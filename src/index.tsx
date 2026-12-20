@@ -127,6 +127,7 @@ interface GameInfo {
   backups: Backup[];
   backups_keep?: number;
   can_apply_graphics: boolean;
+  gfx_manual?: boolean;
   can_capture: boolean;
   research?: {
     available: boolean;
@@ -240,7 +241,9 @@ const researchListeners = new Set<(appid: number) => void>();
 
 // ----- The Optimal column and "Learn this game" (the game writes its own presets; see main.py _learn_plan)
 type OptimalRow = { key: string; label: string; yours_text: string; optimal_text: string; ok: boolean };
-type Optimal = { ok: boolean; rows: OptimalRow[]; unknown: string[]; known?: number; total?: number };
+/** A setting without a known optimal and why it is left alone (advisor/optimal.py, why_untouched) */
+type Untouched = { label: string; group: "inactive" | "taste" | "unclear"; off: boolean };
+type Optimal = { ok: boolean; rows: OptimalRow[]; unknown: string[]; untouched?: Untouched[]; known?: number; total?: number };
 type LearnStep = { word: string; state: "pending" | "running" | "learned" | "not_saved" };
 type LearnState = {
   appid: number;
@@ -895,9 +898,11 @@ function Content() {
   // none: graphics SweetSpot can't change
   const gState: "rows" | "learn" | "learning" | "none" =
     gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
+  const gManualOnly = gState === "learn" && !!info.gfx_manual;
+  const rev = `${info.last_applied?.at ?? ""} ${gTodo.length}`;
   const gfxQueued = !!info.running && info.gfx_pending === preset;
   const nTodo = (gfxQueued ? 0 : gTodo.length) + (tdpTodo ? 1 : 0) + (capTodo ? 1 : 0);
-  const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none");
+  const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none" || gManualOnly);
   const nKnown = gRows.length;
   const sesNow = ses?.presets?.[preset] && ses.presets[preset].min >= 5 ? ses.presets[preset] : null;
   const bm = battery?.measured?.[preset];
@@ -910,6 +915,8 @@ function Content() {
   const live = info.live?.kind === "fps" ? info.live : null;
   const stateChip: [string, Tone] = live && optimizedNow
     ? [t("v10.live.chip", { fps: live.target }), "warn"]
+    : gManualOnly && !improve
+    ? [t("v13.manual.chip"), "muted"] // never "Optimized": its graphics are up to the player
     : optimizedNow
     ? [t("v8.state.optimized"), "ok"]
     : improve
@@ -941,17 +948,18 @@ function Content() {
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
   const stateLine = optimizedNow
-    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, knownText].filter(Boolean).join(" · ")
+    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
     : [
         oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
         gfxQueued ? t("v8.line.atClose") : "",
+        gManualOnly ? t("v13.manual.line") : "",
         knownText,
       ]
         .filter(Boolean)
         .join(" · ");
 
   const panelState: PanelState = {
-    state: optimizedNow ? "optimized" : improve ? "improve" : gState === "learning" ? "learning" : gState === "learn" ? "to_learn" : "not_optimized",
+    state: optimizedNow ? "optimized" : improve ? "improve" : gState === "learning" ? "learning" : gState === "learn" && !gManualOnly ? "to_learn" : "not_optimized",
     goal: preset,
     fps: recFps,
     auto: fpsUser == null,
@@ -1189,7 +1197,7 @@ function Content() {
                   ? gTodo.length
                     ? t("v8.gfx.todo", { n: gTodo.length })
                     : t("v8.gfx.allOk")
-                  : gState === "learn"
+                  : gState === "learn" && !gManualOnly
                   ? t("v8.gfx.known", { k: 0, t: nUnknown })
                   : ""}
               </span>
@@ -1198,7 +1206,7 @@ function Content() {
             {gState === "none" && <Notice tone="warn">{t("v8.noGfx")}</Notice>}
             {gState === "learn" && (
               <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
-                onUnknown={setNUnknown} alone />
+                onUnknown={setNUnknown} manual={gManualOnly} rev={rev} open={open} setOpen={setOpen} alone />
             )}
             {gState === "rows" && (
               <>
@@ -1237,7 +1245,7 @@ function Content() {
                   </Fold>
                 )}
                 <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
-                  onUnknown={setNUnknown} />
+                  onUnknown={setNUnknown} rev={rev} open={open} setOpen={setOpen} />
                 {gManual.length > 0 && (
                   <Fold id="manual" open={open} setOpen={setOpen} title={t("diff.manualTitle")}>
                     {gManual.map((r) => (
@@ -1312,6 +1320,8 @@ function Content() {
                   ? gTodo.length
                     ? t("v8.improve.noteGfx")
                     : t("v8.improve.notePower")
+                  : gManualOnly
+                  ? t("v13.manual.note")
                   : t("v8.optimize.note")}
               </div>
             </div>
@@ -1828,6 +1838,12 @@ function OptimalExtras(props: {
   onDone: () => void;
   alone?: boolean;
   onUnknown?: (n: number) => void;
+  /** Its graphics can be neither optimized nor learned */
+  manual?: boolean;
+  /** Changes when Optimize writes the graphics: the list is read again */
+  rev?: string;
+  open: string | null;
+  setOpen: (v: string | null) => void;
 }) {
   const { appid, preset } = props;
   const [opt, setOpt] = useState<Optimal | null>(null);
@@ -1842,8 +1858,11 @@ function OptimalExtras(props: {
     getOptimal(appid, preset).then((r) => fresh() && setOpt(r)).catch(() => fresh() && setOpt(null));
     presetsStatus(appid).then((r) => fresh() && setLs(r)).catch(() => fresh() && setLs(null));
   };
-  useEffect(load, [appid, preset]);
+  useEffect(load, [appid, preset, props.rev]);
   useEffect(() => {
+    const load1 = (a: number) => {
+      if (a === appid) load();
+    };
     const f = (a: number) => {
       if (a === appid) {
         load();
@@ -1851,7 +1870,9 @@ function OptimalExtras(props: {
       }
     };
     learnedListeners.add(f);
+    researchListeners.add(load1);
     return () => {
+      researchListeners.delete(load1);
       learnedListeners.delete(f);
     };
   }, [appid, preset]);
@@ -1865,6 +1886,7 @@ function OptimalExtras(props: {
   }, [appid, ls?.active]);
 
   const unknown = opt?.unknown ?? [];
+  const untouched = opt?.untouched ?? [];
   useEffect(() => {
     if (opt) props.onUnknown?.(unknown.length);
   }, [opt]);
@@ -1888,11 +1910,36 @@ function OptimalExtras(props: {
 
   return (
     <>
-      {unknown.length > 0 && (
-        <div className={props.alone ? "" : "aa-unk"}>
-          <div className="aa-unk-t">{t("optimal.unknownTitle", { n: unknown.length })}</div>
-          <div className="aa-note">{unknown.map((u) => tx(u)).join(", ")}. {t("optimal.unknownKept")}</div>
-        </div>
+      {props.manual && (
+        <>
+          <div className="aa-note">{t("v13.manual.body")}</div>
+          <div className="aa-note"><b>{t("v13.manual.what")}</b> {t("v13.manual.do")}</div>
+        </>
+      )}
+      {untouched.length > 0 && (
+        <Fold id="untouched" open={props.open} setOpen={props.setOpen}
+          title={props.alone
+            ? t("v13.manual.list", { n: untouched.length })
+            : t(untouched.length === 1 ? "v13.title.one" : "v13.title.other", { n: untouched.length })}>
+          {(["inactive", "taste", "unclear"] as const).map((g) => {
+            const list = untouched.filter((u) => u.group === g);
+            if (!list.length) return null;
+            return (
+              <div key={g} className="aa-unk">
+                <div className="aa-unk-t">{t(`v13.${g}`)}</div>
+                <div className="aa-note">{t(`v13.${g}.why`)}</div>
+                {list.map((u, i) => (
+                  <div key={i} className="aa-row">
+                    <span className="aa-row-k">{tx(u.label)}</span>
+                    <span className="aa-row-v">
+                      {g === "inactive" ? t("v13.noEffect") : u.off ? t("v13.off") : t("v13.asIs")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </Fold>
       )}
       {ls?.active ? (
         <>
@@ -2303,7 +2350,8 @@ const CSS = UPDATE_CSS + `
 .aa-diff-head span:last-child{text-align:right}
 .aa-diff{padding:6px 0;border-top:1px solid #2f333c;font-size:12px;color:#8b929a}
 .aa-diff-k{min-width:0}
-.aa-unk{border-top:1px solid #2f333c;padding-top:6px;display:flex;flex-direction:column;gap:4px}
+.aa-unk .aa-row-v{white-space:nowrap;flex:none}
+.aa-unk{padding-top:6px;display:flex;flex-direction:column;gap:4px}
 .aa-unk-t{font-size:12px;font-weight:600;color:#c7cbd1;margin-top:4px}
 .aa-diff-now,.aa-diff-new{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aa-diff.aa-chg .aa-diff-k{color:#dcdedf}

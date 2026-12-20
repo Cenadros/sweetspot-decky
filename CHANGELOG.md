@@ -10,11 +10,15 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 - Fixed: in games that store their settings in quotes (Diablo IV), SweetSpot could write them without the quotes. The
   game then ignored them and went back to its own values, such as 150 FPS instead of 60.
+- The settings SweetSpot leaves alone are now in a folded list that says why for each one, with clear names. If it
+  can't optimize a game's graphics, it says so and tells you what you can do.
 
 ### Novedades
 
 - Corregido: en juegos que guardan sus ajustes entre comillas (Diablo IV), SweetSpot podía escribirlos sin ellas. El
   juego los ignoraba y volvía a sus propios valores, como 150 FPS en vez de 60.
+- Los ajustes que SweetSpot no toca están ahora en una lista plegada que dice el motivo de cada uno, con nombres
+  claros. Si no sabe optimizar los gráficos de un juego, lo dice y te explica qué puedes hacer.
 
 ## [0.1.3] - 2026-12-19
 

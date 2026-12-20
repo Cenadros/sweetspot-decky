@@ -119,7 +119,7 @@ def unreal_groups_from_the_engine():
 def bare_numbers_stay_unknown():
     assert optimal.scale_from_value("ShadowQuality", "2") is None
     r = optimal.rows([("ShadowQuality", "ShadowQuality")], {}, {"ShadowQuality": "2"}, "bateria")
-    assert r["rows"] == [] and r["unknown"] == ["ShadowQuality"]
+    assert r["rows"] == [] and r["unknown"] == [("ShadowQuality", "ShadowQuality")]
 
 
 @test
@@ -183,6 +183,33 @@ def on_screen_statistics_are_not_graphics():
     assert discovery.gfx_keys("kv", cfg) == ["r_vsync", "r_quality_level"]
     for name in ("ParticleQuality", "physics_detail", "EffectsQuality", "r_particles", "ST_ShadowQuality"):
         assert discovery.is_gfx(name), name
+
+
+
+@test
+def why_a_setting_is_left_alone():
+    names = [(n, n) for n in ("Raytracing", "RaytracedShadowsQuality")]
+    off = optimal.ray_tracing_off(names, {"Raytracing": '"0"', "RaytracedShadowsQuality": '"2"'})
+    assert off and not optimal.ray_tracing_off(names, {"Raytracing": '"1"'})
+    assert not optimal.ray_tracing_off(names[1:], {"RaytracedShadowsQuality": "0"})  # no main setting: not known
+    why = lambda n, v, o=True: optimal.why_untouched(n, v, o)
+    assert why("RaytracedShadowsQuality", "2")["group"] == "inactive"
+    assert why("RaytracedShadowsQuality", "2", False)["group"] == "unclear"
+    assert why("Raytracing", "0")["group"] == "unclear"
+    assert why("LumenQuality", "2")["group"] == "unclear"  # works without the ray tracing setting
+    assert why("ChromaticAberration", '"0"') == {"group": "taste", "off": True}
+    assert why("DisableMotionBlur", "0")["group"] == "unclear"  # 0 means it is on
+    assert why("ViewDistance", "0") == {"group": "unclear", "off": False}
+
+
+@test
+def names_read_as_a_phrase():
+    from advisor import autoprofile
+    for n, lab in {"RaytracedShadowsQuality": "Sombras con trazado de rayos", "Raytracing": "Trazado de rayos",
+                   "TextureFilterQuality": "Filtrado de texturas", "ViewDistance": "Distancia de visión",
+                   "FullResReflections": "Reflejos a resolución completa", "ShadowQuality": "Sombras",
+                   "bRTReflections": "Reflejos con trazado de rayos"}.items():
+        assert autoprofile.phrase_for(n) == lab, (n, autoprofile.phrase_for(n))
 
 
 if __name__ == "__main__":

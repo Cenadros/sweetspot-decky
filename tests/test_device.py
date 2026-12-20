@@ -540,6 +540,31 @@ def measure_tab_groups_by_priority_and_fps():
 
 
 @test
+def the_list_of_untouched_settings():
+    main = import_main()
+    cfg = {"Raytracing": '"0"', "Shadows": "High", "ShadowQuality": "2", "[A]/FogQuality": "1", "ViewDistance": "3"}
+    spec = {"format": "kv", "file": "a.txt", "keys": list(cfg)}
+    prof = {"capture": spec, "presets": {"equilibrado": {"files": [{"key": "Raytracing", "value": "0"}]}}}
+    old = main._load_profile, main._read_values, main._learn_plan
+    main._load_profile, main._read_values = lambda a: prof, lambda a, sp: dict(cfg)
+    try:
+        t = main._optimal_table(1, "equilibrado", learned=False)
+        labels = [u["label"] for u in t["untouched"]]
+        eq(len(set(labels)), len(labels), "no repeated names")
+        eq("Trazado de rayos" in labels, False, "the profile sets it: it is in the table")
+        eq(set(labels) & {r["label"] for r in t["rows"]}, set(), "not in the table and the list")
+        eq("Distancia de visión" in labels, True)
+        main._learn_plan = lambda a: {"ok": False}
+        eq(main._graphics_manual(1, prof), False, "it has something to write")
+        eq(main._graphics_manual(1, {"capture": spec, "presets": {"calidad": {}}}), True)
+        eq(main._graphics_manual(1, {"presets": {}}), False, "settings not found yet")
+        main._learn_plan = lambda a: {"ok": True, "words": ["Low"]}
+        eq(main._graphics_manual(1, {"capture": spec}), False, "can be learned")
+    finally:
+        main._load_profile, main._read_values, main._learn_plan = old
+
+
+@test
 def writers_keep_the_files_quotes():
     """Diablo IV writes Key "1": a bare 1 is dropped and the game puts its own default back."""
     main = import_main()

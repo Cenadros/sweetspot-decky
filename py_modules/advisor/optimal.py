@@ -308,7 +308,7 @@ def is_custom(v) -> bool:
 
 def rows(settings: list, scales: dict, current: dict, goal: str, skip=()) -> dict:
     """The table: settings = [(key, name)], current = {key: value}.
-    → {"rows": [{key, name, category, yours, optimal, ok, yours_text, optimal_text}], "unknown": [names]}
+    → {"rows": [{key, name, category, yours, optimal, ok, yours_text, optimal_text}], "unknown": [(key, name)]}
     Rows follow the cost order (most expensive first)."""
     out, unknown = [], []
     for key, name in settings:
@@ -317,7 +317,7 @@ def rows(settings: list, scales: dict, current: dict, goal: str, skip=()) -> dic
         sc = scales.get(key)
         val, cat = optimal(key, name, sc, current[key], goal)
         if val is None:
-            unknown.append(name)
+            unknown.append((key, name))
             continue
         ok = _norm(val) == _norm(current[key]) or (_num(val) is not None and _num(val) == _num(current[key])
                                                    and _word(val) is None)
@@ -325,6 +325,28 @@ def rows(settings: list, scales: dict, current: dict, goal: str, skip=()) -> dic
                     "yours_text": text(sc, current[key]), "optimal_text": text(sc, val)})
     out.sort(key=lambda r: COST_ORDER.index(r["category"]))
     return {"rows": out, "unknown": unknown}
+
+
+RT_MASTER = re.compile(r"^(b?(enable|use)?)?(raytrac(ing|ed)|rtx|pathtracing)(enabled|on)?$", re.I)
+
+
+def ray_tracing_off(names: list, current: dict) -> bool:
+    """The game's main ray tracing setting is there and off: its other ray tracing settings do nothing."""
+    on = [_num(current.get(k)) for k, n in names if RT_MASTER.match(re.sub(r"[\s_\-.]", "", n))]
+    return bool(on) and all(v == 0 for v in on)
+
+
+def why_untouched(name: str, value, rt_off: bool) -> dict:
+    """Why a setting without a known optimal is left alone: {group, off}.
+    inactive: needs ray tracing, which is off; taste: changes the look of the picture; unclear: the rest."""
+    cat = category(name)
+    # Lumen and path tracing don't depend on the ray tracing setting
+    needs_rt = cat == "raytracing" and not re.search(r"lumen|path_?trac", name, re.I)
+    if needs_rt and rt_off and not RT_MASTER.match(re.sub(r"[\s_\-.]", "", name)):
+        return {"group": "inactive", "off": False}
+    if cat == "camera" and not re.match(r"b?([Dd]isable|[Nn]o_?[A-Z])", name):
+        return {"group": "taste", "off": _num(value) == 0}
+    return {"group": "unclear", "off": False}
 
 
 def shift(scale: dict | None, value, steps: int):

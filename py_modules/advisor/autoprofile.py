@@ -82,6 +82,35 @@ def _base_name(fmt: str, key: str) -> str:
     return name.rpartition(".")[2] if fmt == "json" else name
 
 
+# Names that don't read well word by word: (pattern on the letters only, label)
+_RT = "con trazado de rayos"
+PHRASES_ES = [(re.compile(rx, re.I), lab) for rx, lab in [
+    (r"^(b?(enable|use)?)?raytrac(ing|ed)(enabled|on)?$", "Trazado de rayos"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)shadows?(quality)?$", f"Sombras {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)reflections?(quality)?$", f"Reflejos {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)(foliage|vegetation)(quality)?$", f"Vegetación {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)particles?(quality)?$", f"Partículas {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)(ao|ambientocclusion)(quality)?$", f"Oclusión ambiental {_RT}"),
+    (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)(gi|globalillumination)(quality)?$", f"Iluminación global {_RT}"),
+    (r"^(gtao|ssao|hbao|ambientocclusion)(quality)?$", "Oclusión ambiental"),
+    (r"^texturefilter(ing)?(quality)?$", "Filtrado de texturas"),
+    (r"^disabletrilinear(filtering)?$", "Desactivar filtrado trilineal"),
+    (r"^fullres(olution)?reflections?$", "Reflejos a resolución completa"),
+    (r"^(view|draw)distance(quality)?$", "Distancia de visión"),
+    (r"^watersim(ulation)?(quality)?$", "Simulación de agua"),
+    (r"^clutter(quality)?$", "Objetos decorativos"),
+    (r"^fur(quality)?$", "Pelaje"),
+    (r"^(geocomplexity|geometrycomplexity)$", "Complejidad geométrica"),
+]]
+
+
+def phrase_for(name: str) -> str:
+    """label_for, with whole phrases where word by word reads badly. Only to show: label_for's names also decide how
+    values are written out and which keys share a row."""
+    letters = re.sub(r"[\s_\-.]", "", name.replace("sg.", ""))
+    return next((lab for rx, lab in PHRASES_ES if rx.match(letters)), None) or label_for(name)
+
+
 def label_for(name: str) -> str:
     if re.fullmatch(r"(Unity)?(Graphics)?Quality_?Level|UnityGraphicsQuality|(Overall|Graphics)?Quality_?Preset",
                     name, re.I):

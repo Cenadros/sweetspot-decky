@@ -1601,6 +1601,18 @@ def _learn_plan(appid: int) -> dict:
     return {"ok": True, "spec": spec, "pk": pk, "path": str(path), "words": words, "quoted": str(cur).startswith('"')}
 
 
+def _graphics_manual(appid: int, profile: dict | None) -> bool:
+    """The game's settings are found, but SweetSpot can neither optimize them nor learn how: set in its own menu."""
+    if not (profile or {}).get("capture") or any(p.get("files") for p in (profile.get("presets") or {}).values()):
+        return False
+    try:
+        plan = _learn_plan(appid)
+    except Exception as e:
+        decky.logger.error(f"Learning plan {appid}: {e}")
+        return False
+    return not (plan["ok"] and plan["words"])
+
+
 def _learn_backup(appid: int, path: Path):
     LEARN_DIR.mkdir(parents=True, exist_ok=True)
     mark = LEARN_DIR / f"{appid}.orig.json"
@@ -1870,6 +1882,7 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     # Unreal's CustomScalabilityGroupSettings mirror the sg.* groups: one row per setting, not two
     skip = {k for k in spec.get("keys") or [] if "CustomScalabilityGroupSettings" in k} | ({pk} if pk else set())
     skip |= set(profile.get("not_in_menu") or [])  # checked against the game's menu: hidden keys aren't touched
+    all_names = names
     res = optimal.rows(names, scales, current, goal, skip=skip)
     gt = _tune_get(appid, goal) if learned else {}
     for r in res["rows"]:
@@ -1892,8 +1905,19 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
         r["label"] = names.get(lab, lab)
         r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
     # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
-    res["unknown"] = [names.get(x, x) for n in res["unknown"] if not NOT_QUALITY.search(n)
-                      for x in [i18n.tx(autoprofile.label_for(n), m)]]
+    # and not those the profile sets or the player sees in the table already
+    written = {f.get("key") for f in ((profile.get("presets") or {}).get(goal) or {}).get("files") or []}
+    rt_off = optimal.ray_tracing_off(all_names, current)
+    left = []
+    for k, n in res["unknown"]:
+        if NOT_QUALITY.search(re.sub("full_?res", "", n, flags=re.I)) or k in written:
+            continue
+        lab = i18n.tx(autoprofile.phrase_for(n), m)
+        lab = names.get(lab, lab)
+        taken = {x["label"] for x in res["rows"] + left}
+        lab = next((x for x in (lab, f"{lab} ({n})") if x not in taken), f"{lab} ({k})")  # others read the same
+        left.append({"label": lab, **optimal.why_untouched(n, current.get(k), rt_off)})
+    res["untouched"], res["unknown"] = left, [x["label"] for x in left]
     # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
     rows, by_label = [], {}
     for r in res["rows"]:
@@ -2405,6 +2429,7 @@ class Plugin:
             "backups": backups,
             "backups_keep": KEEP_BACKUPS,
             "can_apply_graphics": can_apply,
+            "gfx_manual": await asyncio.to_thread(_graphics_manual, appid, profile),
             "tune": {g: _tune_get(appid, g) for g in optimal.GOALS},  # at the game's FPS stop
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
