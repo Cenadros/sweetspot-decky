@@ -16,6 +16,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   lighting, which it used to take for sound settings.
 - With a new game, SweetSpot waits for it to create its own graphics file instead of taking another one, as happened
   with Cyberpunk 2077, and tells you what to do meanwhile.
+- SweetSpot can now optimize the graphics of Cyberpunk 2077 and GTA V Legacy.
+- It turns ray tracing off in more games: it costs too much on a handheld.
+- It reads Valve's settings files too. It doesn't change Counter-Strike 2, Dota 2, Deadlock, Apex Legends or Left 4
+  Dead 2: it isn't known whether their anti-cheat accepts it.
 
 ### Novedades
 
@@ -27,6 +31,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   iluminación volumétricas, que antes tomaba por ajustes de sonido.
 - Con un juego nuevo, SweetSpot espera a que cree su archivo de gráficos en vez de elegir otro, como pasaba con
   Cyberpunk 2077, y te dice qué hacer mientras tanto.
+- SweetSpot ya puede optimizar los gráficos de Cyberpunk 2077 y GTA V Legacy.
+- Quita el trazado de rayos en más juegos: gasta demasiado en una consola portátil.
+- También lee los archivos de ajustes de Valve. No cambia Counter-Strike 2, Dota 2, Deadlock, Apex Legends ni Left 4
+  Dead 2: no se sabe si su sistema antitrampas lo acepta.
 
 ## [0.1.4] - 2026-12-20
 

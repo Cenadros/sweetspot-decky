@@ -157,5 +157,19 @@
   "Efectos volumétricos": "Volumetric effects",
   "Iluminación volumétrica": "Volumetric lighting",
   "Trazado volumétrico": "Volumetric ray marching",
-  "Nubes volumétricas": "Volumetric clouds"
+  "Nubes volumétricas": "Volumetric clouds",
+  "Detalle de las sombras": "Shadow detail",
+  "Sombras de luces cercanas": "Shadows from nearby lights",
+  "Alcance de las sombras del sol": "Sun shadow range",
+  "Resolución de las sombras del sol": "Sun shadow resolution",
+  "Resolución de las sombras lejanas": "Distant shadow resolution",
+  "Reflejos en pantalla": "Screen-space reflections",
+  "Alcance de la iluminación global": "Global illumination range",
+  "Cantidad de gente": "Crowd density",
+  "Efectos de posprocesado": "Post-processing",
+  "Sombras del sol con trazado de rayos": "Ray-traced sun shadows",
+  "Sombras de luces cercanas con trazado de rayos": "Ray-traced shadows from nearby lights",
+  "Iluminación con trazado de rayos": "Ray-traced lighting",
+  "Trazado de caminos": "Path tracing",
+  "Trazado de caminos en el modo foto": "Path tracing in photo mode"
 }

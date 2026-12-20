@@ -112,6 +112,27 @@ def _base_name(fmt: str, key: str) -> str:
 # Names that don't read well word by word: (pattern on the letters only, label)
 _RT = "con trazado de rayos"
 PHRASES_ES = [(re.compile(rx, re.I), lab) for rx, lab in [
+    (r"^(shadowmesh)(quality)?$", "Detalle de las sombras"),
+    (r"^(localshadows?)(quality)?$", "Sombras de luces cercanas"),
+    (r"^(cascadedshadowsrange)(quality)?$", "Alcance de las sombras del sol"),
+    (r"^(cascadedshadowsresolution)(quality)?$", "Resolución de las sombras del sol"),
+    (r"^(distantshadowsresolution)(quality)?$", "Resolución de las sombras lejanas"),
+    (r"^(volumetricfogresolution)(quality)?$", "Niebla volumétrica"),
+    (r"^(screenspacereflections?)(quality)?$", "Reflejos en pantalla"),
+    (r"^(ambientocclusion|ssao)(quality)?$", "Oclusión ambiental"),
+    (r"^(global?illuminationrange)(quality)?$", "Alcance de la iluminación global"),
+    (r"^(lodpreset)(quality)?$", "Nivel de detalle"),
+    (r"^(crowddensity)(quality)?$", "Cantidad de gente"),
+    (r"^(anisotropy|anisotropicfiltering)(quality)?$", "Filtrado anisotrópico"),
+    (r"^(dof|depthoffield)(quality)?$", "Profundidad de campo"),
+    (r"^(lensflares?)(quality)?$", "Destellos de lente"),
+    (r"^(postfx)(quality)?$", "Efectos de posprocesado"),
+    (r"^(raytracing)(quality)?$", "Trazado de rayos"),
+    (r"^(raytracedsunshadows)(quality)?$", "Sombras del sol con trazado de rayos"),
+    (r"^(raytracedlocalshadows)(quality)?$", "Sombras de luces cercanas con trazado de rayos"),
+    (r"^(raytracedlighting)(quality)?$", "Iluminación con trazado de rayos"),
+    (r"^(raytracedpathtracing)(quality)?$", "Trazado de caminos"),
+    (r"^(raytracedpathtracingforphotomode)(quality)?$", "Trazado de caminos en el modo foto"),
     (r"^(b?(enable|use)?)?raytrac(ing|ed)(enabled|on)?$", "Trazado de rayos"),
     (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)shadows?(quality)?$", f"Sombras {_RT}"),
     (r"^(b?(enable|use)?)?(raytrac(ed|ing)|rt)reflections?(quality)?$", f"Reflejos {_RT}"),
@@ -269,7 +290,7 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
     # Unity in game mode (gamescope) always goes back to the display resolution, even with
     # "Use Native" off (tested with Moonlighter 2): left alone. Scaling is set in Steam.
     native = None
-    res_ok = not unity
+    res_ok = not unity and fmt != "vdf"  # Valve's width is "defaultres": changing the height alone would stretch it
     res_added = False
     for key in spec.get("keys", []):
         if key in skip or key not in baseline or baseline[key] is None:
@@ -277,6 +298,11 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
         name = _base_name(fmt, key)
         flat = re.sub(r"[\s_\-.]", "", name)
         v = Val(baseline[key])
+        if fmt == "options" and name == "QuickPresets":
+            if baseline[key] != "Custom":  # its preset would be applied over the rest
+                add(key, "Custom", "Preajuste de calidad", "Custom")
+                files[-1]["editable"] = False
+            continue
         is_w = WIDTH.search(flat) and v.numeric and v.num >= 640 and not SKIP.search(flat.replace("Resolution", ""))
         is_h = HEIGHT.search(flat) and v.numeric and v.num >= 360 and not SKIP.search(flat.replace("Resolution", ""))
         if is_w or is_h:
@@ -308,9 +334,10 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
             if v.kind in ("bool", "boolw", "onoff") or (v.numeric and v.num in (0, 1)):
                 add(key, v.make(0), "VSync", "No")
             continue
-        if EFFECT.search(flat):
+        listed = (scales or {}).get(key, {}).get("cap")  # its values are known: Off / Low / High
+        if EFFECT.search(flat) and not (listed and lvl is not None):
             if lvl is not None and (v.kind in ("bool", "boolw", "onoff") or (v.numeric and v.num in (0, 1))):
-                add(key, v.make(0), label_for(name), "No")
+                add(key, v.make(0), phrase_for(name) if fmt == "options" or name == "DoF" else label_for(name), "No")
             continue
         if not discovery.is_gfx(name):
             continue
@@ -332,7 +359,12 @@ def build(spec: dict, baseline: dict, preset: str, seen: dict | None = None, sca
                 else:  # the game's own spelling (True/False, words), with its quotes
                     out = f'"{val}"' if v.wrap == '"{}"' and not isinstance(val, bool) else val
                 same = optimal._norm(val) == optimal._norm(baseline[key])
-                add(key, out, label_for(name), "Sin cambios" if same else optimal.text(sc, val))
+                add(key, out, phrase_for(name) if sc.get("cap") else label_for(name), "Sin cambios" if same else optimal.text(sc, val))
+                if sc.get("cap"):  # all the values it takes are known: the editor offers those and no others
+                    files[-1]["options"] = {o: optimal.text(sc, o) for o in sc["order"]}
+            continue
+        if v.kind in ("bool", "boolw") and optimal.category(name) == "raytracing":
+            add(key, v.make(0), phrase_for(name), "No" if v.num else "Sin cambios")  # too heavy for a handheld
             continue
         # "calidad" preset: your original values. Others: lower to the profile's level, never raise.
         if v.kind == "word":

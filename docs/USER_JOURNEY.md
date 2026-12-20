@@ -537,11 +537,18 @@ measured again after each step:
    A file with fewer than three graphics settings is only taken from the place the index knows. The wait ends after
    two played closes, or at once if the game's own file is there but can't be read. After it: 5 of 22 (Red Dead
    Redemption 2, 25 settings). Cyberpunk 2077 doesn't write its file at the title screen (checked up to 139 s).
-3. **Resolution through Steam's per-game setting**, for nearly any game. First measured in play; it works from the
-   game's next launch. Shown as a row, saved and restored with the rest; "Partly optimized" when it's all there is.
-4. **Cyberpunk 2077 and GTA V** formats.
-5. **Catalogue** of what each game's numbers mean: first inside the plugin, then online, fetched whole. Only values
-   and their order, never which file to write. Online games: only after checking each one.
+3. **Resolution through Steam's per-game setting: dropped.** Measured Dec 20 on the Ally X in Forza Horizon 6's
+   benchmark race (15 W, GPU 99 %, two races each): 33.0/33.4 FPS at 1080p and 34.7/33.1 at 720p with the game's FSR;
+   30.7/28.9 and 29.5/28.8 without it. Forza's own report keeps saying 1920x1080: a game that saves its resolution can
+   ignore Steam's, so it isn't a setting for any game.
+4. **Formats of Cyberpunk 2077, GTA V and Valve.** Cyberpunk's file lists the values each setting takes, so its scales
+   come from the file itself. Valve's is read for any game, but CS2, Dota 2, Deadlock, Apex and Left 4 Dead 2 are
+   never written: no official word that their anti-cheat accepts it, and their numbers aren't documented. After it:
+   the graphics quality of Cyberpunk changes too, 6 of 22. GTA V Legacy isn't one of the 22 (Enhanced is).
+5. **Catalogue** of what each game's numbers mean: first inside the plugin (started: GTA V Legacy; Enhanced not
+   checked), then online, fetched whole. Only values and their order, never which file to write. A value the game's
+   menu doesn't have is left alone, and a setting that is lowered is never raised. Online games: only after checking
+   each one.
 
 ## Plan (separate PRs, in this order)
 
