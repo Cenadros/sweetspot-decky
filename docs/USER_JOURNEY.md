@@ -545,6 +545,14 @@ measured again after each step:
    come from the file itself. Valve's is read for any game, but CS2, Dota 2, Deadlock, Apex and Left 4 Dead 2 are
    never written: no official word that their anti-cheat accepts it, and their numbers aren't documented. After it:
    the graphics quality of Cyberpunk changes too, 6 of 22. GTA V Legacy isn't one of the 22 (Enhanced is).
+   **Cyberpunk 2077 in the game, Dec 20 (Ally X, 13 W, its own benchmark, 1080p):** 13.9 FPS as it came (its "Ray
+   Tracing: Low" preset), 24.9 after Optimize in Balanced; the 27 settings kept, its menu shows "Custom". It writes its
+   file only when leaving its settings screen, so that is what the panel asks for.
+   **Online games:** no game played only online has its graphics written, however its settings were found. Steam's
+   categories say which (multi-player or online, and neither single-player nor shared screen); a short list adds
+   those they miss. After it, 2 of 22 (Red Dead Redemption 2 and Cyberpunk 2077): PUBG, Rainbow Six Siege, Dead by
+   Daylight and Path of Exile 2 no longer count, and half of the 22 are online games. Non-Steam games have no
+   categories: Diablo IV, whose profile was checked in its menu, is still written.
 5. **Catalogue** of what each game's numbers mean: first inside the plugin (started: GTA V Legacy; Enhanced not
    checked), then online, fetched whole. Only values and their order, never which file to write. A value the game's
    menu doesn't have is left alone, and a setting that is lowered is never raised. Online games: only after checking

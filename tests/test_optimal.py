@@ -439,6 +439,15 @@ def gta_v():
 
 
 @test
+def online_only_games():
+    on = optimal.online_only
+    assert on([1, 15, 8, 29, 30]) and on([36, 1, 15, 49])  # Counter-Strike 2, PUBG
+    assert not on([2, 1, 49, 36, 9, 38]) and not on([2, 1, 22, 28])  # Elden Ring, GTA V: there's a story to play
+    assert not on([1, 9, 38, 24, 39])  # It Takes Two: a story for two on one screen
+    assert not on([2, 45, 46]) and not on([28, 22]) and not on([]) and not on(None)  # not known: not online
+
+
+@test
 def waits_for_the_games_own_file():
     c = lambda f, keys, src="búsqueda", eng=None: {"file": f, "format": "json", "keys": keys, "source": src, "engine": eng}
     good = ["ShadowQuality", "TextureQuality", "MotionBlur"]

@@ -18,8 +18,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   with Cyberpunk 2077, and tells you what to do meanwhile.
 - SweetSpot can now optimize the graphics of Cyberpunk 2077 and GTA V Legacy.
 - It turns ray tracing off in more games: it costs too much on a handheld.
-- It reads Valve's settings files too. It doesn't change Counter-Strike 2, Dota 2, Deadlock, Apex Legends or Left 4
-  Dead 2: it isn't known whether their anti-cheat accepts it.
+- It no longer changes the graphics of online games, such as PUBG or Dead by Daylight: it isn't known whether their
+  anti-cheat accepts it. It still sets their power and FPS. If you optimized one, your original graphics are among the
+  saved copies: Compatibility, Advanced.
 
 ### Novedades
 
@@ -33,8 +34,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   Cyberpunk 2077, y te dice qué hacer mientras tanto.
 - SweetSpot ya puede optimizar los gráficos de Cyberpunk 2077 y GTA V Legacy.
 - Quita el trazado de rayos en más juegos: gasta demasiado en una consola portátil.
-- También lee los archivos de ajustes de Valve. No cambia Counter-Strike 2, Dota 2, Deadlock, Apex Legends ni Left 4
-  Dead 2: no se sabe si su sistema antitrampas lo acepta.
+- Ya no cambia los gráficos de los juegos online, como PUBG o Dead by Daylight: no se sabe si su sistema antitrampas
+  lo acepta. La potencia y los FPS sí los ajusta. Si habías optimizado alguno, tus gráficos originales están entre las
+  copias guardadas: Compatibilidad, Avanzado.
 
 ## [0.1.4] - 2026-12-20
 
