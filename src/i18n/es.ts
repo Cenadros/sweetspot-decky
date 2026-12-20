@@ -285,7 +285,6 @@ export const es = {
   "v13.asIs": "Como está",
   "v13.manual.chip": "Gráficos: a mano",
   "v13.manual.line": "potencia y FPS, yo",
-  "online.body": "Este juego es online y no toco sus gráficos: no sé si su sistema antitrampas lo aceptaría.",
   "v13.manual.body": "No sé optimizar los gráficos de este juego: no entiendo cómo los guarda.",
   "v13.manual.what": "Qué puedes hacer:",
   "v13.manual.do": "elige la calidad en el menú de gráficos del juego. Si no llega a tus FPS, baja primero las sombras y los reflejos.",

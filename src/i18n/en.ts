@@ -287,7 +287,6 @@ export const en: Record<keyof typeof es, string> = {
   "v13.asIs": "As it is",
   "v13.manual.chip": "Graphics: by hand",
   "v13.manual.line": "power and FPS, me",
-  "online.body": "This is an online game and I leave its graphics alone: I don't know whether its anti-cheat would accept it.",
   "v13.manual.body": "I can't optimize this game's graphics: I don't understand how it stores them.",
   "v13.manual.what": "What you can do:",
   "v13.manual.do": "pick the quality in the game's graphics menu. If it doesn't reach your FPS, lower shadows and reflections first.",
