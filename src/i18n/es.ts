@@ -734,6 +734,7 @@ export const es = {
   "tr.s2.noLowerT": "No hay un límite más bajo para la partida 2",
   "tr.s2.noLowerHow": "Para comparar, sube tu límite de potencia y empieza una comparación nueva: la partida 1 se jugará con ese límite.",
   "tr.off2.manT": "No toqué tu límite: en esta comparación lo pones tú",
+  "tr.s2.titleMoved": "Partida 2 de 2 · empezó con {b} W",
   "m3.retry": "Reintentar",
   "m3.empty.body": "Aún no hay partidas. Juega 5 minutos o más y aquí verás tus FPS frente al objetivo y, si la consola lo permite, el consumo de la APU.",
   "m3.empty.hint": "Mido en segundo plano: no hace falta hacer nada.",

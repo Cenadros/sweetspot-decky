@@ -381,6 +381,10 @@ implemented screens: [docs/screens/u2.3](screens/u2.3/README.md).
   read. A restore says session 2 was saved only when it counted. With no second limit possible (session 1 at the
   device's lowest) session 2 is never offered (`canB` mirrors the engine's `_limit_b_why`): only a way out and how to
   compare instead; a valid second limit near the minimum stays offered.
+  The same in the manual variant (main's `_trial_judge` requires session 2 lower there too): with the controller's
+  lowest known from the offer's range and session 1 at it, session 2 is not offered (also on the repeat and
+  power-off screens, reminders kept); with a lower limit available, or the lowest unknown, it stays offered. A
+  session 2 whose limit moved is titled by the limit it started with.
 
 Not covered by the simulated flow (only by hand-built views in the frontend test): `restore_failed`, a restore
 waiting for another controller, the manual variants after the start. Not validated on a console: Steam's real

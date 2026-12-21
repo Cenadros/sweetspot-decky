@@ -252,7 +252,8 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
       return base({ id: "15", tone: gone ? "warn" : "info", chip: s2chip,
         // once moved: the player's (or another plugin's) setting is respected, nothing announced as temporary
         line: live?.moved ? T("tr.line.moved") : T("tr.line.temp", { b: tv.limit_b, a }),
-        title: T("tr.s2.title", { b: tv.limit_b }),
+        // once moved, session 2's limit is only the one it started with
+        title: live?.moved ? T("tr.s2.titleMoved", { b: tv.limit_b }) : T("tr.s2.title", { b: tv.limit_b }),
         rows: [
           [T("tr.k.now"), live?.moved ? T("tr.v.moved") : T("tr.v.confirmed", { w: tv.limit_b })],
           // once moved, what is put back depends on what is read then (someone else's value is kept)
@@ -315,7 +316,8 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
     const skip = t.why && SKIP.has(t.why) ? t.why : null;
     // the engine arms session 2 only with a second limit within the device's range and below the first (automatic)
     const okB = canB(t, offer);
-    const lowest = !okB && t.mode === "auto" && t.limit_a != null && offer?.range != null && t.limit_a <= offer.range[0];
+    // session 1 at the controller's lowest (known): no lower limit for session 2, automatic or manual
+    const lowest = atLowest(t, offer);
     const again = (label: string): Action[] => (okB ? [{ id: "prepare2", label: T(label), primary: true }] : []);
     const remind = t.remind ? [T(remindKey)] : [];
     const skipTxt = skip === "limit_b" ? limitBTxt(t) : skip ? T(whyKey(skip)) : null;
@@ -328,7 +330,8 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
         // nothing was written: nothing to check, the player puts theirs back
         return base({ id: "19", tone: "warn", icon: "back", chip: { ...T("tr.chip.s2missing"), tone: "warn" },
           line: T("tr.line.off"), title: T("tr.off2.title"),
-          wait: { icon: "clock", title: T("tr.off2.manT"), body: T("tr.off2.other") }, small: remind,
+          wait: { icon: "clock", title: T("tr.off2.manT"), body: T("tr.off2.other") },
+          small: [...(lowest ? [T("tr.s2.noLower"), T("tr.s2.noLowerHow")] : []), ...remind],
           actions: [...again("tr.s2.repeat"), { id: "ack", label: T("tr.notNow") }] });
       }
       return base({ id: "19", tone: back ? "ok" : "warn", icon: "back",
@@ -347,13 +350,14 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
         line: backLine(lb), title: T("tr.rep.title"),
         body: skipTxt ? [T("tr.s2.skipped"), skipTxt] : [T(whyKey(b.why ?? t.why))],
         actions: [...again("tr.rep.again"), cancel],
-        small: [...(lowest ? [T("tr.s2.noLower"), T("tr.s2.noLowerHow")] : [T("tr.rep.holds")]), ...remind],
+        // (said once: the skipped launch's reason may already be "no lower limit")
+        small: [...(lowest ? [...(skip === "limit_b" ? [] : [T("tr.s2.noLower")]), T("tr.s2.noLowerHow")] : [T("tr.rep.holds")]), ...remind],
         extra: lowest ? null : { title: T("tr.rep.zeroT"), body: T("tr.rep.zero") }, limitPick: lowest ? null : pick });
     }
     // no second limit is possible (session 1 at the device's lowest): only a way out, and how to compare instead
     if (lowest) {
       return base({ id: "13x", tone: "warn", icon: "warn", chip: { ...T("tr.chip.s2missing"), tone: "warn" }, line: summaryA(t),
-        title: T("tr.s2.noLowerT"), body: [T("tr.s2.noLower")], small: [T("tr.s2.noLowerHow")], actions: [cancel] });
+        title: T("tr.s2.noLowerT"), body: [T("tr.s2.noLower")], small: [T("tr.s2.noLowerHow"), ...remind], actions: [cancel] });
     }
     // screen 13: prepare session 2
     return base({ id: "13", tone: skip ? "warn" : "info", chip: { ...T("tr.chip.s2missing"), tone: "info" }, line: summaryA(t),
@@ -401,11 +405,19 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
 /** Whether the engine would arm session 2 (trial.py _limit_b_why): manual always; automatic only with a second
  * limit within the device's range and below the first. */
 export function canB(t: TrialView, offer: Offer | null): boolean {
-  if (t.mode === "manual") return true;
+  // manual: the player sets session 2's limit; it only has to be lower than session 1's (main's _trial_judge),
+  // impossible when session 1 was at the controller's known lowest; with the lowest unknown, offered
+  if (t.mode === "manual") return !atLowest(t, offer);
   const a = t.limit_a, b = t.limit_b;
   if (a == null || b == null) return false;
   const [lo, hi] = offer?.range ?? [-Infinity, Infinity];
   return lo <= b && b < a && b <= hi;
+}
+
+/** Session 1 was played at the controller's lowest limit (known from the offer's range): no session 2 can count. */
+export function atLowest(t: TrialView, offer: Offer | null): boolean {
+  const lo = offer?.range?.[0];
+  return t.limit_a != null && lo != null && t.limit_a <= lo;
 }
 
 /** The text of the "cancel the comparison?" dialog: what cancelling will do from this state, never a restore

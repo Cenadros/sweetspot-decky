@@ -736,6 +736,7 @@ export const en: Record<keyof typeof es, string> = {
   "tr.s2.noLowerT": "There's no lower limit for session 2",
   "tr.s2.noLowerHow": "To compare, raise your power limit and start a new comparison: session 1 will be played at that limit.",
   "tr.off2.manT": "I didn't touch your limit: in this comparison you set it",
+  "tr.s2.titleMoved": "Session 2 of 2 · started at {b} W",
   "m3.retry": "Try again",
   "m3.empty.body": "No sessions yet. Play for 5 minutes or more and you'll see your FPS against the target here and, if the device allows it, the APU's power use.",
   "m3.empty.hint": "I measure in the background: there's nothing to do.",

@@ -471,6 +471,7 @@ test("2. a limit moved during automatic session 2: the player's setting respecte
   const t = tv({ state: "active_2", ...two, original: 15, live: live({ n: 2, limit: 12, moved: true, valid_s: 300 }) });
   const m = TR.model(t, offer)!;
   eq(m.line?.k, "tr.line.moved");
+  eq(m.title, { k: "tr.s2.titleMoved", v: { b: 12 } }, "12 W only as the limit it started with");
   eq(m.small, [{ k: "tr.s2.movedNote", v: { a: 15, b: 12 } }]);
   eq(m.actions[0].label.k, "tr.cancel", "no 'I'll ask for 15 W back' on the button");
   ok(!/tr\.line\.temp|tr\.s2\.only|cancelBack|tr\.v\.end/.test(text(m)));
@@ -522,8 +523,41 @@ test("4. no lower second limit: no impossible action; a valid one near the minim
   eq(acts(TR.model(deck, offer)), ["prepare2", "cancel"]);
   const ally = tv({ state: "ready_2", ...two, limit_a: 10, limit_b: 8 });
   eq(acts(TR.model(ally, { ...offer, range: [8, 30], step: 2 })), ["prepare2", "cancel"]);
-  // manual: the player sets session 2's limit, always offered
-  eq(acts(TR.model(tv({ state: "ready_2", mode: "manual", ...two, limit_a: 3, limit_b: 3 }), offer)), ["prepare2", "cancel"]);
+});
+
+test("4b. manual at the controller's lowest: no session 2 that main would judge not lower; reminders kept", () => {
+  for (const [dev, range, step] of [["deck", [3, 15], 1], ["ally", [8, 30], 2]] as const) {
+    for (const owner of ["steam", "panel"]) {
+      const lo = range[0];
+      const off: TR.Offer = { ...offer, mode: "manual", note: owner === "panel" ? "panel" : "profile_not_ours", owner, range: [...range] as [number, number], step };
+      const base = { state: "ready_2", mode: "manual" as const, owner, ...two, limit_a: lo, limit_b: lo, why: "limit_b", remind: true };
+      const tag = `${dev} ${owner}`;
+      eq(TR.canB(tv(base), off), false, tag);
+      const m = TR.model(tv({ ...base, remind: false }), off)!;
+      eq([m.id, acts(m)], ["13x", ["cancel"]], tag);
+      complete(m);
+      // retries: after a session 2 that didn't count, and after a power-off, with the reminder kept
+      const rk = owner === "panel" ? "tr.res.remind" : "tr.res.remindSteam";
+      const rep = TR.model(tv({ ...base, why: null, session_b: { ok: false, why: "not_lower" } }), off)!;
+      eq(rep.id, "21", tag);
+      ok(!acts(rep).includes("prepare2") && text(rep).includes("tr.s2.noLowerHow") && text(rep).includes(rk), `${tag} repeat`);
+      complete(rep);
+      const twice = TR.model(tv({ ...base, why: "limit_b", session_b: { ok: false, why: "not_lower" } }), off)!;
+      eq(JSON.stringify(twice).split('"tr.s2.noLower"').length - 1, 1, `${tag}: said once`);
+      const cut = TR.model(tv({ ...base, why: "cut", session_b: { ok: false, why: "cut" } }), off)!;
+      eq(cut.id, "19", tag);
+      ok(!acts(cut).includes("prepare2") && text(cut).includes("tr.s2.noLowerHow") && text(cut).includes(rk), `${tag} cut`);
+      complete(cut);
+      const x = TR.model(tv({ ...base }), off)!;
+      ok(text(x).includes(rk), `${tag}: the reminder stays on the way-out screen`);
+      for (const T of [ES, EN]) ok(said(x.body[0], T).length > 0 && said(x.small[0], T).length > 0, tag);
+      // just above the lowest: a lower limit exists, offered (even if the suggested B isn't valid)
+      const above = TR.model(tv({ ...base, limit_a: lo + step, limit_b: lo + step, why: null }), off)!;
+      eq(acts(above), ["prepare2", "cancel"], `${tag} A just above the lowest`);
+      // the lowest unknown (no range): offered
+      eq(acts(TR.model(tv({ ...base, why: null }), { ...off, range: undefined })), ["prepare2", "cancel"], `${tag} lowest unknown`);
+    }
+  }
 });
 
 // ---------- the engine's own answers (tests/test_clean_install.py writes them from the simulated trial on both

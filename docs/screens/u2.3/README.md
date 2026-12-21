@@ -37,6 +37,7 @@ button, and the toasts. Validating on the console (Ally X and Steam Deck) is sti
 | 15d | cancelling a manual session 2 (Panel de Control): no restore promised, put back the limit and Auto-TDP (modal) |
 | 15e | the same with a Steam profile SweetSpot doesn't keep, in English (modal) |
 | 13e | no lower second limit (session 1 at the Steam Deck's 3 W): only a way out and how to compare instead |
+| 13f | the same in the manual variant (Steam), after a session 2 that wasn't lower: a way out and the reminder kept |
 | 16c | restore after cancelling session 2: it doesn't count, the restore is told apart |
 | 16 | restore pending: not announced before it is read back |
 | 16b | restore waiting while Panel de Control controls the power: the manual way out |
