@@ -130,13 +130,30 @@ async function afterTouchUnlock(id, tag, w, h, steam, kind, label) {
   await sleep(400);
   const after = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
   check(`${id} ${tag}: a touch right after unlocking scrolls back up freely`, after < before - 40, `${Math.round(before)} → ${Math.round(after)}`);
-  // the pad right after unlocking: the focus moves from where it is and the box follows it
+  // V4: from touch to pad. Steam's pad continues from the document's focus; the first press must not take the reader
+  // back to the start, nor onto the button that acts; pressing on reaches the safe button first
   await open(kind, lang0, w, h, steam);
   await touchToEnd(w);
-  const f0 = await ev(ACTIVE), e0 = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  const e0 = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  const act = await ev(`[...__doc.querySelectorAll('.aa-rs-stop,button')].indexOf(${btn(label)})`);
   await ev("__padDown()"); await sleep(300);
-  const p = await ev(`(()=>({st:__doc.querySelector('.aa-rs-scroll').scrollTop, active:${ACTIVE}}))()`);
-  check(`${id} ${tag}: the pad right after unlocking moves the focus and the box follows it`, p.active === f0 + 1 && p.st < e0 - 20, JSON.stringify({ f0, e0, ...p }));
+  const p = await ev(`(()=>({st:Math.round(__doc.querySelector('.aa-rs-scroll').scrollTop), active:${ACTIVE}}))()`);
+  check(`${id} ${tag}: from touch to pad, the first press stays where the reader was (not back to the start)`, p.st >= e0 - 30 && p.active >= 0, JSON.stringify({ e0: Math.round(e0), ...p }));
+  check(`${id} ${tag}: …and it is not on the button that acts`, p.active !== act, JSON.stringify({ act, ...p }));
+  let firstBtn = null;
+  for (let k = 0; k < 20 && firstBtn == null; k++) {
+    const t = await ev(`(()=>{const a=__doc.activeElement; return a&&a.tagName==='BUTTON'? a.textContent.trim() : null})()`);
+    if (t != null) firstBtn = t; else { await ev("__padDown()"); await sleep(160); }
+  }
+  check(`${id} ${tag}: pressing on from there, the first button is the safe one`, firstBtn != null && firstBtn.startsWith(kind === "consent" ? T[lang0].notNow : T[lang0].back), String(firstBtn));
+  // and from touch to pad up: no jump to the start either
+  await open(kind, lang0, w, h, steam);
+  await touchToEnd(w);
+  const u0 = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  await ev("__padUp()"); await sleep(300);
+  const u = await ev("Math.round(__doc.querySelector('.aa-rs-scroll').scrollTop)");
+  const boxH = (await metrics()).box.h;
+  check(`${id} ${tag}: from touch to pad, pad up moves one part, not to the start`, u > 0 && u >= u0 - boxH, `${Math.round(u0)} → ${u}`);
 }
 // one quick finger stroke over the box's text: dir 1 scrolls down, -1 scrolls up
 async function flick(w, dir) {
@@ -308,12 +325,30 @@ for (const mode of ["steam", "native"]) {
         check(`27 ${tag}: all values fit — Investigar enabled once settled, no hint`, (await disabled(L.research)) === false && !(await metrics()).more);
       }
 
-      // ---- 06 revoke and 23 delete: own styles, one row, Cancel first and focused
-      for (const k of ["revoke", "delete"]) {
-        await open(k, lang, w, h, steam);
+      // ---- 06 revoke (with its toggle, and without: no proposals) and 23 delete: own styles, one row, Cancel focused —
+      // pad and document focus — although Steam opens on the first focusable (V4: the toggle in 06)
+      for (const [k, extra] of [["revoke", ""], ["revoke", "&props=0"], ["delete", ""]]) {
+        await open(k, lang, w, h, steam + extra);
+        await sleep(500);
         const r = await ev(`(()=>{const d=__doc, toggle=!!d.querySelector('.bm-toggle'), bs=[...d.querySelectorAll('.aa-rs-btns button')].map(b=>b.getBoundingClientRect()); const f=d.querySelector('.gpfocus'); return {own:!!d.querySelector('.aa-rs-modal > style'), title:d.defaultView.getComputedStyle(d.querySelector('.aa-rs-mt')).fontSize, n:bs.length, row:bs.length===2&&Math.abs(bs[0].top-bs[1].top)<2, first:d.querySelector('.aa-rs-btns button').textContent.trim(), focus:f&&f.textContent.trim(), active:d.activeElement&&d.activeElement.textContent.trim(), toggle, aboveBar:bs.every(b=>b.bottom<=d.defaultView.innerHeight-${BAR})}})()`);
-        check(`${k === "revoke" ? "06" : "23"} ${tag}: own styles, one row above the bar, Cancel first and focused`, r.own && r.title === "18px" && r.row && r.first === L.cancel && r.focus === L.cancel && r.active === L.cancel && (k !== "revoke" || r.toggle) && r.aboveBar, JSON.stringify(r));
-        if (sz === "800" && mode === "steam") await shot(`${k === "revoke" ? "06-revoke" : "23-delete"}-${tag.replace(" ", "-")}`);
+        const name = k === "revoke" ? (extra ? "06 (no toggle)" : "06") : "23";
+        check(`${name} ${tag}: own styles, one row above the bar, Cancel first and focused (document focus; the pad's is modelled to follow it)`, r.own && r.title === "18px" && r.row && r.first === L.cancel && r.focus === L.cancel && r.active === L.cancel && (k !== "revoke" || !!extra !== r.toggle) && r.aboveBar, JSON.stringify(r));
+        if (sz === "800" && mode === "steam" && !extra) await shot(`${k === "revoke" ? "06-revoke" : "23-delete"}-${tag.replace(" ", "-")}`);
+      }
+      // 06: a player who goes back up to the toggle after the hand-over keeps it — with Steam's pad event, and without
+      // it (then only the time tells the player from Steam)
+      for (const ev0 of ["", "&noev=1"]) {
+        await open("revoke", lang, w, h, steam + "&back=400" + ev0);
+        await sleep(900);
+        const r = await ev(`(()=>{const a=__doc.activeElement; return {toggle:!!(a&&a.classList.contains('bm-toggle')), active:a&&a.textContent.trim().slice(0,30)}})()`);
+        check(`06 ${tag}: a player who goes back to the toggle keeps it${ev0 ? " (no pad event)" : ""}`, r.toggle, JSON.stringify(r));
+      }
+      // a player who already moved (the pad pressed at once, twice): the dialog never takes the focus back
+      for (const k of ["revoke", "delete"]) {
+        await open(k, lang, w, h, steam + "&pad0=2");
+        await sleep(500);
+        const r = await ev(`(()=>{const d=__doc, a=d.activeElement, f=d.querySelector('.gpfocus'); return {active:a&&a.textContent.trim().slice(0,30), focus:f&&f.textContent.trim().slice(0,30), same:a===f}})()`);
+        check(`${k === "revoke" ? "06" : "23"} ${tag}: a player who already moved keeps the focus (not taken back to Cancel)`, r.active && r.active !== L.cancel && r.same, JSON.stringify(r));
       }
     }
   }

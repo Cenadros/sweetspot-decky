@@ -251,6 +251,12 @@ export const SETTLE_MS = 180, SAMPLE_MS = 120;
  * touch read that is still the first part: V3). For this long the box keeps the reader's position, unless the reader
  * moved it (touch, wheel, pointer, key) or the pad moved the focus. */
 export const HOLD_MS = 800;
+/** How long the box stands still after a touch or wheel scroll before the document's focus is moved onto what shows:
+ * shorter than SETTLE_MS + SAMPLE_MS, so it is in place before unlocking re-renders the buttons */
+export const FOCUS_IDLE_MS = 120;
+/** A dialog hands its first focus to Cancel; Steam taking it back to where it opened within this is Steam, later the
+ * player (who went back there) */
+export const RETAKE_MS = 150;
 /** Steady unless the reader acted: the scroll position to put back, or null to leave it alone */
 export function holdPosition(h: { at: number; pos: number; focus: number }, now: { t: number; pos: number; focus: number; input: boolean }): number | null {
   if (now.input || now.t - h.at > HOLD_MS || now.focus !== h.focus) return null;

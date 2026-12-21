@@ -62,7 +62,7 @@ function dom(node) {
 }
 const root = doc.getElementById("root");
 const modal = () => kind === "consent" ? h(ConsentModal, { version: 1, readOnly: Q.get("ro") === "1" })
-  : kind === "revoke" ? h(RevokeModal, { proposals: 2 })
+  : kind === "revoke" ? h(RevokeModal, { proposals: Q.has("props") ? +Q.get("props") : 2 })
   : kind === "delete" ? h(ConfirmDelete, { title: t("rs.delete.title"), body: t("rs.delete.body", { n: 2 }), onOK: async () => { calls.push("delete_research_results"); } })
   : h(PreviewModal, { appid: 1999907, game: "Lumen Drift", device: "ROG Ally X", p: PV });
 const navs = () => [...doc.querySelectorAll("[data-nav]")];
@@ -86,18 +86,27 @@ window.__render = () => {
   if (window.__steamDisabled && enabled().some((on, i) => on && was[i] === false))
     setTimeout(() => { const a = doc.activeElement; if (a && a !== doc.body) a.scrollIntoView({ block: "nearest" }); window.__jumps = (window.__jumps || 0) + 1; }, 0);
 };
-// Steam's first focus (V3): among the dialog's top-level focusables the one asking for it (preferredFocus), else the
-// first; inside it the same rule. A preferredFocus nested inside a row that does not ask for it is not honoured.
+// Steam's first focus (V4 on the Ally): the dialog's first focusable in document order, whatever asks for it — 06
+// opened on its toggle although the buttons' row below it carried preferredFocus. Inside a row, its first child.
 window.__steamFirst = () => {
   let level = root, pick = null;
   for (;;) {
     const kids = [...level.querySelectorAll("[data-nav]")].filter((n) => n !== level && n.parentElement.closest("[data-nav]") === (level === root ? null : level));
     if (!kids.length) break;
-    pick = kids.find((n) => n.dataset.pf === "1") || kids[0];
+    pick = kids[0];
     level = pick;
   }
   return pick;
 };
+// Steam's pad focus follows the document's (V4: pad and document focus were the same element in every reading) —
+// a model, not measured as a cause; and a touch clears the pad focus while the document's stays (V2, V4)
+doc.addEventListener("focusin", (ev) => {
+  const n = ev.target.closest && ev.target.closest("[data-nav]");
+  if (!n) return;
+  doc.querySelectorAll(".gpfocus").forEach((e) => e !== n && e.classList.remove("gpfocus"));
+  n.classList.add("gpfocus");
+}, true);
+if (window.__steamDisabled) doc.addEventListener("touchstart", () => doc.querySelectorAll(".gpfocus").forEach((e) => e.classList.remove("gpfocus")), true);
 // the handler of a button, called directly (what a stale click or a scripted press would do)
 window.__press = (text) => {
   const el = [...doc.querySelectorAll("[data-h]")].reverse().find((e) => e.textContent.trim().startsWith(text));
@@ -106,9 +115,13 @@ window.__press = (text) => {
   return "called";
 };
 // the pad: focus moves to the next stop or button and Steam scrolls it into view, then onGamepadFocus fires
+// with no pad focus (after a touch) Steam continues from the document's focus (V4: the next part after it)
 const padMove = (d) => {
-  const all = [...doc.querySelectorAll("[data-stop], button")];
-  const i = all.findIndex((e) => e.classList.contains("gpfocus"));
+  // Steam's pad buttons as a document event (a model: V3/V4 did not see it on the device); &noev=1 leaves it out
+  if (Q.get("noev") !== "1") doc.dispatchEvent(new Event("vgp_onbuttondown"));
+  const all = [...doc.querySelectorAll("[data-stop], button, .bm-toggle")];
+  let i = all.findIndex((e) => e.classList.contains("gpfocus"));
+  if (i < 0) i = all.findIndex((e) => e === doc.activeElement || e.contains(doc.activeElement));
   const next = all[Math.max(0, Math.min(i + d, all.length - 1))];
   all.forEach((e) => e.classList.remove("gpfocus"));
   next.classList.add("gpfocus");
@@ -124,4 +137,8 @@ window.__render();
 const first = window.__steamFirst();
 first?.classList.add("gpfocus");
 first?.focus({ preventScroll: true });
+// a player who presses the pad at once (before the dialog could do anything)
+for (let k = +(Q.get("pad0") || 0); k > 0; k--) padMove(1);
+// a player who goes back up a moment later (06: from Cancel to the toggle)
+if (Q.get("back")) setTimeout(() => padMove(-1), +Q.get("back"));
 document.title = "READY";

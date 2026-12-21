@@ -325,7 +325,7 @@ test("U3 dialogs carry their own styles and guard their handlers (static check o
   for (const name of modals) {
     const body = src.slice(src.indexOf(`function ${name}(`));
     const own = body.slice(0, body.indexOf("\n}\n"));
-    ok(own.includes("<ModalBody>") && !own.includes('<div className="aa-rs-modal">'), `${name} renders its own stylesheet`);
+    ok(/<ModalBody( root=\{root\})?>/.test(own) && !own.includes('<div className="aa-rs-modal">'), `${name} renders its own stylesheet`);
     ok(!own.includes('<Focusable className="aa-rs-btns"'), `${name}: its buttons row is the inline-styled Btns`);
   }
   ok(/<style>\{MODAL_CSS\}<\/style>/.test(src), "ModalBody puts MODAL_CSS in the dialog's document");
@@ -359,8 +359,19 @@ test("U3 dialogs carry their own styles and guard their handlers (static check o
   ok(tick > RS.SETTLE_MS + RS.SAMPLE_MS, `the mount re-check (${tick} ms) never keeps the settle wait from ending`);
   for (const name of ["RevokeModal", "ConfirmDelete"]) {
     const body = src.slice(src.indexOf(`function ${name}(`));
-    ok(body.slice(0, body.indexOf("\n}\n")).includes('className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}'), `${name}: Cancel takes the focus`);
+    const own = body.slice(0, body.indexOf("\n}\n"));
+    ok(own.includes('className="aa-secondary aa-rs-safe" preferredFocus onClick={closeModal}>{t("common.cancel")}'), `${name}: Cancel is the safe button`);
+    // V4: Steam opened 06 on its toggle; the dialog hands the first focus to Cancel itself
+    ok(own.includes("const root = useFirstFocus();") && own.includes("<ModalBody root={root}>"), `${name}: hands its first focus to Cancel`);
   }
+  const ff = src.slice(src.indexOf("function useFirstFocus("), src.indexOf("\n}\n", src.indexOf("function useFirstFocus(")));
+  ok(/input \|\| moved \|\| a !== initial/.test(ff) && /gaveTo >= 2/.test(ff) && /else if \(x !== initial\) moved = true/.test(ff) && /if \(isSafe\(x\)\) \{ if \(!initial\) done = true; return; \}/.test(ff), "the first focus is never taken once the player moved or pressed");
+  // V4: from touch to pad, the pad continues from what shows, never from the start, never onto a button
+  const kf = src.slice(src.indexOf("function keepFocusOnScreen("), src.indexOf("\n}\n", src.indexOf("function keepFocusOnScreen(")));
+  ok(kf.includes('querySelectorAll(".aa-rs-stop")') && kf.includes("preventScroll: true") && !/button|DialogButton/.test(kf.replace(/\/\/.*$/gm, "")), "after a touch the focus goes to a part on screen, never a button");
+  ok(RS.FOCUS_IDLE_MS < RS.SETTLE_MS + RS.SAMPLE_MS, "it is in place before the unlock re-renders");
+  const pv = src.slice(src.indexOf("function PreviewModal("));
+  ok(pv.indexOf('t("rs.pv.back"') < pv.indexOf('t("rs.pv.research"') && /<Btns>\s*\{\/\*|<Btns>\n/.test(pv.slice(0, pv.indexOf('t("rs.pv.back"'))), "27: Back comes before Research, in one row");
   ok(src.includes("<Pair k={k} v={val} />") && src.includes('<span>{k}</span>{" "}<b>{v}</b>'), "name and value apart");
   for (const k of ["rs.consent.readAll", "rs.consent.readAllRo", "rs.pv.more"]) ok(ES.has(k) && EN.has(k), k);
 });

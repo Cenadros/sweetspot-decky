@@ -141,19 +141,66 @@ const S_KV = { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px"
 const S_BTNS = { display: "flex", flexDirection: "row", gap: "8px" } as const;
 const S_MORE = { fontSize: "12px", color: "#8cc8ff", textAlign: "center", paddingTop: "4px" } as const;
 
-function ModalBody({ children }: { children: any }) {
+function ModalBody({ children, root }: { children: any; root?: { current: HTMLDivElement | null } }) {
   return (
-    <div className="aa-rs-modal">
+    <div className="aa-rs-modal" ref={root as any}>
       <style>{MODAL_CSS}</style>
       {children}
     </div>
   );
 }
-// `first`: the dialog opens with the focus on this row (its first button). Steam honours preferredFocus only among
-// siblings, never on a button nested inside a row (V3): the row itself asks for it, and Cancel goes first in it.
+// `first`: the row asks for the focus, and its first button is the safe one (Cancel, Not now, Back). Steam does not
+// rely on it: a dialog opens on its first focusable in document order (V4: 06 opened on its toggle, above the row).
 const Btns = ({ children, first }: { children: any; first?: boolean }) => (
   <Focusable className="aa-rs-btns" flow-children="horizontal" style={S_BTNS} preferredFocus={first}>{children}</Focusable>
 );
+// The dialog's first focus goes to its .aa-rs-safe button (Cancel), pad and document focus alike (Steam's pad focus
+// follows the document's): Steam gives it to the first focusable, a toggle above the row in 06 (V4). It is handed over
+// once, only while the focus is still where Steam put it and the player pressed or touched nothing; if Steam takes it
+// back to that same place without the player, once more. Once the player moves, it is never taken.
+const PLAYER_INPUT = ["keydown", "vgp_onbuttondown", "pointerdown", "touchstart", "wheel"];
+function useFirstFocus() {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const m = root.current, d = m?.ownerDocument, w = d?.defaultView;
+    if (!m || !d || !w) return;
+    let initial: Element | null = null, gaveTo = 0, done = false, input = false, moved = false, handedAt = 0;
+    const ids: number[] = [];
+    const safe = () => m.querySelector(".aa-rs-safe") as HTMLElement | null;
+    const isSafe = (x: Element) => { const c = safe(); return !!c && (x === c || c.contains(x)); };
+    const settle = () => {
+      const a = d.activeElement, c = safe();
+      if (done || !c || !a || !m.contains(a)) return;
+      if (isSafe(a)) { if (!initial) done = true; return; } // already there (23), or handed over
+      if (!initial) initial = a;
+      // the player moved, or Steam insists; back on the first place later than Steam would take it: the player's choice
+      if (input || moved || a !== initial || gaveTo >= 2 || (gaveTo && Date.now() - handedAt > RS.RETAKE_MS)) { done = true; return; }
+      gaveTo++;
+      handedAt = Date.now();
+      c.focus({ preventScroll: true } as any);
+    };
+    // where the focus lands is read when it lands, so a pad press before the hand-over counts as the player's move
+    const onIn = (ev: Event) => {
+      const x = ev.target as Element;
+      if (done || !x || !m.contains(x)) return;
+      if (isSafe(x)) { if (!initial) done = true; return; } // Steam opened on it (23): any later move is the player's
+      if (!initial) initial = x;
+      else if (x !== initial) moved = true;
+      ids.push(w.setTimeout(settle, 0));
+    };
+    const acted = () => { input = true; };
+    PLAYER_INPUT.forEach((k) => d.addEventListener(k, acted, true));
+    d.addEventListener("focusin", onIn, true);
+    [0, 60, 200, 400].forEach((ms) => ids.push(w.setTimeout(settle, ms)));
+    const end = w.setTimeout(() => { done = true; }, 1500);
+    return () => {
+      ids.forEach((i) => w.clearTimeout(i)); w.clearTimeout(end);
+      PLAYER_INPUT.forEach((k) => d.removeEventListener(k, acted, true));
+      d.removeEventListener("focusin", onIn, true);
+    };
+  }, []);
+  return root;
+}
 // drawn inside the button: Steam's own DialogButton rules hide ::before content (V3)
 const Lock = () => (
   <span className="aa-rs-lock" aria-hidden="true">
@@ -274,10 +321,43 @@ function useEnd() {
   };
   return { box, end, check, later, seen, once };
 }
+// After a touch or wheel scroll the document's focus (where Steam's pad continues from) can be left on a part that is no
+// longer on screen, usually the first: the next pad press went back to the start (V4). Once the box stops, that focus
+// moves to the first part fully on screen, without scrolling. Only between parts: a button that holds the focus keeps
+// it, and the focus is never given to a button (not to the one that spends either).
+function keepFocusOnScreen(el: HTMLElement) {
+  const d = el.ownerDocument, w = d.defaultView;
+  if (!w) return;
+  const a = d.activeElement;
+  if (a && el.contains(a) && !a.closest(".aa-rs-stop")) return; // a button: the player's choice
+  const r = el.getBoundingClientRect(), bottom = Math.min(r.bottom, w.innerHeight - RS.STEAM_BAR_PX);
+  const shown = (x: Element) => { const b = x.getBoundingClientRect(); return b.top >= r.top - 1 && b.bottom <= bottom + 1; };
+  const cur = a && el.contains(a) ? a.closest(".aa-rs-stop") : null;
+  const seen = (x: Element) => { const b = x.getBoundingClientRect(); return b.bottom > r.top + 1 && b.top < bottom - 1; };
+  if (cur && seen(cur)) return; // still (partly) on screen: a tall part, or one the pad just showed
+  if (!cur && a && a !== d.body && !el.contains(a)) return; // the focus is elsewhere in the dialog: not ours to move
+  const to = Array.prototype.find.call(el.querySelectorAll(".aa-rs-stop"), shown) as HTMLElement | undefined;
+  to?.focus({ preventScroll: true } as any);
+}
 function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }) {
+  const idle = useRef(0);
+  const byHand = useRef(false); // the last thing that moved the box was a finger or a wheel, not the pad
+  const onScroll = () => {
+    e.check();
+    const el = e.box.current, w = el?.ownerDocument?.defaultView;
+    if (!el || !w || !byHand.current) return;
+    w.clearTimeout(idle.current);
+    idle.current = w.setTimeout(() => keepFocusOnScreen(el), RS.FOCUS_IDLE_MS);
+  };
   useEffect(() => {
-    const el = e.box.current;
+    const el = e.box.current, d = el?.ownerDocument;
     const w = el?.ownerDocument?.defaultView || window;
+    const hand = () => { byHand.current = true; };
+    const pad = () => { byHand.current = false; w.clearTimeout(idle.current); };
+    el?.addEventListener("touchstart", hand, { passive: true });
+    el?.addEventListener("wheel", hand, { passive: true });
+    d?.addEventListener("keydown", pad, true);
+    d?.addEventListener("vgp_onbuttondown", pad, true);
     // what fits never scrolls: check again whenever the dialog's layout changes (Steam's opening animation, fonts,
     // a resize) and for a few seconds after mounting, until the end was seen
     let n = 0, id = 0;
@@ -287,10 +367,14 @@ function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }
     const ro = RO ? new RO(() => e.check()) : null;
     if (ro && el) { ro.observe(el); if (el.parentElement) ro.observe(el.parentElement); }
     w.addEventListener("resize", e.check);
-    return () => { w.clearTimeout(id); ro?.disconnect(); w.removeEventListener("resize", e.check); };
+    return () => {
+      w.clearTimeout(id); w.clearTimeout(idle.current); ro?.disconnect(); w.removeEventListener("resize", e.check);
+      el?.removeEventListener("touchstart", hand); el?.removeEventListener("wheel", hand);
+      d?.removeEventListener("keydown", pad, true); d?.removeEventListener("vgp_onbuttondown", pad, true);
+    };
   }, []);
   return (
-    <div ref={e.box} className="aa-rs-scroll" style={S_SCROLL} onScroll={e.check}>
+    <div ref={e.box} className="aa-rs-scroll" style={S_SCROLL} onScroll={onScroll}>
       {children}
     </div>
   );
@@ -374,9 +458,10 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
     onDone?.();
     changed(null);
   };
+  const root = useFirstFocus();
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <ModalBody>
+      <ModalBody root={root}>
         <div className="aa-rs-mt">{t("rs.revoke.title" as any)}</div>
         <div className="aa-rs-lead">{t("rs.revoke.body" as any)}</div>
         {proposals > 0 && (
@@ -385,7 +470,7 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
         )}
         <div className="aa-rs-small">{t("rs.revoke.sent" as any)}</div>
         <Btns first>
-          <DialogButton className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
+          <DialogButton className="aa-secondary aa-rs-safe" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={off}>{t("rs.revoke.ok" as any)}</DialogButton>
         </Btns>
       </ModalBody>
@@ -405,13 +490,14 @@ async function doDelete() {
 // ----- 23 and the per-game discard: Cancel takes the focus
 export function ConfirmDelete({ title, body, closeModal, onOK }: { title: string; body: string; closeModal?: () => void; onOK: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const root = useFirstFocus();
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <ModalBody>
+      <ModalBody root={root}>
         <div className="aa-rs-mt">{title}</div>
         <div className="aa-rs-lead">{body}</div>
         <Btns first>
-          <DialogButton className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
+          <DialogButton className="aa-secondary aa-rs-safe" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={async () => {
               setBusy(true);
               try {
@@ -476,16 +562,19 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
                 </Stop>
               ))}
               <Stop onFocus={e.later}><div className="aa-rs-small aa-rs-end">{rt(v.note)}</div></Stop>
-              {v.canResearch && (
-                <DialogButton className={"aa-secondary" + (e.end ? "" : " aa-rs-locked")} disabled={busy || !e.end}
-                  aria-disabled={busy || !e.end} onClick={go}>
-                  {!e.end && <Lock />}
-                  {t("rs.pv.research" as any, { game })}
-                </DialogButton>
-              )}
             </>
           )}
-          <DialogButton className="aa-secondary aa-rs-main" onClick={closeModal}>{t("rs.pv.back" as any)}</DialogButton>
+          {/* Back first, like Not now in 04: the pad's next step from the note is never the button that spends (V4) */}
+          <Btns>
+            <DialogButton className="aa-secondary aa-rs-main" onClick={closeModal}>{t("rs.pv.back" as any)}</DialogButton>
+            {v.ok && v.canResearch && (
+              <DialogButton className={"aa-secondary" + (e.end ? "" : " aa-rs-locked")} disabled={busy || !e.end}
+                aria-disabled={busy || !e.end} onClick={go}>
+                {!e.end && <Lock />}
+                {t("rs.pv.research" as any, { game })}
+              </DialogButton>
+            )}
+          </Btns>
         </Scroll>
         {v.ok && !e.end && v.rows.length > 0 && (
           <div className="aa-rs-more" style={S_MORE}>{t("rs.pv.more" as any, { n: v.rows.length, game })}</div>

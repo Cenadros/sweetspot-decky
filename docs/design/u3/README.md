@@ -33,6 +33,11 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
 - V3 on the ROG Ally X ([V3.md](V3.md)): locked look, hint above the bar and the settled-end gate held on the device.
   Fixed after it: the lock is drawn inside the button (Steam hides `::before`), the box keeps the reader's position
   when a touch read unlocks (Steam scrolled back to the first part), and 06 opens on Cancel through the buttons' row.
+- V4 on the ROG Ally X ([V4.md](V4.md)): the padlock, the settled-end gate, the hold and a kept finger held on the
+  device; 06 still opened on its toggle, and after a touch read the first pad press went back near the start. Fixed
+  after it: the dialog hands its first focus to Cancel itself, after a touch the pad continues from the part on
+  screen, and in 27 "Back" comes before "Research". The panel's DOWN towards "Turn on…" with the old notice is
+  recorded, cause not found.
 - Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
   newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
   never brings back a previous state, and a load of another game never invalidates it. A research event makes one
