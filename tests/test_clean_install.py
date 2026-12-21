@@ -102,7 +102,12 @@ def runs_without_boottime_clock():
     eq(NO_BOOT["boottime_simulated"], True, "simulated")
     same = R[("rog_ally_x", "dist")]
     eq(same["boottime_simulated"], hasattr(__import__("time"), "CLOCK_BOOTTIME") is False, "native clock here")
-    strip = lambda r: {k: v for k, v in r.items() if k not in ("boottime_simulated", "partial")}  # noqa: E731
+    def strip(r):
+        r = json.loads(json.dumps({k: v for k, v in r.items() if k not in ("boottime_simulated", "partial")}))
+        tr = ((r.get("evidence") or {}).get("comparison") or {}).get("trace") or {}
+        for k in ("a", "b"):  # when each session was recorded: the clock moves between the two runs
+            tr.pop(k, None)
+        return r
     eq(strip(NO_BOOT), strip(same), "same results")
 
 
