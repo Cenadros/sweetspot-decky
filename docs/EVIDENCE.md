@@ -42,6 +42,27 @@ first minutes are menus) and again at the close (`_session_ctx`):
   goal's"), `opaque` (a settings file it can't interpret: its fingerprint, for the trace), or `unknown` (also when any
   value can't be read).
 
+Comparing the start and the close misses a change undone before the close (40 → 30 → 40 FPS from Steam's
+slider, a charger plugged in and out). So the running session also notes what it is played with as it may change
+(`_note_ctx`): the FPS limit in force or on its way (Steam's profile, including the player's own changes; a
+shortcut's saved one; the player's value even while a write of SweetSpot's is pending; the profile turned off),
+Steam's power limit (the player's slider too, whether SweetSpot owns the power or not), Panel de Control's limit and
+Auto-TDP as the panel sees them, and plugged in or not (both ways; a battery state that says neither gives no
+baseline). The priority and FPS target are a choice that changes nothing by itself while playing: looked at and put
+back, the session is unchanged; changed by the close, the start and close comparison catches it. A value different from the one seen before marks it changed for
+the rest of the session (`varied`), even if it goes back; the same value again (a repeated notice, Steam confirming
+what SweetSpot handed it) changes nothing; the baseline is taken at launch, after the profile is handed to Steam.
+The effect:
+
+| Changed while playing | Session |
+|---|---|
+| FPS limit, the game's Steam profile turned off, or (by the close) priority or FPS target | observation only (`mixed`): history kept, no Measure group, no evidence, nothing learned |
+| plugged in or out, power limit | FPS, Measure and graphics learning kept; no energy comparison, no power votes (`changed:plugged`, `changed:power`) |
+
+Plugged in all along is a stable context of its own: still energy evidence there. What can't be noted while
+playing: a graphics setting changed in the game's own menu and changed back before the close (SweetSpot only reads
+the files at the warm-up and the close), and a change in Panel de Control's own menu without SweetSpot's panel open.
+
 At the close the context is taken first and only then is Panel de Control's observation made old (the player may
 have moved its limit while playing): the next session needs a new look from the panel. A limitation stays: a change
 made in Panel de Control's own menu during a session, without SweetSpot's panel open, can't be seen.

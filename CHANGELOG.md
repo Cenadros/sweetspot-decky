@@ -31,6 +31,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Battery use counts as measured only for a session played unplugged from start to end.
 - Measure counts every session at the priority and FPS target it was played at, also for games without a profile,
   with nothing editable, or shortcuts; a session whose priority changed mid-game counts at neither.
+- A session played with a different FPS limit for a while (from Steam too), or plugged in for part of it, is no
+  longer taken as a steady one to save power, even if everything was back as before by the end.
 
 ### Novedades
 
@@ -57,6 +59,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - El consumo de batería solo cuenta como medido en partidas jugadas sin enchufar de principio a fin.
 - Medir cuenta cada partida en la prioridad y el objetivo de FPS con que se jugó, también en juegos sin perfil, sin
   ajustes editables o accesos directos; una partida cuya prioridad cambió a mitad no cuenta en ninguna.
+- Una partida jugada un rato con otro límite de FPS (también desde Steam), o enchufada durante una parte, ya no se
+  toma como estable para ahorrar potencia, aunque al final todo volviera a estar como al principio.
 
 ## [0.1.6] - 2026-12-20
 

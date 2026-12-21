@@ -40,11 +40,21 @@ def fps_ok(rec: dict) -> tuple[bool, str | None]:
     return True, None
 
 
+# what changed at some point while playing (noted as it happened, even if back by the close) → the context key
+VARIED = {"fps_limit": "fps_limit", "goal": "goal", "target": "target", "plugged": "plugged", "watts": "power",
+          "steam_watts": "power", "panel": "power"}
+
+
 def _changed(rec: dict, keys=SAME_KEYS) -> list:
     s, e = rec.get("ctx0"), rec.get("ctx1")
     if not s or not e:
         return ["unknown"]
-    return [k for k in keys if not _same(s.get(k), e.get(k))]
+    out = [k for k in keys if not _same(s.get(k), e.get(k))]
+    for v in rec.get("varied") or []:
+        k = VARIED.get(v)
+        if k in keys and k not in out:
+            out.append(k)
+    return out
 
 
 def power_ok(rec: dict) -> tuple[bool, str | None, str | None]:

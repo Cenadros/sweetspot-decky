@@ -232,13 +232,13 @@ async def research_gate(p):
     return {"marker_no_claude": no_claude, "claude_no_marker": without, "claude_with_marker": marker}
 
 
-def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True):
+def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False):
     """A session as the backend's sampler leaves it: one FPS sample a minute after the warm-up."""
     now = time.monotonic()
     secs = minutes * 60
     ses = {"t0": time.time() - secs, "m0": now - secs, "boot0": time.clock_gettime(time.CLOCK_BOOTTIME) - secs,
            "preset": (m._get_last(a) or {}).get("preset") or "sin_perfil", "fps": [],
-           "apu_s": 0.0, "apu_n": 0, "build": m._buildid(a), "bat0": 100, "plug0": False, "situ": "bateria"}
+           "apu_s": 0.0, "apu_n": 0, "build": m._buildid(a), "bat0": 100, "plug0": plugged, "situ": "bateria"}
     for i in range(minutes):
         ses["fps"].append([fps, low, 60, 60 * (i + 1)])
     if apu:  # the sampler reads the GPU only together with the APU watts (_sample_power)
@@ -248,6 +248,7 @@ def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True):
     p._sessions[a] = ses
     g0 = m._game_goal(a)
     ses.update(goal0=g0, target0=m._game_fps(a, g0))  # as _on_start notes them
+    p._note_ctx(a, plugged=plugged, **p._ctx_now(a))
     ses["ctx0"] = p._session_ctx(a)  # as the sampler takes it once past the warm-up
 
 
@@ -1437,6 +1438,88 @@ async def u2_review(p):
     return out
 
 
+async def context_changes(p):
+    """Codex review of #73 (3f56b3e): changes while playing that are back by the close. Two sessions per case on a
+    game whose graphics SweetSpot confirms: what each session is evidence for, Measure, energy_evidence and the
+    power recommendation persisted."""
+    a, goal = IDS["JSON"], "bateria"
+    await p.set_game_goal(a, goal)
+    await p.apply_graphics(a, goal)
+    tg = m._game_fps(a, goal)
+    await p.set_fps_cap(a, tg)
+    await steam_answer(p, a, {"fps": tg})
+    old_pw, old_bat, old_apu = m._power_now, m._battery, m._apu_watts
+    bat = {"status": "Discharging"}
+    m._power_now = lambda appid, backend: {"source": "steam", "limit": 15, "pending": False}
+    m._battery = lambda: {**old_bat(), "status": bat["status"], "pct": 80}
+    m._apu_watts = lambda: None  # the sampler only notes the plug here: the readings are the fake session's
+
+    async def player(fps):
+        await p.steam_written(a, json.dumps({"player": True, "fps": fps}))
+
+    async def plug(*states):
+        for st in states:
+            bat["status"] = st
+            p._sample_power({a})
+
+    cases = {
+        "stable": (False, []),
+        "fps_limit_back": (False, [lambda: player(tg - 10), lambda: player(tg)]),
+        "fps_limit_repeated": (False, [lambda: player(tg), lambda: player(tg)]),
+        "plugged_in_then_out": (False, [lambda: plug("Charging", "Discharging")]),
+        "unplugged_then_back": (True, [lambda: plug("Discharging", "Charging")]),
+        "always_plugged": (True, [lambda: plug("Charging", "Full")]),
+        # the player's profile off and on again; Steam's power slider 15 → 10 → 15; a player change while a write
+        # of SweetSpot's is still pending; a priority looked at and put back (nothing played differently)
+        "profile_off_on": (False, [lambda: p.steam_written(a, json.dumps({"player": True, "off": True})),
+                                   lambda: player(tg)]),
+        "player_watts_back": (False, [lambda: p.steam_written(a, json.dumps({"player": True, "watts": 10})),
+                                      lambda: p.steam_written(a, json.dumps({"player": True, "watts": 15}))]),
+        "player_while_pending": (False, [lambda: pend(tg), lambda: player(tg - 10), lambda: player(tg),
+                                         lambda: unpend()]),
+        "priority_looked_at": (False, [lambda: p.set_game_goal(a, "calidad"), lambda: p.set_game_goal(a, goal)]),
+        "battery_unknown_at_start": (False, [lambda: plug("Discharging")]),
+    }
+
+    async def pend(fps):
+        m._set_last(a, steam_pending={"fps": fps, "req": 77})
+
+    async def unpend():
+        m._set_last(a, steam_pending={})
+    out = {}
+    try:
+        for name, (plugged, events) in cases.items():
+            m._update_tune(a, goal, lambda g: g.clear(), tg)
+            d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
+            d[str(a)] = []
+            m.SESSIONS.write_text(json.dumps(d))
+            recs = []
+            for _ in range(2):
+                bat["status"] = "Charging" if plugged else "Discharging"
+                fake_session(p, a, tg, tg - 2, 60, 12, plugged=plugged)
+                if name == "battery_unknown_at_start":  # as _on_start: an unknown state gives no baseline
+                    p._sessions[a]["seen"].pop("plugged", None)
+                for ev in events:
+                    await ev()
+                bat["status"] = "Charging" if plugged else "Discharging"
+                if name == "unplugged_then_back":
+                    bat["status"] = "Charging"
+                recs.append(await close(p, a))
+            r = recs[-1]
+            tune = m._tune_get(a, goal, tg)
+            ee = await p.energy_evidence(a)
+            grp = (await p.get_sessions(a, goal, tg))["group"]
+            out[name] = {"varied": r.get("varied") or [], "mixed": bool(r.get("mixed")),
+                         "power": [r["ev"]["power"]["ok"], r["ev"]["power"]["why"], r["ev"]["power"]["confidence"]],
+                         "graphics": r["ev"]["graphics"]["ok"], "fps": r["ev"]["fps"]["ok"],
+                         "measure_n": grp["n"], "pairs": len(ee.get("comparisons") or []),
+                         "watts": tune.get("watts"), "kinds": tune.get("kinds") or []}
+    finally:
+        m._power_now, m._battery, m._apu_watts = old_pw, old_bat, old_apu
+        m._update_tune(a, goal, lambda g: g.clear(), tg)
+    return out
+
+
 async def run():
     p = m.Plugin()
     res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
@@ -1462,6 +1545,7 @@ async def run():
     res["sequences"] = await sequences(p)
     res["evidence"] = await evidence_scenario(p)
     res["u2_review"] = await u2_review(p)
+    res["context_changes"] = await context_changes(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res
 

@@ -261,6 +261,22 @@ def _fps_now(appid: int) -> int | None:
     return last.get("fps_cap")
 
 
+PLUG_STATES = ("Discharging", "Charging", "Full", "Not charging")  # battery states that say plugged in or not
+
+
+def _steam_meant(appid: int, k: str):
+    """The value of a Steam profile setting in force or on its way (pending, else confirmed); 0 when off, None when
+    Steam's profile has never held it. What a session is played with, for noting changes while it runs."""
+    last = _get_last(appid) or {}
+    pend = last.get("steam_pending") or {}
+    if k in pend:
+        return pend[k] or 0
+    if pend.get("off"):
+        return 0
+    st = last.get("steam") or {}
+    return (st.get(k) or 0) if k in st else None
+
+
 def _fps_limit_now(appid: int) -> dict:
     """The game's FPS limit and where it comes from: "confirmed" (Steam's profile holds it, as Steam said),
     "saved" (a non-Steam shortcut: Steam has no per-game profile for it), "unverified" (saved by an older version and
@@ -3121,6 +3137,10 @@ class Plugin:
                 keep["power"]["ctx"] = _obs_ctx(appid, _game_goal(appid), last)
         if (_get_last(appid) or {}).get("obs") != keep:
             _set_last(appid, obs=keep)
+        kp = keep.get("power") or {}
+        if kp.get("backend") == "panel" and kp.get("current") is not None:
+            # Panel de Control's limit (and Auto-TDP) as the panel sees it while the game runs
+            self._note_ctx(appid, panel=[kp.get("current"), kp.get("auto")])
         ev = await self._eval_safe(appid)
         goal = (ev or {}).get("goal")
         gt = _tune_get(appid, goal) if goal in PRESETS else {}
@@ -3293,6 +3313,8 @@ class Plugin:
         if ses is not None and cap != _fps_now(appid):
             ses["mixed"] = True  # played at two FPS limits: the session can't tell how either one does
         _set_last(appid, fps_cap=cap)
+        if ses is not None and int(appid) >= STEAM_SHORTCUT_MIN:
+            self._note_ctx(appid, fps_limit=cap or 0)  # a shortcut's limit isn't in Steam's profile
         dev = device.detect()
         if dev.get("refresh_min") and (cap or (_get_last(appid) or {}).get("steam", {}).get("refresh")):
             # no variable refresh rate (Steam Deck): the screen runs at a whole multiple of the FPS target, so each
@@ -3754,6 +3776,8 @@ class Plugin:
             s_ = getattr(self, "_sessions", {}).get(a)
             if s_ is not None and b["status"] != "Discharging":
                 s_["plugged_any"] = True
+            if s_ is not None and b["status"] in PLUG_STATES:
+                self._note_ctx(a, plugged=b["status"] != "Discharging")  # plugged in or out mid-game
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S:
@@ -4106,6 +4130,15 @@ class Plugin:
         if d.get("player"):
             if not (_get_last(appid) or {}).get("steam"):
                 return True  # a profile SweetSpot doesn't keep
+            ses = getattr(self, "_sessions", {}).get(appid)
+            if ses is not None:
+                if d.get("off"):
+                    # the player turned the game's profile off: played at Steam's shared limits for a while
+                    for k in ("fps_limit", "watts"):
+                        if k not in ses.setdefault("varied", []):
+                            ses["varied"].append(k)
+                if d.get("watts") is not None:  # Steam's power limit moved by the player, SweetSpot's or not
+                    self._note_ctx(appid, steam_watts=d["watts"])
             if not self._som_mine(appid):
                 d.pop("watts", None)  # the power limit isn't SweetSpot's here (Power Control, or none of its own)
             if d.get("watts") is None and d.get("fps") is None:
@@ -4157,6 +4190,13 @@ class Plugin:
                 if d.get(k) is not None:
                     who[k] = bool(d.get("player"))  # the player's value counts as theirs, never as SweetSpot's
         _set_last(appid, steam=st, steam_pending=pend, steam_player=who)
+        try:
+            if d.get("player"):  # what the player set, even while a write of SweetSpot's is still pending
+                self._note_ctx(appid, fps_limit=d.get("fps"))
+            else:
+                self._note_ctx(appid, **self._ctx_now(appid))
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session context {appid}: {e}")
         ses = getattr(self, "_sessions", {}).get(appid)
         if d.get("player"):
             if ses is not None and d.get("watts") is not None:
@@ -4217,6 +4257,33 @@ class Plugin:
         if limit is None:
             limit = self._power_read().get("current")  # no per-game limit: what the device runs at now
         return {**lw, "nolimit": limit is not None and limit >= hi}
+
+    def _note_ctx(self, appid: int, **vals):
+        """What the running session is played with, noted when it may have changed: a value different from the one
+        seen before marks it as changed for the rest of the session ("varied"), even if it later goes back (40 → 30
+        → 40 played at two limits). The same value again (a repeated notice) changes nothing; a first value (None
+        before: not known yet) is only noted."""
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is None:
+            return
+        seen = ses.setdefault("seen", {})
+        for k, v in vals.items():
+            if v is None:
+                continue
+            if seen.get(k) is None:
+                seen[k] = v
+            elif seen[k] != v:
+                seen[k] = v
+                if k not in ses.setdefault("varied", []):
+                    ses["varied"].append(k)
+
+    def _ctx_now(self, appid: int) -> dict:
+        """The limits in force that _note_ctx follows, as they are now. The priority and FPS target are a choice that
+        changes nothing by itself while playing (compared at the warm-up and the close instead)."""
+        cap = _steam_meant(appid, "fps")
+        if cap is None:  # a shortcut or no Steam write yet: the saved limit
+            cap = int((_get_last(appid) or {}).get("fps_cap") or 0)
+        return {"fps_limit": cap, "watts": _steam_meant(appid, "watts")}
 
     def _session_ctx(self, appid: int) -> dict:
         """What a session is played with (block U2), taken once the game is past its menus and again at its close:
@@ -4413,6 +4480,8 @@ class Plugin:
         # What it was played with, past the menus and at the close (block U2): evidence for what, and why not
         rec["ctx0"] = ses.get("ctx0")
         rec["ctx1"] = ctx1
+        if ses.get("varied"):
+            rec["varied"] = sorted(ses["varied"])  # changed at some point while playing, even if back by the close
         if ses.get("power_user"):
             rec["power_user"] = True
         if ses.get("trial"):
@@ -4433,6 +4502,11 @@ class Plugin:
             rec["target"] = t1 if t1 and t0 == t1 else None
         elif not rec.get("target") and ses.get("target"):
             rec["target"] = ses["target"]  # the FPS target it was played at, optimized or not (Measure groups by it)
+        if {"fps_limit", "goal", "target"} & set(ses.get("varied") or []):
+            # played at two FPS limits, priorities or targets: attributed to none, learned from by none
+            rec["mixed"] = True
+            rec["goal"] = None if "goal" in ses["varied"] else rec.get("goal")
+            rec["target"] = None
         if ses.get("mixed"):
             rec["mixed"] = True  # its FPS target or limit changed mid-game: listed, but averaged with neither
         if ses.get("t_n"):
@@ -4713,6 +4787,12 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session goal {appid}: {e}")
         self._steam_sync(appid)
+        try:  # what it starts with: the profile SweetSpot is handing to Steam now, not an older one
+            st = _get_last(appid) or {}
+            self._note_ctx(appid, plugged=(b0["status"] != "Discharging") if b0["status"] in PLUG_STATES else None,
+                           steam_watts=(st.get("steam") or {}).get("watts"), **self._ctx_now(appid))
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session context {appid}: {e}")
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded
         w = _native_get().get(str(appid))
@@ -4771,7 +4851,8 @@ class Plugin:
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
-                ses["learn"] = {} if ses.get("mixed") else await asyncio.to_thread(self._learn_context, appid)
+                ses["learn"] = {} if ses.get("mixed") or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
+                    else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
         try:

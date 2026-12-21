@@ -586,6 +586,36 @@ def graphics_evidence_never_authorises_a_power_change():
 
 
 @test
+def changes_while_playing_are_kept_even_if_undone():
+    """Codex review of #73 (3f56b3e): the player's FPS limit from Steam 40 → 30 → 40, and the charger plugged in and
+    out (both ways), are noted as they happen. Such a session stays an observation (FPS limit) or keeps only what is
+    still valid (plug: FPS, Measure and graphics, no energy comparison nor power votes). A repeated notice with no
+    change, and a session plugged in all along, stay evidence in their own context."""
+    for (dev, var), res in R.items():
+        q, tag = res["context_changes"], f"{dev}/{var}"
+        for name in ("stable", "fps_limit_repeated", "always_plugged", "priority_looked_at",
+                     "battery_unknown_at_start"):
+            x = q[name]
+            eq((x["varied"], x["mixed"], x["power"], x["graphics"], x["measure_n"], x["pairs"]),
+               ([], False, [True, None, "high"], True, 2, 1), f"{tag} {name}")
+            assert x["watts"] is not None and x["watts"] < 15, (tag, name, x)
+        for name, varied in (("fps_limit_back", ["fps_limit"]), ("player_while_pending", ["fps_limit"]),
+                             ("profile_off_on", ["fps_limit", "watts"])):
+            x = q[name]
+            eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["measure_n"], x["pairs"], x["watts"]),
+               (varied, True, [False, "mixed"], False, 0, 0, None), f"{tag} {name}: two FPS limits, observation only")
+        x = q["player_watts_back"]
+        eq((x["varied"], x["power"][:2], x["graphics"], x["measure_n"], x["watts"], x["kinds"]),
+           (["steam_watts"], [False, "changed:power"], True, 2, None, ["spare", "spare"]), tag)
+        for name in ("plugged_in_then_out", "unplugged_then_back"):
+            x = q[name]
+            eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["fps"], x["measure_n"], x["pairs"],
+                x["watts"], x["kinds"]),
+               (["plugged"], False, [False, "changed:plugged"], True, True, 2, 0, None, ["spare", "spare"]),
+               f"{tag} {name}: graphics and Measure kept, no energy")
+
+
+@test
 def panel_power_only_while_its_observation_holds():
     """Codex review of #73, 4: U1's validity contract for Panel de Control's limit and Auto-TDP."""
     for (dev, var), res in R.items():

@@ -89,6 +89,16 @@ def graphics_learning_ignores_what_doesnt_touch_graphics():
 
 
 @test
+def a_change_undone_before_the_close_still_counts():
+    """Codex review of #73 (3f56b3e): start and close alike, but noted as changed while playing."""
+    r = rec(varied=["plugged"])
+    eq((E.graphics_ok(r), E.power_ok(r)[1]), ((True, None), "changed:plugged"))
+    eq(E.power_ok(rec(varied=["watts"]))[1], "changed:power")
+    eq(E.power_ok(rec(varied=["panel"]))[1], "changed:power")
+    eq(E.graphics_ok(rec(varied=["fps_limit"]))[1], "changed:fps_limit")
+
+
+@test
 def a_pending_fps_limit_is_never_evidence():
     pend = {"value": None, "source": "pending"}
     r = rec(ctx_both_fps_limit=pend)
