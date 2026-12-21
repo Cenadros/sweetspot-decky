@@ -422,6 +422,21 @@ async def research_gate(p):
                                 "event": last_event().get("code")}
         stubborn.hold.set()
 
+        # Cancelled or revoked right after starting, with no pause: the task never ran its body, the slot is freed
+        immediate = FakeProvider(hold=threading.Event())
+        ai.PROVIDERS["claude_code"] = immediate
+        for name, stop in (("cancelled_at_once", lambda: p.cancel_research(a)),
+                           ("revoked_at_once", lambda: p.set_research(False))):
+            await p.set_research(True, ai.CONSENT_VERSION)
+            start = await p.research_game(a, "INI", await preview())
+            await stop()
+            out[name] = {"start": start.get("ok"), "slots": len(p._jobs()), "asked": len(immediate.requests),
+                         "next_game": (await p.research_game(other, "JSON", "x")).get("code"),
+                         "event": last_event().get("code")}
+            await settle()
+        immediate.hold.set()
+        await p.set_research(True, ai.CONSENT_VERSION)
+
         # Deleting and discarding refuse while a research runs
         held = FakeProvider(hold=threading.Event())
         ai.PROVIDERS["claude_code"] = held
@@ -480,6 +495,68 @@ async def research_store(p):
                       "now": json.loads((d / "71.json").read_text()).get("mine"),
                       "ai_copies_left": sum(1 for x in d.glob("71.*.bak") if m._is_ai(x)),
                       "again": (await p.discard_research(71)).get("code")}
+    for x in d.iterdir():
+        x.unlink()
+
+    # Delete and discard at the same time (Codex review of af8f6e8): delete paused right after reading that the profile
+    # is the AI's. The panel's calls exclude each other, and research too ...
+    import threading
+    real_backups = m._profile_backups
+
+    def paused(entered, release):
+        first = []
+
+        def backups(appid):
+            if not first:
+                first.append(1)
+                entered.set()
+                release.wait(10)
+            return real_backups(appid)
+        return backups
+
+    def setup():
+        for x in d.iterdir():
+            x.unlink()
+        (d / "1.json").write_text(own(1, "mine"))
+        m._research_store(1, {"appid": 1, "research": {"at": "x"}, "presets": {}})
+
+    setup()
+    entered, release = threading.Event(), threading.Event()
+    m._profile_backups = paused(entered, release)
+    try:
+        task = asyncio.ensure_future(p.delete_research_results())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        during = {"discard": (await p.discard_research(1)).get("code"),
+                  "delete": (await p.delete_research_results()).get("code"),
+                  "research": (await p.research_game(1, "x", "x")).get("code")}
+    finally:
+        release.set()
+        m._profile_backups = real_backups
+    r = await task
+    out["concurrent_calls"] = {**during, "delete_ok": r["ok"], "restored": r["restored"],
+                               "profile": json.loads((d / "1.json").read_text()).get("mine")}
+    # ... and underneath, the two cleanups themselves are serialised: the second decides on what the first left
+    setup()
+    entered, release = threading.Event(), threading.Event()
+    m._profile_backups = paused(entered, release)
+    results = {}
+    try:
+        t1 = threading.Thread(target=lambda: results.setdefault("delete", m._research_cleanup(1, False)))
+        t2 = threading.Thread(target=lambda: results.setdefault("discard", m._research_cleanup(1, True)))
+        t1.start()
+        entered.wait(10)
+        t2.start()
+        t2.join(0.3)
+        waited = t2.is_alive()
+    finally:
+        release.set()
+        m._profile_backups = real_backups
+    t1.join(10)
+    t2.join(10)
+    out["concurrent_cleanups"] = {"second_waited": waited, "delete": results["delete"], "discard": results["discard"],
+                                  "profile": json.loads((d / "1.json").read_text()).get("mine")
+                                  if (d / "1.json").exists() else None}
     for x in d.iterdir():
         x.unlink()
 

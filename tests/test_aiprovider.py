@@ -139,6 +139,41 @@ def private_values_are_never_sent():
 
 
 @test
+def words_only_when_they_are_graphics_options():
+    """Codex review of af8f6e8: a short word is free text unless it is a known graphics option or one a checked
+    profile lists for that setting; numeric registry values are their own format, not an ID."""
+    vals = {"Video/ShadowQuality": "Alice", "Video/TextureQuality": "High", "Video/EffectsQuality": "\"Epic\"",
+            "Video/FogQuality": "Custom1", "Video/FoliageQuality": "very high", "Video/PostProcessQuality": "Bob"}
+    req, _, removed = R.payload("G", None, "ini", vals, {"id": "x"}, known={"Video/FogQuality": {"Custom1"}})
+    eq({s["label"]: s["value"] for s in req["settings"]},
+       {"TextureQuality": "High", "EffectsQuality": "\"Epic\"", "FogQuality": "Custom1", "FoliageQuality": "very high"})
+    prompt = R.prompt_for(req)
+    assert "Alice" not in prompt and "Bob" not in prompt, prompt
+    reg = {"HKCU\\Software\\X|Quality_h1": "dword:00000002", "HKCU\\Software\\X|Shadow_h2": "qword:0000000000000003",
+           "HKCU\\Software\\X|Fsr_h3": "hex:41,6c,69,63,65", "HKCU\\Software\\X|Lod_h4": "dword:7656119"}
+    req, _, _ = R.payload("G", None, "reg", reg, {"id": "x"})
+    eq({s["label"]: s["value"] for s in req["settings"]}, {"Quality_h1": "dword:00000002",
+                                                          "Shadow_h2": "qword:0000000000000003"},
+       "registry numbers kept; byte lists (they can hold text) and malformed ones dropped")
+    assert "dword:00000002" in R.prompt_for(req)
+
+
+@test
+def known_options_come_only_from_checked_profiles():
+    prof = {"presets": {"bateria": {"files": [{"key": "Video/FogQuality", "value": "Custom1",
+                                               "options": {"Custom2": "Personal"}}]}}}
+    eq(R.known_options(prof), {"Video/FogQuality": {"Custom1", "Custom2"}})
+    eq(R.known_options({**prof, "research": {"at": "x"}}), {}, "an AI proposal never vouches for a value")
+
+
+@test
+def the_preview_is_all_of_it():
+    vals = {f"Video/sg.Quality{i}": str(i) for i in range(30)}
+    req, _, _ = R.payload("G", None, "ini", vals, {"id": "x"})
+    eq(len(req["settings"]), 30, "no cut: the preview lists every setting that will be sent")
+
+
+@test
 def duplicate_names_are_numbered_not_prefixed():
     vals = {"Low/sg.ShadowQuality": "1", "High/sg.ShadowQuality": "3"}
     req, labels, _ = R.payload("G", None, "ini", vals, {"id": "x"})

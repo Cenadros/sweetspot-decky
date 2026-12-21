@@ -1,4 +1,4 @@
-# U3 screens: optional AI research (revision 4, pending the owner's validation)
+# U3 screens: optional AI research (revision 5, pending the owner's validation)
 
 Design for the owner's decision of 21-Dec-2026 (docs/PLAN_OPTIMIZACION.es.md, U3): AI research is optional,
 experimental, off by default, turned on in Advanced settings after an informed and revocable consent, run only on
@@ -63,6 +63,10 @@ Two independent blind reviews with no context (agents given only the requirement
   left out, never names it; 29 is the research refused because the file changed since the preview. 23 says copies go
   too and the player's newest own profile comes back, as `delete_research_results` now does; 30 shows it refused
   while a research runs.
+
+- **Codex review of af8f6e8 → rev. 5**: "Research" exists only at the end of the full list on 27, which shows every
+  value that will be sent (no "…"); 10, 18, 19 and 26 lead to it ("What is sent…"). The consent names the allowed
+  values: numbers, on/off, registry numbers and known graphics options.
 
 ## For the owner to decide
 

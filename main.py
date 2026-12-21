@@ -125,6 +125,9 @@ def _research_consent() -> dict:
 
 # The provider runs here, not in the loop's shared pool: its thread is tracked until it ends (cancel waits for it)
 _RESEARCH_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="sweetspot-research")
+# Every change to the player's profiles folder by the research (save, discard, delete) holds this from its first read
+# to its last rename: a decision is never taken on what another change has since altered
+_PROFILES_LOCK = threading.RLock()
 _AI_BACKUP = re.compile(r"^(\d+)\.(\d{8}-\d{6})(?:\.(\d+))?\.bak$")  # 123.20261221-090000[.2].bak
 
 
@@ -137,7 +140,8 @@ def _research_request(appid: int, name: str) -> dict:
     values = _read_values(appid, spec)
     if not values:
         return {"ok": False, "code": "unreadable", "error": tr("err.cantReadSettings")}
-    request, labels, removed = research.payload(name, spec.get("engine"), spec["format"], values)
+    request, labels, removed = research.payload(name, spec.get("engine"), spec["format"], values,
+                                                known=research.known_options(prof))
     return {"ok": True, "request": request, "labels": labels, "removed": removed, "spec": spec, "values": values}
 
 
@@ -171,6 +175,11 @@ def _research_games() -> set:
 def _research_store(appid: int, newp: dict) -> None:
     """Save an AI proposal. The profile it replaces is kept as a backup with a name of its own (never overwritten),
     and a failed write leaves the previous profile in place."""
+    with _PROFILES_LOCK:
+        _research_store_locked(appid, newp)
+
+
+def _research_store_locked(appid: int, newp: dict) -> None:
     USER_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
     f = USER_PROFILES_DIR / f"{appid}.json"
     tmp = f.with_name(f".{appid}.json.{os.getpid()}.tmp")
@@ -198,7 +207,12 @@ def _research_store(appid: int, newp: dict) -> None:
 def _research_cleanup(appid: int, only_if_ai: bool) -> dict:
     """Remove this game's AI proposal and AI copies. If the current profile is the AI's, the newest profile of the
     player's own takes its place in one rename (no moment without a profile, nothing written). Copies that can't be
-    read are left alone."""
+    read are left alone. Holds _PROFILES_LOCK from the first read to the last change."""
+    with _PROFILES_LOCK:
+        return _research_cleanup_locked(appid, only_if_ai)
+
+
+def _research_cleanup_locked(appid: int, only_if_ai: bool) -> dict:
     f = USER_PROFILES_DIR / f"{int(appid)}.json"
     cur = _is_ai(f) if f.exists() else False
     out = {"removed": False, "restored": False, "error": None}
@@ -3729,19 +3743,34 @@ class Plugin:
         return {"ok": True, "request": req, "digest": research.digest(req), "sent": len(req["settings"]),
                 "removed": r["removed"], "shortcut": int(appid) >= STEAM_SHORTCUT_MIN}
 
+    def _cleanup_slot(self):
+        """Cleaning proposals and researching exclude each other, both ways, and two cleanups never overlap. Taken and
+        checked with no await in between."""
+        if self._jobs():
+            return {"ok": False, "code": "research_running", "error": tr("err.research.running")}
+        if getattr(self, "_cleaning", False):
+            return {"ok": False, "code": "cleanup_running", "error": tr("err.research.cleaning")}
+        self._cleaning = True
+        return None
+
     async def discard_research(self, appid: int) -> dict:
         """Drop this game's AI proposal; a profile of the player's own it had replaced comes back."""
         appid = int(appid)
-        if appid in self._jobs():
-            return {"ok": False, "code": "research_running", "error": tr("err.research.running")}
-        r = await asyncio.to_thread(_research_cleanup, appid, True)
+        busy = self._cleanup_slot()
+        if busy:
+            return busy
+        try:
+            r = await asyncio.to_thread(_research_cleanup, appid, True)
+        finally:
+            self._cleaning = False
         return {"ok": r["removed"] and not r["error"], "restored_own": r["restored"], "code": r["error"]}
 
     async def delete_research_results(self) -> dict:
         """Remove every AI proposal and AI copy, putting back the newest profile of the player's own where an AI
         proposal had replaced it. Counts distinct games, like the panel."""
-        if self._jobs():
-            return {"ok": False, "code": "research_running", "error": tr("err.research.running")}
+        busy = self._cleanup_slot()
+        if busy:
+            return busy
 
         def run():
             games, restored, failed = 0, 0, []
@@ -3752,7 +3781,10 @@ class Plugin:
                 if r["error"]:
                     failed.append(a)
             return {"ok": not failed, "games": games, "restored": restored, "failed": failed}
-        return await asyncio.to_thread(run)
+        try:
+            return await asyncio.to_thread(run)
+        finally:
+            self._cleaning = False
 
     async def close_research_notice(self) -> dict:
         await asyncio.to_thread(aiprovider.close_legacy_notice, RESEARCH_CONSENT)
@@ -3768,6 +3800,8 @@ class Plugin:
             return {"ok": False, "code": "running", "error": tr("err.researchRunning")}
         if jobs:  # one at a time: each one uses the player's quota
             return {"ok": False, "code": "busy", "error": tr("err.research.busy")}
+        if getattr(self, "_cleaning", False):  # proposals being deleted: a new one would race with it
+            return {"ok": False, "code": "cleanup_running", "error": tr("err.research.cleaning")}
         gate = aiprovider.Gate()
         job = jobs[appid] = {"gate": gate, "t0": int(time.time()), "task": None, "future": None}  # before any await
         started = False
@@ -3836,10 +3870,24 @@ class Plugin:
                             gate.stop()
                     if jobs.get(appid) is job:  # never another research's slot
                         jobs.pop(appid)
+                    job["announced"] = res is not None
                     if res is not None:
                         await decky.emit("ally_event", "research", appid, json.dumps(res, ensure_ascii=False))
 
             job["task"] = asyncio.get_event_loop().create_task(work())
+
+            def ended(task):
+                """Runs whenever the task ends, even cancelled before work() ever ran (then its finally never ran): the
+                slot is freed here, only this job's, and only once no provider thread is left."""
+                fut = job.get("future")
+                if jobs.get(appid) is job and (fut is None or fut.done()):
+                    jobs.pop(appid)
+                    if task.cancelled() and not job.get("announced"):
+                        why = job.get("why") or "cancelled"
+                        asyncio.ensure_future(decky.emit("ally_event", "research", appid, json.dumps(
+                            {"ok": False, "code": why, "error": tr("err.research.revoked" if why == "revoked"
+                                                                    else "err.research.cancelled")})))
+            job["task"].add_done_callback(ended)
             started = True
             return {"ok": True, "keys": len(request["settings"])}
         finally:

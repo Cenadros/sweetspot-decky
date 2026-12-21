@@ -373,6 +373,9 @@ def research_one_slot_and_every_race():
         eq(r["slow_provider"], {"busy_while_stopping": "busy", "slots_after": 0, "event": "cancelled"},
            f"{w}: the slot is kept until the provider's thread ends")
         eq(r["while_running"], {"delete": "research_running", "discard": "research_running"}, w)
+        for name, why, nxt in (("cancelled_at_once", "cancelled", "changed"), ("revoked_at_once", "revoked", "no_consent")):
+            eq(r[name], {"start": True, "slots": 0, "asked": 0, "next_game": nxt, "event": why},
+               f"{w}: {name}: stopped before its task ran, the slot is freed and nothing was asked")
 
 
 @test
@@ -393,6 +396,14 @@ def research_proposals_on_disk():
                          "files": ["1.json", "3.json", "5.20261221-090000.bak"], "one_is_own": "one"},
            f"{w}: AI files gone, the player's own back, an unreadable copy left alone")
         eq(s["delete_unwritable"], {"ok": False, "failed": [6], "kept": True}, f"{w}: failures reported")
+        eq(s["concurrent_calls"], {"discard": "cleanup_running", "delete": "cleanup_running",
+                                   "research": "cleanup_running", "delete_ok": True, "restored": 1, "profile": "mine"},
+           f"{w}: one cleanup at a time, and no research meanwhile")
+        eq(s["concurrent_cleanups"], {"second_waited": True,
+                                      "delete": {"removed": True, "restored": True, "error": None},
+                                      "discard": {"removed": False, "restored": False, "error": "not_ai"},
+                                      "profile": "mine"},
+           f"{w}: the second cleanup waits and sees the player's profile back: it never deletes it")
 
 
 @test

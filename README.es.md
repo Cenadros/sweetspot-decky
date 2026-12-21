@@ -166,10 +166,11 @@ y encuentra el archivo de ajustes de menos juegos.
 
 La **investigación con IA** es experimental y está desactivada. Su control en Ajustes avanzados aún no está en el
 panel; cuando llegue, la activarás tras un aviso de lo que envía. Activarla no envía nada. Solo se ejecuta cuando la
-pides en un juego, de uno en uno, después de ver exactamente qué se enviará; si los ajustes del juego cambian entre
+pides en un juego, de uno en uno, después de recorrer la lista completa de lo que se enviará, valor por valor; si los ajustes del juego cambian entre
 tanto, no se envía nada. Tu propio Claude Code (instalado y con la sesión iniciada en la consola, en un modo seguro
 limitado a buscar en la web, en una carpeta vacía) recibe el nombre y el motor del juego, el modelo de consola y solo
-los ajustes gráficos que SweetSpot reconoce, por su nombre corto y con valores simples (números, sí/no o un nivel). Se
+los ajustes gráficos que SweetSpot reconoce, por su nombre corto y con valores simples: números, sí/no, números del registro, o una palabra solo si es una opción
+gráfica conocida (como «High») o una que lista un perfil comprobado del juego. Se
 dejan fuera los que parecen nombres, cuentas, correos, direcciones IP, rutas o identificadores, y el texto libre;
 SweetSpot no envía tu cuenta de Steam, tus partidas guardadas, el historial ni las mediciones. Claude Code puede añadir
 datos propios. Lo recibe Anthropic con tu cuenta de Claude y sus condiciones, y gasta cuota de tu plan (o se cobra a

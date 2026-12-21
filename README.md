@@ -163,10 +163,11 @@ works, and finds the settings file of fewer games.
 
 **AI research** is experimental and off. Its control in Advanced settings is not in the panel yet; when it arrives you
 turn it on after a notice of what it sends. Turning it on sends nothing. It only runs when you ask on a game, one game
-at a time, after seeing exactly what will be sent; if the game's settings change meanwhile, nothing is sent. Your own
+at a time, after going through the full list of what will be sent, every value; if the game's settings change meanwhile, nothing is sent. Your own
 Claude Code (installed and signed in on the handheld, in a safe mode limited to web search, in an empty folder)
 receives the game's name and engine, the handheld model and only the graphics settings SweetSpot recognises, by their
-short name and with simple values (numbers, on/off or a level). Settings that look like names, accounts, emails, IP
+short name and with simple values: numbers, on/off, registry numbers, or a word only when it is a known graphics
+option (like "High") or one a checked profile of the game lists. Settings that look like names, accounts, emails, IP
 addresses, paths or IDs, and free text, are left out; SweetSpot doesn't send your Steam account, saved games, history
 or measurements. Claude Code may add data of its own. It goes to Anthropic under your Claude account and its terms,
 and uses your plan's quota (or is billed to your API key). Turning it off stops a research in progress and drops its

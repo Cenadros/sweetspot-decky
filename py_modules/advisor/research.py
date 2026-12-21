@@ -193,9 +193,21 @@ _PRIVATE_WORDS = {"user", "username", "player", "playername", "account", "profil
 # Anything that can point at a person, a machine or a place, in a key or a value
 _PRIVATE_TEXT = re.compile(r"\d{7,}|@|\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{8}-[0-9a-f]{4}-|https?:|www\.|[a-z]:[\\/]|"
                            r"\\\\|(^|[\\/])(users|home|documents|appdata)([\\/]|$)", re.I)
-# Values that are a setting, not free text: numbers, on/off, registry numbers, a resolution or one short word
-_SAFE_VALUE = re.compile(r'"?(-?\d{1,6}(\.\d{1,6})?|true|false|on|off|yes|no|dword:[0-9a-f]{8}|qword:[0-9a-f]{16}|'
-                         r'hex(\(\w{1,2}\))?:[0-9a-f]{2}(,[0-9a-f]{2}){0,15}|\d{3,5}x\d{3,5}|[a-z][a-z0-9_]{0,19})"?', re.I)
+# Values that are a setting, not free text. Numbers and a resolution; numeric registry values (checked on their own:
+# their 8 or 16 hex digits are not an ID); a word only if it is a known graphics option or one a checked profile of
+# this game lists for that setting. Anything else (a name, a free word) is not sent.
+_NUMBER = re.compile(r"-?\d{1,6}(\.\d{1,6})?|\d{3,5}x\d{3,5}")
+_REGISTRY_NUMBER = re.compile(r"dword:[0-9a-f]{8}|qword:[0-9a-f]{16}", re.I)
+GRAPHICS_WORDS = frozenset("""
+true false on off yes no none disabled enabled enable disable auto automatic default custom
+lowest verylow very_low low lower medium med mid normal high higher veryhigh very_high highest ultra ultra_high
+epic cinematic extreme insane max maximum min minimum potato
+performance balanced quality ultraquality ultra_quality ultraperformance ultra_performance native nativeaa
+dlaa dlss fsr fsr1 fsr2 fsr3 fsr4 xess tsr taa taau fxaa smaa msaa ssaa cas nis
+bilinear trilinear anisotropic point linear
+fullscreen windowed borderless exclusive windowedfullscreen
+x2 x4 x8 x16 2x 4x 8x 16x
+""".split())
 _LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.\- ]{0,47}")
 
 
@@ -230,20 +242,56 @@ def safe_name(name: str | None) -> str | None:
     return n or None
 
 
+def safe_value(v: str, known=()) -> bool:
+    """A value that may be sent (see GRAPHICS_WORDS)."""
+    bare = str(v).strip().strip('"')
+    if not bare or len(bare) > 40:
+        return False
+    if _REGISTRY_NUMBER.fullmatch(bare):
+        return True
+    if _PRIVATE_TEXT.search(bare):
+        return False
+    if _NUMBER.fullmatch(bare):
+        return True
+    low = bare.lower()
+    return bool(re.fullmatch(r"[a-z0-9_ ]{1,24}", low)) and (low.replace(" ", "_") in GRAPHICS_WORDS
+                                                              or low.replace(" ", "") in GRAPHICS_WORDS
+                                                              or bare in known)
+
+
 def safe_values(values: dict, fmt: str = "ini") -> dict:
     """{label: value} of the settings that may be sent (see payload)."""
     return {s["label"]: s["value"] for s in payload("x", None, fmt, values, {"id": "-"})[0]["settings"]}
 
 
-def payload(name: str | None, engine: str | None, fmt: str, values: dict, dev: dict | None = None) -> tuple:
-    """(request, labels, removed). `request` is everything a research sends and the preview shows; `labels` maps each
-    label back to its key (kept here, never sent); `removed` counts the settings left out."""
+def known_options(profile: dict | None) -> dict:
+    """{key: values} a checked profile of this game lists for each setting (never one made by the research)."""
+    out: dict = {}
+    if not profile or profile.get("research"):
+        return out
+    for pr in (profile.get("presets") or {}).values():
+        for f in pr.get("files") or []:
+            k = f.get("key")
+            if k is None:
+                continue
+            vals = out.setdefault(k, set())
+            vals.add(str(f.get("value")).strip('"'))
+            vals.update(str(o).strip('"') for o in (f.get("options") or {}))
+    return out
+
+
+def payload(name: str | None, engine: str | None, fmt: str, values: dict, dev: dict | None = None,
+            known: dict | None = None) -> tuple:
+    """(request, labels, removed). `request` is everything a research sends and the preview shows, all of it; `labels`
+    maps each label back to its key (kept here, never sent); `removed` counts the settings left out. `known`: the
+    options a checked profile of this game lists per key (known_options)."""
     dev = dev or device.detect()
+    known = known or {}
     seen, labels, settings = {}, {}, []
     for k in sorted(values, key=str):
         v = str(values[k])
         label = _label(fmt, k)
-        if not label or len(v) > 40 or not _SAFE_VALUE.fullmatch(v) or _PRIVATE_TEXT.search(v):
+        if not label or not safe_value(v, known.get(k, ())):
             continue
         n = seen[label] = seen.get(label, 0) + 1
         if n > 1:  # two settings with the same short name: numbered, never told apart by their (private) prefix
