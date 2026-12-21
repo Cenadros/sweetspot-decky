@@ -8,11 +8,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ### What's new
 
-- AI research is now an experimental option, off by default, in Advanced settings. It never turns on by itself (not
-  even with the hidden switch of development builds): you turn it on after a notice of what is sent, to whom and what
-  it costs, and you can turn it off at any time, which stops a research in progress. It runs only when you ask on one
-  game, one at a time; values that look like names, accounts, addresses or IDs are never sent, and its proposal is
-  checked and applied like any other. SweetSpot works the same without it.
+- AI research is now an experimental option, off by default (its control in Advanced settings is still to come). It
+  never turns on by itself (not even with the hidden switch of development builds): you turn it on after a notice of
+  what is sent, to whom and what it costs, and you can turn it off at any time, which stops a research in progress.
+  It runs only when you ask on one game, one at a time, with exactly what you saw would be sent: recognised graphics
+  settings with simple values, never names, accounts, addresses, IDs or free text. Its proposal is checked and
+  applied like any other. SweetSpot works the same without it.
 - Built-in profiles say where they come from (made and checked on a test device), and none of them claims to have
   been checked on your console.
 - The package is checked before it is published: nothing private or from development, the settings-file index with
@@ -57,12 +58,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ### Novedades
 
-- La investigación con IA es ahora una opción experimental, desactivada de serie, en Ajustes avanzados. Nunca se
-  activa sola (tampoco con el interruptor oculto de las versiones de desarrollo): la activas tras un aviso de qué se
-  envía, a quién y qué cuesta, y puedes desactivarla cuando quieras, lo que detiene una investigación en curso. Solo
-  se ejecuta cuando la pides en un juego, de una en una; los valores que parecen nombres, cuentas, direcciones o
-  identificadores nunca se envían, y su propuesta se comprueba y se aplica como cualquier otra. SweetSpot funciona
-  igual sin ella.
+- La investigación con IA es ahora una opción experimental, desactivada de serie (su control en Ajustes avanzados
+  llegará después). Nunca se activa sola (tampoco con el interruptor oculto de las versiones de desarrollo): la
+  activas tras un aviso de qué se envía, a quién y qué cuesta, y puedes desactivarla cuando quieras, lo que detiene una
+  investigación en curso. Solo se ejecuta cuando la pides en un juego, de una en una, con exactamente lo que viste que
+  se enviaría: ajustes gráficos reconocidos con valores simples, nunca nombres, cuentas, direcciones, identificadores
+  ni texto libre. Su propuesta se comprueba y se aplica como cualquier otra. SweetSpot funciona igual sin ella.
 - Los perfiles incluidos dicen de dónde vienen (hechos y comprobados en una consola de pruebas), y ninguno afirma
   haberse comprobado en tu consola.
 - El paquete se revisa antes de publicarlo: nada privado ni de desarrollo, el índice de archivos de ajustes con su

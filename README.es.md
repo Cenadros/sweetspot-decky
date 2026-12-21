@@ -48,9 +48,10 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   «Optimizar» los escribe en el archivo de configuración del propio juego, tras guardar una copia; «Restaurar mis
   ajustes» devuelve los tuyos. Los juegos sin perfil incluido se aprenden en la consola. Si el juego está abierto, los
   gráficos se escriben al cerrarlo.
-- **Investigación con IA (experimental, desactivada de serie)**: en Ajustes avanzados puedes activar una investigación
-  opcional que pregunta a tu propio [Claude Code](https://claude.com/claude-code) qué significan los ajustes gráficos
-  de un juego. Solo se ejecuta cuando la pides en un juego, y su propuesta pasa por las mismas comprobaciones y el
+- **Investigación con IA (experimental, desactivada de serie; aún no está en el panel)**: cuando llegue su control en
+  Ajustes avanzados (su diseño espera aprobación), podrás activar una investigación opcional que pregunta a tu propio
+  [Claude Code](https://claude.com/claude-code) qué significan los ajustes gráficos de un juego. Hasta entonces sigue
+  desactivada. Solo se ejecuta cuando la pides en un juego, y su propuesta pasa por las mismas comprobaciones y el
   mismo «Optimizar» que cualquier otra. SweetSpot funciona igual sin ella, sin Claude y sin internet. Ver
   [Privacidad](#privacidad).
 - **Prioridad y objetivo de FPS, por juego**: Batería (mínimos vatios), Equilibrado (buena imagen, gasto moderado) o
@@ -163,15 +164,18 @@ Dónde guarda cada juego sus ajustes sale de un índice del [manifiesto de Ludus
 (licencia MIT) que se incluye en el paquete al crearlo: SweetSpot no lo descarga. Sin él SweetSpot sigue funcionando
 y encuentra el archivo de ajustes de menos juegos.
 
-La **investigación con IA** es experimental y está desactivada hasta que la actives en Ajustes avanzados, tras un aviso
-de lo que envía. Activarla no envía nada. Solo se ejecuta al pulsar «Investigar» en un juego, de uno en uno: tu propio
-Claude Code (instalado y con la sesión iniciada en la consola, en un modo seguro limitado a buscar en la web) recibe el
-nombre y el motor del juego, el modelo de consola y los ajustes gráficos de su archivo con sus valores. Los valores que
-parecen nombres, cuentas, direcciones, rutas o identificadores se quitan antes; tu cuenta de Steam, tus partidas
-guardadas, el historial y las mediciones nunca se envían. Lo recibe Anthropic con tu cuenta de Claude y sus
-condiciones, y gasta cuota de tu plan (o se cobra a tu clave de API). Desactivarla detiene una investigación en curso;
-también puedes borrar las propuestas que guardó. El archivo oculto `ia_local` de versiones de desarrollo ya no la
-activa.
+La **investigación con IA** es experimental y está desactivada. Su control en Ajustes avanzados aún no está en el
+panel; cuando llegue, la activarás tras un aviso de lo que envía. Activarla no envía nada. Solo se ejecuta cuando la
+pides en un juego, de uno en uno, después de ver exactamente qué se enviará; si los ajustes del juego cambian entre
+tanto, no se envía nada. Tu propio Claude Code (instalado y con la sesión iniciada en la consola, en un modo seguro
+limitado a buscar en la web, en una carpeta vacía) recibe el nombre y el motor del juego, el modelo de consola y solo
+los ajustes gráficos que SweetSpot reconoce, por su nombre corto y con valores simples (números, sí/no o un nivel). Se
+dejan fuera los que parecen nombres, cuentas, correos, direcciones IP, rutas o identificadores, y el texto libre;
+SweetSpot no envía tu cuenta de Steam, tus partidas guardadas, el historial ni las mediciones. Claude Code puede añadir
+datos propios. Lo recibe Anthropic con tu cuenta de Claude y sus condiciones, y gasta cuota de tu plan (o se cobra a
+tu clave de API). Desactivarla detiene una investigación en curso y descarta su respuesta; puedes borrar las
+propuestas que guardó, y vuelve el perfil tuyo que una hubiera sustituido. El archivo oculto `ia_local` de versiones
+de desarrollo ya no la activa.
 
 ## Desarrollo
 

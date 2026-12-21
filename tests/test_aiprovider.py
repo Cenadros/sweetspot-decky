@@ -121,11 +121,63 @@ def concurrent_writes_keep_the_file():
 
 @test
 def private_values_are_never_sent():
-    vals = {"sg.ShadowQuality": "3", "DirectionalShadow": "2", "PowerSave": "1", "bUseVSync": "False",
-            "PlayerName": "Ana", "LastServerIP": "1", "Steam_Id": "5", "UserId": "1", "SavePath": "x",
-            "Lan": "192.168.1.4", "Quality": "a@b.c", "Res": "C:/Users/x", "Big": "76561190000000000",
-            "Guid": "1234abcd-12ab-34cd", "Link": "https://x", "Long": "x" * 61}
-    eq(sorted(R.safe_values(vals)), ["DirectionalShadow", "PowerSave", "bUseVSync", "sg.ShadowQuality"])
+    vals = {"Video/sg.ShadowQuality": "3", "Video/DirectionalShadow": "2", "Video/bUseVSync": "False",
+            "Video/ResolutionSizeX": "1280", "Video/Quality": "C:\\Users\\alice\\game", "Video/APIKey": "sk-abc123",
+            "alice@example.invalid|Quality": "3", "bob@example.invalid|Quality": "2", "Video/PlayerName": "Ana",
+            "Net/LastServerIP": "1", "Video/TextureQuality": "192.168.1.4", "Video/EffectsQuality": "hola mundo",
+            "Video/FoliageQuality": "76561190000000000", "Video/FogQuality": "https://x", "Video/LodBias": "x" * 41,
+            "Audio/Quality": "2", "C:\\Users\\alice|GraphicsQuality": "2", "Video/ReflectionQuality": "\"High\""}
+    req, labels, removed = R.payload("Game", "Unreal", "ini", vals, {"id": "rog_ally_x"})
+    eq(sorted(s["label"] for s in req["settings"]),
+       ["DirectionalShadow", "ReflectionQuality", "ResolutionSizeX", "bUseVSync", "sg.ShadowQuality"])
+    eq(removed, len(vals) - 5)
+    prompt = R.prompt_for(req)
+    for bad in ("alice", "bob", "example.invalid", "Users", "sk-abc", "Ana", "192.168", "hola", "7656119", "https",
+                "Video/", "Audio"):
+        assert bad not in prompt, bad
+    eq(set(labels.values()) <= set(vals), True, "labels map back to the file's keys, kept apart from the request")
+
+
+@test
+def duplicate_names_are_numbered_not_prefixed():
+    vals = {"Low/sg.ShadowQuality": "1", "High/sg.ShadowQuality": "3"}
+    req, labels, _ = R.payload("G", None, "ini", vals, {"id": "x"})
+    eq([s["label"] for s in req["settings"]], ["sg.ShadowQuality", "sg.ShadowQuality #2"])
+    assert "Low/" not in R.prompt_for(req) and "High/" not in R.prompt_for(req)
+    eq(labels, {"sg.ShadowQuality": "High/sg.ShadowQuality", "sg.ShadowQuality #2": "Low/sg.ShadowQuality"})
+
+
+@test
+def shortcut_names_lose_personal_text():
+    eq(R.safe_name("My Game C:\\Users\\alice\\game.exe"), "My Game")
+    eq(R.safe_name("Doom (alice@mail.org) 76561190000000000"), "Doom")
+    eq(R.safe_name("/home/alice/game.sh"), None)
+    eq(R.safe_name("Cyberpunk 2077"), "Cyberpunk 2077")
+
+
+@test
+def preview_and_request_are_the_same_data():
+    vals = {"Video/sg.ShadowQuality": "3"}
+    a, _, _ = R.payload("G", None, "ini", vals, {"id": "x"})
+    b, _, _ = R.payload("G", None, "ini", dict(vals), {"id": "x"})
+    eq(R.digest(a), R.digest(b))
+    c, _, _ = R.payload("G", None, "ini", {"Video/sg.ShadowQuality": "2"}, {"id": "x"})
+    assert R.digest(a) != R.digest(c), "a changed value changes the digest"
+
+
+@test
+def answers_only_about_what_was_sent():
+    spec = {"file": "x.ini", "format": "ini", "keys": ["Video/sg.ShadowQuality", "Secret/sg.Other"]}
+    values = {"Video/sg.ShadowQuality": "3", "Secret/sg.Other": "1"}
+    data = {"presets": {"bateria": {"changes": [{"key": "sg.ShadowQuality", "value": "1"},
+                                                {"key": "Secret/sg.Other", "value": "0"}]}}}
+    prof, dropped = R.to_profile(1, "G", spec, values, data, {"sg.ShadowQuality": "Video/sg.ShadowQuality"})
+    eq([f["key"] for f in prof["presets"]["bateria"]["files"]], ["Video/sg.ShadowQuality"])
+    eq(dropped, 1, "a key it guessed but was never sent is dropped")
+
+
+def _request():
+    return R.payload("Game", "Unreal", "ini", {"Video/sg.ShadowQuality": "3"}, {"id": "rog_ally_x"})[0]
 
 
 @test
@@ -133,25 +185,56 @@ def runner_uses_the_players_claude_offline():
     d = tmp()
     answer = {"is_error": False, "structured_output": {"confidence": "media", "presets": {}}}
     fake_claude(d, f"cat > \"$HOME/prompt.txt\"\necho '{json.dumps(answer)}'\n")
-    out = R.run("Game", "Unreal", "ini", {"sg.ShadowQuality": "3"}, str(d))
+    out = R.run(_request(), str(d), A.Gate())
     eq(out, answer["structured_output"])
     prompt = (d / "prompt.txt").read_text()
-    assert "sg.ShadowQuality = 3" in prompt and str(d) not in prompt, "the prompt holds the settings, not paths"
+    eq(prompt, R.prompt_for(_request()), "what reaches Claude Code is the request's prompt")
+    assert "sg.ShadowQuality = 3" in prompt and str(d) not in prompt
+
+
+@test
+def stopped_gate_never_starts_the_process():
+    d = tmp()
+    fake_claude(d, "touch \"$HOME/started\"\n")
+    g = A.Gate()
+    g.stop()
+    try:
+        R.run(_request(), str(d), g)
+        raise AssertionError("ran after stop")
+    except A.Cancelled:
+        pass
+    eq((d / "started").exists(), False)
 
 
 @test
 def cancel_stops_the_process():
     d = tmp()
     fake_claude(d, "sleep 30\n")
-    stop = threading.Event()
-    threading.Timer(0.5, stop.set).start()
+    g = A.Gate()
+    threading.Timer(0.5, g.stop).start()
     t0 = time.monotonic()
     try:
-        R.run("Game", None, "ini", {"a": "1"}, str(d), cancel=stop)
+        R.run(_request(), str(d), g)
         raise AssertionError("no error after cancel")
     except RuntimeError:
         pass
     assert time.monotonic() - t0 < 5, "the process was not stopped"
+
+
+@test
+def gate_waits_for_a_start_in_progress():
+    g, order = A.Gate(), []
+
+    def slow_start():
+        time.sleep(0.3)
+        order.append("started")
+    th = threading.Thread(target=g.unless_stopped, args=(slow_start,))
+    th.start()
+    time.sleep(0.05)
+    g.stop()
+    order.append("stop returned")
+    th.join()
+    eq(order, ["started", "stop returned"], "stop() returns only after a start that had begun")
 
 
 @test
@@ -161,7 +244,7 @@ def proposal_is_never_a_checked_adapter():
             "presets": {"bateria": {"changes": [{"key": "sg.ShadowQuality", "value": "1"},
                                                 {"key": "sg.ShadowQuality", "value": "low"},
                                                 {"key": "Other", "value": "1"}]}}}
-    prof, dropped = R.to_profile(1, "Game", spec, {"sg.ShadowQuality": "3"}, data)
+    prof, dropped = R.to_profile(1, "Game", spec, {"sg.ShadowQuality": "3"}, data)  # without labels: older callers
     eq((prof["adapter_verified"], prof["provenance"]["source"], prof["provenance"]["checked"]),
        (False, "ai_research", False))
     eq((dropped, len(prof["presets"]["bateria"]["files"])), (2, 1), "other keys and other types are dropped")

@@ -48,8 +48,9 @@ for the rest it reads the game's own settings file and learns its options on you
   "Optimize" writes them into the game's own config file, after a backup; "Restore my settings" brings yours back.
   Games without a built-in profile are learned on the device. If the game is
   open, the graphics are written when you close it.
-- **AI research (experimental, off by default)**: in Advanced settings you can turn on an optional research that asks
-  your own [Claude Code](https://claude.com/claude-code) what a game's graphics settings mean. It only runs when you ask
+- **AI research (experimental, off by default; not in the panel yet)**: once its control in Advanced settings arrives
+  (its design is waiting for approval), you will be able to turn on an optional research that asks your own
+  [Claude Code](https://claude.com/claude-code) what a game's graphics settings mean. Until then it stays off. It only runs when you ask
   on one game, and its proposal goes through the same checks and the same "Optimize" as any other. SweetSpot works
   fully without it, without Claude and without internet. See [Privacy](#privacy).
 - **Priority and FPS target, per game**: Battery (fewest watts), Balanced (good image, moderate use) or Quality (best
@@ -160,13 +161,16 @@ Where each game stores its settings comes from an index of the [Ludusavi manifes
 (MIT licence) bundled in the package when it is built: SweetSpot doesn't download it. Without it SweetSpot still
 works, and finds the settings file of fewer games.
 
-**AI research** is experimental and off until you turn it on in Advanced settings, after a notice of what it sends.
-Turning it on sends nothing. It only runs when you press "Research" on a game, one game at a time: your own Claude Code
-(installed and signed in on the handheld, in a safe mode limited to web search) receives the game's name and engine,
-the handheld model and the graphics settings in its file with their values. Values that look like names, accounts,
-addresses, paths or IDs are removed first; your Steam account, saved games, history and measurements are never sent.
-It goes to Anthropic under your Claude account and its terms, and uses your plan's quota (or is billed to your API
-key). Turning it off stops a research in progress; you can also delete the proposals it saved. A hidden `ia_local`
+**AI research** is experimental and off. Its control in Advanced settings is not in the panel yet; when it arrives you
+turn it on after a notice of what it sends. Turning it on sends nothing. It only runs when you ask on a game, one game
+at a time, after seeing exactly what will be sent; if the game's settings change meanwhile, nothing is sent. Your own
+Claude Code (installed and signed in on the handheld, in a safe mode limited to web search, in an empty folder)
+receives the game's name and engine, the handheld model and only the graphics settings SweetSpot recognises, by their
+short name and with simple values (numbers, on/off or a level). Settings that look like names, accounts, emails, IP
+addresses, paths or IDs, and free text, are left out; SweetSpot doesn't send your Steam account, saved games, history
+or measurements. Claude Code may add data of its own. It goes to Anthropic under your Claude account and its terms,
+and uses your plan's quota (or is billed to your API key). Turning it off stops a research in progress and drops its
+answer; you can delete the proposals it saved, and a profile of your own one replaced comes back. A hidden `ia_local`
 file from development builds no longer turns it on.
 
 ## Development

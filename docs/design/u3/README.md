@@ -1,10 +1,10 @@
-# U3 screens: optional AI research (revision 3, pending the owner's validation)
+# U3 screens: optional AI research (revision 4, pending the owner's validation)
 
 Design for the owner's decision of 21-Dec-2026 (docs/PLAN_OPTIMIZACION.es.md, U3): AI research is optional,
 experimental, off by default, turned on in Advanced settings after an informed and revocable consent, run only on
 demand per game, and its result goes through the same checks and the same explicit "Optimize" as any other proposal.
 Static mockups in the panel's style with fictional games. **Not implemented in the panel yet**: the backend
-(`py_modules/advisor/aiprovider.py`, `get_research_settings`, `set_research`, `research_preview`, `research_game`,
+(`py_modules/advisor/aiprovider.py`, `get_research_settings`, `set_research`, `research_preview`, `research_game` (needs the preview's digest),
 `cancel_research`, `discard_research`, `delete_research_results`, `close_research_notice`, `get_install_info`) is.
 
 A white button is the one with gamepad focus. Dialogs default to the safe choice and B cancels. A button that spends
@@ -40,6 +40,8 @@ the player's quota is never where focus lands.
 | 26 | [Game: offer (EN)](26-game-offer-en.png) |
 | 27 | [Game: what is sent (preview, no request)](27-preview-what-is-sent.png) |
 | 28 | [Game: proposal ready (EN)](28-game-result-en.png) |
+| 29 | [Game: settings changed since the preview, nothing sent](29-game-research-changed.png) |
+| 30 | [Advanced: delete refused while a research runs](30-delete-while-running.png) |
 
 ## Reviews
 
@@ -55,6 +57,12 @@ Two independent blind reviews with no context (agents given only the requirement
   are never the focus landing (10, 13, 17, 19). Known provider errors say what to do (backend `classify_error`).
   Per-game discard (backend `discard_research`, which brings back a profile of the player's own it replaced). "What is
   sent" preview (backend `research_preview`, no request). New screens 21–28.
+
+- **Codex review of 77264cd → rev. 4**: the consent and 10/26/27 promise only what the backend guarantees (recognised
+  graphics settings by short name, simple values, no free text). 27 is the request itself and only counts what is
+  left out, never names it; 29 is the research refused because the file changed since the preview. 23 says copies go
+  too and the player's newest own profile comes back, as `delete_research_results` now does; 30 shows it refused
+  while a research runs.
 
 ## For the owner to decide
 

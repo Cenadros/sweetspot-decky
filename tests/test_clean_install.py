@@ -331,34 +331,68 @@ def research_with_consent_sends_nothing_until_asked():
         r, w = res["research"], f"{dev}/{var}"
         eq((r["grant"], r["grant_sent_nothing"]), (True, True), f"{w}: turning it on sends nothing")
         eq(r["granted"]["available"], True, w)
-        eq(r["granted_run"], True, w)
-        eq(r["request_keys"], ["engine", "format", "name", "values"], f"{w}: only what the dialog lists")
-        eq(r["request_has_path"], False, f"{w}: no paths")
+        eq(r["preview"], {"ok": True, "sent": 5, "removed": 0, "asked": 0,
+                          "keys": ["device", "engine", "format", "name", "settings"]}, f"{w}: the preview asks nothing")
+        eq(r["without_preview"], "preview_required", f"{w}: the backend wants the request the player saw")
+        eq((r["granted_run"], r["request_is_preview"], r["prompt_private"]), (True, True, False),
+           f"{w}: what is sent is the preview, no paths in the prompt")
+        eq(r["changed_after_preview"], {"code": "changed", "asked": 0}, f"{w}: a file changed since: nothing sent")
         eq(r["runs_counted"], 1, w)
-        eq(r["second_game_busy"], "busy", f"{w}: one research at a time")
 
 
 @test
 def research_result_is_a_proposal():
     for (dev, var), res in R.items():
         r, w = res["research"], f"{dev}/{var}"
-        eq(r["granted_result"], {"ok": True, "presets": 3, "dropped": 3}, f"{w}: keys not in the file are dropped")
+        eq(r["granted_result"], {"ok": True, "presets": 3, "dropped": 3}, f"{w}: answers about unsent keys dropped")
         eq(r["proposal"], {"adapter_verified": False, "research": True,
                            "provenance": {"source": "ai_research", "provider": "claude_code", "checked": False}}, w)
         eq(r["proposal_applied_nothing"], True, f"{w}: nothing written until the player applies it")
 
 
 @test
-def research_revoked_stops_and_drops():
+def research_one_slot_and_every_race():
+    """Codex review of 77264cd: the slot is taken before the first await, and a stop before the provider starts means
+    it never starts, whether it comes while the file is read or while the provider answers."""
     for (dev, var), res in R.items():
         r, w = res["research"], f"{dev}/{var}"
-        eq(r["revoked_midway"], {"code": "revoked", "saved": False}, w)
-        eq(r["revoke_cancels"], {"enabled": False, "code": "cancelled", "running": 0, "saved": False,
-                                  "provider_told": True}, f"{w}: the provider's process is stopped too")
+        eq(r["double_request"], {"code": None, "ok": True, "asked": 1, "slots": 0, "saved": True,
+                                 "same_game": "running", "other_game": "busy"}, f"{w}: two requests, one research")
+        eq(r["revoked_while_preparing"], {"code": "revoked", "ok": False, "asked": 0, "slots": 0, "saved": False,
+                                          "enabled_after": False}, f"{w}: revoked while reading: never asked")
+        eq(r["regranted_while_preparing"], {"code": "revoked", "ok": False, "asked": 0, "slots": 0, "saved": False},
+           f"{w}: turned off and on again: the old request stays invalid")
+        eq(r["cancelled_while_preparing"], {"code": "cancelled", "ok": False, "asked": 0, "slots": 0, "saved": False,
+                                            "cancel": True}, w)
+        eq(r["cancelled_while_running"], {"start": True, "event": "cancelled", "slots": 0, "saved": False,
+                                          "cancel": True, "slots_after_cancel": 0}, w)
+        eq(r["revoked_while_running"], {"start": True, "event": "revoked", "slots": 0, "saved": False,
+                                        "enabled_after": False, "running_after": 0}, w)
+        eq(r["regranted_while_running"], {"start": True, "event": "revoked", "slots": 0, "saved": False},
+           f"{w}: consent revoked and given again meanwhile: the answer is dropped")
+        eq(r["slow_provider"], {"busy_while_stopping": "busy", "slots_after": 0, "event": "cancelled"},
+           f"{w}: the slot is kept until the provider's thread ends")
+        eq(r["while_running"], {"delete": "research_running", "discard": "research_running"}, w)
+
+
+@test
+def research_revoked_refuses():
+    for (dev, var), res in R.items():
+        r, w = res["research"], f"{dev}/{var}"
         eq((r["revoked"]["available"], r["revoked_run"]), (False, "no_consent"), w)
-        eq((r["deleted"], r["own_profile_kept"]), (1, True), f"{w}: deleting AI proposals keeps the player's own")
-        eq(r["preview"], {"ok": True, "sent": 5, "removed": 0, "asked": 0}, f"{w}: graphics settings only; the preview asks nothing")
-        eq(r["discard"], {"ok": True, "restored_own": True, "own_back": True, "again": False}, w)
+
+
+@test
+def research_proposals_on_disk():
+    for (dev, var), res in R.items():
+        s, w = res["research"]["store"], f"{dev}/{var}"
+        eq(s["same_second"], {"copies": 2, "own_kept": True}, f"{w}: two saves in one second, no copy overwritten")
+        eq((s["failed_write"], s["no_temp_left"]), ("2", True), f"{w}: a failed save leaves the previous profile")
+        eq(s["discard"], {"ok": True, "restored_own": True, "now": "first", "ai_copies_left": 0, "again": "not_ai"}, w)
+        eq(s["delete"], {"ok": True, "games": 3, "restored": 1, "failed": [], "counted_before": 3,
+                         "files": ["1.json", "3.json", "5.20261221-090000.bak"], "one_is_own": "one"},
+           f"{w}: AI files gone, the player's own back, an unreadable copy left alone")
+        eq(s["delete_unwritable"], {"ok": False, "failed": [6], "kept": True}, f"{w}: failures reported")
 
 
 @test

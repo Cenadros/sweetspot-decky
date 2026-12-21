@@ -1,7 +1,9 @@
 """'Research this game': Claude Code (the user's account) turns the discovered settings file into 4 profiles.
 
 Security: safe mode, no file or command tools (only WebSearch/WebFetch), empty working directory,
-session not saved. Only the game name, the engine and the graphics keys with their current values are sent.
+session not saved. What is sent is built once by payload(): the game's name and engine, the device, and recognised
+graphics settings with simple values, under their short names (never a section, registry path or account prefix).
+The preview shows exactly that request, and the research refuses to run if it changed since.
 Everything that comes back is validated: only keys that exist in the file and values of the same type are accepted.
 """
 import json
@@ -13,7 +15,9 @@ import subprocess
 import tempfile
 import time
 
-from . import device
+import hashlib
+
+from . import device, discovery
 from .i18n import tr
 
 PRESETS = ["bateria", "equilibrado", "rendimiento", "calidad"]
@@ -128,12 +132,13 @@ Reglas estrictas:
 Devuelve solo el JSON pedido."""
 
 
-def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeout: int = 600,
-        cancel=None) -> dict:
-    """Ask Claude Code. `cancel` (a threading.Event) stops the process when the player cancels or revokes."""
+def run(request: dict, home: str, gate, timeout: int = 600) -> dict:
+    """Ask Claude Code about one request (payload). The process starts through gate.unless_stopped and is killed, with
+    whatever it started, as soon as the gate is stopped (cancel or revoke) or after `timeout` seconds."""
     exe = claude_bin(home)
     if not exe:
         raise RuntimeError(tr("err.research.noClaude"))
+    prompt = prompt_for(request)
     cwd = tempfile.mkdtemp(prefix="ally-research-")
     try:
         cmd = [exe, "-p", "--safe-mode", "--no-session-persistence", "--model", "sonnet",
@@ -141,23 +146,25 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
                "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
         env = {k: v for k, v in os.environ.items() if not k.startswith("DECKY_")}
         env.update(HOME=home, USER=os.path.basename(home.rstrip("/")), PATH=f"{home}/.local/bin:/usr/bin:/bin")
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, cwd=cwd, env=env, start_new_session=True)  # its own group: see kill
-        prompt, t0 = build_prompt(name, engine, fmt, values), time.monotonic()
+        proc = gate.unless_stopped(lambda: subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd, env=env,
+            start_new_session=True))  # its own group: see the kill below
+        t0, pending = time.monotonic(), prompt
         while True:
             try:
-                stdout, stderr = proc.communicate(prompt, timeout=1)
+                stdout, stderr = proc.communicate(pending, timeout=1)
                 break
             except subprocess.TimeoutExpired:
-                prompt = None  # already written
-                if (cancel is not None and cancel.is_set()) or time.monotonic() - t0 > timeout:
+                pending = None  # already written
+                if gate.stopped or time.monotonic() - t0 > timeout:
                     try:  # Claude Code and whatever it started (tools keep the output open otherwise)
                         os.killpg(proc.pid, signal.SIGKILL)
                     except OSError:
                         proc.kill()
                     proc.communicate()
-                    raise RuntimeError(tr("err.research.cancelled") if cancel is not None and cancel.is_set()
-                                       else tr("err.research.noResponse"))
+                    raise RuntimeError(tr("err.research.cancelled") if gate.stopped else tr("err.research.noResponse"))
+        if gate.stopped:
+            raise RuntimeError(tr("err.research.cancelled"))
         r = subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
     finally:
         shutil.rmtree(cwd, ignore_errors=True)
@@ -181,26 +188,81 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
 # Whole words of the key (CamelCase and snake_case split), so "DirectionalShadow" or "PowerSave" are kept.
 _PRIVATE_WORDS = {"user", "username", "player", "playername", "account", "profile", "nick", "nickname", "name", "email",
                   "mail", "login", "steamid", "uid", "guid", "uuid", "token", "password", "passwd", "secret", "server",
-                  "host", "hostname", "address", "ip", "url", "uri", "path", "dir", "directory", "folder", "id"}
-_PRIVATE_VALUE = re.compile(r"\d{15,}|@|\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{8}-[0-9a-f]{4}-|https?:|www\.", re.I)
+                  "host", "hostname", "address", "ip", "url", "uri", "path", "dir", "directory", "folder", "id", "key",
+                  "apikey", "auth", "session", "save", "slot", "language", "locale", "region", "country", "mac"}
+# Anything that can point at a person, a machine or a place, in a key or a value
+_PRIVATE_TEXT = re.compile(r"\d{7,}|@|\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{8}-[0-9a-f]{4}-|https?:|www\.|[a-z]:[\\/]|"
+                           r"\\\\|(^|[\\/])(users|home|documents|appdata)([\\/]|$)", re.I)
+# Values that are a setting, not free text: numbers, on/off, registry numbers, a resolution or one short word
+_SAFE_VALUE = re.compile(r'"?(-?\d{1,6}(\.\d{1,6})?|true|false|on|off|yes|no|dword:[0-9a-f]{8}|qword:[0-9a-f]{16}|'
+                         r'hex(\(\w{1,2}\))?:[0-9a-f]{2}(,[0-9a-f]{2}){0,15}|\d{3,5}x\d{3,5}|[a-z][a-z0-9_]{0,19})"?', re.I)
+_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.\- ]{0,47}")
+
+
+def _words(text: str) -> list:
+    return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", text)]
 
 
 def _private_key(key: str) -> bool:
-    last = re.split(r"[|/\\]", str(key))[-1]
-    words = [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", last)]
+    words = _words(re.split(r"[|/\\]", str(key))[-1])
     return any(w in _PRIVATE_WORDS for w in words) or any(a + b in _PRIVATE_WORDS for a, b in zip(words, words[1:]))
 
 
-def safe_values(values: dict) -> dict:
-    """Only short settings values that can't identify the player: no paths, names, addresses, IDs or accounts."""
-    out = {}
-    for k, v in values.items():
-        v = str(v)
-        if (len(v) > 60 or "/" in v or "\\\\" in v or _PRIVATE_VALUE.search(v)
-                or _private_key(k)):
+def _label(fmt: str, key: str) -> str | None:
+    """The setting's short name, if it is a graphics setting that can be sent; None otherwise."""
+    if _PRIVATE_TEXT.search(str(key)):  # the whole key: a per-account or per-path section drops the setting
+        return None
+    label = discovery.key_name(fmt, str(key)).rpartition("|")[2].rpartition("\\")[2].strip()
+    sec = str(key).rpartition("/")[0] if fmt == "ini" else ""
+    if not _LABEL.fullmatch(label) or _private_key(label):
+        return None
+    if sec and discovery.NOT_GFX.search(sec.rpartition("/")[2]):  # [Audio] Quality is not a graphics setting
+        return None
+    if not (discovery.is_gfx(label) or sec.endswith("ScalabilityGroups")):
+        return None
+    return label
+
+
+def safe_name(name: str | None) -> str | None:
+    """The game's name without anything personal (a shortcut's name is the player's own text)."""
+    n = re.sub(r"\S*(@|https?:|www\.|[\\/])\S*|\d{7,}", " ", str(name or ""))
+    n = re.sub(r"\s+", " ", n).strip(" -_.")[:60]
+    return n or None
+
+
+def safe_values(values: dict, fmt: str = "ini") -> dict:
+    """{label: value} of the settings that may be sent (see payload)."""
+    return {s["label"]: s["value"] for s in payload("x", None, fmt, values, {"id": "-"})[0]["settings"]}
+
+
+def payload(name: str | None, engine: str | None, fmt: str, values: dict, dev: dict | None = None) -> tuple:
+    """(request, labels, removed). `request` is everything a research sends and the preview shows; `labels` maps each
+    label back to its key (kept here, never sent); `removed` counts the settings left out."""
+    dev = dev or device.detect()
+    seen, labels, settings = {}, {}, []
+    for k in sorted(values, key=str):
+        v = str(values[k])
+        label = _label(fmt, k)
+        if not label or len(v) > 40 or not _SAFE_VALUE.fullmatch(v) or _PRIVATE_TEXT.search(v):
             continue
-        out[k] = v
-    return out
+        n = seen[label] = seen.get(label, 0) + 1
+        if n > 1:  # two settings with the same short name: numbered, never told apart by their (private) prefix
+            label = f"{label} #{n}"
+        labels[label] = k
+        settings.append({"label": label, "value": v})
+    request = {"name": safe_name(name), "engine": safe_name(engine), "format": fmt, "device": dev.get("id"),
+               "settings": settings}
+    return request, labels, len(values) - len(settings)
+
+
+def digest(request: dict) -> str:
+    return hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def prompt_for(request: dict, dev: dict | None = None) -> str:
+    """The exact text sent: built only from the request."""
+    return build_prompt(request["name"] or "?", request.get("engine"), request["format"],
+                        {s["label"]: s["value"] for s in request["settings"]}, dev)
 
 
 def _same_type(cur: str, new: str) -> bool:
@@ -217,10 +279,11 @@ def _same_type(cur: str, new: str) -> bool:
     return True
 
 
-def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> tuple:
-    """Convert the response into a plugin profile. Returns (profile, number of dropped changes)."""
+def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict, labels: dict | None = None) -> tuple:
+    """Convert the response into a plugin profile. Returns (profile, number of dropped changes). `labels` (from payload)
+    maps the names that were sent back to the file's keys: an answer about anything else is dropped."""
     keys = set(spec["keys"])
-    shorts = short_names(spec["keys"])
+    shorts = {lb: k for lb, k in labels.items() if k in keys} if labels is not None else short_names(spec["keys"])
     dropped = 0
     presets = {}
     # readable text for each value, gathered from all profiles (stored in "options" to show «Alto» rather than «dword:…»)
@@ -229,13 +292,13 @@ def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> t
         for c in ((data.get("presets") or {}).get(k) or {}).get("changes") or []:
             if c.get("text"):
                 ck = str(c.get("key"))
-                opts.setdefault(ck if ck in keys else shorts.get(ck, ck), {})[str(c.get("value")).strip('"')] = str(c["text"])[:40]
+                opts.setdefault(shorts.get(ck, "") if labels is not None else ck if ck in keys else shorts.get(ck, ck), {})[str(c.get("value")).strip('"')] = str(c["text"])[:40]
     for k in PRESETS:
         src = (data.get("presets") or {}).get(k) or {}
         files, settings = [], {}
         for c in src.get("changes") or []:
             key, val = str(c.get("key", "")), str(c.get("value", ""))
-            key = key if key in keys else shorts.get(key, key)
+            key = shorts.get(key, "") if labels is not None else key if key in keys else shorts.get(key, key)
             if key not in keys or not _same_type(values.get(key, ""), val):
                 dropped += 1
                 continue

@@ -23,6 +23,34 @@ CONSENT_VERSION = 1
 DEFAULT_PROVIDER = "claude_code"
 
 
+class Cancelled(Exception):
+    """The research was cancelled or the consent revoked before the provider could start."""
+
+
+class Gate:
+    """One research's stop switch. Starting the provider (or saving its answer) and stopping take the same lock, so once
+    stop() returns nothing more is started or saved for that research, whichever thread does it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._stopped = False
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stopped = True
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped
+
+    def unless_stopped(self, fn):
+        """Run fn() only if not stopped, holding the lock so stop() waits for it to finish."""
+        with self._lock:
+            if self._stopped:
+                raise Cancelled()
+            return fn()
+
+
 class Provider(Protocol):
     id: str
     name: str
@@ -30,9 +58,9 @@ class Provider(Protocol):
     def available(self, home: str) -> bool:
         """Installed and usable on this device, without any network request."""
 
-    def run(self, request: dict, home: str, cancel: threading.Event | None = None) -> dict:
-        """Research one game. `request`: name, engine, format and the setting values that may be sent. Stops as soon as
-        `cancel` is set."""
+    def run(self, request: dict, home: str, gate: Gate) -> dict:
+        """Research one game. `request` is exactly what may be sent (advisor.research.payload). The provider starts its
+        work through gate.unless_stopped and stops as soon as gate.stopped is true."""
 
 
 class ClaudeCode:
@@ -44,10 +72,9 @@ class ClaudeCode:
         from . import research
         return bool(research.claude_bin(home))
 
-    def run(self, request: dict, home: str, cancel: threading.Event | None = None) -> dict:
+    def run(self, request: dict, home: str, gate: Gate) -> dict:
         from . import research
-        return research.run(request["name"], request.get("engine"), request["format"], request["values"], home,
-                            cancel=cancel)
+        return research.run(request, home, gate)
 
 
 PROVIDERS: dict[str, Provider] = {ClaudeCode.id: ClaudeCode()}
@@ -120,7 +147,8 @@ def grant(path: Path, consent_version: int, pid: str = DEFAULT_PROVIDER, now: Ca
         raise ValueError("unknown_provider")
     with _LOCK:
         data = load(path)
-        data.update(enabled=True, consent_version=CONSENT_VERSION, provider=pid, granted_at=int(now()))
+        data.update(enabled=True, consent_version=CONSENT_VERSION, provider=pid, granted_at=int(now()),
+                    generation=int(data.get("generation") or 0) + 1)
         data.pop("revoked_at", None)
         _save(path, data)
         return data
@@ -129,7 +157,7 @@ def grant(path: Path, consent_version: int, pid: str = DEFAULT_PROVIDER, now: Ca
 def revoke(path: Path, now: Callable[[], float] = time.time) -> dict:
     with _LOCK:
         data = load(path)
-        data.update(enabled=False, revoked_at=int(now()))
+        data.update(enabled=False, revoked_at=int(now()), generation=int(data.get("generation") or 0) + 1)
         _save(path, data)
         return data
 
@@ -169,6 +197,12 @@ def state(data: dict, home: str, running: int = 0) -> dict:
         # The notice about the old switch: until the player turns the research on or closes the notice
         "legacy_notice": bool(data.get("legacy_marker") and not on and not data.get("legacy_notice_closed")),
     }
+
+
+def current(path: Path, generation) -> bool:
+    """Still the same consent a research started under: not revoked, and not revoked and given again since."""
+    data = load(path)
+    return enabled(data) and data.get("generation") == generation
 
 
 def may_run(data: dict, home: str) -> str | None:

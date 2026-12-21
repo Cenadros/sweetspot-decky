@@ -57,6 +57,8 @@ ES = {
     "err.research.revoked": "Desactivaste la investigación con IA: he descartado su respuesta",
     "err.research.cancelled": "Investigación cancelada: no he guardado nada",
     "err.research.busy": "Ya hay otra investigación en curso; espera a que termine",
+    "err.research.changed": "Los ajustes del juego cambiaron desde la vista previa: revisa de nuevo qué se envía",
+    "err.research.running": "Hay una investigación en curso: cancélala antes",
     # Crash / stability reasons
     "crash.unrealReport": "se abrió el informe de errores de Unreal",
     "crash.wineDebugger": "Wine detectó un fallo del programa",
@@ -130,6 +132,8 @@ EN = {
     "err.research.revoked": "You turned AI research off: its answer was dropped",
     "err.research.cancelled": "Research cancelled: nothing was saved",
     "err.research.busy": "Another research is in progress; wait for it to finish",
+    "err.research.changed": "The game's settings changed since the preview: check again what is sent",
+    "err.research.running": "A research is in progress: cancel it first",
     "crash.unrealReport": "the Unreal crash reporter opened",
     "crash.wineDebugger": "Wine detected a program crash",
     "crash.windowsReport": "the Windows error reporter opened",
