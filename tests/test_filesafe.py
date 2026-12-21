@@ -106,7 +106,9 @@ def template_folders_only_when_named_so():
     words (real layouts: Documents/<Studio>/<Game>, Documents/My Games/<Game>, LocalLow/<Company>/<Game>)."""
     user = Path("/pfx/drive_c/users/steamuser")
     for rel in ("AppData/Local/Game/Templates/settings.ini", "AppData/Local/Game/Backup/2024/settings.ini",
-                "AppData/Local/Game/Default Settings/settings.ini", "Documents/Game/backups/config.ini"):
+                "AppData/Local/Game/Default Settings/settings.ini", "Documents/Game/backups/config.ini",
+                "Documents/Game/Backup_2023/settings.ini", "Documents/Game/Backup (1)/settings.ini",
+                "Documents/Game/Config.bak/settings.ini", "Documents/Game/settings_backup/settings.ini"):
         assert discovery.looks_template(user / rel, user / rel.split("/")[0]), rel
     for rel in ("Documents/Larian Studios/Divinity Original Sin 2 Definitive Edition/graphicSettings.lsx",
                 "Documents/My Games/OldWorld/settings.ini", "Documents/My Games/Original War/config.ini",
@@ -270,7 +272,8 @@ def several_files_all_written():
     eq(leftovers(d), [], "no temporary file or journal")
     man = json.loads((bdir / "manifest.json").read_text())
     eq([e["existed"] for e in man["files"]], [True, True, False, True])
-    assert filesafe.put_back(list(targets), bdir)
+    r = filesafe.put_back(list(targets), bdir)
+    eq((len(r["restored"]), r["failed"], r["missing"]), (4, [], []))
     eq(state()[d / "a.ini"], b"a=1\n", "the copy puts it back")
     assert not (d / "new/c.ini").exists() and (d / "gone.cfg").exists()
 
@@ -352,7 +355,10 @@ def an_unreadable_journal_is_set_aside_not_guessed():
     d = TMP / "badjournal"
     put(d / "journal.json", "{not json")
     eq(filesafe.recover(d / "journal.json")["rolled_back"], False)
-    assert not (d / "journal.json").exists() and (d / "journal.failed.json").exists(), "never blocks the game again"
+    assert not (d / "journal.json").exists() and len(list(d.glob("journal.failed-*.json"))) == 1, "never blocks again"
+    put(d / "journal.json", "{again")
+    filesafe.recover(d / "journal.json")
+    eq(len(list(d.glob("journal.failed-*.json"))), 2, "each failure kept")
     eq(filesafe.recover(d / "journal.json"), None)
 
 
@@ -370,7 +376,7 @@ def recovery_leaves_alone_what_the_player_changed_since():
         pass
     (d / "a.ini").write_bytes(b"a=player\n")
     r = filesafe.recover(d / "journal.json")
-    eq(r["rolled_back"], True)
+    eq((r["rolled_back"], r["clean"]), (True, False), "done, but the copy must stay: it holds the player's original")
     eq((d / "a.ini").read_bytes(), b"a=player\n", "the player's change stays")
     eq((d / "sub/b.json").read_bytes(), b'{"b": 1}', "ours is undone")
 
@@ -385,10 +391,59 @@ def recovery_never_recreates_an_uninstalled_game():
             filesafe.commit(targets, bdir, d / "journal.json")
     except Stop:
         pass
-    shutil.rmtree(d / "sub")
-    filesafe.recover(d / "journal.json")
-    assert not (d / "sub").exists(), "the uninstalled folder isn't made again"
+    shutil.rmtree(d / "sub")  # uninstalled, or on a card not mounted yet
+    r = filesafe.recover(d / "journal.json")
+    assert not (d / "sub").exists(), "the folder isn't made again"
     eq((d / "a.ini").read_bytes(), b"a=1\n")
+    eq((r["rolled_back"], r["clean"]), (False, False))
+    assert (d / "journal.json").exists(), "kept pending: the card may come back"
+    (d / "sub").mkdir()
+    (d / "sub/b.json").write_bytes(b'{"b": 2}')  # the card is back, with what the operation wrote
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"]), (True, True))
+    eq((d / "sub/b.json").read_bytes(), b'{"b": 1}')
+
+
+@test
+def an_unreadable_file_is_a_failure_not_a_change():
+    if os.geteuid() == 0:
+        return  # root reads anything
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("replace", n=3, exc=Stop(), after=True):
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except Stop:
+        pass
+    (d / "a.ini").chmod(0)
+    try:
+        r = filesafe.recover(d / "journal.json")
+    finally:
+        (d / "a.ini").chmod(0o644)
+    eq((r["rolled_back"], r["clean"]), (False, False))
+    assert (bdir / "manifest.json").exists()
+
+
+@test
+def a_source_that_vanishes_is_a_failed_write():
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        filesafe.commit({d / "a.ini": d / "nowhere.bak"}, bdir, d / "journal.json")
+        raise AssertionError("no failure")
+    except filesafe.Failed as f:
+        eq((f.code, f.rolled_back), ("write_failed", True))
+    eq(leftovers(d), [])
+
+
+@test
+def passive_play_never_adopts_a_template():
+    good = {"keys": ["a", "b", "c"], "template": False, "path": "settings.ini"}
+    tpl = {"keys": ["a", "b", "c", "d"], "template": True, "path": "DefaultSettings.ini"}
+    eq(discovery.passive_pick([tpl, good]), good)
+    eq(discovery.passive_pick([tpl]), None)
 
 
 @test

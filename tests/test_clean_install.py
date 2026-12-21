@@ -244,6 +244,20 @@ def a_journal_that_cant_be_recovered_never_blocks_the_game():
 
 
 @test
+def recovery_keeps_the_players_changes_and_the_copy():
+    for (dev, var), res in R.items():
+        eq(res["partial"]["played_after_interrupt"], {"rolled_back": True, "clean": False, "players_file_kept": True,
+                                                      "copy_kept": True, "restored": True}, f"{dev}/{var}")
+
+
+@test
+def pending_writes_recovered_at_plugin_start():
+    for (dev, var), res in R.items():
+        eq(res["partial"]["startup"], {"fresh_left": True, "recovered": True, "identical": True,
+                                       "journal_left": False}, f"{dev}/{var}")
+
+
+@test
 def operations_on_one_game_run_one_at_a_time():
     for (dev, var), res in R.items():
         eq(res["partial"]["concurrent"], {"ok": [True, True], "journal_left": False, "new_copies": 2,

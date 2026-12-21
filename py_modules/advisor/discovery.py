@@ -81,7 +81,21 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
         parts = p.relative_to(root).parts[skip:-1]
     except ValueError:
         return False
-    return any(re.sub(r"[\s_\-.]+", " ", x).strip().lower() in TEMPLATE_DIRS for x in parts)
+    return any(_template_dir(x) for x in parts)
+
+
+def _template_dir(name: str) -> bool:
+    """A folder named as a copy: its whole name (Templates, Backup, Defaults), a copy word with a number or date
+    (Backup_2023, Backup (1)), or a name ending in one (Config.bak, settings_backup)."""
+    n = re.sub(r"[\s_\-.()]+", " ", name).strip().lower()
+    if n in TEMPLATE_DIRS:
+        return True
+    w = re.findall(r"[a-z]+|\d+", n)
+    if not w:
+        return False
+    if w[-1] in ("bak", "backup", "backups"):
+        return True
+    return w[0] in TEMPLATE_DIRS and all(x.isdigit() for x in w[1:])
 
 
 def is_gfx(key: str) -> bool:
@@ -377,6 +391,13 @@ def is_weak(c: dict) -> bool:
 def settings_like(p: Path) -> bool:
     """By its name, a settings file: not the caches and saves that games keep in the same folder."""
     return bool(NAME_HINT.search(p.name)) and p.suffix.lower() not in (".cache", ".log", ".dmp", ".bak")
+
+
+def passive_pick(results: list):
+    """What a normal play session shows (learn(strict=True) at close): the first file that changed with enough
+    graphics settings, never a template or backup copy (a game may refresh one on its own; only Learn, where the
+    player changes the graphics on purpose, may show such a file is the one in use)."""
+    return next((c for c in results if not is_weak(c) and not c.get("template")), None)
 
 
 WAIT_CLOSES = 2  # times the game is played and closed before settling for a file that isn't the known one

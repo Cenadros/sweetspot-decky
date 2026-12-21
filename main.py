@@ -1889,6 +1889,9 @@ def _same_as_copy(appid: int, stamp: str, paths) -> bool:
     return True
 
 
+JOURNAL_QUIET_S = 60  # a journal this recent may be a write still in progress in another backend
+
+
 def _journal(appid: int) -> Path:
     """The record of a write in progress on the game's files (advisor/filesafe.py)."""
     return BACKUP_DIR / str(appid) / "journal.json"
@@ -1899,8 +1902,8 @@ def _recover(appid: int) -> dict | None:
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
     r = filesafe.recover(_journal(appid))
     if r:
-        decky.logger.info(f"Interrupted write of {appid} recovered: {r}")
-        if r["rolled_back"] and r["own_copy"] and r["copy"]:
+        decky.logger.info(f"Interrupted write of {appid}: {r}")
+        if r["clean"] and r["own_copy"] and r["copy"]:  # every file as in the copy: it would only be a duplicate
             shutil.rmtree(r["copy"], ignore_errors=True)
     return r
 
@@ -1915,10 +1918,12 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     bdir = BACKUP_DIR / str(appid) / stamp
     try:
         filesafe.commit(targets, bdir, _journal(appid), own_copy=own)
-    except filesafe.Failed as f:
+    except (filesafe.Failed, OSError) as f:
+        if not isinstance(f, filesafe.Failed):
+            f = filesafe.Failed("write_failed", str(f))
         if own and f.rolled_back:
             shutil.rmtree(bdir, ignore_errors=True)  # nothing changed: the copy would be the next Restore's target
-        raise
+        raise f
     return stamp
 
 
@@ -2725,6 +2730,24 @@ class Plugin:
         prefs[_situation()] = last["preset"]
         _set_last(appid, situ=prefs)
         return True
+
+    async def _recover_pending(self, running) -> list:
+        """At plugin start: writes cut short (the plugin or the console stopped) are undone for closed games. One at a
+        time with the game's other operations; a journal touched in the last minute may belong to a backend that is
+        still finishing it (a plugin reload): left for the game's next Optimize or Restore, like a running game's."""
+        done = []
+        for f in BACKUP_DIR.glob("*/journal.json") if BACKUP_DIR.exists() else []:
+            try:
+                a = int(f.parent.name)
+                if a in running or time.time() - f.stat().st_mtime < JOURNAL_QUIET_S:
+                    continue
+            except (ValueError, OSError):
+                continue
+            async with self.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock()):
+                if await asyncio.to_thread(_game_running, a):
+                    continue
+                done.append((a, await asyncio.to_thread(_recover, a)))
+        return done
 
     @_never_raises
     async def apply_graphics(self, appid: int, preset: str) -> dict:
@@ -3997,7 +4020,7 @@ class Plugin:
             # a file the game changed while playing is its own, if it really holds graphics settings
             # (a copy the game refreshes on its own, a template or backup, isn't its settings: only Learn, where the
             # player changes the graphics on purpose, may show that such a file is the one in use)
-            best = next((c for c in res if not discovery.is_weak(c) and not c.get("template")), None)
+            best = discovery.passive_pick(res)
             if not best:
                 hints = await asyncio.to_thread(_hints, appid, loc)
                 found = await asyncio.to_thread(discovery.discover, prefix, loc["install_dir"], hints)
@@ -4039,6 +4062,7 @@ class Plugin:
             _migrate_data()
         except Exception as e:
             decky.logger.error(f"Migrating saved data: {e}")
+        running = set()
         try:
             running = _running_appids()
             for f in LEARN_DIR.glob("*.orig.json") if LEARN_DIR.exists() else []:
@@ -4052,10 +4076,7 @@ class Plugin:
         try:
             # a write to a game's files cut short (the plugin or the console stopped): undone now if the game is closed,
             # else before the next Optimize or Restore of that game
-            for f in BACKUP_DIR.glob("*/journal.json") if BACKUP_DIR.exists() else []:
-                a = int(f.parent.name)
-                if a not in running:
-                    await asyncio.to_thread(_recover, a)
+            await self._recover_pending(running)
         except Exception as e:
             decky.logger.error(f"Recovering an interrupted write: {e}")
         try:

@@ -409,7 +409,7 @@ async def partial(p):
     r2 = await p.apply_graphics(a, "bateria")
     out["unreadable_journal"] = {"first": r.get("code"), "second_ok": bool(r2.get("ok")),
                                  "journal_left": m._journal(a).exists(),
-                                 "set_aside": (m._journal(a).parent / "journal.failed.json").exists()}
+                                 "set_aside": len(list(m._journal(a).parent.glob("journal.failed-*.json"))) == 1}
     r = await p.restore_last(a)
     r = r if not r.get("ok") else await p.restore_last(a)  # the second Optimize's copy, then the interrupted one's
     out["unreadable_journal"]["restore_ok"] = bool(r.get("ok"))
@@ -422,6 +422,25 @@ async def partial(p):
     for _ in rs:
         await p.restore_last(a)
     out["concurrent"]["identical"] = f.read_bytes() == original
+    # Interrupted, then the player changes the file in the game: recovery leaves it, and keeps the copy
+    copies = [c["stamp"] for c in m._backup_list(a)]
+    await attempt("interrupted_then_played", optimize, kind="interrupt")
+    played = f.read_bytes().replace(b"Low", b"Medium").replace(b"High", b"Medium") + b" "
+    f.write_bytes(played)
+    r = m._recover(a) or {}
+    out["played_after_interrupt"] = {"rolled_back": r.get("rolled_back"), "clean": r.get("clean"),
+                                     "players_file_kept": f.read_bytes() == played,
+                                     "copy_kept": len(m._backup_list(a)) == len(copies) + 1}
+    await p.restore_last(a)  # back to the player's settings through the copy kept
+    out["played_after_interrupt"]["restored"] = f.read_bytes() == original
+    # At plugin start: a fresh journal is left alone (another backend may still be writing), an old one is recovered
+    await attempt("interrupted_before_start", optimize, kind="interrupt")
+    early = await p._recover_pending(set())
+    old = time.time() - 600
+    os.utime(m._journal(a), (old, old))
+    late = await p._recover_pending(set())
+    out["startup"] = {"fresh_left": early == [] and True, "recovered": [x[0] for x in late] == [a],
+                      "identical": f.read_bytes() == original, "journal_left": m._journal(a).exists()}
     # A restore that fails: the optimized file stays, and so does the copy to go back to
     r = await p.apply_graphics(a, "bateria")
     out["restore_target"] = bool(r.get("ok"))
