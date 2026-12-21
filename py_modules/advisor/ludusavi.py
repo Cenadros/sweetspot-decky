@@ -44,6 +44,16 @@ def version() -> str:
     return _load().get("v", "")
 
 
+def status() -> dict:
+    """What Advanced settings shows: is there an index, which copy and with its licence. Reads files only."""
+    idx = _load()
+    n = len(idx.get("steam") or {})
+    lic = DATA.with_name("ludusavi-manifest.LICENSE")
+    fresh = bool(_stamp) and idx is not None and idx.get("v", "") and idx.get("v") == (_read(FRESH) or {}).get("v")
+    return {"present": n > 0, "entries": n, "version": idx.get("v", ""), "licence": lic.exists() and lic.stat().st_size > 0,
+            "copy": ("refreshed" if fresh else "bundled") if n else None}
+
+
 def norm(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 

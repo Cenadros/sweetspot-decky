@@ -215,5 +215,17 @@
     "/Script/Griffin.GfnUserSettingsPC/XeSSFGMode",
     "/Script/Griffin.GfnUserSettingsPC/DLSSSuperResolutionMode",
     "/Script/Griffin.GfnUserSettingsPC/DLSSFrameGenerationMode"
-  ]
+  ],
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware",
+      "adapter_test"
+    ],
+    "adapter_checked": false,
+    "checked_on": "rog_ally_x",
+    "checked_date": "2026-12-16",
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
+  }
 }

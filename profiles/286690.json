@@ -150,5 +150,14 @@
       "Muy alta": "Very high",
       "Activado": "On"
     }
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware"
+    ],
+    "adapter_checked": false,
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -127,7 +128,9 @@ Reglas estrictas:
 Devuelve solo el JSON pedido."""
 
 
-def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeout: int = 600) -> dict:
+def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeout: int = 600,
+        cancel=None) -> dict:
+    """Ask Claude Code. `cancel` (a threading.Event) stops the process when the player cancels or revokes."""
     exe = claude_bin(home)
     if not exe:
         raise RuntimeError(tr("err.research.noClaude"))
@@ -138,8 +141,24 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
                "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
         env = {k: v for k, v in os.environ.items() if not k.startswith("DECKY_")}
         env.update(HOME=home, USER=os.path.basename(home.rstrip("/")), PATH=f"{home}/.local/bin:/usr/bin:/bin")
-        r = subprocess.run(cmd, input=build_prompt(name, engine, fmt, values), capture_output=True, text=True,
-                           timeout=timeout, cwd=cwd, env=env)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, cwd=cwd, env=env, start_new_session=True)  # its own group: see kill
+        prompt, t0 = build_prompt(name, engine, fmt, values), time.monotonic()
+        while True:
+            try:
+                stdout, stderr = proc.communicate(prompt, timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                prompt = None  # already written
+                if (cancel is not None and cancel.is_set()) or time.monotonic() - t0 > timeout:
+                    try:  # Claude Code and whatever it started (tools keep the output open otherwise)
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError:
+                        proc.kill()
+                    proc.communicate()
+                    raise RuntimeError(tr("err.research.cancelled") if cancel is not None and cancel.is_set()
+                                       else tr("err.research.noResponse"))
+        r = subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
     finally:
         shutil.rmtree(cwd, ignore_errors=True)
     try:
@@ -158,12 +177,27 @@ def run(name: str, engine: str | None, fmt: str, values: dict, home: str, timeou
     return data
 
 
+# Settings whose name says they hold who the player is or where they connect: never sent, whatever the value.
+# Whole words of the key (CamelCase and snake_case split), so "DirectionalShadow" or "PowerSave" are kept.
+_PRIVATE_WORDS = {"user", "username", "player", "playername", "account", "profile", "nick", "nickname", "name", "email",
+                  "mail", "login", "steamid", "uid", "guid", "uuid", "token", "password", "passwd", "secret", "server",
+                  "host", "hostname", "address", "ip", "url", "uri", "path", "dir", "directory", "folder", "id"}
+_PRIVATE_VALUE = re.compile(r"\d{15,}|@|\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{8}-[0-9a-f]{4}-|https?:|www\.", re.I)
+
+
+def _private_key(key: str) -> bool:
+    last = re.split(r"[|/\\]", str(key))[-1]
+    words = [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", last)]
+    return any(w in _PRIVATE_WORDS for w in words) or any(a + b in _PRIVATE_WORDS for a, b in zip(words, words[1:]))
+
+
 def safe_values(values: dict) -> dict:
-    """Only short values without paths (nothing that could identify the user)."""
+    """Only short settings values that can't identify the player: no paths, names, addresses, IDs or accounts."""
     out = {}
     for k, v in values.items():
         v = str(v)
-        if len(v) > 60 or "/" in v or "\\\\" in v or re.search(r"\d{15,}", v):
+        if (len(v) > 60 or "/" in v or "\\\\" in v or _PRIVATE_VALUE.search(v)
+                or _private_key(k)):
             continue
         out[k] = v
     return out
@@ -235,7 +269,9 @@ def to_profile(appid: int, name: str, spec: dict, values: dict, data: dict) -> t
         "name": name,
         "device": device.detect()["id"],  # made for (and on) this device: no "check the resolution" notice
         "capture": spec,
-        "adapter_verified": True,
+        # A guess from the web, not a checked adapter: it goes through the same checks as a discovered file
+        "adapter_verified": False,
+        "provenance": {"source": "ai_research", "provider": "claude_code", "checked": False},
         "confidence": data.get("confidence", "baja"),
         "sources": [s for s in (data.get("sources") or []) if isinstance(s, str) and s.startswith("http")][:6],
         "research": {"at": time.strftime("%Y-%m-%d %H:%M"), "by": "Claude Code", "notes": str(data.get("notes") or "")[:400]},

@@ -206,5 +206,17 @@
   "menu_names": {
     "VIDEO MODEL Detalle": "Detalle de modelos",
     "VIDEO ZEFFECTS": "Humo y polvo"
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware",
+      "adapter_test"
+    ],
+    "adapter_checked": true,
+    "checked_on": "steam_deck_lcd",
+    "checked_date": "2026-12-16",
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }

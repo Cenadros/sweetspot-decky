@@ -211,25 +211,163 @@ async def one(p, name, files, decoys):
     return out
 
 
+class FakeProvider:
+    """Stands in for Claude Code: records each request, answers a fixed proposal. Never a process or the network."""
+    id, name = "claude_code", "Claude Code"
+
+    def __init__(self, installed=True, gate=None):
+        self.installed, self.gate, self.requests = installed, gate, []
+
+    def available(self, home):
+        return self.installed
+
+    def run(self, request, home, cancel=None):
+        self.requests.append(request)
+        if self.gate:
+            self.gate.wait(10)
+        self.cancelled = bool(cancel is not None and cancel.is_set())
+        keys = list(request["values"])
+        return {"confidence": "media", "sources": ["https://example.invalid/guide"],
+                "presets": {g: {"changes": [{"key": keys[0], "value": "Low", "label": "Sombras", "text": "Bajo"},
+                                            {"key": "NotInTheFile", "value": "1"}],
+                                "summary": "s", "tdp_w": 12, "target_fps": 60}
+                            for g in ("bateria", "equilibrado", "calidad")}}
+
+
 async def research_gate(p):
-    """The INI game with Claude Code present: without and with the hidden ia_local marker."""
+    """The optional AI research (U3): absent, old marker, no consent, consent with a simulated provider, revoked."""
+    import threading
     a = IDS["INI"]
-    m.RESEARCH_LOCAL.parent.mkdir(parents=True, exist_ok=True)
-    m.RESEARCH_LOCAL.touch()
-    no_claude = (await p.get_game(a))["research"]["available"]
-    m.RESEARCH_LOCAL.unlink()
-    m.research.claude_bin = lambda home: "/mock/claude"
+    ai = m.aiprovider
+    real = dict(ai.PROVIDERS)
+    f = FILES["INI"]
+    out = {}
+
+    async def look(tag):
+        g = await p.get_game(a)
+        st = await p.get_research_settings()
+        out[tag] = {"available": g["research"]["available"], "enabled": st["enabled"],
+                    "provider_available": st["provider_available"], "legacy_marker": st["legacy_marker"],
+                    "can_apply_graphics": g["can_apply_graphics"], "graphics": ((g.get("eval") or {}).get("caps") or {}).get("graphics", {}).get("status")
+                    if g.get("eval") else None}
+        return g
+
     try:
-        without = (await p.get_game(a))["research"]["available"]
+        ai.PROVIDERS["claude_code"] = FakeProvider(installed=False)
+        await look("absent")
+        out["absent_run"] = (await p.research_game(a, "INI")).get("code")
+
+        # The development builds' hidden file: noted, never consent (with or without Claude Code)
         m.RESEARCH_LOCAL.parent.mkdir(parents=True, exist_ok=True)
         m.RESEARCH_LOCAL.touch()
+        await look("marker_no_claude")
+        fake = FakeProvider()
+        ai.PROVIDERS["claude_code"] = fake
+        await look("marker_with_claude")
+        out["marker_run"] = (await p.research_game(a, "INI")).get("code")
+        m.RESEARCH_LOCAL.unlink()
+        await look("claude_no_consent")
+        out["no_consent_run"] = (await p.research_game(a, "INI")).get("code")
+
+        # A consent for an older dialog doesn't count
+        out["stale_grant"] = (await p.set_research(True, ai.CONSENT_VERSION - 1)).get("code")
+        await look("after_stale_grant")
+
+        # Granted: nothing is sent until a game is researched
+        blocked0, sent0, file0 = len(BLOCKED), len(fake.requests), sha(f)
+        out["grant"] = (await p.set_research(True, ai.CONSENT_VERSION))["enabled"]
+        out["grant_sent_nothing"] = len(fake.requests) == sent0 and len(BLOCKED) == blocked0
+        await look("granted")
+        events = []
+        real_emit = m.decky.emit
+
+        async def emit(*args):
+            events.append(args)
+        m.decky.emit = emit
         try:
-            marker = (await p.get_game(a))["research"]["available"]
+            r = await p.research_game(a, "INI")
+            out["granted_run"] = r.get("ok")
+            await asyncio.gather(*p._research.values(), return_exceptions=True)
+            req = fake.requests[-1]
+            out["request_keys"] = sorted(req)
+            out["request_has_path"] = any("/" in str(v) for v in req["values"].values()) or str(t.TMP) in json.dumps(req)
+            ev = json.loads(events[-1][3]) if events else {}
+            out["granted_result"] = {k: ev.get(k) for k in ("ok", "presets", "dropped")}
+            prof = json.loads((m.USER_PROFILES_DIR / f"{a}.json").read_text())
+            out["proposal"] = {"adapter_verified": prof["adapter_verified"], "provenance": prof.get("provenance"),
+                               "research": bool(prof.get("research"))}
+            out["proposal_applied_nothing"] = sha(f) == file0 and not (m._get_last(a) or {}).get("preset")
+            await look("with_proposal")
+            out["runs_counted"] = (await p.get_research_settings())["runs"]
+
+            # Turned off while running: the answer is dropped, nothing saved
+            gate = threading.Event()
+            slow = FakeProvider(gate=gate)
+            ai.PROVIDERS["claude_code"] = slow
+            (m.USER_PROFILES_DIR / f"{a}.json").unlink()
+            r = await p.research_game(a, "INI")
+            out["second_game_busy"] = (await p.research_game(IDS["JSON"], "JSON")).get("code") if r.get("ok") else None
+            for _ in range(100):
+                if slow.requests:
+                    break
+                await asyncio.sleep(0.01)
+            task = p._research.get(a)
+            await asyncio.to_thread(ai.revoke, m.RESEARCH_CONSENT)  # revoked while the provider answers
+            gate.set()
+            await asyncio.gather(task, return_exceptions=True)
+            ev = json.loads(events[-1][3]) if events else {}
+            out["revoked_midway"] = {"code": ev.get("code"), "saved": (m.USER_PROFILES_DIR / f"{a}.json").exists()}
+
+            # Turned off from settings while running: cancelled
+            await p.set_research(True, ai.CONSENT_VERSION)
+            gate2 = threading.Event()
+            ai.PROVIDERS["claude_code"] = FakeProvider(gate=gate2)
+            await p.research_game(a, "INI")
+            for _ in range(100):
+                if ai.PROVIDERS["claude_code"].requests:
+                    break
+                await asyncio.sleep(0.01)
+            off = await p.set_research(False)
+            gate2.set()
+            await asyncio.sleep(0.05)
+            ev = json.loads(events[-1][3]) if events else {}
+            out["revoke_cancels"] = {"enabled": off["enabled"], "code": ev.get("code"), "running": len(p._research),
+                                     "saved": (m.USER_PROFILES_DIR / f"{a}.json").exists(),
+                                     "provider_told": ai.PROVIDERS["claude_code"].cancelled}
         finally:
-            m.RESEARCH_LOCAL.unlink()
+            m.decky.emit = real_emit
+        await look("revoked")
+        out["revoked_run"] = (await p.research_game(a, "INI")).get("code")
+
+        # What would be sent, before asking: no request
+        n0 = len(fake.requests)
+        pv = await p.research_preview(a)
+        out["preview"] = {"ok": pv["ok"], "sent": pv["sent"], "removed": pv["removed"], "asked": len(fake.requests) - n0}
+
+        # Discarding one game's proposal brings back the player's own profile it had replaced
+        own = {"appid": a, "name": "INI", "presets": {}, "mine": True}
+        m.USER_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+        (m.USER_PROFILES_DIR / f"{a}.20261201-101010.bak").write_text(json.dumps(own))
+        (m.USER_PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "research": {"at": "x"}}))
+        d = await p.discard_research(a)
+        back = json.loads((m.USER_PROFILES_DIR / f"{a}.json").read_text())
+        out["discard"] = {**d, "own_back": back.get("mine") is True,
+                          "again": (await p.discard_research(a))["ok"]}  # the player's own is never discarded
+        (m.USER_PROFILES_DIR / f"{a}.json").unlink()
+
+        # Deleting the AI's proposals keeps the player's own profiles
+        m.USER_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+        (m.USER_PROFILES_DIR / "1999990.json").write_text(json.dumps({"appid": 1999990, "research": {"at": "x"}}))
+        (m.USER_PROFILES_DIR / "1999991.json").write_text(json.dumps({"appid": 1999991, "presets": {}}))
+        out["deleted"] = (await p.delete_research_results())["removed"]
+        out["own_profile_kept"] = (m.USER_PROFILES_DIR / "1999991.json").exists()
+        (m.USER_PROFILES_DIR / "1999991.json").unlink()
     finally:
-        m.research.claude_bin = lambda home: None
-    return {"marker_no_claude": no_claude, "claude_no_marker": without, "claude_with_marker": marker}
+        ai.PROVIDERS.clear()
+        ai.PROVIDERS.update(real)
+        m.RESEARCH_LOCAL.unlink(missing_ok=True)
+        m.RESEARCH_CONSENT.unlink(missing_ok=True)
+    return out
 
 
 def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False):
@@ -1888,6 +2026,7 @@ async def run():
     for _ in range(2 if VARIANT == "history" else 1):
         res["runs"].append({name: await one(p, name, FILES, decoys if name == "Decoy" else {}) for name in CASES})
     res["research"] = await research_gate(p)
+    res["install_info"] = await p.get_install_info()
     res["sessions"] = await sessions(p)
     res["partial"] = await partial(p)
     res["legacy_template"] = await legacy_template(p)

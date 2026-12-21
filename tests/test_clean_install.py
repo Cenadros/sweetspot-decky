@@ -308,16 +308,76 @@ def research_off_without_claude():
     for where, dev, var, run in every():
         assert not any(c["research_available"] for c in run.values()), where
     for (dev, var), res in R.items():
-        eq(res["research"]["marker_no_claude"], False, f"{dev}/{var}: marker, no Claude Code")
-        eq(res["research"]["claude_no_marker"], False, f"{dev}/{var}: Claude Code alone")
+        r = res["research"]
+        eq(r["absent"]["available"], False, f"{dev}/{var}: no Claude Code")
+        eq(r["absent_run"], "no_consent", f"{dev}/{var}: the backend refuses, not only the panel")
 
 
 @test
-def research_needs_the_hidden_marker():
-    """Characterisation, not a requirement: with Claude Code present, "Research" only appears with ia_local, a file
-    the published zip doesn't ship. The README promises it with Claude Code alone. Decision pending (U3)."""
+def research_needs_consent_not_the_old_marker():
+    """U3, owner's decision: the hidden ia_local file is migration data; only the player's consent turns it on."""
     for (dev, var), res in R.items():
-        eq(res["research"]["claude_with_marker"], True, f"{dev}/{var}")
+        r, w = res["research"], f"{dev}/{var}"
+        for tag in ("marker_no_claude", "marker_with_claude", "claude_no_consent", "after_stale_grant"):
+            eq((r[tag]["available"], r[tag]["enabled"]), (False, False), f"{w}: {tag}")
+        eq(r["marker_with_claude"]["legacy_marker"], True, f"{w}: the marker is noted for the notice")
+        eq((r["marker_run"], r["no_consent_run"]), ("no_consent", "no_consent"), f"{w}: refused by the backend")
+        eq(r["stale_grant"], "stale_consent", f"{w}: a consent for an older dialog doesn't count")
+
+
+@test
+def research_with_consent_sends_nothing_until_asked():
+    for (dev, var), res in R.items():
+        r, w = res["research"], f"{dev}/{var}"
+        eq((r["grant"], r["grant_sent_nothing"]), (True, True), f"{w}: turning it on sends nothing")
+        eq(r["granted"]["available"], True, w)
+        eq(r["granted_run"], True, w)
+        eq(r["request_keys"], ["engine", "format", "name", "values"], f"{w}: only what the dialog lists")
+        eq(r["request_has_path"], False, f"{w}: no paths")
+        eq(r["runs_counted"], 1, w)
+        eq(r["second_game_busy"], "busy", f"{w}: one research at a time")
+
+
+@test
+def research_result_is_a_proposal():
+    for (dev, var), res in R.items():
+        r, w = res["research"], f"{dev}/{var}"
+        eq(r["granted_result"], {"ok": True, "presets": 3, "dropped": 3}, f"{w}: keys not in the file are dropped")
+        eq(r["proposal"], {"adapter_verified": False, "research": True,
+                           "provenance": {"source": "ai_research", "provider": "claude_code", "checked": False}}, w)
+        eq(r["proposal_applied_nothing"], True, f"{w}: nothing written until the player applies it")
+
+
+@test
+def research_revoked_stops_and_drops():
+    for (dev, var), res in R.items():
+        r, w = res["research"], f"{dev}/{var}"
+        eq(r["revoked_midway"], {"code": "revoked", "saved": False}, w)
+        eq(r["revoke_cancels"], {"enabled": False, "code": "cancelled", "running": 0, "saved": False,
+                                  "provider_told": True}, f"{w}: the provider's process is stopped too")
+        eq((r["revoked"]["available"], r["revoked_run"]), (False, "no_consent"), w)
+        eq((r["deleted"], r["own_profile_kept"]), (1, True), f"{w}: deleting AI proposals keeps the player's own")
+        eq(r["preview"], {"ok": True, "sent": 5, "removed": 0, "asked": 0}, f"{w}: graphics settings only; the preview asks nothing")
+        eq(r["discard"], {"ok": True, "restored_own": True, "own_back": True, "again": False}, w)
+
+
+@test
+def install_info_tells_whether_the_index_is_there():
+    for (dev, var), res in R.items():
+        lu = res["install_info"]["ludusavi"]
+        eq(lu["present"], res["index_entries"] > 0, f"{dev}/{var}")
+        eq(lu["entries"], res["index_entries"], f"{dev}/{var}")
+        if var == "bare":
+            eq((lu["present"], lu["copy"]), (False, None), f"{dev}/{var}: starts without the index")
+
+
+@test
+def core_is_the_same_in_every_research_state():
+    for (dev, var), res in R.items():
+        r = res["research"]
+        states = {tag: (v["can_apply_graphics"], v["graphics"]) for tag, v in r.items()
+                  if isinstance(v, dict) and "can_apply_graphics" in v}
+        eq(len(set(states.values())), 1, f"{dev}/{var}: {states}")
 
 
 # ------------------------------------------------------------------ failures while writing

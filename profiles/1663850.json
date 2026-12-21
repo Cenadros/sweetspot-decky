@@ -115,5 +115,14 @@
       "Máxima calidad a 1080p; se espera que mantenga 60 fps, por lo que no se baja a 45.": "Maximum quality at 1080p; expected to hold 60 fps, so it isn't lowered to 45.",
       "Máxima": "Maximum"
     }
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware"
+    ],
+    "adapter_checked": false,
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }

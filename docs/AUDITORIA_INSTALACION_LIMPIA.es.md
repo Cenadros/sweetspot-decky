@@ -95,3 +95,32 @@ Pruebas: corte antes de confirmar, reversión cortada tras el primer archivo, re
 Limitaciones: la detección de plantillas es por palabras del nombre del archivo (*default*, *template*, *example*, *backup*, *old*…) y por carpetas con ese nombre exacto; un juego cuyo archivo real se llame así queda sin propuesta gráfica hasta usar Aprender (decisión aceptada: integridad antes que cobertura). Dos copias con los mismos ajustes, o dos archivos con la misma puntuación, escritos con menos de un minuto de diferencia quedan en abstención. Una detección débil (sea cual sea su versión) aún se olvida cuando la búsqueda espera al archivo que conoce el índice (comportamiento previo, sin escritura). Una operación interrumpida justo después de su última sustitución se deshace al recuperarla. Deshacer tras un fallo del registro no tiene su propia prueba de interrupción. Una copia provisional queda en disco mientras exista en la carpeta un diario apartado ilegible. No se ha probado en Python 3.11 local (lo cubre la CI) ni en consola física.
 
 **Pendiente de hardware.** Persistencia tras reiniciar el juego, FPS y vatios reales, navegación con mando, Panel de Control instalado, Deck LCD física. No hay línea base física conforme al protocolo A/B: la medición previa de Cyberpunk 2077 (13 W, 13,9 → 24,9 FPS) fue con 0.1.5 y una sola repetición.
+
+## U3 · Instalación pública frente a desarrollo (21-dic-2026)
+
+**Método.** Inspección del código y de `scripts/package.sh`, auditoría con `tools/audit_package.py` de un montaje simulado del paquete (mismos archivos que copia `package.sh`, licencia del índice sustituida por un marcador) y, en solo lectura, del ZIP de desarrollo que había en `out/` (20-dic). Ejecución de `tests/clean_env.py` importando el backend y todos sus módulos desde el paquete montado, sin red ni procesos (`tests/test_package.py`). No se instaló ni publicó nada, no se descargó el índice ni su licencia, no se ejecutó ninguna investigación real y no se usaron datos del jugador.
+
+**Inventario.**
+
+| Elemento | Dónde | Clase | Estado tras U3 |
+|---|---|---|---|
+| `dist/`, `main.py`, `plugin.json`, `package.json`, `LICENSE`, `py_modules/`, `profiles/` | paquete | distribuido | exigidos por `package.sh`; auditados |
+| Índice Ludusavi `ludusavi.json.gz` | generado al publicar (no está en Git) | distribuido, opcional para el núcleo | el plugin arranca sin él (variante `bare` y paquete sin índice); Ajustes avanzados mostrará si está |
+| Licencia `ludusavi-manifest.LICENSE` | descargada por `release.yml` | distribuido | **defecto corregido**: `package.sh` no la exigía; un ZIP local llevaba el índice sin licencia. Ahora la exige y la auditoría falla sin ella |
+| Copia refrescada del índice en `settings/ludusavi.json.gz` | temporizador de usuario `sweetspot-ludusavi` | exclusivo de desarrollo | solo existe en la consola del autor; el plugin no lo instala. Un usuario nuevo usa el índice del paquete |
+| Marcador `settings/ia_local` | creado a mano | exclusivo de desarrollo | **ya no activa nada**: dato de migración que solo muestra un aviso |
+| Consentimiento `settings/research.json` | creado por el jugador | opcional | versión del aviso, proveedor, fecha, número de investigaciones |
+| Claude Code (`~/.local/bin/claude`) | instalado por el jugador | opcional | se detecta sin red; ausente no cambia el núcleo |
+| ProtonDB, versiones de GitHub | red | opcional | ya documentados; sin red el núcleo sigue |
+| Perfiles del jugador, capturas, sesiones, copias | `settings/` | datos del jugador | nunca en el paquete (la auditoría lo comprueba) |
+| Atribuciones «Verificado en tu Ally X» / «en este equipo» | perfil 2446852746 | **defecto corregido** | sustituidas por «Comprobado en una ROG Ally X de pruebas»; cada perfil lleva `provenance` |
+
+**Permisos.** El paquete no lleva enlaces, setuid ni archivos escribibles por otros. El plugin no pide permisos nuevos en U3; la investigación lanza un proceso del usuario en su propio grupo, que se termina entero al cancelar o revocar.
+
+**Procedencia de perfiles.** `provenance` en cada perfil incluido: origen `bundled`, dispositivo para el que se eligieron los valores, alcance (`hardware` siempre; `edition` para accesos directos, que corresponden a una tienda concreta; `adapter_test` cuando la correspondencia entre archivo y menú se comprobó) y el dispositivo y fecha de la comprobación. Las propuestas de la IA llevan `provenance.source = ai_research`, `adapter_verified = false`, y pasan por las mismas comprobaciones de plantilla que un archivo descubierto.
+
+**Documentación.** El README decía que el plugin consulta el manifiesto de Ludusavi en GitHub: no es así, el índice va en el paquete. También decía que solo se envían los nombres de los ajustes: se envían con sus valores. Ambos corregidos en ES/EN.
+
+**Investigación opcional (decisión del propietario).** `py_modules/advisor/aiprovider.py` separa consentimiento y proveedor del motor; Claude Code es el único proveedor. El backend comprueba consentimiento y proveedor en `research_game`, no solo la interfaz. Simulado sin red: ausente, marcador antiguo con y sin Claude Code, sin consentimiento, consentimiento de un aviso anterior, autorizado (no envía nada al activar), revocado durante una investigación (respuesta descartada), revocado desde ajustes (proceso detenido), borrado de propuestas (conserva perfiles propios). En todos los casos el estado de gráficos y la posibilidad de aplicar no cambian.
+
+**Pendiente.** Interfaz de Ajustes avanzados y de la tarjeta del juego, tras validar el diseño (docs/design/u3). Comprobar en consola el aviso con mando. Validar el paquete real publicado (con el índice y la licencia descargados) cuando se autorice publicar.

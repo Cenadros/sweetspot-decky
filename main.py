@@ -92,7 +92,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -114,7 +114,12 @@ PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP 
 POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # real battery drain per game and profile
 # "Research this game" uses this console's Claude Code: only enabled if this file exists
 # (created by hand by the owner). The published build doesn't ship it, so it never uses anyone's account.
-RESEARCH_LOCAL = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "ia_local"
+RESEARCH_LOCAL = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "ia_local"  # development builds' hidden switch: now only migration data
+RESEARCH_CONSENT = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "research.json"  # the player's consent (advisor.aiprovider)
+
+
+def _research_consent() -> dict:
+    return aiprovider.migrate(RESEARCH_CONSENT, RESEARCH_LOCAL)
 CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # session history: duration, Proton, crashes
 SHORT_S = 60      # shorter than this: "closed right away"
 STABLE_S = 600    # 10 min without failures: that Proton version works
@@ -3223,10 +3228,13 @@ class Plugin:
             "fps_target": _fps_user(appid),  # None: Automatic FPS
             "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
             "research": {
-                "available": bool(RESEARCH_LOCAL.exists() and profile and profile.get("capture")
+                # Experimental and opt-in (U3): offered only with the player's consent and the provider installed
+                "available": bool(profile and profile.get("capture")
                                   and not _bundled_checked(appid)  # its result wouldn't be used
-                                  and research.claude_bin(str(HOME))),
+                                  and aiprovider.may_run(_research_consent(), str(HOME)) is None),
                 "running": appid in getattr(self, "_research", {}),
+                "started": getattr(self, "_research_t0", {}).get(appid),  # for the elapsed time
+                "busy_other": next((a for a in getattr(self, "_research", {}) if a != appid), None),
                 "done": (profile or {}).get("research"),
                 "confidence": (profile or {}).get("confidence") if (profile or {}).get("research") else None,
                 "sources": (profile or {}).get("sources") if (profile or {}).get("research") else None,
@@ -3553,14 +3561,104 @@ class Plugin:
             _obs_stale(int(appid))  # the power limit was written: what the panel saw before is old
         return True
 
+    async def get_install_info(self) -> dict:
+        """Advanced settings: optional data the install has (U3). The core works without any of it."""
+        return {"ludusavi": await asyncio.to_thread(ludusavi.status)}
+
+    async def get_research_settings(self) -> dict:
+        """Advanced settings: the optional AI research (off by default). Reads files only: no network."""
+        data = await asyncio.to_thread(_research_consent)
+        return aiprovider.state(data, str(HOME), running=len(getattr(self, "_research", {})))
+
+    async def set_research(self, enabled: bool, consent_version: int = 0) -> dict:
+        """Turn the research on (after the consent dialog) or off. Turning it on stores the choice and sends nothing;
+        turning it off also stops a research in progress and drops its result."""
+        try:
+            if enabled:
+                await asyncio.to_thread(aiprovider.grant, RESEARCH_CONSENT, int(consent_version))
+            else:
+                await asyncio.to_thread(aiprovider.revoke, RESEARCH_CONSENT)
+                for a in list(getattr(self, "_research", {})):
+                    await self.cancel_research(a)
+        except ValueError as e:
+            return {"ok": False, "code": str(e), "error": tr("err.research.staleConsent")}
+        return {"ok": True, **(await self.get_research_settings())}
+
+    async def delete_research_results(self) -> dict:
+        """Remove every proposal made by the AI research (and their earlier copies), keeping the player's own."""
+        def run():
+            n = 0
+            for f in USER_PROFILES_DIR.glob("*.json*"):
+                if not (f.name.endswith(".json") or f.name.endswith(".bak")):
+                    continue
+                try:
+                    if json.loads(f.read_text(encoding="utf-8")).get("research"):
+                        f.unlink()
+                        n += 1
+                except (OSError, ValueError):
+                    continue
+            return n
+        return {"ok": True, "removed": await asyncio.to_thread(run)}
+
+    async def research_preview(self, appid: int) -> dict:
+        """What a research of this game would send, before asking (no network, nothing stored)."""
+        prof = await asyncio.to_thread(_load_profile, int(appid))
+        spec = (prof or {}).get("capture")
+        if not spec:
+            return {"ok": False, "error": tr("err.noSettingsFileKnown")}
+        every = await asyncio.to_thread(_read_values, int(appid), spec)
+        values = research.safe_values(every)
+        return {"ok": True, "engine": spec.get("engine"), "keys": sorted(values), "sent": len(values),
+                "removed": len(every) - len(values), "device": device.detect()["id"]}
+
+    async def discard_research(self, appid: int) -> dict:
+        """Drop this game's AI proposal. If it had replaced a profile of the player's own, that one comes back."""
+        def run():
+            f = USER_PROFILES_DIR / f"{int(appid)}.json"
+            try:
+                if not json.loads(f.read_text(encoding="utf-8")).get("research"):
+                    return False, False
+            except (OSError, ValueError):
+                return False, False
+            f.unlink()
+            for b in sorted(USER_PROFILES_DIR.glob(f"{int(appid)}.*.bak"), reverse=True):
+                try:
+                    if json.loads(b.read_text(encoding="utf-8")).get("research"):
+                        continue
+                except (OSError, ValueError):
+                    continue
+                b.rename(f)  # the newest of the player's own
+                return True, True
+            return True, False
+        removed, restored = await asyncio.to_thread(run)
+        return {"ok": removed, "restored_own": restored}
+
+    async def close_research_notice(self) -> dict:
+        await asyncio.to_thread(aiprovider.close_legacy_notice, RESEARCH_CONSENT)
+        return await self.get_research_settings()
+
+    async def cancel_research(self, appid: int) -> dict:
+        task = getattr(self, "_research", {}).pop(int(appid), None)
+        if not task:
+            return {"ok": False}
+        task.cancel()
+        return {"ok": True}
+
     async def research_game(self, appid: int, name: str) -> dict:
-        """Run the Claude Code research in the background; notifies through the "research" event."""
+        """Research one game with the AI provider, in the background; notifies through the "research" event. Only with
+        the player's consent and on their request: the backend checks it, not only the panel."""
         appid = int(appid)
-        if not RESEARCH_LOCAL.exists():  # only on the owner's console (see RESEARCH_LOCAL)
-            return {"ok": False, "error": tr("err.researchDisabled")}
+        consent = await asyncio.to_thread(_research_consent)
+        why = aiprovider.may_run(consent, str(HOME))
+        if why:
+            return {"ok": False, "code": why,
+                    "error": tr("err.researchDisabled" if why == "no_consent" else "err.research.noClaude")}
+        prov = aiprovider.provider(consent.get("provider"))
         self._research = getattr(self, "_research", {})
         if appid in self._research:
             return {"ok": False, "error": tr("err.researchRunning")}
+        if self._research:  # one at a time: each one uses the player's quota
+            return {"ok": False, "code": "busy", "error": tr("err.research.busy")}
         prof = _load_profile(appid)
         spec = (prof or {}).get("capture")
         if not spec:
@@ -3568,11 +3666,19 @@ class Plugin:
         values = research.safe_values(await asyncio.to_thread(_read_values, appid, spec))
         if not values:
             return {"ok": False, "error": tr("err.cantReadSettings")}
+        request = {"name": name, "engine": spec.get("engine"), "format": spec["format"], "values": values}
+
+        stop = threading.Event()
 
         async def job():
             t0 = time.time()
+            res = None
             try:
-                data = await asyncio.to_thread(research.run, name, spec.get("engine"), spec["format"], values, str(HOME))
+                await asyncio.to_thread(aiprovider.count_run, RESEARCH_CONSENT)
+                data = await asyncio.to_thread(prov.run, request, str(HOME), stop)
+                if not aiprovider.enabled(await asyncio.to_thread(aiprovider.load, RESEARCH_CONSENT)):
+                    res = {"ok": False, "code": "revoked", "error": tr("err.research.revoked")}
+                    return  # turned off meanwhile: the answer is dropped
                 newp, dropped = research.to_profile(appid, name, spec, values, data)
                 if not newp["presets"]:
                     raise RuntimeError(tr("err.research.noValidChanges"))
@@ -3584,13 +3690,21 @@ class Plugin:
                 res = {"ok": True, "presets": len(newp["presets"]), "dropped": dropped,
                        "confidence": newp["confidence"], "secs": round(time.time() - t0)}
                 decky.logger.info(f"Research {appid} ({name}): {res}")
+            except asyncio.CancelledError:
+                stop.set()  # ends the provider's process too, not only the wait for it
+                res = {"ok": False, "code": "cancelled", "error": tr("err.research.cancelled")}
             except Exception as e:
-                res = {"ok": False, "error": str(e)[:200], "secs": round(time.time() - t0)}
+                res = {"ok": False, "code": "no_valid_changes" if str(e) == tr("err.research.noValidChanges")
+                       else aiprovider.classify_error(str(e)), "error": str(e)[:200], "secs": round(time.time() - t0)}
                 decky.logger.error(f"Research {appid}: {e}")
             finally:
                 self._research.pop(appid, None)
-            await decky.emit("ally_event", "research", appid, json.dumps(res, ensure_ascii=False))
+                self._research_t0.pop(appid, None)
+                if res is not None:
+                    await decky.emit("ally_event", "research", appid, json.dumps(res, ensure_ascii=False))
 
+        self._research_t0 = getattr(self, "_research_t0", {})
+        self._research_t0[appid] = int(time.time())
         self._research[appid] = asyncio.get_event_loop().create_task(job())
         return {"ok": True, "keys": len(values)}
 

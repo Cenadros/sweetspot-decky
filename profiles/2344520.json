@@ -1690,5 +1690,15 @@
       "Preajuste Alto (nunca Ultra) con FSR Calidad, limitado a 45 fps; extrapolado del Ally Z1E.": "High preset (never Ultra) with FSR Quality, capped to 45 fps; extrapolated from the Ally Z1E.",
       "FSR Calidad": "FSR Quality"
     }
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware",
+      "adapter_test"
+    ],
+    "adapter_checked": false,
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }

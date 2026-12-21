@@ -856,5 +856,17 @@
     "date": "2026-12-16",
     "how": "Each of the game's presets (Very low to Very high) picked in its menu, then the Graphics registry section read after wineserver flushed it."
   },
-  "mapping_verified": "2026-12-16, ROG Ally X: menu vs registry for every preset. TextureQuality 0-3 Bajo..Muy alto; TextureFiltering 0 Trilineal, 1-3 x2/x4/x8; ShadowQuality 0 Muy bajo, 1 Bajo, 3 Alto (2 Medio inferred); AmbientOcclusion 0 No, 1 SSAO, 2 HBAO+; SSR 0/1; LevelOfDetail, VehicleDetail (traffic), CrowdDetail, HairQuality 0-3 Muy bajo..Alto; ParticleLighting 0-3 Bajo..Muy alto. The game's own preset is not stored: single values are kept as written. Depth of field, upscaler and frame generation are not in the presets: left to the player."
+  "mapping_verified": "2026-12-16, ROG Ally X: menu vs registry for every preset. TextureQuality 0-3 Bajo..Muy alto; TextureFiltering 0 Trilineal, 1-3 x2/x4/x8; ShadowQuality 0 Muy bajo, 1 Bajo, 3 Alto (2 Medio inferred); AmbientOcclusion 0 No, 1 SSAO, 2 HBAO+; SSR 0/1; LevelOfDetail, VehicleDetail (traffic), CrowdDetail, HairQuality 0-3 Muy bajo..Alto; ParticleLighting 0-3 Bajo..Muy alto. The game's own preset is not stored: single values are kept as written. Depth of field, upscaler and frame generation are not in the presets: left to the player.",
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware",
+      "adapter_test"
+    ],
+    "adapter_checked": true,
+    "checked_on": "rog_ally_x",
+    "checked_date": "2026-12-16",
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
+  }
 }
