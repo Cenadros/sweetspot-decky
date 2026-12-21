@@ -140,8 +140,12 @@ def _research_request(appid: int, name: str) -> dict:
     values = _read_values(appid, spec)
     if not values:
         return {"ok": False, "code": "unreadable", "error": tr("err.cantReadSettings")}
+    try:  # the bundled file as shipped: the loaded profile also holds values learned or captured on the device
+        shipped = json.loads((PROFILES_DIR / f"{int(appid)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        shipped = None
     request, labels, removed = research.payload(name, spec.get("engine"), spec["format"], values,
-                                                known=research.known_options(prof))
+                                                known=research.known_options(shipped))
     return {"ok": True, "request": request, "labels": labels, "removed": removed, "spec": spec, "values": values}
 
 

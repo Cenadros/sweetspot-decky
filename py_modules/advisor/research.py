@@ -264,13 +264,27 @@ def safe_values(values: dict, fmt: str = "ini") -> dict:
     return {s["label"]: s["value"] for s in payload("x", None, fmt, values, {"id": "-"})[0]["settings"]}
 
 
+def checked_profile(profile: dict | None) -> bool:
+    """Positive evidence that a profile's values are real options of the game: shipped with the plugin
+    (provenance "bundled"), its adapter checked, and its mapping checked against the game's own menu. A discovered,
+    captured, learned or AI-made profile, or one without these marks, never qualifies."""
+    p = profile or {}
+    prov = p.get("provenance") or {}
+    return bool(not p.get("research") and p.get("adapter_verified") is True and prov.get("source") == "bundled"
+                and prov.get("adapter_checked") is True
+                and (p.get("mapping_verified") or p.get("menu_check") or p.get("checked")))
+
+
 def known_options(profile: dict | None) -> dict:
-    """{key: values} a checked profile of this game lists for each setting (never one made by the research)."""
+    """{key: values} a checked profile (checked_profile) lists for each setting; {} for any other. Pass the bundled
+    file as shipped, not a profile merged with what was learned or captured on the device."""
     out: dict = {}
-    if not profile or profile.get("research"):
+    if not checked_profile(profile):
         return out
     for pr in (profile.get("presets") or {}).values():
         for f in pr.get("files") or []:
+            if f.get("captured_at") or pr.get("captured_at") or pr.get("engine_auto"):
+                continue
             k = f.get("key")
             if k is None:
                 continue

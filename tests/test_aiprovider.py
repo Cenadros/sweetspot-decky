@@ -160,10 +160,45 @@ def words_only_when_they_are_graphics_options():
 
 @test
 def known_options_come_only_from_checked_profiles():
-    prof = {"presets": {"bateria": {"files": [{"key": "Video/FogQuality", "value": "Custom1",
-                                               "options": {"Custom2": "Personal"}}]}}}
-    eq(R.known_options(prof), {"Video/FogQuality": {"Custom1", "Custom2"}})
-    eq(R.known_options({**prof, "research": {"at": "x"}}), {}, "an AI proposal never vouches for a value")
+    """Codex review of 2119c3f: a value vouches for itself only with positive evidence (bundled, adapter checked,
+    mapping checked in the game's menu). Every other profile falls back to the closed list."""
+    files = [{"key": "Video/ShadowQuality", "value": "Alice", "options": {"Bob": "x"}}]
+    checked = {"adapter_verified": True, "mapping_verified": "menu, 2026-12-14",
+               "provenance": {"source": "bundled", "adapter_checked": True, "scope": ["hardware", "adapter_test"]},
+               "presets": {"bateria": {"files": files}}}
+    negatives = {
+        "codex_case": {"adapter_verified": False, "presets": {"a": {"files": files}}},
+        "discovered": {"capture": {"method": "auto"}, "_source": "auto", "presets": {"bateria": {"files": files}}},
+        "captured": {**checked, "presets": {"bateria": {"files": files, "captured_at": "2026-12-20"}}},
+        "learned": {**checked, "presets": {"bateria": {"files": files, "engine_auto": "Automático"}}},
+        "ai": {**checked, "research": {"at": "x"}},
+        "no_marks": {"adapter_verified": True, "presets": {"bateria": {"files": files}}},
+        "no_menu_check": {k: v for k, v in checked.items() if k != "mapping_verified"},
+        "not_bundled": {**checked, "provenance": {"source": "ai_research", "adapter_checked": True}},
+        "adapter_unchecked": {**checked, "adapter_verified": False,
+                              "provenance": {"source": "bundled", "adapter_checked": False}},
+    }
+    vals = {"Video/ShadowQuality": "Alice"}
+    for name, prof in negatives.items():
+        known = R.known_options(prof)
+        req, _, _ = R.payload("G", None, "ini", vals, {"id": "x"}, known=known)
+        assert "Alice" not in R.prompt_for(req), name
+        eq(req["settings"], [], name)
+    eq(R.known_options(checked), {"Video/ShadowQuality": {"Alice", "Bob"}})
+    req, _, _ = R.payload("G", None, "ini", vals, {"id": "x"}, known=R.known_options(checked))
+    assert "ShadowQuality = Alice" in R.prompt_for(req), "a checked profile's own option is sent"
+
+
+@test
+def bundled_profiles_that_vouch_for_values():
+    """Only the shipped profiles whose mapping was checked in the menu qualify (the rest use the closed list)."""
+    root = Path(__file__).resolve().parent.parent / "profiles"
+    ok = sorted(f.stem for f in root.glob("*.json") if R.checked_profile(json.loads(f.read_text(encoding="utf-8"))))
+    eq(ok, ["1817070", "2446852746", "2483190", "808910"], "adapter checked and mapping checked in the menu")
+    for f in root.glob("*.json"):
+        p = json.loads(f.read_text(encoding="utf-8"))
+        eq(R.checked_profile(p), bool(p.get("adapter_verified") and (p.get("mapping_verified") or p.get("menu_check")
+                                                                     or p.get("checked"))), f.name)
 
 
 @test
