@@ -140,6 +140,58 @@ def fifty_five_of_sixty_never_saves_power():
     eq(learn.classify({"fps": 58.5, "gpu": 60, "w": 14.5}, 60, 15, 30), "spare", "97 % counts as reached")
 
 
+
+@test
+def reached_is_apart_from_a_valid_measurement():
+    eq(E.REACHED_PCT, 97)
+    eq((E.reached(59, 60), E.reached(58, 60), E.reached(None, 60), E.reached(40, None)), (True, False, None, None))
+    a = E.assess(rec(fps=36))  # a valid measurement that didn't reach its target
+    eq((a["fps"]["ok"], E.reached(36, 40)), (True, False))
+
+
+def _pw(limit):
+    return {"source": "steam", "limit": limit, "pending": False}
+
+
+@test
+def observed_links_each_comparison_to_its_own_two_sessions():
+    s = [rec(at="2026-12-20 17:00", w=15.1, fps=40, low=35, ctx_both_power=_pw(15)),
+         rec(at="2026-12-20 19:00", w=13.9, fps=39, low=33, ctx_both_power=_pw(13)),
+         rec(at="2026-12-21 10:00", w=15.0, fps=40, ctx_both_power=_pw(15)),
+         rec(at="2026-12-21 12:00", w=12.0, fps=40, ctx_both_power=_pw(12), ctx_end_plugged=True)]
+    o = E.observed(s)
+    # newest pair first; the plugged session isn't comparable; a session already shown isn't paired again
+    eq([(c["trace"]["a"], c["trace"]["b"]) for c in o], [("2026-12-20 19:00", "2026-12-21 10:00")])
+    eq(o[0]["sids"], [E.sid(s[1]), E.sid(s[2])], "each comparison names its own two sessions")
+    c = o[0]
+    eq((c["limit"], c["w"], c["fps"], c["low"], c["delta_w"], c["pct_w"], c["confidence"]),
+       ([13, 15], [13.9, 15.0], [39, 40], [33, None], 1.1, 8, "high"))
+    two = E.observed(s[:2])  # the two sessions alone: their own comparison, with its numbers
+    eq((two[0]["trace"]["a"], two[0]["trace"]["b"], two[0]["delta_w"], two[0]["pct_w"]),
+       ("2026-12-20 17:00", "2026-12-20 19:00", -1.2, -8))
+
+
+@test
+def two_sessions_in_the_same_minute_stay_apart():
+    a = rec(at="2026-12-21 13:39", w=15.0, ctx_both_power=_pw(15))
+    b = rec(at="2026-12-21 13:39", w=12.0, ctx_both_power=_pw(12))
+    assert E.sid(a) != E.sid(b)
+    o = E.observed([a, b])
+    eq(o[0]["sids"], [E.sid(a), E.sid(b)])
+    eq(E.sids([a, dict(a), b]), [E.sid(a), E.sid(a) + "#1", E.sid(b)], "identical records by their order")
+
+
+@test
+def observed_never_pairs_equal_limits_or_other_contexts():
+    same = [rec(at="2026-12-20 17:00", ctx_both_power=_pw(15)), rec(at="2026-12-20 19:00", ctx_both_power=_pw(15))]
+    eq(E.observed(same), [], "the same limit isn't a difference")
+    other = [rec(at="2026-12-20 17:00", ctx_both_power=_pw(15)),
+             rec(at="2026-12-20 19:00", ctx_both_power=_pw(13), build="2")]
+    eq(E.observed(other), [], "another build")
+    opaque = [rec(at="2026-12-20 17:00", ctx_both_power=_pw(15), ctx_both_gfx={"state": "opaque"}),
+              rec(at="2026-12-20 19:00", ctx_both_power=_pw(13), ctx_both_gfx={"state": "opaque"})]
+    eq(E.observed(opaque), [], "graphics unknown, no trial")
+
 def run():
     failed = 0
     for f in TESTS:

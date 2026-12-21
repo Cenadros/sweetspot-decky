@@ -1,0 +1,140 @@
+// The Measure tab's presentation rules (src/measure.ts, block U2.1). Run: node --experimental-strip-types
+// tests/frontend/measure.test.ts (CI: the frontend job). Every key the module returns must exist in both languages.
+import { readFileSync } from "node:fs";
+import * as M from "../../src/measure.ts";
+
+let passed = 0, failed = 0;
+function test(name: string, f: () => void) {
+  try {
+    f();
+    passed++;
+    console.log(`ok    ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n${(e as Error).stack}`);
+  }
+}
+function eq(a: unknown, b: unknown, msg = "") {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+}
+
+const keys = (f: string) => new Set([...readFileSync(new URL(f, import.meta.url), "utf8").matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]));
+const ES = keys("../../src/i18n/es.ts"), EN = keys("../../src/i18n/en.ts");
+function known(k: string | null | undefined) {
+  if (!k) return;
+  if (!ES.has(k) || !EN.has(k)) throw new Error(`missing text ${k}`);
+}
+
+const ok = { ok: true, why: null };
+const ev = (fps: M.Use = ok, power: M.Use = { ok: true, why: null, confidence: "high" }, graphics: M.Use = ok): M.Ev =>
+  ({ observation: true, fps, power, graphics });
+const ses = (o: Partial<M.MeasureItem> = {}): M.MeasureItem =>
+  ({ kind: "ses", at: "2026-12-21 19:40", min: 18, fps: 59, w: 13.9, tgt: 60, reached: true, gk: "equilibrado", ev: ev(), ...o });
+
+// every reason evidence.py can give (docs/design/u2 screen 24), as the backend spells it
+const REASONS = ["short", "few_samples", "no_fps", "no_target", "mixed", "no_watts", "coverage", "changed:plugged",
+  "changed:power", "changed:unknown", "changed:fps_limit", "changed:goal", "changed:target", "changed:gfx",
+  "changed:goal,target,gfx", "limit_pending", "fps_limit_pending", "auto_tdp", "auto_unknown", "limit_unknown",
+  "player_changed", "graphics_unknown", "graphics_unconfirmed", "not_at_goal", "unreadable"];
+
+test("every backend reason has a text and a next step in both languages", () => {
+  for (const r of REASONS) {
+    const k = M.reasonKey(r)!;
+    known(k);
+    known(`${k}.next`);
+  }
+  known(M.reasonKey("changed:unknown", true));
+  known(`${M.reasonKey("changed:unknown", true)}.next`);
+});
+
+test("a changed reason shows the most telling key", () => {
+  eq(M.reasonKey("changed:power,plugged"), "r.changed.plugged");
+  eq(M.reasonKey("changed:gfx,goal"), "r.changed.goal");
+  eq(M.reasonKey("changed:unknown"), "r.changed.unknown");
+  eq(M.reasonKey("changed:unknown", true), "r.legacy", "an older session: no context was saved");
+});
+
+test("a valid session that reached its target has no warning", () => {
+  eq(M.rowWarn(ses()), null);
+});
+
+test("history only, missed target and a session's own power reason are row warnings", () => {
+  const h = M.rowWarn(ses({ ev: ev({ ok: false, why: "mixed" }), reached: null, tgt: null }));
+  eq(h, { key: "m3.row.history", vars: { why: "r.mixed" } });
+  eq(M.rowWarn(ses({ fps: 36, tgt: 40, reached: false })), { key: "m3.row.miss", vars: { fps: 36, tgt: 40 } });
+  const p = M.rowWarn(ses({ ev: ev(ok, { ok: false, why: "changed:plugged" }) }));
+  eq(p, { key: "m3.row.power", vars: { why: "r.changed.plugged" } });
+  for (const w of [h, p]) known(w!.key);
+  known("m3.row.miss");
+});
+
+test("valid and reached are apart: a valid session below the margin warns, it isn't history", () => {
+  const w = M.rowWarn(ses({ fps: 58, tgt: 60, reached: false }));
+  eq(w?.key, "m3.row.miss");
+});
+
+test("game-wide reasons are said once in the summary, never on each row", () => {
+  for (const why of ["no_watts", "graphics_unknown", "limit_unknown", "auto_unknown"])
+    eq(M.rowWarn(ses({ ev: ev(ok, { ok: false, why }) })), null, why);
+  eq(M.rowWarn(ses({ w: null, ev: ev(ok, { ok: false, why: "coverage" }) })), null, "no watts measured: nothing to compare");
+  eq(M.rowWarn(ses({ legacy: true, ev: ev(ok, { ok: false, why: "changed:unknown" }) })), null, "older session");
+});
+
+test("an unexpected close is a row warning with its minute", () => {
+  const w = M.rowWarn({ kind: "crash", at: "2026-12-21 19:40", min: 0.4 });
+  eq(w, { key: "m3.d.crash", vars: { n: 1 } });
+  known(w!.key);
+});
+
+test("each use of a session gives its reason and next step, or why it serves", () => {
+  const l = M.useLines(ses({ ev: ev(ok, { ok: false, why: "changed:plugged" }) }));
+  eq(l.map((x) => [x.use, x.ok, x.why, x.next]), [
+    ["fps", true, "m3.ok.fps", null],
+    ["power", false, "r.changed.plugged", "r.changed.plugged.next"],
+    ["graphics", true, "m3.ok.graphics", null],
+  ]);
+  const low = M.useLines(ses({ ev: ev(ok, { ok: true, why: null, confidence: "low" }) }));
+  eq(low[1].why, "m3.ok.power.low");
+  const old = M.useLines(ses({ legacy: true, ev: ev({ ok: true, why: null, attributed: true }) }));
+  eq(old[0].why, "m3.ok.fps.attributed");
+  for (const x of [...l, ...low, ...old]) {
+    known(x.why);
+    known(x.next);
+  }
+});
+
+test("the summary's verdict: all, some or none", () => {
+  eq([M.reachTone(3, 3), M.reachTone(2, 3), M.reachTone(0, 3), M.reachTone(0, 0)], ["ok", "some", "none", "none"]);
+});
+
+test("why there's no comparison", () => {
+  eq(M.noComparison([ses({ w: null })]), "no_watts");
+  eq(M.noComparison([ses({ ev: ev(ok, { ok: false, why: "graphics_unknown" }) })]), "graphics");
+  eq(M.noComparison([ses({ ev: ev(ok, { ok: false, why: "graphics_unknown" }) }), ses()]), "few");
+});
+
+test("a late answer for another game, priority or target is never shown", () => {
+  const view = M.viewKey(570, "equilibrado", 60);
+  eq(M.current(view, { appid: 570, goal: "equilibrado", fps: 60 }, 3, 3), true);
+  eq(M.current(view, { appid: 730, goal: "equilibrado", fps: 60 }, 3, 3), false, "another game");
+  eq(M.current(view, { appid: 570, goal: "bateria", fps: 60 }, 3, 3), false, "another priority");
+  eq(M.current(view, { appid: 570, goal: "equilibrado", fps: 40 }, 3, 3), false, "another target");
+  eq(M.current(view, { appid: 570, goal: "equilibrado", fps: 60 }, 2, 3), false, "a newer request is pending");
+  eq(M.current(view, null, 3, 3), false, "no echo from an older backend");
+});
+
+test("comparisons and rows are identified by their sessions, not by the minute", () => {
+  const c = { sids: ["s1", "s2"], trace: { a: "2026-12-21 13:39", b: "2026-12-21 13:39", context: {} } } as unknown as M.Observed;
+  eq(M.cmpId(c), "s1~s2");
+  const a = ses({ at: "2026-12-21 13:39", sid: "x1" }), b = ses({ at: "2026-12-21 13:39", sid: "x2" });
+  eq([M.rowId(a), M.rowId(b)], ["ses:x1", "ses:x2"], "two sessions saved in the same minute stay apart");
+  eq(M.rowId({ kind: "crash", at: "2026-12-21 13:39", min: 1 }), "crash:2026-12-21 13:39");
+});
+
+test("every Measure text exists in both languages", () => {
+  for (const k of ES) if (k.startsWith("m3.") || k.startsWith("r.")) known(k);
+  for (const k of EN) if (k.startsWith("m3.") || k.startsWith("r.")) if (!ES.has(k)) throw new Error(`only in en: ${k}`);
+});
+
+console.log(`\n${passed}/${passed + failed} passed`);
+if (failed) process.exit(1);

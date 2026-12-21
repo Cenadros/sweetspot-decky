@@ -630,6 +630,42 @@ def panel_power_only_while_its_observation_holds():
 
 
 @test
+def measure_reads_each_view_with_its_own_evidence():
+    """Block U2.1: what the Measure tab reads through get_sessions and energy_evidence. A clean install has nothing;
+    a game whose graphics are read counts sessions with FPS, with watts and comparable apart, reached apart from a
+    valid measurement, the history-only session outside every average, and one comparison at two limits linked to
+    its own two sessions; another target has none; older sessions count at their priority's automatic target and say
+    why they can't be compared; a game without a profile and a shortcut without watts keep FPS; a session too short
+    isn't kept. Every answer names the game, priority and target it belongs to."""
+    for (dev, var), res in R.items():
+        q, tag = res["measure_view"], f"{dev}/{var}"
+        for name in ("clean", "readable", "other_target", "legacy", "no_profile", "shortcut"):
+            assert q[name]["linked"] and q[name]["unique"], (tag, name)
+            ech = q[name]["echo"]
+            eq(ech[:3], ech[3:], f"{tag} {name}: both answers for the same view")
+        eq((q["clean"]["group"]["n"], q["clean"]["rows"], q["clean"]["observed"]), (0, [], []), tag)
+        r = q["readable"]
+        eq(r["group"], {"n": 3, "n_w": 3, "n_cmp": 2, "reached": 3, "reach_pct": 97, "n_hist": 1, "fps": 59.3,
+                        "w": 14.6}, tag)
+        eq(r["observed"], [["2026-12-21 17:05", "2026-12-21 19:40", [15, 13], [15.1, 13.9], [52, 51], -1.2, -8,
+                            "high"]], tag)
+        eq([x[6] for x in r["rows"]], [None, None, "changed:plugged", "mixed"], tag)
+        eq([x[5] for x in r["rows"]], [True, True, True, False], tag + ": valid measurement")
+        eq([x[3] for x in r["rows"]], [True, True, True, None], tag + ": reached, apart")
+        eq((q["other_target"]["group"]["n"], q["other_target"]["observed"]), (0, []), tag)
+        lg = q["legacy"]
+        eq((lg["group"]["n"], lg["group"]["reached"], [x[3] for x in lg["rows"]], [x[4] for x in lg["rows"]]),
+           (3, 2, [True, False, True], [True, True, True]), tag + ": older sessions")
+        eq([(x[5], x[6]) for x in lg["rows"]], [(True, "changed:unknown")] * 3,
+           tag + ": an older session counts for FPS and says its context (and reading counts) weren't saved")
+        eq(q["no_profile"]["observed"], [], tag)
+        sc = q["shortcut"]
+        eq((sc["group"]["n"], sc["group"]["n_w"], sc["group"]["w"], sc["observed"]), (2, 0, None, []), tag)
+        assert not q["short_kept"], tag
+        eq([x[0] for x in q["switch"]], [1999982, 3100000099], tag)
+
+
+@test
 def only_whole_sessions_at_this_target_count():
     """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
     for (dev, var), res in R.items():

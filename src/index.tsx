@@ -46,6 +46,7 @@ import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLin
 import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
+import * as M from "./measure";
 import {
   FaCheck,
   FaChevronDown,
@@ -278,7 +279,6 @@ const getCrashes = callable<[appid: number], Crashes>("get_crashes");
 type LiveWarn = { kind: string; title: string; body: string };
 const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("live_check");
 const addFps = callable<[appid: number, avg: number, low: number, n: number], boolean>("add_fps");
-const BASE_W = 6; // screen, RAM, SSD…: what the APU reading leaves out, when no battery use was measured
 
 
 function fmtHours(h: number): string {
@@ -462,7 +462,6 @@ function Content() {
   };
   const [autoMode, setAutoMode] = useState<boolean | null>(null);
   const [dev, setDev] = useState<Device | null>(deviceCache);
-  const [openRow, setOpenRow] = useState<string | null>(null); // the Measure tab's expanded session
   useEffect(() => {
     if (deviceCache) return;
     getDevice()
@@ -529,27 +528,6 @@ function Content() {
   };
 
   const qamVisible = useQuickAccessVisible();
-  // Measure tab: sessions at the current priority and FPS target, and the live session, refreshed every 30 s
-  useEffect(() => {
-    if (tab !== "medir" || !appid || !info || !qamVisible) return;
-    const goal = PRESETS[presetIdx];
-    const fps = (info as any).fps_target ?? goalFps(goal, dev);
-    let alive = true;
-    const load = () =>
-      Promise.all([getSessions(appid, goal, fps), getBattery(appid).catch(() => null)])
-        .then(([r, b]) => {
-          if (!alive || currentAppId() !== appid) return;
-          setSes(r);
-          if (b) setBattery(b);
-        })
-        .catch(() => {});
-    load();
-    const iv = setInterval(load, 30000);
-    return () => {
-      alive = false;
-      clearInterval(iv);
-    };
-  }, [tab, appid, presetIdx, (info as any)?.fps_target, dev, !!info, qamVisible]);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
@@ -589,7 +567,6 @@ function Content() {
       setMeasured(null);
       setLab({});
       setSes(null);
-      setOpenRow(null);
       setCrashes(null);
     }
     reload(id, id !== appid);
@@ -1432,175 +1409,16 @@ function Content() {
         </>
       )}
 
-      {tab === "medir" && (() => {
-        const live = ses?.live ?? null;
-        const grp = ses?.group ?? null;
-        const fullWh = battery?.full_wh ?? null;
-        const discharging = battery?.status === "Discharging";
-        const liveLeft = discharging && battery?.power_w && battery?.now_wh ? battery.now_wh / battery.power_w : null; // whole-device drain
-        const tgt = live?.target ?? recFps;
-        const hist = ses?.history ?? [];
-        const maxBar = Math.max(recFps ?? 0, ...(grp?.rows ?? []).map((r) => r.fps), 1);
-        return (
-          <>
-            <div className="aa-note aa-pad">
-              {t("m.setBy", { power: recTdp != null ? `${recTdp} W` : t("m.noLimit"), fps: recFps ?? "—" })}
-            </div>
-            {live && (
-              <div className="aa-card aa-pane">
-                <div className="aa-goal-h">
-                  <span className="aa-sub"><span className="aa-livedot" />{t("m.live.title")}</span>
-                  <span className="aa-goal-hint">{t("m.live.min", { n: live.min })}</span>
-                </div>
-                {live.fps != null ? (
-                  <div className="aa-stats">
-                    <Stat k={tgt ? t("m.fpsVs", { fps: tgt }) : "FPS"} v={String(Math.round(live.fps))} />
-                    {live.w != null && <Stat k={t("m.use")} v={`${Math.round(live.w)} W`} />}
-                    {live.temp != null && (
-                      <Stat k={live.tmax ? t("m.tempMax", { max: live.tmax }) : t("m.temp")} v={`${live.temp} °C`} />
-                    )}
-                  </div>
-                ) : (
-                  <div className="aa-note">{t("m.live.warming")}</div>
-                )}
-                <div className="aa-note">
-                  {[
-                    live.low != null ? t("m.live.low", { low: Math.round(live.low) }) : "",
-                    liveLeft != null ? t("m.live.left", { pct: battery?.pct ?? "—", h: fmtHours(liveLeft) }) : "",
-                    live.min < 5 ? t("m.live.saveAt") : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                </div>
-              </div>
-            )}
-            {grp && grp.n > 0 && recFps ? (
-              <div className="aa-card aa-pane">
-                <div className="aa-goal-h">
-                  <span className="aa-sub">{t("m.group.title", { fps: recFps, goal: PRESET_LABEL[preset] })}</span>
-                  <span className="aa-goal-hint">{t("m.group.n", { n: grp.n, min: grp.min })}</span>
-                </div>
-                <div className="aa-stats">
-                  <Stat k={t("m.fpsAvg")} v={String(Math.round(grp.fps ?? 0))} />
-                  <Stat k={t("m.useAvg")} v={grp.w != null ? `${Math.round(grp.w)} W` : "—"} />
-                  {grp.pct_h ? <Stat k={t("m.full")} v={fmtHours(100 / grp.pct_h)} /> : fullWh && grp.w ? <Stat k={t("m.full")} v={fmtHours(fullWh / (grp.w + BASE_W))} /> : null}
-                </div>
-                <div className="aa-sub2">{t("m.bars")}</div>
-                <div className="aa-bars">
-                  <span className="aa-bars-t" style={{ bottom: `${(recFps / maxBar) * 100}%` }} />
-                  {grp.rows.map((r, i) => (
-                    <i
-                      key={i}
-                      className={r.fps < recFps * 0.95 ? "aa-lo" : ""}
-                      style={{ height: `${Math.max(4, (r.fps / maxBar) * 100)}%` }}
-                    />
-                  ))}
-                </div>
-                <div className="aa-bars-x">
-                  {grp.rows.map((r, i) => (
-                    <span key={i}>
-                      {shortDate(r.at).split(" ")[0]} · {Math.round(r.fps)}
-                    </span>
-                  ))}
-                </div>
-                <div className="aa-note">
-                  {t("m.group.note")}
-                  {grp.min < 60 ? ` ${t("m.group.few", { min: grp.min })}` : ""}
-                </div>
-              </div>
-            ) : null}
-            {ses?.regress && (
-              <Notice tone="warn">
-                {t(ses.regress.w_after !== ses.regress.w_before ? "history.regressW" : "history.regress", {
-                  preset: PRESET_LABEL[ses.regress.preset as PresetKey] ?? ses.regress.preset,
-                  after: ses.regress.fps_after,
-                  before: ses.regress.fps_before,
-                  wb: ses.regress.w_before,
-                  wa: ses.regress.w_after,
-                })}{" "}
-                {t("history.regressHint")}
-              </Notice>
-            )}
-            <div className="aa-card aa-pane">
-              <div className="aa-goal-h">
-                <span className="aa-sub">{hist.length ? t("m.list.title") : t("m.empty.title")}</span>
-                {hist.length > 0 && <span className="aa-goal-hint">{t("m.list.hint")}</span>}
-              </div>
-              {hist.length === 0 ? (
-                <>
-                  <div className="aa-note">{t("m.empty.body")}</div>
-                  <div className="aa-note">{t("m.empty.hint")}</div>
-                </>
-              ) : (
-                <div className="aa-sesl">
-                  <div className="aa-sesr aa-sesh">
-                    <span>{t("m.col.date")}</span>
-                    <span>{t("m.col.setting")}</span>
-                    <span>{t("m.col.fps")}</span>
-                    <span>{t("m.col.use")}</span>
-                  </div>
-                  {hist.slice(0, 8).map((h, i, arr) => {
-                    const older = arr.slice(i + 1).find((x) => x.kind === "ses");
-                    const updated = h.kind === "ses" && h.build && older?.build && older.build !== h.build;
-                    const key = `${h.at}|${h.kind}`;
-                    const open = openRow === key;
-                    const goalT = "goal" in h ? h.target ?? null : h.target ?? (h.preset ? goalFps(h.preset as PresetKey, dev) : null);
-                    return (
-                      <div key={key} className="aa-sesb">
-                      <Focusable onActivate={() => setOpenRow(open ? null : key)} onClick={() => setOpenRow(open ? null : key)}>
-                        <div className="aa-sesr">
-                          <span>{shortDate(h.at)}</span>
-                          {h.kind === "crash" ? (
-                            <span className="aa-crash">{t("m.crashed")}</span>
-                          ) : (
-                            <span>
-                              {PRESET_LABEL[h.preset as PresetKey] ?? t("measure.noProfile")}
-                              {goalT ? ` · ${t("m.obj", { fps: goalT })}` : ""}
-                            </span>
-                          )}
-                          <span className={h.kind === "ses" && goalT && (h.fps ?? 0) < goalT * 0.95 ? "aa-warn-t" : ""}>
-                            {h.kind === "ses" ? Math.round(h.fps ?? 0) : "—"}
-                          </span>
-                          <span>
-                            {h.kind === "ses" && h.w != null ? `${dec(h.w)} W` : "—"} {open ? "⌄" : "›"}
-                          </span>
-                        </div>
-                      </Focusable>
-                        {open && (
-                          <div className="aa-sesd">
-                            {h.kind === "crash" ? (
-                              <>
-                                {h.min < 2
-                                  ? t("history.atSec", { n: Math.round(h.min * 60) })
-                                  : t("history.atMin", { n: Math.round(h.min) })}
-                                {h.tool ? ` ${t("history.withTool", { tool: toolLabel(h.tool) })}` : ""} ·{" "}
-                                {(h.reasons ?? []).map((x) => tx(x)).join("; ")}
-                                <DialogButton className="aa-secondary aa-mt" onClick={() => setTab("juego")}>
-                                  {t("m.seeCompat")}
-                                </DialogButton>
-                              </>
-                            ) : (
-                              [
-                                t("m.d.min", { n: h.min }),
-                                h.low != null ? t("m.d.low", { low: dec(h.low) }) : "",
-                                h.temp ? t("history.temp", { t: h.temp, max: h.tmax }) : "",
-                                h.bat != null ? t("m.d.bat", { pct: h.bat }) : t("history.pluggedIn"),
-                                updated ? t("history.afterUpdate") : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </>
-        );
-      })()}
+      {tab === "medir" && (
+        <MeasureTab
+          appid={appid}
+          goal={preset}
+          goalLabel={PRESET_LABEL[preset]}
+          fps={recFps}
+          active={qamVisible}
+          onCompat={() => setTab("juego")}
+        />
+      )}
 
       {tab === "juego" && (crashed || crashes?.works) && (
         <div className="aa-card aa-pane">
@@ -2256,6 +2074,430 @@ function Notice({ tone, children }: { tone: "warn" | "info"; children: React.Rea
   );
 }
 
+// ------------------------------------------------------------------ Measure (block U2.1)
+// Summary, observed differences, compact history and each session's detail. Evidence and thresholds come from the
+// backend (get_sessions, energy_evidence); src/measure.ts picks what each row shows. Read-only: nothing here writes
+// settings, changes power or starts a trial.
+type MeasureSessions = Omit<Sessions, "history" | "group" | "live"> & {
+  appid?: number; goal?: string | null; fps?: number | null;
+  history?: M.MeasureItem[];
+  group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number }) | null;
+  live: (NonNullable<Sessions["live"]> & { warmup_min?: number; save_min?: number }) | null;
+};
+type MeasureEvidence = { appid?: number; goal?: string | null; fps?: number | null; observed?: M.Observed[] };
+const getMeasure = callable<[appid: number, goal: string, fps: number | null], MeasureSessions>("get_sessions");
+const getEvidence = callable<[appid: number, goal: string, fps: number | null], MeasureEvidence>("energy_evidence");
+
+/** "Today, 19:40" from a session's "YYYY-MM-DD HH:MM". */
+function sesDate(at: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(at);
+  if (!m) return at;
+  return copyDate(new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() / 1000);
+}
+/** A reason's text, or a plain "unrecognized" for a code this version doesn't know. */
+function reasonText(key: string | null, code?: string | null): string {
+  if (!key) return "";
+  const s = t(key as any);
+  return s === key ? t("m3.r.other", { code: code ?? key }) : s;
+}
+const cap1 = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const watts = (n: number) => dec(n);
+
+function Verdict({ tone, children }: { tone: "ok" | "warn" | "no"; children: React.ReactNode }) {
+  const Icon = tone === "ok" ? FaCheck : tone === "warn" ? FaExclamationTriangle : FaInfoCircle;
+  return (
+    <div className={`aa-m3-v aa-m3-${tone}`}>
+      <Icon size={13} />
+      <span>{children}</span>
+    </div>
+  );
+}
+function KV({ rows }: { rows: [string, string][] }) {
+  return (
+    <div className="aa-m3-kv">
+      {rows.map(([k, v]) => (
+        <Fragment key={k}>
+          <span>{k}</span>
+          <span>{v}</span>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+function ConfChip({ c }: { c: "high" | "low" }) {
+  return (
+    <span className="aa-m3-chips">
+      <span className="aa-m3-obs">{t("m3.obs")}</span>
+      <span className={`aa-m3-conf aa-m3-conf-${c}`}>{t(c === "high" ? "m3.conf.high" : "m3.conf.low")}</span>
+    </span>
+  );
+}
+const deltaText = (d: number) => (d < 0 ? t("m3.less", { n: watts(-d) }) : d > 0 ? t("m3.more", { n: watts(d) }) : t("m3.same"));
+
+type MView = { kind: "ses"; id: string } | { kind: "cmp"; id: string } | null;
+
+function MeasureTab({
+  appid, goal, goalLabel, fps, active, onCompat,
+}: { appid: number; goal: string; goalLabel: string; fps: number | null; active: boolean; onCompat: () => void }) {
+  const key = M.viewKey(appid, goal, fps);
+  const [ses, setSes] = useState<{ key: string; d?: MeasureSessions; err?: boolean } | null>(null);
+  const [evd, setEvd] = useState<{ key: string; d?: MeasureEvidence; err?: boolean } | null>(null);
+  const [view, setView] = useState<MView>(null);
+  const [back, setBack] = useState<string | null>(null); // the row to focus again when coming back from a detail
+  const seq = useRef({ s: 0, e: 0 });
+  const viewRef = useRef(key);
+  viewRef.current = key;
+
+  const loadSes = () => {
+    const n = ++seq.current.s;
+    const k = key;
+    getMeasure(appid, goal, fps)
+      .then((d) => {
+        // a late answer for another game, priority or target is dropped, never shown
+        if (M.current(viewRef.current, d, n, seq.current.s)) setSes({ key: k, d });
+      })
+      .catch(() => {
+        // a failed refresh keeps what is on screen: the error is only for a view with nothing loaded yet
+        if (n === seq.current.s && viewRef.current === k) setSes((p) => (p?.key === k && p.d ? p : { key: k, err: true }));
+      });
+  };
+  const loadEv = () => {
+    const n = ++seq.current.e;
+    const k = key;
+    getEvidence(appid, goal, fps)
+      .then((d) => {
+        if (M.current(viewRef.current, d, n, seq.current.e)) setEvd({ key: k, d });
+      })
+      .catch(() => {
+        if (n === seq.current.e && viewRef.current === k) setEvd((p) => (p?.key === k && p.d ? p : { key: k, err: true }));
+      });
+  };
+  useEffect(() => {
+    setView(null);
+    setBack(null);
+  }, [key]);
+  useEffect(() => {
+    if (!active) return;
+    loadSes();
+    loadEv();
+    const iv = setInterval(() => {
+      loadSes();
+      loadEv();
+    }, 30000);
+    return () => clearInterval(iv);
+  }, [key, active]);
+
+  const s = ses?.key === key ? ses : null;
+  const e = evd?.key === key ? evd : null;
+  if (!s || (!s.d && !s.err)) {
+    return (
+      <div className="aa-card aa-pane">
+        <div className="aa-note">{t("m3.loading")}</div>
+        <Spinner style={{ width: "24px", margin: "auto" }} />
+      </div>
+    );
+  }
+  if (s.err || !s.d) {
+    return (
+      <div className="aa-card aa-pane aa-m3-warnb">
+        <div className="aa-sub">{t("m3.err.title")}</div>
+        <div className="aa-note">{t("m3.err.body")}</div>
+        <DialogButton className="aa-secondary" onClick={() => { setSes(null); loadSes(); loadEv(); }}>
+          {t("m3.retry")}
+        </DialogButton>
+      </div>
+    );
+  }
+  const d = s.d;
+  const hist = d.history ?? [];
+  const grp = d.group ?? null;
+  const live = d.live ?? null;
+  const pct = grp?.reach_pct ?? 97;
+  const observed = e?.d?.observed ?? [];
+  const goBack = () => setView(null);
+
+  // ---- a comparison's detail (screen 03)
+  if (view?.kind === "cmp") {
+    const c = observed.find((x) => M.cmpId(x) === view.id);
+    if (c) {
+      const [la, lb] = c.limit;
+      return (
+        <Focusable className="aa-m3" onCancelButton={goBack} onCancelActionDescription={t("m3.back")}>
+          <DialogButton className="aa-secondary" preferredFocus onClick={goBack}>{t("m3.back")}</DialogButton>
+          <div className="aa-card aa-pane">
+            <div className="aa-sub">{t("m3.cmp.title")}</div>
+            <ConfChip c={c.confidence} />
+            <div className="aa-m3-strong">
+              {t(c.pct_w ? "m3.cmp.sum" : "m3.cmp.sum0", {
+                wa: watts(c.w[0]), wb: watts(c.w[1]), d: deltaText(c.delta_w), pct: Math.abs(c.pct_w ?? 0),
+                fa: Math.round(c.fps[0]), fb: Math.round(c.fps[1]),
+              })}
+            </div>
+            <KV rows={[
+              [t("m3.cmp.a"), t("m3.cmp.when", { date: sesDate(c.trace.a), l: la })],
+              [t("m3.cmp.b"), t("m3.cmp.when", { date: sesDate(c.trace.b), l: lb })],
+            ]} />
+            <div className="aa-m3-cmp">
+              <span />
+              <span>{t("m3.cmp.a")}</span>
+              <span>{t("m3.cmp.b")}</span>
+              {([
+                [t("m3.cmp.k.limit"), `${la} W`, `${lb} W`],
+                [t("m3.cmp.k.apu"), `${watts(c.w[0])} W`, `${watts(c.w[1])} W`],
+                [t("m3.cmp.k.fps"), String(Math.round(c.fps[0])), String(Math.round(c.fps[1]))],
+                ...(c.low[0] != null && c.low[1] != null
+                  ? [[t("m3.cmp.k.low"), String(Math.round(c.low[0])), String(Math.round(c.low[1]))]]
+                  : []),
+              ] as string[][]).map((r) => (
+                <Fragment key={r[0]}>
+                  <span>{r[0]}</span>
+                  <span>{r[1]}</span>
+                  <span>{r[2]}</span>
+                </Fragment>
+              ))}
+            </div>
+            <div className="aa-note">{t(c.confidence === "high" ? "m3.conf.high.body" : "m3.conf.low.body")}</div>
+            <div className="aa-note">{t("m3.obsNote")}</div>
+          </div>
+        </Focusable>
+      );
+    }
+  }
+
+  // ---- a session's detail (screens 06 and 07)
+  if (view?.kind === "ses") {
+    const h = hist.find((x) => x.kind === "ses" && M.rowId(x) === view.id);
+    if (h) {
+      const ev = h.ev;
+      const lines = M.useLines(h);
+      const tgt = h.tgt ?? null;
+      return (
+        <Focusable className="aa-m3" onCancelButton={goBack} onCancelActionDescription={t("m3.backHist")}>
+          <DialogButton className="aa-secondary" preferredFocus onClick={goBack}>{t("m3.backHist")}</DialogButton>
+          <div className="aa-card aa-pane">
+            <div className="aa-sub">{t("m3.d.title", { date: sesDate(h.at) })}</div>
+            <KV rows={[
+              [t("m3.d.played"), t("m3.live.minV", { n: h.min })],
+              [h.fps_n ? t("m3.d.fps", { n: h.fps_n }) : t("m3.d.fps0"),
+                h.fps == null ? "—" : tgt ? t("m3.v.fps", { fps: Math.round(h.fps), tgt }) : String(Math.round(h.fps))],
+              ...(h.low != null ? [[t("m3.d.low"), String(Math.round(h.low))] as [string, string]] : []),
+              [h.apu_n ? t("m3.d.apu", { n: h.apu_n }) : t("m3.d.apu0"), h.w != null ? `${watts(h.w)} W` : t("m3.v.noApu")],
+              [t("m3.d.bat"), h.bat != null ? `${h.bat} %` : h.ctx0?.plugged || ev?.power.why?.includes("plugged") ? t("m3.d.batPlug") : t("m3.d.batNo")],
+            ]} />
+            {h.w != null && <div className="aa-note">{t("m3.d.apuNote")}</div>}
+            {ev && (ev.fps.ok ? (
+              <>
+                <Verdict tone="ok">{t("m3.v.valid")}</Verdict>
+                {h.reached != null && tgt ? (
+                  <Verdict tone={h.reached ? "ok" : "warn"}>
+                    {t(h.reached ? "m3.v.reached" : "m3.v.missed", { fps: Math.round(h.fps ?? 0), tgt, pct })}
+                  </Verdict>
+                ) : null}
+              </>
+            ) : (
+              <Verdict tone="no">{t("m3.v.invalid")}</Verdict>
+            ))}
+          </div>
+          {lines.length > 0 && (
+            <div className="aa-card aa-pane">
+              <div className="aa-sub">{t("m3.uses")}</div>
+              {lines.map((l) => {
+                const code = ({ fps: ev?.fps.why, power: ev?.power.why, graphics: ev?.graphics.why } as any)[l.use];
+                return (
+                  <div key={l.use} className="aa-m3-use">
+                    <span className={l.ok ? "aa-m3-ok" : "aa-m3-no"}>{l.ok ? <FaCheck size={12} /> : <FaInfoCircle size={12} />}</span>
+                    <div>
+                      <div className="aa-m3-usen">
+                        <span>{t(`m3.use.${l.use}` as any)}</span>
+                        <b>{t(l.ok ? "m3.yes" : "m3.no")}</b>
+                      </div>
+                      <div className="aa-note">{l.ok ? t(l.why as any) : `${cap1(reasonText(l.why, code))}.`}</div>
+                      {!l.ok && l.next && <div className="aa-m3-next">{t("m3.next", { s: reasonText(l.next, code) })}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Focusable>
+      );
+    }
+  }
+
+  // ---- the tab (screens 01, 02, 04, 05, 08, 09)
+  const inGroup = hist.filter((h) => h.kind === "ses" && h.gk === goal && h.tgt === fps);
+  const sessions = hist.filter((h) => h.kind === "ses");
+  const open = (v: MView, rowKey: string) => {
+    setBack(rowKey);
+    setView(v);
+  };
+  return (
+    <div className="aa-m3">
+      {live && (
+        <div className="aa-card aa-pane">
+          <div className="aa-goal-h">
+            <span className="aa-sub"><span className="aa-livedot" />{t("m3.live.title")}</span>
+            <span className="aa-goal-hint">{t("m3.live.chip")}</span>
+          </div>
+          <KV rows={[
+            [t("m3.live.min"), t("m3.live.minV", { n: live.min })],
+            [t("m3.live.fps"), live.fps != null ? (live.target ? t("m3.v.fps", { fps: Math.round(live.fps), tgt: live.target }) : String(Math.round(live.fps))) : t("m3.live.warming")],
+            [t("m3.k.apu"), live.w != null ? `${watts(live.w)} W` : live.min < (live.warmup_min ?? 4) ? t("m3.live.apuFrom", { n: live.warmup_min ?? 4 }) : t("m3.v.noApu")],
+            ...(live.temp != null ? [[t("m3.live.temp"), `${live.temp} °C`] as [string, string]] : []),
+          ]} />
+          <div className="aa-note">{t("m3.live.note", { w: live.warmup_min ?? 4, s: live.save_min ?? 5 })}</div>
+        </div>
+      )}
+      {sessions.length === 0 && !live ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("m3.sum.title")}</div>
+          <div className="aa-note aa-m3-body">{t("m3.empty.body")}</div>
+          <div className="aa-note">{t("m3.empty.hint")}</div>
+        </div>
+      ) : grp && grp.n > 0 && fps ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("m3.sum.title")}</div>
+          <div className="aa-note">{t("m3.sum.goal", { fps, min: grp.min })}</div>
+          {(() => {
+            const r = grp.reached ?? 0;
+            const tone = M.reachTone(r, grp.n);
+            return (
+              <Verdict tone={tone === "ok" ? "ok" : "warn"}>
+                {tone === "ok"
+                  ? t("m3.reach.ok", { r, n: grp.n, pct })
+                  : tone === "some"
+                    ? t("m3.reach.some", { r, n: grp.n, m: grp.n - r })
+                    : t("m3.reach.none", { n: grp.n, pct })}
+              </Verdict>
+            );
+          })()}
+          <div className="aa-m3-sum">
+            <span>{t("m3.k.fps")}</span>
+            <b>{grp.fps != null ? t("m3.v.fps", { fps: Math.round(grp.fps), tgt: fps }) : "—"}</b>
+            <span>{t("m3.k.apu")}</span>
+            <b>{grp.w != null ? t("m3.v.apu", { w: watts(grp.w) }) : t("m3.v.noApu")}</b>
+            <span>{t("m3.k.ses")}</span>
+            <b className="aa-m3-small">
+              {grp.n_w ? t("m3.v.ses", { n: grp.n, nw: grp.n_w, nc: grp.n_cmp ?? 0 }) : t("m3.v.sesNoW", { n: grp.n })}
+            </b>
+          </div>
+          <div className="aa-note">
+            {[
+              t("m3.foot.fps", { n: grp.n }),
+              grp.n_w ? t("m3.foot.apu", { n: grp.n_w }) : t("m3.foot.noApu"),
+              grp.n_hist ? t("m3.foot.hist", { n: grp.n_hist }) : "",
+            ].filter(Boolean).join(" ")}
+          </div>
+        </div>
+      ) : sessions.length > 0 && fps ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("m3.sum.title")}</div>
+          <div className="aa-note">{t("m3.sum.none", { goal: goalLabel, fps })}</div>
+        </div>
+      ) : null}
+      {grp && grp.n > 0 && (grp.n_w ?? 0) > 0 && (
+        <div className={"aa-card aa-pane" + (e?.err ? " aa-m3-warnb" : "")}>
+          <div className="aa-goal-h">
+            <span className="aa-sub">{t("m3.diff.title")}</span>
+            {observed.length > 0 && <span className="aa-goal-hint">{observed.length}</span>}
+          </div>
+          {!e ? (
+            <div className="aa-note">{t("m3.diff.loading")}</div>
+          ) : e.err ? (
+            <>
+              <div className="aa-note aa-m3-body">{t("m3.diff.err")}</div>
+              <DialogButton className="aa-secondary" onClick={() => { setEvd(null); loadEv(); }}>{t("m3.retry")}</DialogButton>
+            </>
+          ) : observed.length === 0 ? (
+            <div className="aa-note aa-m3-body">
+              {t(M.noComparison(inGroup) === "graphics" ? "m3.diff.none.graphics" : "m3.diff.none.few")}
+            </div>
+          ) : (
+            <>
+              {observed.map((c) => {
+                const id = M.cmpId(c);
+                return (
+                  <Focusable
+                    key={id}
+                    className="aa-m3-cmprow"
+                    preferredFocus={back === `cmp:${id}`}
+                    onActivate={() => open({ kind: "cmp", id }, `cmp:${id}`)}
+                    onClick={() => open({ kind: "cmp", id }, `cmp:${id}`)}
+                  >
+                    <ConfChip c={c.confidence} />
+                    <div className="aa-m3-line">
+                      {t("m3.diff.line", {
+                        la: c.limit[0], lb: c.limit[1], wa: watts(c.w[0]), wb: watts(c.w[1]), d: deltaText(c.delta_w),
+                        fa: Math.round(c.fps[0]), fb: Math.round(c.fps[1]),
+                      })}
+                    </div>
+                    <div className="aa-note">{t("m3.diff.open")}</div>
+                  </Focusable>
+                );
+              })}
+              <div className="aa-note">{t("m3.obsNote")}</div>
+            </>
+          )}
+        </div>
+      )}
+      {d.regress && (
+        <Notice tone="warn">
+          {t(d.regress.w_after !== d.regress.w_before ? "history.regressW" : "history.regress", {
+            preset: PRESET_LABEL[d.regress.preset as PresetKey] ?? d.regress.preset,
+            after: d.regress.fps_after, before: d.regress.fps_before, wb: d.regress.w_before, wa: d.regress.w_after,
+          })}{" "}
+          {t("history.regressHint")}
+        </Notice>
+      )}
+      {hist.length > 0 && (
+        <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("m3.hist.title")}</div>
+          <div className="aa-m3-row aa-m3-head" aria-hidden="true">
+            <span>{t("m3.col.ses")}</span>
+            <span>{t("m3.col.fps")}</span>
+            <span>{t("m3.col.apu")}</span>
+            <span />
+          </div>
+          {hist.map((h) => {
+            const rk = M.rowId(h);
+            const w = M.rowWarn(h);
+            const warnText = w ? t(w.key as any, { ...w.vars, why: w.vars?.why ? reasonText(String(w.vars.why)) : "" }) : "";
+            const isSes = h.kind === "ses";
+            return (
+              <Focusable
+                key={rk}
+                className="aa-m3-hrow"
+                preferredFocus={back === rk}
+                onActivate={() => (isSes ? open({ kind: "ses", id: rk }, rk) : onCompat())}
+                onClick={() => (isSes ? open({ kind: "ses", id: rk }, rk) : onCompat())}
+              >
+                <div className="aa-m3-row">
+                  <span className="aa-m3-date">{sesDate(h.at)}</span>
+                  <span>{isSes && h.fps != null ? Math.round(h.fps) : "—"}</span>
+                  <span>{isSes && h.w != null ? `${watts(h.w)} W` : "—"}</span>
+                  <span className="aa-m3-chev">›</span>
+                </div>
+                {w && (
+                  <div className="aa-m3-alert">
+                    <FaExclamationTriangle size={11} />
+                    <span>{warnText}</span>
+                  </div>
+                )}
+                {!isSes && (
+                  <div className="aa-note">
+                    {h.tool ? `${t("history.withTool", { tool: toolLabel(h.tool) })} · ` : ""}
+                    {t("m.seeCompat")}
+                  </div>
+                )}
+              </Focusable>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type TabKey = "perfil" | "energia" | "medir" | "juego";
 let lastTab: TabKey = "perfil"; // remembered while Steam is running
 const TABS: [TabKey, string][] = [
@@ -2351,20 +2593,41 @@ const CSS = UPDATE_CSS + `
 .aa-stats{display:flex;gap:6px}
 .aa-sub2{font-size:12px;font-weight:600;color:#9aa3b2;margin-top:4px}
 .aa-livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7ee0a0;margin-right:6px;vertical-align:middle}
-.aa-bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:64px;border-bottom:1px solid rgba(255,255,255,.12)}
-.aa-bars i{flex:1;border-radius:4px 4px 0 0;background:#4ea1ff;display:block}
-.aa-bars i.aa-lo{background:#f0b35a}
-.aa-bars-t{position:absolute;left:0;right:0;border-top:1px dashed rgba(255,255,255,.55)}
-.aa-bars-x{display:flex;gap:6px;font-size:10.5px;color:#9aa3b2}
-.aa-bars-x span{flex:1;text-align:center;white-space:nowrap;overflow:hidden}
-.aa-sesl{display:flex;flex-direction:column}
-.aa-sesr{display:grid;grid-template-columns:1fr 1.35fr .7fr .9fr;gap:4px;padding:6px 4px;font-size:12px;align-items:baseline}
-.aa-sesr>span:nth-child(n+3){text-align:right}
-.aa-sesh{color:#8b929a;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
-.aa-sesb{border-top:1px solid rgba(255,255,255,.06);border-radius:6px}
-.aa-sesb .gpfocus{background:rgba(255,255,255,.08);border-radius:6px}
-.aa-sesd{font-size:11px;color:#9aa3b2;padding:0 4px 8px;line-height:1.4}
-.aa-crash{color:#ff8f8f;font-weight:700}
+.aa-m3{display:flex;flex-direction:column;gap:10px}
+.aa-m3-v{display:flex;gap:7px;align-items:flex-start;font-size:13px;font-weight:600;line-height:1.35}
+.aa-m3-v svg{flex:none;margin-top:2px}
+.aa-m3-ok{color:#7fd88f}.aa-m3-warn{color:#ffcf8a}.aa-m3-no{color:#c9ced6}
+.aa-m3-warnb{box-shadow:inset 0 0 0 1px rgba(255,183,77,.55)}
+.aa-m3-sum{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:baseline;font-size:13px}
+.aa-m3-sum>b{text-align:right;font-size:15px}
+.aa-m3-sum>b.aa-m3-small{font-size:12px}
+.aa-m3-kv{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:13px;align-items:baseline}
+.aa-m3-kv>span:nth-child(2n){text-align:right;font-weight:600}
+.aa-m3-body{font-size:13px;color:#d5d9df}
+.aa-m3-chips{display:flex;gap:6px;flex-wrap:wrap}
+.aa-m3-obs,.aa-m3-conf{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;padding:2px 6px;border:1px solid rgba(255,255,255,.3);color:#c9ced6}
+.aa-m3-conf-high{border-color:#7fd88f;color:#7fd88f}
+.aa-m3-conf-low{border-color:#ffcf8a;color:#ffcf8a}
+.aa-m3-line{font-size:13px;line-height:1.4;color:#e6e9ee}
+.aa-m3-strong{font-size:13px;font-weight:700;line-height:1.4}
+.aa-m3-cmprow{display:flex;flex-direction:column;gap:6px;padding:9px;border-radius:8px;background:rgba(255,255,255,.04);border:2px solid transparent}
+.aa-m3-cmprow.gpfocus,.aa-m3-hrow.gpfocus{border-color:#fff;background:rgba(255,255,255,.08)}
+.aa-m3-cmp{display:grid;grid-template-columns:1fr auto auto;gap:4px 12px;font-size:13px}
+.aa-m3-cmp>span:nth-child(-n+3){font-size:11px;color:#a9b0b8}
+.aa-m3-cmp>span:nth-child(3n+2),.aa-m3-cmp>span:nth-child(3n){text-align:right;font-weight:600}
+.aa-m3-row{display:grid;grid-template-columns:1fr 3em 4.5em 1em;gap:6px;align-items:baseline;font-size:13px}
+.aa-m3-row>span:nth-child(2),.aa-m3-row>span:nth-child(3){text-align:right}
+.aa-m3-head{font-size:11px;color:#a9b0b8;padding:0 9px}
+.aa-m3-hrow{display:flex;flex-direction:column;gap:4px;padding:8px 9px;border-radius:8px;background:rgba(255,255,255,.04);border:2px solid transparent}
+.aa-m3-date{font-weight:600}
+.aa-m3-chev{color:#a9b0b8;text-align:right}
+.aa-m3-alert{display:flex;gap:6px;align-items:flex-start;font-size:12px;line-height:1.35;color:#ffcf8a}
+.aa-m3-alert svg{flex:none;margin-top:2px}
+.aa-m3-use{display:grid;grid-template-columns:16px 1fr;gap:8px;align-items:flex-start}
+.aa-m3-use>span{margin-top:3px}
+.aa-m3-usen{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.aa-m3-usen b{font-size:12px}
+.aa-m3-next{font-size:12px;color:#8cc8ff;margin-top:3px;line-height:1.4}
 .aa-mt{margin-top:6px}
 .aa-hist{display:flex;flex-direction:column;gap:6px}
 .aa-hist-r{padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04)}
@@ -2478,7 +2741,6 @@ const CSS = UPDATE_CSS + `
   background:#1d3a1a;color:#7fd96a;font-size:15px;font-weight:700}
 .aa-tile{position:relative}
 .aa-tile-ok{position:absolute;top:4px;right:4px;color:#59bf40}
-.aa-warn-t{color:#f0b35a}
 .aa-pair{display:flex;gap:6px}
 .aa-pair>*{flex:1 1 0}
 .aa-pair .DialogButton{min-width:0 !important;padding:0 6px !important;font-size:13px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

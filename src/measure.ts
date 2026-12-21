@@ -1,0 +1,135 @@
+// The Measure tab's presentation rules (block U2.1). Pure: no Decky, no backend calls, no translations, so it can be
+// tested with node (tests/frontend/measure.test.ts). The evidence itself (what each session is good for, the target
+// margin, which sessions are compared) is decided by the backend (py_modules/advisor/evidence.py): this module only
+// picks which of the backend's reasons the player sees, and where.
+
+/** One use of a session, as evidence.assess returns it. */
+export type Use = { ok: boolean; why: string | null; confidence?: string | null; attributed?: boolean };
+export type Ev = { observation: boolean; fps: Use; power: Use; graphics: Use };
+
+/** A history item from get_sessions (a recorded session or an unexpected close). */
+export type MeasureItem = {
+  kind: "ses" | "crash";
+  at: string;
+  sid?: string; // a session's identity (evidence.sid): the at is only to the minute
+  min: number;
+  fps?: number | null;
+  low?: number | null;
+  w?: number | null;
+  bat?: number | null;
+  fps_n?: number;
+  apu_n?: number;
+  tgt?: number | null;
+  reached?: boolean | null;
+  legacy?: boolean;
+  mixed?: boolean;
+  ev?: Ev;
+  tool?: string | null;
+  reasons?: string[];
+  ctx0?: { plugged?: boolean } | null;
+  gk?: string | null;
+};
+
+/** A comparison Measure shows (evidence.observed). a is the older session. */
+export type Observed = {
+  comparable: true;
+  confidence: "high" | "low";
+  limit: [number, number];
+  w: [number, number];
+  fps: [number, number];
+  low: [number | null, number | null];
+  min: [number | null, number | null];
+  delta_w: number;
+  delta_fps: number;
+  pct_w: number | null;
+  target: number | null;
+  sids: [string, string];
+  trace: { a: string; b: string; context: { graphics?: unknown } };
+};
+
+/** The view a response belongs to: the game, its priority and its FPS target. */
+export const viewKey = (appid: number, goal: string, fps: number | null) => `${appid}|${goal}|${fps ?? ""}`;
+
+/** A response still belongs to what is on screen: the backend's echo matches the view, and no newer request left. */
+export function current(
+  view: string,
+  echo: { appid?: number; goal?: string | null; fps?: number | null } | null | undefined,
+  seq: number,
+  latest: number
+): boolean {
+  if (!echo || seq !== latest) return false;
+  return viewKey(echo.appid ?? -1, echo.goal ?? "", echo.fps ?? null) === view;
+}
+
+/** A comparison's identity: its two sessions. */
+export const cmpId = (c: Observed) => c.sids.join("~");
+
+/** A history row's identity: the session's own (evidence.sid), or for an unexpected close its kind and time. */
+export const rowId = (h: MeasureItem) => (h.kind === "ses" && h.sid ? `ses:${h.sid}` : `${h.kind}:${h.at}`);
+
+// The context keys a "changed:" reason may list, most telling first (evidence.SAME_KEYS and "unknown").
+const CHANGED_ORDER = ["unknown", "plugged", "power", "fps_limit", "goal", "target", "gfx"];
+
+/** The translation key for a backend reason ("changed:plugged,power" → "r.changed.plugged"). */
+export function reasonKey(why: string | null | undefined, legacy = false): string | null {
+  if (!why) return null;
+  if (why.startsWith("changed:")) {
+    const keys = why.slice(8).split(",");
+    const k = CHANGED_ORDER.find((x) => keys.includes(x)) ?? keys[0];
+    if (k === "unknown" && legacy) return "r.legacy";
+    return `r.changed.${k}`;
+  }
+  return `r.${why}`;
+}
+
+// Reasons that belong to the game or the device, not to one session: never a warning on each row (the summary
+// says them once).
+const GAME_WIDE = new Set(["no_watts", "graphics_unknown", "limit_unknown", "auto_unknown", "graphics_unconfirmed"]);
+
+export type RowWarn = { key: string; vars?: Record<string, string | number> } | null;
+
+/** The one warning a history row shows, if any: why it is only history, a missed target, or why its power use
+ * isn't compared (only reasons of that session). */
+export function rowWarn(h: MeasureItem): RowWarn {
+  if (h.kind === "crash") return { key: "m3.d.crash", vars: { n: Math.max(1, Math.round(h.min)) } };
+  const ev = h.ev;
+  if (!ev) return null;
+  if (!ev.fps.ok) return { key: "m3.row.history", vars: { why: reasonKey(ev.fps.why, h.legacy) ?? "" } };
+  if (h.reached === false && h.tgt) return { key: "m3.row.miss", vars: { fps: Math.round(h.fps ?? 0), tgt: h.tgt } };
+  const pw = ev.power.why;
+  if (!ev.power.ok && h.w != null && pw && !GAME_WIDE.has(pw) && !(pw === "changed:unknown" && h.legacy))
+    return { key: "m3.row.power", vars: { why: reasonKey(pw, h.legacy) ?? "" } };
+  return null;
+}
+
+export type UseLine = { use: "fps" | "power" | "graphics"; ok: boolean; why: string | null; next: string | null };
+
+/** The three uses of a session for its detail, each with the reason and next step keys to show. */
+export function useLines(h: MeasureItem): UseLine[] {
+  const ev = h.ev;
+  if (!ev) return [];
+  const line = (use: UseLine["use"], u: Use, okKey: string): UseLine => {
+    if (u.ok) return { use, ok: true, why: u.attributed ? "m3.ok.fps.attributed" : okKey, next: null };
+    const k = reasonKey(u.why, h.legacy);
+    return { use, ok: false, why: k, next: k ? `${k}.next` : null };
+  };
+  return [
+    line("fps", ev.fps, "m3.ok.fps"),
+    line("power", ev.power, ev.power.confidence === "low" ? "m3.ok.power.low" : "m3.ok.power"),
+    line("graphics", ev.graphics, "m3.ok.graphics"),
+  ];
+}
+
+/** The summary's verdict on the target: every session, some of them, or none reached it. */
+export function reachTone(reached: number, n: number): "ok" | "some" | "none" {
+  if (n > 0 && reached >= n) return "ok";
+  return reached > 0 ? "some" : "none";
+}
+
+/** Why there is no comparison to show, from the sessions of the group (history items at this target). */
+export function noComparison(rows: MeasureItem[]): "no_watts" | "graphics" | "few" {
+  const withW = rows.filter((r) => r.kind === "ses" && r.w != null && r.ev?.fps.ok);
+  if (!withW.length) return "no_watts";
+  if (withW.every((r) => r.ev?.power.why === "graphics_unknown")) return "graphics";
+  return "few";
+}
