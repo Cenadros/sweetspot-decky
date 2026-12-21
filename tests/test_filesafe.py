@@ -590,6 +590,55 @@ def a_source_that_vanishes_is_a_failed_write():
 
 
 @test
+def records_go_back_with_the_files_and_only_once():
+    """commit(meta=..., finish=False) keeps the journal: recover() puts back files and records; an undo stopped after
+    its first file is finished by the next recover(); a third changes nothing. A record that can't go back: not
+    rolled back."""
+    d, targets, state = files3()
+    before = state()
+    rec = d / "applied.json"
+    rec.write_bytes(b'{"preset": "calidad"}')
+    gone = d / "last.json"  # absent before: removed when undone
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    filesafe.commit(targets, bdir, d / "journal.json", meta={str(rec): rec.read_bytes(), str(gone): None},
+                    finish=False)
+    assert (d / "journal.json").exists(), "kept until done()"
+    rec.write_bytes(b'{"preset": "bateria"}')
+    gone.write_bytes(b"{}")
+    with Fail("replace", n=1, exc=Stop(), after=True):  # the undo stops after its first file
+        try:
+            filesafe.recover(d / "journal.json")
+        except Stop:
+            pass
+    assert (d / "journal.json").exists() and state() != before, "half undone, still pending"
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"], state(), rec.read_bytes(), gone.exists()),
+       (True, True, before, b'{"preset": "calidad"}', False))
+    eq(filesafe.recover(d / "journal.json"), None, "again: nothing")
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    filesafe.commit(targets, bdir, d / "journal.json", meta={str(d / "no/such/dir/x.json"): b"{}"}, finish=False)
+    (d / "no").write_text("a file where a folder should be")
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"]), (False, False), "a record that can't go back")
+    assert (bdir / "manifest.json").exists(), "the copy is listed for Restore"
+
+
+@test
+def done_confirms_and_ends():
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    filesafe.commit(targets, bdir, d / "journal.json", finish=False)
+    eq(filesafe.provisional(bdir), True)
+    eq(filesafe.done(bdir, d / "journal.json"), True)
+    eq((filesafe.provisional(bdir), (d / "journal.json").exists(), filesafe.recover(d / "journal.json")),
+       (False, False, None))
+
+
+@test
 def a_copy_is_provisional_until_confirmed():
     """backup() leaves an unlisted copy; commit() confirms it on success, and on a partial failure (Restore's way
     back); a failure that changed nothing leaves it unconfirmed."""

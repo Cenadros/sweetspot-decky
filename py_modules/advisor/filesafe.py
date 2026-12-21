@@ -17,6 +17,7 @@ One operation (an Optimize, a restore) changes one or more files:
 Every failure is raised as Failed(code): "permission", "no_space", "backup_failed", "write_failed" or "partial" (it
 failed and the files couldn't all be put back: the copy stays, so Restore can do it). Pure: paths in, files out.
 """
+import base64
 import errno
 import hashlib
 import json
@@ -264,30 +265,37 @@ def _quiet(fn, *a):
         return False
 
 
-def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True):
+def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta: dict | None = None,
+           finish: bool = True):
     """Write targets ({path: bytes, Path to copy, or None to remove}) all or none. bdir: the copy of their current
     state (backup()). own_copy: bdir was taken for this operation (recover() may remove it once rolled back).
     Raises only Failed: rolled_back True means every file is as before (the copy can go), False that some file may
-    hold what was written (the copy must stay)."""
+    hold what was written (the copy must stay).
+    meta: {path: bytes or None (absent)} of the caller's records as they were before the operation: put back by
+    recover() with the files, so files and records always tell the same story.
+    finish False: once written the journal stays, for the caller to record the operation and then call done(); a
+    stop in between is undone by recover(), records included."""
     paths = list(targets)
-    done = []
+    started = []
     try:
         record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths], "owner": _owner(),
-                  "written": {str(p): _digest(src) for p, src in targets.items()}}
+                  "written": {str(p): _digest(src) for p, src in targets.items()},
+                  "meta": {str(p): None if b is None else base64.b64encode(b).decode()
+                           for p, b in (meta or {}).items()}}
         _write_journal(journal, {**record, "state": "staging"})
         for path, src in targets.items():
             if src is not None:
                 _stage(path, src)
         _write_journal(journal, {**record, "state": "replacing"})
         for path, src in targets.items():
-            done.append(path)
+            started.append(path)
             if src is not None:
                 IO.replace(tmp_of(path), path)
             elif path.exists():
                 IO.unlink(path)
     except OSError as e:
         code = _code(e, "write_failed")
-        replaced = done[:-1]  # the last one failed: os.replace and unlink either happen or not, it holds what it had
+        replaced = started[:-1]  # the last one failed: os.replace and unlink either happen or not, it holds what it had
         r = put_back(replaced, bdir) if replaced else {}
         back = not (r.get("failed") or r.get("missing"))
         for p in paths:
@@ -297,9 +305,11 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True):
         promote(bdir)  # some file may hold the new contents: the copy is the way back
         raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) may hold the new contents",
                      rolled_back=False) from e
+    if not finish:
+        return
     # written: the copy is confirmed, then the journal goes (a stop in between is undone by recovery, which then
     # finds every file as in the copy)
-    if promote(bdir) and _quiet(journal.unlink, True):
+    if done(bdir, journal):
         return
     # the copy can't be confirmed or the journal can't go: a later recovery would undo it. Undone now if possible.
     r = put_back(paths, bdir)
@@ -307,6 +317,29 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True):
         raise Failed("write_failed", "the copy or the journal couldn't be recorded; the change was undone")
     promote(bdir)
     raise Failed("partial", "the copy or the journal couldn't be recorded", rolled_back=False)
+
+
+def done(bdir: Path, journal: Path) -> bool:
+    """The operation is complete (written and recorded): its copy is confirmed, then its journal goes. False: one of
+    them couldn't be; recover(journal) then undoes the operation, records included."""
+    return promote(bdir) and _quiet(journal.unlink, True)
+
+
+def _put_meta(meta: dict) -> list:
+    """The records as they were before the operation. → those that couldn't be put back."""
+    bad = []
+    for p, b in (meta or {}).items():
+        path = Path(p)
+        try:
+            if b is None:
+                IO.unlink(path) if path.exists() else None
+            else:
+                tmp = path.with_name(path.name + ".sweetspot-tmp")
+                IO.write_bytes(tmp, base64.b64decode(b))
+                IO.replace(tmp, path)
+        except (OSError, ValueError):
+            bad.append(p)
+    return bad
 
 
 def back_targets(bdir: Path) -> dict:
@@ -349,7 +382,7 @@ def set_aside(journal: Path, why: str = "failed") -> Path:
 WAIT_DAYS = 30  # a journal waiting for a folder that's gone (a card not mounted): set aside after this long
 
 
-def recover(journal: Path) -> dict | None:
+def recover(journal: Path, records: bool = True) -> dict | None:
     """An operation that didn't end: the files still holding what it wrote go back to the copy taken before it, and
     its temporary files go. Never raises. → None (nothing pending) or {"copy", "own_copy", "rolled_back", "clean",
     "waiting", "state", "result"}:
@@ -359,7 +392,12 @@ def recover(journal: Path) -> dict | None:
     - waiting: some file's folder is gone (a card not mounted yet): the journal is moved aside as
       journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later.
     Anything else that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal
-    aside: the copy stays, Restore can go back to it."""
+    aside: the copy stays, Restore can go back to it.
+    The records the journal holds (meta) go back too, once files were replaced. An undo cut short is finished by the
+    next recover(): the journal stays until everything is back, and running it again changes nothing. A record
+    that can't be put back is a failure: never reported as rolled back.
+    records False: a waiting journal tried again; its records went back the first time (later operations may have
+    recorded since)."""
     if not journal.exists():
         return None
     try:
@@ -377,6 +415,9 @@ def recover(journal: Path) -> dict | None:
         r = {"restored": [], "as_copy": [str(p) for p in paths], "changed": [], "missing": [], "failed": []}
         for p in paths:
             _quiet(tmp_of(p).unlink, True)
+    bad_meta = _put_meta(j.get("meta")) if records and j.get("state") == "replacing" else []
+    if bad_meta:
+        r["failed"] = r["failed"] + [f"record {p}" for p in bad_meta]
     waiting = bool(r["missing"]) and not r["failed"]
     rolled_back = not (r["failed"] or r["missing"])
     aside = None
@@ -406,7 +447,7 @@ def recover_waiting(folder: Path) -> list:
             IO.replace(w, pending)
         except OSError:
             continue
-        r = recover(pending)
+        r = recover(pending, records=False)
         if r and r["waiting"] and old and r["aside"]:
             set_aside(Path(r["aside"]))  # waited long enough: the copy stays for Restore
         out.append(r)

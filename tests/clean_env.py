@@ -717,16 +717,16 @@ async def after_write(p):
         out[name] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "file_same": f.read_bytes() == before,
                      "copies_same": m._stamps(a) == listed,
                      "records_same": all((x.read_bytes() if x.exists() else None) == v for x, v in meta.items())}
-    # and the undo fails too: partial, the file as written, its copy listed
+    # and a record can't go back either: partial, never "rolled back", the copy listed for Restore
     before, listed = f.read_bytes(), m._stamps(a)
-    real_save, real_undo = m._save_applied, m._undo
+    real_save, real_put = m._save_applied, m.filesafe._put_meta
     m._save_applied = lambda *x, **k: (_ for _ in ()).throw(OSError(5, "boom"))
-    m._undo = lambda *x, **k: False
+    m.filesafe._put_meta = lambda meta: list(meta or {})
     try:
         r = await p.apply_graphics(a, "equilibrado")
     finally:
-        m._save_applied, m._undo = real_save, real_undo
-    out["undo_fails"] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "written": f.read_bytes() != before,
+        m._save_applied, m.filesafe._put_meta = real_save, real_put
+    out["undo_fails"] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "file_back": f.read_bytes() == before,
                          "copy_listed": len(m._stamps(a)) == len(listed) + 1}
     r = await p.restore_last(a)
     out["undo_fails"]["restore_ok"] = bool(r.get("ok")) and f.read_bytes() == before
@@ -744,6 +744,134 @@ async def after_write(p):
                              "applied_kept": m._applied_file(a).exists()}
     r = await p.restore_last(a)
     out["restore_record"]["then_ok"] = bool(r.get("ok"))
+    return out
+
+
+
+async def transaction(p):
+    """The whole of an Optimize on two files: write, record, confirm. Stopped between write and record, or with the
+    record failing and the undo itself stopped after the first file, recovery puts back files and records alike;
+    running it again changes nothing; a later change by the player is left alone and the copy kept."""
+    out = {}
+    a = 1999976
+    base = game("Tx", a, {"settings.ini": TEXT, "Engine.ini": "[Video]\nShadowQuality=High\nTextureQuality=High\n"
+                                                              "EffectsQuality=High\nReflectionQuality=High\n"})
+    paths = [base / "settings.ini", base / "Engine.ini"]
+    fs = m.filesafe
+
+    class Stop(BaseException):
+        pass
+
+    def state():
+        return ([x.read_bytes() for x in paths],
+                [x.read_bytes() if x.exists() else None for x in (m._applied_file(a), m._last_file(a))])
+
+    m._save_applied(a, {"preset": "calidad", "changes": []})
+    m._set_last(a, preset="calidad")
+    targets = {x: x.read_bytes().replace(b"High", b"Low") for x in paths}
+
+    def recover_twice():
+        r1 = m._recover(a)
+        after1 = state()
+        r2 = m._recover(a)
+        return r1, after1, r2
+
+    # 1. stopped between the write and its record
+    before = state()
+    real_done = fs.done
+    fs.done = lambda *x: (_ for _ in ()).throw(Stop())
+    try:
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+    except Stop:
+        pass
+    finally:
+        fs.done = real_done
+    mid = state()
+    r1, after1, r2 = recover_twice()
+    out["stop_before_done"] = {"written_and_recorded": mid != before, "rolled_back": (r1 or {}).get("rolled_back"),
+                               "back": after1 == before, "again_nothing": r2 is None, "still": state() == before,
+                               "copies": len(m._stamps(a))}
+    # 2. record fails, the undo stops after the first file; then recovery finishes it
+    before = state()
+    real_replace = fs.IO.replace
+    calls = {"n": 0}
+
+    def replace(src, dst):
+        real_replace(src, dst)
+        if Path(dst) in paths and str(src).endswith(".sweetspot-tmp"):
+            calls["n"] += 1
+            if calls["n"] == 3:  # 1-2: the write; 3: the undo's first file
+                raise Stop()
+
+    def record():
+        m._save_applied(a, {"preset": "bateria"})
+        raise OSError(5, "record fails")
+    fs.IO.replace = staticmethod(replace)
+    try:
+        m._commit(a, dict(targets), "optimize", "bateria", None, record)
+    except Stop:
+        pass
+    finally:
+        fs.IO.replace = staticmethod(real_replace)
+    mid = state()
+    r1, after1, r2 = recover_twice()
+    out["undo_stopped"] = {"half": mid[0] == [before[0][0], targets[paths[1]]],  # first back, second still written
+                           "rolled_back": (r1 or {}).get("rolled_back"), "back": after1 == before,
+                           "again_nothing": r2 is None, "copies": len(m._stamps(a))}
+    # 3. stopped again inside the recovery itself, then recovered: the same end
+    before = state()
+    fs.done = lambda *x: (_ for _ in ()).throw(Stop())
+    try:
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+    except Stop:
+        pass
+    finally:
+        fs.done = real_done
+    real_put = fs._put_meta
+    fs._put_meta = lambda meta: (_ for _ in ()).throw(Stop())
+    try:
+        m._recover(a)
+    except Stop:
+        pass
+    finally:
+        fs._put_meta = real_put
+    journal_kept = m._journal(a).exists()
+    r1, after1, r2 = recover_twice()
+    out["recovery_stopped"] = {"journal_kept": journal_kept, "rolled_back": (r1 or {}).get("rolled_back"),
+                               "back": after1 == before, "again_nothing": r2 is None}
+    # 4. the player changed one file before the recovery: that file stays theirs, the copy stays
+    before = state()
+    fs.done = lambda *x: (_ for _ in ()).throw(Stop())
+    try:
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+    except Stop:
+        pass
+    finally:
+        fs.done = real_done
+    paths[1].write_bytes(b"[Video]\nShadowQuality=Epic\n")
+    copies = list((m.BACKUP_DIR / str(a)).iterdir())
+    r1 = m._recover(a)
+    out["player_changed"] = {"clean": (r1 or {}).get("clean"), "rolled_back": (r1 or {}).get("rolled_back"),
+                             "first_back": paths[0].read_bytes() == before[0][0],
+                             "players_kept": paths[1].read_bytes() == b"[Video]\nShadowQuality=Epic\n",
+                             "records_back": state()[1] == before[1],
+                             "copy_kept": all(c.exists() for c in copies if c.is_dir()),
+                             "copy_listed": len(m._stamps(a)) == out["undo_stopped"]["copies"] + 1}
+    # 5. a record that can't go back: never reported as rolled back
+    paths[1].write_bytes(before[0][1])
+    fs.done = lambda *x: (_ for _ in ()).throw(Stop())
+    try:
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+    except Stop:
+        pass
+    finally:
+        fs.done = real_done
+    fs._put_meta = lambda meta: list(meta or {})
+    try:
+        r1 = m._recover(a)
+    finally:
+        fs._put_meta = real_put
+    out["record_fails"] = {"rolled_back": (r1 or {}).get("rolled_back"), "clean": (r1 or {}).get("clean")}
     return out
 
 
@@ -767,6 +895,7 @@ async def run():
     res["ambiguity"] = await ambiguity(p)
     res["lifecycle"] = await lifecycle(p)
     res["after_write"] = await after_write(p)
+    res["transaction"] = await transaction(p)
     if VARIANT != "bare":
         res["editions"] = await editions(p)
     res["blocked"] = sorted(set(BLOCKED))

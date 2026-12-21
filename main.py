@@ -1959,16 +1959,36 @@ def _recover(appid: int) -> dict | None:
     return next((r for r in found if not r["rolled_back"] and not r["waiting"]), found[0] if found else None)
 
 
-def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None) -> str:
-    """Write the game's files ({path: bytes | file to copy | None}) all or none, after a copy of them (or with copy,
-    an existing one that already holds them). → the copy's stamp. Raises filesafe.Failed; a failed write leaves
-    neither its files changed nor its copy behind."""
+def _records(appid: int) -> dict:
+    """The game's records an Optimize or a Restore updates, as they are now: {path: bytes or None (absent)}.
+    Raises filesafe.Failed when one can't be read (it couldn't be put back if the operation had to be undone)."""
+    out = {}
+    for f in (_applied_file(appid), _last_file(appid)):
+        try:
+            out[f] = f.read_bytes()
+        except FileNotFoundError:
+            out[f] = None
+        except OSError as e:
+            raise filesafe.Failed("write_failed", f"{f.name}: {e}")
+    return out
+
+
+def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
+            record=None) -> str:
+    """One operation on the game's files, all or nothing: a copy of them (or with copy, an existing one that already
+    holds them), the write, record() (what SweetSpot keeps about it), then the copy confirmed and the journal gone.
+    The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
+    back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
+    the new contents or a record couldn't go back; the copy is listed for Restore)."""
     filesafe.preflight(targets)
+    before = _records(appid)
     own = copy is None
     stamp = _snapshot(appid, list(targets), kind, preset) if own else copy
     bdir = BACKUP_DIR / str(appid) / stamp
+    journal = _journal(appid)
     try:
-        filesafe.commit(targets, bdir, _journal(appid), own_copy=own)
+        filesafe.commit(targets, bdir, journal, own_copy=own, meta={str(k): v for k, v in before.items()},
+                        finish=False)
     except (filesafe.Failed, OSError) as f:
         if not isinstance(f, filesafe.Failed):  # not filesafe's own verdict: the files may have changed
             f = filesafe.Failed("partial", str(f), rolled_back=False)
@@ -1977,63 +1997,22 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
         elif not f.rolled_back:
             filesafe.promote(bdir)  # the files may hold the new contents: the copy is listed, Restore goes back
         raise f
-    return stamp
-
-
-def _undo(appid: int, stamp: str, own: bool) -> bool:
-    """Put back the copy a successful _commit() took (a step after the write failed), journaled like any write.
-    own: the copy was taken for that write; it goes once the files match it again. → True if every file is back."""
-    bdir = BACKUP_DIR / str(appid) / stamp
     try:
-        filesafe.commit(filesafe.back_targets(bdir), bdir, _journal(appid), own_copy=False)
-    except (filesafe.Failed, OSError, ValueError, KeyError) as e:
-        decky.logger.error(f"Undoing the write of {appid}: {e}")
-        return False
-    if own:
-        shutil.rmtree(bdir, ignore_errors=True)
-    return True
-
-
-def _keep_meta(appid: int) -> dict:
-    """The current bytes of the game's records an operation updates after writing (None: absent)."""
-    out = {}
-    for f in (_applied_file(appid), _last_file(appid)):
-        try:
-            out[f] = f.read_bytes()
-        except FileNotFoundError:
-            out[f] = None
-        except OSError:
-            out[f] = False  # unreadable: left as it is
-    return out
-
-
-def _put_meta(saved: dict):
-    for f, data in saved.items():
-        try:
-            if data is None:
-                f.unlink(missing_ok=True)
-            elif data is not False:
-                tmp = f.with_suffix(f.suffix + ".tmp")
-                tmp.write_bytes(data)
-                os.replace(tmp, f)
-        except OSError as e:
-            decky.logger.error(f"Putting back {f.name}: {e}")
-
-
-def _after_write(appid: int, stamp: str, own: bool, record) -> dict | None:
-    """Record a write (record()), or, if that fails, undo the write and the records: files, history and state always
-    tell the same story. → None (recorded), or the result to return."""
-    saved = _keep_meta(appid)
-    try:
-        record()
-        return None
+        if record:
+            record()
+        if filesafe.done(bdir, journal):
+            return stamp
+        why = "the copy or the journal couldn't be recorded"
     except Exception as e:  # noqa: BLE001
-        decky.logger.error(f"Recording the write of {appid}: {e}")
-        _put_meta(saved)
-    if _undo(appid, stamp, own):
-        return {"ok": False, "code": "write_failed", "rolled_back": True, "error": tr("err.write.write_failed")}
-    # the files keep the new contents, with their copy listed: Restore goes back
-    return {"ok": False, "code": "partial", "rolled_back": False, "error": tr("err.write.partial")}
+        why = f"recording: {e}"
+    decky.logger.error(f"Operation on {appid} undone ({why})")
+    r = filesafe.recover(journal) or {}
+    if r.get("clean"):
+        if own:
+            shutil.rmtree(bdir, ignore_errors=True)
+        raise filesafe.Failed("write_failed", why)
+    filesafe.promote(bdir)
+    raise filesafe.Failed("partial", f"{why}; not everything could be put back", rolled_back=False)
 
 
 def _failed(f: "filesafe.Failed") -> dict:
@@ -2913,10 +2892,6 @@ class Plugin:
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
             return {"ok": False, "error": tr("err.closeGameToApply")}
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
-        try:
-            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset)
-        except filesafe.Failed as f:
-            return _failed(f)
 
         def record():
             _save_applied(appid,
@@ -2928,9 +2903,10 @@ class Plugin:
             prefs[situ] = preset  # what you pick in each situation is your preference for it
             _set_last(appid, preset=preset, at=time.strftime("%d/%m %H:%M"), total=len(changes), verified=None,
                       situation=situ, situ=prefs)
-        bad = await asyncio.to_thread(_after_write, appid, stamp, True, record)
-        if bad:
-            return bad
+        try:
+            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record)
+        except filesafe.Failed as f:
+            return _failed(f)
         try:
             _prune_backups(appid)  # only once the new copy, the write and its record are in place
         except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
@@ -2966,12 +2942,10 @@ class Plugin:
         # pressing twice adds no duplicate: the newest copy already holds the current files
         same = await asyncio.to_thread(_same_as_copy, appid, stamps[-1], list(targets))
         try:
-            now = await asyncio.to_thread(_commit, appid, targets, "restore", None, stamps[-1] if same else None)
+            await asyncio.to_thread(_commit, appid, targets, "restore", None, stamps[-1] if same else None,
+                                    lambda: self._forget_optimize(appid))
         except filesafe.Failed as f:
             return _failed(f)
-        bad = await asyncio.to_thread(_after_write, appid, now, not same, lambda: self._forget_optimize(appid))
-        if bad:
-            return bad
         try:  # housekeeping, once the restore is recorded: the restore stands
             if drop and stamp != stamps[0]:
                 shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)

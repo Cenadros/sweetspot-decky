@@ -242,10 +242,35 @@ def a_step_after_the_write_failing_undoes_it_or_says_so():
         for step in ("applied", "state"):
             eq(aw[step], {"code": "write_failed", "rolled_back": True, "file_same": True, "copies_same": True,
                           "records_same": True}, f"{dev}/{var} {step}")
-        eq(aw["undo_fails"], {"code": "partial", "rolled_back": False, "written": True, "copy_listed": True,
-                              "restore_ok": True}, f"{dev}/{var}")
+        eq(aw["undo_fails"], {"code": "partial", "rolled_back": False, "file_back": True, "copy_listed": True,
+                              "restore_ok": True}, f"{dev}/{var}: a record that can't go back is never rolled back")
         eq(aw["restore_record"], {"applied": True, "code": "write_failed", "file_same": True, "copies_same": True,
                                   "applied_kept": True, "then_ok": True}, f"{dev}/{var}")
+
+
+@test
+def an_operation_is_whole_until_recorded():
+    """Write, record, confirm: stopped anywhere in between, or with the undo or the recovery itself stopped, the
+    next recovery puts back files and records alike, and running it again changes nothing."""
+    for (dev, var), res in R.items():
+        tx = res["transaction"]
+        eq(tx["stop_before_done"], {"written_and_recorded": True, "rolled_back": True, "back": True,
+                                    "again_nothing": True, "still": True, "copies": 0}, f"{dev}/{var}")
+        eq(tx["undo_stopped"], {"half": True, "rolled_back": True, "back": True, "again_nothing": True, "copies": 0},
+           f"{dev}/{var}")
+        eq(tx["recovery_stopped"], {"journal_kept": True, "rolled_back": True, "back": True, "again_nothing": True},
+           f"{dev}/{var}")
+
+
+@test
+def recovery_never_claims_more_than_it_did():
+    """A file the player changed since stays theirs (the copy stays, listed); a record that can't go back means not
+    rolled back."""
+    for (dev, var), res in R.items():
+        tx = res["transaction"]
+        eq(tx["player_changed"], {"clean": False, "rolled_back": True, "first_back": True, "players_kept": True,
+                                  "records_back": True, "copy_kept": True, "copy_listed": True}, f"{dev}/{var}")
+        eq(tx["record_fails"], {"rolled_back": False, "clean": False}, f"{dev}/{var}")
 
 
 @test
