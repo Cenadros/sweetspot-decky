@@ -166,12 +166,12 @@ dropped.
 Both need the design round (screens, blind review, owner validation) before any interface change. Proposal:
 [docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments).
 
-## Comparing two power limits: design of the temporary limit and its recovery (not built)
+## Comparing two power limits: design of the temporary limit and its recovery
 
 The player-facing name of the controlled trial is "Comparar dos límites de potencia". Its screens are in
-[docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments). Nothing here is implemented: it is
-plan block U2.2 (engine and recovery), then U2.3 (its interface). No screen may promise what this section doesn't
-deliver.
+[docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments). The engine and recovery are built
+(block U2.2, below: "The trial engine as built"); its interface is block U2.3, not built. No screen may promise what
+this section doesn't deliver.
 
 ### Product decisions (owner)
 
@@ -251,7 +251,57 @@ deliver.
    result reminds the player to put back their limit and Auto-TDP if they changed them.
 10. **No useful telemetry** (recent sessions without ≥ 10 APU readings): not offered.
 
-### What #73's backend lacks for this (U2.2)
+### The trial engine as built (block U2.2)
+
+`py_modules/advisor/trial.py` is the state machine, its record and the recovery; main.py's `_TrialPort` is what it
+reads and writes on the console. No screen yet (U2.3); the contract the screens will use:
+
+- RPCs: `trial_get(appid)` → `{trial, offer, store_ok}` (`trial.view`: state, mode, graphics and confidence, scene,
+  next session, both limits, expiry, both sessions, result, original, restore {result, value, refused,
+  auto_stopped, why}, last_restore, remind, live {n, valid_s, needed_s, limit, moved, cut, started});
+  `trial_prepare(appid, scene?, confirmed?, limit_b?)` ("Preparar partida N", refused while the game runs);
+  `trial_set_limit`, `trial_cancel`, `trial_retry` (manual retry), `trial_keep` (manual way out);
+  `steam_trial_written` (the frontend's answer). Events `ally_event "trial"`: `window_10`, `restore_on_launch`,
+  `restored`, `kept`, `restore_failed`, `state`.
+- Offer: not for non-Steam shortcuts (no per-game profile), without useful APU telemetry (recent sessions with
+  ≥ 10 readings, or a reading now for a game never played), without a power owner, or without a read-back path.
+  Panel de Control → the manual variant (SweetSpot never writes; the result reminds the player to put their limit
+  back). Readable graphics → high confidence; opaque → only with the player's confirmation, low confidence.
+- States: as designed, plus `ready_1` and `ready_2` (a session to prepare: the first again when it didn't count, the
+  second after a valid first or a second that didn't count). Session 2 incompatible with session 1 (older than 7
+  days, or another build, priority, FPS target, FPS limit or power owner) → `expired`.
+- The write (Steam): `trials.json` holds the original {value read from SteamOS Manager, owner, game, time} and the
+  request {value, random number, trial id} on disk (fsync) before the frontend gets it. The frontend writes it in the
+  game's per-game profile when the game is on screen, in its own queue after SweetSpot's own limits, and answers
+  with the trial id, the number and Steam's own values before the write. Only that answer, once, confirms; then
+  SteamOS Manager must read the second limit back. SweetSpot's own Steam cache (`steam`, `steam_pending`) is never
+  touched by a trial. With SweetSpot's helper the helper's answer is the confirmation and its `get` the read-back
+  (the limit from before is saved first, as for any of its writes).
+- The window: from the first tick with ≥ 4 minutes played and the session's limit read effective (session 2: the
+  second limit read back); APU readings are kept with their time for it; the session's FPS, watts and readings are
+  the window's, whole minutes only; changes noted before the window don't count, any after it does. Session 2 also
+  needs a comparable pair with session 1 (`evidence.compare` with `win`: equivalent windows, `window_min` in the
+  trace) at a lower limit.
+- Recovery as designed (read first; original → done; second limit → send the original, once per trigger, Steam's
+  values from before when known; other → kept; unreadable → `restore_on_launch`; Panel de Control → no write;
+  3 refusals → automatic retries stop). Triggers: close, cancel, the game's launch, plugin start (also after a
+  power-off: a session cut short never counts), another game opening (cuts the session).
+- Learning: trial sessions get no learning context (`opt`), are not counted in the panel's session count, and never
+  touch the learned power or graphics.
+
+What was verified and how: `tests/test_trial.py` (the engine against a fake console, both devices' power ranges:
+every flow and failure above, and a cut after every saved record, with the write sent or not, recovered by a new
+engine to the original and idempotent) and `trial_compares_two_limits_and_puts_the_first_back` in
+`tests/test_clean_install.py` (the plugin end to end on simulated ROG Ally X and Steam Deck LCD, SteamOS Manager and
+Steam faked, including a power-off mid session 2). Simulation only: nothing was run on a console.
+
+Left for physical validation (U2.3 with screens): Steam's real answer and SteamOS Manager's read-back timing on both
+consoles; that the per-game profile write lands in the game's profile (when it had to be turned on, it stays on after
+the restore, with the original values); the first ~30 s of the game's next launch still run at the second limit
+before it is put back (Steam applies a game's profile only while it runs); SweetSpot's helper path (ROG Ally without
+SteamOS Manager) on hardware.
+
+### What #73's backend lacked for this (done in U2.2)
 
 - `trials.json` with the record, states and expiry; linking by id; no mixing in `compare`.
 - Arming before launch; the valid window per session (warm-up and limit confirmation, samples before excluded);

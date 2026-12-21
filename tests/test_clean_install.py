@@ -827,6 +827,34 @@ def stable_sessions_settle_after_three():
     eq(learn.decide(k[:2], {**CTX, "priority": "bateria"}), None, "two")
     eq(learn.decide(k, {**CTX, "priority": "bateria"}), {"kind": "settled"}, "three")
 
+@test
+def trial_compares_two_limits_and_puts_the_first_back():
+    """Block U2.2 through the plugin on both simulated devices (SteamOS Manager and Steam faked): session 1 at the
+    player's limit, session 2 one device step below, written only after the original was saved, confirmed by
+    Steam's answer to that very request and read back from SteamOS Manager; compared over equivalent windows at
+    high confidence, learned from by nothing; the original put back on the next launch, verified, once; a
+    power-off mid session 2 recovered by a new backend on the next launch."""
+    for (dev, var), res in R.items():
+        q, tag = res["trial_flow"], f"{dev}/{var}"
+        prof, b = q["prof"], q["b"]
+        eq(q["offer"], {"ok": True, "mode": "auto", "graphics": "readable", "owner": "steam",
+                        "step": 2 if dev == "rog_ally_x" else 1}, tag)
+        eq((q["prepare_1"], q["prepare_running"], q["prepare_2"]), ("armed_1", "running", "armed_2"), tag)
+        eq(q["after_1"], {"state": "ready_2", "limit_a": prof, "limit_b": b, "why": None}, tag)
+        eq((q["stale"], q["applying_on_disk"]), ([False, False, False], "applying"), tag + ": stale answers")
+        eq(q["live"], {"n": 2, "started": True, "limit": b, "moved": False}, tag)
+        eq(q["steam_cache_untouched"], True, tag + ": SweetSpot's own Steam limits untouched")
+        eq(q["after_2"], {"state": "restore_on_launch", "b_ok": True, "why": None, "game_profile": b,
+                          "result": {"comparable": True, "confidence": "high", "limit": [prof, b]}, "window": 12}, tag)
+        eq(q["records"], [{"n": 1, "ok": True, "opt": False, "limit": prof, "win": 14},
+                          {"n": 2, "ok": True, "opt": False, "limit": b, "win": 12}], tag)
+        eq((q["measure_pairs"], q["tune_untouched"]), ([[prof, b]], True), tag)
+        eq(q["after_restore"], {"state": "done", "game_profile": prof, "restore": "restored", "verified": True}, tag)
+        eq(q["idempotent"], True, tag)
+        eq((q["cut_state"], q["after_power_off"]), ("active_2", "restore_on_launch"), tag)
+        eq(q["recovered"], {"state": "ready_2", "game_profile": prof, "b_why": "cut"}, tag + ": repeat only session 2")
+        eq(q["cancel"], "cancelled", tag)
+
 
 if __name__ == "__main__":
     failed = fixed = 0

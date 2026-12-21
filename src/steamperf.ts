@@ -27,6 +27,14 @@ const STEAM_UI = 769; // current_game_id with no game on screen
 type Want = { watts?: number; fps?: number; refresh?: number; off?: boolean; enable?: boolean; req?: number };
 
 const steamWritten = callable<[appid: number, data: string], boolean>("steam_written");
+const steamTrialWritten = callable<[appid: number, data: string], boolean>("steam_trial_written");
+
+/** A controlled trial's temporary power limit (block U2.2), kept apart from SweetSpot's own limits: the second
+ * limit for one session, or the original put back. Answered with the trial's id and request number, and with
+ * Steam's own values before the write (restored as they were). */
+type TrialWant = { tid: string; req: number; watts: number; restore?: boolean; before?: { on?: number; tdp?: number } };
+const trialWanted = new Map<number, TrialWant>();
+let trialEnabled = 0; // game whose per-game profile was made sure of for a trial's write in this session
 
 const settings = new Map<number, number>();
 const wanted = new Map<number, Want>();
@@ -98,13 +106,17 @@ function perGameProfile(appid: number, on: boolean) {
 function flush() {
   if (!current || loading) return;
   const w = wanted.get(current);
-  if (!w) return;
+  if (!w) {
+    flushTrial();
+    return;
+  }
   const appid = current;
   if (w.off) {
     wanted.delete(appid);
     perGameProfile(appid, false);
     ours = new Map();
     steamWritten(appid, JSON.stringify({ off: true })).catch(() => {});
+    flushTrial();
     return;
   }
   if (w.enable && enabled !== appid) {
@@ -124,6 +136,41 @@ function flush() {
     for (const k of ["watts", "fps", "refresh"] as const) if (w[k] != null) failed[k] = w[k];
     steamWritten(appid, JSON.stringify(failed)).catch(() => {});
   }
+  flushTrial();
+}
+
+/** The trial's write, after SweetSpot's own ones, into the game's per-game profile while the game is on screen. */
+function flushTrial() {
+  if (!current || loading) return;
+  const t = trialWanted.get(current);
+  if (!t) return;
+  const appid = current;
+  if (trialEnabled !== appid && enabled !== appid) {
+    // the game's own profile, not the shared one: turned on (nothing happens if it already is), then loaded
+    perGameProfile(appid, true);
+    trialEnabled = appid;
+    wait(5000);
+    return;
+  }
+  trialWanted.delete(appid);
+  const before = { on: settings.get(F_TDP_ON), tdp: settings.get(F_TDP) };
+  try {
+    const b = t.restore ? t.before : undefined;
+    if (b && b.on === 0) setSetting(F_TDP_ON, 0);
+    else {
+      setSetting(F_TDP_ON, 1);
+      setSetting(F_TDP, b && b.tdp != null ? b.tdp : t.watts);
+    }
+    steamTrialWritten(appid, JSON.stringify({ tid: t.tid, req: t.req, watts: t.watts, before })).catch(() => {});
+  } catch {
+    steamTrialWritten(appid, JSON.stringify({ tid: t.tid, req: t.req, failed: true })).catch(() => {});
+  }
+}
+
+/** A trial's temporary limit for a game: written now if that game is on screen, else when it is. */
+export function steamPerfTrial(appid: number, want: TrialWant) {
+  trialWanted.set(appid, want);
+  flush();
 }
 
 function write(appid: number, w: Want) {
@@ -205,6 +252,7 @@ function onPerfState(buf: ArrayBuffer) {
   current = game;
   ours = new Map();
   enabled = 0;
+  trialEnabled = 0;
   // Steam sends the game's settings right after this; written before them, ours would land in the previous ones
   wait(3000);
 }
@@ -221,7 +269,7 @@ function wait(ms: number) {
 
 export function steamPerfStart() {
   // for tests over CDP: what this module knows
-  (window as any).__sweetspotSteamPerf = () => ({ seen, current, loading, wanted: [...wanted], ours: [...ours], settings: [...settings] });
+  (window as any).__sweetspotSteamPerf = () => ({ seen, current, loading, wanted: [...wanted], trial: [...trialWanted], ours: [...ours], settings: [...settings] });
   const perf = SteamClient.System?.Perf;
   if (!SteamClient.Settings?.RegisterForSettingsArrayChanges || !perf?.RegisterForStateChanges) {
     seen.err = "no API";

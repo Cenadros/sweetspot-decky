@@ -88,7 +88,7 @@ def power_ok(rec: dict) -> tuple[bool, str | None, str | None]:
     if g.get("state") == "confirmed" and g.get("print"):
         return True, None, "high"
     trial = rec.get("trial") or {}
-    if trial.get("confirmed") and trial.get("scene"):
+    if trial.get("confirmed") and (trial.get("scene") or trial.get("id")):
         return True, None, "low"  # opaque graphics: the player says scene and settings stayed the same
     return False, "graphics_unknown", None
 
@@ -120,13 +120,46 @@ def assess(rec: dict) -> dict:
 
 
 def _key(rec: dict) -> dict:
-    """What two sessions must share to compare their energy: everything but the power limit."""
+    """What two sessions must share to compare their energy: everything but the power limit. A session of a
+    controlled trial (block U2.2) is linked by the trial's id, never by its scene's name: it is compared only with
+    the other session of the same trial, never with an ordinary one."""
     c = rec.get("ctx0") or {}
     g = c.get("gfx") or {}
     trial = rec.get("trial") or {}
     return {"goal": c.get("goal"), "target": c.get("target"), "fps_limit": c.get("fps_limit"),
             "plugged": c.get("plugged"), "source": (c.get("power") or {}).get("source"), "build": rec.get("build"),
-            "graphics": g.get("print") if g.get("state") == "confirmed" else ("trial", trial.get("scene"))}
+            "graphics": g.get("print") if g.get("state") == "confirmed" else ("trial", trial.get("id") or
+                                                                              trial.get("scene")),
+            "trial": trial.get("id")}
+
+
+WINDOW_MIN = 10  # a controlled trial's sessions: minutes of valid window (block U2.2)
+
+
+def _first(win: dict, n: int) -> dict:
+    """The first n minutes of a trial session's valid window (minutes: [fps, low, watts, FPS readings, APU
+    readings]): FPS the median of the minutes', watts the mean of the readings."""
+    b = ((win or {}).get("b") or [])[:n]
+    fs = sorted(x[0] for x in b if x[0] is not None)
+    lows = [x[1] for x in b if x[1] is not None]
+    wn = sum(x[4] for x in b if x[2] is not None)
+    ws = sum(x[2] * x[4] for x in b if x[2] is not None)
+    return {"fps": round(fs[len(fs) // 2], 1) if fs else None, "low": min(lows) if lows else None,
+            "w": round(ws / wn, 1) if wn else None, "fps_n": sum(x[3] for x in b), "apu_n": sum(x[4] for x in b)}
+
+
+def _windows(a: dict, b: dict):
+    """Two trial sessions over equivalent windows: the first N minutes of each valid window, N the shorter (at
+    least WINDOW_MIN). → (a, b, N) with their FPS and watts over those minutes, or a reason."""
+    wa, wb = a.get("win") or {}, b.get("win") or {}
+    n = min(int(wa.get("min") or 0), int(wb.get("min") or 0))
+    if n < WINDOW_MIN:
+        return None, None, "window_short"
+    fa, fb = _first(wa, n), _first(wb, n)
+    for f in (fa, fb):
+        if f["fps"] is None or f["w"] is None or f["fps_n"] < MIN_FPS_SAMPLES or f["apu_n"] < MIN_APU_SAMPLES:
+            return None, None, "window_coverage"
+    return {**a, **fa}, {**b, **fb}, n
 
 
 def compare(a: dict, b: dict) -> dict:
@@ -141,8 +174,17 @@ def compare(a: dict, b: dict) -> dict:
     ka, kb = _key(a), _key(b)
     if not why:
         why += [f"differs:{k}" for k in ka if ka[k] != kb[k]]
+    n = None
+    if not why and (a.get("win") or b.get("win")):
+        a2, b2, n = _windows(a, b)
+        if a2 is None:
+            why.append(n)
+        else:
+            a, b = a2, b2
     out = {"comparable": not why, "why": why,
            "trace": {"a": a.get("at"), "b": b.get("at"), "context": ka}}
+    if n and not why:
+        out["trace"]["window_min"] = n
     if why:
         return out
     conf = "low" if "low" in (power_ok(a)[2], power_ok(b)[2]) else "high"
