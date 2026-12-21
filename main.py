@@ -2467,13 +2467,34 @@ def _game_goal(appid: int) -> str:
     return last.get("goal_key") or last.get("preset") or ("bateria" if _situation() == "bateria" else "calidad")
 
 
-def _game_eval(appid: int, backend: str | None, running: bool, light: bool = False) -> dict:
+def _sessions_all() -> dict:
+    try:
+        return json.loads(SESSIONS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _obs_valid(obs: dict, backend: str | None) -> dict:
+    """The panel's last power observation, while it still describes this console: dropped when Panel de Control was
+    turned on or off, or the console's own power backend changed, since (then the backend's own reading is used)."""
+    pw = obs.get("power")
+    if not isinstance(pw, dict) or "backend" not in pw:
+        return {k: v for k, v in obs.items() if k != "power"}
+    seen = pw["backend"]
+    now = "panel" if _panel_active() else backend
+    if (seen == "panel") != (now == "panel") or (seen != "panel" and seen != now):
+        return {k: v for k, v in obs.items() if k != "power"}
+    return obs
+
+
+def _game_eval(appid: int, backend: str | None, running: bool, light: bool = False, sessions_all: dict | None = None) -> dict:
     """The game's capabilities, configuration and state, from what the backend knows plus what the panel last
-    observed (power, which only it sees with Panel de Control). light: the game list's pass, no searching."""
+    observed (power, which only it sees with Panel de Control). light: the game list's pass, no searching for files
+    (what isn't looked at stays unknown)."""
     appid = int(appid)
     last = _get_last(appid) or {}
     goal = _game_goal(appid)
-    obs = last.get("obs") or {}
+    obs = _obs_valid(last.get("obs") or {}, backend)
     profile = _load_profile(appid) or {}
     spec = profile.get("capture")
     pr = (profile.get("presets") or {}).get(goal) or {}
@@ -2492,7 +2513,7 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
             gf["file_exists"] = False  # the goal writes another file, not there yet
         gf["template"] = bool(spec.get("template") and not profile.get("adapter_verified") and not _seen_in_use(spec))
         gf["source"] = "profile" if profile.get("adapter_verified") else spec.get("method") or "discovered"
-        if not gf["writable"]:
+        if not gf["writable"] and not light:
             gf["manual"] = _graphics_manual(appid, profile)
             if not gf["manual"]:
                 try:
@@ -2500,14 +2521,13 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
                     gf["learnable"] = bool(plan["ok"] and plan["words"])
                 except Exception:
                     gf["learnable"] = False
-    else:
+    elif not light:
         gf["gave_up"] = _gfx_gave_up(appid, profile)
-        if not light:
-            try:
-                files = _known_locations(appid)["files"]
-                gf["binary"] = bool(files) and all(f["format"] == "binario" for f in files)
-            except Exception:
-                pass
+        try:
+            files = _known_locations(appid)["files"]
+            gf["binary"] = bool(files) and all(f["format"] == "binario" for f in files)
+        except Exception:
+            pass
     g_cap = capabilities.graphics(gf)
 
     # Power: the panel's observation when it has one; otherwise what the backend alone can tell
@@ -2519,17 +2539,17 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
 
     # Configuration at the game's goal
     cfg = {}
-    if pr.get("files") and g_cap["status"] == "ready" and not light:
+    if pr.get("files") and g_cap["status"] == "ready":
         rows = [r for r in _diff_rows(appid, pr) if not r.get("manual")]
         todo = sum(1 for r in rows if r.get("changed"))
         cfg["graphics"] = {"matches": (todo == 0) if rows else None, "todo": todo, "known": len(rows),
+                           "no_recommendation": not rows,
                            "applied": last.get("preset") == goal and not todo,
                            "queued": bool(running and last.get("gfx_pending") == goal)}
-    elif pr.get("files") and g_cap["status"] == "ready":
-        match, checkable = _optimized_preset(appid, goal)
-        cfg["graphics"] = {"matches": (match == goal) if checkable else None, "applied": last.get("preset") == goal}
     p_obs = obs.get("power") or {}
-    if "matches" in p_obs:
+    if p_obs.get("recommended") is False:
+        cfg["power"] = {"no_recommendation": True}  # no watts known for this goal yet: nothing to compare
+    elif "matches" in p_obs:
         cfg["power"] = {"matches": p_obs.get("matches"), "applied": bool(p_obs.get("applied"))}
     rec_fps = _fps_user(appid) or _goal_fps(goal)
     if not shortcut:
@@ -2539,11 +2559,8 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
         cfg["fps_limit"] = {"matches": m, "applied": bool(m and last.get("fps_cap") == now and now is not None),
                             "recommended": rec_fps, "current": now}
 
-    try:
-        sessions = sum(1 for r in json.loads(SESSIONS.read_text()).get(str(appid)) or []
-                       if (r.get("preset") == goal or r.get("goal") == goal) and r.get("min", 0) >= MIN_SESSION_S // 60)
-    except (OSError, ValueError):
-        sessions = 0
+    sessions = sum(1 for r in (_sessions_all() if sessions_all is None else sessions_all).get(str(appid)) or []
+                   if (r.get("preset") == goal or r.get("goal") == goal) and r.get("min", 0) >= MIN_SESSION_S // 60)
     op = _op_get(appid)
     st = capabilities.evaluate(caps, cfg, op=op, improve=bool(_tune_get(appid, goal).get("new")),
                                verdict=None,  # block 01 decides when the evidence is enough
@@ -2842,8 +2859,9 @@ class Plugin:
         appid = int(appid)
         keep = {}
         pw = (obs or {}).get("power")
-        if isinstance(pw, dict):
-            keep["power"] = {k: pw.get(k) for k in ("backend", "writable", "owner", "matches", "applied") if k in pw}
+        if isinstance(pw, dict) and "backend" in pw:
+            keep["power"] = {k: pw.get(k) for k in ("backend", "writable", "owner", "matches", "applied", "recommended")
+                             if k in pw}
         fl = (obs or {}).get("fps_limit")
         if isinstance(fl, dict) and "matches" in fl:
             keep["fps_limit"] = {"matches": fl.get("matches")}
@@ -2927,6 +2945,7 @@ class Plugin:
         running = set(getattr(self, "_sessions", {}))
 
         def run():
+            every = _sessions_all()
             ids = set()
             for f in APPLIED_DIR.glob("*.last.json"):
                 if f.name.split(".")[0].isdigit():
@@ -2944,7 +2963,7 @@ class Plugin:
                 gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
                 panel = _panel_now(a, panel, gfx, checkable)
                 try:
-                    ev = _game_eval(a, backend, a in running, light=True)
+                    ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
                 except Exception as e:  # noqa: BLE001
                     decky.logger.error(f"Capabilities {a}: {e}")
                     ev = None

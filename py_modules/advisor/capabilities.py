@@ -121,9 +121,17 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
 
     ready = [k for k in COMPONENTS if st[k] == "ready"]
     changeable = [k for k in COMPONENTS if st[k] in CHANGEABLE]
-    differs = [k for k in ready if (config.get(k) or {}).get("matches") is False and not (config.get(k) or {}).get("queued")]
-    matched = [k for k in ready if (config.get(k) or {}).get("matches") is True or (config.get(k) or {}).get("queued")]
-    applied_any = any(_applied(config.get(k)) for k in COMPONENTS)
+    # A part with nothing recommended (no watts known yet) has nothing to compare: it doesn't count either way
+    counted = [k for k in changeable if not (config.get(k) or {}).get("no_recommendation")]
+    differs = [k for k in ready if k in counted and (config.get(k) or {}).get("matches") is False
+               and not (config.get(k) or {}).get("queued")]
+    matched = [k for k in counted if st[k] == "ready" and ((config.get(k) or {}).get("matches") is True
+                                                          or (config.get(k) or {}).get("queued"))]
+    pending = [k for k in counted if st[k] == "pending"]  # waits for the player (open the game once)
+    not_compared = [k for k in counted if st[k] == "ready" and k not in differs and k not in matched]
+    all_matched = bool(counted) and len(matched) == len(counted)
+    # Only what SweetSpot itself can change: a limit another plugin or the player owns is never "applied by SweetSpot"
+    applied_any = any(_applied(config.get(k)) for k in counted)
     measure_ready = [m for m, c in meas.items() if c["status"] == "ready"]
     measure_unknown = [m for m, c in meas.items() if c["status"] == "unknown"]
     failed = {k: r for k, r in op.items() if k in COMPONENTS}
@@ -131,17 +139,19 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
     unknown = [k for k in COMPONENTS if st[k] == "unknown"]
     if failed:
         code = "incomplete"  # stays even if the capabilities went away meanwhile: it still needs attention
-    elif not changeable and unknown and not measure_ready:
+    elif not counted and unknown and not measure_ready:
         code = "analysing"  # nothing to do now, and part of what SweetSpot could do isn't checked yet
     elif not changeable and not unknown and meas and all(c["status"] == "unavailable" for c in meas.values()):
         code = "no_functions"
-    elif verdict == "misses" and (applied_any or (matched and not differs)):
-        code = "goal_missed"
+    elif verdict == "misses" and (all_matched or (applied_any and not pending)):
+        code = "goal_missed"  # an evaluated configuration misses; an improvement is its fix (secondary action)
     elif improve and differs:
         code = "improve"
-    elif differs or (changeable and not matched):
-        code = "not_optimized"  # something to apply, or only something the player must do first (open the game once)
-    elif not changeable:
+    elif differs or pending:
+        code = "not_optimized"  # something to apply, or something the player must do first (open the game once)
+    elif not_compared:
+        code = "analysing"  # a part SweetSpot can change wasn't compared yet: never called configured
+    elif not counted:
         code = "measure_only" if measure_ready else "measure_pending" if measure_unknown or not meas else "no_functions"
     elif verdict == "meets":
         code = "optimized"
@@ -163,7 +173,7 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
         actions.append({"id": "retry", "parts": sorted(failed)})
 
     lines = []
-    done = [k for k in COMPONENTS if _applied(config.get(k)) and st[k] in ("ready", "pending")]
+    done = [k for k in counted if _applied(config.get(k))]
     if done:
         lines.append({"code": "applied", "parts": done,
                       "queued": [k for k in done if (config.get(k) or {}).get("queued")]})

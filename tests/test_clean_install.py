@@ -421,6 +421,7 @@ def external_power_and_a_quick_change_of_game():
         eq((q["a"]["power"], q["b"]["power"], q["a_again"]["power"]), ("external", "ready", "external"), f"{dev}/{var}")
         assert "power" not in q["a"]["optimize"] and "power" in q["b"]["optimize"], (dev, var)
         assert q["external_line"], (dev, var)
+        assert res["capabilities"]["stale_dropped"], (dev, var, "an observation of a Panel that's gone is dropped")
 
 
 @test

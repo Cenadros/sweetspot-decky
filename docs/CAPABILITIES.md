@@ -274,6 +274,14 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
   part; `record_apply` the power and FPS parts the panel applies; a Restore clears it.
 - Which metrics this device's sessions gave is kept in `measure_seen.json` after any session of 5 minutes or more,
   whether or not it was recorded; how each metric is stored and learned is U2.
+- "Applied" or "Already configured" needs **every** part SweetSpot can change compared and matching; a part not
+  compared yet (no observation from the panel) gives "Analizando", and a part with nothing recommended yet (no watts
+  known for the goal) doesn't count either way. A limit owned by Panel de Control or the player is never counted as
+  applied by SweetSpot.
+- The panel's last observation is dropped when it no longer describes the console (Panel de Control turned on or off,
+  another power backend); Panel de Control installed but not answering sends no observation (unknown, never "no").
+- A power limit saved for the game's next launch is reported as waiting, not as applied; Optimize never reports
+  anything when nothing ran.
 - `can_apply_graphics` now also requires the goal's files to exist (`can_apply_means_the_file_exists` is a required
   test).
 - The FPS target stays the goal card's Automatic FPS switch and FPS slider: both are Decky's own gamepad controls.

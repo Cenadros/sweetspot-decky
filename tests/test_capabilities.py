@@ -301,6 +301,29 @@ def r_caps_status(c, part):
 
 
 @test
+def an_uncompared_part_is_never_called_configured():
+    """Independent review: a ready part whose comparison is unknown, a part with nothing recommended, graphics still
+    waiting for the first launch."""
+    fps_ok = {"fps_limit": {"matches": True}}
+    eq(state(caps(pw=POWER_NONE), {"graphics": {"matches": None}, **fps_ok}), "analysing", "graphics not compared")
+    eq(state(caps(gfx={"found": True, "file_exists": True, "manual": True}), {**fps_ok}), "analysing",
+       "power ready, no comparison sent")
+    eq(state(caps(gfx={"found": True, "file_exists": True, "manual": True}),
+             {"power": {"no_recommendation": True}, **fps_ok}), "configured", "no watts recommended: nothing to compare")
+    eq(state(caps(gfx={"found": False}, pw=POWER_NONE), {"fps_limit": {"matches": True, "applied": True}}),
+       "not_optimized", "graphics never applied: they wait for the first launch")
+
+
+@test
+def external_power_never_makes_it_applied():
+    c = caps(pw=POWER_PANEL_OWNS)
+    cfg = {"graphics": {"matches": True}, "fps_limit": {"matches": True}, "power": {"matches": True, "applied": True}}
+    r = C.evaluate(c, cfg)
+    eq(r["code"], "configured", "Panel de Control's limit isn't SweetSpot's doing")
+    assert all(l["code"] != "applied" for l in r["lines"])
+
+
+@test
 def card_folds_only_when_nothing_relevant_is_missing():
     assert C.folded(caps())
     assert not C.folded(caps(shortcut=True))

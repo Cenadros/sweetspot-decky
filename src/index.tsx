@@ -166,7 +166,8 @@ const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fp
 type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
-type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null; matches?: boolean; applied?: boolean };
+type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null; matches?: boolean; applied?: boolean;
+  recommended?: boolean };
   fps_limit?: { matches: boolean } };
 const gameStateCall = callable<[appid: number, obs: Obs], Eval | null>("game_state");
 // What the panel applied itself (power and FPS limits): a failure stays shown until that part is applied
@@ -683,7 +684,7 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as string[]);
-    const ok: string[] = [], bad: string[] = [], waits: string[] = [];
+    const ok: string[] = [], bad: string[] = [], waits: string[] = [], atOpen: string[] = []; // waits: at the close
     let why = "";
     try {
       await setGameGoal(appid, preset).catch(() => {});
@@ -701,7 +702,7 @@ function Content() {
       const done: Record<string, { ok: boolean; reason?: string }> = {};
       if (parts.includes("power") && tdpTodo) {
         const r = await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
-        (r ? ok : bad).push("power");
+        (r === "queued" ? atOpen : r ? ok : bad).push("power"); // saved for the game's launch isn't applied yet
         done.power = r ? { ok: true } : { ok: false, reason: "rejected" };
       }
       if (parts.includes("fps_limit") && capOk) {
@@ -711,16 +712,15 @@ function Content() {
       }
       if (Object.keys(done).length) await recordApply(appid, done).catch(() => {});
       const game = appName(appid);
-      toaster.toast({
-        title: "SweetSpot",
-        body: bad.length && !ok.length && !waits.length
-          ? t("caps.result.none", { game, why: why || partList(bad) })
-          : bad.length
-          ? t("caps.result.partial", { game, ok: partList([...ok, ...waits]), bad: partList(bad) })
-          : waits.length && !ok.length
-          ? t("caps.result.queued", { game, parts: partList(waits) })
-          : t("caps.result.applied", { game, parts: partList([...ok, ...waits]) }),
-      });
+      if (!ok.length && !bad.length && !waits.length && !atOpen.length) return; // nothing ran: no claim either way
+      // what was applied, what failed, then what waits for the game to close or to open: each said once
+      const said = [
+        ok.length ? t("caps.result.applied", { game, parts: partList(ok) }) : "",
+        bad.length ? (ok.length ? t("caps.line.notApplied", { parts: partList(bad) }) : t("caps.result.none", { game, why: why || partList(bad) })) : "",
+        waits.length ? t("caps.result.queued", { game, parts: partList(waits) }) : "",
+        atOpen.length ? t("caps.result.later", { parts: partList(atOpen) }) : "",
+      ].filter(Boolean);
+      toaster.toast({ title: "SweetSpot", body: said.join(" ") });
     } finally {
       setBusy(false);
       await reload(appid);
@@ -888,9 +888,10 @@ function Content() {
     await reload(appid);
   };
 
-  const doSaveTdp = async (w: number, fps: number | null = null, quiet = false): Promise<boolean> => {
+  // true: written now; "queued": saved for when the game opens (Panel de Control writes it then); false: rejected
+  const doSaveTdp = async (w: number, fps: number | null = null, quiet = false): Promise<boolean | "queued"> => {
     if (!pdc) return false;
-    let ok = true;
+    let ok: boolean | "queued" = true;
     const what = fps ? t("tdp.what.auto", { fps }) : `${w} W`;
     if (pdc.running || pdc.native) {
       ok = fps ? await pdcWriteAuto(pdc.key, fps, w) : await pdcWriteTdp(pdc.key, w);
@@ -904,6 +905,7 @@ function Content() {
         });
     } else {
       await setTdpPending(appid, pdc.key, w, fps);
+      ok = "queued";
       if (!quiet)
         toaster.toast({
           title: "SweetSpot",
@@ -1058,11 +1060,14 @@ function Content() {
   // pdc data arrive after the game's: send once they're in (a stale value is replaced at the next look)
   // What only the panel sees about the power limit; the backend decides the rest
   const obs: Obs = {
-    power: !pdc
-      ? { backend: null }
-      : { backend: pdc.native ? pdc.backend ?? "helper" : "panel", writable: pdc.writable,
-          owner: !pdc.native && !pdc.writable ? "panel" : null,
-          ...(recTdp != null ? { matches: tdpOk, applied: tdpOk && !!pdc.own } : {}) },
+    // Panel de Control installed but not answering: say nothing (unknown), never "no power control"
+    ...(!pdc && pdcInstalled()
+      ? {}
+      : { power: !pdc
+          ? { backend: null }
+          : { backend: pdc.native ? pdc.backend ?? "helper" : "panel", writable: pdc.writable,
+              owner: !pdc.native && !pdc.writable ? "panel" : null,
+              ...(recTdp != null ? { matches: tdpOk, applied: tdpOk && !!pdc.own } : { recommended: false }) } }),
     ...(capOk ? { fps_limit: { matches: !capTodo } } : {}),
   };
   if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState, obs })))

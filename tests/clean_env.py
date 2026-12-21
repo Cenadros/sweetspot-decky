@@ -948,19 +948,29 @@ async def capabilities_scenario(p):
     out["shortcut"] = st((await p.get_game(s))["eval"])
     # The panel saw Panel de Control owning the power limit of one game, and SweetSpot's own backend for another,
     # one right after the other: each keeps its own observation
-    a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "matches": False}})
-    b = await p.game_state(i, {"power": {"backend": "steamos-manager", "writable": True, "matches": False}})
-    out["quick"] = {"a": st(a), "b": st(b), "a_again": st((await p.get_game(e))["eval"]),
-                    "external_line": any(l.get("code") == "external" for l in a["state"]["lines"])}
+    # (Panel de Control on, as the panel saw it: one game's limit is Panel's own, the other's SweetSpot may write)
+    panel_was = m._panel_active
+    m._panel_active = lambda: True
+    try:
+        a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "matches": False}})
+        b = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "matches": False}})
+        out["quick"] = {"a": st(a), "b": st(b), "a_again": st((await p.get_game(e))["eval"]),
+                        "external_line": any(l.get("code") == "external" for l in a["state"]["lines"])}
+    finally:
+        m._panel_active = panel_was
+    # Panel de Control turned off since: its old observation no longer describes this console
+    out["stale_dropped"] = (await p.get_game(e))["eval"]["caps"]["power"]["status"] != "external"
     # A part the panel couldn't apply stays until it is applied, in the list too
+    nb = p._power_backend()  # this console's own backend (none on the simulated devices)
+    await p.game_state(i, {"power": {"backend": nb, "writable": True, "matches": False}})
     await p.record_apply(i, {"power": {"ok": False, "reason": "rejected"}})
     listed = {x["appid"]: x for x in await p.list_games()}
-    out["incomplete"] = {"panel": (await p.game_state(i, {"power": {"backend": "steamos-manager", "writable": True,
+    out["incomplete"] = {"panel": (await p.game_state(i, {"power": {"backend": nb, "writable": True,
                                                                     "matches": True}}))["state"]["code"],
                          "list": ((listed.get(i) or {}).get("eval") or {}).get("state", {}).get("code"),
                          "status": (await p.game_status(i))["eval"]["state"]["code"]}
     await p.record_apply(i, {"power": {"ok": True}})
-    out["incomplete"]["after_ok"] = (await p.game_state(i, {"power": {"backend": "steamos-manager", "writable": True,
+    out["incomplete"]["after_ok"] = (await p.game_state(i, {"power": {"backend": nb, "writable": True,
                                                                       "matches": True}}))["state"]["code"]
     # Measuring, per metric, on a device with no session yet: a long session with FPS but no APU watts
     if not m.MEASURE_SEEN.resolve().is_relative_to(t.TMP.resolve()):
