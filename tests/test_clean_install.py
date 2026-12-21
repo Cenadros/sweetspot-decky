@@ -571,7 +571,7 @@ def learning_between_sessions_on_an_unknown_game():
         eq(s["power_context"]["limit"], 15, f"{dev}/{var}: a readable power limit reaches learning")
 
 
-@known("01", "end to end: Battery with 15 W readable, two sessions at 55 of 60 FPS (GPU 60 %) lower the power limit")
+@test
 def missed_target_never_saves_power_end_to_end():
     for (dev, var), res in R.items():
         w = res["sessions"]["power_after_two"]["watts"]
@@ -585,17 +585,36 @@ def a_mixed_session_is_recorded_but_not_learned():
         eq((s["mixed_recorded"], s["mixed_learned"]), (True, False), f"{dev}/{var}")
 
 
-@known("U2", "a session is only recorded when the device reports APU watts (_close_session needs apu_n)")
+@test
 def fps_recorded_without_watts():
     for (dev, var), res in R.items():
         assert res["sessions"]["no_watts_recorded"], (dev, var)
 
 
-@known("U1/U2", "with nothing editable, the panel's 'optimized' and its FPS limit give no learning context: power "
-                "can't be measured or learned without checkable graphics (_learn_context)")
-def power_context_without_graphics():
+@test
+def energy_evidence_without_editable_graphics():
+    """Plan U2's output: with graphics SweetSpot can't read, two controlled trials (the player names the scene and
+    says nothing changes) give a traceable energy comparison, at lower confidence; without a trial, with the power
+    limit changed mid-session or too few power readings, nothing is compared; FPS-only sessions stay in the history;
+    nothing is learned or proposed from any of it (observation until blocks 01-03)."""
     for (dev, var), res in R.items():
-        assert res["sessions"]["empty_context"], (dev, var)
+        q, tag = res["evidence"], f"{dev}/{var}"
+        eq(q["plain"], {"fps": True, "power": "graphics_unknown", "graphics": "graphics_unconfirmed"}, tag)
+        eq(q["trials"], [{"fps": True, "power": True, "confidence": "low"}] * 2, tag)
+        assert q["changed"].startswith("changed:") and "power" in q["changed"], (tag, q["changed"])
+        eq(q["coverage"], "coverage", tag)
+        eq(q["fps_only"], {"recorded": True, "fps": True, "power": "no_watts"}, tag)
+        c = q["comparison"]
+        assert c and c["comparable"] and c["confidence"] == "low", (tag, c)
+        eq((c["limit"], c["delta_w"]), ([15, 15], -0.5), tag)
+        assert c["trace"]["a"] and c["trace"]["b"] and c["trace"]["context"]["graphics"][0] == "trial", (tag, c)
+        eq(q["comparable_n"], 1, tag + ": only the two trials compare")
+        eq(q["learned"], {}, tag + ": nothing learned, nothing proposed")
+        eq(q["pending"], {"source": "steam", "limit": None, "pending": True}, tag + ": a pending limit isn't effective")
+        assert q["plugged_no_bat"], tag
+        eq(q["legacy_ctx"], {"shortcut": {"source": "saved", "opt": "bateria"},
+                             "unverified": {"source": "unverified", "opt": "bateria"},
+                             "pending": {"source": "pending", "opt": None}}, tag + ": graphics learning where it was")
 
 
 # ------------------------------------------------------------------ the plan's performance cases (learn.py, pure)
@@ -607,13 +626,13 @@ def kinds(fps, gpu, n, low=None):
     return [learn.classify({"fps": fps, "gpu": gpu, "w": 10, "low": low}, 60, 15, 30)] * n
 
 
-@known("01", "55 of 60 FPS counts as reached (MISS = 90 %); with a GPU at 60 % two sessions in Battery go to 14 W")
+@test
 def missed_target_never_saves_power():
     d = learn.decide(kinds(55, 60, 2), {**CTX, "priority": "bateria"})
     assert not (d and d["kind"] == "power" and d["watts"] < 15), d
 
 
-@known("01", "three sessions at 55 of 60 FPS with a busy GPU settle the recommendation")
+@test
 def missed_target_never_settles():
     d = learn.decide(kinds(55, 95, 3), {**CTX, "priority": "equilibrado"})
     assert not (d and d["kind"] == "settled"), d

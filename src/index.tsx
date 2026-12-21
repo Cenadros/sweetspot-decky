@@ -169,7 +169,7 @@ const setPanelState = callable<[appid: number, state: PanelState], boolean>("set
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
 // Values, never conclusions: the backend compares them and stamps them with the goal and FPS target they belong to
 type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null;
-  recommended?: number | null; current?: number | null; own?: boolean } };
+  recommended?: number | null; current?: number | null; own?: boolean; auto?: boolean } };
 const gameStateCall = callable<[appid: number, obs: Obs], Eval | null>("game_state");
 // What the panel applied itself (power and FPS limits): a failure stays shown until that part is applied
 const recordApply = callable<[appid: number, results: Record<string, { ok: boolean; reason?: string }>], boolean>("record_apply");
@@ -972,7 +972,7 @@ function Content() {
   const nKnown = gRows.length;
   const sesNow = ses?.presets?.[preset] && ses.presets[preset].min >= 5 ? ses.presets[preset] : null;
   const bm = battery?.measured?.[preset];
-  const hoursMeasured = battery?.full_wh && bm && bm.min >= 5 ? battery.full_wh / bm.w : null;
+  const hoursMeasured = battery?.full_wh && bm && bm.min >= 5 && bm.w ? battery.full_wh / bm.w : null; // no watts measured: no hours
   // Everything left to change was just learned from the player's sessions: an improvement, not a fault
   const improve =
     !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
@@ -1086,7 +1086,7 @@ function Content() {
           ? { backend: null }
           : { backend: pdc.native ? pdc.backend ?? "helper" : "panel", writable: pdc.writable,
               owner: !pdc.native && !pdc.writable ? "panel" : null,
-              recommended: recTdp ?? null, current: pdc.watts ?? null, own: !!pdc.own } }),
+              recommended: recTdp ?? null, current: pdc.watts ?? null, own: !!pdc.own, auto: !!pdc.auto } }),
   };
   // sent again when the backend's epoch moves: what the panel saw before is old (the power limit may have changed)
   const epoch = ev?.obs_epoch ?? 0;
@@ -1177,7 +1177,7 @@ function Content() {
             {optimizedNow && sesNow && (
               <div className="aa-stats">
                 <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(sesNow.fps)} />
-                <Stat k={t("v8.stat.w")} v={`${dec(sesNow.w)} W`} />
+                <Stat k={t("v8.stat.w")} v={sesNow.w != null ? `${dec(sesNow.w)} W` : "—"} />
                 {hoursMeasured != null && <Stat k={t("v8.stat.hours")} v={fmtHours(hoursMeasured)} />}
               </div>
             )}
@@ -1482,7 +1482,7 @@ function Content() {
                 </div>
                 <div className="aa-stats">
                   <Stat k={t("m.fpsAvg")} v={String(Math.round(grp.fps ?? 0))} />
-                  <Stat k={t("m.useAvg")} v={`${Math.round(grp.w ?? 0)} W`} />
+                  <Stat k={t("m.useAvg")} v={grp.w != null ? `${Math.round(grp.w)} W` : "—"} />
                   {grp.pct_h ? <Stat k={t("m.full")} v={fmtHours(100 / grp.pct_h)} /> : fullWh && grp.w ? <Stat k={t("m.full")} v={fmtHours(fullWh / (grp.w + BASE_W))} /> : null}
                 </div>
                 <div className="aa-sub2">{t("m.bars")}</div>
@@ -1562,7 +1562,7 @@ function Content() {
                             {h.kind === "ses" ? Math.round(h.fps ?? 0) : "—"}
                           </span>
                           <span>
-                            {h.kind === "ses" ? `${dec(h.w)} W` : "—"} {open ? "⌄" : "›"}
+                            {h.kind === "ses" && h.w != null ? `${dec(h.w)} W` : "—"} {open ? "⌄" : "›"}
                           </span>
                         </div>
                       </Focusable>

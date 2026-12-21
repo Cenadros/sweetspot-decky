@@ -246,13 +246,15 @@ def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True):
         ses["gpu_s"], ses["gpu_n"] = gpu * 10, 10
     p._sessions = getattr(p, "_sessions", {})
     p._sessions[a] = ses
+    ses["ctx0"] = p._session_ctx(a)  # as the sampler takes it once past the warm-up
 
 
 async def close(p, a):
+    """As the backend closes a game (main.py, _on_exit): learning only from a session that is evidence for it."""
     ses = p._sessions[a]
     ses["learn"] = {} if ses.get("mixed") else p._learn_context(a)
     rec = p._close_session(a)
-    if rec and rec.get("opt"):
+    if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
         await p._learn_from(a, rec)
     return rec
 
@@ -264,7 +266,9 @@ async def sessions(p):
     goal = "equilibrado"
     r = await p.apply_graphics(a, goal)
     target = m._game_fps(a, goal)
-    m._set_last(a, panel={"state": "optimized", "goal": goal, "todo": 0}, fps_cap=target)
+    await p.set_game_goal(a, goal)
+    await p.set_fps_cap(a, target)
+    await steam_answer(p, a, {"fps": target})  # Steam confirmed the game's FPS limit
     out["apply_ok"] = bool(r.get("ok"))
     out["target"] = target
     out["context"] = p._learn_context(a)
@@ -295,12 +299,14 @@ async def sessions(p):
     # With a power limit the backend can read (15 W, as SteamOS Manager would report it), Battery, and two sessions
     # at 55 of 60 FPS with the GPU at 60 % (plan, block 01)
     u = IDS["Unreal"]
-    old = m._steam_or_saved
-    m._steam_or_saved = lambda appid, backend: 15
+    old = m._power_now
+    m._power_now = lambda appid, backend: {"source": "steam", "limit": 15, "pending": False}
     try:
         await p.apply_graphics(u, "bateria")
         t60 = m._game_fps(u, "bateria")
-        m._set_last(u, panel={"state": "optimized", "goal": "bateria", "todo": 0}, fps_cap=t60)
+        await p.set_game_goal(u, "bateria")
+        await p.set_fps_cap(u, t60)
+        await steam_answer(p, u, {"fps": t60})
         out["power_context"] = p._learn_context(u)
         for _ in range(2):
             fake_session(p, u, fps=round(t60 * 55 / 60, 1), low=round(t60 * 50 / 60, 1), gpu=60, watts=14.5)
@@ -309,7 +315,7 @@ async def sessions(p):
         out["power_after_two"] = {"target": t60, "watts": tune.get("watts"), "new": tune.get("new"),
                                   "kinds": tune.get("kinds")}
     finally:
-        m._steam_or_saved = old
+        m._power_now = old
     await p.restore_last(u)
     return out
 
@@ -1233,6 +1239,70 @@ async def sequences(p):
     return out
 
 
+async def evidence_scenario(p):
+    """Plan U2: a fictional game whose graphics SweetSpot can't read, with an effective power limit of 15 W."""
+    out = {}
+    e = IDS["Small"]
+    await p.set_game_goal(e, "bateria")
+    t_ = m._game_fps(e, "bateria")
+
+    def short(r):
+        ev = r["ev"]
+        return {k: (ev[k]["ok"] if ev[k]["ok"] else ev[k]["why"]) for k in ("fps", "power", "graphics")}
+    old = m._power_now
+    limit = {"w": 15}
+    m._power_now = lambda appid, backend: {"source": "steam", "limit": limit["w"], "pending": False}
+    try:
+        fake_session(p, e, t_, t_ - 3, 70, 12)
+        out["plain"] = short(await close(p, e))
+        out["trials"] = []
+        for w in (12, 11.5):
+            fake_session(p, e, t_, t_ - 3, 70, w)
+            await p.controlled_trial(e, "Harbour, same route", True)
+            ev = (await close(p, e))["ev"]["power"]
+            out["trials"].append({"fps": True, "power": ev["ok"], "confidence": ev["confidence"]})
+        fake_session(p, e, t_, t_ - 3, 70, 12)
+        await p.controlled_trial(e, "Harbour, same route", True)
+        limit["w"] = 13  # the limit moved during the session
+        out["changed"] = (await close(p, e))["ev"]["power"]["why"]
+        limit["w"] = 15
+        fake_session(p, e, t_, t_ - 3, 70, 12)
+        p._sessions[e]["apu_n"] = 3  # too few power readings
+        await p.controlled_trial(e, "Harbour, same route", True)
+        out["coverage"] = (await close(p, e))["ev"]["power"]["why"]
+        fake_session(p, e, t_, t_ - 3, 70, 0, apu=False)
+        r = await close(p, e)
+        out["fps_only"] = {"recorded": bool(r), "fps": r["ev"]["fps"]["ok"], "power": r["ev"]["power"]["why"]}
+        fake_session(p, e, t_, t_ - 3, 70, 12)
+        p._sessions[e]["plugged_any"] = True
+        out["plugged_no_bat"] = "bat" not in (await close(p, e))
+    finally:
+        m._power_now = old
+    evd = await p.energy_evidence(e)
+    out["comparable_n"] = len(evd["comparisons"])
+    out["comparison"] = evd["comparisons"][0] if evd["comparisons"] else None
+    tune = m._tune_get(e, "bateria", t_)
+    out["learned"] = {k: v for k, v in tune.items() if k in ("kinds", "watts", "new", "gfx", "note")} if tune else {}
+    m._set_last(e, steam_pending={"watts": 12, "req": 99}, steam={"watts": 15})
+    out["pending"] = m._power_now(e, "steamos-manager")
+    m._set_last(e, steam_pending={}, steam={})
+    # Graphics learning still works where it did: a non-Steam shortcut (its FPS limit saved, Steam has no profile for
+    # it) and a Steam game whose limit an older version saved and never handed to Steam
+    sc, ini = IDS["Shortcut"], IDS["INI"]
+    out["legacy_ctx"] = {}
+    for name, a in (("shortcut", sc), ("unverified", ini)):
+        g = "bateria"
+        await p.set_game_goal(a, g)
+        await p.apply_graphics(a, g)
+        tg = m._game_fps(a, g)
+        m._set_last(a, fps_cap=tg, steam=None, steam_pending=None)
+        out["legacy_ctx"][name] = {"source": m._fps_limit_now(a)["source"], "opt": p._learn_context(a).get("opt")}
+    m._set_last(ini, fps_cap=m._game_fps(ini, "bateria"), steam_pending={"fps": 30, "req": 5})
+    out["legacy_ctx"]["pending"] = {"source": m._fps_limit_now(ini)["source"], "opt": p._learn_context(ini).get("opt")}
+    m._set_last(ini, steam_pending={})
+    return out
+
+
 async def run():
     p = m.Plugin()
     res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
@@ -1256,6 +1326,7 @@ async def run():
         res["editions"] = await editions(p)
     res["capabilities"] = await capabilities_scenario(p)
     res["sequences"] = await sequences(p)
+    res["evidence"] = await evidence_scenario(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res
 

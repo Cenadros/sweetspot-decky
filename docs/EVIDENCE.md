@@ -1,0 +1,96 @@
+# What a session is evidence for (plan block U2)
+
+Status: backend implemented (branch `u2-energy-evidence`); the screens for controlled trials and for showing
+evidence in Measure are a design proposal, not built yet (see "Screens, to design").
+
+## Why
+
+Until U1, a session was recorded only when the device reported APU watts, and it counted for anything only when the
+panel's old state said "optimized" and the graphics file matched the goal. A game whose graphics SweetSpot can't
+read, or a device without power telemetry, left no useful history, and a value still waiting to be written (a power
+or FPS limit pending in Steam's profile) could be read as the one in effect.
+
+## Observation first, then three independent uses
+
+Every session of at least 5 minutes with at least 5 FPS readings is **recorded**, with or without APU watts. On top of
+that record, `py_modules/advisor/evidence.py` decides, each on its own and always with a reason when it refuses:
+
+| Use | Needs | Typical refusals |
+|---|---|---|
+| FPS against the target | not mixed, ≥ 5 min, ≥ 5 FPS readings, an explicit FPS target (a verifiable FPS limit isn't required) | `mixed`, `short`, `few_samples`, `no_target` |
+| Energy comparison | the FPS test; APU watts with ≥ 10 readings; the same context at the start and at the close; an effective power limit known (not pending, not an external Auto-TDP, not moved by the player); graphics known to stay the same: confirmed values (high confidence), or, when opaque, a controlled trial the player confirmed (low confidence) | `no_watts`, `coverage`, `changed:power`, `changed:plugged`, `limit_pending`, `auto_tdp`, `limit_unknown`, `player_changed`, `graphics_unknown` |
+| Learning the graphics | the FPS test; the graphics confirmed at the goal's values; goal, target, FPS limit and graphics unchanged (plugging in or the power limit moving don't matter here); the FPS limit not pending | `graphics_unconfirmed`, `not_at_goal`, `changed:gfx`, `changed:fps_limit`, `fps_limit_pending` |
+
+A controlled trial never makes graphics learnable: the player vouches that nothing changed, not for the values.
+
+## The session's context
+
+Taken once the session is past the warm-up (Steam writes the game's profile a few seconds after launch, and the
+first minutes are menus) and again at the close (`_session_ctx`):
+
+- goal and explicit FPS target;
+- the FPS limit and where it comes from (`_fps_limit_now`): `confirmed` (Steam's profile holds it, as Steam said),
+  `saved` (a non-Steam shortcut: Steam has no per-game profile for it), `unverified` (saved by an older version, never
+  handed to Steam), `pending` (waiting for Steam: never the effective value, never evidence) or `none`;
+- the power source and its effective limit (`_power_now`): Panel de Control (as the panel last saw it, with whether
+  its Auto-TDP is on), Steam's profile (as Steam confirmed it), SweetSpot's helper (as written), or none; a value
+  waiting is `pending`, never effective;
+- whether the console was plugged in;
+- the graphics: `confirmed` (SweetSpot reads the raw values it can write, leaving out the ones the game rewrites
+  itself: a fingerprint, and whether they are the goal's; a preset captured from the game's menu is never "the
+  goal's"), `opaque` (a settings file it can't interpret: its fingerprint, for the trace), or `unknown` (also when any
+  value can't be read).
+
+The context is taken at the first sample past the warm-up while a single game runs (retried on the next sample if it
+fails). A session without it (the plugin reloaded mid-game and the session ended within the warm-up, or two games at
+once) is an observation only: `changed:unknown`.
+
+Battery drain counts as measured only when the console was never plugged in during the session (`plugged_any`,
+noted by the sampler), not only at its start and end.
+
+## Comparing energy
+
+`evidence.compare(a, b)` compares two sessions that may both be compared and share everything but the power limit:
+goal, target, FPS limit, plugged in, power source, game build, and the graphics fingerprint (or the same trial scene).
+It returns both limits, both APU watts and FPS, the differences, whether each reached its target, the confidence, and
+a trace (both sessions and the context). `energy_evidence(appid)` lists each session's verdicts and the comparable
+pairs. Until the controlled-trial screen exists, no session carries a trial, so games with opaque graphics can't be
+compared yet. **Observation only**: nothing is learned, proposed or applied from a comparison until block 01 (smoothness),
+02 (application results) and 03 (persistence by context) are in place.
+
+## Learning (what changed)
+
+- `_learn_context` no longer reads the panel's state: it uses the game's own facts (graphics confirmed at the goal,
+  the FPS limit Steam confirmed equal to the target, the learned power limit in effect). The panel's state is still
+  sent (`set_panel_state`) for Decky's contract.
+- `_learn_from` runs only for sessions that are evidence for learning the graphics. No power reduction is learned
+  from a session whose graphics weren't confirmed. An improvement counts as in place (no longer "new") only when such
+  a session is learned from. Non-Steam shortcuts (FPS limit saved) and games with an older version's FPS limit
+  (unverified) keep learning as before; a limit pending in Steam doesn't.
+- `learn.classify`: a session between 90 % and 97 % of its target (55 of 60) is `near`: nothing changes, nothing is
+  saved, and it never counts towards "settled". Saving power needs the target reached (97 % or more). The rest of
+  the performance rules (lows, CPU-limited from GPU readings, the check step) are block 01's.
+
+## Measure
+
+Averages of APU watts use only the sessions that measured them; without any, no watts and no hours are shown
+(never "0 W"). Sessions with FPS only stay in the history and the FPS averages.
+
+## Screens, to design (not built)
+
+1. **Controlled trial** (graphics SweetSpot can't read): from the game's panel while it runs, "Compare energy in a
+   controlled trial": the player names a scene or route, confirms settings and scene stay the same for the whole
+   session, and plays it at two power limits in two sessions. Backend: `controlled_trial(appid, scene, confirmed)`.
+2. **Evidence in Measure**: per session, what it was good for (FPS, energy, graphics) and why not, in plain words; and
+   the comparable pairs with their trace and confidence ("low: the scene was confirmed by you").
+
+Both need the design round (screens, blind review, owner validation) before any interface change.
+
+## Tests
+
+`tests/test_evidence.py` (pure: each reason on its own, opaque graphics and trials, traceable comparison that
+abstains on doubt, 55 of 60 never saves). `tests/test_clean_install.py`: `fps_recorded_without_watts`,
+`missed_target_never_saves_power`, `missed_target_never_saves_power_end_to_end` and `missed_target_never_settles`
+are required now; `energy_evidence_without_editable_graphics` is plan U2's output end to end (two controlled trials
+compare, at low confidence, with a trace; no trial, a limit moved mid-session or too few readings don't; FPS-only is
+kept; nothing is learned; a pending limit isn't effective; a plugged-in moment drops the battery reading).

@@ -1,0 +1,141 @@
+"""What a session is evidence for (plan block U2). Pure: a session's record in, verdicts with reasons out.
+
+Every session long enough is an observation and is kept. On top of that, each use has its own test, so a missing
+capability only loses that use (docs/EVIDENCE.md):
+
+  fps       the FPS measured against an explicit target, even without a verifiable FPS limit
+  power     comparing energy: valid APU telemetry, an effective power limit known (never a pending one, never one
+            moved by an external Auto-TDP), the same context at the start and the end, and graphics known to stay
+            the same (confirmed by their values, or, when they are opaque, by the player in a controlled trial, at
+            lower confidence)
+  graphics  learning the graphics: the graphics confirmed at the goal's values, start to end
+
+A reason is always given when a use is refused; unknown is never read as fine.
+"""
+
+from .learn import REACHED  # one rule for "the target was reached" (learn.py)
+
+MIN_MIN = 5            # minutes played: shorter sessions say little
+MIN_FPS_SAMPLES = 5    # FPS readings
+MIN_APU_SAMPLES = 10   # APU power readings: below this the average isn't telemetry, it's a guess
+SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx")  # what must not change for energy
+GFX_KEYS = ("goal", "target", "fps_limit", "gfx")  # what must not change to learn graphics (power, plug don't)
+
+
+def _same(a: dict | None, b: dict | None) -> bool:
+    return (a or {}) == (b or {})
+
+
+def fps_ok(rec: dict) -> tuple[bool, str | None]:
+    if rec.get("mixed"):
+        return False, "mixed"  # its FPS target or limit changed mid-game
+    if (rec.get("min") or 0) < MIN_MIN:
+        return False, "short"
+    if (rec.get("fps_n") if rec.get("fps_n") is not None else MIN_FPS_SAMPLES) < MIN_FPS_SAMPLES:
+        return False, "few_samples"
+    if rec.get("fps") is None:
+        return False, "no_fps"
+    if not rec.get("target"):
+        return False, "no_target"
+    return True, None
+
+
+def _changed(rec: dict, keys=SAME_KEYS) -> list:
+    s, e = rec.get("ctx0"), rec.get("ctx1")
+    if not s or not e:
+        return ["unknown"]
+    return [k for k in keys if not _same(s.get(k), e.get(k))]
+
+
+def power_ok(rec: dict) -> tuple[bool, str | None, str | None]:
+    """→ (ok, reason when not, confidence "high" | "low")."""
+    ok, why = fps_ok(rec)
+    if not ok:
+        return False, why, None
+    if rec.get("w") is None:
+        return False, "no_watts", None
+    if (rec.get("apu_n") if rec.get("apu_n") is not None else 0) < MIN_APU_SAMPLES:
+        return False, "coverage", None
+    ch = _changed(rec)
+    if ch:
+        return False, "changed:" + ",".join(ch), None
+    ctx = rec["ctx0"]
+    if (ctx.get("fps_limit") or {}).get("source") == "pending":
+        return False, "fps_limit_pending", None
+    pw = ctx.get("power") or {}
+    if pw.get("pending"):
+        return False, "limit_pending", None
+    if pw.get("auto"):
+        return False, "auto_tdp", None  # an external Auto-TDP moves the watts itself: measured, never compared
+    if pw.get("limit") is None:
+        return False, "limit_unknown", None
+    if rec.get("power_user"):
+        return False, "player_changed", None
+    g = ctx.get("gfx") or {}
+    if g.get("state") == "confirmed" and g.get("print"):
+        return True, None, "high"
+    trial = rec.get("trial") or {}
+    if trial.get("confirmed") and trial.get("scene"):
+        return True, None, "low"  # opaque graphics: the player says scene and settings stayed the same
+    return False, "graphics_unknown", None
+
+
+def graphics_ok(rec: dict) -> tuple[bool, str | None]:
+    ok, why = fps_ok(rec)
+    if not ok:
+        return False, why
+    ch = _changed(rec, GFX_KEYS)
+    if ch:
+        return False, "changed:" + ",".join(ch)
+    if ((rec.get("ctx0") or {}).get("fps_limit") or {}).get("source") == "pending":
+        return False, "fps_limit_pending"
+    g = (rec.get("ctx0") or {}).get("gfx") or {}
+    if g.get("state") != "confirmed":
+        return False, "graphics_unconfirmed"
+    if not g.get("at_goal"):
+        return False, "not_at_goal"
+    return True, None
+
+
+def assess(rec: dict) -> dict:
+    """Each use of the session, with why not."""
+    f, fw = fps_ok(rec)
+    p, pw, conf = power_ok(rec)
+    g, gw = graphics_ok(rec)
+    return {"observation": True, "fps": {"ok": f, "why": fw}, "power": {"ok": p, "why": pw, "confidence": conf},
+            "graphics": {"ok": g, "why": gw}}
+
+
+def _key(rec: dict) -> dict:
+    """What two sessions must share to compare their energy: everything but the power limit."""
+    c = rec.get("ctx0") or {}
+    g = c.get("gfx") or {}
+    trial = rec.get("trial") or {}
+    return {"goal": c.get("goal"), "target": c.get("target"), "fps_limit": c.get("fps_limit"),
+            "plugged": c.get("plugged"), "source": (c.get("power") or {}).get("source"), "build": rec.get("build"),
+            "graphics": g.get("print") if g.get("state") == "confirmed" else ("trial", trial.get("scene"))}
+
+
+def compare(a: dict, b: dict) -> dict:
+    """Two sessions' energy, side by side, only when both may be compared and share their context. The trace names
+    both sessions and the context, so the result can be checked; nothing is learned or applied from it here (block
+    U2 keeps new proposals as observations until 01, 02 and 03)."""
+    why = []
+    for name, r in (("a", a), ("b", b)):
+        ok, w, _ = power_ok(r)
+        if not ok:
+            why.append(f"{name}:{w}")
+    ka, kb = _key(a), _key(b)
+    if not why:
+        why += [f"differs:{k}" for k in ka if ka[k] != kb[k]]
+    out = {"comparable": not why, "why": why,
+           "trace": {"a": a.get("at"), "b": b.get("at"), "context": ka}}
+    if why:
+        return out
+    conf = "low" if "low" in (power_ok(a)[2], power_ok(b)[2]) else "high"
+    la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
+    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]],
+               delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
+               reached=[a["fps"] >= a["target"] * REACHED, b["fps"] >= b["target"] * REACHED])
+    return out
+

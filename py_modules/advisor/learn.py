@@ -6,6 +6,8 @@ frame's time it worked) and the watts against the power limit say it instead.
 """
 
 MISS = 0.90  # average FPS below 90 % of the target: the target was missed
+REACHED = 0.97  # at 97 % of the target or more it was reached; in between (55 of 60) it nearly was: no change, and
+#                 never fewer watts (plan U2: power isn't saved when the target, or reaching it, is in doubt)
 FAR = 0.75  # below 75 %: far below, two steps
 SPARE_GPU = 70  # GPU busy under 70 % of the time: room to spare
 BUSY_GPU = 85  # GPU busy at least 85 %: the GPU is what's short
@@ -34,6 +36,8 @@ def classify(ses: dict, target: float | None, limit: float | None, max_w: float 
         if gpu >= BUSY_GPU:
             return "gpu_far" if ratio < FAR else "gpu"
         return "cpu"
+    if ratio < REACHED:
+        return "near"  # neither missed nor reached: nothing to change, and nothing to save
     if gpu is None:
         return None
     return "spare" if gpu < SPARE_GPU else "ok"

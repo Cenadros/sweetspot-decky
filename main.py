@@ -92,7 +92,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, capabilities, datastore, device, discovery, engines, filesafe, keeper, learn, ludusavi, optimal, research, sensors, updater  # noqa: E402
+from advisor import autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, keeper, learn, ludusavi, optimal, research, sensors, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -259,6 +259,23 @@ def _fps_now(appid: int) -> int | None:
     if "fps" in st:
         return st["fps"] or None
     return last.get("fps_cap")
+
+
+def _fps_limit_now(appid: int) -> dict:
+    """The game's FPS limit and where it comes from: "confirmed" (Steam's profile holds it, as Steam said),
+    "saved" (a non-Steam shortcut: Steam has no per-game profile for it), "unverified" (saved by an older version and
+    never handed to Steam), "pending" (waiting for Steam: never the effective value) or "none"."""
+    last = _get_last(appid) or {}
+    pend = last.get("steam_pending") or {}
+    if "fps" in pend or pend.get("off"):
+        return {"value": None, "source": "pending"}
+    st = last.get("steam") or {}
+    if "fps" in st:
+        return {"value": st["fps"] or None, "source": "confirmed"}
+    cap = last.get("fps_cap")
+    if cap:
+        return {"value": int(cap), "source": "saved" if int(appid) >= STEAM_SHORTCUT_MIN else "unverified"}
+    return {"value": None, "source": "none"}
 
 
 STEAM_SHORTCUT_MIN = 0x80000000  # non-Steam shortcuts' app ids
@@ -1199,7 +1216,9 @@ def _session_group(sessions: list, goal: str, fps: int) -> dict:
             # measured battery use, whole device (screen included): % per hour over the sessions played on battery
             "pct_h": round(sum(r["bat"] for r in on_bat) * 60 / mb, 1) if mb and sum(r["bat"] for r in on_bat) > 0 else None,
             "fps": round(sum(r["fps"] * r["min"] for r in rows) / m, 1) if m else None,
-            "w": round(sum(r["w"] * r["min"] for r in rows) / m, 1) if m else None,
+            # APU watts over the sessions that measured them (a session with FPS only has none)
+            "w": (lambda ws: round(sum(r["w"] * r["min"] for r in ws) / sum(r["min"] for r in ws), 1)
+                  if ws and sum(r["min"] for r in ws) else None)([r for r in rows if r.get("w") is not None]),
             "rows": [{"at": r["at"], "fps": r["fps"]} for r in sorted(rows, key=lambda r: r["at"])[-8:]]}
 
 
@@ -1236,12 +1255,15 @@ def _regression(sessions: list):
         def agg(b):
             rs = [r for r in lst if r["build"] == b]
             m = sum(r["min"] for r in rs)
-            return m, (sum(r["fps"] * r["min"] for r in rs) / m if m else 0), (sum(r["w"] * r["min"] for r in rs) / m if m else 0)
+            ws = [r for r in rs if r.get("w") is not None]
+            mw = sum(r["min"] for r in ws)
+            return m, (sum(r["fps"] * r["min"] for r in rs) / m if m else 0), (sum(r["w"] * r["min"] for r in ws) / mw if mw else None)
         m0, f0, w0 = agg(builds[-2])
         m1, f1, w1 = agg(builds[-1])
         if m0 >= 10 and m1 >= 10 and f1 < f0 * 0.9:
             return {"preset": preset, "fps_before": round(f0, 1), "fps_after": round(f1, 1),
-                    "w_before": round(w0, 1), "w_after": round(w1, 1), "build": builds[-1]}
+                    "w_before": round(w0, 1) if w0 is not None else None,
+                    "w_after": round(w1, 1) if w1 is not None else None, "build": builds[-1]}
     return None
 
 
@@ -2411,8 +2433,9 @@ def _note_measures(ses: dict):
     only known from a session played unplugged."""
     got = {"fps": bool(ses.get("fps")), "stability": any(len(x) > 1 and x[1] for x in ses.get("fps") or []),
            "apu_w": bool(ses.get("apu_n")), "gpu": bool(ses.get("gpu_n")), "temp": bool(ses.get("t_n"))}
-    if not ses.get("plug0") and ses.get("bat0") is not None and _battery()["status"] == "Discharging":
-        got["battery"] = True
+    if not ses.get("plug0") and not ses.get("plugged_any") and ses.get("bat0") is not None \
+            and _battery()["status"] == "Discharging":
+        got["battery"] = True  # unplugged from the start to the end, never plugged in between
     old = _measure_seen()
     new = {k: old.get(k) is True or got.get(k, old.get(k)) for k in set(old) | set(got)}
     new = {k: v for k, v in new.items() if v is not None}
@@ -2504,6 +2527,74 @@ def _obs_stale(appid: int):
     _set_last(appid, obs_epoch=int(last.get("obs_epoch") or 0) + 1)
 
 
+def _gfx_now(appid: int, goal: str) -> dict:
+    """The game's graphics as a session sees them: "confirmed" (SweetSpot reads the settings it can write: their
+    values' fingerprint, and whether they are the goal's), "opaque" (a settings file it can't interpret: the file's
+    fingerprint, for the trace only), or "unknown"."""
+    import hashlib
+    profile = _load_profile(appid) or {}
+    spec = profile.get("capture")
+    pr = (profile.get("presets") or {}).get(goal) or {}
+    if spec and pr.get("files") and _files_there(appid, pr):
+        game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
+        texts, vals, ok = {}, [], True
+        for f in pr["files"]:
+            if _gkey(f) in game_sets:
+                continue  # the game rewrites it itself: not something that tells the settings changed
+            path = _expand(f["file"], appid)
+            if path not in texts:
+                try:
+                    texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+                except OSError:
+                    texts[path] = None
+            try:
+                v = GETTERS[f["format"]](texts[path], f["key"]) if texts[path] is not None else None
+            except Exception:
+                v = None
+            if v is None:
+                ok = False  # a value SweetSpot can't read: the graphics aren't known
+                break
+            vals.append([str(f["file"]), str(f["key"]), str(v),
+                         _same_value(v, f.get("value")) if "value" in f else True])
+        if ok and vals:
+            raw = json.dumps(sorted(v[:3] for v in vals))
+            return {"state": "confirmed", "print": hashlib.sha256(raw.encode()).hexdigest()[:16],
+                    # a preset captured from the game's own menu is never "the goal's values" (as _optimized_preset)
+                    "at_goal": all(v[3] for v in vals) and not pr.get("captured_at")}
+        return {"state": "unknown"}
+    if spec:
+        try:
+            path = _expand(spec["file"], appid)
+            if path.exists():
+                return {"state": "opaque", "print": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
+        except Exception:
+            pass
+    return {"state": "unknown"}
+
+
+def _power_now(appid: int, backend: str | None) -> dict:
+    """Who sets the game's power limit and its effective value: Panel de Control (as the panel last saw it, with its
+    Auto-TDP), Steam's profile (as Steam confirmed it), SweetSpot's helper (as written), or nobody. A value still
+    waiting is pending, never the effective one."""
+    last = _get_last(appid) or {}
+    if _panel_active():
+        pw = ((last.get("obs") or {}).get("power") or {})
+        return {"source": "panel", "limit": pw.get("current") if pw.get("backend") == "panel" else None,
+                "auto": pw.get("auto"), "pending": False}
+    if backend == "steamos-manager":
+        pend, st = last.get("steam_pending") or {}, last.get("steam") or {}
+        if "watts" in pend:
+            return {"source": "steam", "limit": None, "pending": True}
+        return {"source": "steam", "limit": (st.get("watts") or None) if "watts" in st else None, "pending": False}
+    if backend == "helper":
+        saved = _native_get().get(str(appid))
+        written = last.get("native_written")
+        if saved and written != int(saved):
+            return {"source": "helper", "limit": None, "pending": True}
+        return {"source": "helper", "limit": written if saved else None, "pending": False}
+    return {"source": "none", "limit": None, "pending": False}
+
+
 def _sessions_all() -> dict:
     try:
         return json.loads(SESSIONS.read_text())
@@ -2511,7 +2602,7 @@ def _sessions_all() -> dict:
         return {}
 
 
-OBS_VALUES = ("recommended", "current", "own")  # what the panel saw of the power limit's values
+OBS_VALUES = ("recommended", "current", "own", "auto")  # what the panel saw of the power limit's values
 
 
 def _obs_valid(obs: dict, backend: str | None, ctx: dict) -> dict:
@@ -3012,6 +3103,46 @@ class Plugin:
             _update_tune(appid, goal, lambda gt: gt.pop("new", None))
             ev = await self._eval_safe(appid)
         return ev
+
+    async def energy_evidence(self, appid: int) -> dict:
+        """The game's sessions as evidence (block U2): what each is good for and why not, and the energy comparisons
+        between sessions that share their context. Observation only: nothing is learned or applied from it."""
+        def run():
+            rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
+            out, ok = [], []
+            for r in rows:
+                try:
+                    a = evidence.assess(r)
+                except Exception:  # noqa: BLE001  (an unreadable row from an older version: observation only)
+                    a = {"observation": True, "fps": {"ok": False, "why": "unreadable"},
+                         "power": {"ok": False, "why": "unreadable", "confidence": None},
+                         "graphics": {"ok": False, "why": "unreadable"}}
+                out.append({"at": r.get("at"), "min": r.get("min"), "fps": r.get("fps"), "w": r.get("w"),
+                            "target": r.get("target"), "ev": a})
+                if a["power"]["ok"]:
+                    ok.append(r)
+            pairs = []
+            for i, a in enumerate(ok):  # at most 30 sessions: 435 pairs, oldest first
+                for b in ok[i + 1:]:
+                    try:
+                        pairs.append(evidence.compare(a, b))
+                    except Exception:  # noqa: BLE001
+                        pass
+            return {"sessions": out[-12:], "comparisons": [c for c in pairs if c["comparable"]][-6:]}
+        return await asyncio.to_thread(run)
+
+    async def controlled_trial(self, appid: int, scene: str | None, confirmed: bool = False) -> bool:
+        """A controlled trial for a game whose graphics SweetSpot can't read: the player names the scene and says the
+        settings and scene stay the same for the whole session. Only then can its energy be compared, at lower
+        confidence. None clears it. Applies to the session being played."""
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is None:
+            return False
+        if not scene:
+            ses.pop("trial", None)
+            return True
+        ses["trial"] = {"scene": str(scene)[:80], "confirmed": bool(confirmed)}
+        return True
 
     async def record_apply(self, appid: int, results: dict) -> bool:
         """What the panel applied itself (power and FPS limits): {part: {"ok": bool, "reason": str}}. A failure stays
@@ -3592,6 +3723,18 @@ class Plugin:
                     ses["t_n"] = ses.get("t_n", 0) + 1
                     ses["t_max"] = max(ses.get("t_max", 0.0), t)
         b = _battery()
+        for a in running:  # plugged in at any moment: the session's battery drain isn't a measurement
+            s_ = getattr(self, "_sessions", {}).get(a)
+            if s_ is not None and b["status"] != "Discharging":
+                s_["plugged_any"] = True
+        if len(running) == 1:
+            ses = getattr(self, "_sessions", {}).get(next(iter(running)))
+            if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S:
+                # the session's context once Steam has written the game's profile and the game left its menus
+                try:
+                    ses["ctx0"] = self._session_ctx(next(iter(running)))
+                except Exception as e:  # noqa: BLE001  (tried again at the next sample)
+                    decky.logger.error(f"Session context {next(iter(running))}: {e}")
         if b["status"] != "Discharging" or not b["power_w"] or len(running) != 1:
             return
         appid = next(iter(running))
@@ -4048,33 +4191,46 @@ class Plugin:
             limit = self._power_read().get("current")  # no per-game limit: what the device runs at now
         return {**lw, "nolimit": limit is not None and limit >= hi}
 
+    def _session_ctx(self, appid: int) -> dict:
+        """What a session is played with (block U2), taken once the game is past its menus and again at its close:
+        goal, explicit FPS target, the FPS limit Steam confirmed, power source and effective limit, whether it was
+        plugged in, and the graphics' state and fingerprint."""
+        goal = _game_goal(appid)
+        return {"goal": goal, "target": _game_fps(appid, goal), "fps_limit": _fps_limit_now(appid),
+                "plugged": _battery()["status"] != "Discharging", "power": _power_now(appid, self._power_backend()),
+                "gfx": _gfx_now(appid, goal)}
+
     def _learn_context(self, appid: int) -> dict:
-        """What a session was played with, when it counts for learning: the game optimized for its goal (graphics,
-        power and FPS, as the panel last saw it and the file still says), with that goal's FPS limit on. An
-        improvement counts as applied once the file and the game's power limit hold it, panel open or not."""
-        last = _get_last(appid) or {}
-        panel = last.get("panel") or {}
-        goal = panel.get("goal")
-        if panel.get("state") not in ("optimized", "improve") or goal not in PRESETS:
+        """What a session was played with, when it counts for learning the graphics: the game's own facts, not the
+        panel's state (block U2): its graphics confirmed at the goal's values, the goal's FPS target, and, when a
+        power limit was learned, that limit in effect. An improvement counts as applied once the file and the
+        game's power limit hold it, panel open or not."""
+        goal = _game_goal(appid)
+        if goal not in PRESETS:
             return {}
         target = _game_fps(appid, goal)
-        if _optimized_preset(appid, goal)[0] != goal or _fps_now(appid) != target:
-            return {}
+        g = _gfx_now(appid, goal)
+        if g["state"] != "confirmed" or not g.get("at_goal"):
+            return {}  # graphics unknown, opaque or not the goal's: nothing to learn about them
+        fl = _fps_limit_now(appid)
+        if fl["value"] != target:
+            return {}  # the FPS limit isn't the target, or is still waiting for Steam
         gt = _tune_get(appid, goal, target)
-        limit = _steam_or_saved(appid, self._power_backend())
+        pw = _power_now(appid, self._power_backend())
+        limit = pw["limit"]
         if gt.get("watts") and limit != gt["watts"]:
             return {}  # the learned power limit isn't the game's: not what was recommended
-        if panel.get("state") == "improve" and gt.get("new"):
-            _update_tune(appid, goal, lambda g: g.pop("new", None), target)  # the improvement is in place
-            _set_last(appid, panel={**panel, "state": "optimized", "todo": 0, "at": int(time.time())})
-        if _panel_active():
-            limit = None  # Power Control sets the power (maybe by FPS target): learn graphics only
+        if pw["source"] == "panel":
+            limit = None  # Panel de Control sets the power (maybe by FPS target): learn graphics only
         return {"opt": goal, "target": target, "limit": limit, "build": _buildid(appid)}
 
     async def _learn_from(self, appid: int, rec: dict):
         """A session played optimized: two in a row that agree change the goal's recommendation one step
         (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it."""
         goal = optimal.GOAL_OF_PRESET.get(rec["opt"], rec["opt"])
+        if _tune_get(appid, goal, rec.get("target")).get("new"):
+            # played with the improvement in place, and the session is evidence: it's no longer new
+            await asyncio.to_thread(_update_tune, appid, goal, lambda g: g.pop("new", None), rec.get("target"))
         dev = device.detect()
         lo, hi = dev["tdp_range"]
         kind = learn.classify(rec, rec.get("target"), rec.get("limit"), hi)
@@ -4194,7 +4350,8 @@ class Plugin:
                 _note_measures(ses)
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Measurements seen {appid}: {e}")
-        if secs < MIN_SESSION_S or len(ses["fps"]) < 5 or not ses["apu_n"]:
+        if secs < MIN_SESSION_S or len(ses["fps"]) < 5:
+            # (APU watts aren't needed: a session with FPS only is still history, block U2)
             decky.logger.info(f"Session {appid} not recorded ({round(secs)} s, {len(ses['fps'])} samples)")
             return
         smp = [x for x in ses["fps"] if x[3] >= WARMUP_S]
@@ -4204,9 +4361,22 @@ class Plugin:
         fps = avgs[len(avgs) // 2]  # median: pauses and menus don't move it
         lows = sorted(x[1] for x in smp)
         rec = {"preset": ses["preset"], "min": round(secs / 60), "fps": round(fps, 1),
-               "low": min(lows[len(lows) // 10], round(fps, 1)), "w": round(ses["apu_s"] / ses["apu_n"], 1),
+               "low": min(lows[len(lows) // 10], round(fps, 1)),
+               "w": round(ses["apu_s"] / ses["apu_n"], 1) if ses.get("apu_n") else None,
                "at": time.strftime("%Y-%m-%d %H:%M"), "build": ses.get("build"), "tool": ses.get("tool"),
-               "situ": ses.get("situ")}
+               "situ": ses.get("situ"), "fps_n": len(ses["fps"]), "apu_n": ses.get("apu_n") or 0}
+        # What it was played with, past the menus and at the close (block U2): evidence for what, and why not
+        try:
+            rec["ctx0"] = ses.get("ctx0")
+            rec["ctx1"] = self._session_ctx(appid)
+            if not rec.get("target") and rec["ctx1"]:
+                rec["target"] = rec["ctx1"].get("target")
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session context at close {appid}: {e}")
+        if ses.get("power_user"):
+            rec["power_user"] = True
+        if ses.get("trial"):
+            rec["trial"] = ses["trial"]
         if ses.get("gpu_n"):
             rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])
         if ses.get("learn"):
@@ -4219,12 +4389,17 @@ class Plugin:
             rec["temp"] = round(ses["t_s"] / ses["t_n"])
             rec["tmax"] = round(ses["t_max"])
         b1 = _battery()
-        if not _slept(ses) and not ses.get("plug0") and b1["status"] == "Discharging" and ses.get("bat0") and b1["pct"] is not None:
+        if not _slept(ses) and not ses.get("plug0") and not ses.get("plugged_any") and b1["status"] == "Discharging" \
+                and ses.get("bat0") and b1["pct"] is not None:
             rec["bat"] = round(ses["bat0"] - b1["pct"])  # % of battery used during the session
         try:
             d = json.loads(SESSIONS.read_text())
         except Exception:
             d = {}
+        try:
+            rec["ev"] = evidence.assess(rec)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session evidence {appid}: {e}")
         lst = d.setdefault(str(appid), [])
         lst.append(rec)
         d[str(appid)] = lst[-30:]
@@ -4550,7 +4725,7 @@ class Plugin:
             rec = self._close_session(appid)
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
-        if rec and rec.get("opt"):
+        if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
             try:
                 await self._learn_from(appid, rec)
             except Exception as e:
