@@ -1,6 +1,6 @@
 # SweetSpot design v15: capabilities, configuration and performance (plan block U1)
 
-Status: **approved with adjustments, revision 2b** (Dec 21, 2026), for the owner's review before any code. Screens: the design canvas,
+Status: **approved with adjustments, revision 2b** (Dec 21, 2026). Screens: the design canvas,
 page "v15 · capacidades (U1, rev. 2)", and the same screens as images in [design/u1/](design/u1/) for reviewers
 without access to the canvas. Plan: [PLAN_OPTIMIZACION.es.md, U1](PLAN_OPTIMIZACION.es.md). Evidence:
 [the clean-install audit](AUDITORIA_INSTALACION_LIMPIA.es.md).
