@@ -1,0 +1,266 @@
+# SweetSpot design v15: capabilities, configuration and performance (plan block U1)
+
+Status: **approved with adjustments, revision 2b** (Dec 21, 2026). Screens: the design canvas,
+page "v15 · capacidades (U1, rev. 2)", and the same screens as images in [design/u1/](design/u1/) for reviewers
+without access to the canvas. Plan: [PLAN_OPTIMIZACION.es.md, U1](PLAN_OPTIMIZACION.es.md). Evidence:
+[the clean-install audit](AUDITORIA_INSTALACION_LIMPIA.es.md).
+
+## Why
+
+The first user is a new player with no bundled profiles, no history, no Claude, no Panel de Control, and a game that
+SweetSpot has never seen. Today the panel collapses everything into one question, "is anything left to do?", and its
+answer is wrong in both directions:
+
+- **"Optimized" without doing anything.** The state is "optimized" whenever the panel's to-do list is empty
+  (`optimizedNow`, src/index.tsx). A non-Steam shortcut with no settings file on a device without a power backend has
+  an empty list, so it shows "Optimized" in the panel, the game list, the library label and the launch notice. The
+  same happens when power can't be written (`tdpOk` is true without a backend), with graphics by hand, and for games
+  whose graphics can't be checked.
+- **Actions that can't run, and success after a failure.** Graphics rows are offered when the file doesn't exist;
+  Optimize then fails to write them and still says "Optimized for Balanced".
+- **Measuring needs everything at once.** A session is recorded only with FPS samples *and* APU watts, so a device
+  that reports FPS but not watts measures nothing, and the panel never says why.
+- **Nothing proves performance.** "Optimized" never looked at whether the game reaches its goal.
+
+## Three dimensions, kept apart
+
+| Dimension | Question | Comes from |
+|---|---|---|
+| **Capabilities** | What can SweetSpot do for this game on this device? | the game's files, how it was added to Steam, the device's power backend and sensors, other plugins |
+| **Configuration** | What was applied, and did it work? | SweetSpot's own writes and read-backs |
+| **Performance** | What did playing show? | measured sessions at the current goal and configuration |
+
+None is a requirement of another. A game whose graphics are by hand can be optimized through power and FPS alone
+(screen 4). A game with every graphics setting applied that gets 48 of 60 FPS is not optimized (screen 5).
+
+### 1. Capabilities
+
+Each capability is evaluated on its own; one missing never hides or blocks the others (CLAUDE.md, rule 1).
+
+| Capability | Can change | Notes |
+|---|---|---|
+| **Graphics** | the game's settings file, when found, not a template, and SweetSpot knows how to write it | read only when the scales are unknown (Learn) |
+| **Power limit** | through Steam's per-game setting, SweetSpot's helper, or not at all | `external` when Panel de Control or the player owns it |
+| **FPS limit** | Steam's per-game limit (Steam games only) | |
+| **FPS** | — | measured |
+| **Stability and frame times** | — | measured; needs frame times, not only an average |
+| **APU power** | — | measured (watts) |
+| **Battery drain** | — | measured, only while unplugged; never mixed with APU watts |
+| **Temperature** | — | measured |
+| **GPU use** | — | measured |
+| **Compatibility** | — | ProtonDB and crash history |
+| **Research** | — | optional, off by default (U3); never needed by the others |
+
+The six measurements are independent: "measuring is available" means at least one of them is, and the panel shows
+only the metrics that are valid for this game and device. Which metric counts for which decision is U2 and block 01.
+
+One stable shape per capability. **`null` means "not checked yet"**, never "no":
+
+```
+{"status": "ready" | "pending" | "read_only" | "external" | "unavailable" | "unknown" | "failed",
+ "exists": bool | null, "readable": bool | null, "writable": bool | null, "verifiable": bool | null,
+ "reason": "<stable code>" | null, "source": "<where it comes from>" | null,
+ "next": "<stable code of the next action>" | null}
+```
+
+- **ready**: SweetSpot can use it now. **pending**: after something the player does (open the game once, close it).
+  **read_only**: read, not changed. **external**: someone else owns it; shown, never counted for or against.
+  **unavailable**: not on this device or this kind of game, with the reason. **unknown**: not checked yet (fields
+  null); never treated as unavailable. **failed**: the last attempt failed, with the reason.
+- **reason** codes, first set: graphics `no_file_yet`, `file_missing`, `binary`, `not_found`, `cloud`, `template`,
+  `ambiguous`, `unknown_scale`, `profile_unchecked`, `write_failed`; power `no_backend`, `shortcut`, `panel_owns`,
+  `player_owns`; FPS limit `shortcut`; each measurement `no_sensor`, `plugged_in` (battery), `no_session_yet`.
+- **next**: `open_once`, `change_in_game_and_close` (Learn), `recheck`, `play`.
+- **Optional extras are never a device problem.** A missing Panel de Control or Claude Code is not a reason code and is
+  never shown as something wrong with the console; `install_backend` is not offered.
+
+### 2. Configuration
+
+Per component SweetSpot can change (graphics, power limit, FPS limit):
+
+```
+{"recommended": <value> | null, "basis": "estimated" | "verified" | null,
+ "current": <value> | null, "applied": bool | null, "matches": bool | null,
+ "already_matched": bool, "pending_at_close": bool, "failed": "<reason>" | null}
+```
+
+- `basis` says where the recommendation comes from. **Optimal** stays the word for the recommended values; the panel
+  labels them *estimated* until sessions at this configuration confirm them, then *verified*.
+- `already_matched`: the player's settings were already the recommended ones before SweetSpot changed anything
+  (screen 8). Nothing was written; it's still "configured".
+- `failed` is from the last operation and stays until it is retried or solved.
+
+### 3. Performance
+
+```
+{"goal": {"priority": ..., "fps": ..., "fps_source": "auto" | "player"},
+ "sessions": int, "metrics": {"fps": ..., "stability": ..., "apu_w": ..., "battery_pct_h": ..., "temp_c": ..., "gpu_pct": ...},
+ "verdict": "meets" | "misses" | null, "evidence": "<stable code>" | null}
+```
+
+- Only sessions at the **current goal and configuration** count; changing either makes earlier evidence history, not
+  proof.
+- **`verdict` is decided by block 01**, not in U1. U1 only prepares the field: while there's no rule for "enough
+  evidence", `verdict` is `null`, `evidence` says what's missing (`no_session_yet`, `not_enough_sessions`,
+  `no_fps_metric`), and the states stay honest: "Applied · not checked". One five-minute session never makes a game
+  optimized.
+- Accepted by the owner: until block 01 lands, no game shows "Optimized" or "Goal not reached"; the screens with them
+  show where U1 leaves room for that evidence. **During U1 no text promises an automatic check** that doesn't exist
+  yet ("I'll say it's optimized when…"): the performance card only says what was measured, or "no sessions measured
+  with this configuration yet".
+- **Measured and estimated stay apart.** APU power (W) and battery drain (%/h) are measured, separately and never
+  mixed; battery life in hours is an extrapolation and is always labelled *estimated*.
+
+## The game's state
+
+The state combines the three dimensions. **When several apply, the first row that holds wins**; the others still show
+as lines under the state (what was applied, what's pending, what failed, the performance).
+
+| # | State | Holds when |
+|---|---|---|
+| 1 | **Analizando** (analysing) | no capability is checked yet (all `null`) |
+| 2 | **Sin funciones disponibles** (no functions available) | checked: nothing can be changed, and measuring is known to be impossible on this device |
+| 3 | **Aplicación incompleta** (incomplete application) | an operation left a component unapplied. It stays while the error needs attention, **even if that capability later disappears**; it clears only when that component is applied successfully, or with Restore |
+| 4 | **Objetivo no alcanzado** (goal not reached) | an **evaluated configuration** (every changeable component matches: applied or already matching) and enough evidence, at the current goal, context and configuration, that it misses (`verdict` = misses, block 01). An available improvement is shown as the fix, a secondary action |
+| 5 | **Mejora disponible** (improvement available) | what was learned changed the recommendation |
+| 6 | **Sin optimizar** (not optimized yet) | a component SweetSpot can change differs from the recommendation. Neutral colour: a new game isn't a problem. A value the player set on purpose, or another plugin owns, is `external` and never counts here |
+| 7 | **Solo medición** (measure only) | nothing SweetSpot can change; at least one measurement is **confirmed** on this device |
+| 8 | **Pendiente de medir** (measuring to be known) | nothing SweetSpot can change; measuring not known yet (no session on this device). Never shown as confirmed |
+| 9 | **Aplicado · sin comprobar** / **Ya configurado** | every changeable component matches; `verdict` null. "Ya configurado" when SweetSpot changed nothing because the player's settings already matched; the line under it says so and that performance is still to check |
+| 10 | **Optimizado** (optimized) | every changeable component matches and `verdict` = meets (block 01) |
+
+Why this order: while nothing is known, say so; an unapplied component needs attention first; a measured miss of an
+evaluated configuration is the main fact, with the improvement as its fix; anything left to apply comes before
+reporting what's already right, so a new game, or one measured before SweetSpot applied anything, is "Sin optimizar"
+(the measurement as a line), never "goal not reached"; "optimized" is the last word, only when nothing contradicts it.
+Evidence belongs to one goal, context and configuration: changing any of them sends the game back to row 9 until new
+sessions say otherwise. A check that fails outside an operation (Steam not answering) makes that capability `failed`
+for the line under the state and `null` for the state itself. "Partly optimized" is gone: the line under the state
+names exactly what was applied ("Applied: graphics (13), power limit and FPS limit"; "Applied: FPS limit. Power is
+managed by Panel de Control").
+
+Colours: green only for Optimizado; red for Objetivo no alcanzado; amber for what needs attention (Aplicación
+incompleta); blue for applied or improvement; neutral for Sin optimizar, Solo medición, Pendiente de medir, Analizando
+and Sin funciones disponibles.
+
+Rules:
+
+1. **Optimized needs evidence**, not graphics: configuration applied (or already matching) and a `meets` verdict.
+2. **External isn't ours.** A limit owned by Panel de Control or the player never counts as applied by SweetSpot.
+3. **Only executable actions.** A row is offered only when its capability is ready (or pending at close for a running
+   game); the button names what it will do ("Apply power and FPS") and is absent when nothing can be applied.
+4. **The result says what happened**: applied, waiting for the game to close, failed and why. Never success after a
+   failure.
+5. **The goal can always be set**, also in "Measure only": it's what measuring compares against. The priorities keep
+   their names everywhere: Batería, Equilibrado, Calidad. The FPS target is its own control in the goal card ("FPS
+   objetivo · 60 automático ›"), a real focusable button reachable with the gamepad, not only the corner text.
+6. **No advice SweetSpot can't stand behind.** "Measure only" never says that lowering graphics will save power
+   without an FPS limit; it suggests the game's own FPS limiter as a possibility ("if the game has one…"). When the
+   power limit is at the device's maximum, it says exactly that ("you've reached the available power limit"), not
+   that more watts wouldn't help.
+
+## Architecture
+
+- **One decision place: the backend.** A pure module `py_modules/advisor/capabilities.py` (inputs in, dicts out; no
+  disk, no network) computes capabilities, configuration, performance and the state. `get_game`, `game_status`,
+  `list_games` and the launch notice all return its result, so the panel, the list, the library label and the notice
+  can't disagree.
+- **The frontend observes, it doesn't decide.** Some facts only the frontend can see: Steam's per-game profile (power
+  and FPS limit, whether the player set them), whether the game is a shortcut, Panel de Control's state, which game is
+  running. The frontend sends these as **observations** (`{"steam_profile": ..., "panel": {"present": true, "owns_power":
+  true} | null, ...}`), unknown ones as `null`; the backend decides. The TypeScript side only renders the stable
+  codes and texts; no business rule is duplicated. `set_panel_state` stops trusting a state computed by the frontend.
+- **Decky's contract during the change.** `get_game` keeps every field it returns today; the new `caps`, `config`,
+  `perf` and `state` fields are added next to them, and old fields go only after the panel stops reading them.
+- **Unknown is a value.** Every input may be `null`; the module never guesses "no" from "not checked".
+
+## What the player sees
+
+**"What I can do with this game"**, always reachable under the game's name:
+
+- **Folded to one line** when every relevant capability works ("I can change graphics, power and FPS, and measure your
+  sessions"), so the space goes to the goal, the performance and the main action.
+- **Open** when a relevant capability is missing, failed or can be unlocked by the player: what works stays as one
+  line, each missing one gets its own line with the reason and the next step.
+- Not repeated on the screen that already explains a result (13).
+- Reasons name the device when it decides ("On Steam Deck I can only set it through Steam's per-game setting"); another
+  plugin is introduced as such ("Panel de Control, another Decky plugin you have"); missing optional extras are never
+  shown as a problem.
+
+**Learning graphics (screen 10)**, reviewed against today's code (`_learn_plan`, `_learn_run`, `_learn_backup`,
+`_learn_restore`, `optimal.scale_from_presets`):
+
+- What "Learn this game" does: it keeps an exact copy of the settings file (bytes, modification time, permissions;
+  never overwriting an earlier copy), writes only the game's preset setting (Low, Medium, High in the game's spelling),
+  opens and closes the game for each, reads what the game saved, and puts the file back byte for byte. It never
+  restores under a running game (the game would save over it); that waits for the game to quit. Cloud-synced files,
+  registry settings and numeric presets are refused.
+- Scales: a setting's order is learned only from values the game itself wrote for **at least two** presets, only when
+  they move in one direction, and steps in between are never assumed. One observation never gives a scale.
+- The earlier screen asked the player to change the graphics by hand; that path (`learn_start`/`learn_finish`) only
+  finds which file the game uses, it learns no scale. The screen now describes the real process.
+- For a later block (not U1): the learning copy is its own mechanism, not filesafe's transaction; a copy left by a
+  crash is restored, or dropped when the file changed more than an hour later (the player played since), which
+  decides by time, not by content. Moving learning onto filesafe (fingerprints, the shared journal) would make both
+  paths recover the same way.
+
+**Performance** card: the valid metrics for this game, the number of sessions, and one sentence; "—" before any
+session. **Optimal** column with a tag: *estimated* or *verified*.
+
+## Screens (canvas page "v15 · capacidades (U1, rev. 2)"; images in design/u1/)
+
+1. **New game, before its first launch**: graphics pending (`open_once`); "Apply power and FPS"; measuring unknown.
+2. **Applied · not checked**: everything applied, no sessions yet.
+3. **Optimized**: applied and verified by four sessions (verdict from block 01).
+4. **Graphics by hand, goal met through power and FPS**: graphics read only, optimized anyway.
+5. **Everything applied, goal not reached**: 48 of 60 FPS at full power; executable choices, nothing changed alone.
+6. **Measures FPS but not watts**: power and APU watts unavailable; FPS, stability and battery shown.
+7. **Capabilities still unknown**: being checked; the goal can be set meanwhile.
+8. **Already matches before any change**: "Already configured · not checked"; nothing written.
+9. **Non-Steam shortcut**: graphics and power applied, no FPS limit, with the reason.
+10. **Graphics to learn, power owned by another plugin**: numbered Learn steps; Panel de Control introduced.
+11. **Measure only**: goal picker kept; advice leads with what the player can do.
+12. **No functions available**: reasons and "Check again".
+13. **Incomplete application**: power and FPS applied, graphics failed (file missing).
+14. **Game list and library label** with every state.
+15. **Reference** (not a player screen): capability states and the precedence table.
+
+## Reviews
+
+- Blind review, round 1 (no context, the screens' text only), applied: a partly optimized game's library label claimed
+  a power limit another plugin owns; "4 changes" read as already made; "Optimized" looked the same before and after
+  checking; the capability card was too long; the read-only screen had raw values and unclear steps; the
+  measure-only advice led with what the player can't do.
+- Blind review, round 3 (the 15 images only), applied: a game measured before any change came out as "goal not
+  reached"; "nothing changeable, measuring not known yet" fell through to "pending"; "Por comprobar" clashed with
+  "pendiente de comprobar" (now "Analizando" and "sin comprobar"); "no functions" blamed the device for measuring
+  before any session showed it; the Learn action sat below the fold; a missing graphics file was "no" on one screen and
+  "pending" on another (a file not created yet is always pending); the incomplete application was red for a benign
+  cause (now amber, with "look for the file again"); the battery unit differed between screens; "improvement
+  available" had no example in the list.
+- Owner and Codex, approval with adjustments (Dec 21), applied: "Sin optimizar" in a neutral colour; "Ya
+  configurado" with the explanation underneath; "Pendiente de medir" apart from "Solo medición"; goal not reached
+  above an improvement, which becomes its fix; an incomplete application stays while it needs attention; no promise
+  of automatic checks in U1; measured power and drain apart from estimated battery life; the power limit wording;
+  the measure-only advice; the visible FPS target control; the learning screen matched to what the code does.
+- Owner and Codex, round 2, applied here: the three dimensions; Optimized only with performance evidence and without
+  requiring graphics; new states (goal not reached, incomplete application, no functions available, applied · pending
+  check); independent measurements; one decision place in the backend with frontend observations and `null`; the
+  precedence table; the five extra screens; images in the repository.
+
+## Tests (plan U1 output)
+
+The module is tested from tables of fictional cases, profiles off, empty history, no optional services: per
+capability absent, `null`, read only, pending, external, failed; non-Steam game, game without a file, unchecked
+adapter, quick title change. Required: a binary game with an FPS reader is "Measure only"; a device with FPS but no
+watts still measures FPS; a shortcut with an editable file applies graphics without an FPS limit; a game with no
+capabilities is never optimized; full configuration with `verdict` null is "Applied · not checked", with `misses`
+"Goal not reached", with `meets` "Optimized"; graphics by hand plus `meets` is "Optimized"; every pair of states in
+the precedence table resolves to the higher one. The known defects `can_apply_means_the_file_exists` and
+`power_context_without_graphics` (part) become required.
+
+## Out of U1
+
+Storing and learning each metric on its own and energy evidence without editable graphics: U2. Research: U3. Native
+games without Proton: U4. The rule for enough evidence (`verdict`) and what counts as reaching the goal: block 01.
+U1 changes what is shown, offered and decided about state, not how values are chosen.
