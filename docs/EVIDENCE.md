@@ -266,7 +266,9 @@ reads and writes on the console. No screen yet (U2.3); the contract the screens 
 - Offer: not for non-Steam shortcuts (no per-game profile), without useful APU telemetry (recent sessions with
   ≥ 10 readings, or a reading now for a game never played), without a power owner, or without a read-back path.
   Panel de Control → the manual variant (SweetSpot never writes; the result reminds the player to put their limit
-  back). Readable graphics → high confidence; opaque → only with the player's confirmation, low confidence.
+  back). Also the manual variant (`note: "profile_not_ours"`) for a game whose Steam per-game profile SweetSpot
+  doesn't keep: writing would turn that profile on, and whether it was on before can't be read, so it couldn't be put
+  back as it was (safety abstention; the owner may decide otherwise). Readable graphics → high confidence; opaque → only with the player's confirmation, low confidence.
 - States: as designed, plus `ready_1` and `ready_2` (a session to prepare: the first again when it didn't count, the
   second after a valid first or a second that didn't count). Session 2 incompatible with session 1 (older than 7
   days, or another build, priority, FPS target, FPS limit or power owner) → `expired`.
@@ -282,9 +284,17 @@ reads and writes on the console. No screen yet (U2.3); the contract the screens 
   the window's, whole minutes only; changes noted before the window don't count, any after it does. Session 2 also
   needs a comparable pair with session 1 (`evidence.compare` with `win`: equivalent windows, `window_min` in the
   trace) at a lower limit.
-- Recovery as designed (read first; original → done; second limit → send the original, once per trigger, Steam's
-  values from before when known; other → kept; unreadable → `restore_on_launch`; Panel de Control → no write;
-  3 refusals → automatic retries stop). Triggers: close, cancel, the game's launch, plugin start (also after a
+- Recovery as designed (read first; original → done; second limit → send the original, once per trigger and one
+  attempt at a time, Steam's values from before when known; other → kept; unreadable → `restore_on_launch`; Panel de
+  Control → no write, with a notice; 3 refusals → automatic retries stop). Two refinements after the independent
+  review: while the second limit's write has neither an answer nor a confirmed restore after it, the original read
+  proves nothing (the write may still be queued): the restore is sent anyway (the frontend keeps only the last request
+  per game, so it replaces the queued one) and only its confirmation, or the original read at 3 launches, settles it;
+  a value read right after SweetSpot's own confirmed write (rounded or clamped) is SweetSpot's (`applied_as`) and is
+  put back, never kept as someone else's.
+- A session that starts with a restoration pending and doesn't see it settled before the warm-up ends is played at
+  an unknown limit: noted as a power change (never energy evidence) and not learned from. The second limit must be
+  within the device's range and below the first. Triggers: close, cancel, the game's launch, plugin start (also after a
   power-off: a session cut short never counts), another game opening (cuts the session).
 - Learning: trial sessions get no learning context (`opt`), are not counted in the panel's session count, and never
   touch the learned power or graphics.

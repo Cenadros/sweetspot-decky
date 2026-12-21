@@ -3323,8 +3323,8 @@ class Plugin:
         settings and scene stay the same for the whole session. Only then can its energy be compared, at lower
         confidence. None clears it. Applies to the session being played."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
-        if ses is None:
-            return False
+        if ses is None or (ses.get("trial") or {}).get("id"):
+            return False  # a session of a trial of two limits keeps its trial (block U2.2)
         if not scene:
             ses.pop("trial", None)
             return True
@@ -3368,7 +3368,14 @@ class Plugin:
         goal = _game_goal(appid)
         g = _gfx_now(appid, goal) or {}
         lo, hi, step = port.limits()
-        return {"ok": True, "why": None, "owner": owner, "mode": "manual" if owner == "panel" else "auto",
+        mode, note = ("manual", "panel") if owner == "panel" else ("auto", None)
+        last = _get_last(appid) or {}
+        if owner == "steam" and (not last.get("steam") or (last.get("steam_pending") or {}).get("off")):
+            # SweetSpot doesn't keep this game's Steam profile: writing would turn the game's own profile on, and
+            # whether it was on before can't be read, so it couldn't be put back as it was. The player sets both
+            # limits in Steam instead (SweetSpot measures and reminds them to put theirs back)
+            mode, note = "manual", "profile_not_ours"
+        return {"ok": True, "why": None, "note": note, "owner": owner, "mode": mode,
                 "graphics": "readable" if g.get("state") == "confirmed" and g.get("print") else "opaque",
                 "range": [lo, hi], "step": step}
 
@@ -3443,6 +3450,9 @@ class Plugin:
             ses = getattr(self, "_sessions", {}).get(a)
             if ses is None or e.session(a) is None:
                 continue
+            if ses.get("trial_restoring") and "restored_at" not in ses \
+                    and ((e.get(a) or {}).get("state") or "") not in trial.RESTORE:
+                ses["restored_at"] = _played(ses)
             try:
                 for ev in e.tick(a, _played(ses), _TrialPort(self).alone(a)):
                     if ev.get("kind") == "window":
@@ -3509,6 +3519,12 @@ class Plugin:
                 return {**out, "why": "not_lower"}
             out = {**out, "result": c}
         return {**out, "ok": True, "why": None}
+
+    @staticmethod
+    def _trial_dirty(ses: dict) -> bool:
+        """A session that started with a trial's restoration pending, not settled before the warm-up ended: played
+        (partly) at an unknown limit. Never evidence for energy, never learned from."""
+        return bool(ses.get("trial_restoring")) and (ses.get("restored_at") is None or ses["restored_at"] >= WARMUP_S)
 
     async def record_apply(self, appid: int, results: dict) -> bool:
         """What the panel applied itself (power and FPS limits): {part: {"ok": bool, "reason": str}}. A failure stays
@@ -4768,6 +4784,8 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
+        if self._trial_dirty(ses) and "watts" not in ses.setdefault("varied", []):
+            ses["varied"].append("watts")  # its power limit isn't known for the whole session
         # The session's context at the close, while the panel's last observation still holds; then it goes old
         ctx1 = None
         try:
@@ -5128,6 +5146,10 @@ class Plugin:
             late = not getattr(self, "_watch_ticked", False)
             trig = getattr(self, "_boot_trigger", "start") if late else f"launch:{appid}:{int(time.time() * 1000)}"
             tag = await asyncio.to_thread(self._tr().launch, appid, self._trial_ctx(appid), trig)
+            if ((self._tr().get(appid) or {}).get("state") or "") in trial.RESTORE:
+                # the second limit may still be in the game's profile: this session's power isn't the one recorded
+                # until the restoration is read back (normally in seconds, inside the warm-up)
+                self._sessions[appid]["trial_restoring"] = True
             if tag:
                 tr = self._tr().get(appid) or {}
                 self._sessions[appid]["trial"] = {**tag, "scene": tr.get("scene"), "graphics": tr.get("graphics"),
@@ -5199,7 +5221,7 @@ class Plugin:
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
-                ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") \
+                ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") or self._trial_dirty(ses) \
                     or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
                     else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:

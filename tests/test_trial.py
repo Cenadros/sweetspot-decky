@@ -46,6 +46,9 @@ class Console:
         self.events: list = []
         self.snaps: list = []     # (record file, console value) at every save
         self.readable = True
+        self.delay = False        # Steam writes later (the frontend waits for the game's profile): only the last
+        self.queued = None        # request for the game is kept, as in src/steamperf.ts
+        self.skew = 0             # what the system holds after a write, against what was asked (rounding)
 
     def owner(self, appid):
         return self.owner_
@@ -58,12 +61,26 @@ class Console:
 
     def send(self, appid, msg):
         self.sent.append(dict(msg))
-        if self.apply:
-            b = msg.get("before") if msg.get("restore") else None
-            self.prof = b["tdp"] if b and b.get("tdp") is not None and b.get("on") != 0 else msg["watts"]
+        if self.delay:
+            self.queued = dict(msg)
+            return None
+        self._write(msg)
         if self.owner_ == "helper":
             return {"tid": msg["tid"], "req": msg["req"], **({"watts": msg["watts"]} if self.apply else {"failed": True})}
         return None
+
+    def deliver(self):
+        """The queued write lands now. → the answer Steam gives."""
+        msg, self.queued = self.queued, None
+        self._write(msg)
+        return {"tid": msg["tid"], "req": msg["req"], "watts": msg["watts"], "before": {"on": 1, "tdp": DEVICES_PROF[0]}}
+
+    def _write(self, msg):
+        if self.apply:
+            b = msg.get("before") if msg.get("restore") else None
+            self.prof = b["tdp"] if b and b.get("tdp") is not None and b.get("on") != 0 else msg["watts"]
+            if not msg.get("restore"):
+                self.prof += self.skew
 
     def emit(self, appid, data):
         self.events.append(data)
@@ -557,6 +574,110 @@ def an_unreadable_record_is_never_overwritten(dev):
     path.write_text("{not json")
     r = e.prepare(A, offer=OFFER)
     eq((r["ok"], r["why"], path.read_text()), (False, "store", "{not json"))
+
+
+@per_device
+def a_queued_write_is_never_taken_as_not_applied(dev):
+    """Review of U2.2, 1: cancelled while the write still waits in the frontend; the original read then proves
+    nothing. The restore replaces the queued write and only its confirmation settles it."""
+    lo, hi, step, prof = DEVICES[dev]
+    e, con, clock, path = engine(dev)
+    e.prepare(A, offer=OFFER)
+    session_1(e, con, clock)
+    e.prepare(A, offer=OFFER, ctx=CTX)
+    con.delay = True
+    e.launch(A, CTX, "launch:2")
+    con.running = True
+    e.tick(A, 40, True)
+    e.cancel(A, "cancel:q")
+    eq((e.get(A)["state"], con.sent[-1].get("restore")), ("restore_pending", True), "not settled by the read")
+    e.answer(A, con.deliver())  # the restore (it replaced the second limit's write) lands and is answered
+    clock.t += 30
+    e.tick(A, 70, True)
+    eq((e.get(A)["state"], con.prof), ("cancelled", prof))
+    # the same with the second limit landing before the restore: the next launch reads it and puts the original back
+    e, con, clock, path = engine(dev)
+    e.prepare(A, offer=OFFER)
+    session_1(e, con, clock)
+    e.prepare(A, offer=OFFER, ctx=CTX)
+    con.delay = True
+    e.launch(A, CTX, "launch:2")
+    con.running = True
+    e.tick(A, 40, True)
+    late = con.deliver()  # it lands, its answer is lost; the backend restarts
+    con.running = False
+    e2 = T.Engine(path, con, warmup_s=240, now=clock)
+    e2.start("start:r", set())
+    eq(e2.answer(A, late), True, "a late answer to the write is noted, never confirms the session")
+    con.delay = False
+    relaunch(e2, con, clock, "launch:3")
+    eq((e2.get(A)["state"], con.prof), ("ready_2", prof))
+
+
+@per_device
+def a_read_back_other_than_asked_is_still_ours(dev):
+    """Review of U2.2, 2: Steam confirms but the system holds a rounded value: SweetSpot's own, put back."""
+    lo, hi, step, prof = DEVICES[dev]
+    e, con, clock, path = engine(dev)
+    e.prepare(A, offer=OFFER)
+    session_1(e, con, clock)
+    e.prepare(A, offer=OFFER, ctx=CTX)
+    con.skew = -1  # never the original by chance
+    e.launch(A, CTX, "launch:2")
+    con.running = True
+    e.tick(A, 40, True)
+    steam_answer(e, con)
+    clock.t += T.CONFIRM_S
+    e.tick(A, 110, True)
+    eq(con.sent[-1].get("restore"), True, "restored, not kept as someone else's")
+    steam_answer(e, con)
+    clock.t += 30
+    e.tick(A, 140, True)
+    eq((e.get(A)["state"], e.get(A)["why"], con.prof), ("ready_2", "not_applied", prof))
+
+
+@per_device
+def one_refusal_counts_once(dev):
+    """Review of U2.2, 3: a confirmed restore that doesn't take is one refusal, however many ticks follow."""
+    lo, hi, step, prof = DEVICES[dev]
+    e, con, clock, path = engine(dev)
+    e.prepare(A, offer=OFFER)
+    session_1(e, con, clock)
+    e.prepare(A, offer=OFFER, ctx=CTX)
+    session_2(e, con, clock)
+    con.apply = False
+    e.launch(A, CTX, "launch:3")
+    con.running = True
+    e.tick(A, 40, True)
+    steam_answer(e, con)
+    for i in range(10):
+        clock.t += 30
+        e.tick(A, 70 + 30 * i, True)
+    r = e.get(A)
+    eq((r["state"], r["restore"]["refused"], len([m for m in con.sent if m.get("restore")])), ("restore_failed", 1, 1))
+
+
+@per_device
+def passing_states_at_launch_keep_session_1(dev):
+    e, con, clock, path = engine(dev)
+    e.prepare(A, offer=OFFER)
+    session_1(e, con, clock)
+    e.prepare(A, offer=OFFER, ctx=CTX)
+    e.launch(A, {**CTX, "fps_limit": {"value": None, "source": "pending"}}, "launch:2")
+    r = e.get(A)
+    eq((r["state"], r["why"], r["session_a"]["sid"], con.sent), ("ready_2", "pending", "s1", []))
+    e.close(A, None)
+    eq(e.prepare(A, offer=OFFER, ctx=CTX)["ok"], True)
+
+
+@per_device
+def opaque_graphics_vouched_for_each_session(dev):
+    e, con, clock, path = engine(dev)
+    op = {**OFFER, "graphics": "opaque"}
+    e.prepare(A, offer=op, confirmed=True)
+    session_1(e, con, clock)
+    eq(e.prepare(A, offer=op, ctx=CTX)["why"], "confirm")
+    eq(e.prepare(A, offer=op, ctx=CTX, confirmed=True)["ok"], True)
 
 
 def _cut_flow(dev, owner):

@@ -840,6 +840,7 @@ def trial_compares_two_limits_and_puts_the_first_back():
         eq(q["offer"], {"ok": True, "mode": "auto", "graphics": "readable", "owner": "steam",
                         "step": 2 if dev == "rog_ally_x" else 1}, tag)
         eq((q["prepare_1"], q["prepare_running"], q["prepare_2"]), ("armed_1", "running", "armed_2"), tag)
+        eq(q["offer_unmanaged"], {"ok": True, "mode": "manual", "note": "profile_not_ours"}, tag)
         eq(q["after_1"], {"state": "ready_2", "limit_a": prof, "limit_b": b, "why": None}, tag)
         eq((q["stale"], q["applying_on_disk"]), ([False, False, False], "applying"), tag + ": stale answers")
         eq(q["live"], {"n": 2, "started": True, "limit": b, "moved": False}, tag)

@@ -1753,6 +1753,8 @@ async def trial_flow(p):
         wire(p)
         g = await p.trial_get(a)
         out["offer"] = {k: g["offer"].get(k) for k in ("ok", "mode", "graphics", "owner", "step")}
+        fresh = p._trial_offer(1999977)  # a game whose Steam profile SweetSpot doesn't keep: the manual variant
+        out["offer_unmanaged"] = {k: fresh.get(k) for k in ("ok", "mode", "note")}
         out["prepare_1"] = (await p.trial_prepare(a))["trial"]["state"]
 
         async def busy(pl, i):

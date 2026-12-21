@@ -42,6 +42,7 @@ WRITTEN = ("applying", "active_2") + RESTORE           # a write may be in the s
 FINAL = ("done", "cancelled", "expired")
 STATES = IDLE + ("active_1",) + WRITTEN + FINAL
 CTX_KEYS = ("build", "goal", "target", "fps_limit", "source")  # what session 2 must share with session 1
+LASTING = ("expired", "no_session_1") + tuple(f"changed:{k}" for k in CTX_KEYS)
 
 
 class Store:
@@ -172,6 +173,8 @@ class Engine:
                     why = self._incompatible(rec, ctx) or self._limit_b_why(rec)
                     if why:
                         return {"ok": False, "why": why, "trial": rec}
+                    if rec.get("graphics") == "opaque" and not confirmed:
+                        return {"ok": False, "why": "confirm", "trial": rec}  # vouched for again, for this session
                     self._set(rec, "armed_2", "prepare 2")
                     return {"ok": True, "trial": rec}
                 return {"ok": False, "why": "busy", "trial": rec}
@@ -179,7 +182,7 @@ class Engine:
                 return {"ok": False, "why": offer.get("why") or "not_offered"}
             if offer.get("graphics") == "opaque" and not confirmed:
                 return {"ok": False, "why": "confirm"}  # unreadable graphics: only the player can vouch for them
-            lo, hi, _ = self.port.limits()
+            lo, hi, step = self.port.limits()
             if limit_b is not None and not (lo <= int(limit_b) <= hi):
                 return {"ok": False, "why": "limit_b"}
             now = int(self.now())
@@ -199,10 +202,10 @@ class Engine:
             rec = self.get(appid)
             if not rec or rec["state"] not in ("armed_1", "ready_1", "active_1", "ready_2", "armed_2"):
                 return {"ok": False, "why": "state"}
-            lo, hi, _ = self.port.limits()
+            lo, hi, step = self.port.limits()
             w = int(watts)
             if not (lo <= w <= hi) or (rec.get("limit_a") is not None and w >= rec["limit_a"]):
-                return {"ok": False, "why": "limit_b"}
+                return {"ok": False, "why": "limit_b"}  # within the device's range and below the first
             rec["limit_b_choice"] = w
             if rec.get("limit_a") is not None:
                 rec["limit_b"] = w
@@ -287,7 +290,9 @@ class Engine:
                 why = self._incompatible(rec, ctx) or self._limit_b_why(rec)
                 if why:
                     rec["why"] = why
-                    self._set(rec, "expired" if why != "limit_b" else "ready_2", f"launch 2: {why}")
+                    # a lasting change (or 7 days) ends session 1; a passing state (a limit still on its way to
+                    # Steam, context unreadable) only skips this launch
+                    self._set(rec, "expired" if why in LASTING else "ready_2", f"launch 2: {why}")
                     return None
                 rt["n"] = 2
                 self._save(rec, "launch 2")
@@ -393,7 +398,11 @@ class Engine:
             self._set(rec, "active_2", f"read back {v}")
             return
         if self.now() - p["confirmed_at"] >= CONFIRM_S:
-            rec["why"] = "refused" if v == p["original"]["value"] else "changed"
+            # confirmed, but the system holds something else: the original (not applied) or another value right
+            # after SweetSpot's own write (rounded, clamped): SweetSpot's, so put back like the second limit
+            if v != p["original"]["value"]:
+                p["applied_as"] = v
+            rec["why"] = "refused" if v == p["original"]["value"] else "not_applied"
             rt["cut"] = rec["why"]
             rec["next"] = self._next_after_b(rec, False)
             self._set(rec, "restore_pending", f"read back {v} after confirmation")
@@ -426,6 +435,15 @@ class Engine:
                 if isinstance(d.get("before"), dict):
                     p["before"] = d["before"]  # Steam's own values before the write, put back on restore
                 self._save(rec, "confirmed")
+                return True
+            if rec["state"] in RESTORE and (p.get("request") or {}).get("req") == req \
+                    and not p.get("confirmed_at") and not p.get("failed"):
+                # the second limit's write answered late: it is (or was) in the profile; recovery reads first
+                if d.get("failed"):
+                    p["failed"] = int(self.now())
+                else:
+                    p["confirmed_at"] = int(self.now())
+                self._save(rec, "late answer to the write")
                 return True
             q = rs.get("request") or {}
             if rec["state"] in RESTORE and q.get("req") == req and not q.get("answered"):
@@ -514,9 +532,10 @@ class Engine:
             rs.update(result="nothing_written", at=int(self.now()))
             return self._finish(rec, "nothing to restore")
         if self.port.owner(appid) == "panel":
-            rs["why"] = "panel"  # Panel de Control controls the power now: SweetSpot never writes
-            if rec["state"] != "restore_pending":
+            if rs.get("why") != "panel" or rec["state"] != "restore_pending":
+                rs["why"] = "panel"  # Panel de Control controls the power now: SweetSpot never writes
                 self._set(rec, "restore_pending", "panel")
+                self.port.emit(appid, {"kind": "restore_panel", "id": rec["id"]})
             return
         v = self.port.read(appid)
         if v is None:
@@ -526,23 +545,31 @@ class Engine:
                 self.port.emit(appid, {"kind": "restore_on_launch", "id": rec["id"]})
             return
         rs["value"] = v
-        if v == orig:
+        rs.pop("why", None)
+        q = rs.get("request") or {}
+        # The second limit's write sent and never answered (nor superseded by a confirmed restore) may still land:
+        # the original read now proves nothing. The restore is sent anyway (it replaces the queued write); only
+        # its confirmation, or the original read at MAX_REFUSED launches with nothing landing, settles it
+        unsure = bool(p.get("request")) and not p.get("confirmed_at") and not p.get("failed") \
+            and not q.get("confirmed_at")
+        if v == orig and (not unsure or int(rs.get("orig_reads") or 0) >= MAX_REFUSED):
             rs.update(result="restored", at=int(self.now()), verified=v)
             self.port.emit(appid, {"kind": "restored", "id": rec["id"], "value": v})
             return self._finish(rec, f"read {v}: original")
-        if v != req_b:
+        ours = {req_b, p.get("applied_as")} - {None}  # what SweetSpot's own write was read back as
+        if v != orig and v not in ours:
             rs.update(result="changed", skipped="changed", at=int(self.now()))
             self.port.emit(appid, {"kind": "kept", "id": rec["id"], "value": v})
             return self._finish(rec, f"read {v}: changed by someone else, kept")
-        q = rs.get("request") or {}
+        if q and not q.get("answered") and q.get("launch") == rec.get("launches"):
+            return  # an attempt is on its way in this launch (whatever the trigger): one at a time
         if q and q.get("trigger") == trigger:
-            if q.get("confirmed_at") and self.now() - q["confirmed_at"] >= CONFIRM_S:
+            if q.get("confirmed_at") and not q.get("stale") and self.now() - q["confirmed_at"] >= CONFIRM_S:
                 rs["refused"] = int(rs.get("refused") or 0) + 1
-                q["answered"] = q.get("answered") or int(self.now())
                 q["stale"] = True
                 self._set(rec, "restore_failed", f"read {v} after the restore was confirmed")
                 self.port.emit(appid, {"kind": "restore_failed", "id": rec["id"]})
-            return  # this trigger's attempt is on its way (or already refused)
+            return  # this trigger's attempt is on its way (or already refused): once per trigger
         manual = trigger.startswith("manual:")
         if not manual and int(rs.get("refused") or 0) >= MAX_REFUSED:
             if not rs.get("auto_stopped") or rec["state"] != "restore_failed":
@@ -554,15 +581,19 @@ class Engine:
         msg = {"tid": rec["id"], "req": req, "watts": orig, "restore": True}
         if isinstance(p.get("before"), dict):
             msg["before"] = p["before"]
-        rs["request"] = {"value": orig, "req": req, "trigger": trigger, "sent_at": None}
+        rs["request"] = {"value": orig, "req": req, "trigger": trigger, "sent_at": None,
+                         "launch": rec.get("launches")}
         rs["attempts"] = int(rs.get("attempts") or 0) + 1
+        if v == orig:
+            rs["orig_reads"] = int(rs.get("orig_reads") or 0) + 1
         st = rec["state"] if rec["state"] in RESTORE else "restore_pending"
         if st == "restore_on_launch":
             st = "restore_pending"
         self._set(rec, st, f"read {v}: sending {orig} ({trigger})")  # on disk before the write
         self._send(rec, msg)
-        if rs["request"].get("sent_at") is None and not rs["request"].get("answered"):
-            rs["request"]["sent_at"] = int(self.now())
+        q = (rec.get("restore") or {}).get("request") or {}  # (the answer may have saved a fresh copy)
+        if rec["state"] in RESTORE and q and q.get("sent_at") is None and not q.get("answered"):
+            q["sent_at"] = int(self.now())
             self._save(rec)
 
     def _finish(self, rec: dict, note: str):
@@ -598,6 +629,8 @@ class Engine:
             return "expired"
         if ctx is None:
             return "context"
+        if (ctx.get("fps_limit") or {}).get("source") == "pending":
+            return "pending"
         for k in CTX_KEYS:
             if (a.get("ctx") or {}).get(k) != ctx.get(k):
                 return f"changed:{k}"
