@@ -15,31 +15,42 @@
 // with SIGKILL, and then verifies each tracked process is gone and a fresh scan finds none. Only then is the profile
 // deleted and cleanup reported. If the process table cannot be read, or anything is left, it says so and exits 1.
 // Nothing else is touched: other processes are never matched by partial paths or names.
+//
+// Before launching: the process table must be readable (else nothing starts), and the profile folder is created new
+// and exclusively (an existing one is refused, never reused or deleted). If the table becomes unreadable while it
+// runs, the run's own instance is still stopped — its process group and the launcher's handle — but cleanup is never
+// reported as verified.
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, existsSync, rmSync, mkdirSync } from "node:fs";
+// tests: a root that does not exist behaves as a system without /proc (macOS); a time after which nothing can be listed
+const PROC = process.env.MODALDOC_PROC_ROOT || "/proc";
+const BLIND_AT = process.env.MODALDOC_BLIND_AFTER_MS ? Date.now() + +process.env.MODALDOC_BLIND_AFTER_MS : Infinity;
 import { execFileSync } from "node:child_process";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The process table: pid → { ppid, pgid, start, args (exact, or null where not available) } */
-export function table(source = process.env.MODALDOC_PROCSRC || (existsSync("/proc/self/stat") ? "proc" : "ps")) {
-  if (source === "none") return null; // tests: a system where nothing can be listed
+export const hasProc = () => existsSync(`${PROC}/self/stat`);
+export function table(source = process.env.MODALDOC_PROCSRC || (hasProc() ? "proc" : "ps")) {
+  if (source === "none" || Date.now() >= BLIND_AT) return null; // tests: a system where nothing can be listed
   const rows = new Map();
   if (source === "proc") {
     let uid = null;
     try { uid = process.getuid(); } catch {}
-    for (const d of readdirSync("/proc")) {
+    let ids;
+    try { ids = readdirSync(PROC); } catch { return null; } // no /proc here: nothing listed, nothing claimed
+    for (const d of ids) {
       if (!/^\d+$/.test(d)) continue;
       try {
-        const st = readFileSync(`/proc/${d}/stat`, "utf8");
+        const st = readFileSync(`${PROC}/${d}/stat`, "utf8");
         const f = st.slice(st.lastIndexOf(")") + 2).split(" "); // after "pid (comm) "
-        const status = readFileSync(`/proc/${d}/status`, "utf8");
+        const status = readFileSync(`${PROC}/${d}/status`, "utf8");
         const own = uid == null || new RegExp(`^Uid:\\s+${uid}\\s`, "m").test(status);
-        const args = readFileSync(`/proc/${d}/cmdline`, "utf8").split("\0").filter((x, i, a) => i < a.length - 1 || x);
+        const args = readFileSync(`${PROC}/${d}/cmdline`, "utf8").split("\0").filter((x, i, a) => i < a.length - 1 || x);
         rows.set(+d, { ppid: +f[1], pgid: +f[2], start: f[19], args: own ? args : null });
       } catch { /* gone meanwhile */ }
     }
-    return rows;
+    return rows.size ? rows : null;
   }
   try {
     const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "lstart="], { encoding: "utf8" });
@@ -86,7 +97,9 @@ export class Tracker {
 export function launch(words, profile, { source } = {}) {
   const [cmd, ...args] = words;
   const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+  child.on("error", (e) => { child.failed = e; });
   const tracker = new Tracker(profile, source);
+  tracker.child = child;
   tracker.root = child.pid;
   tracker.pgid = child.pid; // detached: the child leads a new session and group
   tracker.scan();
@@ -96,6 +109,7 @@ export function launch(words, profile, { source } = {}) {
 /** Stop everything tracked and verify it; { verified, tracked, left, blind } */
 export async function stop(tracker, { termMs = 4000, killMs = 3000 } = {}) {
   tracker.scan();
+  if (tracker.blind) return blindStop(tracker, termMs, killMs);
   const signal = (sig) => {
     const t = table(tracker.source);
     for (const pid of tracker.alive(t) || []) { try { process.kill(pid, sig); } catch {} }
@@ -112,9 +126,25 @@ export async function stop(tracker, { termMs = 4000, killMs = 3000 } = {}) {
   }
   await sleep(150);
   tracker.scan();
+  if (tracker.blind) return blindStop(tracker, termMs, killMs);
   const left = tracker.alive();
   const verified = !tracker.blind && left != null && left.length === 0;
   return { verified, tracked: tracker.known.size, left: left || [], blind: tracker.blind };
+}
+
+/** Processes can no longer be listed: stop the run's own instance anyway, by what is certainly ours — its process group
+ * (the launcher leads it; a group id is not reused while members are left) and the launcher's own handle — and never
+ * report it verified. Tracked PIDs are not signalled: without the table their start time cannot be checked. */
+async function blindStop(tracker, termMs, killMs) {
+  tracker.blind = true;
+  const ch = tracker.child;
+  const groupAlive = () => { try { process.kill(-tracker.pgid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  for (const [sig, ms] of [["SIGTERM", termMs], ["SIGKILL", killMs]]) {
+    if (tracker.pgid != null) { try { process.kill(-tracker.pgid, sig); } catch {} }
+    if (ch && ch.exitCode == null && ch.signalCode == null) { try { ch.kill(sig); } catch {} }
+    for (let waited = 0; waited < ms && groupAlive(); waited += 100) await sleep(100);
+  }
+  return { verified: false, tracked: tracker.known.size, left: [], blind: true };
 }
 
 async function main() {
@@ -123,7 +153,10 @@ async function main() {
   const profile = opt("--profile"), launcher = opt("--launch"), portWait = +(opt("--wait-ms") || 30000);
   if (argv[0] === "--") argv.shift();
   if (!profile || !launcher || !argv.length) { console.error("usage: browser.mjs --profile <dir> --launch <words> -- <command…>"); process.exit(2); }
-  mkdirSync(profile, { recursive: true });
+  // the process table first: if it cannot be read, nothing is started
+  if (!table()) { console.error("modaldoc: cannot list processes here: the browser is not started (cleanup could not be verified)"); process.exit(1); }
+  // a new folder, created exclusively: an existing one (a real profile, anyone's files) is never used nor deleted
+  try { mkdirSync(profile); } catch (e) { console.error(`modaldoc: the profile folder must be new (${e.code}): ${profile}`); process.exit(2); }
   const words = launcher.split(/\s+/).filter(Boolean).concat(["--headless=new", "--disable-gpu", "--hide-scrollbars",
     "--no-first-run", "--no-default-browser-check", "--allow-file-access-from-files", "--remote-debugging-port=0",
     `--user-data-dir=${profile}`, "about:blank"]);
@@ -139,7 +172,7 @@ async function main() {
         rmSync(profile, { recursive: true, force: true });
         console.error(`modaldoc: browser stopped and verified (${r.tracked} processes tracked, none left)`);
       } else if (r.blind) {
-        console.error("modaldoc: could not list processes: cleanup NOT verified; profile kept at " + profile);
+        console.error("modaldoc: processes could not be listed while stopping: its own process group was stopped, but cleanup is NOT verified; profile kept at " + profile);
       } else {
         console.error(`modaldoc: browser processes still running: ${r.left.join(" ")}; profile kept at ${profile}`);
       }
@@ -150,15 +183,18 @@ async function main() {
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => finish(130));
   try {
     let port = null;
-    for (let t = 0; t < portWait && !port; t += 200) {
+    for (let t = 0; t < portWait && !port && !child.failed; t += 200) {
       try { port = readFileSync(`${profile}/DevToolsActivePort`, "utf8").split("\n")[0].trim(); } catch {}
       if (port) { try { await fetch(`http://127.0.0.1:${port}/json/version`); } catch { port = null; } }
       if (!port) await sleep(200);
     }
-    if (!port) { console.error("modaldoc: the browser did not start"); rc = 1; }
+    if (!port) { console.error(`modaldoc: the browser did not start${child.failed ? ` (${child.failed.code || child.failed.message})` : ""}`); rc = 1; }
     else {
       const run = spawn(argv[0], argv.slice(1).map((a) => a.replace("@PORT", port)), { stdio: "inherit" });
-      rc = await new Promise((r) => run.on("exit", (c, s) => r(c ?? (s ? 1 : 0))));
+      rc = await new Promise((r) => {
+        run.on("error", (e) => { console.error(`modaldoc: cannot run ${argv[0]}: ${e.code || e.message}`); r(1); });
+        run.on("exit", (c, s) => r(c ?? (s ? 1 : 0)));
+      });
     }
   } catch (e) { console.error("modaldoc:", e.message); rc = 1; }
   await finish(rc);
