@@ -395,13 +395,133 @@ def recovery_never_recreates_an_uninstalled_game():
     r = filesafe.recover(d / "journal.json")
     assert not (d / "sub").exists(), "the folder isn't made again"
     eq((d / "a.ini").read_bytes(), b"a=1\n")
-    eq((r["rolled_back"], r["clean"]), (False, False))
-    assert (d / "journal.json").exists(), "kept pending: the card may come back"
+    eq((r["rolled_back"], r["clean"], r["waiting"]), (False, False, True))
+    assert not (d / "journal.json").exists(), "waiting doesn't block the game"
+    eq(len(list(d.glob("journal.waiting-*.json"))), 1)
+    eq(filesafe.recover_waiting(d)[0]["waiting"], True, "still gone: still waiting")
     (d / "sub").mkdir()
     (d / "sub/b.json").write_bytes(b'{"b": 2}')  # the card is back, with what the operation wrote
-    r = filesafe.recover(d / "journal.json")
+    r = filesafe.recover_waiting(d)[0]
     eq((r["rolled_back"], r["clean"]), (True, True))
     eq((d / "sub/b.json").read_bytes(), b'{"b": 1}')
+    eq(list(d.glob("journal.*")), [], "nothing left pending")
+
+
+@test
+def a_journal_waits_only_so_long():
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("replace", n=4, exc=Stop(), after=True):
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except Stop:
+        pass
+    shutil.rmtree(d / "sub")
+    filesafe.recover(d / "journal.json")
+    w = next(d.glob("journal.waiting-*.json"))
+    old = time.time() - (filesafe.WAIT_DAYS + 1) * 86400
+    os.utime(w, (old, old))
+    filesafe.recover_waiting(d)
+    eq((len(list(d.glob("journal.waiting-*.json"))), len(list(d.glob("journal.failed-*.json")))), (0, 1))
+    assert (bdir / "manifest.json").exists(), "the copy stays for Restore"
+
+
+@test
+def a_created_file_whose_folder_is_gone_is_as_the_copy_says():
+    """new/c.ini didn't exist before: with new/ removed, it is as the copy says (absent), not waiting."""
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("unlink", n=1, exc=Stop(), after=True):  # all three replaced and gone.cfg removed
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except Stop:
+        pass
+    shutil.rmtree(d / "new")
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"], r["waiting"]), (True, True, False))
+
+
+@test
+def recovery_never_raises():
+    """An unreachable folder (no x permission) during recovery: reported as failed, not raised."""
+    if os.geteuid() == 0:
+        return
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("replace", n=4, exc=Stop(), after=True):
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except Stop:
+        pass
+    (d / "sub").chmod(0o600)
+    try:
+        r = filesafe.recover(d / "journal.json")
+    finally:
+        (d / "sub").chmod(0o755)
+    eq((r["rolled_back"], r["clean"]), (False, False))
+    assert (bdir / "manifest.json").exists()
+
+
+@test
+def commit_raises_only_its_verdict():
+    """The journal can't be removed after a successful write: undone and reported, or reported as partial with the
+    copy kept. A rollback that itself fails: partial."""
+    d, targets, state = files3()
+    before = state()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    orig = filesafe._quiet
+    calls = [0]
+
+    def quiet(fn, *a):  # the journal's first unlink (after success) fails
+        if getattr(fn, "__self__", None) == d / "journal.json" and calls[0] == 0:
+            calls[0] += 1
+            return False
+        return orig(fn, *a)
+    filesafe._quiet = quiet
+    try:
+        filesafe.commit(targets, bdir, d / "journal.json")
+        raise AssertionError("no failure")
+    except filesafe.Failed as f:
+        eq((f.code, f.rolled_back), ("write_failed", True), "undone")
+    finally:
+        filesafe._quiet = orig
+    eq(state(), before)
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    orig_replace = filesafe.IO.replace
+    n = [0]
+
+    def replace(src, dst):
+        n[0] += 1
+        if n[0] == 4:
+            raise OSError(errno.EIO, "fails")
+        if n[0] > 4:
+            raise PermissionError(errno.EACCES, "rollback fails too")
+        return orig_replace(src, dst)
+    filesafe.IO.replace = staticmethod(replace)
+    try:
+        filesafe.commit(targets, bdir, d / "journal.json")
+        raise AssertionError("no failure")
+    except filesafe.Failed as f:
+        eq((f.code, f.rolled_back), ("partial", False))
+    finally:
+        filesafe.IO.replace = staticmethod(orig_replace)
+
+
+@test
+def a_journal_of_another_live_process_is_busy():
+    d = TMP / "busy"
+    me = filesafe._owner()
+    for pid, want in ((os.getppid(), True), (os.getpid(), False), (2 ** 22 + 7, False)):
+        put(d / "journal.json", json.dumps({"owner": {**me, "pid": pid}, "files": [], "copy": "x"}))
+        eq(filesafe.busy(d / "journal.json"), want, f"pid {pid}")
+    put(d / "journal.json", json.dumps({"owner": {"boot": "another-boot", "pid": os.getppid()}}))
+    eq(filesafe.busy(d / "journal.json"), False, "a previous boot")
 
 
 @test

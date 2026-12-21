@@ -1889,9 +1889,6 @@ def _same_as_copy(appid: int, stamp: str, paths) -> bool:
     return True
 
 
-JOURNAL_QUIET_S = 60  # a journal this recent may be a write still in progress in another backend
-
-
 def _journal(appid: int) -> Path:
     """The record of a write in progress on the game's files (advisor/filesafe.py)."""
     return BACKUP_DIR / str(appid) / "journal.json"
@@ -1900,12 +1897,17 @@ def _journal(appid: int) -> Path:
 def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
-    r = filesafe.recover(_journal(appid))
-    if r:
+    found = []
+    for r in [filesafe.recover(_journal(appid)), *filesafe.recover_waiting(_journal(appid).parent)]:
+        if not r:
+            continue
         decky.logger.info(f"Interrupted write of {appid}: {r}")
         if r["clean"] and r["own_copy"] and r["copy"]:  # every file as in the copy: it would only be a duplicate
             shutil.rmtree(r["copy"], ignore_errors=True)
-    return r
+        found.append(r)
+    # what the game's next operation needs to know: something couldn't be undone (a journal set aside as failed);
+    # one waiting for a card or an uninstalled game's folder doesn't block it
+    return next((r for r in found if not r["rolled_back"] and not r["waiting"]), found[0] if found else None)
 
 
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None) -> str:
@@ -1919,8 +1921,8 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     try:
         filesafe.commit(targets, bdir, _journal(appid), own_copy=own)
     except (filesafe.Failed, OSError) as f:
-        if not isinstance(f, filesafe.Failed):
-            f = filesafe.Failed("write_failed", str(f))
+        if not isinstance(f, filesafe.Failed):  # not filesafe's own verdict: the files may have changed
+            f = filesafe.Failed("partial", str(f), rolled_back=False)
         if own and f.rolled_back:
             shutil.rmtree(bdir, ignore_errors=True)  # nothing changed: the copy would be the next Restore's target
         raise f
@@ -2732,21 +2734,24 @@ class Plugin:
         return True
 
     async def _recover_pending(self, running) -> list:
-        """At plugin start: writes cut short (the plugin or the console stopped) are undone for closed games. One at a
-        time with the game's other operations; a journal touched in the last minute may belong to a backend that is
-        still finishing it (a plugin reload): left for the game's next Optimize or Restore, like a running game's."""
+        """At plugin start: writes cut short (the plugin or the console stopped) are undone for closed games, and those
+        waiting for a folder (a card) are tried again. One at a time with the game's other operations. A journal of
+        another live process of the plugin in this boot (a reload) is left for the game's next Optimize or Restore,
+        like a running game's."""
         done = []
-        for f in BACKUP_DIR.glob("*/journal.json") if BACKUP_DIR.exists() else []:
+        games = {f.parent for f in [*BACKUP_DIR.glob("*/journal.json"), *BACKUP_DIR.glob("*/journal.waiting-*.json")]} \
+            if BACKUP_DIR.exists() else set()
+        for folder in sorted(games):
             try:
-                a = int(f.parent.name)
-                if a in running or time.time() - f.stat().st_mtime < JOURNAL_QUIET_S:
+                a = int(folder.name)
+                if a in running or filesafe.busy(folder / "journal.json"):
                     continue
-            except (ValueError, OSError):
-                continue
-            async with self.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock()):
-                if await asyncio.to_thread(_game_running, a):
-                    continue
-                done.append((a, await asyncio.to_thread(_recover, a)))
+                async with self.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock()):
+                    if await asyncio.to_thread(_game_running, a):
+                        continue
+                    done.append((a, await asyncio.to_thread(_recover, a)))
+            except Exception as e:  # noqa: BLE001  (one game's journal never stops the others')
+                decky.logger.error(f"Recovering {folder.name}: {e}")
         return done
 
     @_never_raises
@@ -2762,7 +2767,7 @@ class Plugin:
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToApply")}
         r = await asyncio.to_thread(_recover, appid)
-        if r and not r["rolled_back"]:
+        if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
         game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
         every = (profile["presets"].get(preset) or {}).get("files") or []

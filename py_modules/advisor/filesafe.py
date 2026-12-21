@@ -67,8 +67,16 @@ def _digest(src) -> str | None:
 
 
 def _current(path: Path) -> str | None:
+    """Fingerprint of the file now; None: it doesn't exist; "unreadable": it can't be told (Path.exists() would say
+    False for a folder without permission)."""
     try:
-        return _digest(path) if path.exists() else None
+        os.stat(path)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return "unreadable"
+    try:
+        return _digest(path)
     except OSError:
         return "unreadable"
 
@@ -148,10 +156,10 @@ def _stage(path: Path, src, create_dirs: bool = True):
 
 
 def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
-    """The files as the copy in bdir has them (a file the copy says didn't exist is removed).
+    """The files as the copy in bdir has them (a file the copy says didn't exist is removed). Never raises.
     written: {path: fingerprint of what the operation wrote}; a file holding anything else is left as it is.
-    → {"restored": [...], "as_copy": [...] (already as in the copy), "changed": [...] (the player changed it since),
-       "missing": [...] (its folder is gone: uninstalled, or a card not mounted yet), "failed": [...]}.
+    → {"restored": [...], "as_copy": [...] (already as in the copy), "changed": [...] (the player or the game
+       changed it since), "missing": [...] (its folder is gone: uninstalled, or a card not mounted yet), "failed": [...]}.
     A folder that's gone is never made again."""
     out = {"restored": [], "as_copy": [], "changed": [], "missing": [], "failed": []}
     try:
@@ -166,10 +174,12 @@ def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
             if e is None:
                 out["failed"].append(str(path))
                 continue
-            old = _digest(bdir / e["backup"]) if e.get("existed") else None
+            existed = bool(e.get("existed"))
             if not path.parent.is_dir():
-                out["missing"].append(str(path))
+                # a file the operation created, in a folder now gone, is as the copy says: not there
+                out["missing" if existed else "as_copy"].append(str(path))
                 continue
+            old = _digest(bdir / e["backup"]) if existed else None
             cur = _current(path)
             if cur == "unreadable":
                 out["failed"].append(str(path))
@@ -178,7 +188,7 @@ def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
             elif written is not None and cur != written.get(str(path)):
                 out["changed"].append(str(path))  # not what the operation wrote: nothing of it to undo here
             else:
-                if e.get("existed"):
+                if existed:
                     IO.replace(_stage(path, bdir / e["backup"], create_dirs=False), path)
                 else:
                     IO.unlink(path)
@@ -186,17 +196,59 @@ def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
         except OSError:
             out["failed"].append(str(path))
         finally:
-            tmp_of(path).unlink(missing_ok=True)
+            try:
+                tmp_of(path).unlink(missing_ok=True)
+            except OSError:
+                pass
     return out
+
+
+def _owner() -> dict:
+    """Who is writing: this boot of the machine and this process (a journal of another live process of the plugin
+    may be a write still in progress, after a reload)."""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        boot = None
+    return {"boot": boot, "pid": os.getpid()}
+
+
+def busy(journal: Path) -> bool:
+    """The journal belongs to a write another process of this boot may still be doing."""
+    try:
+        j = json.loads(journal.read_text())
+    except (OSError, ValueError):
+        return False
+    me, who = _owner(), j.get("owner") or {}
+    pid = who.get("pid")
+    if not isinstance(pid, int) or pid == me["pid"] or who.get("boot") != me["boot"]:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # exists, owned by someone else
+    return True
+
+
+def _quiet(fn, *a):
+    try:
+        fn(*a)
+        return True
+    except OSError:
+        return False
 
 
 def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True):
     """Write targets ({path: bytes, Path to copy, or None to remove}) all or none. bdir: the copy of their current
-    state (backup()). own_copy: bdir was taken for this operation (recover() may remove it once rolled back)."""
+    state (backup()). own_copy: bdir was taken for this operation (recover() may remove it once rolled back).
+    Raises only Failed: rolled_back True means every file is as before (the copy can go), False that some file may
+    hold what was written (the copy must stay)."""
     paths = list(targets)
     done = []
     try:
-        record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths],
+        record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths], "owner": _owner(),
                   "written": {str(p): _digest(src) for p, src in targets.items()}}
         _write_journal(journal, {**record, "state": "staging"})
         for path, src in targets.items():
@@ -215,35 +267,42 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True):
         r = put_back(replaced, bdir) if replaced else {}
         back = not (r.get("failed") or r.get("missing"))
         for p in paths:
-            tmp_of(p).unlink(missing_ok=True)
-        if back:
-            journal.unlink(missing_ok=True)
+            _quiet(tmp_of(p).unlink, True)
+        if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
-        raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) not put back", rolled_back=False) from e
-    journal.unlink(missing_ok=True)
+        raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) may hold the new contents",
+                     rolled_back=False) from e
+    if not _quiet(journal.unlink, True):
+        # written, but its journal can't go: a later recovery would undo it. Undone now if possible, else reported.
+        r = put_back(paths, bdir)
+        if not (r["failed"] or r["missing"]) and _quiet(journal.unlink, True):
+            raise Failed("write_failed", "the journal couldn't be removed; the change was undone")
+        raise Failed("partial", "the journal couldn't be removed", rolled_back=False)
 
 
-def set_aside(journal: Path) -> Path:
+def set_aside(journal: Path, why: str = "failed") -> Path:
     """A journal that couldn't be recovered: kept for diagnosis (one per failure), never run again."""
     import time
-    dst = journal.with_name(f"journal.failed-{time.strftime('%Y%m%d-%H%M%S')}-{time.monotonic_ns() % 10**6}.json")
-    try:
-        IO.replace(journal, dst)
-    except OSError:
-        journal.unlink(missing_ok=True)
+    dst = journal.with_name(f"journal.{why}-{time.strftime('%Y%m%d-%H%M%S')}-{time.monotonic_ns() % 10**6}.json")
+    if not _quiet(IO.replace, journal, dst):
+        _quiet(journal.unlink, True)
     return dst
+
+
+WAIT_DAYS = 30  # a journal waiting for a folder that's gone (a card not mounted): set aside after this long
 
 
 def recover(journal: Path) -> dict | None:
     """An operation that didn't end: the files still holding what it wrote go back to the copy taken before it, and
-    its temporary files go. → None (nothing pending) or {"copy", "own_copy", "rolled_back", "clean", "state",
-    "result"}:
-    - rolled_back: nothing of the operation is left in the files (a file the player changed since counts as theirs).
-    - clean: every file is as in the copy; only then may the operation's own copy go (else it holds the only way
-      back to the player's settings).
-    A file whose folder is gone (a card not mounted yet) keeps the journal pending, to try again later. Anything else
-    that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal aside: the copy
-    stays, Restore can go back to it."""
+    its temporary files go. Never raises. → None (nothing pending) or {"copy", "own_copy", "rolled_back", "clean",
+    "waiting", "state", "result"}:
+    - rolled_back: no file is left holding what the operation wrote, as far as can be told (a file changed since is
+      the player's or the game's; the copy stays for it).
+    - clean: every file is as in the copy; only then may the operation's own copy go.
+    - waiting: some file's folder is gone (a card not mounted yet): the journal is moved aside as
+      journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later.
+    Anything else that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal
+    aside: the copy stays, Restore can go back to it."""
     if not journal.exists():
         return None
     try:
@@ -253,18 +312,43 @@ def recover(journal: Path) -> dict | None:
         written = j.get("written")
     except (OSError, ValueError, KeyError, TypeError):
         set_aside(journal)
-        return {"copy": None, "own_copy": False, "rolled_back": False, "clean": False, "state": "unreadable",
-                "result": {}}
+        return {"copy": None, "own_copy": False, "rolled_back": False, "clean": False, "waiting": False,
+                "state": "unreadable", "result": {}}
     if j.get("state") == "replacing":
         r = put_back(paths, bdir, written)
     else:  # interrupted while writing its temporary files: no file was replaced
         r = {"restored": [], "as_copy": [str(p) for p in paths], "changed": [], "missing": [], "failed": []}
         for p in paths:
-            tmp_of(p).unlink(missing_ok=True)
+            _quiet(tmp_of(p).unlink, True)
+    waiting = bool(r["missing"]) and not r["failed"]
     rolled_back = not (r["failed"] or r["missing"])
+    aside = None
     if rolled_back:
-        journal.unlink(missing_ok=True)
-    elif not r["missing"]:
-        set_aside(journal)
+        if not _quiet(journal.unlink, True):
+            rolled_back = False
+            aside = set_aside(journal)
+    else:
+        aside = set_aside(journal, "waiting" if waiting else "failed")  # (a rename keeps its time: its age)
     return {"copy": bdir, "own_copy": bool(j.get("own_copy")), "rolled_back": rolled_back,
-            "clean": rolled_back and not r["changed"], "state": j.get("state"), "result": r}
+            "clean": rolled_back and not r["changed"], "waiting": waiting, "state": j.get("state"), "result": r,
+            "aside": str(aside) if aside else None}
+
+
+def recover_waiting(folder: Path) -> list:
+    """Journals waiting for a folder to come back: tried again; set aside for good after WAIT_DAYS."""
+    import time
+    out = []
+    for w in sorted(folder.glob("journal.waiting-*.json")):
+        try:
+            old = time.time() - w.stat().st_mtime > WAIT_DAYS * 86400
+            pending = w.with_name("journal.json")
+            if pending.exists():
+                continue  # one at a time: the current operation's own journal goes first
+            IO.replace(w, pending)
+        except OSError:
+            continue
+        r = recover(pending)
+        if r and r["waiting"] and old and r["aside"]:
+            set_aside(Path(r["aside"]))  # waited long enough: the copy stays for Restore
+        out.append(r)
+    return out

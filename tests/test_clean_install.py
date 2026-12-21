@@ -253,8 +253,9 @@ def recovery_keeps_the_players_changes_and_the_copy():
 @test
 def pending_writes_recovered_at_plugin_start():
     for (dev, var), res in R.items():
-        eq(res["partial"]["startup"], {"fresh_left": True, "recovered": True, "identical": True,
-                                       "journal_left": False}, f"{dev}/{var}")
+        eq(res["partial"]["startup"], {"other_process_left": True, "game_open_left": True, "recovered": True,
+                                       "identical": True, "journal_left": False}, f"{dev}/{var}")
+        eq(res["partial"]["raw_error"], {"code": "partial", "copy_kept": True}, f"{dev}/{var}: unreported error")
 
 
 @test

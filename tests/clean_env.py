@@ -433,14 +433,31 @@ async def partial(p):
                                      "copy_kept": len(m._backup_list(a)) == len(copies) + 1}
     await p.restore_last(a)  # back to the player's settings through the copy kept
     out["played_after_interrupt"]["restored"] = f.read_bytes() == original
-    # At plugin start: a fresh journal is left alone (another backend may still be writing), an old one is recovered
+    # At plugin start: a journal of another live process of the plugin (a reload) or of a running game is left alone,
+    # an abandoned one is recovered
     await attempt("interrupted_before_start", optimize, kind="interrupt")
-    early = await p._recover_pending(set())
-    old = time.time() - 600
-    os.utime(m._journal(a), (old, old))
+    j = json.loads(m._journal(a).read_text())
+    m._journal(a).write_text(json.dumps({**j, "owner": {**j["owner"], "pid": os.getppid()}}))
+    other_process = await p._recover_pending(set())
+    running_now = m._game_running
+    m._game_running = lambda x: x == a
+    game_open = await p._recover_pending(set())
+    m._game_running = running_now
+    m._journal(a).write_text(json.dumps({**j, "owner": {**j["owner"], "pid": 2 ** 22 + 7}}))
     late = await p._recover_pending(set())
-    out["startup"] = {"fresh_left": early == [] and True, "recovered": [x[0] for x in late] == [a],
-                      "identical": f.read_bytes() == original, "journal_left": m._journal(a).exists()}
+    out["startup"] = {"other_process_left": other_process == [], "game_open_left": game_open == [],
+                      "recovered": [x[0] for x in late] == [a], "identical": f.read_bytes() == original,
+                      "journal_left": m._journal(a).exists()}
+    # filesafe failing in a way it doesn't report (a raw error): the files may have changed, so the copy stays
+    copies = len(m._backup_list(a))
+    real_commit = m.filesafe.commit
+    m.filesafe.commit = lambda *x, **k: (_ for _ in ()).throw(OSError(5, "raw"))
+    try:
+        r = await p.apply_graphics(a, "bateria")
+    finally:
+        m.filesafe.commit = real_commit
+    out["raw_error"] = {"code": r.get("code"), "copy_kept": len(m._backup_list(a)) == copies + 1}
+    await p.restore_last(a)
     # A restore that fails: the optimized file stays, and so does the copy to go back to
     r = await p.apply_graphics(a, "bateria")
     out["restore_target"] = bool(r.get("ok"))
