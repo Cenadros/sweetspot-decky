@@ -102,7 +102,12 @@ def runs_without_boottime_clock():
     eq(NO_BOOT["boottime_simulated"], True, "simulated")
     same = R[("rog_ally_x", "dist")]
     eq(same["boottime_simulated"], hasattr(__import__("time"), "CLOCK_BOOTTIME") is False, "native clock here")
-    strip = lambda r: {k: v for k, v in r.items() if k not in ("boottime_simulated", "partial")}  # noqa: E731
+    def strip(r):
+        r = json.loads(json.dumps({k: v for k, v in r.items() if k not in ("boottime_simulated", "partial")}))
+        tr = ((r.get("evidence") or {}).get("comparison") or {}).get("trace") or {}
+        for k in ("a", "b"):  # when each session was recorded: the clock moves between the two runs
+            tr.pop(k, None)
+        return r
     eq(strip(NO_BOOT), strip(same), "same results")
 
 
@@ -544,6 +549,87 @@ def a_late_or_repeated_answer_from_steam_changes_nothing():
 
 
 @test
+def measure_works_without_watts_and_without_a_profile():
+    """Codex review of #73, 1 and 2: get_sessions with FPS-only sessions (alone, and mixed with measured ones in
+    both orders) never multiplies a missing watt; sessions count at the priority and FPS target they were played at,
+    whatever graphics preset was applied (no profile, nothing editable, a shortcut); a priority changed mid-game is
+    attributed to neither."""
+    for (dev, var), res in R.items():
+        q, tag = res["u2_review"], f"{dev}/{var}"
+        eq(q["no_watts"]["only_fps"], {"preset_w": None, "group_w": None, "group_n": 2, "group_fps": 40.0}, tag)
+        for order in ("fps_then_watts", "watts_then_fps"):
+            eq(q["no_watts"][order], {"preset_w": 12.0, "group_w": 12.0, "group_n": 2, "group_fps": 40.0},
+               f"{tag} {order}: watts over the session that measured them only")
+        for name in ("no_profile", "not_editable", "shortcut"):
+            eq(q["measure"][name], {"goal": ["bateria", "bateria"], "n": 2, "w": 11.0, "fps": True}, f"{tag} {name}")
+        eq(q["measure"]["changed_goal"], {"goal": None, "n": [0, 0]}, tag)
+
+
+@test
+def graphics_evidence_never_authorises_a_power_change():
+    """Codex review of #73, 3: the recommendation persisted after two sessions that reached the target with the GPU
+    at 60 %. Only energy evidence changes the watts; one APU/GPU reading, a limit moved mid-game, pending, unknown or
+    under an external Auto-TDP change nothing about power, while graphics learning keeps its own votes."""
+    for (dev, var), res in R.items():
+        q, tag = res["u2_review"]["votes"], f"{dev}/{var}"
+        v = q["valid"]
+        assert v["power_ev"] and v["watts"] is not None and v["watts"] < 15 and v["new"] == ["watts"], (tag, v)
+        for name in ("one_reading", "changed", "pending", "unknown", "auto_tdp"):
+            x = q[name]
+            eq((x["power_ev"], x["watts"], x["new"]), (False, None, None), f"{tag} {name}")
+            assert x["graphics_ev"] and x["learned"], (tag, name, x)
+        eq(q["one_reading"]["kinds"], [None, None], tag + ": one GPU reading isn't a GPU reading")
+        for name in ("changed", "pending", "unknown", "auto_tdp"):
+            eq(q[name]["kinds"], ["spare", "spare"], f"{tag} {name}: graphics votes kept")
+        eq(q["misaligned"], {"watts": None, "kinds": ["spare", None, "spare"], "pws": [False, True, True]},
+           tag + ": the two sessions decide counts, not the last two")
+
+
+@test
+def changes_while_playing_are_kept_even_if_undone():
+    """Codex review of #73 (3f56b3e): the player's FPS limit from Steam 40 → 30 → 40, and the charger plugged in and
+    out (both ways), are noted as they happen. Such a session stays an observation (FPS limit) or keeps only what is
+    still valid (plug: FPS, Measure and graphics, no energy comparison nor power votes). A repeated notice with no
+    change, and a session plugged in all along, stay evidence in their own context."""
+    for (dev, var), res in R.items():
+        q, tag = res["context_changes"], f"{dev}/{var}"
+        for name in ("stable", "fps_limit_repeated", "always_plugged", "priority_looked_at",
+                     "battery_unknown_at_start"):
+            x = q[name]
+            eq((x["varied"], x["mixed"], x["power"], x["graphics"], x["measure_n"], x["pairs"]),
+               ([], False, [True, None, "high"], True, 2, 1), f"{tag} {name}")
+            assert x["watts"] is not None and x["watts"] < 15, (tag, name, x)
+        for name, varied in (("fps_limit_back", ["fps_limit"]), ("player_while_pending", ["fps_limit"]),
+                             ("profile_off_on", ["fps_limit", "watts"])):
+            x = q[name]
+            eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["measure_n"], x["pairs"], x["watts"]),
+               (varied, True, [False, "mixed"], False, 0, 0, None), f"{tag} {name}: two FPS limits, observation only")
+        x = q["player_watts_back"]
+        eq((x["varied"], x["power"][:2], x["graphics"], x["measure_n"], x["watts"], x["kinds"]),
+           (["steam_watts"], [False, "changed:power"], True, 2, None, ["spare", "spare"]), tag)
+        for name in ("plugged_in_then_out", "unplugged_then_back"):
+            x = q[name]
+            eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["fps"], x["measure_n"], x["pairs"],
+                x["watts"], x["kinds"]),
+               (["plugged"], False, [False, "changed:plugged"], True, True, 2, 0, None, ["spare", "spare"]),
+               f"{tag} {name}: graphics and Measure kept, no energy")
+
+
+@test
+def panel_power_only_while_its_observation_holds():
+    """Codex review of #73, 4: U1's validity contract for Panel de Control's limit and Auto-TDP."""
+    for (dev, var), res in R.items():
+        q, tag = res["u2_review"]["panel"], f"{dev}/{var}"
+        eq(q["valid"], {"source": "panel", "limit": 12, "auto": False, "pending": False}, tag)
+        eq(q["goal_changed"], {"source": "panel", "limit": None, "auto": None, "pending": False}, tag)
+        eq(q["goal_back"], 12, tag + ": the same setup and epoch again")
+        eq(q["power_written"]["limit"], None, tag + ": a power write makes it old")
+        eq(q["auto_unknown"], "auto_unknown", tag)
+        eq(q["close_order"], {"same": True, "limit": 12, "after": None},
+           tag + ": the close takes the context first, then the observation goes old")
+
+
+@test
 def only_whole_sessions_at_this_target_count():
     """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
     for (dev, var), res in R.items():
@@ -571,7 +657,7 @@ def learning_between_sessions_on_an_unknown_game():
         eq(s["power_context"]["limit"], 15, f"{dev}/{var}: a readable power limit reaches learning")
 
 
-@known("01", "end to end: Battery with 15 W readable, two sessions at 55 of 60 FPS (GPU 60 %) lower the power limit")
+@test
 def missed_target_never_saves_power_end_to_end():
     for (dev, var), res in R.items():
         w = res["sessions"]["power_after_two"]["watts"]
@@ -585,17 +671,36 @@ def a_mixed_session_is_recorded_but_not_learned():
         eq((s["mixed_recorded"], s["mixed_learned"]), (True, False), f"{dev}/{var}")
 
 
-@known("U2", "a session is only recorded when the device reports APU watts (_close_session needs apu_n)")
+@test
 def fps_recorded_without_watts():
     for (dev, var), res in R.items():
         assert res["sessions"]["no_watts_recorded"], (dev, var)
 
 
-@known("U1/U2", "with nothing editable, the panel's 'optimized' and its FPS limit give no learning context: power "
-                "can't be measured or learned without checkable graphics (_learn_context)")
-def power_context_without_graphics():
+@test
+def energy_evidence_without_editable_graphics():
+    """Plan U2's output: with graphics SweetSpot can't read, two controlled trials (the player names the scene and
+    says nothing changes) give a traceable energy comparison, at lower confidence; without a trial, with the power
+    limit changed mid-session or too few power readings, nothing is compared; FPS-only sessions stay in the history;
+    nothing is learned or proposed from any of it (observation until blocks 01-03)."""
     for (dev, var), res in R.items():
-        assert res["sessions"]["empty_context"], (dev, var)
+        q, tag = res["evidence"], f"{dev}/{var}"
+        eq(q["plain"], {"fps": True, "power": "graphics_unknown", "graphics": "graphics_unconfirmed"}, tag)
+        eq(q["trials"], [{"fps": True, "power": True, "confidence": "low"}] * 2, tag)
+        assert q["changed"].startswith("changed:") and "power" in q["changed"], (tag, q["changed"])
+        eq(q["coverage"], "coverage", tag)
+        eq(q["fps_only"], {"recorded": True, "fps": True, "power": "no_watts"}, tag)
+        c = q["comparison"]
+        assert c and c["comparable"] and c["confidence"] == "low", (tag, c)
+        eq((c["limit"], c["delta_w"]), ([15, 15], -0.5), tag)
+        assert c["trace"]["a"] and c["trace"]["b"] and c["trace"]["context"]["graphics"][0] == "trial", (tag, c)
+        eq(q["comparable_n"], 1, tag + ": only the two trials compare")
+        eq(q["learned"], {}, tag + ": nothing learned, nothing proposed")
+        eq(q["pending"], {"source": "steam", "limit": None, "pending": True}, tag + ": a pending limit isn't effective")
+        assert q["plugged_no_bat"], tag
+        eq(q["legacy_ctx"], {"shortcut": {"source": "saved", "opt": "bateria"},
+                             "unverified": {"source": "unverified", "opt": "bateria"},
+                             "pending": {"source": "pending", "opt": None}}, tag + ": graphics learning where it was")
 
 
 # ------------------------------------------------------------------ the plan's performance cases (learn.py, pure)
@@ -607,13 +712,13 @@ def kinds(fps, gpu, n, low=None):
     return [learn.classify({"fps": fps, "gpu": gpu, "w": 10, "low": low}, 60, 15, 30)] * n
 
 
-@known("01", "55 of 60 FPS counts as reached (MISS = 90 %); with a GPU at 60 % two sessions in Battery go to 14 W")
+@test
 def missed_target_never_saves_power():
     d = learn.decide(kinds(55, 60, 2), {**CTX, "priority": "bateria"})
     assert not (d and d["kind"] == "power" and d["watts"] < 15), d
 
 
-@known("01", "three sessions at 55 of 60 FPS with a busy GPU settle the recommendation")
+@test
 def missed_target_never_settles():
     d = learn.decide(kinds(55, 95, 3), {**CTX, "priority": "equilibrado"})
     assert not (d and d["kind"] == "settled"), d

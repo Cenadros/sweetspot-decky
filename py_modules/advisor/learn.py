@@ -6,6 +6,8 @@ frame's time it worked) and the watts against the power limit say it instead.
 """
 
 MISS = 0.90  # average FPS below 90 % of the target: the target was missed
+REACHED = 0.97  # at 97 % of the target or more it was reached; in between (55 of 60) it nearly was: no change, and
+#                 never fewer watts (plan U2: power isn't saved when the target, or reaching it, is in doubt)
 FAR = 0.75  # below 75 %: far below, two steps
 SPARE_GPU = 70  # GPU busy under 70 % of the time: room to spare
 BUSY_GPU = 85  # GPU busy at least 85 %: the GPU is what's short
@@ -34,6 +36,8 @@ def classify(ses: dict, target: float | None, limit: float | None, max_w: float 
         if gpu >= BUSY_GPU:
             return "gpu_far" if ratio < FAR else "gpu"
         return "cpu"
+    if ratio < REACHED:
+        return "near"  # neither missed nor reached: nothing to change, and nothing to save
     if gpu is None:
         return None
     return "spare" if gpu < SPARE_GPU else "ok"
@@ -58,7 +62,8 @@ def decide(kinds: list, ctx: dict) -> dict | None:
         return None
     limit, lo, hi, step = ctx.get("limit"), ctx.get("min_w"), ctx.get("max_w"), ctx.get("step_w") or 1
     rows = ctx.get("rows") or []
-    can_up = limit is not None and hi is not None and limit < hi
+    power = ctx.get("power", True)  # False: no energy evidence for these sessions, the watts stay as they are
+    can_up = power and limit is not None and hi is not None and limit < hi
     raised = ctx.get("last_raised")
     if b in ("power", "gpu", "gpu_far") and raised and any(r["key"] == raised for r in rows):
         # Balanced and Image: a miss first takes back the last graphics raise (before more watts or other settings)
@@ -71,13 +76,15 @@ def decide(kinds: list, ctx: dict) -> dict | None:
                 return {"kind": "gfx", "key": r["key"], "steps": -2 if a == b == "gpu_far" else -1}
         if can_up:
             return {"kind": "power", "watts": min(hi, limit + step)}
+        if not power and limit is not None and hi is not None and limit < hi:
+            return None  # more watts might reach it: wait for energy evidence before saying it can't
         return {"kind": "cant_reach", "fps": ctx.get("fps_lower")}
     if b == "cpu":
         return {"kind": "cpu_limited"}
     if b == "spare":
         up = next((r for r in reversed(rows)
                    if r.get("category") not in NEVER_RAISE and not r.get("highest") and not r.get("cap")), None)
-        can_down = limit is not None and lo is not None and limit > lo
+        can_down = power and limit is not None and lo is not None and limit > lo
         if ctx.get("priority") in ("equilibrado", "calidad"):  # Balanced and Image: the image first
             if up:
                 return {"kind": "gfx", "key": up["key"], "steps": 1}

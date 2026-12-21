@@ -24,6 +24,15 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   was applied and what wasn't. A part that couldn't be applied stays shown until it is.
 - The panel, the game list, the label on the game's page and the notice when a game opens always show the same state.
 - The Quality priority is called Quality everywhere (it was "Image" in places).
+- Sessions are kept even when the console doesn't report the processor's power use: their FPS still counts in
+  Measure, and no watts or hours are shown for them instead of "0 W".
+- SweetSpot no longer suggests saving power when a game nearly reached its FPS target (55 of 60): only once it
+  reaches it.
+- Battery use counts as measured only for a session played unplugged from start to end.
+- Measure counts every session at the priority and FPS target it was played at, also for games without a profile,
+  with nothing editable, or shortcuts; a session whose priority changed mid-game counts at neither.
+- A session played with a different FPS limit for a while (from Steam too), or plugged in for part of it, is no
+  longer taken as a steady one to save power, even if everything was back as before by the end.
 
 ### Novedades
 
@@ -43,6 +52,15 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   dice qué se aplicó y qué no. Lo que no se pudo aplicar sigue a la vista hasta que se aplique.
 - El panel, la lista de juegos, la etiqueta de la página del juego y el aviso al abrirlo dicen siempre el mismo estado.
 - La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).
+- Las partidas se guardan aunque la consola no informe del consumo del procesador: sus FPS siguen contando en Medir,
+  y en vez de «0 W» no se muestran vatios ni horas.
+- SweetSpot ya no propone ahorrar potencia cuando un juego casi alcanza su objetivo de FPS (55 de 60): solo cuando lo
+  alcanza.
+- El consumo de batería solo cuenta como medido en partidas jugadas sin enchufar de principio a fin.
+- Medir cuenta cada partida en la prioridad y el objetivo de FPS con que se jugó, también en juegos sin perfil, sin
+  ajustes editables o accesos directos; una partida cuya prioridad cambió a mitad no cuenta en ninguna.
+- Una partida jugada un rato con otro límite de FPS (también desde Steam), o enchufada durante una parte, ya no se
+  toma como estable para ahorrar potencia, aunque al final todo volviera a estar como al principio.
 
 ## [0.1.6] - 2026-12-20
 
