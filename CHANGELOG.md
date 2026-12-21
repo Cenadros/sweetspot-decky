@@ -38,6 +38,13 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   and comparisons, the differences observed between sessions played at two power limits, and a compact history.
   A opens a session or a comparison: what it is good for, why not, and what to do so the next one counts. A valid
   measurement and reaching the target are told apart. Nothing in Measure changes your settings or recommends a change.
+- Measure can compare two power limits in the same game: you play the same scene twice, once at your limit and once
+  at a lower one (one step below by default, or the one you choose), and it shows the difference in APU power use,
+  FPS and low FPS as an observation, with its confidence. SweetSpot changes that game's limit only during the second
+  session, asks for yours back when it ends, and never says it is back before Steam confirms it; if you change the
+  limit yourself, your value stays. When it can't be put back you see your original value, the current one, a retry
+  and how to set it yourself. Games whose power is controlled by Panel de Control (or whose Steam profile SweetSpot
+  doesn't keep) can be compared too: you set the limit and SweetSpot only measures.
 
 ### Novedades
 
@@ -71,6 +78,13 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   vatios y comparaciones, las diferencias observadas entre partidas jugadas con dos límites de potencia y un historial
   compacto. Con A abres una partida o una comparación: para qué sirve, por qué no y qué hacer para que la próxima
   cuente. Una medida válida y alcanzar el objetivo se distinguen. Nada en Medir cambia tus ajustes ni recomienda cambios.
+- Medir puede comparar dos límites de potencia en un mismo juego: juegas dos veces la misma escena, una con tu límite y
+  otra con uno más bajo (un paso menos por defecto, o el que elijas), y te enseña la diferencia de consumo de la APU,
+  FPS y FPS bajos como una observación, con su confianza. SweetSpot solo cambia el límite de ese juego durante la
+  segunda partida, pide volver al tuyo al terminar y nunca dice que ha vuelto antes de que Steam lo confirme; si
+  cambias tú el límite, se queda tu valor. Si no puede devolverlo ves tu valor original, el actual, un reintento y
+  cómo ponerlo tú. Los juegos cuya potencia controla Panel de Control (o cuyo perfil de Steam no gestiona SweetSpot)
+  también se pueden comparar: tú pones el límite y SweetSpot solo mide.
 
 ## [0.1.6] - 2026-12-20
 

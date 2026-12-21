@@ -12,6 +12,7 @@ Two kinds of test:
   known defect: a broken test can't hide behind one.
 """
 import json
+import re
 import os
 import subprocess
 import sys
@@ -110,6 +111,9 @@ def runs_without_boottime_clock():
         for name in ("no_profile", "shortcut"):  # sessions closed during the run carry the time they were saved
             for row in ((r.get("measure_view") or {}).get(name) or {}).get("rows") or []:
                 row[1] = None
+        tf = r.get("trial_flow") or {}
+        if tf.get("views"):  # the trial's id and dates: new on every run
+            tf["views"] = _views_norm(tf["views"])
         return r
     eq(strip(NO_BOOT), strip(same), "same results")
 
@@ -858,6 +862,46 @@ def trial_compares_two_limits_and_puts_the_first_back():
         eq({k: v["observed"] for k, v in q["pairs"].items()},
            {"valid": 1, "cancelled": 0, "two_ones": 0, "no_verdict": 0}, tag + ": only a valid 1 + 2 pair")
         eq(q["tune_untouched_end"], True, tag)
+
+
+FIXTURE = HERE / "frontend" / "fixtures" / "trial_views.json"
+
+
+def _views_norm(x, key=None):
+    """A trial_get answer without what changes from run to run (ids, dates, timestamps)."""
+    if isinstance(x, dict):
+        return {k: _views_norm(v, k) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_views_norm(v, key) for v in x]
+    if key in ("id", "sid", "trial") and isinstance(x, str):
+        return key.upper()
+    if key in ("expires", "created") and isinstance(x, (int, float)):
+        return "TS"
+    if isinstance(x, str) and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", x):
+        return "2026-12-20 18:05" if key in ("a", "at") else "2026-12-21 19:40"
+    return x
+
+
+@test
+def trial_views_match_the_panels_contract():
+    """Block U2.3: what trial_get answers at every step of the simulated trial (start, both sessions, the restore,
+    the result, a power-off, a cancel, a session 1 without enough evidence) is the contract the panel's screens are
+    tested against (tests/frontend/trial.test.ts reads it). Same on every variant; regenerate with
+    SWEETSPOT_FIXTURES=1 when the engine's view changes on purpose."""
+    got = {}
+    for dev in DEVICES:
+        per = {var: _views_norm(R[(dev, var)]["trial_flow"]["views"]) for var in VARIANTS}
+        for var in VARIANTS[1:]:
+            eq(per[var], per[VARIANTS[0]], f"{dev}: {var} vs {VARIANTS[0]}")
+        got[dev] = per[VARIANTS[0]]
+    eq([v["step"] for v in got[DEVICES[0]]],
+       ["offer", "offer_unmanaged", "armed_1", "session_1_warmup", "session_1_valid_3min", "ready_2", "armed_2",
+        "applying", "session_2_valid", "restore_on_launch", "result", "after_power_off", "recovered", "cancelled",
+        "session_1_short"])
+    if os.environ.get("SWEETSPOT_FIXTURES"):
+        FIXTURE.parent.mkdir(exist_ok=True)
+        FIXTURE.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n")
+    eq(got, json.loads(FIXTURE.read_text()), "trial_get changed: regenerate tests/frontend/fixtures/trial_views.json")
 
 
 if __name__ == "__main__":

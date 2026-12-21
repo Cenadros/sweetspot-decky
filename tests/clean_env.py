@@ -1747,6 +1747,11 @@ async def trial_flow(p):
             answered.add(reqs[-1][2]["req"])
             out.setdefault("answers", []).append(await answer(pl))
     answered: set = set()
+    views = out.setdefault("views", [])
+
+    async def snap(pl, step):
+        """What the panel gets at this step (trial_get), for the U2.3 screens' contract test."""
+        views.append({"step": step, **(await pl.trial_get(a))})
     try:
         await p.set_game_goal(a, goal)
         await p.apply_graphics(a, goal)
@@ -1758,16 +1763,24 @@ async def trial_flow(p):
         out["offer"] = {k: g["offer"].get(k) for k in ("ok", "mode", "graphics", "owner", "step")}
         fresh = p._trial_offer(1999977)  # a game whose Steam profile SweetSpot doesn't keep: the manual variant
         out["offer_unmanaged"] = {k: fresh.get(k) for k in ("ok", "mode", "note")}
+        await snap(p, "offer")
+        views.append({"step": "offer_unmanaged", "trial": None, "offer": fresh, "store_ok": True})
         out["prepare_1"] = (await p.trial_prepare(a))["trial"]["state"]
+        await snap(p, "armed_1")
 
         async def busy(pl, i):
             if i == 0:  # armed before the game opens, never while it runs
                 out["prepare_running"] = (await pl.trial_prepare(a)).get("why")
+                await snap(pl, "session_1_warmup")
+            if i == 6 * 7:
+                await snap(pl, "session_1_valid_3min")
         await play(p, 18, busy)
         await close(p)
         t1 = (await p.trial_get(a))["trial"]
         out["after_1"] = {k: t1[k] for k in ("state", "limit_a", "limit_b", "why")}
+        await snap(p, "ready_2")
         out["prepare_2"] = (await p.trial_prepare(a))["trial"]["state"]
+        await snap(p, "armed_2")
 
         async def stale(pl, i):
             if i == 4:  # an old number, another trial, another game: none of them confirms the write
@@ -1776,13 +1789,17 @@ async def trial_flow(p):
                                 await pl.steam_trial_written(ap, json.dumps({**d, "tid": "x"})),
                                 await pl.steam_trial_written(ap + 1, json.dumps(d))]
                 out["applying_on_disk"] = json.loads(m.TRIALS.read_text())[str(a)]["state"]
+                await snap(pl, "applying")
             if i >= 5:
                 await answer_soon(pl, i)
+            if i == 6 * 6:
+                await snap(pl, "session_2_valid")
         await play(p, 16, stale)
         live = (await p.trial_get(a))["trial"]["live"]
         out["live"] = {k: live[k] for k in ("n", "started", "limit", "moved")} if live else None
         out["steam_cache_untouched"] = "watts" not in ((m._get_last(a) or {}).get("steam") or {})
         await close(p)
+        await snap(p, "restore_on_launch")
         t2 = (await p.trial_get(a))["trial"]
         out["after_2"] = {"state": t2["state"], "b_ok": (t2["session_b"] or {}).get("ok"),
                           "why": (t2["session_b"] or {}).get("why"), "game_profile": con["game"],
@@ -1797,6 +1814,7 @@ async def trial_flow(p):
         await play(p, 2, answer_soon)  # the next launch puts the original back
         await close(p)
         t3 = (await p.trial_get(a))["trial"]
+        await snap(p, "result")
         out["after_restore"] = {"state": t3["state"], "game_profile": con["game"],
                                 "restore": t3["restore"]["result"], "verified": con["game"] == prof}
         n = len(sent)
@@ -1818,11 +1836,20 @@ async def trial_flow(p):
         con["on"] = False
         await asyncio.to_thread(q._tr().start, "start:after-power-off", set())
         out["after_power_off"] = (await q.trial_get(a))["trial"]["state"]
+        await snap(q, "after_power_off")
         await play(q, 2, answer_soon)
         await close(q)
         t4 = (await q.trial_get(a))["trial"]
         out["recovered"] = {"state": t4["state"], "game_profile": con["game"], "b_why": (t4["session_b"] or {}).get("why")}
+        await snap(q, "recovered")
         out["cancel"] = (await q.trial_cancel(a))["trial"]["state"]
+        await snap(q, "cancelled")
+        # not enough evidence: session 1 closed after 3 minutes (no valid window), then cancelled before anything
+        await q.trial_prepare(a)
+        await play(q, 3)
+        await close(q)
+        await snap(q, "session_1_short")
+        await q.trial_cancel(a)
 
         # Codex review of ba6b72e, 4: Measure and energy_evidence pair only a trial's valid session 1 and session 2
         x = 1999986

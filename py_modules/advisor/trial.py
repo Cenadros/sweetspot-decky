@@ -551,7 +551,7 @@ class Engine:
             st, n = rec["state"], rt["n"]
             if n == 1 and st == "active_1":
                 if ses and ses.get("ok"):
-                    rec["session_a"] = {k: ses.get(k) for k in ("at", "sid", "limit", "ctx", "win_min")}
+                    rec["session_a"] = {k: ses.get(k) for k in ("at", "sid", "limit", "ctx", "win_min", "fps", "w")}
                     rec["limit_a"] = ses["limit"]
                     rec["expires"] = int(self.now()) + VALID_S
                     lo, _, step = self.port.limits()
@@ -570,7 +570,7 @@ class Engine:
                 self._recover(rec, f"close:{rt['trigger']}")
             elif n == 2 and st in ("armed_2", "applying", "active_2"):
                 ok = bool(ses and ses.get("ok")) and not rt.get("cut")
-                rec["session_b"] = {k: (ses or {}).get(k) for k in ("at", "sid", "limit", "win_min")}
+                rec["session_b"] = {k: (ses or {}).get(k) for k in ("at", "sid", "limit", "win_min", "fps", "w")}
                 rec["session_b"].update(ok=ok, why=None if ok else ((ses or {}).get("why") or rt.get("cut")))
                 if ok:
                     rec["result"] = ses.get("result")
@@ -751,4 +751,9 @@ def view(rec: dict | None, live: dict | None = None) -> dict | None:
             "restore": {"result": rs.get("result"), "value": rs.get("value"), "refused": int(rs.get("refused") or 0),
                         "auto_stopped": bool(rs.get("auto_stopped")), "why": rs.get("why")},
             "last_restore": rec.get("last_restore"),
-            "remind": rec.get("mode") == "manual" and rec["state"] == "done", "live": live}
+            "owner": rec.get("owner"),  # the trial's controller (the offer's may change since)
+            # manual: SweetSpot wrote nothing, the player set session 2's limit; once session 2 began and the trial
+            # ended, was cut or cancelled, they are reminded to put theirs back (and Panel de Control's Auto-TDP)
+            "remind": rec.get("mode") == "manual" and rec["state"] in FINAL + ("ready_2",)
+            and (rs.get("result") == "nothing_written" or bool(rec.get("session_b"))),
+            "live": live}

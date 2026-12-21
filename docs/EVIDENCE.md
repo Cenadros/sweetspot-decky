@@ -164,7 +164,8 @@ dropped.
    the comparable pairs with their trace and confidence ("low: the scene was confirmed by you").
 
 Both need the design round (screens, blind review, owner validation) before any interface change. Proposal:
-[docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments).
+[docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments). Built: Measure (U2.1) and comparing two power limits
+(U2.2 engine, U2.3 interface), below.
 
 ## Comparing two power limits: design of the temporary limit and its recovery
 
@@ -330,6 +331,64 @@ consoles; that the per-game profile write lands in the game's profile (when it h
 the restore, with the original values); the first ~30 s of the game's next launch still run at the second limit
 before it is put back (Steam applies a game's profile only while it runs); SweetSpot's helper path (ROG Ally without
 SteamOS Manager) on hardware.
+
+### The trial interface (block U2.3)
+
+Built in the Measure tab from the approved mockups (docs/design/u2, screens 10–23). Bench screenshots of the
+implemented screens: [docs/screens/u2.3](screens/u2.3/README.md).
+
+- **Who decides.** `src/trial.ts` (pure, `tests/frontend/trial.test.ts`) maps the engine's `trial_get` answer to a
+  screen: its texts (i18n keys with their values) and the actions it offers. `src/trialui.tsx` renders it and only
+  calls the engine's RPCs (`trial_prepare`, `trial_set_limit`, `trial_cancel`, `trial_retry`, `trial_keep`); it
+  never writes a limit and never decides a state. A refused call shows the engine's reason.
+- **Screens by state.** No trial: the entry (or screen 22 with the offer's reason; screen 23 for the manual variants,
+  Panel de Control or a Steam profile SweetSpot doesn't keep). `armed_1` and `armed_2`: prepared, what happens at the
+  next launch. `active_1` (12): limit "checking" until the window starts, then "checked"; valid time from the
+  engine's `live`. `ready_1`: session 1 didn't count, with the reason. `ready_2`: prepare session 2 (13); after a
+  power-off cut, what was read on the way back (19); a discarded session 2 with its reason (21). `applying` (14),
+  `active_2` (15). `restore_pending` (16, also waiting for another controller with the manual way out),
+  `restore_on_launch` (17, not a failure), `restore_failed` (18: original, current if read, retry, keep, how to set
+  it by hand). `done` with a comparable result (20); `done` without one, `cancelled` and `expired` end without
+  numbers.
+- **What is never said.** A limit is "checked"/"confirmed" only once the engine has its window or the read-back; the
+  original is "back" only with `restore.result == "restored"` (or `last_restore.verified`); a value read that the
+  player (or another plugin) set is shown as theirs ("I kept your value"); a result appears only when the engine
+  saved a comparable pair; no battery-life extrapolation, no advice, no "best".
+- **Reasons.** Every `why` the engine and `evidence.compare` give has a text: the trial's own (`cut`, `refused`,
+  `changed`, `voided`, `window_short`, `window_coverage`, `no_window`, `not_lower`, …), `differs:<k>` and
+  `changed:<k>` (what changed since session 1), one session's `a:`/`b:` reason (evidence.py's Measure texts).
+- **Acknowledging.** "Got it" / "Not now" / "Close" fold only that very state (keyed by trial id, state, reason and
+  restore result, kept in localStorage): a restore under way stays as a compact notice, a refused restore can't be
+  folded and also shows on the other tabs, the result once closed gives way to a new comparison.
+- **Live updates.** `trial_get` every 10 s while the game runs and the panel is open (30 s otherwise) and on every
+  `"trial"` event; `window_10`, `restored`, `kept` and `restore_failed` are also toasts. A trial session's own card
+  replaces Measure's in-progress card. The trial's chip and line replace the game's in the header on the Measure tab.
+- **Preparing needs the game closed** (the engine refuses `running`): the buttons are disabled with the reason while
+  it runs. `trial_get`'s offer now carries `current` (the limit read, read only) to suggest the second limit when
+  preparing session 1; SteamOS Manager reports the game's own limit only while it runs, so with the game closed it is
+  usually unknown and the second limit is picked on screen 13, once session 1 set the first.
+- **Contract test.** `tests/test_clean_install.py` (`trial_views_match_the_panels_contract`) saves what `trial_get`
+  answers at each step of the simulated trial on both devices (start, both sessions, applying, the restore on the
+  next launch, the result, a power-off, a cancel, a session 1 too short) to `tests/frontend/fixtures/trial_views.json`
+  (ids and dates normalized, the same on every variant; regenerate with `SWEETSPOT_FIXTURES=1`), and the frontend
+  test checks each answer gives the expected screen with every text and value in both languages.
+
+- **Codex review of #77.** The cancel dialog's text comes from `cancelText` (tested in both languages): manual
+  never promises a restore and reminds the player to put their limit back (and Panel de Control's Auto-TDP), by the
+  trial's own controller (`view.owner`), also on the ended and repeat screens (`view.remind`: manual, session 2
+  begun, then ended, cut or cancelled). A limit moved during session 2 is respected: no temporary-limit line, no
+  "I'll ask for A back", the limit is read before any restore. `armed_2` promises no value before the original is
+  read. A restore says session 2 was saved only when it counted. With no second limit possible (session 1 at the
+  device's lowest) session 2 is never offered (`canB` mirrors the engine's `_limit_b_why`): only a way out and how to
+  compare instead; a valid second limit near the minimum stays offered.
+  The same in the manual variant (main's `_trial_judge` requires session 2 lower there too): with the controller's
+  lowest known from the offer's range and session 1 at it, session 2 is not offered (also on the repeat and
+  power-off screens, reminders kept); with a lower limit available, or the lowest unknown, it stays offered. A
+  session 2 whose limit moved is titled by the limit it started with.
+
+Not covered by the simulated flow (only by hand-built views in the frontend test): `restore_failed`, a restore
+waiting for another controller, the manual variants after the start. Not validated on a console: Steam's real
+modal, dropdown and text field with the gamepad, the toasts, and the whole flow on Ally X and Steam Deck.
 
 ### What #73's backend lacked for this (done in U2.2)
 

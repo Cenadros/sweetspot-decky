@@ -58,7 +58,9 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   de FPS más bajo que sí alcanza.
 - **Avisos durante la partida**: FPS por debajo del objetivo durante unos minutos (el panel muestra entonces qué
   cambiar), temperatura alta o batería baja.
-- **Medir**: FPS, consumo y temperatura de cada partida, frente a tu objetivo, y autonomía estimada.
+- **Medir**: FPS, consumo y temperatura de cada partida, frente a tu objetivo, y autonomía estimada. También puede
+  comparar dos límites de potencia en la misma escena: SweetSpot baja el límite del juego solo durante una partida y
+  comprueba después que vuelve el tuyo.
 - **Compatibilidad**: versión de Proton y opciones de arranque recomendadas, y aviso si una versión de Proton hace que
   el juego se cierre.
 - **Tus juegos de un vistazo**: el estado de cada juego en el panel y una etiqueta en la ficha de cada uno.

@@ -35,8 +35,8 @@ Run (clean install), Old Tracks (non-Steam shortcut, no power data).
 | 23 | [Power owned by Panel de Control](23-compare-power-by-panel-de-control.png) | the player acts, SweetSpot measures |
 | 24 | [Reference](24-reference-reasons-confidence.png) | every `evidence.py` reason; confidence |
 
-Screens 01–09 and the reasons in 24 that apply to them are built in U2.1. Screens 10–23 wait for U2.2 (engine and
-recovery) and U2.3 (interface).
+Screens 01–09 and the reasons in 24 that apply to them are built in U2.1. Screens 10–23 are built in U2.2 (engine
+and recovery) and U2.3 (interface): bench screenshots in [docs/screens/u2.3](../../screens/u2.3/README.md).
 
 ## Rules
 
