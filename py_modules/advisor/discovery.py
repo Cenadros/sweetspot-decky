@@ -54,6 +54,33 @@ REG_SYSTEM = re.compile(
 
 MAX_SIZE = 512 * 1024
 
+# A copy the game ships or keeps aside, not the file it reads and writes: defaults, templates, examples, backups.
+# Matched as whole words of the name (DefaultSettings, settings_template, config.example) or of a folder under the
+# game's own one (Templates/, Backup/).
+TEMPLATE_WORDS = {"default", "defaults", "template", "templates", "example", "examples", "sample", "samples",
+                  "stock", "factory", "orig", "original", "backup", "backups", "bak", "old", "copy", "dist"}
+SAME_TIME_S = 60  # two files written within a minute of each other: their times say nothing about which one is used
+
+
+def _words(name: str) -> set:
+    return {w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name)}
+
+
+def looks_template(path, root=None, skip: int = 1) -> bool:
+    """A default, template, example or backup copy, by its name or, given the search root, by a folder between the
+    root and the file. skip: folders under the root that don't count (the game's or studio's folder in AppData or
+    Documents, whose name is the game's own: "Old World", "Original War")."""
+    p = Path(path)
+    if _words(p.stem) & TEMPLATE_WORDS:
+        return True
+    if root is None:
+        return False
+    try:
+        parts = p.relative_to(root).parts[skip:-1]
+    except ValueError:
+        return False
+    return any(_words(x) & TEMPLATE_WORDS for x in parts)
+
 
 def is_gfx(key: str) -> bool:
     k = key.replace(" ", "_")
@@ -317,6 +344,19 @@ def _iter_files(root: Path, max_depth: int):
                     pass
 
 
+def _root_of(p: Path, prefix: Path, install_dir):
+    """(root, folders to skip, "user" | "install" | None) of a file found in a search root."""
+    for root, _ in search_roots(prefix, install_dir):
+        try:
+            Path(p).relative_to(root)
+        except ValueError:
+            continue
+        if install_dir and Path(root) == Path(install_dir):
+            return root, 0, "install"
+        return root, 1, "user"
+    return None, 1, None
+
+
 def search_roots(prefix: Path, install_dir):
     user = prefix / "drive_c/users/steamuser"
     roots = [(user / "Documents", 6), (user / "AppData/Local", 7), (user / "AppData/LocalLow", 6),
@@ -340,19 +380,58 @@ def settings_like(p: Path) -> bool:
 WAIT_CLOSES = 2  # times the game is played and closed before settling for a file that isn't the known one
 
 
-def choose(cands: list, hints: dict | None, closes: int = 0):
+def rivals(a: dict, b: dict) -> bool:
+    """Two candidates holding the same settings (same format, at least half of the smaller one's keys shared): two
+    copies of one file, of which the game uses one."""
+    if a.get("format") != b.get("format") or a.get("path") == b.get("path"):
+        return False
+    ka, kb = set(a.get("keys") or []), set(b.get("keys") or [])
+    return bool(ka and kb) and len(ka & kb) >= 0.5 * min(len(ka), len(kb))
+
+
+def _evidence(c: dict) -> tuple:
+    """What says the game uses a file: the place the index knows, the user's folders (not the install folder, where
+    games ship their defaults) and the latest write. Higher is more."""
+    return (c.get("source") == "ludusavi", c.get("where") != "install", c.get("mtime") or 0)
+
+
+def in_use(best: dict, cands: list, why: dict | None = None):
+    """best, unless a rival copy of it exists: then the one evidence shows the game uses, or None when nothing tells
+    them apart (writing to the wrong one would change nothing in the game, or change a file it never reads)."""
+    group = [best] + [c for c in cands if c is not best and rivals(best, c)]
+    if len(group) == 1:
+        return best
+    group.sort(key=_evidence, reverse=True)
+    a, b = _evidence(group[0]), _evidence(group[1])
+    if a[:2] != b[:2] or a[2] - b[2] > SAME_TIME_S:
+        return group[0]
+    if why is not None:
+        why["reason"] = "ambiguous"
+        why["files"] = sorted(c["file"] for c in group)
+    return None
+
+
+def choose(cands: list, hints: dict | None, closes: int = 0, why: dict | None = None):
     """(candidate or None, waiting). A game creates its settings file when it first runs, often after its launcher:
-    until the place the index knows has one, another file is only taken if it's clearly the engine's."""
+    until the place the index knows has one, another file is only taken if it's clearly the engine's. Templates,
+    defaults and backups are never taken; between two copies of the same settings, the one in use (in_use()).
+    why, if given, gets the reason when nothing is taken although there were candidates."""
+    templates = [c for c in cands if c.get("template")]
+    cands = [c for c in cands if not c.get("template")]
+    if why is not None and templates and not cands:
+        why["reason"] = "template"
+        why["files"] = sorted(c["file"] for c in templates)
     known = [c for c in cands if c.get("source") == "ludusavi"]
     strong = [c for c in cands if not is_weak(c)]
     best = next((c for c in strong if c.get("engine") or c in known), None) or next(iter(known), None)
     if best:
-        return best, False
+        return in_use(best, cands, why), False
     hints = hints or {}
     there = any(settings_like(p) for p in hints.get("files") or [])  # it's there but can't be read: no use waiting
     if cands and (hints.get("patterns") or hints.get("registry")) and not there and closes < WAIT_CLOSES:
         return None, True
-    return next(iter(strong), None), False
+    best = next(iter(strong), None)
+    return (in_use(best, cands, why) if best else None), False
 
 
 def to_token(path: Path, prefix: Path, install_dir) -> str:
@@ -386,9 +465,15 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
         return None
     score = len(sel) + (100 if unreal else 0) + (20 if p.name.lower() in ("localprefs.txt",) else 0) \
         + (60 if hinted else 0)
+    root, skip, where = _root_of(p, prefix, install_dir)
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        mtime = 0
     return {"file": to_token(p, prefix, install_dir), "format": fmt,
             "engine": "Unreal Engine" if unreal else None, "keys": sel, "score": score,
-            "path": rel, "source": "ludusavi" if hinted else "búsqueda"}
+            "path": rel, "source": "ludusavi" if hinted else "búsqueda",
+            "template": looks_template(p, root, skip), "where": where, "mtime": mtime}
 
 
 def discover(prefix: Path, install_dir, hints=None) -> list:
@@ -430,7 +515,7 @@ def discover(prefix: Path, install_dir, hints=None) -> list:
                               "score": len(sel) + (80 if unity else 0) + (60 if known else 0), "path": str(reg),
                               "source": "ludusavi" if known else "búsqueda",
                               "section": sec})
-    cands.sort(key=lambda c: -c["score"])
+    cands.sort(key=lambda c: (-c["score"], -(c.get("mtime") or 0), c["path"]))  # never the directory's order
     return cands
 
 
@@ -483,9 +568,11 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
         elif not sel and len(keys) <= 80:
             sel = list(keys)
         if sel:
+            root, skip, where = _root_of(p, prefix, install_dir)
+            tpl = looks_template(p, root, skip)
             results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
-                            "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0),
-                            "path": path})
+                            "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0) - (40 if tpl else 0),
+                            "path": path, "template": tpl, "where": where, "observed": True})
     for sec, vals in after["reg"].items():
         old = before["reg"].get(sec, {})
         changed = [n for n, v in vals.items() if old.get(n) != v]
@@ -495,6 +582,6 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
             sel = sorted(set(changed) | {n for n in vals if is_gfx(re.sub(r"_h\d+$", "", n))})
             results.append({"file": "{prefix}/user.reg", "format": "reg", "engine": None,
                             "keys": [f"{sec}|{n}" for n in sel], "score": len(changed) + 10,
-                            "path": str(prefix / "user.reg"), "section": sec})
-    results.sort(key=lambda c: -c["score"])
+                            "path": str(prefix / "user.reg"), "section": sec, "observed": True})
+    results.sort(key=lambda c: (-c["score"], c["path"]))
     return results

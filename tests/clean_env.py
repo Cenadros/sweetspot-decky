@@ -51,6 +51,20 @@ socket.create_connection = _blocked("socket.create_connection")
 import atexit  # noqa: E402
 import tempfile  # noqa: E402
 
+# macOS has no CLOCK_BOOTTIME, which SteamOS's sleep detection uses. Tests only: a boot clock that doesn't sleep
+# (time spent asleep is never simulated here). SWEETSPOT_TEST_NO_BOOTTIME simulates its absence on Linux.
+if os.environ.get("SWEETSPOT_TEST_NO_BOOTTIME") and hasattr(time, "CLOCK_BOOTTIME"):
+    del time.CLOCK_BOOTTIME
+if not hasattr(time, "CLOCK_BOOTTIME"):
+    _clock_gettime = getattr(time, "clock_gettime", None)
+    time.CLOCK_BOOTTIME = -7  # never a real clock id
+
+    def _gettime(clk, _real=_clock_gettime):
+        if clk == time.CLOCK_BOOTTIME:
+            return time.monotonic()
+        return _real(clk)
+    time.clock_gettime = _gettime
+
 # Path.home() and DECKY_PLUGIN_SETTINGS_DIR are read at import by some modules (ludusavi.FRESH, the native
 # placeholders): point both into a temporary home before importing anything of SweetSpot's
 OWN = Path(tempfile.mkdtemp(prefix="sweetspot-clean-"))
@@ -300,28 +314,100 @@ async def sessions(p):
     return out
 
 
+class Interrupted(BaseException):
+    """The plugin or the console stopping halfway: not an error any code handles."""
+
+
+def _fail_on(target: Path, kind: str):
+    """filesafe.IO patched so that writing target fails the way kind says."""
+    io = m.filesafe.IO
+    orig = {k: getattr(io, k) for k in ("replace", "copy2", "write_bytes", "disk_usage")}
+
+    def replace(src, dst):
+        if Path(dst) == target:
+            if kind == "replace":
+                raise OSError(5, "simulated I/O error")
+            if kind == "interrupt":
+                orig["replace"](src, dst)  # the file is replaced, the operation never ends
+                raise Interrupted()
+        return orig["replace"](src, dst)
+
+    def copy2(src, dst):
+        if kind == "backup" and Path(src) == target:
+            raise OSError(5, "simulated copy error")
+        return orig["copy2"](src, dst)
+
+    def write_bytes(path, data):
+        if kind == "write" and Path(path) == m.filesafe.tmp_of(target):
+            raise OSError(5, "simulated write error")
+        if kind == "full" and Path(path) == m.filesafe.tmp_of(target):
+            raise OSError(28, "No space left on device")
+        return orig["write_bytes"](path, data)
+
+    def disk_usage(path):
+        if kind == "no_space":
+            return shutil._ntuple_diskusage(10 ** 9, 10 ** 9, 0)
+        return orig["disk_usage"](path)
+
+    io.replace, io.copy2 = staticmethod(replace), staticmethod(copy2)
+    io.write_bytes, io.disk_usage = staticmethod(write_bytes), staticmethod(disk_usage)
+    return lambda: [setattr(io, k, staticmethod(v)) for k, v in orig.items()]
+
+
 async def partial(p):
-    """Writes that can't happen. Nothing may be half-written, and the game's file must stay as it was."""
+    """Writes that can't happen. The game's file must stay as it was, no copy may be left behind as the next
+    Restore's target, no temporary file or pending journal may remain, and the result says what happened."""
     out = {}
     name = "JSON"
     a, f = IDS[name], FILES[name]
-    for case, target in (("backup_dir_read_only", m.BACKUP_DIR / str(a)), ("game_folder_read_only", f.parent)):
-        target.mkdir(parents=True, exist_ok=True)
+    await p.get_game(a)
+    tmps = lambda: sorted(x.name for x in f.parent.iterdir() if x.name.endswith(".sweetspot-tmp"))  # noqa: E731
+
+    async def attempt(case, call, chmod=None, kind=None):
         before = f.read_bytes()
-        copies = m._backup_list(a)
-        mode = target.stat().st_mode
-        target.chmod(0o555)
+        copies = [c["stamp"] for c in m._backup_list(a)]
+        undo, mode = None, None
+        if chmod is not None:
+            chmod.mkdir(parents=True, exist_ok=True)
+            mode = chmod.stat().st_mode
+            chmod.chmod(0o555)
+        if kind:
+            undo = _fail_on(f, kind)
+        raised = None
         try:
-            r = await p.apply_graphics(a, "bateria")
-        except Exception as e:  # noqa: BLE001
-            r = {"ok": False, "raised": type(e).__name__}
+            r = await call()
+        except BaseException as e:  # noqa: BLE001  (Interrupted included)
+            r, raised = {}, type(e).__name__
         finally:
-            target.chmod(mode)
-        out[case] = {"ok": bool(r.get("ok")), "raised": r.get("raised"), "error": bool(r.get("error")),
-                     "file_identical": before == f.read_bytes(), "backups_before": len(copies),
-                     "backups_after": len(m._backup_list(a))}
-        if r.get("ok"):
-            await p.restore_last(a)
+            if chmod is not None:
+                chmod.chmod(mode)
+            if undo:
+                undo()
+        out[case] = {"ok": bool(r.get("ok")), "code": r.get("code"), "error": bool(r.get("error")), "raised": raised,
+                     "file_identical": before == f.read_bytes(),
+                     "copies_same": copies == [c["stamp"] for c in m._backup_list(a)],
+                     "journal_left": m._journal(a).exists(), "temps_left": tmps()}
+        return r
+
+    optimize = lambda: p.apply_graphics(a, "bateria")  # noqa: E731
+    await attempt("game_folder_read_only", optimize, chmod=f.parent)
+    await attempt("backup_dir_read_only", optimize, chmod=m.BACKUP_DIR / str(a))
+    for kind in ("backup", "write", "full", "replace", "no_space"):
+        await attempt(f"{kind}_fails", optimize, kind=kind)
+    # Interrupted after the game's file was replaced: the journal stays and the next operation puts the file back
+    original = f.read_bytes()
+    copies = [c["stamp"] for c in m._backup_list(a)]
+    await attempt("interrupted", optimize, kind="interrupt")
+    out["interrupted"]["recovered"] = bool((m._recover(a) or {}).get("rolled_back"))
+    out["interrupted"]["copies_after_recovery_same"] = copies == [c["stamp"] for c in m._backup_list(a)]
+    out["interrupted"]["after_recovery_identical"] = f.read_bytes() == original
+    out["interrupted"]["journal_after_recovery"] = m._journal(a).exists()
+    # A restore that fails: the optimized file stays, and so does the copy to go back to
+    r = await p.apply_graphics(a, "bateria")
+    out["restore_target"] = bool(r.get("ok"))
+    await attempt("restore_replace_fails", lambda: p.restore_last(a), kind="replace")
+    r = await p.restore_last(a)
+    out["restore_after"] = {"ok": bool(r.get("ok")), "identical": f.read_bytes() == original}
     return out
 
 
@@ -346,12 +432,30 @@ async def editions(p):
     return out
 
 
+async def legacy_template(p):
+    """A game an earlier version detected on its template (the spec saved then has no evidence fields): Optimize now
+    refuses to write the template and leaves it untouched."""
+    a = IDS["Decoy"]
+    spec_file = m.DISCOVERED_DIR / f"{a}.json"
+    spec = json.loads(spec_file.read_text())
+    tpl = FILES["Decoy"].parent / "DefaultSettings.ini"
+    before = tpl.read_bytes()
+    spec_file.write_text(json.dumps({**{k: v for k, v in spec.items() if k not in ("template", "observed")},
+                                     "file": spec["file"].replace("settings.ini", "DefaultSettings.ini")}))
+    try:
+        r = await p.apply_graphics(a, "equilibrado")
+    finally:
+        spec_file.write_text(json.dumps(spec))
+    return {"ok": bool(r.get("ok")), "code": r.get("code"), "error": bool(r.get("error")),
+            "template_identical": tpl.read_bytes() == before}
+
+
 FILES = {}
 
 
 async def run():
     p = m.Plugin()
-    res = {"device": m.device.detect()["id"], "variant": VARIANT, "index_entries": INDEX, "runs": []}
+    res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
     decoys = {}
     for name in CASES:
         FILES[name], dc = place(name)
@@ -361,6 +465,7 @@ async def run():
     res["research"] = await research_gate(p)
     res["sessions"] = await sessions(p)
     res["partial"] = await partial(p)
+    res["legacy_template"] = await legacy_template(p)
     if VARIANT != "bare":
         res["editions"] = await editions(p)
     res["blocked"] = sorted(set(BLOCKED))

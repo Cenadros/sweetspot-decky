@@ -62,4 +62,12 @@ Revisión `bb44113` en ROG Ally X con SteamOS, Python 3.14.6, Node 26.15, pnpm 9
 - Las variantes `bare` y `dist` dan el mismo resultado para los juegos ficticios: el índice y los perfiles solo afectan a juegos que figuran en ellos. Medir su efecto exige un caso real del índice, todavía pendiente.
 - U4 nativo: quitar la salida temprana de `_auto_detect` no basta. Los juegos nativos suelen guardar en `~/.config` o `~/.local/share`, que `discovery.search_roots` no recorre; la prueba solo cubre un INI en la carpeta de instalación.
 
+**Revisión de Codex.** El propietario revisó la fase 00 con Codex y la dio por completada como línea base de software, con la validación física pendiente. Aceptó las correcciones de esta sección.
+
+## Fase 00B (21-dic-2026)
+
+Resueltos y convertidos en requisitos: el señuelo (`decoy_files_are_never_written`), el error de escritura sin resultado y la copia huérfana (`a_failed_write_leaves_everything_as_it_was`, que sustituye a la comprobación anterior más débil). Nuevos requisitos: recuperación de una escritura interrumpida, detección antigua sobre una plantilla y funcionamiento sin `CLOCK_BOOTTIME`. `tests/test_filesafe.py` cubre la elección del archivo y la escritura de varios archivos. Quedan 10 defectos conocidos, todos de U1, U2, U4 y 01; el ejecutor solo los cuenta como conocidos si falla una aserción.
+
+Limitaciones de la solución: la detección de plantillas es por palabras del nombre y de carpetas (*default*, *template*, *example*, *backup*, *old*…); un juego cuyo archivo real se llame así queda en abstención hasta que el modo aprendizaje observe que el juego lo escribe. Dos copias con los mismos ajustes escritas con menos de un minuto de diferencia también quedan en abstención. No se ha probado en macOS real ni en Python 3.11 local (lo cubre la CI).
+
 **Pendiente de hardware.** Persistencia tras reiniciar el juego, FPS y vatios reales, navegación con mando, Panel de Control instalado, Deck LCD física. No hay línea base física conforme al protocolo A/B: la medición previa de Cyberpunk 2077 (13 W, 13,9 → 24,9 FPS) fue con 0.1.5 y una sola repetición.

@@ -8,7 +8,7 @@ La [auditoría de instalación limpia](AUDITORIA_INSTALACION_LIMPIA.es.md) encon
 
 | Entrega | Qué debe poder hacer un usuario nuevo |
 |---|---|
-| 00 y U1–U4 | Conocer las capacidades disponibles, medir sin perfiles y usar funciones opcionales sin depender de datos privados |
+| 00, 00B y U1–U4 | Conocer las capacidades disponibles, medir sin perfiles y usar funciones opcionales sin depender de datos privados |
 | 01–04 | Entender si alcanza sus FPS, aplicar con resultados comprobables y conservar evidencia separada por contexto |
 | 05–08 | Recibir y mejorar propuestas de gráficos y energía adaptadas a su dispositivo |
 | 09 y 10 | Comprobar resultados en juegos independientes y ampliar el catálogo sin que sea un requisito del núcleo |
@@ -26,7 +26,7 @@ El jugador elige una prioridad y los FPS. Ve qué cambios se proponen, qué est�
 
 - Un responsable por rama y tarea. Recomiendo desarrollar aquí los módulos puros y las pruebas, y usar Claude en la consola para integración con Decky, telemetría y pruebas físicas. También se puede ejecutar todo allí siguiendo [la guía de sesiones](CLAUDE_CONSOLA.es.md).
 - Una entrega por bloque numerado. Registrar commit base, cambios, pruebas, incertidumbres y siguiente bloque en la descripción de la revisión. Sincronizar la misma revisión antes de probar. No editar simultáneamente los mismos archivos en dos clones.
-- Orden recomendado: 00 → U1 → U2 → U3 → U4 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10. Registrar una línea base física en 00 si hay consola disponible. Repetir tras U4 y cada cambio relevante. La matriz de 09 se actualiza en cada bloque. El catálogo y el intercambio son independientes del lanzamiento del núcleo.
+- Orden recomendado: 00 → 00B → U1 → U2 → U3 → U4 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10. Registrar una línea base física en 00 si hay consola disponible. Repetir tras U4 y cada cambio relevante. La matriz de 09 se actualiza en cada bloque. El catálogo y el intercambio son independientes del lanzamiento del núcleo.
 - Primer hito publicable tras 04 y pruebas de regresión de 09. Segundo tras 06. Activar la búsqueda de 07 y 08 solo después de comprobar en hardware que no empeora el objetivo. Preparar una vía para volver al motor anterior conservando datos y preferencias.
 
 ## 00 · Congelar el comportamiento actual y crear un banco de pruebas
@@ -44,6 +44,20 @@ El jugador elige una prioridad y los FPS. Ve qué cambios se proponen, qué est�
 **Salida** · dos ejecuciones con los mismos resultados funcionales, sin tocar datos de Decky. Registrar una medición de referencia anterior a cualquier cambio en consola.
 
 **Estado (21-dic-2026)** · hecho en simulación en `tests/test_clean_install.py` (19 requisitos, 13 defectos conocidos con su bloque). Resultados y diferencias con la auditoría en [su sección de verificación](AUDITORIA_INSTALACION_LIMPIA.es.md#verificación-en-consola--bloque-00-21-dic-2026). Falta la línea base física. Los nombres `test_optimizer_flow.py` y `golden/` no se usaron.
+
+## 00B · Proteger los archivos del jugador y el banco de pruebas
+
+Fase intermedia decidida tras 00: corrige antes de U1 los defectos que afectan a la integridad de los archivos del usuario. Sin cambios de interfaz.
+
+**Dónde** · `discovery.py` (`choose`, `discover`, `learn`), nuevo `py_modules/advisor/filesafe.py`, `main.py` en `apply_graphics`, `_restore`, `restore_last`, `_snapshot`; `tests/clean_env.py`, `tests/test_clean_install.py`, nuevo `tests/test_filesafe.py`.
+
+- **Plantillas.** Un archivo cuyo nombre o carpeta (por debajo de la del juego) indica copia por defecto, plantilla, ejemplo o respaldo nunca se elige en la búsqueda. Entre dos copias de los mismos ajustes decide la evidencia de uso: ubicación conocida por el índice, carpeta del usuario frente a la de instalación y última escritura. Si nada las distingue, abstenerse. Solo se acepta una plantilla si se observó al juego modificarla (aprendizaje). Una detección de una versión anterior que apunte a una plantilla no se escribe. El orden del directorio nunca decide.
+- **Escrituras.** Comprobación previa de permisos y espacio, copia verificada con manifiesto al final, archivos temporales para todos los destinos, diario de la operación y sustitución. Si una sustitución falla se devuelven los archivos ya cambiados; si eso también falla, se conservan copia y diario. Una operación interrumpida se recupera antes de la siguiente sobre ese juego. La copia de una operación fallida o deshecha no queda como destino de Restaurar. Las copias antiguas se podan solo tras el éxito. Los errores llegan como `{ok: false, code, error}`, nunca como excepción.
+- **Banco de pruebas.** Reloj de arranque simulado solo en pruebas cuando falta `time.CLOCK_BOOTTIME` (macOS). Los casos KNOWN solo absorben `AssertionError`; cualquier otra excepción es un error.
+
+**Salida** · pruebas de nombres, formatos, ubicaciones, órdenes de directorio y señuelos; permisos, fallo de copia, de escritura, de sustitución, falta de espacio e interrupción, con varios archivos. Las 123 pruebas originales y las obligatorias de instalación limpia siguen pasando.
+
+**Estado (21-dic-2026)** · hecho en simulación. Ver [la auditoría](AUDITORIA_INSTALACION_LIMPIA.es.md#fase-00b-21-dic-2026).
 
 ## U1 · Separar las capacidades desde el primer arranque
 
@@ -68,6 +82,8 @@ El jugador elige una prioridad y los FPS. Ve qué cambios se proponen, qué est�
 **Salida** · dos sesiones controladas sin perfil y con gráficos manuales producen una comparación energética trazable. Con solo FPS se conserva el historial útil. Si cambia un límite o no hay cobertura, no se aprende de esa comparación. El caso 55/60 nunca propone ahorrar.
 
 ## U3 · Igualar la instalación pública y la de desarrollo
+
+**Decisión del propietario (21-dic-2026).** La investigación mediante IA será una función opcional, visible, experimental y desactivada por defecto. Cada usuario la activa expresamente desde los ajustes avanzados cuando disponga de Claude Code. Antes de activarla se informa de los requisitos, los datos enviados y el posible consumo de cuota. Solo se ejecuta bajo demanda, juego a juego, y nunca aplica directamente configuraciones generadas por IA: su resultado pasa por la misma validación y la misma acción explícita que cualquier otra propuesta. El funcionamiento principal de SweetSpot es completamente independiente de Claude, de internet y de cualquier proveedor de IA. La integración con Claude queda separada del motor de optimización tras una interfaz de proveedor que permita añadir otros en el futuro, sin implementarlos todavía. El marcador `ia_local` actual se trata como dato de migración y no activa la función por sí solo. Pendiente de implementar.
 
 **Dónde** · `main.py` en `RESEARCH_LOCAL`, `get_game`, `research_game`; ajustes e i18n del cliente, README en español e inglés, scripts de empaquetado y perfiles.
 
