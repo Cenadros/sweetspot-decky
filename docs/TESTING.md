@@ -16,6 +16,14 @@ Status: ⬜ pending · ✅ OK · ❌ failure (with note) · ➖ not applicable
 | NFS Hot Pursuit R., REPLACED, Spider-Man R., Metro 2033 R. | bundled | no file | Optimize without graphics: Proton + launch options + TDP |
 | BALL x PIT (2062430) | none | — | Unknown game: what it shows, learning settings |
 
+## Automated: clean install
+
+`python3 tests/test_clean_install.py` runs SweetSpot's backend against fictional games on a simulated ROG Ally X and
+Steam Deck LCD, without bundled profiles, with them, and with the data of an earlier run. No network, no Power Control,
+no Claude Code, no subprocess; everything in temporary directories (tests/clean_env.py). Required behaviour is marked
+`ok`; defects reproduced at 0.1.6 are reported as `KNOWN [block]` until fixed (then the run fails with `FIXED`, and the
+test becomes a requirement). Findings: docs/AUDITORIA_INSTALACION_LIMPIA.es.md, "Verificación en consola".
+
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |
 |---|---|---|---|

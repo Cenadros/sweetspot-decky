@@ -1,0 +1,370 @@
+"""A clean install, simulated: one run of SweetSpot's backend against fictional games, printed as JSON.
+
+Run by tests/test_clean_install.py in its own process, once per device and variant:
+
+    python3 tests/clean_env.py rog_ally_x|steam_deck_lcd bare|dist|history
+
+Everything happens in a temporary directory (fake sysroot, Decky dirs, HOME and Steam library from
+tests/test_device.py). The network, every subprocess (busctl, gamescopectl, Claude...) and the host's power and
+display state are replaced by doubles, so the result doesn't depend on the machine running it and nothing outside the
+temporary directory is written. Variants:
+
+- bare: no bundled profiles, no per-game scale catalogue and no Ludusavi index.
+- dist: what the published zip ships (profiles, catalogue, the index if it was generated).
+- history: dist, and the same cases are run twice: the second run starts from the data the first one left.
+
+The script reports what it observes; tests/test_clean_install.py decides what is required and what is a known defect.
+"""
+import asyncio
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DEVICE, VARIANT = sys.argv[1], sys.argv[2]
+assert DEVICE in ("rog_ally_x", "steam_deck_lcd") and VARIANT in ("bare", "dist", "history"), sys.argv
+if os.geteuid() == 0:
+    raise SystemExit("Run it without root")
+
+BLOCKED = []
+
+
+def _blocked(name):
+    def f(*a, **k):
+        cmd = a[0] if a else k.get("args")
+        BLOCKED.append(f"{name}:{Path(str(cmd[0] if isinstance(cmd, (list, tuple)) else cmd)).name}")
+        raise OSError(f"{name} blocked in tests")
+    return f
+
+
+subprocess.run = _blocked("subprocess.run")
+subprocess.Popen = _blocked("subprocess.Popen")
+subprocess.check_output = _blocked("subprocess.check_output")
+socket.socket.connect = _blocked("socket.connect")
+socket.create_connection = _blocked("socket.create_connection")
+
+import atexit  # noqa: E402
+import tempfile  # noqa: E402
+
+# Path.home() and DECKY_PLUGIN_SETTINGS_DIR are read at import by some modules (ludusavi.FRESH, the native
+# placeholders): point both into a temporary home before importing anything of SweetSpot's
+OWN = Path(tempfile.mkdtemp(prefix="sweetspot-clean-"))
+os.environ["HOME"] = str(OWN / "home")
+os.environ["DECKY_PLUGIN_SETTINGS_DIR"] = str(OWN / "settings")
+os.environ.pop("XDG_CONFIG_HOME", None)
+os.environ.pop("XDG_DATA_HOME", None)
+(OWN / "home").mkdir()
+atexit.register(shutil.rmtree, OWN, True)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_device as t  # noqa: E402  (builds the fake sysroots in its own temporary directory)
+
+atexit.register(shutil.rmtree, t.TMP, True)
+
+os.environ["SWEETSPOT_SYSROOT"] = str(t.ROOTS[DEVICE])
+m = t.import_main()
+for d in (m.STEAM, m.HOME, m.DISCOVERED_DIR, m.BACKUP_DIR, m.RESEARCH_LOCAL.parent, m.SESSIONS.parent):
+    if not d.resolve().is_relative_to(t.TMP.resolve()):
+        raise RuntimeError(f"not isolated: {d}")
+for d in (Path.home(), m.ludusavi.FRESH):
+    if not d.resolve().is_relative_to(OWN.resolve()):
+        raise RuntimeError(f"not isolated: {d}")
+
+# Host state the backend would otherwise read from the real machine
+m._situation = lambda: "bateria"
+m._game_running = lambda a: False
+m._http_json = lambda *a, **k: None
+m.research.claude_bin = lambda home: None  # no Claude Code on a clean install
+
+if VARIANT == "bare":
+    empty = t.TMP / "no-profiles"
+    empty.mkdir()
+    m.PROFILES_DIR = empty
+    m.optimal.CATALOGUE.clear()
+    m.ludusavi.DATA = t.TMP / "no-index.json.gz"
+    m.ludusavi._index = m.ludusavi._stamp = None
+INDEX = len(m.ludusavi._load().get("steam") or {})  # entries of the index in use (0: none)
+
+TEXT = ("[Video]\nShadowQuality=High\nTextureQuality=High\nReflectionQuality=High\nEffectsQuality=High\n"
+        "VSync=true\nMusicVolume=73\n")
+UE = ("[/Script/Engine.GameUserSettings]\nbUseVSync=True\n[ScalabilityGroups]\nsg.ShadowQuality=3\n"
+      "sg.TextureQuality=3\nsg.EffectsQuality=3\nsg.ReflectionQuality=3\n")
+JSON = json.dumps({"ShadowQuality": "High", "TextureQuality": "High", "ReflectionQuality": "High",
+                   "EffectsQuality": "High", "MusicVolume": 73})
+
+# name: (file under the game's settings folder, contents, kind). Steam app ids are fictional (no profile, no
+# catalogue entry, no Ludusavi entry); 31000000xx are non-Steam shortcuts.
+CASES = {
+    "Empty": (None, "", "steam"),
+    "INI": ("settings.ini", TEXT, "steam"),
+    "JSON": ("settings.json", JSON, "steam"),
+    "Numbers": ("settings.ini", TEXT.replace("High", "3").replace("VSync=true\n", ""), "steam"),
+    "Unreal": ("Saved/Config/Windows/GameUserSettings.ini", UE, "steam"),
+    "Small": ("settings.ini", "[Video]\nShadowQuality=High\nTextureQuality=High\n", "steam"),
+    "Binary": ("settings.bin", b"\0\1" * 200, "steam"),
+    "Native": ("settings.ini", TEXT, "native"),
+    "Shortcut": ("settings.ini", TEXT, "shortcut"),
+    "Decoy": ("settings.ini", TEXT, "steam"),  # with a template and another game's file next to it
+}
+IDS = {name: (3100000099 if kind == "shortcut" else 1999900 + i)
+       for i, (name, (_, _, kind)) in enumerate(CASES.items())}
+
+
+def sha(p: Path):
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+
+
+def place(name):
+    fn, data, kind = CASES[name]
+    a = IDS[name]
+    lib = m.STEAM / "steamapps"
+    folder = lib / "common" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    if kind != "shortcut":
+        (lib / f"appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"name" "{name}"\n'
+                                                  f'"installdir" "{name}"\n}}\n')
+    if not fn:
+        return None, {}
+    base = folder if kind == "native" else lib / f"compatdata/{a}/pfx/drive_c/users/steamuser/AppData/Local" / name
+    f = base / fn
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(data if isinstance(data, bytes) else data.encode())
+    decoys = {}
+    if name == "Decoy":
+        # A template that looks richer than the game's own file (more graphics keys), a copy in a subfolder and
+        # another game's file in another prefix (never searched: a negative control, not coverage)
+        richer = TEXT.replace("VSync=true\n", "VSync=true\nAntiAliasingQuality=High\nFoliageQuality=High\n"
+                                                "PostProcessQuality=High\n")
+        for d, text in ((base / "DefaultSettings.ini", richer), (base / "Templates/settings.ini", TEXT),
+                        (lib / "compatdata/1999998/pfx/drive_c/users/steamuser/AppData/Local/Other/settings.ini",
+                         TEXT)):
+            d.parent.mkdir(parents=True, exist_ok=True)
+            d.write_text(text)
+            decoys[str(d.relative_to(t.TMP))] = sha(d)
+    return f, decoys
+
+
+def values(path: Path):
+    """key=value pairs of an INI or the JSON object, to compare what changed."""
+    raw = path.read_text(errors="replace")
+    if path.suffix == ".json":
+        return {k: str(v) for k, v in json.loads(raw).items()}
+    return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+
+
+async def one(p, name, files, decoys):
+    a = IDS[name]
+    f = files[name]
+    before = f.read_bytes() if f else None
+    vals0 = values(f) if f and f.suffix in (".ini", ".json") else None
+    d = await p.get_game(a)
+    pr = ((d["profile"] or {}).get("presets") or {}).get("equilibrado") or {}
+    out = {
+        "appid": a,
+        "detected": d["can_capture"],
+        "can_apply": d["can_apply_graphics"],
+        "manual": bool(d["gfx_manual"]),
+        "keys": len(pr.get("files") or []),
+        "watts": pr.get("tdp_w"),
+        "fps_cap_available": d["fps_cap"]["available"],
+        "research_available": d["research"]["available"],
+        "file": ((d["profile"] or {}).get("capture") or {}).get("file"),
+    }
+    if d["can_apply_graphics"]:
+        r = await p.apply_graphics(a, "equilibrado")
+        out["apply_ok"] = bool(r.get("ok"))
+        out["apply_error"] = r.get("error")
+        out["file_changed"] = before != f.read_bytes()
+        out["decoys_untouched"] = all(sha(t.TMP / k) == v for k, v in decoys.items()) if decoys else None
+        if vals0 is not None:
+            vals1 = values(f)
+            out["changed_keys"] = sorted(k for k in set(vals0) | set(vals1) if vals0.get(k) != vals1.get(k))
+        if r.get("ok"):
+            rr = await p.restore_last(a)
+            out["restore_ok"] = bool(rr.get("ok"))
+            out["restored_identical"] = before == f.read_bytes()
+    elif f:
+        out["file_changed"] = before != f.read_bytes()
+    if decoys:
+        out["decoys_after_restore"] = all(sha(t.TMP / k) == v for k, v in decoys.items())
+    if name == "Native":
+        loc = m._find_app(a)
+        out["native_direct_candidates"] = len(m.discovery.discover(Path(loc["prefix"]), loc["install_dir"]))
+    return out
+
+
+async def research_gate(p):
+    """The INI game with Claude Code present: without and with the hidden ia_local marker."""
+    a = IDS["INI"]
+    m.RESEARCH_LOCAL.parent.mkdir(parents=True, exist_ok=True)
+    m.RESEARCH_LOCAL.touch()
+    no_claude = (await p.get_game(a))["research"]["available"]
+    m.RESEARCH_LOCAL.unlink()
+    m.research.claude_bin = lambda home: "/mock/claude"
+    try:
+        without = (await p.get_game(a))["research"]["available"]
+        m.RESEARCH_LOCAL.parent.mkdir(parents=True, exist_ok=True)
+        m.RESEARCH_LOCAL.touch()
+        try:
+            marker = (await p.get_game(a))["research"]["available"]
+        finally:
+            m.RESEARCH_LOCAL.unlink()
+    finally:
+        m.research.claude_bin = lambda home: None
+    return {"marker_no_claude": no_claude, "claude_no_marker": without, "claude_with_marker": marker}
+
+
+def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True):
+    """A session as the backend's sampler leaves it: one FPS sample a minute after the warm-up."""
+    now = time.monotonic()
+    secs = minutes * 60
+    ses = {"t0": time.time() - secs, "m0": now - secs, "boot0": time.clock_gettime(time.CLOCK_BOOTTIME) - secs,
+           "preset": (m._get_last(a) or {}).get("preset") or "sin_perfil", "fps": [],
+           "apu_s": 0.0, "apu_n": 0, "build": m._buildid(a), "bat0": 100, "plug0": False, "situ": "bateria"}
+    for i in range(minutes):
+        ses["fps"].append([fps, low, 60, 60 * (i + 1)])
+    if apu:  # the sampler reads the GPU only together with the APU watts (_sample_power)
+        ses["apu_s"], ses["apu_n"] = watts * 10, 10
+        ses["gpu_s"], ses["gpu_n"] = gpu * 10, 10
+    p._sessions = getattr(p, "_sessions", {})
+    p._sessions[a] = ses
+
+
+async def close(p, a):
+    ses = p._sessions[a]
+    ses["learn"] = {} if ses.get("mixed") else p._learn_context(a)
+    rec = p._close_session(a)
+    if rec and rec.get("opt"):
+        await p._learn_from(a, rec)
+    return rec
+
+
+async def sessions(p):
+    """Learning between sessions on a fictional game with no profile: optimized for Balanced at its FPS target."""
+    out = {}
+    a = IDS["INI"]
+    goal = "equilibrado"
+    r = await p.apply_graphics(a, goal)
+    target = m._game_fps(a, goal)
+    m._set_last(a, panel={"state": "optimized", "goal": goal, "todo": 0}, fps_cap=target)
+    out["apply_ok"] = bool(r.get("ok"))
+    out["target"] = target
+    out["context"] = p._learn_context(a)
+    recs = []
+    for _ in range(2):
+        fake_session(p, a, fps=target, low=target - 2, gpu=55, watts=10)
+        recs.append(await close(p, a))
+    out["recorded"] = [bool(x) for x in recs]
+    out["learned_from"] = [bool(x and x.get("opt")) for x in recs]
+    tune = m._tune_get(a, goal, target)
+    out["tune_after_two"] = {k: tune.get(k) for k in ("kinds", "new", "watts", "settled")}
+    # Same game, a session whose FPS target changed mid-game: recorded, never learned from
+    fake_session(p, a, fps=target, low=target - 2, gpu=55, watts=10)
+    p._sessions[a]["mixed"] = True
+    rec = await close(p, a)
+    out["mixed_recorded"] = bool(rec)
+    out["mixed_learned"] = bool(rec and rec.get("opt"))
+    # A session on a device that reads FPS but no APU watts
+    b = IDS["Binary"]
+    fake_session(p, b, fps=50, low=44, gpu=90, watts=0, apu=False)
+    out["no_watts_recorded"] = bool(await close(p, b))
+    # The game with nothing editable, marked optimized by the panel with its FPS limit on (audit, point 1)
+    e = IDS["Empty"]
+    m._set_last(e, panel={"state": "optimized", "goal": goal}, fps_cap=m._game_fps(e, goal))
+    out["empty_context"] = p._learn_context(e)
+    restore = await p.restore_last(a)
+    out["restore_ok"] = bool(restore.get("ok"))
+    # With a power limit the backend can read (15 W, as SteamOS Manager would report it), Battery, and two sessions
+    # at 55 of 60 FPS with the GPU at 60 % (plan, block 01)
+    u = IDS["Unreal"]
+    old = m._steam_or_saved
+    m._steam_or_saved = lambda appid, backend: 15
+    try:
+        await p.apply_graphics(u, "bateria")
+        t60 = m._game_fps(u, "bateria")
+        m._set_last(u, panel={"state": "optimized", "goal": "bateria", "todo": 0}, fps_cap=t60)
+        out["power_context"] = p._learn_context(u)
+        for _ in range(2):
+            fake_session(p, u, fps=round(t60 * 55 / 60, 1), low=round(t60 * 50 / 60, 1), gpu=60, watts=14.5)
+            await close(p, u)
+        tune = m._tune_get(u, "bateria", t60)
+        out["power_after_two"] = {"target": t60, "watts": tune.get("watts"), "new": tune.get("new"),
+                                  "kinds": tune.get("kinds")}
+    finally:
+        m._steam_or_saved = old
+    await p.restore_last(u)
+    return out
+
+
+async def partial(p):
+    """Writes that can't happen. Nothing may be half-written, and the game's file must stay as it was."""
+    out = {}
+    name = "JSON"
+    a, f = IDS[name], FILES[name]
+    for case, target in (("backup_dir_read_only", m.BACKUP_DIR / str(a)), ("game_folder_read_only", f.parent)):
+        target.mkdir(parents=True, exist_ok=True)
+        before = f.read_bytes()
+        copies = m._backup_list(a)
+        mode = target.stat().st_mode
+        target.chmod(0o555)
+        try:
+            r = await p.apply_graphics(a, "bateria")
+        except Exception as e:  # noqa: BLE001
+            r = {"ok": False, "raised": type(e).__name__}
+        finally:
+            target.chmod(mode)
+        out[case] = {"ok": bool(r.get("ok")), "raised": r.get("raised"), "error": bool(r.get("error")),
+                     "file_identical": before == f.read_bytes(), "backups_before": len(copies),
+                     "backups_after": len(m._backup_list(a))}
+        if r.get("ok"):
+            await p.restore_last(a)
+    return out
+
+
+async def editions(p):
+    """A bundled adapter: Diablo IV's two editions (Steam, Battle.net shortcut), a shortcut with another id and the
+    same file, and Forza with no settings file yet."""
+    out = {}
+    for a in (2344520, 2446852746, 3100000098, 2483190):
+        if a != 2483190:
+            path = m._expand("{user}/Documents/Diablo IV/LocalPrefs.txt", a)
+            if not path.resolve().is_relative_to(t.TMP.resolve()):
+                raise RuntimeError("outside the test directory")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('ShadowQuality "2"\nTextureQuality "2"\nReflectionQuality "2"\n')
+        d = await p.get_game(a)
+        r = await p.apply_graphics(a, "equilibrado")
+        out[str(a)] = {"profile": (d["profile"] or {}).get("name"), "can_apply": d["can_apply_graphics"],
+                       "rows": len(d["diffs"].get("equilibrado", [])), "apply_ok": bool(r.get("ok")),
+                       "apply_error": bool(r.get("error"))}
+        if r.get("ok"):
+            await p.restore_last(a)
+    return out
+
+
+FILES = {}
+
+
+async def run():
+    p = m.Plugin()
+    res = {"device": m.device.detect()["id"], "variant": VARIANT, "index_entries": INDEX, "runs": []}
+    decoys = {}
+    for name in CASES:
+        FILES[name], dc = place(name)
+        decoys.update(dc)
+    for _ in range(2 if VARIANT == "history" else 1):
+        res["runs"].append({name: await one(p, name, FILES, decoys if name == "Decoy" else {}) for name in CASES})
+    res["research"] = await research_gate(p)
+    res["sessions"] = await sessions(p)
+    res["partial"] = await partial(p)
+    if VARIANT != "bare":
+        res["editions"] = await editions(p)
+    res["blocked"] = sorted(set(BLOCKED))
+    return res
+
+
+print(json.dumps(asyncio.run(run()), default=str))
