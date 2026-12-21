@@ -111,6 +111,8 @@ test("the game's card: research starts only from what is sent (27), never from t
     [{}, { ok: false, code: "timeout" }, false, "17"],
     [{}, { ok: false, code: "no_valid_changes" }, false, "13"],
     [{}, { ok: false, code: "changed" }, false, "29"],
+    [{}, { ok: false, code: "something_new", error: "x" }, false, "16e"],
+    [{}, { ok: false }, false, "16e"],
   ];
   for (const [g, last, applied, id] of states) {
     const c = card(g, last, applied)!;

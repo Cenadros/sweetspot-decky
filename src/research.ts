@@ -119,15 +119,15 @@ export function gameCard(g: GameResearch | null, last: Outcome | null, now: numb
     return { ...empty, id: "18", tone: "muted", title, lines: [t("rs.game.busy", { game: busyName })],
       buttons: [{ ...preview, disabled: true }] };
   }
-  if (last && !last.ok && last.code && ERROR_SCREEN[last.code]) {
-    const [id, stem] = ERROR_SCREEN[last.code];
+  if (last && !last.ok && last.code !== "cancelled" && last.code !== "revoked") {
+    const [id, stem] = ERROR_SCREEN[last.code || ""] ?? ERROR_SCREEN.provider_error; // unknown: what the provider said
     if (last.code === "changed") {
       return { ...empty, id, tone: "warn", title: t(`${stem}.title`), lines: [t(`${stem}.body`)],
         buttons: [{ ...preview, focus: true }] };
     }
     const quiet = last.code === "no_valid_changes";
     return { ...empty, id, tone: quiet ? "muted" : "warn", title: t(`${stem}.title`), lines: [t(`${stem}.body`)],
-      box: last.code === "provider_error" || last.code === "not_signed_in"
+      box: id === "16e" || id === "16"
         ? { t: t("rs.err.answer", { s: (last.error || "").slice(0, 160) }), tone: "muted" } : undefined,
       buttons: [{ id: "preview", t: t("rs.retry") }], note: t("rs.retryQuota") };
   }

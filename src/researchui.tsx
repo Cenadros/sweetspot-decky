@@ -89,7 +89,8 @@ function Scroll({ children, onEnd }: { children: any; onEnd?: () => void }) {
     }
   };
   useEffect(() => {
-    check();
+    const id = setTimeout(check, 50); // after layout: a list that fits is read as it shows
+    return () => clearTimeout(id);
   }, []);
   return (
     <div ref={ref} className="aa-rs-scroll" onScroll={check}>
@@ -163,9 +164,9 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
   const off = async () => {
     setBusy(true);
     const r = await setResearch(false, 0).catch((e) => ({ ok: false, error: String(e) }));
-    if (r.ok && also) await doDelete();
+    if (r.ok && also) await doDelete(); // its own message says what was deleted
+    else toast(r.ok ? t("rs.toast.off" as any) : t("rs.toast.failed" as any, { error: (r as any).error || "" }));
     setBusy(false);
-    toast(r.ok ? t("rs.toast.off" as any) : t("rs.toast.failed" as any, { error: (r as any).error || "" }));
     closeModal?.();
     onDone?.();
   };
@@ -208,8 +209,12 @@ function ConfirmDelete({ title, body, closeModal, onOK }: { title: string; body:
           <DialogButton className="aa-secondary" onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={async () => {
               setBusy(true);
-              await onOK();
-              closeModal?.();
+              try {
+                await onOK();
+              } finally {
+                setBusy(false);
+                closeModal?.();
+              }
             }}>
             {t("rs.delete.ok" as any)}
           </DialogButton>
@@ -266,7 +271,7 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
                   <b>{val}</b>
                 </Stop>
               ))}
-              <Stop><div className="aa-rs-small">{rt(v.note)}</div></Stop>
+              <Stop onFocus={() => setEnd(true)}><div className="aa-rs-small">{rt(v.note)}</div></Stop>
               {v.canResearch && (
                 <DialogButton className="aa-secondary" disabled={busy} onClick={go}>
                   {t("rs.pv.research" as any, { game })}
@@ -312,8 +317,8 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
         <ConfirmDelete title={t("rs.discard.title" as any)} body={t("rs.discard.body" as any, { game })}
           onOK={async () => {
             const r = await discard(appid).catch(() => ({ ok: false, code: "error" }));
-            toast(r.ok ? t("rs.toast.discarded" as any) : t("rs.toast.failed" as any, { error: r.code || "" }));
-            outcomes.delete(appid);
+            toast(r.ok ? t("rs.toast.discarded" as any) : t("rs.toast.failed" as any, { error: (r as any).error || r.code || "" }));
+            if (r.ok) outcomes.delete(appid);
             reload();
           }} />
       );
