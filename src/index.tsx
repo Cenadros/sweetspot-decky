@@ -47,7 +47,8 @@ import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
-import { AdvancedSettings, RS_CSS, ResearchCard, researchEvent } from "./researchui";
+// The AI proposal in force is named on the game and its values marked, even with the research turned off (design 24)
+import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, researchEvent } from "./researchui";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
   FaCheck,
@@ -144,7 +145,8 @@ interface GameInfo {
   last_applied?: { preset: string; at: string; total: number; verified: number | null; confidence?: string } | null;
   diffs?: Record<
     string,
-    { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean; tuned?: boolean }[]
+    { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean; tuned?: boolean;
+      ai?: boolean }[]
   >;
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
   tune?: Record<string, { dir?: "up" | "down" | "undo"; note?: { kind: "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
@@ -1072,6 +1074,7 @@ function Content() {
           ) : (
             <Chip tone={stateChip[1]}>{stateChip[0]}</Chip>
           )}
+          <ProposalChip research={info.research} applied={!!info.last_applied} />
         </div>
         {tab === "medir" && tr.m?.line ? (
           <div className="aa-state-line">{tt(tr.m.line, appName(appid))}</div>
@@ -1282,6 +1285,7 @@ function Content() {
                         <span className="aa-diff-k">
                           <span className="aa-ico aa-ico-bad" />
                           {tx(r.label)}
+                          {r.ai && <AiMark />}
                         </span>
                         <span className="aa-diff-now">{tx(r.now)}</span>
                         <span className="aa-diff-new">
@@ -1298,12 +1302,16 @@ function Content() {
                     title={t(gOk.length === 1 ? "v8.okCount.one" : "v8.okCount.other", { n: gOk.length })} ok>
                     {gOk.map((r) => (
                       <div key={r.label} className="aa-row">
-                        <span className="aa-row-k">{tx(r.label)}</span>
+                        <span className="aa-row-k">
+                          {tx(r.label)}
+                          {r.ai && <AiMark />}
+                        </span>
                         <span className="aa-row-v">{r.game ? t("diff.gameSets") : tx(r.new)}</span>
                       </div>
                     ))}
                   </Fold>
                 )}
+                {gRows.some((r) => r.ai) && <AiLegend />}
                 <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
                   onUnknown={setNUnknown} rev={rev} open={open} setOpen={setOpen} />
                 {gManual.length > 0 && (

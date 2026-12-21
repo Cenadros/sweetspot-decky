@@ -344,6 +344,26 @@ def research_with_consent_sends_nothing_until_asked():
 
 
 @test
+def research_panel_is_told_what_is_used():
+    """#79: a game whose checked bundled profile wins spends nothing; kept proposals stay named, marked and deletable
+    without consent or Claude Code; a cancelled second research leaves the proposal in force."""
+    for (dev, var), res in R.items():
+        r, w = res["research_panel"], f"{dev}/{var}"
+        eq(r["checked_card"], {"available": False, "checked": True, "enabled": True, "done": None}, w)
+        eq((r["checked_preview"], r["checked_start"]), ("not_used", "not_used"), f"{w}: refused by the backend")
+        eq((r["checked_calls"], r["checked_profile_same"], r["checked_slot_free"]), (0, True, True),
+           f"{w}: zero provider calls, the player's profile untouched")
+        eq(r["checked_stored"], {"done": True, "used": False}, f"{w}: an unused proposal is shown as such")
+        eq(r["checked_discard"], True, f"{w}: and can be discarded")
+        eq(r["made"], True, w)
+        eq(r["second_cancelled"], {"same": True, "done": True, "used": True}, f"{w}: the proposal in force stays")
+        eq(r["kept_off"], {"enabled": False, "provider": False, "proposals": 1, "done": True, "used": True,
+                           "available": False, "ai_rows": True}, f"{w}: kept after turning off, marked in the table")
+        eq(r["delete_off"], {"ok": True, "games": 1, "left": 0, "file": False}, f"{w}: deletable without consent")
+        eq(r["after_delete"], {"done": None, "ai_rows": False}, w)
+
+
+@test
 def research_result_is_a_proposal():
     for (dev, var), res in R.items():
         r, w = res["research"], f"{dev}/{var}"

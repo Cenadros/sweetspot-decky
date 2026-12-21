@@ -14,6 +14,13 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
   says the rest and the button are below until the end is reached (`04b`, `27b`). "Turn on" is enabled only once the
   last part was reached; "Not now" is first in its row.
 - 27's research button is only after the last value and the note; "Back" is the last button.
+- Codex review of 82c9a37: a game whose checked bundled profile wins offers no research (`22c`) and the backend
+  refuses its preview and start (`not_used`); a stored proposal is always shown and discardable, as unused (`12u`),
+  kept with the research off (`12k`), or with the last failed or cancelled attempt apart from it (`12c`, `12q`,
+  `11p`); Advanced settings counts and deletes proposals without consent or Claude Code (`02k`, `03k`); the table
+  marks the AI's values and the game's header names the proposal with the research off too (`24`). The card reloads
+  when another game's research ends (`18b`), the running time moves, Advanced settings reloads on every change and
+  drops late answers.
 
 A white button is the one with gamepad focus. Dialogs default to the safe choice and B cancels. A button that spends
 the player's quota is never where focus lands.

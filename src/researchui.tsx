@@ -22,23 +22,53 @@ const toast = (body: string) => toaster.toast({ title: "SweetSpot", body });
 
 // ----- the last outcome of each game's research (the backend's "research" event), shown on its card
 const outcomes = new Map<number, RS.Outcome>();
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((f) => f());
+// appid: a research of that game started, ended or was cancelled; null: proposals changed (deleted, discarded)
+const listeners = new Set<(appid: number | null) => void>();
+const changed = (appid: number | null = null) => listeners.forEach((f) => f(appid));
 export function researchEvent(appid: number, detail: string) {
   try {
-    outcomes.set(appid, JSON.parse(detail));
+    const o: RS.Outcome = JSON.parse(detail);
+    if (o.ok) outcomes.delete(appid); // the new proposal is in force: no failed attempt to tell
+    else outcomes.set(appid, o);
   } catch {
     outcomes.set(appid, { ok: false, code: "provider_error" });
   }
-  changed();
+  changed(appid);
 }
-function useTick() {
+/** Redraws on every research change and calls on(appid) for it */
+function useResearchChanges(on: (appid: number | null) => void, deps: any[]) {
   const [, set] = useState(0);
   useEffect(() => {
-    const f = () => set((n) => n + 1);
+    const f = (a: number | null) => {
+      set((n) => n + 1);
+      on(a);
+    };
     listeners.add(f);
     return () => void listeners.delete(f);
-  }, []);
+  }, deps);
+}
+/** The current time in seconds, moving every TICK_MS while `on` (the running card's elapsed minutes) */
+function useNow(on: boolean) {
+  const [now, setNow] = useState(Date.now() / 1000);
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now() / 1000);
+    const id = setInterval(() => setNow(Date.now() / 1000), RS.TICK_MS);
+    return () => clearInterval(id);
+  }, [on]);
+  return on ? now : Date.now() / 1000;
+}
+
+// ----- design 24: the settings table's AI mark and its legend (with the research off too)
+export const AiMark = () => <span className="aa-rs-ai">{t("rs.table.aiChip" as any)}</span>;
+export const AiLegend = () => (
+  <div className="aa-rs-small">
+    <AiMark /> {t("rs.table.legend" as any)}
+  </div>
+);
+export function ProposalChip({ research, applied }: { research: RS.GameResearch | null | undefined; applied: boolean }) {
+  const c = RS.proposalChip(research ?? null, applied);
+  return c ? <span className="aa-rs-chip aa-rs-chip-ai">{rt(c.t)}</span> : null;
 }
 
 // ----- a card of research.ts, drawn
@@ -122,6 +152,7 @@ export function ConsentModal({ version, readOnly, closeModal, onDone }: {
     toast(t("rs.toast.on" as any));
     closeModal?.();
     onDone?.();
+    changed(null);
   };
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
@@ -169,6 +200,7 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
     setBusy(false);
     closeModal?.();
     onDone?.();
+    changed(null);
   };
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
@@ -191,10 +223,11 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
 
 async function doDelete() {
   const r = await deleteAll().catch((e) => ({ ok: false, error: String(e) }) as any);
+  outcomes.clear();
   if (r.ok) toast(t("rs.toast.deleted" as any, { n: r.games ?? 0 }));
   else if (r.failed?.length) toast(t("rs.toast.deleteFailed" as any, { ids: r.failed.join(", ") }));
   else toast(t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
-  changed();
+  changed(null);
 }
 
 // ----- 23 and the per-game discard: Cancel takes the focus
@@ -237,14 +270,13 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
     setBusy(false);
     closeModal?.();
     if (r.ok) {
-      outcomes.delete(appid);
       toast(t("rs.toast.started" as any, { game, n: r.keys ?? 0 }));
     } else if (RS.startError(r.code) === "changed") {
       outcomes.set(appid, { ok: false, code: "changed" });
     } else {
       toast(t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
     }
-    changed();
+    changed(appid);
     onStarted?.();
   };
   return (
@@ -299,9 +331,13 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
   appid: number; game: string; device: string; research: RS.GameResearch | null | undefined; applied: boolean;
   busyName: string; reload: () => void;
 }) {
-  useTick();
+  // Another game's research ending frees this one (busy), and the running card's time moves
+  useResearchChanges((a) => {
+    if (a == null || RS.reloadOn(appid, research, a)) reload();
+  }, [appid, research?.busy_other, research?.running]);
+  const now = useNow(RS.ticks(research));
   const [busy, setBusy] = useState(false);
-  const c = RS.gameCard(research ?? null, outcomes.get(appid) ?? null, Date.now() / 1000, applied, busyName);
+  const c = RS.gameCard(research ?? null, outcomes.get(appid) ?? null, now, applied, busyName);
   if (!c) return null;
   const on = async (id: string) => {
     if (id === "preview") return openPreview(appid, game, device, reload);
@@ -310,6 +346,7 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
       setBusy(true);
       await cancel(appid).catch(() => {});
       setBusy(false);
+      changed(appid);
       return reload();
     }
     if (id === "discard") {
@@ -319,6 +356,7 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
             const r = await discard(appid).catch(() => ({ ok: false, code: "error" }));
             toast(r.ok ? t("rs.toast.discarded" as any) : t("rs.toast.failed" as any, { error: (r as any).error || r.code || "" }));
             if (r.ok) outcomes.delete(appid);
+            changed(null);
             reload();
           }} />
       );
@@ -329,15 +367,19 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
 
 // ----- Advanced settings, folded at the end of "Your games"
 export function AdvancedSettings() {
-  useTick();
   const [open, setOpen] = useState(false);
   const [s, setS] = useState<RS.Settings | null>(null);
   const [lu, setLu] = useState<{ present: boolean; entries: number; licence: boolean } | null>(null);
+  const seq = useRef(RS.latest());
   const load = () => {
-    getSettings().then(setS).catch(() => setS(null));
-    getInstall().then((r) => setLu(r.ludusavi)).catch(() => setLu(null));
+    const k = seq.current.begin(); // a slower, older answer never overwrites a newer one
+    getSettings().then((r) => seq.current.fresh(k) && setS(r)).catch(() => seq.current.fresh(k) && setS(null));
+    getInstall().then((r) => seq.current.fresh(k) && setLu(r.ludusavi)).catch(() => {});
   };
   useEffect(() => {
+    if (open) load(); // every time it opens: never a running count or proposals from before
+  }, [open]);
+  useResearchChanges(() => {
     if (open) load();
   }, [open]);
   const date = (secs: number) => new Date(secs * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

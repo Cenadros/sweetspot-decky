@@ -60,6 +60,7 @@ ES = {
     "err.research.changed": "Los ajustes del juego cambiaron desde la vista previa: revisa de nuevo qué se envía",
     "err.research.running": "Hay una investigación en curso: cancélala antes",
     "err.research.cleaning": "Se están borrando propuestas de IA; espera un momento",
+    "err.research.notUsed": "Este juego ya tiene un perfil comprobado en el menú del juego: una propuesta de IA no se usaría",
     # Crash / stability reasons
     "crash.unrealReport": "se abrió el informe de errores de Unreal",
     "crash.wineDebugger": "Wine detectó un fallo del programa",
@@ -136,6 +137,7 @@ EN = {
     "err.research.changed": "The game's settings changed since the preview: check again what is sent",
     "err.research.running": "A research is in progress: cancel it first",
     "err.research.cleaning": "AI proposals are being deleted; wait a moment",
+    "err.research.notUsed": "This game already has a profile checked in the game's menu: an AI proposal wouldn't be used",
     "crash.unrealReport": "the Unreal crash reporter opened",
     "crash.wineDebugger": "Wine detected a program crash",
     "crash.windowsReport": "the Windows error reporter opened",

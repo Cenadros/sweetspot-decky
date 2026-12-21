@@ -462,6 +462,105 @@ async def research_gate(p):
     return out
 
 
+async def research_panel(p):
+    """What the research panel is told (#79): a game whose checked bundled profile wins spends nothing; proposals kept
+    after turning off stay named, marked and deletable without consent or Claude Code; a second research that is
+    cancelled leaves the proposal in force. Fake provider, temporary files."""
+    import threading
+    a = IDS["INI"]
+    ai = m.aiprovider
+    real = dict(ai.PROVIDERS)
+    out = {}
+    # The bundled profile goes in a temporary folder of this run: PROFILES_DIR may be the repository's own folder,
+    # shared with the suite's other processes
+    real_dir = m.PROFILES_DIR
+    m.PROFILES_DIR = t.TMP / "panel-profiles"
+    m.PROFILES_DIR.mkdir(exist_ok=True)
+    user, bundled = m.USER_PROFILES_DIR / f"{a}.json", m.PROFILES_DIR / f"{a}.json"
+
+    async def settle():
+        tasks = [j["task"] for j in p._jobs().values() if j.get("task")]
+        if tasks:
+            await asyncio.wait(tasks, timeout=10)
+
+    async def research_now():
+        pv = await p.research_preview(a, "INI")
+        r = await p.research_game(a, "INI", pv.get("digest", ""))
+        await settle()
+        return r
+
+    try:
+        await p.delete_research_results()
+        fake = FakeProvider()
+        ai.PROVIDERS["claude_code"] = fake
+        await p.set_research(True, ai.CONSENT_VERSION)
+
+        # 1. A checked bundled profile: nothing offered, preview and start refused by the backend, zero calls
+        spec = ((await p.get_game(a))["profile"] or {}).get("capture") or {}
+        bundled.write_text(json.dumps({"appid": a, "adapter_verified": True, "mapping_verified": "menu",
+                                       "provenance": {"source": "bundled", "adapter_checked": True},
+                                       "presets": {"bateria": {"files": [{"file": spec.get("file", "x"),
+                                                                          "format": "ini", "key": "A/B", "value": "1"}]}}}))
+        user.parent.mkdir(parents=True, exist_ok=True)
+        user.write_text(json.dumps({"appid": a, "presets": {}, "mine": True}))
+        before = sha(user)
+        g = (await p.get_game(a))["research"]
+        out["checked_card"] = {k: g[k] for k in ("available", "checked", "enabled", "done")}
+        out["checked_preview"] = (await p.research_preview(a, "INI")).get("code")
+        out["checked_start"] = (await p.research_game(a, "INI", "anything")).get("code")
+        out["checked_calls"] = len(fake.requests)
+        out["checked_profile_same"] = sha(user) == before
+        out["checked_slot_free"] = not p._jobs()
+        # an older proposal stored for it is shown as unused and can still be discarded
+        user.write_text(json.dumps({"appid": a, "presets": {}, "research": {"at": "2026-12-01", "by": "ai"}}))
+        g = (await p.get_game(a))["research"]
+        out["checked_stored"] = {"done": bool(g["done"]), "used": g["used"]}
+        out["checked_discard"] = (await p.discard_research(a))["ok"]
+        bundled.unlink()
+        user.unlink(missing_ok=True)
+
+        # 2. A proposal kept after turning off, then Claude Code gone: named, marked, counted and deletable
+        out["made"] = (await research_now()).get("ok")
+        at = json.loads(user.read_text())["research"]["at"]
+        # 3. A second research cancelled: the proposal in force stays
+        held = FakeProvider(hold=threading.Event())
+        ai.PROVIDERS["claude_code"] = held
+        pv = await p.research_preview(a, "INI")
+        await p.research_game(a, "INI", pv["digest"])
+        t0 = time.monotonic()
+        while not held.requests and time.monotonic() - t0 < 5:
+            await asyncio.sleep(0.01)
+        await p.cancel_research(a)
+        await settle()
+        gg = await p.get_game(a)
+        g = gg["research"]
+        out["second_cancelled"] = {"same": json.loads(user.read_text())["research"]["at"] == at,
+                                   "done": bool(g["done"]), "used": g["used"]}
+        await p.set_research(False, 0)  # revoke, keeping the proposals
+        ai.PROVIDERS["claude_code"] = FakeProvider(installed=False)
+        st = await p.get_research_settings()
+        gg = await p.get_game(a)
+        g = gg["research"]
+        out["kept_off"] = {"enabled": st["enabled"], "provider": st["provider_available"], "proposals": st["proposals"],
+                           "done": bool(g["done"]), "used": g["used"], "available": g["available"],
+                           "ai_rows": any(r.get("ai") for rows in (gg.get("diffs") or {}).values() for r in rows)}
+        d = await p.delete_research_results()
+        out["delete_off"] = {"ok": d["ok"], "games": d.get("games"), "left": (await p.get_research_settings())["proposals"],
+                             "file": user.exists()}
+        g = (await p.get_game(a))["research"]
+        out["after_delete"] = {"done": g["done"], "ai_rows": any(r.get("ai") for rows in
+                                                                  ((await p.get_game(a)).get("diffs") or {}).values()
+                                                                  for r in rows)}
+    finally:
+        ai.PROVIDERS.clear()
+        ai.PROVIDERS.update(real)
+        bundled.unlink(missing_ok=True)
+        m.PROFILES_DIR = real_dir
+        await p.set_research(False, 0)
+        await p.delete_research_results()
+    return out
+
+
 async def research_store(p):
     """AI proposals on disk: saving keeps the player's own profile, deleting and discarding put it back."""
     d = m.USER_PROFILES_DIR
@@ -2241,6 +2340,7 @@ async def run():
     for _ in range(2 if VARIANT == "history" else 1):
         res["runs"].append({name: await one(p, name, FILES, decoys if name == "Decoy" else {}) for name in CASES})
     res["research"] = await research_gate(p)
+    res["research_panel"] = await research_panel(p)
     res["install_info"] = await p.get_install_info()
     res["sessions"] = await sessions(p)
     res["partial"] = await partial(p)

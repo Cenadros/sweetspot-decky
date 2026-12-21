@@ -28,6 +28,8 @@ export type Settings = {
 export type GameResearch = {
   available: boolean; enabled: boolean; provider: boolean | null; file: boolean; running: boolean;
   started: number | null; busy_other: number | null;
+  checked?: boolean; // a checked bundled profile: a proposal would never be used, so none is offered
+  used?: boolean; // the stored proposal feeds Optimize
   done: { at: string; valid?: number; suggested?: number; sent?: number } | null;
   confidence: string | null; sources: string[] | null;
 };
@@ -47,24 +49,28 @@ const EXP = { t: t("rs.chip.experimental"), tone: "muted" as Tone };
 export function settingsCard(s: Settings | null, date: (secs: number) => string): Card | null {
   if (!s) return null;
   const base = { title: t("rs.title"), kv: [] as [T, T][], lines: [] as T[] };
-  if (!s.enabled && !s.provider_available) {
-    return { ...base, id: "02", tone: "muted", chips: [EXP, { t: t("rs.chip.off"), tone: "muted" }],
-      lines: [t("rs.intro")], box: { t: t("rs.noProvider"), tone: "muted" },
-      buttons: [{ id: "about", t: t("rs.about"), focus: true }] };
-  }
-  if (!s.enabled) {
-    const legacy = s.legacy_notice;
-    return { ...base, id: legacy ? "07" : "03", tone: "muted", chips: [EXP, { t: t("rs.chip.off"), tone: "muted" }],
-      lines: [t("rs.intro")],
-      box: legacy ? { t: t("rs.legacy"), tone: "info" } : s.stale_consent ? { t: t("rs.stale"), tone: "info" } : undefined,
-      buttons: legacy
-        ? [{ id: "closeNotice", t: t("rs.closeNotice"), focus: true }, { id: "turnOn", t: t("rs.turnOn") }]
-        : [{ id: "turnOn", t: t("rs.turnOn"), focus: true }],
-      note: t("rs.turnOnSendsNothing") };
-  }
+  // Saved proposals are counted and deletable in every state: off, revoked, without Claude Code
   const del: Button[] = s.proposals > 0
     ? [{ id: "delete", t: t("rs.delete"), disabled: s.running > 0 }] : [];
   const busyNote = s.proposals > 0 && s.running > 0 ? t("rs.deleteBusy") : undefined;
+  const kept: [T, T][] = s.proposals > 0
+    ? [[t("rs.k.proposals"), t(s.proposals === 1 ? "rs.v.games.one" : "rs.v.games", { n: s.proposals })]] : [];
+  if (!s.enabled && !s.provider_available) {
+    return { ...base, id: s.proposals > 0 ? "02k" : "02", tone: "muted", chips: [EXP, { t: t("rs.chip.off"), tone: "muted" }],
+      kv: kept, lines: [t("rs.intro")], box: { t: t("rs.noProvider"), tone: "muted" },
+      buttons: [{ id: "about", t: t("rs.about"), focus: true }, ...del], note: busyNote };
+  }
+  if (!s.enabled) {
+    const legacy = s.legacy_notice;
+    return { ...base, id: (legacy ? "07" : "03") + (s.proposals > 0 ? "k" : ""), tone: "muted",
+      chips: [EXP, { t: t("rs.chip.off"), tone: "muted" }], kv: kept,
+      lines: [t("rs.intro")],
+      box: legacy ? { t: t("rs.legacy"), tone: "info" } : s.stale_consent ? { t: t("rs.stale"), tone: "info" } : undefined,
+      buttons: [...(legacy
+        ? [{ id: "closeNotice", t: t("rs.closeNotice"), focus: true }, { id: "turnOn", t: t("rs.turnOn") }]
+        : [{ id: "turnOn", t: t("rs.turnOn"), focus: true }]), ...del],
+      note: busyNote ?? t("rs.turnOnSendsNothing") };
+  }
   if (!s.provider_available) {
     return { ...base, id: "08", tone: "warn", chips: [EXP, { t: t("rs.chip.noProvider"), tone: "warn" }],
       lines: [t(s.proposals > 0 ? "rs.missing.kept" : "rs.missing")],
@@ -102,59 +108,100 @@ const ERROR_SCREEN: Record<string, [string, string]> = {
 
 export function gameCard(g: GameResearch | null, last: Outcome | null, now: number, applied: boolean,
                          busyName: string): Card | null {
-  if (!g || !g.enabled || !g.file) return null; // off, or nothing to research: nothing about AI (14, 22)
-  const title = t("rs.game.title");
+  if (!g) return null;
   const empty = { kv: [] as [T, T][], lines: [] as T[], chips: [EXP] };
-  if (g.provider === false) {
-    return { ...empty, id: "21", tone: "muted", title, lines: [t("rs.game.noProvider")], buttons: [] };
-  }
+  const failed = last && !last.ok ? last : null; // the last attempt, kept apart from the proposal in force
   if (g.running) {
     const min = g.started ? Math.max(0, Math.floor((now - g.started) / 60)) : 0;
     return { ...empty, id: "11", tone: "info", title: t("rs.game.running"),
       kv: [[t("rs.k.startedAgo"), t(min === 1 ? "rs.v.min.one" : "rs.v.min", { n: min })]],
-      lines: [t("rs.game.runningNote")], buttons: [{ id: "cancel", t: t("rs.cancel"), focus: true }] };
+      lines: [t("rs.game.runningNote"), ...(g.done ? [t("rs.game.previousKept")] : [])],
+      buttons: [{ id: "cancel", t: t("rs.cancel"), focus: true }] };
+  }
+  // A stored proposal is always shown and discardable: with the research off, revoked or without Claude Code too
+  if (g.done) return proposalCard(g, failed, applied);
+  if (!g.enabled || !g.file) return null; // off, or nothing to research: nothing about AI (14, 22)
+  const title = t("rs.game.title");
+  if (g.provider === false) {
+    return { ...empty, id: "21", tone: "muted", title, lines: [t("rs.game.noProvider")], buttons: [] };
+  }
+  if (!g.available) {
+    // A checked bundled profile wins: a proposal would never be used, so no quota is spent on one
+    return g.checked ? { ...empty, id: "22c", tone: "muted", title, lines: [t("rs.game.checked")], buttons: [] } : null;
   }
   const preview: Button = { id: "preview", t: t("rs.preview") }; // never where focus lands (design 10)
   if (g.busy_other != null) {
     return { ...empty, id: "18", tone: "muted", title, lines: [t("rs.game.busy", { game: busyName })],
       buttons: [{ ...preview, disabled: true }] };
   }
-  if (last && !last.ok && last.code !== "cancelled" && last.code !== "revoked") {
-    const [id, stem] = ERROR_SCREEN[last.code || ""] ?? ERROR_SCREEN.provider_error; // unknown: what the provider said
-    if (last.code === "changed") {
-      return { ...empty, id, tone: "warn", title: t(`${stem}.title`), lines: [t(`${stem}.body`)],
-        buttons: [{ ...preview, focus: true }] };
-    }
-    const quiet = last.code === "no_valid_changes";
-    return { ...empty, id, tone: quiet ? "muted" : "warn", title: t(`${stem}.title`), lines: [t(`${stem}.body`)],
-      box: id === "16e" || id === "16"
-        ? { t: t("rs.err.answer", { s: (last.error || "").slice(0, 160) }), tone: "muted" } : undefined,
-      buttons: [{ id: "preview", t: t("rs.retry") }], note: t("rs.retryQuota") };
-  }
-  if (last && !last.ok && (last.code === "cancelled" || last.code === "revoked")) {
+  if (failed && (failed.code === "cancelled" || failed.code === "revoked")) {
     return { ...empty, id: "19", tone: "info", title, lines: [t("rs.game.cancelled"), t("rs.game.offer")],
       buttons: [preview] };
   }
-  if (g.done) {
-    const d = g.done;
-    const kv: [T, T][] = [];
-    if (d.valid != null && d.suggested != null) kv.push([t("rs.k.valid"), t("rs.v.valid", { n: d.valid, of: d.suggested })]);
-    if (g.confidence) kv.push([t("rs.k.certainty"), t(`rs.conf.${g.confidence}`)]);
-    const hosts = (g.sources || []).map((u) => u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0])
-      .filter((v, i, a) => v && a.indexOf(v) === i);
-    if (hosts.length) kv.push([t("rs.k.sources"), t("rs.raw", { s: hosts.slice(0, 3).join(", ") })]);
-    return { ...empty, id: applied ? "25" : "12", tone: "info", title: t("rs.game.ready"), kv,
-      lines: [t(applied ? "rs.game.overApplied" : "rs.game.readyNote")],
-      buttons: [{ id: "table", t: t("rs.table"), focus: true }, { id: "discard", t: t("rs.discard") },
-                { id: "preview", t: t("rs.again") }],
-      note: t("rs.againNote") };
+  if (failed) {
+    const [id, stem] = errorOf(failed);
+    if (failed.code === "changed") {
+      return { ...empty, id, tone: "warn", title: t(`${stem}.title`), lines: [t(`${stem}.body`)],
+        buttons: [{ ...preview, focus: true }] };
+    }
+    const quiet = failed.code === "no_valid_changes";
+    return { ...empty, id, tone: quiet ? "muted" : "warn", title: t(`${stem}.title`), lines: [t(`${stem}.body`)],
+      box: id === "16e" || id === "16"
+        ? { t: t("rs.err.answer", { s: (failed.error || "").slice(0, 160) }), tone: "muted" } : undefined,
+      buttons: [{ id: "preview", t: t("rs.retry") }], note: t("rs.retryQuota") };
   }
   return { ...empty, id: "10", tone: "info", title, lines: [t("rs.game.offer")], buttons: [preview] };
 }
 
+/** [screen, i18n stem] of a failed attempt; an unknown code shows what the provider said (16e) */
+const errorOf = (o: Outcome): [string, string] => ERROR_SCREEN[o.code || ""] ?? ERROR_SCREEN.provider_error;
+
+/** The proposal in force (12, 25, kept after turning off, not used), with the last attempt's failure apart */
+function proposalCard(g: GameResearch, failed: Outcome | null, applied: boolean): Card {
+  const d = g.done!;
+  const kv: [T, T][] = [];
+  if (d.valid != null && d.suggested != null) kv.push([t("rs.k.valid"), t("rs.v.valid", { n: d.valid, of: d.suggested })]);
+  if (g.confidence) kv.push([t("rs.k.certainty"), t(`rs.conf.${g.confidence}`)]);
+  const hosts = (g.sources || []).map((u) => u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0])
+    .filter((v, i, a) => v && a.indexOf(v) === i);
+  if (hosts.length) kv.push([t("rs.k.sources"), t("rs.raw", { s: hosts.slice(0, 3).join(", ") })]);
+  const used = g.used !== false;
+  const canAgain = g.enabled && g.available && g.provider !== false && g.busy_other == null;
+  const id = !used ? "12u" : !g.enabled ? "12k" : applied ? "25" : "12";
+  const lines = [t(!used ? "rs.game.unused" : !g.enabled ? "rs.game.keptOff" : applied ? "rs.game.overApplied" : "rs.game.readyNote")];
+  let box: Card["box"];
+  if (failed) {
+    const cancelled = failed.code === "cancelled" || failed.code === "revoked";
+    box = cancelled ? { t: t("rs.last.cancelled"), tone: "info" } : { t: t(`${errorOf(failed)[1]}.title`), tone: "warn" };
+    lines.push(t("rs.game.previousKept"));
+  }
+  return { id, tone: used ? "info" : "muted", title: t(used ? "rs.game.ready" : "rs.game.readyUnused"),
+    chips: [EXP], kv, lines, box, // the game's header names it (proposalChip, design 24)
+    buttons: [...(used ? [{ id: "table", t: t("rs.table"), focus: true }] : []),
+              { id: "discard", t: t("rs.discard"), focus: !used },
+              ...(canAgain ? [{ id: "preview", t: t("rs.again") }] : [])],
+    note: canAgain ? t("rs.againNote") : undefined };
+}
+
 /** The game's state chip while an AI proposal waits to be applied (12, 24) */
 export const proposalChip = (g: GameResearch | null, applied: boolean): { t: T; tone: Tone } | null =>
-  g?.enabled && g.done && !applied ? { t: t("rs.chip.proposal"), tone: "ai" } : null;
+  g?.done && g.used !== false && !applied ? { t: t("rs.chip.proposal"), tone: "ai" } : null;
+
+// ----- keeping the screens current
+/** A research event for `eventAppid`: does the game on screen need its data again? Its own research, the one that
+ * blocked it (busy), or any while it shows one running. */
+export const reloadOn = (viewAppid: number, g: GameResearch | null | undefined, eventAppid: number) =>
+  eventAppid === viewAppid || g?.busy_other === eventAppid || !!g?.running || g?.busy_other != null;
+
+/** Answers that arrive after a newer request was made are dropped: begin() before asking, fresh(n) on arrival. */
+export function latest() {
+  let n = 0;
+  return { begin: () => ++n, fresh: (k: number) => k === n };
+}
+
+/** How often the running card's elapsed time is redrawn (ms), and whether it must be */
+export const TICK_MS = 30_000;
+export const ticks = (g: GameResearch | null | undefined, s?: Settings | null) => !!g?.running || (s?.running ?? 0) > 0;
 
 // ----- 27: what is sent, all of it, before the research can start
 export function previewView(p: Preview, deviceName: string) {

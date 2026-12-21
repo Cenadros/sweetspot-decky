@@ -92,7 +92,8 @@ test("without Claude or consent the game shows nothing about AI, the rest of the
   eq(RS.gameCard(null, null, 0, false, ""), null);
   const c = card({ provider: false })!;
   eq([c.id, c.buttons.length], ["21", 0]);
-  eq(RS.proposalChip({ ...G0, enabled: false, done: { at: "x" } }, false), null, "off hides the proposal chip");
+  eq(RS.proposalChip({ ...G0, enabled: false, done: { at: "x" } }, false)?.t.k, "rs.chip.proposal",
+     "a kept proposal stays named with the research off");
 });
 
 test("the game's card: research starts only from what is sent (27), never from the card", () => {
@@ -180,6 +181,82 @@ test("every rs.* text has both languages and the same values", () => {
     ok(EN.has(k), `${k} missing in en`);
     eq(vars(ES.get(k)!), vars(EN.get(k)!), k);
   }
+});
+
+// ----- Codex review of 82c9a37 (#79): what is used, what is kept, and keeping the screens current
+test("a game whose proposal wouldn't be used offers nothing to spend quota on", () => {
+  const unchecked = RS.gameCard({ available: false, enabled: true, file: true, provider: true, running: false } as any, null, 0, false, "");
+  eq(unchecked, null, "available false: no preview, no start");
+  const checked = card({ available: false, checked: true })!;
+  eq([checked.id, checked.buttons.length], ["22c", 0]);
+  bothLanguages(cardTexts(checked), "22c");
+  // even after a failed attempt, nothing is offered
+  eq(card({ available: false, checked: true }, { ok: false, code: "quota" })!.buttons.length, 0);
+  // a stored proposal that isn't used: named as unused, discardable, no table, no new research
+  const unused = card({ available: false, checked: true, used: false, done: { at: "x" } })!;
+  eq(unused.id, "12u");
+  eq(unused.buttons.map((b) => [b.id, !!b.focus]), [["discard", true]]);
+  eq(RS.proposalChip({ ...G0, used: false, done: { at: "x" } }, false), null);
+  bothLanguages(cardTexts(unused), "12u");
+});
+
+test("proposals kept after turning off: counted, deletable, named on the game, no new research", () => {
+  for (const [s, id] of [[{ provider_available: false, proposals: 2 }, "02k"], [{ proposals: 2 }, "03k"],
+                         [{ legacy_notice: true, legacy_marker: true, proposals: 1 }, "07k"]] as [Partial<RS.Settings>, string][]) {
+    const c = RS.settingsCard({ ...S0, ...s }, date)!;
+    eq(c.id, id);
+    ok(c.buttons.some((b) => b.id === "delete" && !b.disabled), `${id}: delete without consent or Claude Code`);
+    ok(c.kv.some(([k]) => k.k === "rs.k.proposals"), `${id}: the count`);
+    eq(c.buttons.filter((b) => b.focus).length, 1, id);
+    ok(!c.buttons.find((b) => b.id === "delete")!.focus, `${id}: deleting is never where focus lands`);
+    bothLanguages(cardTexts(c), id);
+  }
+  for (const g of [{ enabled: false }, { enabled: false, provider: false }, { enabled: true, provider: false }]) {
+    const c = card({ ...g, done: { at: "x", valid: 3, suggested: 4 } })!;
+    ok(c, JSON.stringify(g));
+    eq(c.buttons.map((b) => b.id), ["table", "discard"], `${JSON.stringify(g)}: no new research`);
+    bothLanguages(cardTexts(c), c.id);
+  }
+  eq(card({ enabled: false, done: { at: "x" } })!.id, "12k");
+});
+
+test("a second research that fails or is cancelled keeps the proposal in force and its discard", () => {
+  const done = { done: { at: "x", valid: 9, suggested: 11 } };
+  for (const [o, box] of [[{ ok: false, code: "cancelled" }, "rs.last.cancelled"], [{ ok: false, code: "revoked" }, "rs.last.cancelled"],
+                          [{ ok: false, code: "quota" }, "rs.err.quota.title"], [{ ok: false, code: "weird" }, "rs.err.provider.title"]] as [RS.Outcome, string][]) {
+    const c = card(done, o)!;
+    eq(c.id, "12", o.code);
+    eq(c.box?.t.k, box, o.code);
+    ok(c.buttons.some((b) => b.id === "discard"), `${o.code}: discard kept`);
+    ok(c.lines.some((l) => l.k === "rs.game.previousKept"), o.code);
+    bothLanguages(cardTexts(c), `12/${o.code}`);
+  }
+  // while the second one runs, the card says the previous one stays
+  ok(card({ ...done, running: true, started: 1000 })!.lines.some((l) => l.k === "rs.game.previousKept"));
+});
+
+test("live: another game's research ending frees this one; answers that arrive late are dropped", () => {
+  const B = 2, A = 1, C = 3;
+  const busy = { ...G0, busy_other: A };
+  eq(card({ busy_other: A })!.id, "18");
+  ok(RS.reloadOn(B, busy, A), "A ended while B shows busy: B reloads");
+  ok(RS.reloadOn(B, { ...G0 }, B), "its own");
+  ok(RS.reloadOn(B, { ...G0, running: true }, C), "while running, any change");
+  ok(!RS.reloadOn(B, { ...G0 }, C), "an unrelated game, nothing to do");
+  eq(card({ busy_other: null })!.id, "10", "after the reload B can research");
+  // the running card's minutes move with the clock it is given
+  const run = { running: true, started: 1000 - 120 };
+  eq(RS.gameCard({ ...G0, ...run }, null, 1000, false, "")!.kv[0][1], { k: "rs.v.min", v: { n: 2 } });
+  eq(RS.gameCard({ ...G0, ...run }, null, 1000 + RS.TICK_MS / 1000 * 2, false, "")!.kv[0][1], { k: "rs.v.min", v: { n: 3 } });
+  ok(RS.ticks({ ...G0, running: true }) && RS.ticks(null, { ...S0, running: 1 }) && !RS.ticks({ ...G0 }, S0));
+  // settings: two loads, the older answer arrives last and is dropped
+  const l = RS.latest();
+  const first = l.begin(), second = l.begin();
+  ok(!l.fresh(first) && l.fresh(second));
+  // settings after a research ends: delete enabled again
+  const during = RS.settingsCard({ ...S0, enabled: true, proposals: 1, running: 1 }, date)!;
+  const after = RS.settingsCard({ ...S0, enabled: true, proposals: 2, running: 0 }, date)!;
+  eq([during.buttons[1].disabled, after.buttons[1].disabled], [true, false]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
