@@ -107,6 +107,9 @@ def runs_without_boottime_clock():
         tr = ((r.get("evidence") or {}).get("comparison") or {}).get("trace") or {}
         for k in ("a", "b"):  # when each session was recorded: the clock moves between the two runs
             tr.pop(k, None)
+        for name in ("no_profile", "shortcut"):  # sessions closed during the run carry the time they were saved
+            for row in ((r.get("measure_view") or {}).get(name) or {}).get("rows") or []:
+                row[1] = None
         return r
     eq(strip(NO_BOOT), strip(same), "same results")
 
