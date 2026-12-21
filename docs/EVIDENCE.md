@@ -123,7 +123,102 @@ this rule. A GPU reading is kept only with at least 10 samples.
 2. **Evidence in Measure**: per session, what it was good for (FPS, energy, graphics) and why not, in plain words; and
    the comparable pairs with their trace and confidence ("low: the scene was confirmed by you").
 
-Both need the design round (screens, blind review, owner validation) before any interface change.
+Both need the design round (screens, blind review, owner validation) before any interface change. Proposal:
+[docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments).
+
+## Comparing two power limits: design of the temporary limit and its recovery (not built)
+
+The player-facing name of the controlled trial is "Comparar dos límites de potencia". Its screens are in
+[docs/design/u2](design/u2/README.md) (revision 3, approved with adjustments). Nothing here is implemented: it is
+plan block U2.2 (engine and recovery), then U2.3 (its interface). No screen may promise what this section doesn't
+deliver.
+
+### Product decisions (owner)
+
+- **Second limit:** by default one power step below the first, the step the device supports (`_tdp_step()`), and
+  configurable by the player within the device's allowed range (`tdp_range`), never above the first limit.
+- **Games:** offered for any game whose sessions give useful APU telemetry, graphics readable or not. Readable
+  graphics are checked as in normal sessions (fingerprint unchanged); unreadable ones rely on the player's
+  confirmation (low confidence).
+- **Session 1** stays valid for up to 7 days, and stops earlier on any incompatible change: game build, goal, FPS
+  target, FPS limit, power source, or plugged state of the session.
+- **Restore retries** are controlled (below), with a persistent notice until resolved and a manual way out; a later
+  change by the player or another plugin always wins.
+
+### Trial record, linking and no mixing
+
+- One record per game in `trials.json` (atomic writes, like the other data files): `{id, appid, state, scene?,
+  created, expires, limit_a, limit_b, context{build, goal, target, fps_limit, source, plugged}, session_a?,
+  session_b?, power{original?, owner?, request?, sent_at?, confirmed_at?, read_back?}, restore{...}}`. `id` is a
+  random token: sessions are linked by it, never by the scene name (optional, only for the player).
+  `evidence._key` uses `("trial", id)`; `compare` refuses two sessions with different trial ids, and a trial
+  session is never compared with an ordinary one.
+- One trial per game at a time. A session joins a trial only if that trial's session was armed before the game
+  opened ("Preparar partida N"); opening the game without arming it gives an ordinary session.
+- States: `armed_1`, `active_1`, `armed_2`, `applying`, `active_2`, `restore_pending`, `restore_on_launch`,
+  `restore_failed`, `done`, `cancelled`, `expired`.
+
+### Timing: the same rule in both sessions
+
+- Each session's **valid window** starts when both hold: the game has run 4 minutes (warm-up) and that session's
+  limit has been **confirmed effective** (session 1: the player's current limit read back; session 2: the lower limit
+  read back after Steam's confirmation). Samples before the start are excluded.
+- A session counts with **10 minutes of valid window** and the normal minimums inside it (5 FPS readings, 10 APU
+  readings). The 10-minute notice fires when the valid window reaches 10 minutes. Screens show "tiempo válido N de 10
+  min".
+- The comparison uses **equivalent windows**: the first N minutes of each session's valid window, N being the shorter
+  of the two (at least 10).
+
+### The temporary limit
+
+1. **Before writing, persist.** When session 2 is armed and the game opens: read the effective limit and its owner
+   (Steam per-game profile, steamos-manager, helper, another plugin). Store `original = {value, owner, appid,
+   read_at}` and the request about to be sent (`request = {value, req, appid}`) in the trial record and flush it to
+   disk before any write. If the limit or owner can't be read, or the owner isn't SweetSpot's to change, don't start
+   and say so (the other-plugin case is the manual variant).
+2. **Send, confirm, read back: three different facts.** Sending a request (`sent_at`) proves nothing. Steam's numbered
+   answer to that request (U1's `steam_req`) is the confirmation. Then the effective value is **read back** from the
+   system (`read_back`), never taken from SweetSpot's cache of what it sent. Session 2's window starts only after
+   the read-back shows `limit_b`.
+3. **A write without confirmation may have been applied.** Cancel during `applying`, a lost answer, a plugin restart
+   or a power-off while `applying` all go to recovery, exactly like `active_2`: the record says a write was sent, so
+   the limit may be `limit_b`.
+4. **Recovery** runs on: game close, cancel (any state from `applying` on), another game opening, plugin start with a
+   record in `applying`, `active_2`, `restore_pending` or `restore_on_launch`, and the game's next launch. Steps:
+   read the effective value first;
+   - it is `original` → nothing to write: `done` (confirmed by the read-back);
+   - it is `limit_b` → send `original`, wait for the numbered confirmation, read back; `done` only when the read-back
+     shows `original`;
+   - it is something else → a later change by the player or another plugin: **don't write**; record
+     `restore = {skipped: "changed", value}` and tell the player their value was kept;
+   - it can't be read now (Steam applies the per-game profile only when the game loads) →
+     **`restore_on_launch`**: "Restauración pendiente de abrir el juego". Not a failure, not announced as restored;
+     resolved on the game's next launch by the steps above.
+5. **No closing by timeout.** A missing answer doesn't end recovery as success or failure: the state stays
+   `restore_pending` and is checked again on the next trigger.
+6. **Real refusal** (Steam answers the numbered request with a failure, or the read-back after a confirmation still
+   shows `limit_b`): `restore_failed`, with the original value, the current value if readable, a retry, and the
+   manual way out (Steam's Performance menu for that game, or the per-game profile off). Retries: on every launch of
+   the game and every plugin start, at most once per trigger; after 3 refused attempts the automatic retries stop and
+   only the persistent notice and the manual retry remain. Any later change by the player ends it (respected).
+7. **Unexpected power-off:** on the next start, the record is resolved before anything else (step 4). Session 2
+   doesn't count (cut short). What can be checked is said plainly: the value read now, or that it can only be read
+   when the game opens.
+8. **Limitation:** if the effective value can't be read at all on a device (no read-back path), the trial isn't
+   offered: SweetSpot can't restore safely what it can't verify.
+9. **Power owned by someone else** (Panel de Control or another plugin): SweetSpot never writes. The player sets both
+   limits there; each session counts only if SweetSpot saw the limit (valid observation) with Auto-TDP off, and the
+   result reminds the player to put back their limit and Auto-TDP if they changed them.
+10. **No useful telemetry** (recent sessions without ≥ 10 APU readings): not offered.
+
+### What #73's backend lacks for this (U2.2)
+
+- `trials.json` with the record, states and expiry; linking by id; no mixing in `compare`.
+- Arming before launch; the valid window per session (warm-up and limit confirmation, samples before excluded);
+  equivalent windows in the comparison.
+- Persisting original, owner, game and request before writing; send, confirmation and read-back kept apart;
+  recovery from `applying`; `restore_on_launch`; controlled retries; respecting later changes.
+- Useful-telemetry check before offering; the 10-minute notice; the trial state in `get_game`.
 
 ## Tests
 
