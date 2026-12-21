@@ -1544,7 +1544,7 @@ function Content() {
                     const updated = h.kind === "ses" && h.build && older?.build && older.build !== h.build;
                     const key = `${h.at}|${h.kind}`;
                     const open = openRow === key;
-                    const goalT = h.target ?? (h.preset ? goalFps(h.preset as PresetKey, dev) : null);
+                    const goalT = "goal" in h ? h.target ?? null : h.target ?? (h.preset ? goalFps(h.preset as PresetKey, dev) : null);
                     return (
                       <div key={key} className="aa-sesb">
                       <Focusable onActivate={() => setOpenRow(open ? null : key)} onClick={() => setOpenRow(open ? null : key)}>

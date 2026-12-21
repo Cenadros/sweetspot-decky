@@ -32,14 +32,19 @@ first minutes are menus) and again at the close (`_session_ctx`):
 - the FPS limit and where it comes from (`_fps_limit_now`): `confirmed` (Steam's profile holds it, as Steam said),
   `saved` (a non-Steam shortcut: Steam has no per-game profile for it), `unverified` (saved by an older version, never
   handed to Steam), `pending` (waiting for Steam: never the effective value, never evidence) or `none`;
-- the power source and its effective limit (`_power_now`): Panel de Control (as the panel last saw it, with whether
-  its Auto-TDP is on), Steam's profile (as Steam confirmed it), SweetSpot's helper (as written), or none; a value
+- the power source and its effective limit (`_power_now`): Panel de Control (only while the panel's observation is
+  still valid under U1's contract, with whether its Auto-TDP is on; an old or missing one gives no limit and Auto-TDP
+  unknown, and energy isn't compared: `limit_unknown`, `auto_unknown`), Steam's profile (as Steam confirmed it), SweetSpot's helper (as written), or none; a value
   waiting is `pending`, never effective;
 - whether the console was plugged in;
 - the graphics: `confirmed` (SweetSpot reads the raw values it can write, leaving out the ones the game rewrites
   itself: a fingerprint, and whether they are the goal's; a preset captured from the game's menu is never "the
   goal's"), `opaque` (a settings file it can't interpret: its fingerprint, for the trace), or `unknown` (also when any
   value can't be read).
+
+At the close the context is taken first and only then is Panel de Control's observation made old (the player may
+have moved its limit while playing): the next session needs a new look from the panel. A limitation stays: a change
+made in Panel de Control's own menu during a session, without SweetSpot's panel open, can't be seen.
 
 The context is taken at the first sample past the warm-up while a single game runs (retried on the next sample if it
 fails). A session without it (the plugin reloaded mid-game and the session ended within the warm-up, or two games at
@@ -63,6 +68,12 @@ compared yet. **Observation only**: nothing is learned, proposed or applied from
 - `_learn_context` no longer reads the panel's state: it uses the game's own facts (graphics confirmed at the goal,
   the FPS limit Steam confirmed equal to the target, the learned power limit in effect). The panel's state is still
   sent (`set_panel_state`) for Decky's contract.
+- Graphics evidence never authorises a power change. A session that isn't energy evidence is classified without its
+  watts (it can't be "power"-limited) and records a `false` power vote (`pws`, one per graphics vote); `learn.decide` may lower or raise the watts
+  only when the two sessions it decides on (the last two with a vote, skipping those without one) are both energy
+  evidence. Otherwise the watts stay, and with more watts still available it waits instead of saying the target
+  can't be reached. Graphics votes (`kinds`) keep counting. Covered: too few APU/GPU readings, a limit moved mid-game, pending, unknown, external
+  Auto-TDP (the recommendation persisted is checked end to end).
 - `_learn_from` runs only for sessions that are evidence for learning the graphics. No power reduction is learned
   from a session whose graphics weren't confirmed. An improvement counts as in place (no longer "new") only when such
   a session is learned from. Non-Steam shortcuts (FPS limit saved) and games with an older version's FPS limit
@@ -73,8 +84,15 @@ compared yet. **Observation only**: nothing is learned, proposed or applied from
 
 ## Measure
 
-Averages of APU watts use only the sessions that measured them; without any, no watts and no hours are shown
-(never "0 W"). Sessions with FPS only stay in the history and the FPS averages.
+Each session records the priority and FPS target it was played at (`goal`, `target`), whatever graphics preset was
+applied: a game without a profile, with nothing editable or a shortcut counts in Measure like any other. When either
+changed mid-game the session is attributed to neither (`None`). Older sessions keep counting as before (what Optimize
+applied, else their graphics preset; without a target, the priority's automatic one).
+
+Every average is per metric, over the sessions that have that metric and their own minutes (`_wavg`): APU watts
+over the sessions that measured them; none, and the value is `None` (no watts and no hours shown, never "0 W").
+`get_sessions` (per preset and per priority and target), the update regression check and the evidence all follow
+this rule. A GPU reading is kept only with at least 10 samples.
 
 ## Screens, to design (not built)
 

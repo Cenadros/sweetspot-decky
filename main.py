@@ -1203,22 +1203,48 @@ def _timeline(appid: int, sessions: list) -> list:
     return items[:12]
 
 
+def _wavg(rows: list, key: str) -> float | None:
+    """Minutes-weighted average of one metric over the sessions that have it (each with its own minutes); None when
+    none has it, never zero."""
+    have = [r for r in rows if isinstance(r.get(key), (int, float)) and isinstance(r.get("min"), (int, float))
+            and r["min"] > 0]
+    m = sum(r["min"] for r in have)
+    return round(sum(r[key] * r["min"] for r in have) / m, 1) if m else None
+
+
+def _rec_goal(r: dict) -> str | None:
+    """The priority a session was played at: recorded since U2 (None when it changed mid-game: ambiguous, never
+    attributed); for older sessions, what Optimize applied, or its graphics preset."""
+    if "goal" in r:
+        return optimal.GOAL_OF_PRESET.get(r["goal"], r["goal"]) if r["goal"] else None
+    g = r.get("opt") or r.get("preset")
+    return optimal.GOAL_OF_PRESET.get(g) if g else None
+
+
+def _rec_target(r: dict, goal: str | None) -> int | None:
+    """The FPS target it was played at: recorded (None when it changed mid-game); older sessions without one count
+    at their priority's automatic target."""
+    if "target" in r and (r["target"] or "goal" in r):  # since U2 a None target means it changed mid-game
+        try:
+            return int(r["target"]) if r["target"] else None
+        except (TypeError, ValueError):
+            return None
+    return _goal_fps(goal) if goal else None  # older sessions without one (or 0): the priority's automatic target
+
+
 def _session_group(sessions: list, goal: str, fps: int) -> dict:
     """The sessions played at a priority and FPS target (older ones without a target count at the priority's
     automatic FPS): minutes-weighted averages and each session's FPS, oldest first (the last 8)."""
-    rows = [r for r in sessions if r.get("min") and not r.get("mixed")
-            and optimal.GOAL_OF_PRESET.get(r["preset"], r["preset"]) == goal
-            and int(r.get("target") or _goal_fps(goal)) == int(fps)]
+    rows = [r for r in sessions if isinstance(r, dict) and r.get("min") and not r.get("mixed")
+            and _rec_goal(r) == goal and _rec_target(r, goal) == int(fps)]
     m = sum(r["min"] for r in rows)
     on_bat = [r for r in rows if r.get("bat") is not None and r["min"] >= 5]
     mb = sum(r["min"] for r in on_bat)
     return {"n": len(rows), "min": m,
             # measured battery use, whole device (screen included): % per hour over the sessions played on battery
             "pct_h": round(sum(r["bat"] for r in on_bat) * 60 / mb, 1) if mb and sum(r["bat"] for r in on_bat) > 0 else None,
-            "fps": round(sum(r["fps"] * r["min"] for r in rows) / m, 1) if m else None,
-            # APU watts over the sessions that measured them (a session with FPS only has none)
-            "w": (lambda ws: round(sum(r["w"] * r["min"] for r in ws) / sum(r["min"] for r in ws), 1)
-                  if ws and sum(r["min"] for r in ws) else None)([r for r in rows if r.get("w") is not None]),
+            "fps": _wavg(rows, "fps"),
+            "w": _wavg(rows, "w"),  # APU watts over the sessions that measured them (FPS-only ones have none)
             "rows": [{"at": r["at"], "fps": r["fps"]} for r in sorted(rows, key=lambda r: r["at"])[-8:]]}
 
 
@@ -1254,10 +1280,7 @@ def _regression(sessions: list):
             continue
         def agg(b):
             rs = [r for r in lst if r["build"] == b]
-            m = sum(r["min"] for r in rs)
-            ws = [r for r in rs if r.get("w") is not None]
-            mw = sum(r["min"] for r in ws)
-            return m, (sum(r["fps"] * r["min"] for r in rs) / m if m else 0), (sum(r["w"] * r["min"] for r in ws) / mw if mw else None)
+            return sum(r.get("min") or 0 for r in rs), _wavg(rs, "fps") or 0, _wavg(rs, "w")
         m0, f0, w0 = agg(builds[-2])
         m1, f1, w1 = agg(builds[-1])
         if m0 >= 10 and m1 >= 10 and f1 < f0 * 0.9:
@@ -2211,7 +2234,7 @@ def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal
     if verdict is None:
         return None
     gt.pop("check", None)
-    gt["kinds"], gt["fpss"] = [], []
+    gt["kinds"], gt["fpss"], gt["pws"] = [], [], []
     if verdict == "pass":
         gt["checked"] = True  # the graphics do limit it: later steps aren't checked
         return None
@@ -2578,9 +2601,13 @@ def _power_now(appid: int, backend: str | None) -> dict:
     waiting is pending, never the effective one."""
     last = _get_last(appid) or {}
     if _panel_active():
-        pw = ((last.get("obs") or {}).get("power") or {})
-        return {"source": "panel", "limit": pw.get("current") if pw.get("backend") == "panel" else None,
-                "auto": pw.get("auto"), "pending": False}
+        # only an observation still valid (U1's contract: same goal, FPS target and epoch, Panel de Control on);
+        # an old one says nothing about the limit or Auto-TDP now
+        goal = _game_goal(appid)
+        pw = (_obs_valid(last.get("obs") or {}, backend, _obs_ctx(appid, goal, last)).get("power") or {})
+        if pw.get("backend") != "panel" or pw.get("current") is None:
+            return {"source": "panel", "limit": None, "auto": None, "pending": False}
+        return {"source": "panel", "limit": pw.get("current"), "auto": pw.get("auto"), "pending": False}
     if backend == "steamos-manager":
         pend, st = last.get("steam_pending") or {}, last.get("steam") or {}
         if "watts" in pend:
@@ -2778,8 +2805,8 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     # (graphics, power) is block 03's: until then they are called sessions at this goal and target, nothing more
     def whole_here(r) -> bool:
         try:
-            return ((r.get("goal") or r.get("preset")) == goal and not r.get("mixed") and bool(r.get("target"))
-                    and int(r["target"]) == rec_fps and float(r.get("min") or 0) >= MIN_SESSION_S // 60)
+            return (_rec_goal(r) == goal and not r.get("mixed") and "target" in r and _rec_target(r, goal) == rec_fps
+                    and float(r.get("min") or 0) >= MIN_SESSION_S // 60)
         except (TypeError, ValueError, AttributeError):
             return False  # an unreadable row from an older version: not counted
     rows = (_sessions_all() if sessions_all is None else sessions_all).get(str(appid))
@@ -4233,7 +4260,10 @@ class Plugin:
             await asyncio.to_thread(_update_tune, appid, goal, lambda g: g.pop("new", None), rec.get("target"))
         dev = device.detect()
         lo, hi = dev["tdp_range"]
-        kind = learn.classify(rec, rec.get("target"), rec.get("limit"), hi)
+        power_ok = bool(((rec.get("ev") or {}).get("power") or {}).get("ok"))
+        # without energy evidence the watts say nothing: the session can't be "power"-limited
+        kind = learn.classify(rec if power_ok else {**rec, "w": None}, rec.get("target"),
+                              rec.get("limit") if power_ok else None, hi)
         table = await asyncio.to_thread(_optimal_table, appid, goal)
         scales = table.get("scales") or {}
         # Each step starts from what Optimize writes for the goal (a curated preset may differ from the column)
@@ -4261,12 +4291,15 @@ class Plugin:
                 if r["key"] in cal:
                     r["cap"] = not _below(scales.get(r["key"]), r["optimal"], cal[r["key"]])
         lower = _fps_lower(rec.get("target") or 0)
+        # Graphics learning doesn't authorise a power change: only a session that is evidence for energy (valid APU
+        # telemetry, effective limit known and unchanged) may vote for one (plan U2)
+        power_ev = bool(((rec.get("ev") or {}).get("power") or {}).get("ok"))
         ctx = {"limit": rec.get("limit"), "min_w": lo, "max_w": hi, "step_w": _tdp_step(), "rows": rows,
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
             if rec.get("build") and gt.get("build") != rec["build"]:
-                gt["kinds"], gt["fpss"], gt["build"] = [], [], rec["build"]  # an update can change how the game runs: start over
+                gt["kinds"], gt["fpss"], gt["pws"], gt["build"] = [], [], [], rec["build"]  # an update can change how the game runs: start over
                 for k in ("settled", "check", "cpu_limited", "raised"):
                     gt.pop(k, None)
             if kind in ("ok", "spare"):
@@ -4278,7 +4311,13 @@ class Plugin:
                 return None
             gt["kinds"] = ((gt.get("kinds") or []) + [kind])[-learn.SETTLED_AFTER:]
             gt["fpss"] = ((gt.get("fpss") or []) + [rec.get("fps")])[-learn.SETTLED_AFTER:]
+            pws = list(gt.get("pws") or [])
+            pws = ([False] * (len(gt["kinds"]) - 1 - len(pws)) + pws)[-(len(gt["kinds"]) - 1):] if len(gt["kinds"]) > 1 else []
+            gt["pws"] = (pws + [power_ev])[-learn.SETTLED_AFTER:]  # one per kind (older entries: no evidence)
             ctx["last_raised"] = (gt.get("raised") or [None])[-1]
+            # the two sessions decide drops nothing from (a kind) must both be energy evidence to touch the watts
+            deciding = [p for k, p in zip(gt["kinds"], gt["pws"]) if k][-2:]
+            ctx["power"] = len(deciding) == 2 and all(deciding)
             d = learn.decide(gt["kinds"], ctx)
             if not d:
                 return None
@@ -4289,7 +4328,7 @@ class Plugin:
             if d["kind"] == "gfx" and d["steps"] < 0 and gt.get("cpu_limited") and not d.get("undo_raise"):
                 # lowering the graphics was shown not to help: say so instead (and offer the lower FPS step)
                 d = {"kind": "cpu_limited"}
-            gt["kinds"], gt["fpss"] = [], []
+            gt["kinds"], gt["fpss"], gt["pws"] = [], [], []
             if d["kind"] == "power":
                 gt["watts"], gt["new"] = d["watts"], ["watts"]
                 gt["dir"] = "up" if d["watts"] > (rec.get("limit") or 0) else "down"
@@ -4339,6 +4378,12 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
+        # The session's context at the close, while the panel's last observation still holds; then it goes old
+        ctx1 = None
+        try:
+            ctx1 = self._session_ctx(appid)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session context at close {appid}: {e}")
         try:
             if ((_get_last(appid) or {}).get("obs") or {}).get("power", {}).get("backend") == "panel":
                 _obs_stale(appid)  # the player may have moved Panel de Control's limit while playing
@@ -4366,22 +4411,27 @@ class Plugin:
                "at": time.strftime("%Y-%m-%d %H:%M"), "build": ses.get("build"), "tool": ses.get("tool"),
                "situ": ses.get("situ"), "fps_n": len(ses["fps"]), "apu_n": ses.get("apu_n") or 0}
         # What it was played with, past the menus and at the close (block U2): evidence for what, and why not
-        try:
-            rec["ctx0"] = ses.get("ctx0")
-            rec["ctx1"] = self._session_ctx(appid)
-            if not rec.get("target") and rec["ctx1"]:
-                rec["target"] = rec["ctx1"].get("target")
-        except Exception as e:  # noqa: BLE001
-            decky.logger.error(f"Session context at close {appid}: {e}")
+        rec["ctx0"] = ses.get("ctx0")
+        rec["ctx1"] = ctx1
         if ses.get("power_user"):
             rec["power_user"] = True
         if ses.get("trial"):
             rec["trial"] = ses["trial"]
-        if ses.get("gpu_n"):
-            rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])
+        if (ses.get("gpu_n") or 0) >= evidence.MIN_APU_SAMPLES:
+            rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])  # a GPU reading only with enough of them
+        rec["gpu_n"] = ses.get("gpu_n") or 0
         if ses.get("learn"):
             rec.update(ses["learn"])  # goal, FPS target and power limit when played optimized
-        if not rec.get("target") and ses.get("target"):
+        if ctx1:
+            # The priority and FPS target it was played at, whatever graphics preset was applied (a game with no
+            # profile too): the same at the start and at the close, or attributed to neither (None)
+            g0 = (ses.get("ctx0") or {}).get("goal") or ses.get("goal0")
+            t0 = (ses.get("ctx0") or {}).get("target") or ses.get("target0")
+            g1, t1 = ctx1.get("goal"), ctx1.get("target")
+            g0, g1 = (optimal.GOAL_OF_PRESET.get(g, g) if g else g for g in (g0, g1))
+            rec["goal"] = g1 if g1 and g0 == g1 else None
+            rec["target"] = t1 if t1 and t0 == t1 else None
+        elif not rec.get("target") and ses.get("target"):
             rec["target"] = ses["target"]  # the FPS target it was played at, optimized or not (Measure groups by it)
         if ses.get("mixed"):
             rec["mixed"] = True  # its FPS target or limit changed mid-game: listed, but averaged with neither
@@ -4498,15 +4548,13 @@ class Plugin:
             lst = json.loads(SESSIONS.read_text()).get(str(appid), [])
         except Exception:
             lst = []
-        out = {}
+        by: dict = {}
         for r in lst:
-            e = out.setdefault(r["preset"], {"min": 0, "n": 0, "fps": 0.0, "low": 0.0, "w": 0.0})
-            e["min"] += r["min"]; e["n"] += 1
-            for k in ("fps", "low", "w"):
-                e[k] += r[k] * r["min"]
-        for e in out.values():
-            for k in ("fps", "low", "w"):
-                e[k] = round(e[k] / e["min"], 1) if e["min"] else 0
+            if isinstance(r, dict) and r.get("preset"):
+                by.setdefault(r["preset"], []).append(r)
+        # each metric over the sessions that have it: a session with FPS only adds no watts (None, never 0)
+        out = {pk: {"min": sum(r.get("min") or 0 for r in rs), "n": len(rs), "fps": _wavg(rs, "fps"),
+                    "low": _wavg(rs, "low"), "w": _wavg(rs, "w")} for pk, rs in by.items()}
         cur = getattr(self, "_sessions", {}).get(int(appid))
         live = None
         if cur:
@@ -4659,6 +4707,11 @@ class Plugin:
         self._sessions[appid] = {"t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
+        try:  # the priority and FPS target at launch: a session whose context is missing still knows them
+            g0 = _game_goal(appid)
+            self._sessions[appid].update(goal0=g0, target0=_game_fps(appid, g0))
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session goal {appid}: {e}")
         self._steam_sync(appid)
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded

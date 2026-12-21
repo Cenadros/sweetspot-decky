@@ -64,6 +64,18 @@ check("check: under 6 %", learn.check_step(40, [42, 42.2]), "fail")
 check("check: 6 % or more", learn.check_step(40, [42.4, 42.4]), "pass")
 check("check: last two only", learn.check_step(40, [30, 43, 43]), "pass")
 
+# U2: without energy evidence the watts stay, and "can't reach" isn't said while more watts might reach it
+low = [{"key": "shadows", "category": "shadows", "lowest": True, "highest": True}]
+PW = {"limit": 15, "min_w": 7, "max_w": 30, "step_w": 1, "rows": low, "fps_lower": 37}
+check("no energy evidence: spare keeps the watts", learn.decide(["spare", "spare"], {**PW, "power": False,
+      "priority": "bateria"}), None)
+check("energy evidence: spare lowers them", learn.decide(["spare", "spare"], {**PW, "priority": "bateria"}),
+      {"kind": "power", "watts": 14})
+check("no energy evidence: GPU at its lowest waits", learn.decide(["gpu", "gpu"], {**PW, "power": False}), None)
+check("no energy evidence: power-limited waits", learn.decide(["power", "power"], {**PW, "power": False}), None)
+check("at the device's top: can't reach", learn.decide(["gpu", "gpu"], {**PW, "limit": 30, "power": False}),
+      {"kind": "cant_reach", "fps": 37})
+
 S = {"kind": "scale", "order": ["0", "1", "2", "3"], "source": "presets"}
 check("scale down", optimal.shift(S, 2, -1), 1)
 check("scale floor", optimal.shift(S, 0, -1), 0)

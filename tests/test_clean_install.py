@@ -544,6 +544,57 @@ def a_late_or_repeated_answer_from_steam_changes_nothing():
 
 
 @test
+def measure_works_without_watts_and_without_a_profile():
+    """Codex review of #73, 1 and 2: get_sessions with FPS-only sessions (alone, and mixed with measured ones in
+    both orders) never multiplies a missing watt; sessions count at the priority and FPS target they were played at,
+    whatever graphics preset was applied (no profile, nothing editable, a shortcut); a priority changed mid-game is
+    attributed to neither."""
+    for (dev, var), res in R.items():
+        q, tag = res["u2_review"], f"{dev}/{var}"
+        eq(q["no_watts"]["only_fps"], {"preset_w": None, "group_w": None, "group_n": 2, "group_fps": 40.0}, tag)
+        for order in ("fps_then_watts", "watts_then_fps"):
+            eq(q["no_watts"][order], {"preset_w": 12.0, "group_w": 12.0, "group_n": 2, "group_fps": 40.0},
+               f"{tag} {order}: watts over the session that measured them only")
+        for name in ("no_profile", "not_editable", "shortcut"):
+            eq(q["measure"][name], {"goal": ["bateria", "bateria"], "n": 2, "w": 11.0, "fps": True}, f"{tag} {name}")
+        eq(q["measure"]["changed_goal"], {"goal": None, "n": [0, 0]}, tag)
+
+
+@test
+def graphics_evidence_never_authorises_a_power_change():
+    """Codex review of #73, 3: the recommendation persisted after two sessions that reached the target with the GPU
+    at 60 %. Only energy evidence changes the watts; one APU/GPU reading, a limit moved mid-game, pending, unknown or
+    under an external Auto-TDP change nothing about power, while graphics learning keeps its own votes."""
+    for (dev, var), res in R.items():
+        q, tag = res["u2_review"]["votes"], f"{dev}/{var}"
+        v = q["valid"]
+        assert v["power_ev"] and v["watts"] is not None and v["watts"] < 15 and v["new"] == ["watts"], (tag, v)
+        for name in ("one_reading", "changed", "pending", "unknown", "auto_tdp"):
+            x = q[name]
+            eq((x["power_ev"], x["watts"], x["new"]), (False, None, None), f"{tag} {name}")
+            assert x["graphics_ev"] and x["learned"], (tag, name, x)
+        eq(q["one_reading"]["kinds"], [None, None], tag + ": one GPU reading isn't a GPU reading")
+        for name in ("changed", "pending", "unknown", "auto_tdp"):
+            eq(q[name]["kinds"], ["spare", "spare"], f"{tag} {name}: graphics votes kept")
+        eq(q["misaligned"], {"watts": None, "kinds": ["spare", None, "spare"], "pws": [False, True, True]},
+           tag + ": the two sessions decide counts, not the last two")
+
+
+@test
+def panel_power_only_while_its_observation_holds():
+    """Codex review of #73, 4: U1's validity contract for Panel de Control's limit and Auto-TDP."""
+    for (dev, var), res in R.items():
+        q, tag = res["u2_review"]["panel"], f"{dev}/{var}"
+        eq(q["valid"], {"source": "panel", "limit": 12, "auto": False, "pending": False}, tag)
+        eq(q["goal_changed"], {"source": "panel", "limit": None, "auto": None, "pending": False}, tag)
+        eq(q["goal_back"], 12, tag + ": the same setup and epoch again")
+        eq(q["power_written"]["limit"], None, tag + ": a power write makes it old")
+        eq(q["auto_unknown"], "auto_unknown", tag)
+        eq(q["close_order"], {"same": True, "limit": 12, "after": None},
+           tag + ": the close takes the context first, then the observation goes old")
+
+
+@test
 def only_whole_sessions_at_this_target_count():
     """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
     for (dev, var), res in R.items():

@@ -29,6 +29,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - SweetSpot no longer suggests saving power when a game nearly reached its FPS target (55 of 60): only once it
   reaches it.
 - Battery use counts as measured only for a session played unplugged from start to end.
+- Measure counts every session at the priority and FPS target it was played at, also for games without a profile,
+  with nothing editable, or shortcuts; a session whose priority changed mid-game counts at neither.
 
 ### Novedades
 
@@ -53,6 +55,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - SweetSpot ya no propone ahorrar potencia cuando un juego casi alcanza su objetivo de FPS (55 de 60): solo cuando lo
   alcanza.
 - El consumo de batería solo cuenta como medido en partidas jugadas sin enchufar de principio a fin.
+- Medir cuenta cada partida en la prioridad y el objetivo de FPS con que se jugó, también en juegos sin perfil, sin
+  ajustes editables o accesos directos; una partida cuya prioridad cambió a mitad no cuenta en ninguna.
 
 ## [0.1.6] - 2026-12-20
 

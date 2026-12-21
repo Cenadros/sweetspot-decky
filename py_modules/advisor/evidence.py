@@ -67,6 +67,8 @@ def power_ok(rec: dict) -> tuple[bool, str | None, str | None]:
         return False, "limit_pending", None
     if pw.get("auto"):
         return False, "auto_tdp", None  # an external Auto-TDP moves the watts itself: measured, never compared
+    if pw.get("source") == "panel" and pw.get("auto") is None:
+        return False, "auto_unknown", None  # Panel de Control's Auto-TDP not known to be off
     if pw.get("limit") is None:
         return False, "limit_unknown", None
     if rec.get("power_user"):
@@ -138,4 +140,3 @@ def compare(a: dict, b: dict) -> dict:
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
                reached=[a["fps"] >= a["target"] * REACHED, b["fps"] >= b["target"] * REACHED])
     return out
-

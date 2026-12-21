@@ -62,7 +62,8 @@ def decide(kinds: list, ctx: dict) -> dict | None:
         return None
     limit, lo, hi, step = ctx.get("limit"), ctx.get("min_w"), ctx.get("max_w"), ctx.get("step_w") or 1
     rows = ctx.get("rows") or []
-    can_up = limit is not None and hi is not None and limit < hi
+    power = ctx.get("power", True)  # False: no energy evidence for these sessions, the watts stay as they are
+    can_up = power and limit is not None and hi is not None and limit < hi
     raised = ctx.get("last_raised")
     if b in ("power", "gpu", "gpu_far") and raised and any(r["key"] == raised for r in rows):
         # Balanced and Image: a miss first takes back the last graphics raise (before more watts or other settings)
@@ -75,13 +76,15 @@ def decide(kinds: list, ctx: dict) -> dict | None:
                 return {"kind": "gfx", "key": r["key"], "steps": -2 if a == b == "gpu_far" else -1}
         if can_up:
             return {"kind": "power", "watts": min(hi, limit + step)}
+        if not power and limit is not None and hi is not None and limit < hi:
+            return None  # more watts might reach it: wait for energy evidence before saying it can't
         return {"kind": "cant_reach", "fps": ctx.get("fps_lower")}
     if b == "cpu":
         return {"kind": "cpu_limited"}
     if b == "spare":
         up = next((r for r in reversed(rows)
                    if r.get("category") not in NEVER_RAISE and not r.get("highest") and not r.get("cap")), None)
-        can_down = limit is not None and lo is not None and limit > lo
+        can_down = power and limit is not None and lo is not None and limit > lo
         if ctx.get("priority") in ("equilibrado", "calidad"):  # Balanced and Image: the image first
             if up:
                 return {"kind": "gfx", "key": up["key"], "steps": 1}
