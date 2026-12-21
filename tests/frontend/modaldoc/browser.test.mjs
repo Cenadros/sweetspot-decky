@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from "node:os";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const NOPROC = process.env.MODALDOC_PROC_ROOT && !existsSync(`${process.env.MODALDOC_PROC_ROOT}/self/stat`);
+const NOPROC = !existsSync(`${process.env.MODALDOC_PROC_ROOT || "/proc"}/self/stat`);
 if (!process.env.MODALDOC_TEST_CHILD) {
   // the parent: this file as is, then as a system without /proc (a fresh process: browser.mjs reads it at load)
   const runs = [{}, { MODALDOC_PROC_ROOT: `${tmpdir()}/modaldoc-no-proc-${process.pid}` }];
