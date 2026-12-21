@@ -101,15 +101,33 @@ def template_names():
 
 
 @test
-def template_folders_below_the_games_own():
-    root = Path("/pfx/drive_c/users/steamuser/AppData/Local")
-    assert discovery.looks_template(root / "Game/Templates/settings.ini", root)
-    assert discovery.looks_template(root / "Game/Backup/2024/settings.ini", root)
-    assert not discovery.looks_template(root / "Old World/settings.ini", root), "the game's own folder"
-    assert not discovery.looks_template(root / "Original War/Config/settings.ini", root)
+def template_folders_only_when_named_so():
+    """A folder counts only when its whole name is a copy's: game, studio and profile folders often hold those
+    words (real layouts: Documents/<Studio>/<Game>, Documents/My Games/<Game>, LocalLow/<Company>/<Game>)."""
+    user = Path("/pfx/drive_c/users/steamuser")
+    for rel in ("AppData/Local/Game/Templates/settings.ini", "AppData/Local/Game/Backup/2024/settings.ini",
+                "AppData/Local/Game/Default Settings/settings.ini", "Documents/Game/backups/config.ini"):
+        assert discovery.looks_template(user / rel, user / rel.split("/")[0]), rel
+    for rel in ("Documents/Larian Studios/Divinity Original Sin 2 Definitive Edition/graphicSettings.lsx",
+                "Documents/My Games/OldWorld/settings.ini", "Documents/My Games/Original War/config.ini",
+                "AppData/LocalLow/Broken Rules/Old Man's Journey/settings.json",
+                "AppData/LocalLow/Erik Asmussen/Factory Town/settings.json",
+                "Documents/Game/Profiles/Default/settings.ini", "Documents/Game/users/default/config.ini",
+                "Documents/Euro Truck Simulator 2/profiles/default/config.cfg",
+                "AppData/Local/Old World/settings.ini"):
+        assert not discovery.looks_template(user / rel, user / rel.split("/")[0]), rel
     install = Path("/common/Game")
-    assert discovery.looks_template(install / "Defaults/settings.ini", install, 0), "install root: no game folder"
-    assert not discovery.looks_template(install / "Config/settings.ini", install, 0)
+    assert discovery.looks_template(install / "Defaults/settings.ini", install)
+    assert not discovery.looks_template(install / "Config/settings.ini", install)
+
+
+@test
+def a_games_own_folder_name_never_hides_its_file():
+    prefix, install = game()
+    f = put(prefix / "drive_c/users/steamuser/Documents/Larian Studios/Divinity Original Sin 2/graphicSettings.ini", INI)
+    for hints in (None, {"files": [f], "patterns": [str(f.parent)], "registry": []}):
+        got, why = both_orders(prefix, install, hints)
+        assert got is not None and got.name == "graphicSettings.ini", (got, why)
 
 
 @test
@@ -330,11 +348,47 @@ def interrupted_anywhere_is_recovered():
 
 
 @test
-def an_unreadable_journal_is_reported_not_guessed():
+def an_unreadable_journal_is_set_aside_not_guessed():
     d = TMP / "badjournal"
     put(d / "journal.json", "{not json")
     eq(filesafe.recover(d / "journal.json")["rolled_back"], False)
-    assert (d / "journal.json").exists()
+    assert not (d / "journal.json").exists() and (d / "journal.failed.json").exists(), "never blocks the game again"
+    eq(filesafe.recover(d / "journal.json"), None)
+
+
+@test
+def recovery_leaves_alone_what_the_player_changed_since():
+    """Interrupted after replacing two files; then the player changes one of them in the game. Recovery undoes the
+    other one only."""
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("replace", n=4, exc=Stop(), after=True):  # a.ini and b.json replaced
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except Stop:
+        pass
+    (d / "a.ini").write_bytes(b"a=player\n")
+    r = filesafe.recover(d / "journal.json")
+    eq(r["rolled_back"], True)
+    eq((d / "a.ini").read_bytes(), b"a=player\n", "the player's change stays")
+    eq((d / "sub/b.json").read_bytes(), b'{"b": 1}', "ours is undone")
+
+
+@test
+def recovery_never_recreates_an_uninstalled_game():
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("replace", n=4, exc=Stop(), after=True):
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except Stop:
+        pass
+    shutil.rmtree(d / "sub")
+    filesafe.recover(d / "journal.json")
+    assert not (d / "sub").exists(), "the uninstalled folder isn't made again"
+    eq((d / "a.ini").read_bytes(), b"a=1\n")
 
 
 @test

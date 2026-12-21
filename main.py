@@ -547,9 +547,11 @@ def _drop_wrong_file(appid: int):
     if not Path(loc["prefix"]).exists() or not _expand(spec["file"], appid).exists():
         return  # uninstalled, or its drive isn't mounted: nothing to compare with
     hints = _hints(appid, loc)
-    best, _ = discovery.choose(discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints), hints, _closes(appid))
-    if (best or {}).get("file") == spec["file"] or not (best or hints["patterns"]):
-        return
+    why = {}
+    best, _ = discovery.choose(discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints), hints, _closes(appid),
+                               why)
+    if (best or {}).get("file") == spec["file"] or not (best or hints["patterns"]) or why.get("reason"):
+        return  # (nothing better: an ambiguous search or only templates keep the file it had)
     decky.logger.info(f"Settings file of {appid} dropped: {spec['file']}")
     for n in (f"{appid}.json", f"{appid}.baseline.json"):
         (DISCOVERED_DIR / n).unlink(missing_ok=True)
@@ -1926,13 +1928,16 @@ def _failed(f: "filesafe.Failed") -> dict:
 
 
 def _never_raises(fn):
-    """A Decky method that touches the game's files returns {ok: False, code: "unexpected"} instead of raising."""
+    """A Decky method that touches the game's files: one at a time per game (an Optimize queued at close and one from
+    the panel share the game's journal), and {ok: False, code: "unexpected"} instead of raising."""
     import functools
 
     @functools.wraps(fn)
     async def wrapper(self, appid, *a, **k):
+        locks = self.__dict__.setdefault("_file_locks", {})
         try:
-            return await fn(self, appid, *a, **k)
+            async with locks.setdefault(int(appid), asyncio.Lock()):
+                return await fn(self, appid, *a, **k)
         except Exception as e:  # noqa: BLE001
             decky.logger.exception(f"{fn.__name__} {appid}: {e}")
             return {"ok": False, "code": "unexpected", "error": tr("err.write.unexpected")}
@@ -2806,9 +2811,7 @@ class Plugin:
         restored copy afterwards (never the oldest one, the original settings)."""
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
-        r = await asyncio.to_thread(_recover, appid)
-        if r and not r["rolled_back"]:
-            return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
+        await asyncio.to_thread(_recover, appid)  # if it can't be undone, going back to a copy is the way out
         stamps = _stamps(appid)
         if stamp not in stamps:
             return {"ok": False, "error": tr("err.noBackups")}
@@ -2843,9 +2846,7 @@ class Plugin:
         appid = int(appid)
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
-        r = await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's copy isn't the one to go back to
-        if r and not r["rolled_back"]:
-            return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
+        await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's own copy goes once it's undone
         opt = [s for s in _stamps(appid) if (_manifest(appid, s).get("kind") or "optimize") == "optimize"]
         if not opt:
             return {"ok": False, "error": tr("err.noBackups")}
@@ -3994,7 +3995,9 @@ class Plugin:
                 (LEARN_DIR / f"{appid}.closes").write_text(str(_closes(appid) + 1))
             res = await asyncio.to_thread(discovery.learn, before, prefix, loc["install_dir"], True)
             # a file the game changed while playing is its own, if it really holds graphics settings
-            best = next((c for c in res if not discovery.is_weak(c)), None)
+            # (a copy the game refreshes on its own, a template or backup, isn't its settings: only Learn, where the
+            # player changes the graphics on purpose, may show that such a file is the one in use)
+            best = next((c for c in res if not discovery.is_weak(c) and not c.get("template")), None)
             if not best:
                 hints = await asyncio.to_thread(_hints, appid, loc)
                 found = await asyncio.to_thread(discovery.discover, prefix, loc["install_dir"], hints)
@@ -4046,6 +4049,15 @@ class Plugin:
                     _learn_restore(a)
         except Exception as e:
             decky.logger.error(f"Restoring after an interrupted learning run: {e}")
+        try:
+            # a write to a game's files cut short (the plugin or the console stopped): undone now if the game is closed,
+            # else before the next Optimize or Restore of that game
+            for f in BACKUP_DIR.glob("*/journal.json") if BACKUP_DIR.exists() else []:
+                a = int(f.parent.name)
+                if a not in running:
+                    await asyncio.to_thread(_recover, a)
+        except Exception as e:
+            decky.logger.error(f"Recovering an interrupted write: {e}")
         try:
             # graphics queued by Optimize for a game that closed while the plugin wasn't running
             for f in APPLIED_DIR.glob("*.last.json") if APPLIED_DIR.exists() else []:

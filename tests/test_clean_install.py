@@ -234,6 +234,23 @@ def a_failed_write_leaves_everything_as_it_was():
 
 
 @test
+def a_journal_that_cant_be_recovered_never_blocks_the_game():
+    """Unreadable journal: the first Optimize reports it (code interrupted) and sets it aside, the next works, and
+    Restore goes back to the player's settings."""
+    for (dev, var), res in R.items():
+        eq(res["partial"]["unreadable_journal"], {"first": "interrupted", "second_ok": True, "journal_left": False,
+                                                  "set_aside": True, "restore_ok": True, "identical": True},
+           f"{dev}/{var}")
+
+
+@test
+def operations_on_one_game_run_one_at_a_time():
+    for (dev, var), res in R.items():
+        eq(res["partial"]["concurrent"], {"ok": [True, True], "journal_left": False, "new_copies": 2,
+                                          "identical": True}, f"{dev}/{var}")
+
+
+@test
 def an_interrupted_write_is_recovered():
     """00B: stopped after replacing the game's file: the journal stays; recovery puts the file back and removes the
     operation's own copy, so Restore never targets it."""

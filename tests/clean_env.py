@@ -402,6 +402,26 @@ async def partial(p):
     out["interrupted"]["copies_after_recovery_same"] = copies == [c["stamp"] for c in m._backup_list(a)]
     out["interrupted"]["after_recovery_identical"] = f.read_bytes() == original
     out["interrupted"]["journal_after_recovery"] = m._journal(a).exists()
+    # Interrupted, and the journal can't be read: Optimize says so once, Restore still goes back to the copy
+    await attempt("interrupted_again", optimize, kind="interrupt")
+    m._journal(a).write_text("{not json")
+    r = await p.apply_graphics(a, "bateria")
+    r2 = await p.apply_graphics(a, "bateria")
+    out["unreadable_journal"] = {"first": r.get("code"), "second_ok": bool(r2.get("ok")),
+                                 "journal_left": m._journal(a).exists(),
+                                 "set_aside": (m._journal(a).parent / "journal.failed.json").exists()}
+    r = await p.restore_last(a)
+    r = r if not r.get("ok") else await p.restore_last(a)  # the second Optimize's copy, then the interrupted one's
+    out["unreadable_journal"]["restore_ok"] = bool(r.get("ok"))
+    out["unreadable_journal"]["identical"] = f.read_bytes() == original
+    # Two operations on the same game at once (an Optimize queued at close and one from the panel)
+    copies = len(m._backup_list(a))
+    rs = await asyncio.gather(p.apply_graphics(a, "bateria"), p.apply_graphics(a, "equilibrado"))
+    out["concurrent"] = {"ok": [bool(x.get("ok")) for x in rs], "journal_left": m._journal(a).exists(),
+                         "new_copies": len(m._backup_list(a)) - copies}
+    for _ in rs:
+        await p.restore_last(a)
+    out["concurrent"]["identical"] = f.read_bytes() == original
     # A restore that fails: the optimized file stays, and so does the copy to go back to
     r = await p.apply_graphics(a, "bateria")
     out["restore_target"] = bool(r.get("ok"))

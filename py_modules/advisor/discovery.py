@@ -55,10 +55,13 @@ REG_SYSTEM = re.compile(
 MAX_SIZE = 512 * 1024
 
 # A copy the game ships or keeps aside, not the file it reads and writes: defaults, templates, examples, backups.
-# Matched as whole words of the name (DefaultSettings, settings_template, config.example) or of a folder under the
-# game's own one (Templates/, Backup/).
+# Matched as whole words of the file's name (DefaultSettings, settings_template, config.example). A folder counts only
+# when its whole name says so (Templates/, Backup/, Defaults/): words inside a folder name are too often the game's or
+# studio's own ("Divinity Original Sin 2", "Old World") or a profile ("Profiles/Default").
 TEMPLATE_WORDS = {"default", "defaults", "template", "templates", "example", "examples", "sample", "samples",
                   "stock", "factory", "orig", "original", "backup", "backups", "bak", "old", "copy", "dist"}
+TEMPLATE_DIRS = {"template", "templates", "example", "examples", "sample", "samples", "backup", "backups",
+                 "defaults", "default settings", "default config"}
 SAME_TIME_S = 60  # two files written within a minute of each other: their times say nothing about which one is used
 
 
@@ -66,10 +69,9 @@ def _words(name: str) -> set:
     return {w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name)}
 
 
-def looks_template(path, root=None, skip: int = 1) -> bool:
-    """A default, template, example or backup copy, by its name or, given the search root, by a folder between the
-    root and the file. skip: folders under the root that don't count (the game's or studio's folder in AppData or
-    Documents, whose name is the game's own: "Old World", "Original War")."""
+def looks_template(path, root=None, skip: int = 0) -> bool:
+    """A default, template, example or backup copy: by its name or, given the search root, by a folder between the
+    root and the file named only that (skip: folders right under the root that don't count)."""
     p = Path(path)
     if _words(p.stem) & TEMPLATE_WORDS:
         return True
@@ -79,7 +81,7 @@ def looks_template(path, root=None, skip: int = 1) -> bool:
         parts = p.relative_to(root).parts[skip:-1]
     except ValueError:
         return False
-    return any(_words(x) & TEMPLATE_WORDS for x in parts)
+    return any(re.sub(r"[\s_\-.]+", " ", x).strip().lower() in TEMPLATE_DIRS for x in parts)
 
 
 def is_gfx(key: str) -> bool:
@@ -353,8 +355,8 @@ def _root_of(p: Path, prefix: Path, install_dir):
             continue
         if install_dir and Path(root) == Path(install_dir):
             return root, 0, "install"
-        return root, 1, "user"
-    return None, 1, None
+        return root, 0, "user"
+    return None, 0, None
 
 
 def search_roots(prefix: Path, install_dir):
