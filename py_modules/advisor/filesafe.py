@@ -280,8 +280,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     try:
         record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths], "owner": _owner(),
                   "written": {str(p): _digest(src) for p, src in targets.items()},
-                  "meta": {str(p): None if b is None else base64.b64encode(b).decode()
-                           for p, b in (meta or {}).items()}}
+                  "meta": _b64(meta)}
         _write_journal(journal, {**record, "state": "staging"})
         for path, src in targets.items():
             if src is not None:
@@ -325,21 +324,88 @@ def done(bdir: Path, journal: Path) -> bool:
     return promote(bdir) and _quiet(journal.unlink, True)
 
 
-def _put_meta(meta: dict) -> list:
-    """The records as they were before the operation. → those that couldn't be put back."""
-    bad = []
+def _b64(d: dict) -> dict:
+    return {str(p): None if b is None else base64.b64encode(b).decode() for p, b in (d or {}).items()}
+
+
+def _unb64(v):
+    return None if v is None else base64.b64decode(v.encode(), validate=True)
+
+
+def recorded(journal: Path, after: dict):
+    """The operation's records as it wrote them ({path: bytes or None}), kept in its journal before done(): recovery
+    then undoes only what still holds them, never what was written to the records since (a goal, an FPS limit)."""
+    j = json.loads(journal.read_text())
+    _write_journal(journal, {**j, "meta_after": _b64(after)})
+
+
+_ABSENT = object()
+
+
+def _merge(before: bytes | None, after: bytes | None, cur: bytes | None):
+    """The record with this operation's changes undone and anything changed since kept. → (bytes or None (absent),
+    kept_later: bool) or None when it can't be told (not JSON objects): left as it is."""
+    def obj(b):
+        if b is None:
+            return {}
+        v = json.loads(b)
+        if not isinstance(v, dict):
+            raise ValueError("not an object")
+        return v
+    try:
+        B, A, C = obj(before), obj(after), obj(cur)
+    except ValueError:
+        return None
+    out, kept = dict(C), False
+    for k in set(A) | set(B):
+        if C.get(k, _ABSENT) == A.get(k, _ABSENT):
+            if k in B:
+                out[k] = B[k]
+            else:
+                out.pop(k, None)
+        elif A.get(k, _ABSENT) != B.get(k, _ABSENT):
+            kept = True  # changed by the operation, then again since: the later value stays
+    if before is None and not out:
+        return None, kept
+    return (before if out == B else json.dumps(out).encode()), kept
+
+
+def _put_meta(meta: dict, after: dict | None) -> tuple:
+    """The records as they were before the operation, keeping what was written to them since. after: as the
+    operation wrote them (None: it stopped before recording them all; whatever differs then is taken as its own).
+    → (records that couldn't be put back, records where a later change was kept)."""
+    bad, kept = [], []
     for p, b in (meta or {}).items():
         path = Path(p)
         try:
-            if b is None:
-                IO.unlink(path) if path.exists() else None
+            before = _unb64(b)
+            try:
+                cur = path.read_bytes()
+            except FileNotFoundError:
+                cur = None
+            if cur == before:
+                continue
+            aft = _unb64(after[p]) if after is not None and p in after else _ABSENT
+            if aft is _ABSENT or cur == aft:
+                target = before
+            else:
+                m = _merge(before, aft, cur)
+                if m is None:
+                    kept.append(p)
+                    continue
+                target, later = m
+                if later:
+                    kept.append(p)
+            if target is None:
+                if path.exists():
+                    IO.unlink(path)
             else:
                 tmp = path.with_name(path.name + ".sweetspot-tmp")
-                IO.write_bytes(tmp, base64.b64decode(b))
+                IO.write_bytes(tmp, target)
                 IO.replace(tmp, path)
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError):
             bad.append(p)
-    return bad
+    return bad, kept
 
 
 def back_targets(bdir: Path) -> dict:
@@ -382,7 +448,7 @@ def set_aside(journal: Path, why: str = "failed") -> Path:
 WAIT_DAYS = 30  # a journal waiting for a folder that's gone (a card not mounted): set aside after this long
 
 
-def recover(journal: Path, records: bool = True) -> dict | None:
+def recover(journal: Path) -> dict | None:
     """An operation that didn't end: the files still holding what it wrote go back to the copy taken before it, and
     its temporary files go. Never raises. → None (nothing pending) or {"copy", "own_copy", "rolled_back", "clean",
     "waiting", "state", "result"}:
@@ -393,11 +459,10 @@ def recover(journal: Path, records: bool = True) -> dict | None:
       journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later.
     Anything else that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal
     aside: the copy stays, Restore can go back to it.
-    The records the journal holds (meta) go back too, once files were replaced. An undo cut short is finished by the
-    next recover(): the journal stays until everything is back, and running it again changes nothing. A record
-    that can't be put back is a failure: never reported as rolled back.
-    records False: a waiting journal tried again; its records went back the first time (later operations may have
-    recorded since)."""
+    The records the journal holds (meta) go back too, once the files are back: only what the operation wrote to
+    them (meta_after) is undone, anything written since is kept (like a file the player changed: not clean). An undo
+    cut short is finished by the next recover(): the journal stays until everything is back, and running it again
+    changes nothing. A record that can't be put back is a failure: never reported as rolled back."""
     if not journal.exists():
         return None
     try:
@@ -405,6 +470,11 @@ def recover(journal: Path, records: bool = True) -> dict | None:
         paths = [Path(p) for p in j["files"]]
         bdir = Path(j["copy"])
         written = j.get("written")
+        meta, meta_after = j.get("meta") or {}, j.get("meta_after")
+        for d in (written, meta, meta_after):  # a journal not as written: never acted on
+            if d is not None and not (isinstance(d, dict) and all(
+                    isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in d.items())):
+                raise TypeError("malformed journal")
     except (OSError, ValueError, KeyError, TypeError):
         set_aside(journal)
         return {"copy": None, "own_copy": False, "rolled_back": False, "clean": False, "waiting": False,
@@ -415,9 +485,24 @@ def recover(journal: Path, records: bool = True) -> dict | None:
         r = {"restored": [], "as_copy": [str(p) for p in paths], "changed": [], "missing": [], "failed": []}
         for p in paths:
             _quiet(tmp_of(p).unlink, True)
-    bad_meta = _put_meta(j.get("meta")) if records and j.get("state") == "replacing" else []
-    if bad_meta:
+    # the records go back once the files are back (or the player's): never while a file still holds what was
+    # written and can't be put back, so files and records keep telling the same story
+    if j.get("state") == "replacing" and not (r["failed"] or r["missing"]):
+        bad_meta, kept = _put_meta(meta, meta_after)
         r["failed"] = r["failed"] + [f"record {p}" for p in bad_meta]
+        r["changed"] = r["changed"] + [f"record {p}" for p in kept]
+    elif r["missing"] and not r["failed"] and meta and meta_after is None:
+        # waiting: what the records hold now is the operation's (or as before); later operations' changes to them
+        # are then kept when it is tried again
+        cur = {}
+        for p in meta:
+            try:
+                cur[p] = Path(p).read_bytes()
+            except FileNotFoundError:
+                cur[p] = None
+            except OSError:
+                pass
+        _quiet(_write_journal, journal, {**j, "meta_after": _b64(cur)})
     waiting = bool(r["missing"]) and not r["failed"]
     rolled_back = not (r["failed"] or r["missing"])
     aside = None
@@ -447,7 +532,7 @@ def recover_waiting(folder: Path) -> list:
             IO.replace(w, pending)
         except OSError:
             continue
-        r = recover(pending, records=False)
+        r = recover(pending)
         if r and r["waiting"] and old and r["aside"]:
             set_aside(Path(r["aside"]))  # waited long enough: the copy stays for Restore
         out.append(r)

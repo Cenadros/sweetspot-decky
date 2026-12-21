@@ -721,7 +721,7 @@ async def after_write(p):
     before, listed = f.read_bytes(), m._stamps(a)
     real_save, real_put = m._save_applied, m.filesafe._put_meta
     m._save_applied = lambda *x, **k: (_ for _ in ()).throw(OSError(5, "boom"))
-    m.filesafe._put_meta = lambda meta: list(meta or {})
+    m.filesafe._put_meta = lambda meta, after: (list(meta or {}), [])
     try:
         r = await p.apply_graphics(a, "equilibrado")
     finally:
@@ -828,7 +828,7 @@ async def transaction(p):
     finally:
         fs.done = real_done
     real_put = fs._put_meta
-    fs._put_meta = lambda meta: (_ for _ in ()).throw(Stop())
+    fs._put_meta = lambda *x: (_ for _ in ()).throw(Stop())
     try:
         m._recover(a)
     except Stop:
@@ -866,7 +866,7 @@ async def transaction(p):
         pass
     finally:
         fs.done = real_done
-    fs._put_meta = lambda meta: list(meta or {})
+    fs._put_meta = lambda meta, after: (list(meta or {}), [])
     try:
         r1 = m._recover(a)
     finally:

@@ -626,6 +626,81 @@ def records_go_back_with_the_files_and_only_once():
     assert (bdir / "manifest.json").exists(), "the copy is listed for Restore"
 
 
+def recorded_op(d, targets, bdir, rec, before, after):
+    """An operation written and recorded (rec: before → after), stopped before done()."""
+    rec.write_bytes(before)
+    filesafe.backup(bdir, list(targets), {})
+    filesafe.commit(targets, bdir, d / "journal.json", meta={str(rec): before}, finish=False)
+    rec.write_bytes(after)
+    filesafe.recorded(d / "journal.json", {str(rec): after})
+
+
+@test
+def only_what_the_operation_recorded_is_undone():
+    """Written to the records since (a goal, an FPS limit): kept, and the operation's own changes undone (clean). A
+    key the operation set and something changed again since: the later value stays (not clean). Again: nothing."""
+    d, targets, state = files3()
+    rec = d / "last.json"
+    recorded_op(d, targets, d / "copies/1", rec, b'{"preset": "calidad", "goal": "g1"}',
+                b'{"preset": "bateria", "goal": "g1", "total": 5}')
+    rec.write_bytes(b'{"preset": "bateria", "goal": "g2", "total": 5, "fps_cap": 40}')
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"]), (True, True))
+    eq(json.loads(rec.read_bytes()), {"preset": "calidad", "goal": "g2", "fps_cap": 40})
+    eq(filesafe.recover(d / "journal.json"), None)
+    d, targets, state = files3()
+    rec = d / "last.json"
+    recorded_op(d, targets, d / "copies/1", rec, b'{"preset": "calidad"}', b'{"preset": "bateria", "total": 5}')
+    rec.write_bytes(b'{"preset": "bateria", "total": 7}')
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"], json.loads(rec.read_bytes())), (True, False, {"preset": "calidad", "total": 7}))
+    d, targets, state = files3()
+    rec = d / "last.json"
+    recorded_op(d, targets, d / "copies/1", rec, b'{"preset": "calidad"}', b'{"preset": "bateria"}')
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"], rec.read_bytes()), (True, True, b'{"preset": "calidad"}'), "untouched since")
+
+
+@test
+def records_stay_while_a_file_cant_go_back():
+    """A file that can't be put back (unreadable) or whose folder is gone: the records keep saying what is on disk.
+    Tried again after later operations recorded: their changes are kept."""
+    if os.geteuid() == 0:
+        return
+    d, targets, state = files3()
+    rec = d / "last.json"
+    recorded_op(d, targets, d / "copies/1", rec, b'{"preset": "calidad"}', b'{"preset": "bateria"}')
+    (d / "sub").chmod(0o600)
+    try:
+        r = filesafe.recover(d / "journal.json")
+    finally:
+        (d / "sub").chmod(0o755)
+    eq((r["rolled_back"], rec.read_bytes()), (False, b'{"preset": "bateria"}'))
+    d, targets, state = files3()
+    rec = d / "last.json"
+    recorded_op(d, targets, d / "copies/1", rec, b'{"preset": "calidad"}', b'{"preset": "bateria"}')
+    shutil.move(d / "sub", d / "sub.away")  # the card isn't mounted
+    r = filesafe.recover(d / "journal.json")
+    eq((r["waiting"], rec.read_bytes()), (True, b'{"preset": "bateria"}'))
+    rec.write_bytes(b'{"preset": "equilibrado", "goal": "g"}')  # a later Optimize recorded
+    shutil.move(d / "sub.away", d / "sub")
+    r = filesafe.recover_waiting(d)[0]
+    eq((r["rolled_back"], json.loads(rec.read_bytes())), (True, {"preset": "equilibrado", "goal": "g"}))
+
+
+@test
+def a_malformed_journal_is_set_aside():
+    for bad in ([1, 2], {"x": 3}, "text"):
+        d, targets, state = files3()
+        bdir = d / "copies/1"
+        filesafe.backup(bdir, list(targets), {})
+        filesafe.commit(targets, bdir, d / "journal.json", finish=False)
+        j = json.loads((d / "journal.json").read_text())
+        (d / "journal.json").write_text(json.dumps({**j, "meta": bad}))
+        r = filesafe.recover(d / "journal.json")
+        eq((r["state"], (d / "journal.json").exists()), ("unreadable", False), repr(bad))
+
+
 @test
 def done_confirms_and_ends():
     d, targets, state = files3()

@@ -1944,7 +1944,9 @@ def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
     found = []
-    for r in [filesafe.recover(_journal(appid)), *filesafe.recover_waiting(_journal(appid).parent)]:
+    with _LAST_LOCK:  # the records go back too: not while the watcher updates them
+        pending = [filesafe.recover(_journal(appid)), *filesafe.recover_waiting(_journal(appid).parent)]
+    for r in pending:
         if not r:
             continue
         decky.logger.info(f"Interrupted write of {appid}: {r}")
@@ -2000,13 +2002,15 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     try:
         if record:
             record()
+            filesafe.recorded(journal, {str(k): v for k, v in _records(appid).items()})
         if filesafe.done(bdir, journal):
             return stamp
         why = "the copy or the journal couldn't be recorded"
     except Exception as e:  # noqa: BLE001
         why = f"recording: {e}"
     decky.logger.error(f"Operation on {appid} undone ({why})")
-    r = filesafe.recover(journal) or {}
+    with _LAST_LOCK:
+        r = filesafe.recover(journal) or {}
     if r.get("clean"):
         if own:
             shutil.rmtree(bdir, ignore_errors=True)
