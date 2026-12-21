@@ -43,6 +43,7 @@ import * as launchMerge from "./launch";
 import { LabResult, fpsWindows } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
+import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import {
@@ -670,11 +671,18 @@ function Content() {
   // Applies a profile's graphics (if the game is closed) and TDP in one step
   // The game's FPS limit = its target (null removes it)
   const capOk = !!(info as any)?.fps_cap?.available;
-  const doFpsCap = async (fps: number | null) => {
-    if (!capOk) return;
+  // Accepted is not applied: the outcome says whether Steam confirmed this value, will write it when the game opens,
+  // hasn't confirmed it yet with the game open, or refused (src/fpscap.ts)
+  const doFpsCap = async (fps: number | null): Promise<FpsOutcome> => {
+    if (!capOk) return "failed";
     // With Panel's Auto-TDP, never limit below its target: Panel would raise the watts needlessly
     const pt = pdc?.own && pdc.auto ? pdc.targetFps : null;
-    await setFpsCap(appid, fps != null && pt && fps < pt ? pt : fps);
+    const want = fps != null && pt && fps < pt ? pt : fps;
+    return applyFpsCap({
+      setFpsCap,
+      readConfig: async (id) => ((await gameStatus(id)).eval?.config as any)?.fps_limit,
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    }, appid, want, !!info.running);
   };
   // Optimize: graphics (now if the game is closed, at its close if it's open), power limit and FPS limit, at once.
   // apply_graphics keeps a copy of the game's settings first.
@@ -684,7 +692,8 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as string[]);
-    const ok: string[] = [], bad: string[] = [], waits: string[] = [], atOpen: string[] = []; // waits: at the close
+    // waits: at the close; atOpen: at the launch; steam: open, Steam hasn't confirmed it yet
+    const ok: string[] = [], bad: string[] = [], waits: string[] = [], atOpen: string[] = [], steam: string[] = [];
     let why = "";
     try {
       await setGameGoal(appid, preset).catch(() => {});
@@ -712,19 +721,21 @@ function Content() {
         if (r !== "queued") done.power = r ? { ok: true } : { ok: false, reason: "rejected" }; // a wait clears nothing
       }
       if (parts.includes("fps_limit") && capOk) {
-        const r = await doFpsCap(recFps).then(() => true, () => false);
-        (r ? ok : bad).push("fps_limit");
-        done.fps_limit = r ? { ok: true } : { ok: false, reason: "rejected" };
+        const r = await doFpsCap(recFps).catch((): FpsOutcome => "failed");
+        ({ confirmed: ok, open: atOpen, confirm: steam, failed: bad })[r].push("fps_limit");
+        const rec = fpsRecord(r); // a wait records nothing: an earlier failure stays until Steam confirms this one
+        if (rec) done.fps_limit = rec;
       }
       if (Object.keys(done).length) await recordApply(appid, done).catch(() => {});
       const game = appName(appid);
-      if (!ok.length && !bad.length && !waits.length && !atOpen.length) return; // nothing ran: no claim either way
+      if (!ok.length && !bad.length && !waits.length && !atOpen.length && !steam.length) return; // nothing ran
       // what was applied, what failed, then what waits for the game to close or to open: each said once
       const said = [
         ok.length ? t("caps.result.applied", { game, parts: partList(ok) }) : "",
         bad.length ? (ok.length ? t("caps.line.notApplied", { parts: partList(bad) }) : t("caps.result.none", { game, why: why || partList(bad) })) : "",
         waits.length ? t("caps.result.queued", { game, parts: partList(waits) }) : "",
         atOpen.length ? t("caps.result.later", { parts: partList(atOpen) }) : "",
+        steam.length ? t("caps.line.waiting.confirm", { parts: partList(steam) }) : "",
       ].filter(Boolean);
       toaster.toast({ title: "SweetSpot", body: said.join(" ") });
     } finally {

@@ -3890,6 +3890,7 @@ class Plugin:
             return  # non-Steam shortcuts: their profile goes by a 64-bit game id (not handled; see fps_cap)
         last = _get_last(appid) or {}
         pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in ("off", "enable")}
+        pend.pop("req", None)
         pend.update(want)
         mine = self._som_mine(appid)
         if not mine:
@@ -3903,6 +3904,11 @@ class Plugin:
             pend = {"off": True} if last.get("steam") else {}
         elif pend and not last.get("steam"):
             pend["enable"] = True  # first write: Steam creates the game's profile and loads it a moment later
+        if any(k in pend for k in ("watts", "fps", "refresh")):
+            # each request numbered: only Steam's answer to this one (same number, same value) confirms it
+            req = int(last.get("steam_req") or 0) + 1
+            pend["req"] = req
+            _set_last(appid, steam_req=req)
         _set_last(appid, steam_pending=pend)
         self._steam_sync(appid)
 
@@ -3936,15 +3942,31 @@ class Plugin:
                 return True
         last = _get_last(appid) or {}
         pend = dict(last.get("steam_pending") or {})
+        this_req = "req" not in pend or d.get("req") == pend.get("req")  # not an older request's answer
+        if d.get("failed"):
+            # Steam refused the write: the parts stay unapplied (and pending, retried when the game is on screen)
+            if this_req and not d.get("player"):
+                for k, part in (("fps", "fps_limit"), ("watts", "power")):
+                    if k in d:
+                        _op_set(appid, part, "steam_failed")
+            decky.logger.info(f"Steam profile {appid}: write failed {d}")
+            return True
         pend.pop("enable", None)
+        confirmed = []
         if d.get("off"):
             st, pend = {}, {}
         else:
             st = {**(last.get("steam") or {}), **{k: d[k] for k in ("watts", "fps", "refresh") if d.get(k) is not None}}
-            if not d.get("player"):
+            if not d.get("player") and this_req:
                 for k in ("watts", "fps", "refresh"):
                     if k in d and pend.get(k) == d[k]:
                         pend.pop(k)
+                        confirmed.append(k)
+                if not any(k in pend for k in ("watts", "fps", "refresh")):
+                    pend.pop("req", None)
+        for k, part in (("fps", "fps_limit"), ("watts", "power")):
+            if k in confirmed:
+                _op_set(appid, part, None)  # this very request is in Steam's profile: an earlier failure is over
         who = dict(last.get("steam_player") or {})
         if d.get("off"):
             who = {}

@@ -516,6 +516,20 @@ def saved_is_not_written_and_old_data_never_breaks_the_state():
 
 
 @test
+def only_steams_answer_to_this_request_confirms_it():
+    """Codex review of a0f36ee: accepted isn't applied; a refusal stays until Steam confirms a retry of the same value;
+    an older answer, or another value, confirms nothing."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"]["review3"], f"{dev}/{var}"
+        assert q["numbered"] and q["new_number"], tag
+        eq(q["refused"], ["incomplete", "confirm"], tag + ": refused, still requested")
+        eq(q["retry_waiting"], "incomplete", tag + ": a retry waiting doesn't clear the failure")
+        eq(q["old_answer"], ["incomplete", "confirm", False], tag + ": the first request's late answer")
+        eq(q["other_value"], "confirm", tag)
+        eq(q["confirmed"], [True, True, True], tag)
+
+
+@test
 def only_whole_sessions_at_this_target_count():
     """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
     for (dev, var), res in R.items():

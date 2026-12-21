@@ -17,7 +17,8 @@ export type Eval = {
   obs_epoch?: number;
   goal: string;
   caps: Record<Part, Cap> & { measure: Record<string, Cap> };
-  config: Record<string, { matches: boolean | null; applied?: boolean; queued?: boolean }>;
+  config: Record<string, { matches?: boolean | null; applied?: boolean; wait?: "open" | "close" | "confirm" | null;
+    current?: number | null; recommended?: number | null; no_recommendation?: boolean }>;
   state: { code: StateCode; tone: "ok" | "warn" | "bad" | "info" | "muted"; actions: Action[]; lines: Line[];
     summary: { can_change: Part[]; can_measure: string[]; later: Part[]; unknown_measure: boolean } };
   folded: boolean;

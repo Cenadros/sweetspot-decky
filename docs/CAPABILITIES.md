@@ -288,6 +288,13 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
   matches, but is never applied by SweetSpot). A request Steam hasn't written is waiting (`open`, or `confirm` with the
   game open); graphics queued with the game open wait for the `close`; a power limit saved for Panel de Control,
   Steam's profile or SweetSpot's helper waits for the launch until it is written (`native_written` for the helper).
+- Each request to Steam's profile is numbered (`steam_pending.req`); `src/steamperf.ts` answers with that number, and
+  only the answer to the current request with the value requested confirms it and clears an earlier failure of that
+  part. A refused write (`failed`) marks the part as unapplied and keeps it requested. In the panel, Optimize's FPS
+  limit follows `src/fpscap.ts`: `set_fps_cap` only accepts the request; the outcome is confirmed (Steam's profile
+  holds this value, written by SweetSpot), at the launch (game closed), waiting for Steam (game open, not confirmed
+  within 8 s) or failed (`false` or an exception). Only confirmed and failed are recorded, so a retry still waiting
+  never clears an earlier failure. `tests/frontend/fpscap.test.ts` drives that flow with a fake backend.
 - The panel, the library label, the game list and the launch notice run the **same** evaluation. The slow looks
   (Ludusavi's locations, the learning plan) are reused for up to two minutes while the profile and the number of
   closes without a file stay the same, so the list doesn't search every game each time and never sees less than the

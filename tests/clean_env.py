@@ -1008,6 +1008,12 @@ async def surfaces(p, a) -> dict:
     return out
 
 
+async def steam_answer(p, a, d: dict):
+    """Steam's answer as the frontend sends it (src/steamperf.ts): with the number of the request it wrote."""
+    req = ((m._get_last(a) or {}).get("steam_pending") or {}).get("req")
+    return await p.steam_written(a, {**d, **({"req": req} if req is not None else {})})
+
+
 def _detail(ev) -> dict:
     c = ev["config"]
     return {"code": ev["state"]["code"],
@@ -1036,7 +1042,7 @@ async def sequences(p):
     # 2. The game opens: until Steam confirms the write, it still waits; then it is applied
     fake_session(p, i, fps, fps - 5, 60, 0, minutes=1, apu=False)
     out["opened"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
-    await p.steam_written(i, {"fps": fps})
+    await steam_answer(p, i, {"fps": fps})
     out["confirmed"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
     # 3. The player moves Steam's FPS slider: neither matching nor applied by SweetSpot
     await p.steam_written(i, {"player": True, "fps": fps + 10})
@@ -1064,7 +1070,7 @@ async def sequences(p):
     p._sessions.pop(i, None)
     await p._apply_queued(i, goal2)
     out["closed_after"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
-    await p.steam_written(i, {"fps": fps2})
+    await steam_answer(p, i, {"fps": fps2})
     out["all_written"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
     # 8. A failure while queueing stays as an incomplete application, everywhere
     out["queue_bad"] = await p.queue_graphics(i, "not_a_goal")
@@ -1143,6 +1149,35 @@ async def sequences(p):
     after = {k: v[1] for k, v in m._PROBES.items() if k[0] == e}
     rv["fresh_looks_again"] = bool(before) and all(after.get(k, 0) > t0 for k, t0 in before.items())
     out["review2"] = rv
+
+    # Third review: the FPS limit's request, its answer from Steam, a refusal and a retry
+    rv = {}
+    g = IDS["JSON"]
+    await p.set_game_goal(g, "bateria")
+    want = m._game_fps(g, "bateria")
+    fake_session(p, g, want, want - 5, 60, 0, minutes=1, apu=False)
+    await p.set_fps_cap(g, want)
+    req1 = (m._get_last(g) or {}).get("steam_pending", {}).get("req")
+    rv["numbered"] = isinstance(req1, int)
+    await p.steam_written(g, {"failed": True, "fps": want, "req": req1})  # Steam refused the write
+    ev = (await p.get_game(g))["eval"]
+    rv["refused"] = (ev["state"]["code"], ev["config"]["fps_limit"].get("wait"))
+    await p.set_fps_cap(g, want)  # retry: a new request
+    req2 = (m._get_last(g) or {}).get("steam_pending", {}).get("req")
+    rv["new_number"] = req2 != req1
+    await p.record_apply(g, {})  # the panel records nothing while it waits
+    rv["retry_waiting"] = (await p.get_game(g))["eval"]["state"]["code"]
+    await p.steam_written(g, {"fps": want, "req": req1})  # a late answer to the first request
+    c = (await p.get_game(g))["eval"]
+    rv["old_answer"] = (c["state"]["code"], c["config"]["fps_limit"].get("wait"), c["config"]["fps_limit"]["applied"])
+    await p.steam_written(g, {"fps": want + 5, "req": req2})  # this request's number, another value
+    rv["other_value"] = (await p.get_game(g))["eval"]["config"]["fps_limit"].get("wait")
+    await p.steam_written(g, {"fps": want, "req": req2})  # this request, this value
+    c = (await p.get_game(g))["eval"]
+    rv["confirmed"] = (c["state"]["code"] != "incomplete", c["config"]["fps_limit"]["applied"],
+                       "fps_limit" not in m._op_get(g))
+    p._sessions.pop(g, None)
+    out["review3"] = rv
 
     # Sessions: only whole ones at this goal and FPS target count
     sess = m.SESSIONS
