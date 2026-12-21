@@ -11,7 +11,8 @@ WORK=$(mktemp -d)
 OUT=${1:-$WORK/res}
 CHROME=${CHROME:-google-chrome}
 PORT=${PORT:-9347}
-trap 'kill $CH 2>/dev/null || true; rm -rf "$WORK/prof"' EXIT
+CH=
+trap '[ -n "$CH" ] && kill $CH 2>/dev/null; true' EXIT
 cp -r "$HERE/stubs" "$HERE/entry.js" "$HERE/drive.mjs" "$HERE/page.html" "$HERE/tsconfig.json" "$WORK/"
 cp -r "$REPO/src" "$WORK/src" && echo 'export { CSS };' >> "$WORK/src/index.tsx"
 cd "$WORK"
@@ -22,4 +23,11 @@ $CHROME --headless=new --disable-gpu --hide-scrollbars --no-first-run --allow-fi
   --remote-debugging-port=$PORT --user-data-dir="$WORK/prof" about:blank >/dev/null 2>&1 &
 CH=$!
 for i in $(seq 1 100); do node -e "fetch('http://127.0.0.1:$PORT/json/version').then(()=>process.exit(0),()=>process.exit(1))" && break; sleep 0.2; done
-node drive.mjs $PORT "$OUT"
+rc=0
+node drive.mjs $PORT "$OUT" || rc=$?
+# Chrome first, then its profile: removing it while Chrome still writes fails
+kill $CH 2>/dev/null || true
+wait $CH 2>/dev/null || true
+CH=
+rm -rf "$WORK/prof" 2>/dev/null || true
+exit $rc
