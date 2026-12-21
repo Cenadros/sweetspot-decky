@@ -2,7 +2,7 @@
 
 Usa el [plan de implementación](PLAN_OPTIMIZACION.es.md). Se puede trabajar íntegramente en SteamOS. Para combinar equipos, un único agente modifica cada bloque y el otro valida el mismo commit. Antes de intercambiar cambios, revisar en los dos clones la rama, el commit y las modificaciones locales. El ZIP del plan se integra en la raíz del clon. Extraer primero en un directorio temporal, comparar y fusionar archivos existentes, especialmente CLAUDE.md. Conservar la estructura docs/ y tools/. No instalar este ZIP en Decky.
 
-**Orden de sesiones** · 00 → U1 → U2 → U3 → U4 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10. Aplicar la matriz de 09 desde el principio. Si el bloque 00 anterior ya se hizo, completar sus nuevos casos de instalación limpia antes de U1.
+**Orden de sesiones** · 00 → 00B → U1 → U2 → U3 → U4 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10. Aplicar la matriz de 09 desde el principio. Si el bloque 00 anterior ya se hizo, completar sus nuevos casos de instalación limpia antes de U1.
 
 ## Primer mensaje para Claude
 
@@ -19,6 +19,7 @@ Añadir la fila correspondiente al mensaje de continuación. En cada entrega com
 
 | Bloque | Encargo para Claude |
 |---|---|
+| 00B | Protege los archivos del jugador: plantillas y copias nunca elegidas sin evidencia, escrituras de todo o nada con recuperación, errores estructurados. Sin cambios de interfaz. |
 | U1 | Separa las capacidades del backend y del panel. Demuestra los casos sin gráficos, sin límite de FPS y sin acciones posibles. Verifica que no se muestra éxito por ausencia de acciones. |
 | U2 | Separa registro, evaluación energética y aprendizaje gráfico. Compara sesiones controladas con gráficos opacos. Prueba que se conserva la telemetría y que no se reduce potencia ante incertidumbre. |
 | U3 | Compara el contenido del paquete con los requisitos anunciados. Resuelve la diferencia de ia_local con consentimiento explícito o documenta su carácter experimental. Prueba el funcionamiento sin Claude. |

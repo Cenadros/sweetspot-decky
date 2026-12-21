@@ -6,11 +6,13 @@ Steam Deck LCD, no network, no Power Control, no Claude Code, no subprocess. Not
 
 Two kinds of test:
 - @test: behaviour that is required today. A failure is a regression.
-- @known("block", "why"): a defect reproduced at bb44113. The test asserts the behaviour we want; while it fails it is
-  reported as KNOWN and doesn't fail the run. Once it passes the run fails, so the fix is noticed and the test is
-  moved to @test in the block that fixes it.
+- @known("block", "why"): a defect reproduced at bb44113. The test asserts the behaviour we want; while its
+  assertion fails it is reported as KNOWN and doesn't fail the run. Once it passes the run fails (FIXED), so the fix
+  is noticed and the test is moved to @test in the block that fixes it. Any other exception is an ERROR, never a
+  known defect: a broken test can't hide behind one.
 """
 import json
+import os
 import subprocess
 import sys
 import traceback
@@ -28,9 +30,9 @@ EDITABLE = ("INI", "JSON", "Unreal", "Shortcut")
 NOTHING = ("Empty", "Small", "Binary")
 
 
-def _run(dv):
+def _run(dv, env=None):
     r = subprocess.run([sys.executable, str(HERE / "clean_env.py"), *dv], capture_output=True, text=True,
-                       timeout=300, cwd=HERE.parent)
+                       timeout=300, cwd=HERE.parent, env={**os.environ, **(env or {})})
     if r.returncode:
         raise RuntimeError(f"clean_env {dv} failed:\n{r.stderr[-3000:]}")
     return dv, json.loads(r.stdout)
@@ -38,6 +40,8 @@ def _run(dv):
 
 with ThreadPoolExecutor(max_workers=3) as pool:
     R = dict(pool.map(_run, [(d, v) for d in DEVICES for v in VARIANTS]))
+    # The same run without CLOCK_BOOTTIME (macOS has none): the tests' own boot clock stands in for it
+    NO_BOOT = pool.submit(_run, ("rog_ally_x", "dist"), {"SWEETSPOT_TEST_NO_BOOTTIME": "1"}).result()[1]
 
 TESTS = []
 
@@ -90,6 +94,16 @@ def profiles_catalogue_and_index_change_nothing_for_unknown_games():
     not in Git: without it, as in CI, dist has no index either; index_entries says which one ran.)"""
     for dev in DEVICES:
         eq(R[(dev, "bare")]["runs"][0], R[(dev, "dist")]["runs"][0], dev)
+
+
+@test
+def runs_without_boottime_clock():
+    """Tests only: where time.CLOCK_BOOTTIME is missing the suite simulates it, and the results don't change."""
+    eq(NO_BOOT["boottime_simulated"], True, "simulated")
+    same = R[("rog_ally_x", "dist")]
+    eq(same["boottime_simulated"], hasattr(__import__("time"), "CLOCK_BOOTTIME") is False, "native clock here")
+    strip = lambda r: {k: v for k, v in r.items() if k not in ("boottime_simulated", "partial")}  # noqa: E731
+    eq(strip(NO_BOOT), strip(same), "same results")
 
 
 @test
@@ -155,13 +169,118 @@ def native_game_found_without_prefix():
         assert c["detected"], (where, c)
 
 
-@known("U4", "a template (DefaultSettings.ini) with more graphics keys than the game's settings.ini is chosen and "
-            "written: nothing ranks template or default names down")
+@test
 def decoy_files_are_never_written():
+    """00B: a template with more graphics keys than the game's file, a copy in a Templates folder and another game's
+    file: the game's own settings.ini is chosen and only it is written."""
     for where, dev, var, run in every():
         c = run["Decoy"]
-        assert c["decoys_untouched"], (where, c)
-        assert c["file"].endswith("/settings.ini"), (where, c["file"])
+        assert c["decoys_untouched"] and c["file_changed"], (where, c)
+        eq(c["file"], "{user}/AppData/Local/Decoy/settings.ini", where)
+
+
+@test
+def a_template_detected_by_an_earlier_version_is_never_written():
+    for (dev, var), res in R.items():
+        eq(res["legacy_template"], {"ok": False, "code": "template", "error": True, "template_identical": True},
+           f"{dev}/{var}")
+
+
+@test
+def an_earlier_versions_guess_on_a_copy_is_judged_again():
+    """Updating: a guess saved before 00B on a backup or template folder, or on a copy in the install folder, is set
+    aside; the game's own file is written and the copy never."""
+    for (dev, var), res in R.items():
+        u = res["upgrade"]
+        for folder in ("Backup", "Templates", "Config.bak", "Backup_2023"):
+            eq({k: u[folder][k] for k in ("ok", "copy_untouched", "real_written", "aside")},
+               {"ok": True, "copy_untouched": True, "real_written": True, "aside": 1}, f"{dev}/{var} {folder}")
+            eq(u[folder]["file"][-1], "settings.ini")
+            assert u[folder]["file"][0].startswith("Upg"), (dev, var, folder, u[folder]["file"])
+        eq(u["install_copy"], {"file": "{user}/AppData/Local/UpgInstall/settings.ini", "ok": True,
+                               "install_untouched": True}, f"{dev}/{var}")
+
+
+@test
+def updating_keeps_copies_records_and_the_players_choices():
+    for (dev, var), res in R.items():
+        u = res["upgrade"]
+        eq(u["applied_before"], {"applied": True, "copies_kept": True, "restore_ok": True, "backup_back": True},
+           f"{dev}/{var}")
+        eq((u["aprendizaje"], u["manual"]), (["Backup", "settings.ini"],) * 2, f"{dev}/{var}: Learn, manual kept")
+
+
+@test
+def copies_nothing_tells_apart_are_never_chosen_by_order():
+    for (dev, var), res in R.items():
+        eq(res["ambiguity"], {"close": {"spec": None, "code": None, "written": False, "apply": False},
+                              "learn": {"spec": None, "code": "ambiguous", "written": False, "apply": False}},
+           f"{dev}/{var}")
+
+
+@test
+def an_optimize_stopped_at_any_boundary_ends_consistent():
+    """Stopped after its copy, its journal, its files, or its confirmed copy: recovery puts the file back and no new
+    copy is listed; an unconfirmed copy is never Restore's target, goes only when provably unused."""
+    for (dev, var), res in R.items():
+        lc = res["lifecycle"]
+        for where, listed, same, rec in (("after_copy", False, True, False), ("after_journal", False, True, True),
+                                         ("after_files", False, False, True), ("after_confirmed", True, False, True)):
+            got = {k: lc[where][k] for k in ("listed", "file_same", "recovered", "file_back", "new_listed")}
+            eq(got, {"listed": listed, "file_same": same, "recovered": rec, "file_back": True, "new_listed": 0},
+               f"{dev}/{var} {where}")
+        eq({k: lc[k] for k in ("orphans_now", "kept_with_unreadable_journal", "orphans_after", "restore_differs",
+                               "restore_ok")},
+           {"orphans_now": 1, "kept_with_unreadable_journal": True, "orphans_after": 0, "restore_differs": True,
+            "restore_ok": True}, f"{dev}/{var}")
+
+
+@test
+def a_step_after_the_write_failing_undoes_it_or_says_so():
+    for (dev, var), res in R.items():
+        aw = res["after_write"]
+        for step in ("applied", "state"):
+            eq(aw[step], {"code": "write_failed", "rolled_back": True, "file_same": True, "copies_same": True,
+                          "records_same": True}, f"{dev}/{var} {step}")
+        eq(aw["undo_fails"], {"code": "partial", "rolled_back": False, "file_back": True, "copy_listed": True,
+                              "restore_ok": True}, f"{dev}/{var}: a record that can't go back is never rolled back")
+        eq(aw["restore_record"], {"applied": True, "code": "write_failed", "file_same": True, "copies_same": True,
+                                  "applied_kept": True, "then_ok": True}, f"{dev}/{var}")
+
+
+@test
+def an_operation_is_whole_until_recorded():
+    """Write, record, confirm: stopped anywhere in between, or with the undo or the recovery itself stopped, the
+    next recovery puts back files and records alike, and running it again changes nothing."""
+    for (dev, var), res in R.items():
+        tx = res["transaction"]
+        eq(tx["stop_before_done"], {"written_and_recorded": True, "rolled_back": True, "back": True,
+                                    "again_nothing": True, "still": True, "copies": 0}, f"{dev}/{var}")
+        eq(tx["undo_stopped"], {"half": True, "rolled_back": True, "back": True, "again_nothing": True, "copies": 0},
+           f"{dev}/{var}")
+        eq(tx["recovery_stopped"], {"journal_kept": True, "rolled_back": True, "back": True, "again_nothing": True},
+           f"{dev}/{var}")
+
+
+@test
+def recovery_keeps_the_players_later_choices():
+    """Codex's case: stopped before its records, recovered after the player cancelled the queued Optimize and chose
+    another goal and FPS limit: files back, every later choice kept, repeatable. Optimize and Restore."""
+    for (dev, var), res in R.items():
+        for kind in ("optimize", "restore"):
+            eq(res["later_choices"][kind], {"pending": True, "put_off": True, "choices_kept": True, "file_back": True,
+                                            "journal_left": False, "again_same": True}, f"{dev}/{var} {kind}")
+
+
+@test
+def recovery_never_claims_more_than_it_did():
+    """A file the player changed since stays theirs (the copy stays, listed); a record that can't go back means not
+    rolled back."""
+    for (dev, var), res in R.items():
+        tx = res["transaction"]
+        eq(tx["player_changed"], {"clean": False, "rolled_back": True, "first_back": True, "players_kept": True,
+                                  "records_back": True, "copy_kept": True, "copy_listed": True}, f"{dev}/{var}")
+        eq(tx["record_fails"], {"rolled_back": False, "clean": False}, f"{dev}/{var}")
 
 
 @test
@@ -191,25 +310,67 @@ def research_needs_the_hidden_marker():
 
 # ------------------------------------------------------------------ failures while writing
 
+FAILURES = {"game_folder_read_only": "permission", "backup_dir_read_only": "backup_failed",
+            "backup_fails": "backup_failed", "write_fails": "write_failed", "full_fails": "no_space",
+            "replace_fails": "write_failed", "no_space_fails": "no_space", "restore_replace_fails": "write_failed"}
+
+
 @test
-def a_failed_write_leaves_the_file_as_it_was():
+def a_failed_write_leaves_everything_as_it_was():
+    """00B: permissions, the copy, the write, the replacement and free space failing, on Optimize and on Restore:
+    a structured result, the file and the list of copies unchanged, no temporary file, no pending journal."""
     for (dev, var), res in R.items():
-        for case, r in res["partial"].items():
-            assert not r["ok"] and r["file_identical"], (dev, var, case, r)
+        part = res["partial"]
+        for case, code in FAILURES.items():
+            r = part[case]
+            eq((r["ok"], r["code"], r["error"], r["raised"]), (False, code, True, None), f"{dev}/{var} {case}")
+            assert r["file_identical"] and r["copies_same"], (dev, var, case, r)
+            assert not r["journal_left"] and not r["temps_left"], (dev, var, case, r)
+        eq(part["restore_target"], True, "an Optimize to restore")
+        eq(part["restore_after"], {"ok": True, "identical": True}, f"{dev}/{var}: the copy survived the failed restore")
 
 
-@known("02", "a failed write leaves a full 'optimize' backup behind; it takes a slot and the next restore targets it")
-def a_failed_write_leaves_no_backup():
+@test
+def a_journal_that_cant_be_recovered_never_blocks_the_game():
+    """Unreadable journal: the first Optimize reports it (code interrupted) and sets it aside, the next works, and
+    Restore goes back to the player's settings."""
     for (dev, var), res in R.items():
-        r = res["partial"]["game_folder_read_only"]
-        eq(r["backups_after"], r["backups_before"], f"{dev}/{var}")
+        eq(res["partial"]["unreadable_journal"], {"first": "interrupted", "second_ok": True, "journal_left": False,
+                                                  "set_aside": True, "restore_ok": True, "identical": True},
+           f"{dev}/{var}")
 
 
-@known("02", "a write that can't happen raises PermissionError to the caller instead of returning an error result")
-def a_failed_write_returns_a_result():
+@test
+def recovery_keeps_the_players_changes_and_the_copy():
     for (dev, var), res in R.items():
-        for case, r in res["partial"].items():
-            assert r["raised"] is None and r["error"], (dev, var, case, r)
+        eq(res["partial"]["played_after_interrupt"], {"rolled_back": True, "clean": False, "players_file_kept": True,
+                                                      "copy_kept": True, "restored": True}, f"{dev}/{var}")
+
+
+@test
+def pending_writes_recovered_at_plugin_start():
+    for (dev, var), res in R.items():
+        eq(res["partial"]["startup"], {"other_process_left": True, "game_open_left": True, "recovered": True,
+                                       "identical": True, "journal_left": False}, f"{dev}/{var}")
+        eq(res["partial"]["raw_error"], {"code": "partial", "copy_kept": True}, f"{dev}/{var}: unreported error")
+
+
+@test
+def operations_on_one_game_run_one_at_a_time():
+    for (dev, var), res in R.items():
+        eq(res["partial"]["concurrent"], {"ok": [True, True], "journal_left": False, "new_copies": 2,
+                                          "identical": True}, f"{dev}/{var}")
+
+
+@test
+def an_interrupted_write_is_recovered():
+    """00B: stopped after replacing the game's file: the journal stays; recovery puts the file back and removes the
+    operation's own copy, so Restore never targets it."""
+    for (dev, var), res in R.items():
+        r = res["partial"]["interrupted"]
+        eq((r["raised"], r["journal_left"]), ("Interrupted", True), f"{dev}/{var}")
+        assert r["recovered"] and r["after_recovery_identical"] and not r["journal_after_recovery"], (dev, var, r)
+        eq(r["copies_after_recovery_same"], True, f"{dev}/{var}")
 
 
 # ------------------------------------------------------------------ bundled adapters (dist and history)
@@ -334,13 +495,18 @@ if __name__ == "__main__":
     for fn, k in TESTS:
         try:
             fn()
-        except Exception:
+        except AssertionError:
             if k:
                 print(f"KNOWN {fn.__name__}  [{k[0]}] {k[1]}")
             else:
                 failed += 1
                 print(f"FAIL  {fn.__name__}")
                 traceback.print_exc()
+            continue
+        except Exception:  # a broken test, not a known defect
+            failed += 1
+            print(f"ERROR {fn.__name__}")
+            traceback.print_exc()
             continue
         if k:
             fixed += 1

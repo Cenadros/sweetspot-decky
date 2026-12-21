@@ -54,6 +54,56 @@ REG_SYSTEM = re.compile(
 
 MAX_SIZE = 512 * 1024
 
+# A copy the game ships or keeps aside, not the file it reads and writes: defaults, templates, examples, backups.
+# Matched as whole words of the file's name (DefaultSettings, settings_template, config.example). A folder counts only
+# when its whole name says so (Templates/, Backup/, Defaults/): words inside a folder name are too often the game's or
+# studio's own ("Divinity Original Sin 2", "Old World") or a profile ("Profiles/Default").
+TEMPLATE_WORDS = {"default", "defaults", "template", "templates", "example", "examples", "sample", "samples",
+                  "stock", "factory", "orig", "original", "backup", "backups", "bak", "old", "copy", "dist"}
+TEMPLATE_DIRS = {"template", "templates", "example", "examples", "sample", "samples", "backup", "backups",
+                 "defaults", "default settings", "default config"}
+SAME_TIME_S = 60  # two files written within a minute of each other: their times say nothing about which one is used
+
+
+def _words(name: str) -> set:
+    return {w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name)}
+
+
+def looks_template(path, root=None, skip: int = 0) -> bool:
+    """A default, template, example or backup copy: by its name or, given the search root, by a folder between the
+    root and the file named only that (skip: folders right under the root that don't count)."""
+    p = Path(path)
+    if _words(p.stem) & TEMPLATE_WORDS:
+        return True
+    if root is None:
+        return False
+    try:
+        parts = p.relative_to(root).parts[skip:-1]
+    except ValueError:
+        return False
+    return any(_template_dir(x) for x in parts)
+
+
+def template_at(path, prefix: Path, install_dir) -> bool:
+    """looks_template() with the folders between the game's search root and the file: the same check a search makes
+    (a file kept from an earlier version, or about to be written, is judged as a new search would judge it)."""
+    root, skip, _ = _root_of(Path(path), Path(prefix), install_dir)
+    return looks_template(path, root, skip)
+
+
+def _template_dir(name: str) -> bool:
+    """A folder named as a copy: its whole name (Templates, Backup, Defaults), a copy word with a number or date
+    (Backup_2023, Backup (1)), or a name ending in one (Config.bak, settings_backup)."""
+    n = re.sub(r"[\s_\-.()]+", " ", name).strip().lower()
+    if n in TEMPLATE_DIRS:
+        return True
+    w = re.findall(r"[a-z]+|\d+", n)
+    if not w:
+        return False
+    if w[-1] in ("bak", "backup", "backups"):
+        return True
+    return w[0] in TEMPLATE_DIRS and all(x.isdigit() for x in w[1:])
+
 
 def is_gfx(key: str) -> bool:
     k = key.replace(" ", "_")
@@ -317,6 +367,19 @@ def _iter_files(root: Path, max_depth: int):
                     pass
 
 
+def _root_of(p: Path, prefix: Path, install_dir):
+    """(root, folders to skip, "user" | "install" | None) of a file found in a search root."""
+    for root, _ in search_roots(prefix, install_dir):
+        try:
+            Path(p).relative_to(root)
+        except ValueError:
+            continue
+        if install_dir and Path(root) == Path(install_dir):
+            return root, 0, "install"
+        return root, 0, "user"
+    return None, 0, None
+
+
 def search_roots(prefix: Path, install_dir):
     user = prefix / "drive_c/users/steamuser"
     roots = [(user / "Documents", 6), (user / "AppData/Local", 7), (user / "AppData/LocalLow", 6),
@@ -337,22 +400,81 @@ def settings_like(p: Path) -> bool:
     return bool(NAME_HINT.search(p.name)) and p.suffix.lower() not in (".cache", ".log", ".dmp", ".bak")
 
 
+def pick_observed(results: list, why: dict | None = None, passive: bool = True):
+    """The file a session shows the game uses, from learn()'s results (the files that changed), with the same rules
+    as choose(): rival copies or files that rank the same are told apart by evidence, else None (why["reason"] =
+    "ambiguous").
+    passive (a normal play session, at close): only files with enough graphics settings, never a template or backup
+    copy (a game may refresh one on its own). Learn (passive False), where the player changes the graphics on
+    purpose, may show that such a file is the one in use."""
+    pool = [c for c in results if not passive or (not is_weak(c) and not c.get("template"))]
+    if not pool:
+        return None
+    return in_use(pool[0], pool, why)
+
+
+def passive_pick(results: list, why: dict | None = None):
+    return pick_observed(results, why, passive=True)
+
+
 WAIT_CLOSES = 2  # times the game is played and closed before settling for a file that isn't the known one
 
 
-def choose(cands: list, hints: dict | None, closes: int = 0):
+def rivals(a: dict, b: dict) -> bool:
+    """Two candidates holding the same settings (same format, at least half of the smaller one's keys shared): two
+    copies of one file, of which the game uses one."""
+    if a.get("format") != b.get("format") or a.get("path") == b.get("path"):
+        return False
+    ka, kb = set(a.get("keys") or []), set(b.get("keys") or [])
+    return bool(ka and kb) and len(ka & kb) >= 0.5 * min(len(ka), len(kb))
+
+
+def _evidence(c: dict) -> tuple:
+    """What says the game uses a file: the place the index knows, the user's folders (not the install folder, where
+    games ship their defaults) and the latest write. Higher is more."""
+    return (c.get("source") == "ludusavi", c.get("where") != "install", c.get("mtime") or 0)
+
+
+def in_use(best: dict, cands: list, why: dict | None = None):
+    """best, unless a rival copy of it exists, or another file ranks exactly as high (same score): then the one
+    evidence shows the game uses, or None when nothing tells them apart (writing to the wrong one would change
+    nothing in the game, or change a file it never reads). The order files are listed in, or their names, never
+    decide."""
+    group = [best] + [c for c in cands if c is not best and c.get("path") != best.get("path")
+                      and (rivals(best, c) or (c.get("score") is not None and c.get("score") == best.get("score")))]
+    if len(group) == 1:
+        return best
+    group.sort(key=_evidence, reverse=True)
+    a, b = _evidence(group[0]), _evidence(group[1])
+    if a[:2] != b[:2] or a[2] - b[2] > SAME_TIME_S:
+        return group[0]
+    if why is not None:
+        why["reason"] = "ambiguous"
+        why["files"] = sorted(c["file"] for c in group)
+    return None
+
+
+def choose(cands: list, hints: dict | None, closes: int = 0, why: dict | None = None):
     """(candidate or None, waiting). A game creates its settings file when it first runs, often after its launcher:
-    until the place the index knows has one, another file is only taken if it's clearly the engine's."""
+    until the place the index knows has one, another file is only taken if it's clearly the engine's. Templates,
+    defaults and backups are never taken; between two copies of the same settings, the one in use (in_use()).
+    why, if given, gets the reason when nothing is taken although there were candidates."""
+    templates = [c for c in cands if c.get("template")]
+    cands = [c for c in cands if not c.get("template")]
+    if why is not None and templates and not cands:
+        why["reason"] = "template"
+        why["files"] = sorted(c["file"] for c in templates)
     known = [c for c in cands if c.get("source") == "ludusavi"]
     strong = [c for c in cands if not is_weak(c)]
     best = next((c for c in strong if c.get("engine") or c in known), None) or next(iter(known), None)
     if best:
-        return best, False
+        return in_use(best, cands, why), False
     hints = hints or {}
     there = any(settings_like(p) for p in hints.get("files") or [])  # it's there but can't be read: no use waiting
     if cands and (hints.get("patterns") or hints.get("registry")) and not there and closes < WAIT_CLOSES:
         return None, True
-    return next(iter(strong), None), False
+    best = next(iter(strong), None)
+    return (in_use(best, cands, why) if best else None), False
 
 
 def to_token(path: Path, prefix: Path, install_dir) -> str:
@@ -386,9 +508,15 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
         return None
     score = len(sel) + (100 if unreal else 0) + (20 if p.name.lower() in ("localprefs.txt",) else 0) \
         + (60 if hinted else 0)
+    root, skip, where = _root_of(p, prefix, install_dir)
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        mtime = 0
     return {"file": to_token(p, prefix, install_dir), "format": fmt,
             "engine": "Unreal Engine" if unreal else None, "keys": sel, "score": score,
-            "path": rel, "source": "ludusavi" if hinted else "búsqueda"}
+            "path": rel, "source": "ludusavi" if hinted else "búsqueda",
+            "template": looks_template(p, root, skip), "where": where, "mtime": mtime}
 
 
 def discover(prefix: Path, install_dir, hints=None) -> list:
@@ -430,7 +558,7 @@ def discover(prefix: Path, install_dir, hints=None) -> list:
                               "score": len(sel) + (80 if unity else 0) + (60 if known else 0), "path": str(reg),
                               "source": "ludusavi" if known else "búsqueda",
                               "section": sec})
-    cands.sort(key=lambda c: -c["score"])
+    cands.sort(key=lambda c: (-c["score"], -(c.get("mtime") or 0), c["path"]))  # never the directory's order
     return cands
 
 
@@ -483,9 +611,15 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
         elif not sel and len(keys) <= 80:
             sel = list(keys)
         if sel:
+            root, skip, where = _root_of(p, prefix, install_dir)
+            tpl = looks_template(p, root, skip)
+            try:
+                mtime = p.stat().st_mtime
+            except OSError:
+                mtime = 0
             results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
-                            "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0),
-                            "path": path})
+                            "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0) - (40 if tpl else 0),
+                            "path": path, "template": tpl, "where": where, "observed": True, "mtime": mtime})
     for sec, vals in after["reg"].items():
         old = before["reg"].get(sec, {})
         changed = [n for n, v in vals.items() if old.get(n) != v]
@@ -495,6 +629,6 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
             sel = sorted(set(changed) | {n for n in vals if is_gfx(re.sub(r"_h\d+$", "", n))})
             results.append({"file": "{prefix}/user.reg", "format": "reg", "engine": None,
                             "keys": [f"{sec}|{n}" for n in sel], "score": len(changed) + 10,
-                            "path": str(prefix / "user.reg"), "section": sec})
-    results.sort(key=lambda c: -c["score"])
+                            "path": str(prefix / "user.reg"), "section": sec, "observed": True})
+    results.sort(key=lambda c: (-c["score"], c["path"]))
     return results
