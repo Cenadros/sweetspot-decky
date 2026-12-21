@@ -1,6 +1,9 @@
 import { createElement as h } from "./react.js";
 const none = () => null;
-export const DialogButton = (p) => h("button", { className: "DialogButton " + (p.className || ""), onClick: p.onClick, "data-pf": p.preferredFocus ? "1" : null, disabled: p.disabled }, p.children);
+// window.__steamDisabled: like Steam's own DialogButton (V2 on the Ally): a disabled button gets the class Disabled and
+// no disabled attribute; otherwise the native attribute
+export const DialogButton = (p) => { const steam = !!window.__steamDisabled && !!p.disabled;
+  return h("button", { className: "DialogButton " + (p.className || "") + (steam ? " Disabled" : ""), onClick: p.onClick, "data-pf": p.preferredFocus ? "1" : null, disabled: steam ? null : p.disabled }, p.children); };
 export const Focusable = (p) => { const gf = p.onGamepadFocus ? String((window.__gfh = window.__gfh || []).push(p.onGamepadFocus) - 1) : null;
   return h("div", { className: p.className, style: p.style, onClick: p.onActivate || p.onClick, "data-pf": p.preferredFocus ? "1" : null, "data-cancel": p.onCancelButton ? "1" : null, "data-gf": gf, "data-stop": /aa-rs-stop/.test(p.className || "") ? "1" : null }, p.children); };
 export const Spinner = () => h("div", { className: "spin" }, "⟳");

@@ -123,12 +123,17 @@ export const MODAL_CSS = `
 .aa-rs-more{border-top:1px solid rgba(255,255,255,.08)}
 .aa-rs-modal .aa-primary{background:#1a9fff !important;color:#fff !important;font-weight:700;min-height:44px}
 .aa-rs-modal .aa-primary.gpfocus{background:#4cb4ff !important}
-.aa-rs-modal .aa-primary[disabled]{background:#2a2f38 !important;color:#8b929a !important;opacity:.7}
+.aa-rs-modal .aa-rs-locked,.aa-rs-modal .aa-rs-locked.gpfocus,.aa-rs-modal .aa-primary.Disabled,
+.aa-rs-modal .aa-primary.Disabled.gpfocus,.aa-rs-modal .aa-primary[disabled],.aa-rs-modal .aa-primary:disabled{
+background:#2a2f38 !important;color:#8b929a !important;box-shadow:inset 0 0 0 1px #4a515c !important;font-weight:600}
+.aa-rs-modal .aa-rs-locked.gpfocus,.aa-rs-modal .aa-primary.Disabled.gpfocus{box-shadow:inset 0 0 0 2px #8b929a !important}
+.aa-rs-modal .aa-rs-locked::before{content:"🔒 ";font-size:.9em}
 .aa-rs-modal .aa-secondary{min-height:40px;font-size:13px}
 .aa-rs-btns{display:flex;flex-direction:row;gap:8px}.aa-rs-btns>*{flex:1;min-width:0}
 `;
 // inline: what the end check and the layout need, whatever stylesheet the document has
-const S_SCROLL = { display: "flex", flexDirection: "column", gap: "6px", maxHeight: "min(62vh, 520px)", overflowY: "auto",
+// at most what leaves the title, the hint, the buttons' margin and Steam's bottom bar on screen (854x508 included)
+const S_SCROLL = { display: "flex", flexDirection: "column", gap: "6px", maxHeight: "min(520px, calc(100vh - 250px))", overflowY: "auto",
   padding: "2px 4px 2px 0", boxSizing: "border-box" } as const;
 const S_ROW = { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "12px" } as const;
 const S_KV = { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px" } as const;
@@ -168,23 +173,43 @@ function measureEnd(box: HTMLElement | null): RS.EndMetrics | null {
       clip = { top: Math.max(clip?.top ?? -Infinity, b.top), bottom: Math.min(clip?.bottom ?? Infinity, b.bottom) };
     }
   }
-  return { foot: r(foot), box: r(box), viewport: { height: win.innerHeight }, clip,
+  return { foot: r(foot), box: r(box), viewport: { height: win.innerHeight, bottom: win.innerHeight - RS.STEAM_BAR_PX }, clip,
     styled: (cs.overflowY === "auto" || cs.overflowY === "scroll") && cs.maxHeight !== "none" && cs.display !== "none" };
 }
 
 // ----- a dialog whose body scrolls (pad, touch or wheel): every part is a stop, the first one takes the focus (so the
 // start is what shows), and the buttons are only at the end. `end` turns true once the last part (.aa-rs-end) was really
-// on screen inside a styled box of bounded height; seen() lets a handler check it again before acting.
+// on screen inside a styled box of bounded height, with the scrolling stopped (SETTLE_MS without moving, then two
+// samples SAMPLE_MS apart that agree): a fling or bounce that only passes the end unlocks nothing. Once seen it stays
+// seen, so scrolling back up never takes the button away. seen() lets a handler check it before acting.
 function useEnd() {
   const box = useRef<HTMLDivElement>(null);
   const [end, setEnd] = useState(false);
   const latched = useRef(false);
+  const settle = useRef(0);
+  const gen = useRef(0); // any movement after the first sample voids its second one
+  const sample = () => {
+    const el = box.current;
+    const w = el?.ownerDocument?.defaultView;
+    if (latched.current || !el || !w) return;
+    const a = measureEnd(el), sa = el.scrollTop, g = gen.current;
+    if (!RS.endSeen(a)) return;
+    w.setTimeout(() => {
+      if (latched.current || box.current !== el || gen.current !== g) return;
+      if (RS.endSettled(a, measureEnd(el), sa, el.scrollTop)) {
+        latched.current = true;
+        setEnd(true);
+      } else check(); // still moving: wait for it to stop again
+    }, RS.SAMPLE_MS);
+  };
+  // every scroll, focus move, resize or layout change restarts the wait
   const check = () => {
-    if (!latched.current && RS.endSeen(measureEnd(box.current))) {
-      latched.current = true;
-      setEnd(true);
-    }
-    return latched.current;
+    if (latched.current) return true;
+    gen.current++;
+    const w = box.current?.ownerDocument?.defaultView || window;
+    w.clearTimeout(settle.current);
+    settle.current = w.setTimeout(sample, RS.SETTLE_MS);
+    return false;
   };
   // the pad moved the focus and Steam scrolls it into view: measure once that happened
   const later = () => {
@@ -192,7 +217,7 @@ function useEnd() {
     w.requestAnimationFrame(() => w.setTimeout(check, 60));
   };
   // a handler acts only if the end was seen and the box is still a styled box that fits the screen
-  const seen = () => check() && RS.boxBounded(measureEnd(box.current));
+  const seen = () => latched.current && RS.boxBounded(measureEnd(box.current));
   // one action at a time, whatever React has rendered yet
   const acting = useRef(false);
   const once = async (f: () => Promise<void>) => {
@@ -213,7 +238,7 @@ function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }
     // what fits never scrolls: check again whenever the dialog's layout changes (Steam's opening animation, fonts,
     // a resize) and for a few seconds after mounting, until the end was seen
     let n = 0, id = 0;
-    const tick = () => { if (!e.check() && n++ < 40) id = w.setTimeout(tick, 150); };
+    const tick = () => { if (!e.check() && n++ < 40) id = w.setTimeout(tick, 400); };
     id = w.setTimeout(tick, 80);
     const RO = (w as any).ResizeObserver;
     const ro = RO ? new RO(() => e.check()) : null;
@@ -276,7 +301,8 @@ export function ConsentModal({ version, readOnly, closeModal, onDone }: {
           ) : (
             <Btns>
               <DialogButton className="aa-secondary" onClick={closeModal}>{t("rs.consent.notNow" as any)}</DialogButton>
-              <DialogButton className="aa-primary" disabled={!e.end || busy} onClick={turnOn}>
+              <DialogButton className={"aa-primary" + (e.end ? "" : " aa-rs-locked")} disabled={!e.end || busy}
+                aria-disabled={!e.end || busy} onClick={turnOn}>
                 {t("rs.consent.turnOn" as any)}
               </DialogButton>
             </Btns>
@@ -315,7 +341,7 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
         )}
         <div className="aa-rs-small">{t("rs.revoke.sent" as any)}</div>
         <Btns>
-          <DialogButton className="aa-secondary" onClick={closeModal}>{t("common.cancel")}</DialogButton>
+          <DialogButton className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={off}>{t("rs.revoke.ok" as any)}</DialogButton>
         </Btns>
       </ModalBody>
@@ -341,7 +367,7 @@ export function ConfirmDelete({ title, body, closeModal, onOK }: { title: string
         <div className="aa-rs-mt">{title}</div>
         <div className="aa-rs-lead">{body}</div>
         <Btns>
-          <DialogButton className="aa-secondary" onClick={closeModal}>{t("common.cancel")}</DialogButton>
+          <DialogButton className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={async () => {
               setBusy(true);
               try {
@@ -407,7 +433,8 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
               ))}
               <Stop onFocus={e.later}><div className="aa-rs-small aa-rs-end">{rt(v.note)}</div></Stop>
               {v.canResearch && (
-                <DialogButton className="aa-secondary" disabled={busy || !e.end} onClick={go}>
+                <DialogButton className={"aa-secondary" + (e.end ? "" : " aa-rs-locked")} disabled={busy || !e.end}
+                  aria-disabled={busy || !e.end} onClick={go}>
                   {t("rs.pv.research" as any, { game })}
                 </DialogButton>
               )}

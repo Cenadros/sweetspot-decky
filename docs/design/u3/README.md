@@ -26,6 +26,10 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
   and their handlers act, only once the last part was really on screen inside a styled box that fits the screen
   (pad, touch or wheel). Regression in a separate document at 800 px, Ally size and the window V1 measured, ES/EN:
   `tests/frontend/modaldoc/run.sh` (CI), screenshots `ui/sepdoc-*`.
+- V2 on the ROG Ally X ([V2.md](V2.md)): Steam disables its buttons with a class, not the attribute, and draws its
+  bottom bar over the window. "Turn on" and "Research" now have their own locked look (also focused), the dialogs end
+  above the bar, 06 opens on Cancel, and the end only counts once the scrolling stood still (a fling that passes it
+  and bounces back unlocks nothing).
 - Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
   newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
   never brings back a previous state, and a load of another game never invalidates it. A research event makes one

@@ -8,6 +8,7 @@ import { CSS } from "./out/index.js";
 
 const Q = new URLSearchParams(location.search);
 const kind = Q.get("kind"), W = +Q.get("w"), H = +Q.get("h");
+window.__steamDisabled = Q.get("steam") === "1";
 document.head.insertAdjacentHTML("beforeend", `<style>${CSS + RS_CSS}</style>`);
 const frame = document.createElement("iframe");
 frame.style.cssText = `width:${W}px;height:${H}px;border:0;display:block`;
@@ -15,14 +16,16 @@ document.body.style.margin = "0";
 document.body.appendChild(frame);
 const doc = frame.contentDocument;
 doc.open();
-// Steam's own look for a dialog: dark page, its DialogButton style (not SweetSpot's); nothing from the panel
+// Steam's own look for a dialog: dark page, its DialogButton style (not SweetSpot's), its 40 px bottom bar drawn over
+// everything (MENU / SELECT, BACK); nothing from the panel
 doc.write(`<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;background:#0e141b;font-family:"Motiva Sans",Arial,sans-serif;color:#dcdedf}
 .steam-modal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(600px,calc(100vw - 32px));
   max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;background:#23262e;border-radius:6px;padding:18px 22px}
 .DialogButton{background:#3d4450;color:#fff;border:0;border-radius:3px;padding:9px 12px;font-size:14px;width:100%}
 .DialogButton.gpfocus{background:#fff;color:#0e141b}
-</style></head><body><div class="steam-modal" id="root"></div></body></html>`);
+#steam-bar{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:50;background:#16191f}
+</style></head><body><div class="steam-modal" id="root"></div><div id="steam-bar"></div></body></html>`);
 doc.close();
 window.__doc = doc;
 

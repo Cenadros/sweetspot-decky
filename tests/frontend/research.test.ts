@@ -285,6 +285,26 @@ test("04/27 end: only a styled, bounded box whose last part shows counts (V1: St
   ok(!RS.endSeen(m({ clip: { top: 0, bottom: 360 } })), "foot inside the box and the screen, clipped by the modal");
   ok(RS.endSeen(m({ clip: { top: 0, bottom: 480 } })), "a container that shows it");
   ok(!RS.endSeen(m({ clip: { top: 500, bottom: 480 } })), "a container that shows nothing");
+  // V2: Steam's bottom bar covers the window's last ~40 px; less than MIN_VISIBLE_PX of the box is no window to read in
+  const vb = { height: 508, bottom: 508 - RS.STEAM_BAR_PX };
+  ok(RS.endSeen(m({ viewport: vb })), "above the bar");
+  ok(!RS.endSeen(m({ viewport: vb, box: { top: 200, bottom: 480, height: 280 }, foot: at(420) })), "foot under the bar");
+  ok(!RS.boxBounded(m({ viewport: vb, box: { top: 0, bottom: 480, height: 480 } })), "a box taller than the usable window");
+  ok(!RS.endSeen(m({ clip: { top: 0, bottom: 130 }, foot: { top: 60, bottom: 129, height: 69 } })), "40 px of box showing");
+  ok(!RS.endSeen(m({ clip: { top: 0, bottom: 130 }, foot: { top: 100, bottom: 125, height: 25 } })), "even a short foot inside it");
+});
+
+test("04/27 end only counts once the scrolling stood still (V2: a fling that passes the end and bounces back)", () => {
+  const vp = { height: 508, bottom: 464 };
+  const box = { top: 90, bottom: 348, height: 258 };
+  const at = (top: number, h = 48) => ({ top, bottom: top + h, height: h });
+  const m = (foot: RS.Rect): RS.EndMetrics => ({ foot, box, viewport: vp, styled: true });
+  ok(RS.endSettled(m(at(290)), m(at(290)), 371, 371), "end shown twice at the same scroll");
+  ok(!RS.endSettled(m(at(290)), m(at(380)), 371, 280), "bounced back between the samples");
+  ok(!RS.endSettled(m(at(290)), m(at(291.5)), 371, 371), "still moving by a pixel and a half");
+  ok(!RS.endSettled(m(at(290)), m(at(400)), 371, 371), "end gone in the second sample");
+  ok(!RS.endSettled(null, m(at(290)), 0, 0) && !RS.endSettled(m(at(400)), m(at(400)), 1, 1), "nothing or not seen");
+  ok(RS.SETTLE_MS >= 150 && RS.SAMPLE_MS >= 100, "long enough to outlast a fling's last frames");
 });
 
 test("U3 dialogs carry their own styles and guard their handlers (static check of researchui.tsx)", () => {
@@ -306,6 +326,22 @@ test("U3 dialogs carry their own styles and guard their handlers (static check o
   ok(/if \(acting\.current \|\| !seen\(\)\) return;/.test(src), "once(): checks the end again, one action at a time");
   ok(src.includes("disabled={!e.end || busy}") && src.includes("disabled={busy || !e.end}"), "both buttons gated by the end");
   ok(!src.includes("onFocus={() => setEnd(true)}"), "focus alone never counts as seen");
+  // V2: Steam's DialogButton shows disabled with its class Disabled, no attribute: our own locked look and class
+  ok(src.includes('className={"aa-primary" + (e.end ? "" : " aa-rs-locked")}'), "Activar carries the locked class until the end");
+  ok(src.includes('className={"aa-secondary" + (e.end ? "" : " aa-rs-locked")}'), "Investigar too");
+  const css = src.slice(src.indexOf("export const MODAL_CSS"), src.indexOf("`;", src.indexOf("export const MODAL_CSS")));
+  for (const sel of [".aa-rs-modal .aa-rs-locked.gpfocus", ".aa-rs-modal .aa-primary.Disabled", ".aa-rs-modal .aa-primary.Disabled.gpfocus", ".aa-rs-modal .aa-primary:disabled"])
+    ok(css.includes(sel), `locked look covers ${sel}`);
+  ok(css.indexOf(".aa-rs-locked") > css.indexOf(".aa-primary.gpfocus"), "the locked look comes after the focused primary (wins at equal specificity)");
+  ok(/const seen = \(\) => latched\.current &&/.test(src), "a handler never unlocks by itself: it only reads what settled");
+  ok(src.includes("calc(100vh - 250px)"), "the box leaves room for the hint and Steam's bar");
+  ok(/gen\.current !== g\) return;/.test(src) && /return true;\n    gen\.current\+\+;/.test(src), "a movement after the first sample voids the second");
+  const tick = Number((src.match(/id = w\.setTimeout\(tick, (\d+)\)/) || [])[1]);
+  ok(tick > RS.SETTLE_MS + RS.SAMPLE_MS, `the mount re-check (${tick} ms) never keeps the settle wait from ending`);
+  for (const name of ["RevokeModal", "ConfirmDelete"]) {
+    const body = src.slice(src.indexOf(`function ${name}(`));
+    ok(body.slice(0, body.indexOf("\n}\n")).includes('className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}'), `${name}: Cancel takes the focus`);
+  }
   ok(src.includes("<Pair k={k} v={val} />") && src.includes('<span>{k}</span>{" "}<b>{v}</b>'), "name and value apart");
   for (const k of ["rs.consent.readAll", "rs.consent.readAllRo", "rs.pv.more"]) ok(ES.has(k) && EN.has(k), k);
 });

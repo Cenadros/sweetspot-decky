@@ -241,7 +241,15 @@ export function keysOf(c: Card | null): string[] {
 
 // ----- 04/27: has the player really seen the end? (Steam mounts these dialogs in another document)
 export type Rect = { top: number; bottom: number; height: number };
-export type EndMetrics = { foot: Rect; box: Rect; viewport: { height: number }; styled: boolean;
+/** Steam's bottom bar (MENU / SELECT, BACK) is drawn over the main window: about 40 CSS px seen on the ROG Ally X
+ * (V2). What is under it doesn't show, so the usable window ends above it. */
+export const STEAM_BAR_PX = 44;
+/** The scrolling must stand still this long, and the end show in two samples this far apart, before it counts:
+ * a fling that passes the end and bounces back never unlocks anything (V2). */
+export const SETTLE_MS = 180, SAMPLE_MS = 120;
+/** Less than this showing of the box is no window to read in: nothing counts as seen through it */
+export const MIN_VISIBLE_PX = 60;
+export type EndMetrics = { foot: Rect; box: Rect; viewport: { height: number; bottom?: number }; styled: boolean;
   /** what the containers around the box let show (their overflow clips it), if any clips */
   clip?: { top: number; bottom: number } };
 /** True only when the dialog's own stylesheet is applied (styled), its scrolling box has a height and fits the
@@ -251,14 +259,20 @@ export function endSeen(m: EndMetrics | null | undefined): boolean {
   if (!m || !boxBounded(m) || !(m.foot.height > 0)) return false;
   const { foot, box, viewport } = m;
   const top = Math.max(box.top, 0, m.clip?.top ?? 0);
-  const bottom = Math.min(box.bottom, viewport.height, m.clip?.bottom ?? Infinity);
-  if (!(bottom > top)) return false;
+  const bottom = Math.min(box.bottom, usable(viewport), m.clip?.bottom ?? Infinity);
+  if (!(bottom - top >= MIN_VISIBLE_PX)) return false;
   // its bottom edge is on screen, and all of it too unless it is taller than what shows
   return foot.bottom <= bottom + 1 && foot.bottom >= top && (foot.top >= top - 1 || foot.height > bottom - top);
 }
-/** The scrolling box is styled, has a height and fits the screen (not one that grows past it) */
+/** The scrolling box is styled, has a height and fits the usable window (not one that grows past it) */
 export function boxBounded(m: EndMetrics | null | undefined): boolean {
   if (!m || !m.styled) return false;
   const { box, viewport } = m;
-  return box.height > 0 && viewport.height > 0 && box.height <= viewport.height + 1;
+  return box.height > 0 && viewport.height > 0 && box.height <= usable(viewport) + 1;
+}
+/** Where the window stops showing: its height, or above Steam's bar when measured */
+const usable = (v: { height: number; bottom?: number }) => Math.min(v.height, v.bottom ?? v.height);
+/** Two samples SAMPLE_MS apart after the scrolling stopped: the same scroll position, the end on screen in both */
+export function endSettled(a: EndMetrics | null, b: EndMetrics | null, scrollA: number, scrollB: number): boolean {
+  return !!a && !!b && scrollA === scrollB && endSeen(a) && endSeen(b) && Math.abs(a.foot.top - b.foot.top) < 1;
 }
