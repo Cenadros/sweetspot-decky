@@ -65,6 +65,7 @@ export type TrialView = {
   restore: { result: string | null; value: number | null; refused: number; auto_stopped: boolean; why: string | null };
   last_restore: { original?: number | null; result?: string | null; value?: number | null; verified?: number | null } | null;
   remind: boolean;
+  owner?: string | null; // the trial's controller: "steam", "helper" or "panel"
   live: TrialLive | null;
 };
 export type Offer = {
@@ -150,6 +151,9 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
   const st = tv?.state ?? null;
   const live = tv?.live ?? null;
   const steamMan = offer?.note === "profile_not_ours";
+  // a reminder to put the player's own limit back: Panel de Control (limit and Auto-TDP) or Steam, by the trial's
+  // own controller (the offer's may have changed since)
+  const remindKey = tv?.owner ? (tv.owner === "panel" ? "tr.res.remind" : "tr.res.remindSteam") : steamMan ? "tr.res.remindSteam" : "tr.res.remind";
 
   // no trial running: what it is, or why not here (screens 10, 22, 23)
   if (!tv || st === "done" || st === "cancelled" || st === "expired") {
@@ -174,7 +178,9 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
   const s2chip = { ...T("tr.chip.s2"), tone: "info" as Tone };
   const scene = tv.scene ? T("tr.line.scene", { scene: tv.scene }) : null;
   const cancel: Action = { id: "cancel", label: T("tr.cancel") };
-  const cancelBack: Action = { id: "cancel", label: a != null ? T("tr.cancelBack", { a }) : T("tr.cancel") };
+  const cancelBack: Action = { id: "cancel", label: a != null && !live?.moved ? T("tr.cancelBack", { a }) : T("tr.cancel") };
+  // what a restore under way says of session 2: saved only when it counted (restoring is not measuring)
+  const s2line = tv.session_b?.ok ? T("tr.line.s2saved") : T("tr.line.s2notCounted");
   const manual = tv.mode === "manual";
 
   const m = byState(tv);
@@ -222,8 +228,8 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
     case "armed_2":
       return base({ id: "armed_2", chip: s2chip, line: summaryA(tv),
         title: T(manual ? "tr.s2.armedTMan" : "tr.s2.armedT", { b: tv.limit_b }),
-        body: [T(manual ? "tr.s2.armedMan" : "tr.s2.armed", { a, b: tv.limit_b })],
-        small: [T("tr.s2.notArmedNote", { a })], actions: [cancel] });
+        body: [T(manual ? "tr.s2.armedMan" : "tr.s2.armed", manual ? { a } : { b: tv.limit_b })],
+        actions: [cancel] });
     case "applying":
       return base({ id: "14", chip: s2chip, line: scene, title: T("tr.ap.title"),
         wait: { icon: "clock", title: T("tr.ap.wait", { b: tv.limit_b }), body: T("tr.ap.body", { a }) },
@@ -241,9 +247,11 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
             [T("tr.k.valid"), T("tr.v.valid", { n: v, m: 10 })],
           ],
           body: gone ?? [T(v >= 10 ? "tr.s2.enough" : seen ? "tr.s2.play" : "tr.s2.setMan", { a })],
-          small: [T(steamMan ? "tr.man.endSteam" : "tr.man.end")], actions: [cancel] });
+          small: [T(remindKey)], actions: [cancel] });
       }
-      return base({ id: "15", tone: gone ? "warn" : "info", chip: s2chip, line: T("tr.line.temp", { b: tv.limit_b, a }),
+      return base({ id: "15", tone: gone ? "warn" : "info", chip: s2chip,
+        // once moved: the player's (or another plugin's) setting is respected, nothing announced as temporary
+        line: live?.moved ? T("tr.line.moved") : T("tr.line.temp", { b: tv.limit_b, a }),
         title: T("tr.s2.title", { b: tv.limit_b }),
         rows: [
           [T("tr.k.now"), live?.moved ? T("tr.v.moved") : T("tr.v.confirmed", { w: tv.limit_b })],
@@ -252,32 +260,32 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
           [T("tr.k.valid"), T("tr.v.valid", { n: v, m: 10 })],
         ],
         body: gone ?? [T(v >= 10 ? "tr.s2.enough" : "tr.s2.play")],
-        small: [T("tr.s2.only", { a })], actions: [cancelBack] });
+        small: [live?.moved ? T("tr.s2.movedNote", { a, b: tv.limit_b }) : T("tr.s2.only", { a })], actions: [cancelBack] });
     }
     case "restore_pending": {
       const why = tv.restore.why;
       if (why === "panel" || why === "owner") {
         return base({ id: "16", tone: "warn", icon: "back", chip: { ...T("tr.chip.back"), tone: "warn" },
-          line: T("tr.line.s2saved"), title: T("tr.back.title"),
+          line: s2line, title: T("tr.back.title"),
           wait: { icon: "clock", title: T(why === "panel" ? "tr.back.panelT" : "tr.back.ownerT"),
             body: T(why === "panel" ? "tr.back.panel" : "tr.back.owner", { a, b: tv.limit_b }) },
           small: [T("tr.back.keepNote", { a })],
           actions: [{ id: "ack", label: T("tr.ok"), primary: true }, { id: "keep", label: T("tr.keep") }] });
       }
-      return base({ id: "16", icon: "back", chip: { ...T("tr.chip.back"), tone: "info" }, line: T("tr.line.s2saved"),
+      return base({ id: "16", icon: "back", chip: { ...T("tr.chip.back"), tone: "info" }, line: s2line,
         title: T("tr.back.title"),
         wait: { icon: "clock", title: T("tr.back.wait", { a }), body: T("tr.back.body", { b: tv.limit_b }) },
         small: [T("tr.back.note")], actions: [{ id: "ack", label: T("tr.ok"), primary: true }] });
     }
     case "restore_on_launch":
-      return base({ id: "17", icon: "back", chip: { ...T("tr.chip.launch"), tone: "info" }, line: T("tr.line.s2saved"),
+      return base({ id: "17", icon: "back", chip: { ...T("tr.chip.launch"), tone: "info" }, line: s2line,
         title: T("tr.launch.title"),
         wait: { icon: "clock", title: T("tr.launch.waitT"), body: T("tr.launch.wait", { a }) },
         small: [T("tr.launch.note")], actions: [{ id: "ack", label: T("tr.ok"), primary: true }] });
     case "restore_failed": {
       const now = tv.restore.value;
       return base({ id: "18", tone: "bad", icon: "warn", chip: { ...T("tr.chip.failed"), tone: "bad" },
-        line: T("tr.line.ended"), title: T("tr.fail.title", { a }),
+        line: s2line, title: T("tr.fail.title", { a }),
         rows: [[T("tr.k.orig"), T("tr.v.w", { w: a })], [T("tr.k.nowRead"), now != null ? T("tr.v.w", { w: now }) : T("tr.v.unknown")]],
         body: [T(tv.restore.auto_stopped ? "tr.fail.stopped" : "tr.fail.body", { n: tv.restore.refused })],
         small: [T("tr.fail.manual", { a })],
@@ -305,12 +313,24 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
       ? { min: offer.range[0], max: t.limit_a - 1, value: t.limit_b ?? t.limit_a - (offer.step ?? 1) } : null;
     // a launch skipped since (the engine's current reason): said first, it is what the next launch depends on
     const skip = t.why && SKIP.has(t.why) ? t.why : null;
+    // the engine arms session 2 only with a second limit within the device's range and below the first (automatic)
+    const okB = canB(t, offer);
+    const lowest = !okB && t.mode === "auto" && t.limit_a != null && offer?.range != null && t.limit_a <= offer.range[0];
+    const again = (label: string): Action[] => (okB ? [{ id: "prepare2", label: T(label), primary: true }] : []);
+    const remind = t.remind ? [T(remindKey)] : [];
     const skipTxt = skip === "limit_b" ? limitBTxt(t) : skip ? T(whyKey(skip)) : null;
     // screen 19: the console went off during session 2; the limit was checked on the way back
     if (t.why === "cut" && b && !b.ok && !ack) {
       const r = lb?.result;
       const back = r === "restored";
       const v = lb?.verified ?? lb?.value;
+      if (t.mode === "manual") {
+        // nothing was written: nothing to check, the player puts theirs back
+        return base({ id: "19", tone: "warn", icon: "back", chip: { ...T("tr.chip.s2missing"), tone: "warn" },
+          line: T("tr.line.off"), title: T("tr.off2.title"),
+          wait: { icon: "clock", title: T("tr.off2.manT"), body: T("tr.off2.other") }, small: remind,
+          actions: [...again("tr.s2.repeat"), { id: "ack", label: T("tr.notNow") }] });
+      }
       return base({ id: "19", tone: back ? "ok" : "warn", icon: "back",
         chip: back ? { ...T("tr.chip.backOk", { a: v }), tone: "ok" } : { ...T("tr.chip.s2missing"), tone: "warn" },
         line: T("tr.line.off"), title: T("tr.off2.title"),
@@ -318,22 +338,29 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
           title: back ? T("tr.off2.okT", { a: v }) : r === "changed" ? T("tr.off2.keptT", { v: lb?.value })
             : r === "kept" ? T("tr.off2.leftT") : T("tr.off2.noneT"),
           body: T(back ? "tr.off2.ok" : "tr.off2.other", { b: t.limit_b }) },
-        actions: [{ id: "prepare2", label: T("tr.s2.repeat"), primary: true }, { id: "ack", label: T("tr.notNow") }] });
+        small: lowest ? [T("tr.s2.noLower"), T("tr.s2.noLowerHow")] : [],
+        actions: [...again("tr.s2.repeat"), { id: "ack", label: T("tr.notNow") }] });
     }
     // screen 21: session 2 didn't count; session 1 still holds
     if (b && !b.ok) {
       return base({ id: "21", tone: "warn", icon: "warn", chip: { ...T("tr.chip.s2missing"), tone: "warn" },
         line: backLine(lb), title: T("tr.rep.title"),
         body: skipTxt ? [T("tr.s2.skipped"), skipTxt] : [T(whyKey(b.why ?? t.why))],
-        actions: [{ id: "prepare2", label: T("tr.rep.again"), primary: true }, cancel],
-        small: [T("tr.rep.holds")], extra: { title: T("tr.rep.zeroT"), body: T("tr.rep.zero") }, limitPick: pick });
+        actions: [...again("tr.rep.again"), cancel],
+        small: [...(lowest ? [T("tr.s2.noLower"), T("tr.s2.noLowerHow")] : [T("tr.rep.holds")]), ...remind],
+        extra: lowest ? null : { title: T("tr.rep.zeroT"), body: T("tr.rep.zero") }, limitPick: lowest ? null : pick });
+    }
+    // no second limit is possible (session 1 at the device's lowest): only a way out, and how to compare instead
+    if (lowest) {
+      return base({ id: "13x", tone: "warn", icon: "warn", chip: { ...T("tr.chip.s2missing"), tone: "warn" }, line: summaryA(t),
+        title: T("tr.s2.noLowerT"), body: [T("tr.s2.noLower")], small: [T("tr.s2.noLowerHow")], actions: [cancel] });
     }
     // screen 13: prepare session 2
     return base({ id: "13", tone: skip ? "warn" : "info", chip: { ...T("tr.chip.s2missing"), tone: "info" }, line: summaryA(t),
       title: T(manual ? "tr.s2.prepTMan" : "tr.s2.prepT", { b: t.limit_b }),
       body: [...(skipTxt ? [T("tr.s2.skipped"), skipTxt] : []), ...(skip === "limit_b" ? [] : [T(manual ? "tr.s2.prepMan" : "tr.s2.prep", { a, b: t.limit_b })])],
       small: [T("tr.s2.notArmedNote", { a }), T("tr.s2.holds")],
-      actions: [{ id: "prepare2", label: T("tr.s2.prepBtn"), primary: true }, cancel], limitPick: pick });
+      actions: [...again("tr.s2.prepBtn"), cancel], limitPick: pick });
   }
 
   /** limit_b: session 1's limit is already the device's lowest, or the player's limit is now at or below the
@@ -357,7 +384,7 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
     const rs = t.restore?.result ? { result: t.restore.result, value: t.restore.value, verified: t.restore.result === "restored" ? t.restore.value : null } : t.last_restore;
     const r = t.result;
     const limitLine = backLine(rs);
-    const remind = t.remind ? [T(steamMan ? "tr.res.remindSteam" : "tr.res.remind")] : [];
+    const remind = t.remind ? [T(remindKey)] : [];
     if (t.state === "done" && r && r.comparable && r.w && r.fps && r.limit) {
       return base({ id: "20", chip: null, line: limitLine, title: T("tr.res.title"), result: resultModel(t, r, f),
         small: remind, actions: [{ id: "close", label: T("tr.close"), primary: true }] });
@@ -369,6 +396,32 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
       body: t.state === "expired" ? [T(whyKey(why))] : [], small: remind,
       actions: [{ id: "close", label: T("tr.close"), primary: true }] });
   }
+}
+
+/** Whether the engine would arm session 2 (trial.py _limit_b_why): manual always; automatic only with a second
+ * limit within the device's range and below the first. */
+export function canB(t: TrialView, offer: Offer | null): boolean {
+  if (t.mode === "manual") return true;
+  const a = t.limit_a, b = t.limit_b;
+  if (a == null || b == null) return false;
+  const [lo, hi] = offer?.range ?? [-Infinity, Infinity];
+  return lo <= b && b < a && b <= hi;
+}
+
+/** The text of the "cancel the comparison?" dialog: what cancelling will do from this state, never a restore
+ * SweetSpot can't do (manual: it wrote nothing) nor one it hasn't read for (a limit someone else moved). */
+export function cancelText(t: TrialView | null): Txt {
+  if (!t) return T("tr.cancelQ.body");
+  const a = t.original ?? t.limit_a;
+  if (t.mode === "manual") {
+    if (t.state === "active_2" || t.state === "armed_2" && t.live) return T(t.owner === "panel" ? "tr.cancelQ.man" : "tr.cancelQ.manSteam");
+    return T("tr.cancelQ.body");
+  }
+  if (t.state === "applying" || t.state === "active_2") {
+    if (a == null) return T("tr.cancelQ.check", { b: t.limit_b });
+    return t.live?.moved ? T("tr.cancelQ.moved", { a, b: t.limit_b }) : T("tr.cancelQ.back", { a });
+  }
+  return T("tr.cancelQ.body");
 }
 
 /** Reasons a launch of session 2 was skipped (trial.py, armed_2 at launch, or the second limit at the write). */

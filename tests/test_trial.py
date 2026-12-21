@@ -565,6 +565,33 @@ def manual_variant_never_writes(dev):
 
 
 @per_device
+def manual_variant_cancelled_never_writes(dev):
+    """Codex review of #77, 1: cancelling a manual session 2 mid-game writes nothing, keeps the player's limit and
+    reminds them to put theirs back, with the trial's own controller."""
+    lo, hi, step, prof = DEVICES[dev]
+    for owner in ("panel", "steam"):
+        e, con, clock, path = engine(dev, owner=owner)
+        man = {**OFFER, "owner": owner, "mode": "manual"}
+        e.prepare(A, offer=man)
+        session_1(e, con, clock, ctx={**CTX, "source": owner})
+        e.prepare(A, offer=man, ctx={**CTX, "source": owner})
+        con.prof = prof - 1  # the player lowers it themselves
+        e.launch(A, {**CTX, "source": owner}, "launch:2")
+        play(e, con, 30, 40)
+        eq(e.get(A)["state"], "active_2", owner)
+        e.cancel(A, "cancel:m")
+        con.running = False
+        e.close(A, None)
+        r = e.get(A)
+        v = T.view(r)
+        eq((r["state"], con.sent, con.prof, v["remind"], v["owner"]), ("cancelled", [], prof - 1, True, owner), owner)
+    e, con, clock, path = engine(dev, owner="panel")
+    e.prepare(A, offer={**OFFER, "owner": "panel", "mode": "manual"})
+    e.cancel(A, "cancel:early")
+    eq(T.view(e.get(A))["remind"], False, "cancelled before session 2: nothing to put back")
+
+
+@per_device
 def helper_answers_at_once(dev):
     lo, hi, step, prof = DEVICES[dev]
     e, con, clock, path = engine(dev, owner="helper")

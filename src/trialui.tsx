@@ -294,9 +294,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
       return showModal(
         <ConfirmModal
           strTitle={t("tr.cancelQ.title" as any)}
-          strDescription={t((tv && ["applying", "active_2"].includes(tv.state) ? "tr.cancelQ.back" : "tr.cancelQ.body") as any, {
-            a: tv?.original ?? tv?.limit_a ?? "—",
-          })}
+          strDescription={tt(TR.cancelText(tv), game)}
           strOKButtonText={t("tr.cancel" as any)}
           strCancelButtonText={t("tr.notNow" as any)}
           onOK={() => act(() => trialCancel(appid), tr.reload)}

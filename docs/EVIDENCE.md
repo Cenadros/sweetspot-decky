@@ -373,6 +373,15 @@ implemented screens: [docs/screens/u2.3](screens/u2.3/README.md).
   (ids and dates normalized, the same on every variant; regenerate with `SWEETSPOT_FIXTURES=1`), and the frontend
   test checks each answer gives the expected screen with every text and value in both languages.
 
+- **Codex review of #77.** The cancel dialog's text comes from `cancelText` (tested in both languages): manual
+  never promises a restore and reminds the player to put their limit back (and Panel de Control's Auto-TDP), by the
+  trial's own controller (`view.owner`), also on the ended and repeat screens (`view.remind`: manual, session 2
+  begun, then ended, cut or cancelled). A limit moved during session 2 is respected: no temporary-limit line, no
+  "I'll ask for A back", the limit is read before any restore. `armed_2` promises no value before the original is
+  read. A restore says session 2 was saved only when it counted. With no second limit possible (session 1 at the
+  device's lowest) session 2 is never offered (`canB` mirrors the engine's `_limit_b_why`): only a way out and how to
+  compare instead; a valid second limit near the minimum stays offered.
+
 Not covered by the simulated flow (only by hand-built views in the frontend test): `restore_failed`, a restore
 waiting for another controller, the manual variants after the start. Not validated on a console: Steam's real
 modal, dropdown and text field with the gamepad, the toasts, and the whole flow on Ally X and Steam Deck.

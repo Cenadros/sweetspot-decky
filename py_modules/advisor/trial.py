@@ -751,4 +751,9 @@ def view(rec: dict | None, live: dict | None = None) -> dict | None:
             "restore": {"result": rs.get("result"), "value": rs.get("value"), "refused": int(rs.get("refused") or 0),
                         "auto_stopped": bool(rs.get("auto_stopped")), "why": rs.get("why")},
             "last_restore": rec.get("last_restore"),
-            "remind": rec.get("mode") == "manual" and rec["state"] == "done", "live": live}
+            "owner": rec.get("owner"),  # the trial's controller (the offer's may change since)
+            # manual: SweetSpot wrote nothing, the player set session 2's limit; once session 2 began and the trial
+            # ended, was cut or cancelled, they are reminded to put theirs back (and Panel de Control's Auto-TDP)
+            "remind": rec.get("mode") == "manual" and rec["state"] in FINAL + ("ready_2",)
+            and (rs.get("result") == "nothing_written" or bool(rec.get("session_b"))),
+            "live": live}

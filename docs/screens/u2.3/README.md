@@ -28,12 +28,16 @@ button, and the toasts. Validating on the console (Ally X and Steam Deck) is sti
 | 12b | session 1 didn't count (under 10 valid minutes): prepare it again |
 | 13 | prepare session 2, the second limit configurable |
 | 13b | session 2's confirmation for graphics SweetSpot can't read (modal) |
-| 13c | session 2 prepared |
+| 13c | session 2 prepared (the original read at launch, no value promised before) |
 | 13d | the last launch of session 2 was skipped (an FPS limit still pending): the reason first |
 | 14 | the second limit pending Steam's confirmation |
 | 15 | session 2 at the confirmed lower limit, valid time 2 of 10 |
 | 15b | session 2 in the manual variant (Panel de Control): only the limit seen, nothing put back |
-| 15c | session 2 after the limit moved while measuring: it no longer counts, the value is respected |
+| 15c | session 2 after the limit moved while measuring: it no longer counts, the value is respected, read before any restore |
+| 15d | cancelling a manual session 2 (Panel de Control): no restore promised, put back the limit and Auto-TDP (modal) |
+| 15e | the same with a Steam profile SweetSpot doesn't keep, in English (modal) |
+| 13e | no lower second limit (session 1 at the Steam Deck's 3 W): only a way out and how to compare instead |
+| 16c | restore after cancelling session 2: it doesn't count, the restore is told apart |
 | 16 | restore pending: not announced before it is read back |
 | 16b | restore waiting while Panel de Control controls the power: the manual way out |
 | 17 | restore when the game opens: not a failure |

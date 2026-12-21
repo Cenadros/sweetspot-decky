@@ -352,7 +352,7 @@ test("manual session 2: nothing confirmed, nothing put back, only what was seen"
   eq(notYet?.body[0].k, "tr.s2.setMan");
   complete(notYet);
   const steam = TR.model(tv({ state: "active_2", mode: "manual", ...two, live: live({ n: 2 }) }), { ...offer, mode: "manual", note: "profile_not_ours" });
-  eq(steam?.small[0].k, "tr.man.endSteam");
+  eq(steam?.small[0].k, "tr.res.remindSteam");
 });
 
 test("the limit put back is the original read before session 2, not session 1's", () => {
@@ -429,6 +429,101 @@ test("expired says what ended session 1; reminders per manual variant", () => {
     { ...offer, mode: "manual", note });
   eq(done("panel")?.small[0].k, "tr.res.remind");
   eq(done("profile_not_ours")?.small[0].k, "tr.res.remindSteam");
+});
+
+// ---------- Codex review of #77 at 8775899
+/** A text as the player reads it, in one language (the game's name filled in). */
+function said(x: TR.Txt, T: Map<string, string>) {
+  return T.get(x.k)!.replace(/\{(\w+)\}/g, (_, v) => (v === "game" ? "Lumen Drift" : String(x.v?.[v])));
+}
+
+test("1. cancelling a manual session 2: no restore promised, the player reminded by the trial's controller", () => {
+  for (const owner of ["panel", "steam"]) {
+    const t = tv({ state: "active_2", mode: "manual", owner, ...two, live: live({ n: 2, limit: 11 }) });
+    const q = TR.cancelText(t);
+    eq(q.k, owner === "panel" ? "tr.cancelQ.man" : "tr.cancelQ.manSteam", owner);
+    for (const [lang, T] of [["es", ES], ["en", EN]] as const) {
+      const txt = said(q, T);
+      ok(!/compruebo|check it|pido volver|ask for .* back/i.test(txt), `${owner} ${lang}: no restore promised: ${txt}`);
+      ok(owner === "panel" ? /Panel de Control/.test(txt) && /Auto-TDP/.test(txt) : /Steam/.test(txt), `${owner} ${lang}`);
+    }
+    // the controller the trial was made with, even if the offer says otherwise now
+    const m = TR.model(t, { ...offer, mode: "manual", note: owner === "panel" ? "profile_not_ours" : "panel" });
+    eq(m?.small[0].k, owner === "panel" ? "tr.res.remind" : "tr.res.remindSteam", `${owner}: by the trial's owner`);
+    eq(acts(m), ["cancel"]);
+    eq(m?.actions[0].label.k, "tr.cancel");
+    // cancelled or cut: the reminder stays on the ended screen and the repeat screen
+    const end = TR.model(tv({ state: "cancelled", mode: "manual", owner, remind: true, ...two, restore: { ...restore0, result: "nothing_written" } }), offer);
+    eq(end?.small.map((x) => x.k), [owner === "panel" ? "tr.res.remind" : "tr.res.remindSteam"], `${owner} cancelled`);
+    eq(end?.line, null, "nothing written: nothing claimed about the limit");
+    const cut = TR.model(tv({ state: "ready_2", mode: "manual", owner, remind: true, ...two, why: "cut", session_b: { ok: false, why: "cut" } }), offer);
+    eq(cut?.wait?.title.k, "tr.off2.manT", `${owner}: after a power-off nothing was checked`);
+    ok(cut!.small.some((x) => x.k.startsWith("tr.res.remind")), `${owner} cut: reminded`);
+    complete(end);
+    complete(cut);
+  }
+  // automatic: the dialog says what the engine will do
+  eq(TR.cancelText(tv({ state: "active_2", ...two, original: 15, live: live({ n: 2 }) })), { k: "tr.cancelQ.back", v: { a: 15 } });
+  eq(TR.cancelText(tv({ state: "armed_1" })).k, "tr.cancelQ.body");
+});
+
+test("2. a limit moved during automatic session 2: the player's setting respected, read before restoring", () => {
+  const t = tv({ state: "active_2", ...two, original: 15, live: live({ n: 2, limit: 12, moved: true, valid_s: 300 }) });
+  const m = TR.model(t, offer)!;
+  eq(m.line?.k, "tr.line.moved");
+  eq(m.small, [{ k: "tr.s2.movedNote", v: { a: 15, b: 12 } }]);
+  eq(m.actions[0].label.k, "tr.cancel", "no 'I'll ask for 15 W back' on the button");
+  ok(!/tr\.line\.temp|tr\.s2\.only|cancelBack|tr\.v\.end/.test(text(m)));
+  const q = TR.cancelText(t);
+  eq(q, { k: "tr.cancelQ.moved", v: { a: 15, b: 12 } });
+  for (const T of [ES, EN]) ok(/12\u00a0W/.test(said(q, T)) && /15\u00a0W/.test(said(q, T)), said(q, T));
+  complete(m);
+  // armed: prepared, nothing about playing without preparing, no value promised before the original is read
+  const armed = TR.model(tv({ state: "armed_2", ...two }), offer)!;
+  ok(!text(armed).includes("tr.s2.notArmedNote"), "armed: never 'if you open it without preparing'");
+  eq(armed.body, [{ k: "tr.s2.armed", v: { b: 12 } }], "no {a} before the original is read");
+  for (const T of [ES, EN]) ok(!/15/.test(said(armed.body[0], T)), said(armed.body[0], T));
+  complete(armed);
+});
+
+test("3. a restore says session 2 was saved only when it counted", () => {
+  const states: [string, Partial<TR.TrialView>][] = [["restore_pending", {}], ["restore_on_launch", { restore: { ...restore0, why: "launch" } }],
+    ["restore_pending", { restore: { ...restore0, why: "panel" } }], ["restore_failed", { restore: { ...restore0, value: 12 } }]];
+  for (const [st, x] of states) {
+    for (const [b, key] of [[{ ok: true, at: "2026-12-21 19:40" }, "tr.line.s2saved"], [{ ok: false, why: "cut" }, "tr.line.s2notCounted"],
+      [null, "tr.line.s2notCounted"]] as const) {
+      const m = TR.model(tv({ state: st, ...two, original: 15, session_b: b as any, ...x }), offer);
+      eq(m?.line?.k, key, `${st} ${JSON.stringify(b)}`);
+      complete(m);
+    }
+  }
+});
+
+test("4. no lower second limit: no impossible action; a valid one near the minimum stays", () => {
+  for (const [range, step, a] of [[[3, 15], 1, 3], [[8, 30], 2, 8]] as const) {
+    const off = { ...offer, range: [...range] as [number, number], step };
+    const t = tv({ state: "ready_2", ...two, limit_a: a, limit_b: a, why: "limit_b" });
+    eq(TR.canB(t, off), false);
+    const m = TR.model(t, off)!;
+    eq(m.id, "13x");
+    eq(acts(m), ["cancel"], `${range}: no 'prepare' the engine always refuses`);
+    eq(m.body[0].k, "tr.s2.noLower");
+    eq(m.small[0].k, "tr.s2.noLowerHow", "how to compare instead");
+    complete(m);
+    for (const [b, st] of [[{ ok: false, why: "window_short" }, "21"], [{ ok: false, why: "cut" }, "19"]] as const) {
+      const r = TR.model(tv({ ...t, session_b: b, why: b.why === "cut" ? "cut" : "limit_b", last_restore: { result: "restored", verified: a } }), off)!;
+      eq(r.id, st);
+      ok(!acts(r).includes("prepare2"), `${range} ${st}: no repeat that can't start`);
+      ok(text(r).includes("tr.s2.noLower"), `${range} ${st}: says why`);
+    }
+  }
+  // near the minimum but valid: offered
+  const deck = tv({ state: "ready_2", ...two, limit_a: 4, limit_b: 3 });
+  eq(acts(TR.model(deck, offer)), ["prepare2", "cancel"]);
+  const ally = tv({ state: "ready_2", ...two, limit_a: 10, limit_b: 8 });
+  eq(acts(TR.model(ally, { ...offer, range: [8, 30], step: 2 })), ["prepare2", "cancel"]);
+  // manual: the player sets session 2's limit, always offered
+  eq(acts(TR.model(tv({ state: "ready_2", mode: "manual", ...two, limit_a: 3, limit_b: 3 }), offer)), ["prepare2", "cancel"]);
 });
 
 // ---------- the engine's own answers (tests/test_clean_install.py writes them from the simulated trial on both
