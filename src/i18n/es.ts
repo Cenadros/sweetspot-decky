@@ -69,7 +69,6 @@ export const es = {
   "energy.steamTdp": "En {device} los vatios los controla Steam: pon {w} W en «Límite de TDP» del menú de rendimiento (botón «…») y activa el perfil por juego para que se quede solo en este juego.",
 
   // History
-  "history.regressHint": "Puede ser la actualización: prueba otro perfil u otra versión de Proton.",
   "history.withTool": "con {tool}",
 
   // Lab (minimum TDP search)
@@ -496,8 +495,8 @@ export const es = {
   "m3.stale.ses": "No he podido actualizar tus partidas: muestro las de las {time}. La partida en curso no se sigue hasta que vuelva a cargarlas.",
   "m3.stale.ev": "No he podido actualizar las comparaciones: muestro las de las {time} que coinciden con este historial.",
   "m3.diff.none.noPair": "Hay {n} partidas aptas para comparar, pero ninguna pareja coincide en todo lo demás con límites de potencia distintos.",
-  "m3.regress": "Desde la última actualización del juego, en {goal} con objetivo {tgt} FPS, tus partidas dan {after} FPS (antes {before}).",
-  "m3.regressW": "Desde la última actualización del juego, en {goal} con objetivo {tgt} FPS, tus partidas dan {after} FPS (antes {before}; consumo APU {wb} → {wa} W).",
+  "m3.regress": "Tras la última actualización del juego, en {goal} con objetivo {tgt} FPS y las mismas condiciones, tus partidas dan {after} FPS; antes daban {before}. Es lo observado: no sé si la causa es la actualización.",
+  "m3.regressW": "Tras la última actualización del juego, en {goal} con objetivo {tgt} FPS y las mismas condiciones, tus partidas dan {after} FPS; antes daban {before} (consumo APU {wb} → {wa} W). Es lo observado: no sé si la causa es la actualización.",
   "m3.retry": "Reintentar",
   "m3.empty.body": "Aún no hay partidas. Juega 5 minutos o más y aquí verás tus FPS frente al objetivo y, si la consola lo permite, el consumo de la APU.",
   "m3.empty.hint": "Mido en segundo plano: no hace falta hacer nada.",

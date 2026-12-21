@@ -71,7 +71,6 @@ export const en: Record<keyof typeof es, string> = {
   "energy.steamTdp": "On the {device} Steam controls the wattage: set {w} W in “TDP Limit” in the Performance menu (“…” button) and turn on the per-game profile so it only applies to this game.",
 
   // History
-  "history.regressHint": "It may be the update: try another profile or another Proton version.",
   "history.withTool": "with {tool}",
 
   // Lab (minimum TDP search)
@@ -498,8 +497,8 @@ export const en: Record<keyof typeof es, string> = {
   "m3.stale.ses": "Couldn't update your sessions: showing them as of {time}. The session being played isn't followed until they load again.",
   "m3.stale.ev": "Couldn't update the comparisons: showing those as of {time} that match this history.",
   "m3.diff.none.noPair": "{n} sessions are fit to compare, but no pair matches in everything else at two different power limits.",
-  "m3.regress": "Since the game's latest update, at {goal} with a {tgt} FPS target, your sessions get {after} FPS (before {before}).",
-  "m3.regressW": "Since the game's latest update, at {goal} with a {tgt} FPS target, your sessions get {after} FPS (before {before}; APU power {wb} → {wa} W).",
+  "m3.regress": "After the game's latest update, at {goal} with a {tgt} FPS target and the same conditions, your sessions get {after} FPS; before, they got {before}. This is what was observed: I don't know whether the update is the cause.",
+  "m3.regressW": "After the game's latest update, at {goal} with a {tgt} FPS target and the same conditions, your sessions get {after} FPS; before, they got {before} (APU power {wb} → {wa} W). This is what was observed: I don't know whether the update is the cause.",
   "m3.retry": "Try again",
   "m3.empty.body": "No sessions yet. Play for 5 minutes or more and you'll see your FPS against the target here and, if the device allows it, the APU's power use.",
   "m3.empty.hint": "I measure in the background: there's nothing to do.",

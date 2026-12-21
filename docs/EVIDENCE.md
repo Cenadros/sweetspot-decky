@@ -138,10 +138,13 @@ The read contracts grew without losing a field:
 `n_cmp` counts sessions fit to be compared, each on its own; a comparison also needs a pair that matches in every
 other context at two different limits, and the panel says so when there is none. `get_sessions` adds `sids` (every
 session's identity) so a comparison is shown only against the history it comes from. The update regression notice
-(`regress`, kept under its old name) compares only sessions that count for FPS at the same priority and FPS target,
-abstains when the power limits known on each side differ, names its `goal` and `target` and only gives W when both
-sides measured them; with goal and fps it is that view's only, and the panel shows it (and the tab's mark) only for
-the view on screen. FPS are shown with their decimal, as recorded, so a reading and its verdict never disagree.
+(`regress`, kept under its old name) finds the game's two latest builds over all its sessions first, then compares
+only sessions of those builds at the same priority and FPS target and in the same known context
+(`evidence.regression_key`: confirmed FPS limit, power source and limit, plugged, graphics fingerprint; nothing
+changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it abstains. Watts aren't
+needed, and W are given only when both sides measured them. It names its `goal` and `target`; with goal and fps it is
+that view's only, and the panel shows it (and the tab's mark) only for the view on screen, as a neutral observation
+that doesn't name a cause nor suggest a change. FPS are shown with their decimal, as recorded, so a reading and its verdict never disagree.
 
 A failed refresh keeps the last good answer of the same view, marked as not updated with a retry; the session being
 played is hidden meanwhile rather than frozen. Recovering clears the mark (`settle`).

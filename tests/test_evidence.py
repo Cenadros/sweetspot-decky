@@ -192,6 +192,23 @@ def observed_never_pairs_equal_limits_or_other_contexts():
               rec(at="2026-12-20 19:00", ctx_both_power=_pw(13), ctx_both_gfx={"state": "opaque"})]
     eq(E.observed(opaque), [], "graphics unknown, no trial")
 
+
+@test
+def regression_key_only_for_steady_known_contexts():
+    k = E.regression_key(rec())
+    assert k and k[0] == "ctx", k
+    eq(E.regression_key(rec(w=None, apu_n=0)), k, "watts aren't needed")
+    eq(E.regression_key({"fps": 40, "min": 15}), ("legacy",), "older sessions only among themselves")
+    for name, r in (("varied", rec(varied=["watts"])), ("mixed", rec(mixed=True)), ("player", rec(power_user=True)),
+                    ("changed", rec(ctx_end_plugged=True)),
+                    ("pending", rec(ctx_both_power={"source": "steam", "limit": 15, "pending": True})),
+                    ("auto", rec(ctx_both_power={"source": "panel", "limit": 15, "auto": True})),
+                    ("auto_unknown", rec(ctx_both_power={"source": "panel", "limit": 15})),
+                    ("fps_pending", rec(ctx_both_fps_limit={"value": 40, "source": "pending"}))):
+        eq(E.regression_key(r), None, name)
+    assert E.regression_key(rec(ctx_both_fps_limit={"value": 30, "source": "confirmed"})) != k, "another FPS limit"
+    assert E.regression_key(rec(ctx_both_gfx={"state": "confirmed", "print": "zz", "at_goal": True})) != k
+
 def run():
     failed = 0
     for f in TESTS:

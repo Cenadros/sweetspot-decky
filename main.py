@@ -1326,42 +1326,50 @@ def _live_stats(ses: dict) -> dict:
 
 
 def _regression(sessions: list, goal: str | None = None, fps: int | None = None):
-    """Did the game's latest update lower FPS in the same conditions? Only sessions that count for FPS at the same
-    priority and FPS target (_rec_goal, _rec_target), ≥10 min before and after, and no different power limit on each
-    side when both are known: otherwise it abstains (None). With goal and fps, only that view. W before and after
-    only when both sides measured them. "preset" keeps the old field name and holds the priority."""
-    groups: dict = {}
+    """FPS before and after the game's latest update, in the same conditions (block U2.1). The two latest builds
+    are found over all the game's sessions first; then only sessions of both builds at the same priority and FPS
+    target and in the same known context (evidence.regression_key: FPS limit, power source and limit, plugged,
+    graphics; nothing changed or pending mid-game) are compared, ≥10 min on each side. Otherwise it abstains (None).
+    With goal and fps, only that view. W only when both sides measured them. "preset" keeps the old field name and
+    holds the priority. An observation: it says nothing about the cause."""
+    seq = []
     for r in sessions:
-        if not isinstance(r, dict) or not r.get("build") or r.get("mixed") or not isinstance(r.get("fps"), (int, float)):
+        if isinstance(r, dict) and r.get("build") and (not seq or seq[-1] != r["build"]):
+            seq.append(r["build"])
+    builds = []
+    for b_ in reversed(seq):  # the two latest distinct builds, newest last
+        if b_ not in builds:
+            builds.insert(0, b_)
+        if len(builds) == 2:
+            break
+    if len(builds) < 2:
+        return None
+    sides: dict = {}
+    for r in sessions:
+        if not isinstance(r, dict) or r.get("build") not in builds or not isinstance(r.get("fps"), (int, float)):
             continue
         g = _rec_goal(r)
         t_ = _rec_target(r, g) if g else None
         if not g or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
             continue
-        groups.setdefault((g, t_), []).append(r)
-    for (g, t_), lst in groups.items():
-        builds = []
-        for r in lst:
-            if not builds or builds[-1] != r["build"]:
-                builds.append(r["build"])
-        if len(builds) < 2:
+        try:
+            k = evidence.regression_key(r)
+        except Exception:  # noqa: BLE001
+            k = None
+        if k is None:
             continue
-        r0 = [r for r in lst if r["build"] == builds[-2]]
-        r1 = [r for r in lst if r["build"] == builds[-1]]
-
-        def limits(rs):
-            return {((r.get("ctx0") or {}).get("power") or {}).get("limit") for r in rs} - {None}
-        l0, l1 = limits(r0), limits(r1)
-        if l0 and l1 and l0 != l1:
-            continue  # played at other power limits: the update can't be told apart from them
+        sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(r)
+    for (g, t_, _k), (r0, r1) in sides.items():
         m0, m1 = sum(r.get("min") or 0 for r in r0), sum(r.get("min") or 0 for r in r1)
+        if m0 < 10 or m1 < 10:
+            continue
         f0, f1 = _wavg(r0, "fps"), _wavg(r1, "fps")
         w0, w1 = _wavg(r0, "w"), _wavg(r1, "w")
-        if f0 and f1 is not None and m0 >= 10 and m1 >= 10 and f1 < f0 * 0.9:
+        if f0 and f1 is not None and f1 < f0 * 0.9:
             both = w0 is not None and w1 is not None
             return {"preset": g, "goal": g, "target": t_, "fps_before": round(f0, 1), "fps_after": round(f1, 1),
                     "w_before": round(w0, 1) if both else None, "w_after": round(w1, 1) if both else None,
-                    "build": builds[-1]}
+                    "build": builds[1]}
     return None
 
 

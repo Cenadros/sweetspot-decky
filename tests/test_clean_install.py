@@ -688,6 +688,17 @@ def the_update_notice_never_mixes_targets_or_contexts():
         eq((r["fps_before"], r["fps_after"], r["w_before"], r["w_after"]), (40.0, 33.0, 12.0, 12.5), tag)
         eq(q["compatible"]["none"]["regress"]["goal"], "bateria", tag + ": the old call says which view it is for")
         eq(q["other_limits"]["bateria|40"]["regress"], None, tag + ": other power limits: it abstains")
+        z = res["measure_view"]["regress_ctx"]
+        for name in ("control", "control_no_watts"):
+            r = z[name]["view"]
+            eq((r and (r["goal"], r["target"], r["fps_before"], r["fps_after"], r["build"])),
+               ("calidad", 60, 60.0, 30.0, "2"), f"{tag} {name}: the same conditions warn (watts not needed)")
+            eq(z[name]["none"], r, f"{tag} {name}: the old call gives the same, naming its view")
+        eq((z["control"]["view"]["w_before"], z["control_no_watts"]["view"]["w_before"]), (12.0, None), tag)
+        for name in ("fps_limit_30", "other_graphics", "plugged", "watts_varied", "watts_varied_back",
+                     "power_pending", "auto_tdp", "auto_unknown", "fps_limit_pending", "mixed_limits",
+                     "later_build_other_view"):
+            eq((z[name]["view"], z[name]["none"]), (None, None), f"{tag} {name}: abstains")
 
 
 @test

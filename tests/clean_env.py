@@ -1546,6 +1546,53 @@ async def measure_view(p):
                                    ses_("2", "bateria", 40, 33.0, 10.0, "2026-12-21 18:00", 10)],
                                   [("bateria", 40)]),
     }
+    # Codex review of ca53001: the control (Quality 60, the same graphics, FPS limit 60 and 15 W confirmed at the
+    # start and the close, 60 → 30 FPS) warns; each variant on its own abstains
+    def ctl(build, fps, at, goal="calidad", target=60, fl=60, limit=15, plugged=False, gfx="g1", w=12.0, **kw):
+        c = {"goal": goal, "target": target, "fps_limit": {"value": fl, "source": "confirmed"}, "plugged": plugged,
+             "power": {"source": "steam", "limit": limit, "pending": False},
+             "gfx": {"state": "confirmed", "print": gfx, "at_goal": True}}
+        r = {"preset": "sin_perfil", "goal": goal, "target": target, "min": 15, "fps": fps, "low": fps - 4, "w": w,
+             "fps_n": 11, "apu_n": 66 if w is not None else 0, "at": at, "build": build, "ctx0": c, "ctx1": dict(c)}
+        for k_, v in kw.items():
+            if k_.startswith("c0_"):
+                r["ctx0"] = {**r["ctx0"], k_[3:]: v}
+            elif k_.startswith("c1_"):
+                r["ctx1"] = {**r["ctx1"], k_[3:]: v}
+            elif k_.startswith("both_"):
+                r["ctx0"] = {**r["ctx0"], k_[5:]: v}
+                r["ctx1"] = {**r["ctx1"], k_[5:]: v}
+            else:
+                r[k_] = v
+        return r
+    A = ctl("1", 60.0, "2026-12-20 18:00")
+    pw = lambda **x: {"source": "steam", "limit": 15, "pending": False, **x}  # noqa: E731
+    cases = {
+        "control": [A, ctl("2", 30.0, "2026-12-21 18:00")],
+        "control_no_watts": [ctl("1", 60.0, "2026-12-20 18:00", w=None), ctl("2", 30.0, "2026-12-21 18:00", w=None)],
+        "fps_limit_30": [A, ctl("2", 30.0, "2026-12-21 18:00", fl=30)],
+        "other_graphics": [A, ctl("2", 30.0, "2026-12-21 18:00", gfx="g2")],
+        "plugged": [A, ctl("2", 30.0, "2026-12-21 18:00", plugged=True)],
+        "watts_varied": [A, ctl("2", 30.0, "2026-12-21 18:00", c1_power=pw(limit=8), varied=["watts"])],
+        "watts_varied_back": [A, ctl("2", 30.0, "2026-12-21 18:00", varied=["watts"])],
+        "power_pending": [A, ctl("2", 30.0, "2026-12-21 18:00", both_power=pw(pending=True))],
+        "auto_tdp": [A, ctl("2", 30.0, "2026-12-21 18:00", both_power={"source": "panel", "limit": 15, "auto": True})],
+        "auto_unknown": [A, ctl("2", 30.0, "2026-12-21 18:00", both_power={"source": "panel", "limit": 15})],
+        "fps_limit_pending": [A, ctl("2", 30.0, "2026-12-21 18:00",
+                                     both_fps_limit={"value": 60, "source": "pending"})],
+        # per limit nothing dropped (15 W: 60 → 58; 8 W: 32 → 31), but averaging the two mixes would (50.7 → 40)
+        "mixed_limits": [A, ctl("1", 60.0, "2026-12-20 19:00"), ctl("1", 32.0, "2026-12-20 20:00", limit=8),
+                         ctl("2", 31.0, "2026-12-21 18:00", limit=8), ctl("2", 31.0, "2026-12-21 19:00", limit=8),
+                         ctl("2", 58.0, "2026-12-21 20:00")],
+        "later_build_other_view": [A, ctl("2", 30.0, "2026-12-21 18:00"),
+                                   ctl("3", 40.0, "2026-12-22 18:00", goal="bateria", target=40)],
+    }
+    out["regress_ctx"] = {}
+    for name, rows in cases.items():
+        x = 1999985
+        put(x, rows)
+        g1, g0 = await p.get_sessions(x, "calidad", 60), await p.get_sessions(x)
+        out["regress_ctx"][name] = {"view": g1["regress"], "none": g0["regress"]}
     # 7. The panel asks for one game, then another quickly: each answer names its own
     g1, g2 = await asyncio.gather(p.get_sessions(a, "equilibrado", 60), p.get_sessions(sc, "equilibrado", tg))
     out["switch"] = [[g1["appid"], len(g1["history"])], [g2["appid"], len(g2["history"])]]

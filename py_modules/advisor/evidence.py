@@ -204,3 +204,23 @@ def observed(recs: list, limit: int = 3) -> list:
         if len(out) >= limit:
             break
     return out
+
+
+def regression_key(rec: dict):
+    """The context a session's FPS can be compared in across game builds (block U2.1, the update notice): None when
+    it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an
+    external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
+    context recorded) are compared only among themselves. Watts aren't needed."""
+    if rec.get("mixed") or rec.get("varied") or rec.get("power_user"):
+        return None
+    c0, c1 = rec.get("ctx0"), rec.get("ctx1")
+    if not c0 and not c1:
+        return ("legacy",)
+    if not c0 or not c1 or _changed(rec):
+        return None
+    fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
+    if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
+            or (pw.get("source") == "panel" and pw.get("auto") is None):
+        return None
+    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
+            pw.get("limit"), g.get("state"), g.get("print"))

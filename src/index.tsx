@@ -2476,8 +2476,7 @@ function MeasureTab({
           {t(d.regress.w_before != null && d.regress.w_after != null ? "m3.regressW" : "m3.regress", {
             goal: goalLabel, tgt: fps, after: dec(d.regress.fps_after), before: dec(d.regress.fps_before),
             wb: dec(d.regress.w_before), wa: dec(d.regress.w_after),
-          })}{" "}
-          {t("history.regressHint")}
+          })}
         </Notice>
       )}
       {hist.length > 0 && (
