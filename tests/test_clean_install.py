@@ -666,6 +666,28 @@ def measure_reads_each_view_with_its_own_evidence():
 
 
 @test
+def the_update_notice_never_mixes_targets_or_contexts():
+    """Codex review of #75, 1, through get_sessions: a game without a profile played at Quality 60 (60 FPS, 15 W)
+    before an update and at Battery 40 (40 FPS, no watts) after it gives no regression in any view: the target was
+    reached, and the sessions belong to different priorities. At the same target the drop is reported, without W
+    when one side has none; with the same power limit, with W; at different limits, nothing."""
+    for (dev, var), res in R.items():
+        q, tag = res["measure_view"]["regress"], f"{dev}/{var}"
+        c = q["codex"]
+        eq((c["bateria|40"], c["calidad|60"], c["none"]),
+           ({"regress": None, "reached": 1}, {"regress": None, "reached": 1}, {"regress": None, "reached": None}), tag)
+        r = q["same_target_no_watts"]["bateria|40"]["regress"]
+        eq({k: r[k] for k in ("goal", "target", "preset", "fps_before", "fps_after", "w_before", "w_after")},
+           {"goal": "bateria", "target": 40, "preset": "bateria", "fps_before": 40.0, "fps_after": 33.0,
+            "w_before": None, "w_after": None}, tag + ": one side without watts: no W")
+        eq(q["same_target_no_watts"]["calidad|60"]["regress"], None, tag + ": never shown in another view")
+        r = q["compatible"]["bateria|40"]["regress"]
+        eq((r["fps_before"], r["fps_after"], r["w_before"], r["w_after"]), (40.0, 33.0, 12.0, 12.5), tag)
+        eq(q["compatible"]["none"]["regress"]["goal"], "bateria", tag + ": the old call says which view it is for")
+        eq(q["other_limits"]["bateria|40"]["regress"], None, tag + ": other power limits: it abstains")
+
+
+@test
 def only_whole_sessions_at_this_target_count():
     """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
     for (dev, var), res in R.items():

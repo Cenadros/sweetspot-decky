@@ -71,8 +71,6 @@ export const en: Record<keyof typeof es, string> = {
   "energy.steamTdp": "On the {device} Steam controls the wattage: set {w} W in “TDP Limit” in the Performance menu (“…” button) and turn on the per-game profile so it only applies to this game.",
 
   // History
-  "history.regress": "Since the last update, “{preset}” gets {after} FPS (was {before}).",
-  "history.regressW": "Since the last update, “{preset}” gets {after} FPS (was {before}, {wb} → {wa} W).",
   "history.regressHint": "It may be the update: try another profile or another Proton version.",
   "history.withTool": "with {tool}",
 
@@ -497,6 +495,11 @@ export const en: Record<keyof typeof es, string> = {
   "m3.loading": "Loading your sessions…",
   "m3.err.title": "Couldn't load Measure",
   "m3.err.body": "Your sessions are still saved and nothing was changed.",
+  "m3.stale.ses": "Couldn't update your sessions: showing them as of {time}. The session being played isn't followed until they load again.",
+  "m3.stale.ev": "Couldn't update the comparisons: showing those as of {time} that match this history.",
+  "m3.diff.none.noPair": "{n} sessions are fit to compare, but no pair matches in everything else at two different power limits.",
+  "m3.regress": "Since the game's latest update, at {goal} with a {tgt} FPS target, your sessions get {after} FPS (before {before}).",
+  "m3.regressW": "Since the game's latest update, at {goal} with a {tgt} FPS target, your sessions get {after} FPS (before {before}; APU power {wb} → {wa} W).",
   "m3.retry": "Try again",
   "m3.empty.body": "No sessions yet. Play for 5 minutes or more and you'll see your FPS against the target here and, if the device allows it, the APU's power use.",
   "m3.empty.hint": "I measure in the background: there's nothing to do.",
@@ -513,7 +516,7 @@ export const en: Record<keyof typeof es, string> = {
   "m3.v.apu": "{w} W on average",
   "m3.v.noApu": "no power data",
   "m3.k.ses": "Sessions",
-  "m3.v.ses": "{n} with FPS · {nw} with watts · {nc} comparable",
+  "m3.v.ses": "{n} with FPS · {nw} with watts · {nc} fit to compare",
   "m3.v.sesNoW": "{n} with FPS · 0 with watts",
   "m3.foot.fps": "FPS: the average of the {n} sessions by time played; each session's is the median of its readings.",
   "m3.foot.fps.one": "FPS: the session's, the median of its readings.",

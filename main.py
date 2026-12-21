@@ -1325,28 +1325,43 @@ def _live_stats(ses: dict) -> dict:
     return out
 
 
-def _regression(sessions: list):
-    """Did the game's latest update lower FPS with the same profile? (≥10 min before and after)"""
-    by: dict = {}
+def _regression(sessions: list, goal: str | None = None, fps: int | None = None):
+    """Did the game's latest update lower FPS in the same conditions? Only sessions that count for FPS at the same
+    priority and FPS target (_rec_goal, _rec_target), ≥10 min before and after, and no different power limit on each
+    side when both are known: otherwise it abstains (None). With goal and fps, only that view. W before and after
+    only when both sides measured them. "preset" keeps the old field name and holds the priority."""
+    groups: dict = {}
     for r in sessions:
-        if r.get("build") and not r.get("mixed"):
-            by.setdefault(r["preset"], []).append(r)
-    for preset, lst in by.items():
+        if not isinstance(r, dict) or not r.get("build") or r.get("mixed") or not isinstance(r.get("fps"), (int, float)):
+            continue
+        g = _rec_goal(r)
+        t_ = _rec_target(r, g) if g else None
+        if not g or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
+            continue
+        groups.setdefault((g, t_), []).append(r)
+    for (g, t_), lst in groups.items():
         builds = []
         for r in lst:
             if not builds or builds[-1] != r["build"]:
                 builds.append(r["build"])
         if len(builds) < 2:
             continue
-        def agg(b):
-            rs = [r for r in lst if r["build"] == b]
-            return sum(r.get("min") or 0 for r in rs), _wavg(rs, "fps") or 0, _wavg(rs, "w")
-        m0, f0, w0 = agg(builds[-2])
-        m1, f1, w1 = agg(builds[-1])
-        if m0 >= 10 and m1 >= 10 and f1 < f0 * 0.9:
-            return {"preset": preset, "fps_before": round(f0, 1), "fps_after": round(f1, 1),
-                    "w_before": round(w0, 1) if w0 is not None else None,
-                    "w_after": round(w1, 1) if w1 is not None else None, "build": builds[-1]}
+        r0 = [r for r in lst if r["build"] == builds[-2]]
+        r1 = [r for r in lst if r["build"] == builds[-1]]
+
+        def limits(rs):
+            return {((r.get("ctx0") or {}).get("power") or {}).get("limit") for r in rs} - {None}
+        l0, l1 = limits(r0), limits(r1)
+        if l0 and l1 and l0 != l1:
+            continue  # played at other power limits: the update can't be told apart from them
+        m0, m1 = sum(r.get("min") or 0 for r in r0), sum(r.get("min") or 0 for r in r1)
+        f0, f1 = _wavg(r0, "fps"), _wavg(r1, "fps")
+        w0, w1 = _wavg(r0, "w"), _wavg(r1, "w")
+        if f0 and f1 is not None and m0 >= 10 and m1 >= 10 and f1 < f0 * 0.9:
+            both = w0 is not None and w1 is not None
+            return {"preset": g, "goal": g, "target": t_, "fps_before": round(f0, 1), "fps_after": round(f1, 1),
+                    "w_before": round(w0, 1) if both else None, "w_after": round(w1, 1) if both else None,
+                    "build": builds[-1]}
     return None
 
 
@@ -4687,7 +4702,8 @@ class Plugin:
                     "target": cur.get("target"), **_live_stats(cur),
                     # block U2.1: when the APU starts being read and when the session is saved, from the rules here
                     "warmup_min": WARMUP_S // 60, "save_min": MIN_SESSION_S // 60}
-        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst),
+        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst, goal, fps),
+                "sids": evidence.sids(lst),  # every session's identity (block U2.1): history shows the latest 12
                 "appid": int(appid), "goal": goal, "fps": fps,
                 "group": _session_group(lst, goal, fps) if goal and fps else None}
 

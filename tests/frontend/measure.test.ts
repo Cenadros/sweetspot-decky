@@ -136,5 +136,42 @@ test("every Measure text exists in both languages", () => {
   for (const k of EN) if (k.startsWith("m3.") || k.startsWith("r.")) if (!ES.has(k)) throw new Error(`only in en: ${k}`);
 });
 
+test("a failed refresh keeps the last good data of the view, marked, and recovering clears the mark", () => {
+  const k = M.viewKey(570, "equilibrado", 60), other = M.viewKey(730, "equilibrado", 60);
+  let s: M.Slot<string> | null = null;
+  s = M.settle(s, k, { ok: false });
+  eq(s, { key: k, err: true }, "nothing loaded yet: an error");
+  s = M.settle(s, k, { ok: true, d: "v1", at: 1 });
+  eq(s, { key: k, d: "v1", at: 1 });
+  s = M.settle(s, k, { ok: false });
+  eq(s, { key: k, d: "v1", at: 1, stale: true }, "kept and marked as not updated");
+  s = M.settle(s, k, { ok: false });
+  eq(s.stale && s.d, "v1", "still the last good one");
+  s = M.settle(s, k, { ok: true, d: "v2", at: 2 });
+  eq(s, { key: k, d: "v2", at: 2 }, "recovered: the mark is gone");
+  eq(M.settle(s, other, { ok: false }), { key: other, err: true }, "another game's data is never kept");
+});
+
+test("comparisons are shown only against the history they come from", () => {
+  const c = (a: string, b: string) => ({ sids: [a, b], trace: { a, b, context: {} } }) as unknown as M.Observed;
+  const hist = [ses({ sid: "s1" }), ses({ sid: "s2" })];
+  eq(M.linked([c("s1", "s2"), c("s2", "s3")], hist).map(M.cmpId), ["s1~s2"], "s3 isn't in this history");
+  eq(M.linked([c("s0", "s2")], hist, ["s0", "s1", "s2"]).map(M.cmpId), ["s0~s2"], "older than the 12 shown");
+  eq(M.linked([c("s1", "s2")], []), [], "no history: none");
+});
+
+test("fit to compare isn't a pair: the no-pair case is told apart", () => {
+  const fit = ses({ ev: ev() });
+  eq(M.noComparison([fit, { ...fit, sid: "b" }]), "no_pair");
+  eq(M.noComparison([fit]), "few");
+  known("m3.diff.none.noPair");
+  known("m3.stale.ses");
+  known("m3.stale.ev");
+});
+
+test("a missed target shows the exact reading, not a rounded one", () => {
+  eq(M.rowWarn(ses({ fps: 58.1, tgt: 60, reached: false }))?.vars?.fps, 58.1);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

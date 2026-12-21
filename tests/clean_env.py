@@ -1513,7 +1513,40 @@ async def measure_view(p):
     out["short_kept"] = bool(await close(p, sc))
     out["shortcut"] = await both(sc, "equilibrado", tg)
     out["shortcut_target"] = tg
-    # 6. The panel asks for one game, then another quickly: each answer names its own
+    # 6. The update regression notice (Codex review of #75, 1): only sessions of the same priority and target,
+    # abstaining when the power limits differ; W only when both sides measured them
+    def ses_(build, goal, target, fps, w, at, limit=None):
+        r = {"preset": "sin_perfil", "goal": goal, "target": target, "min": 15, "fps": fps, "low": fps - 4, "w": w,
+             "fps_n": 11, "apu_n": 66 if w is not None else 0, "at": at, "build": build}
+        if limit is not None:
+            pw = {"source": "steam", "limit": limit, "pending": False}
+            r["ctx0"] = r["ctx1"] = {"goal": goal, "target": target, "power": pw, "plugged": False}
+        return r
+
+    async def reg(rows, views):
+        x = 1999984
+        put(x, rows)
+        out_ = {}
+        for v in views:
+            g = await p.get_sessions(x, *v) if v else await p.get_sessions(x)
+            out_["|".join(map(str, v)) or "none"] = {"regress": g["regress"],
+                                                      "reached": (g["group"] or {}).get("reached")}
+        return out_
+    out["regress"] = {
+        "codex": await reg([ses_("1", "calidad", 60, 60.0, 15.0, "2026-12-20 18:00"),
+                            ses_("2", "bateria", 40, 40.0, None, "2026-12-21 18:00")],
+                           [("bateria", 40), ("calidad", 60), ()]),
+        "same_target_no_watts": await reg([ses_("1", "bateria", 40, 40.0, 15.0, "2026-12-20 18:00"),
+                                           ses_("2", "bateria", 40, 33.0, None, "2026-12-21 18:00")],
+                                          [("bateria", 40), ("calidad", 60)]),
+        "compatible": await reg([ses_("1", "bateria", 40, 40.0, 12.0, "2026-12-20 18:00", 15),
+                                 ses_("2", "bateria", 40, 33.0, 12.5, "2026-12-21 18:00", 15)],
+                                [("bateria", 40), ()]),
+        "other_limits": await reg([ses_("1", "bateria", 40, 40.0, 15.0, "2026-12-20 18:00", 15),
+                                   ses_("2", "bateria", 40, 33.0, 10.0, "2026-12-21 18:00", 10)],
+                                  [("bateria", 40)]),
+    }
+    # 7. The panel asks for one game, then another quickly: each answer names its own
     g1, g2 = await asyncio.gather(p.get_sessions(a, "equilibrado", 60), p.get_sessions(sc, "equilibrado", tg))
     out["switch"] = [[g1["appid"], len(g1["history"])], [g2["appid"], len(g2["history"])]]
     return out

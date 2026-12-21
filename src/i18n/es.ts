@@ -69,8 +69,6 @@ export const es = {
   "energy.steamTdp": "En {device} los vatios los controla Steam: pon {w} W en «Límite de TDP» del menú de rendimiento (botón «…») y activa el perfil por juego para que se quede solo en este juego.",
 
   // History
-  "history.regress": "Desde la última actualización, «{preset}» da {after} FPS (antes {before}).",
-  "history.regressW": "Desde la última actualización, «{preset}» da {after} FPS (antes {before}, {wb} → {wa} W).",
   "history.regressHint": "Puede ser la actualización: prueba otro perfil u otra versión de Proton.",
   "history.withTool": "con {tool}",
 
@@ -495,6 +493,11 @@ export const es = {
   "m3.loading": "Cargando tus partidas…",
   "m3.err.title": "No he podido cargar Medir",
   "m3.err.body": "Tus partidas siguen guardadas y no he cambiado nada.",
+  "m3.stale.ses": "No he podido actualizar tus partidas: muestro las de las {time}. La partida en curso no se sigue hasta que vuelva a cargarlas.",
+  "m3.stale.ev": "No he podido actualizar las comparaciones: muestro las de las {time} que coinciden con este historial.",
+  "m3.diff.none.noPair": "Hay {n} partidas aptas para comparar, pero ninguna pareja coincide en todo lo demás con límites de potencia distintos.",
+  "m3.regress": "Desde la última actualización del juego, en {goal} con objetivo {tgt} FPS, tus partidas dan {after} FPS (antes {before}).",
+  "m3.regressW": "Desde la última actualización del juego, en {goal} con objetivo {tgt} FPS, tus partidas dan {after} FPS (antes {before}; consumo APU {wb} → {wa} W).",
   "m3.retry": "Reintentar",
   "m3.empty.body": "Aún no hay partidas. Juega 5 minutos o más y aquí verás tus FPS frente al objetivo y, si la consola lo permite, el consumo de la APU.",
   "m3.empty.hint": "Mido en segundo plano: no hace falta hacer nada.",
@@ -511,7 +514,7 @@ export const es = {
   "m3.v.apu": "{w} W de media",
   "m3.v.noApu": "sin datos de consumo",
   "m3.k.ses": "Partidas",
-  "m3.v.ses": "{n} con FPS · {nw} con vatios · {nc} comparables",
+  "m3.v.ses": "{n} con FPS · {nw} con vatios · {nc} aptas para comparar",
   "m3.v.sesNoW": "{n} con FPS · 0 con vatios",
   "m3.foot.fps": "FPS: media de las {n} partidas por tiempo jugado; el de cada partida es la mediana de sus lecturas.",
   "m3.foot.fps.one": "FPS: el de la partida, la mediana de sus lecturas.",

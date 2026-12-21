@@ -30,3 +30,5 @@ Deck) is still pending.
 | 12 | sessions from older versions, one below the target |
 | 13 | an older session's detail |
 | 14–15 | the same in English |
+| 16 | a refresh of the sessions failed: the last ones kept, marked, the session being played not shown, retry |
+| 17 | a refresh of the comparisons failed: those matching this history kept, marked, retry |

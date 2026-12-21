@@ -95,7 +95,7 @@ export function rowWarn(h: MeasureItem): RowWarn {
   const ev = h.ev;
   if (!ev) return null;
   if (!ev.fps.ok) return { key: "m3.row.history", vars: { why: reasonKey(ev.fps.why, h.legacy) ?? "" } };
-  if (h.reached === false && h.tgt) return { key: "m3.row.miss", vars: { fps: Math.round(h.fps ?? 0), tgt: h.tgt } };
+  if (h.reached === false && h.tgt) return { key: "m3.row.miss", vars: { fps: h.fps ?? 0, tgt: h.tgt } }; // the reading, unrounded: the margin is exact
   const pw = ev.power.why;
   if (!ev.power.ok && h.w != null && pw && !GAME_WIDE.has(pw) && !(pw === "changed:unknown" && h.legacy))
     return { key: "m3.row.power", vars: { why: reasonKey(pw, h.legacy) ?? "" } };
@@ -126,10 +126,31 @@ export function reachTone(reached: number, n: number): "ok" | "some" | "none" {
   return reached > 0 ? "some" : "none";
 }
 
-/** Why there is no comparison to show, from the sessions of the group (history items at this target). */
-export function noComparison(rows: MeasureItem[]): "no_watts" | "graphics" | "few" {
+/** Why there is no comparison to show, from the sessions of the group (history items at this target): no watts,
+ * graphics unreadable, fewer than two sessions fit to compare, or fit ones but no pair sharing its context at two
+ * different power limits. */
+export function noComparison(rows: MeasureItem[]): "no_watts" | "graphics" | "few" | "no_pair" {
   const withW = rows.filter((r) => r.kind === "ses" && r.w != null && r.ev?.fps.ok);
   if (!withW.length) return "no_watts";
   if (withW.every((r) => r.ev?.power.why === "graphics_unknown")) return "graphics";
-  return "few";
+  return withW.filter((r) => r.ev?.power.ok).length >= 2 ? "no_pair" : "few";
+}
+
+/** One answer of the backend for the view on screen: the data, whether the last refresh failed (stale: the data
+ * shown is the last good one) or there is none (err), and when it was loaded. */
+export type Slot<T> = { key: string; d?: T; err?: boolean; stale?: boolean; at?: number };
+
+/** The slot after a request for `key` settled. A failure keeps the last good data of the same view, marked stale;
+ * with none (or another view's) it is an error. A success replaces it and clears the mark. */
+export function settle<T>(prev: Slot<T> | null, key: string, r: { ok: true; d: T; at: number } | { ok: false }): Slot<T> {
+  if (r.ok) return { key, d: r.d, at: r.at };
+  return prev?.key === key && prev.d !== undefined ? { ...prev, stale: true } : { key, err: true };
+}
+
+/** The comparisons whose two sessions are in the history shown: after one of the two answers failed to refresh,
+ * a comparison from another version of the history is never shown against it. */
+export function linked(obs: Observed[], hist: MeasureItem[], all?: string[] | null): Observed[] {
+  // every session's identity in that answer (get_sessions "sids"); the history shown is only the latest 12
+  const ids = new Set(all ?? hist.filter((h) => h.kind === "ses" && h.sid).map((h) => h.sid as string));
+  return obs.filter((c) => Array.isArray(c.sids) && c.sids.every((x) => ids.has(x)));
 }

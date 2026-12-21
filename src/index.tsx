@@ -1049,7 +1049,8 @@ function Content() {
   };
   const tabMarks: Partial<Record<TabKey, boolean>> = {
     perfil: ev ? !!optimizeLabel(ev) || ev.state.code === "incomplete" : !optimizedNow && nTodo > 0,
-    medir: !!ses?.regress,
+    // only a regression for the priority and FPS target shown in Measure (the backend abstains when unsure)
+    medir: !!ses?.regress && (ses.regress as any).goal === preset && (ses.regress as any).target === recFps,
     juego: crashed || !!((p?.proton && !protonOk && !recMissing) || (recLaunch && !launchOk)),
   };
 
@@ -2078,9 +2079,11 @@ function Notice({ tone, children }: { tone: "warn" | "info"; children: React.Rea
 // Summary, observed differences, compact history and each session's detail. Evidence and thresholds come from the
 // backend (get_sessions, energy_evidence); src/measure.ts picks what each row shows. Read-only: nothing here writes
 // settings, changes power or starts a trial.
-type MeasureSessions = Omit<Sessions, "history" | "group" | "live"> & {
+type MeasureSessions = Omit<Sessions, "history" | "group" | "live" | "regress"> & {
   appid?: number; goal?: string | null; fps?: number | null;
   history?: M.MeasureItem[];
+  sids?: string[];
+  regress?: (Regress & { goal?: string; target?: number }) | null;
   group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number }) | null;
   live: (NonNullable<Sessions["live"]> & { warmup_min?: number; save_min?: number }) | null;
 };
@@ -2140,8 +2143,8 @@ function MeasureTab({
   appid, goal, goalLabel, fps, active, onCompat,
 }: { appid: number; goal: string; goalLabel: string; fps: number | null; active: boolean; onCompat: () => void }) {
   const key = M.viewKey(appid, goal, fps);
-  const [ses, setSes] = useState<{ key: string; d?: MeasureSessions; err?: boolean } | null>(null);
-  const [evd, setEvd] = useState<{ key: string; d?: MeasureEvidence; err?: boolean } | null>(null);
+  const [ses, setSes] = useState<M.Slot<MeasureSessions> | null>(null);
+  const [evd, setEvd] = useState<M.Slot<MeasureEvidence> | null>(null);
   const [view, setView] = useState<MView>(null);
   const [back, setBack] = useState<string | null>(null); // the row to focus again when coming back from a detail
   const seq = useRef({ s: 0, e: 0 });
@@ -2154,11 +2157,11 @@ function MeasureTab({
     getMeasure(appid, goal, fps)
       .then((d) => {
         // a late answer for another game, priority or target is dropped, never shown
-        if (M.current(viewRef.current, d, n, seq.current.s)) setSes({ key: k, d });
+        if (M.current(viewRef.current, d, n, seq.current.s)) setSes((p) => M.settle(p, k, { ok: true, d, at: Date.now() }));
       })
       .catch(() => {
-        // a failed refresh keeps what is on screen: the error is only for a view with nothing loaded yet
-        if (n === seq.current.s && viewRef.current === k) setSes((p) => (p?.key === k && p.d ? p : { key: k, err: true }));
+        // a failed refresh keeps the last good data of this view, marked as not updated (M.settle)
+        if (n === seq.current.s && viewRef.current === k) setSes((p) => M.settle(p, k, { ok: false }));
       });
   };
   const loadEv = () => {
@@ -2166,10 +2169,10 @@ function MeasureTab({
     const k = key;
     getEvidence(appid, goal, fps)
       .then((d) => {
-        if (M.current(viewRef.current, d, n, seq.current.e)) setEvd({ key: k, d });
+        if (M.current(viewRef.current, d, n, seq.current.e)) setEvd((p) => M.settle(p, k, { ok: true, d, at: Date.now() }));
       })
       .catch(() => {
-        if (n === seq.current.e && viewRef.current === k) setEvd((p) => (p?.key === k && p.d ? p : { key: k, err: true }));
+        if (n === seq.current.e && viewRef.current === k) setEvd((p) => M.settle(p, k, { ok: false }));
       });
   };
   useEffect(() => {
@@ -2211,9 +2214,12 @@ function MeasureTab({
   const d = s.d;
   const hist = d.history ?? [];
   const grp = d.group ?? null;
-  const live = d.live ?? null;
+  // a session being played is only shown while it is being followed: never frozen from an old answer
+  const live = s.stale ? null : d.live ?? null;
   const pct = grp?.reach_pct ?? 97;
-  const observed = e?.d?.observed ?? [];
+  // only comparisons of sessions in this answer's history (the two answers can come from different moments)
+  const observed = M.linked(e?.d?.observed ?? [], hist, d.sids);
+  const since = (x: M.Slot<unknown>) => new Date(x.at ?? Date.now()).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   const goBack = () => setView(null);
 
   // ---- a comparison's detail (screen 03)
@@ -2230,7 +2236,7 @@ function MeasureTab({
             <div className="aa-m3-strong">
               {t(c.pct_w ? "m3.cmp.sum" : "m3.cmp.sum0", {
                 wa: watts(c.w[0]), wb: watts(c.w[1]), d: deltaText(c.delta_w), pct: Math.abs(c.pct_w ?? 0),
-                fa: Math.round(c.fps[0]), fb: Math.round(c.fps[1]),
+                fa: dec(c.fps[0]), fb: dec(c.fps[1]),
               })}
             </div>
             <KV rows={[
@@ -2244,7 +2250,7 @@ function MeasureTab({
               {([
                 [t("m3.cmp.k.limit"), `${la} W`, `${lb} W`],
                 [t("m3.cmp.k.apu"), `${watts(c.w[0])} W`, `${watts(c.w[1])} W`],
-                [t("m3.cmp.k.fps"), String(Math.round(c.fps[0])), String(Math.round(c.fps[1]))],
+                [t("m3.cmp.k.fps"), dec(c.fps[0]), dec(c.fps[1])],
                 ...(c.low[0] != null && c.low[1] != null
                   ? [[t("m3.cmp.k.low"), String(Math.round(c.low[0])), String(Math.round(c.low[1]))]]
                   : []),
@@ -2279,7 +2285,7 @@ function MeasureTab({
             <KV rows={[
               [t("m3.d.played"), t("m3.live.minV", { n: h.min })],
               [h.fps_n ? t("m3.d.fps", { n: h.fps_n }) : t("m3.d.fps0"),
-                h.fps == null ? "—" : tgt ? t("m3.v.fps", { fps: Math.round(h.fps), tgt }) : String(Math.round(h.fps))],
+                h.fps == null ? "—" : tgt ? t("m3.v.fps", { fps: dec(h.fps), tgt }) : dec(h.fps)],
               ...(h.low != null ? [[t("m3.d.low"), String(Math.round(h.low))] as [string, string]] : []),
               [h.apu_n ? t("m3.d.apu", { n: h.apu_n }) : t("m3.d.apu0"), h.w != null ? `${watts(h.w)} W` : t("m3.v.noApu")],
               [t("m3.d.bat"), h.bat != null ? `${h.bat} %` : h.ctx0?.plugged || ev?.power.why?.includes("plugged") ? t("m3.d.batPlug") : t("m3.d.batNo")],
@@ -2290,7 +2296,7 @@ function MeasureTab({
                 <Verdict tone="ok">{t("m3.v.valid")}</Verdict>
                 {h.reached != null && tgt ? (
                   <Verdict tone={h.reached ? "ok" : "warn"}>
-                    {t(h.reached ? "m3.v.reached" : "m3.v.missed", { fps: Math.round(h.fps ?? 0), tgt, pct })}
+                    {t(h.reached ? "m3.v.reached" : "m3.v.missed", { fps: dec(h.fps), tgt, pct })}
                   </Verdict>
                 ) : null}
               </>
@@ -2333,6 +2339,15 @@ function MeasureTab({
   };
   return (
     <div className="aa-m3">
+      {s.stale && (
+        <div className="aa-card aa-pane aa-m3-warnb">
+          <div className="aa-m3-alert">
+            <FaExclamationTriangle size={11} />
+            <span>{t("m3.stale.ses", { time: since(s) })}</span>
+          </div>
+          <DialogButton className="aa-secondary" onClick={() => { loadSes(); loadEv(); }}>{t("m3.retry")}</DialogButton>
+        </div>
+      )}
       {live && (
         <div className="aa-card aa-pane">
           <div className="aa-goal-h">
@@ -2341,7 +2356,7 @@ function MeasureTab({
           </div>
           <KV rows={[
             [t("m3.live.min"), t("m3.live.minV", { n: live.min })],
-            [t("m3.live.fps"), live.fps != null ? (live.target ? t("m3.v.fps", { fps: Math.round(live.fps), tgt: live.target }) : String(Math.round(live.fps))) : t("m3.live.warming")],
+            [t("m3.live.fps"), live.fps != null ? (live.target ? t("m3.v.fps", { fps: dec(live.fps), tgt: live.target }) : dec(live.fps)) : t("m3.live.warming")],
             [t("m3.k.apu"), live.w != null ? `${watts(live.w)} W` : live.min < (live.warmup_min ?? 4) ? t("m3.live.apuFrom", { n: live.warmup_min ?? 4 }) : t("m3.v.noApu")],
             ...(live.temp != null ? [[t("m3.live.temp"), `${live.temp} °C`] as [string, string]] : []),
           ]} />
@@ -2373,7 +2388,7 @@ function MeasureTab({
           })()}
           <div className="aa-m3-sum">
             <span>{t("m3.k.fps")}</span>
-            <b>{grp.fps != null ? t("m3.v.fps", { fps: Math.round(grp.fps), tgt: fps }) : "—"}</b>
+            <b>{grp.fps != null ? t("m3.v.fps", { fps: dec(grp.fps), tgt: fps }) : "—"}</b>
             <span>{t("m3.k.apu")}</span>
             <b>{grp.w != null ? t("m3.v.apu", { w: watts(grp.w) }) : t("m3.v.noApu")}</b>
             <span>{t("m3.k.ses")}</span>
@@ -2401,6 +2416,15 @@ function MeasureTab({
             <span className="aa-sub">{t("m3.diff.title")}</span>
             {observed.length > 0 && <span className="aa-goal-hint">{observed.length}</span>}
           </div>
+          {e?.stale && (
+            <>
+              <div className="aa-m3-alert">
+                <FaExclamationTriangle size={11} />
+                <span>{t("m3.stale.ev", { time: since(e) })}</span>
+              </div>
+              <DialogButton className="aa-secondary" onClick={() => loadEv()}>{t("m3.retry")}</DialogButton>
+            </>
+          )}
           {!e ? (
             <div className="aa-note">{t("m3.diff.loading")}</div>
           ) : e.err ? (
@@ -2410,7 +2434,14 @@ function MeasureTab({
             </>
           ) : observed.length === 0 ? (
             <div className="aa-note aa-m3-body">
-              {t(M.noComparison(inGroup) === "graphics" ? "m3.diff.none.graphics" : "m3.diff.none.few")}
+              {(() => {
+                const why = M.noComparison(inGroup);
+                return why === "graphics"
+                  ? t("m3.diff.none.graphics")
+                  : why === "no_pair"
+                    ? t("m3.diff.none.noPair", { n: grp.n_cmp ?? 0 })
+                    : t("m3.diff.none.few");
+              })()}
             </div>
           ) : (
             <>
@@ -2428,7 +2459,7 @@ function MeasureTab({
                     <div className="aa-m3-line">
                       {t("m3.diff.line", {
                         la: c.limit[0], lb: c.limit[1], wa: watts(c.w[0]), wb: watts(c.w[1]), d: deltaText(c.delta_w),
-                        fa: Math.round(c.fps[0]), fb: Math.round(c.fps[1]),
+                        fa: dec(c.fps[0]), fb: dec(c.fps[1]),
                       })}
                     </div>
                     <div className="aa-note">{t("m3.diff.open")}</div>
@@ -2440,11 +2471,11 @@ function MeasureTab({
           )}
         </div>
       )}
-      {d.regress && (
+      {d.regress && d.regress.goal === goal && d.regress.target === fps && (
         <Notice tone="warn">
-          {t(d.regress.w_after !== d.regress.w_before ? "history.regressW" : "history.regress", {
-            preset: PRESET_LABEL[d.regress.preset as PresetKey] ?? d.regress.preset,
-            after: d.regress.fps_after, before: d.regress.fps_before, wb: d.regress.w_before, wa: d.regress.w_after,
+          {t(d.regress.w_before != null && d.regress.w_after != null ? "m3.regressW" : "m3.regress", {
+            goal: goalLabel, tgt: fps, after: dec(d.regress.fps_after), before: dec(d.regress.fps_before),
+            wb: dec(d.regress.w_before), wa: dec(d.regress.w_after),
           })}{" "}
           {t("history.regressHint")}
         </Notice>
@@ -2461,7 +2492,7 @@ function MeasureTab({
           {hist.map((h) => {
             const rk = M.rowId(h);
             const w = M.rowWarn(h);
-            const warnText = w ? t(w.key as any, { ...w.vars, why: w.vars?.why ? reasonText(String(w.vars.why)) : "" }) : "";
+            const warnText = w ? t(w.key as any, { ...w.vars, fps: typeof w.vars?.fps === "number" ? dec(w.vars.fps) : w.vars?.fps, why: w.vars?.why ? reasonText(String(w.vars.why)) : "" }) : "";
             const isSes = h.kind === "ses";
             return (
               <Focusable
@@ -2473,7 +2504,7 @@ function MeasureTab({
               >
                 <div className="aa-m3-row">
                   <span className="aa-m3-date">{sesDate(h.at)}</span>
-                  <span>{isSes && h.fps != null ? Math.round(h.fps) : "—"}</span>
+                  <span>{isSes && h.fps != null ? dec(h.fps) : "—"}</span>
                   <span>{isSes && h.w != null ? `${watts(h.w)} W` : "—"}</span>
                   <span className="aa-m3-chev">›</span>
                 </div>
