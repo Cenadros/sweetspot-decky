@@ -1681,6 +1681,176 @@ async def context_changes(p):
     return out
 
 
+
+async def trial_flow(p):
+    """Comparing two power limits (block U2.2) through the plugin, end to end: SteamOS Manager and Steam faked
+    (the game's profile holds a power limit; SteamOS Manager reads the one in force, the game's only while it runs;
+    Steam applies a write and answers it). Sessions are played by moving the session's clock and calling what the
+    watcher calls. Then a power-off mid session 2: a new backend recovers on the game's next launch."""
+    a, goal = IDS["JSON"], "bateria"
+    lo, hi = m.device.detect()["tdp_range"]
+    step = m._tdp_step()
+    prof = min(hi, 15)
+    con = {"game": prof, "shared": hi, "on": False, "apply": True}
+    sent, out = [], {}
+    olds = (m._som_get, m._battery, m._apu_watts, m._panel_active)
+    m._som_get = lambda prop="TdpLimit": {"TdpLimit": con["game"] if con["on"] else con["shared"],
+                                          "TdpLimitMin": lo, "TdpLimitMax": hi}.get(prop)
+    m._battery = lambda: {**olds[1](), "status": "Discharging", "pct": 80}
+    m._apu_watts = lambda: 11.0 if con["game"] == prof else 9.5
+    m._panel_active = lambda: False
+    tune0 = json.dumps(m._load_tune().get(str(a)), sort_keys=True)
+
+    def wire(pl):
+        pl._pb, pl._pb_at = None, 0
+        pl._watch_ticked = True
+
+        def emit(kind, appid, data):
+            if kind == "steam_trial" and data.get("drop"):
+                return  # the frontend forgets a queued request that no longer stands
+            sent.append((kind, appid, data))
+            # the frontend asks the backend right before writing (src/trialqueue.ts)
+            if kind == "steam_trial" and con["apply"] and con["on"] and pl._tr().check(appid, data):
+                b = data.get("before") if data.get("restore") else None
+                con["game"] = b["tdp"] if b and b.get("tdp") is not None else data["watts"]
+        pl._emit_threadsafe = emit
+
+    async def answer(pl, **extra):
+        k, ap, d = [x for x in sent if x[0] == "steam_trial"][-1]
+        return await pl.steam_trial_written(ap, json.dumps({"tid": d["tid"], "req": d["req"], "watts": d["watts"],
+                                                            "before": {"on": 1, "tdp": prof}, **extra}))
+
+    async def play(pl, minutes, on_tick=None):
+        await pl._on_start(a)
+        con["on"] = True
+        pl._running_now = {a}
+        ses = pl._sessions[a]
+        for i in range(minutes * 6):  # every 10 s of play
+            ses["m0"] -= 10
+            ses["boot0"] -= 10
+            ses["t0"] -= 10
+            pl._sample_power({a})
+            if i % 6 == 5:
+                await pl.add_fps(a, 40.0, 35.0, 60)
+            await asyncio.to_thread(pl._trial_tick, {a})
+            if on_tick:
+                await on_tick(pl, i)
+
+    async def close(pl):
+        con["on"] = False
+        pl._running_now = set()
+        await pl._on_exit(a)
+
+    async def answer_soon(pl, i):
+        reqs = [x for x in sent if x[0] == "steam_trial"]
+        if reqs and reqs[-1][2]["req"] not in answered:
+            answered.add(reqs[-1][2]["req"])
+            out.setdefault("answers", []).append(await answer(pl))
+    answered: set = set()
+    try:
+        await p.set_game_goal(a, goal)
+        await p.apply_graphics(a, goal)
+        tg = m._game_fps(a, goal)
+        await p.set_fps_cap(a, tg)
+        await steam_answer(p, a, {"fps": tg})
+        wire(p)
+        g = await p.trial_get(a)
+        out["offer"] = {k: g["offer"].get(k) for k in ("ok", "mode", "graphics", "owner", "step")}
+        fresh = p._trial_offer(1999977)  # a game whose Steam profile SweetSpot doesn't keep: the manual variant
+        out["offer_unmanaged"] = {k: fresh.get(k) for k in ("ok", "mode", "note")}
+        out["prepare_1"] = (await p.trial_prepare(a))["trial"]["state"]
+
+        async def busy(pl, i):
+            if i == 0:  # armed before the game opens, never while it runs
+                out["prepare_running"] = (await pl.trial_prepare(a)).get("why")
+        await play(p, 18, busy)
+        await close(p)
+        t1 = (await p.trial_get(a))["trial"]
+        out["after_1"] = {k: t1[k] for k in ("state", "limit_a", "limit_b", "why")}
+        out["prepare_2"] = (await p.trial_prepare(a))["trial"]["state"]
+
+        async def stale(pl, i):
+            if i == 4:  # an old number, another trial, another game: none of them confirms the write
+                k, ap, d = [x for x in sent if x[0] == "steam_trial"][-1]
+                out["stale"] = [await pl.steam_trial_written(ap, json.dumps({**d, "req": d["req"] + 1})),
+                                await pl.steam_trial_written(ap, json.dumps({**d, "tid": "x"})),
+                                await pl.steam_trial_written(ap + 1, json.dumps(d))]
+                out["applying_on_disk"] = json.loads(m.TRIALS.read_text())[str(a)]["state"]
+            if i >= 5:
+                await answer_soon(pl, i)
+        await play(p, 16, stale)
+        live = (await p.trial_get(a))["trial"]["live"]
+        out["live"] = {k: live[k] for k in ("n", "started", "limit", "moved")} if live else None
+        out["steam_cache_untouched"] = "watts" not in ((m._get_last(a) or {}).get("steam") or {})
+        await close(p)
+        t2 = (await p.trial_get(a))["trial"]
+        out["after_2"] = {"state": t2["state"], "b_ok": (t2["session_b"] or {}).get("ok"),
+                          "why": (t2["session_b"] or {}).get("why"), "game_profile": con["game"],
+                          "result": {k: (t2["result"] or {}).get(k) for k in ("comparable", "confidence", "limit")},
+                          "window": ((t2["result"] or {}).get("trace") or {}).get("window_min")}
+        rows = [r for r in m._sessions_all()[str(a)] if (r.get("trial") or {}).get("id") == t2["id"]]
+        out["records"] = [{"n": r["trial"]["n"], "ok": r["trial"].get("ok"), "opt": "opt" in r,
+                           "limit": r["ctx0"]["power"]["limit"], "win": r["win"]["min"]} for r in rows]
+        ev = await p.energy_evidence(a, goal, tg)
+        out["measure_pairs"] = [o["limit"] for o in ev.get("observed") or []]
+        out["tune_untouched"] = json.dumps(m._load_tune().get(str(a)), sort_keys=True) == tune0
+        await play(p, 2, answer_soon)  # the next launch puts the original back
+        await close(p)
+        t3 = (await p.trial_get(a))["trial"]
+        out["after_restore"] = {"state": t3["state"], "game_profile": con["game"],
+                                "restore": t3["restore"]["result"], "verified": con["game"] == prof}
+        n = len(sent)
+        await play(p, 2)
+        await close(p)
+        out["idempotent"] = len(sent) == n
+
+        # A power-off mid session 2 of a second trial: a new backend settles it before anything else
+        await p.trial_prepare(a)
+        await play(p, 18)
+        await close(p)
+        await p.trial_prepare(a)
+        await play(p, 8, answer_soon)
+        out["cut_state"] = json.loads(m.TRIALS.read_text())[str(a)]["state"]
+        p._sessions.pop(a, None)  # the console went off: no close
+        q = m.Plugin()
+        wire(q)
+        q._loop = asyncio.get_event_loop()
+        con["on"] = False
+        await asyncio.to_thread(q._tr().start, "start:after-power-off", set())
+        out["after_power_off"] = (await q.trial_get(a))["trial"]["state"]
+        await play(q, 2, answer_soon)
+        await close(q)
+        t4 = (await q.trial_get(a))["trial"]
+        out["recovered"] = {"state": t4["state"], "game_profile": con["game"], "b_why": (t4["session_b"] or {}).get("why")}
+        out["cancel"] = (await q.trial_cancel(a))["trial"]["state"]
+
+        # Codex review of ba6b72e, 4: Measure and energy_evidence pair only a trial's valid session 1 and session 2
+        x = 1999986
+        rows = [r for r in m._sessions_all()[str(a)] if (r.get("trial") or {}).get("id")][:2]
+        if len(rows) == 2:
+            r1, r2 = (json.loads(json.dumps(r)) for r in rows)
+            cancelled = json.loads(json.dumps(r2))
+            cancelled["trial"].update(ok=False, why="cancelled")
+            two_ones = json.loads(json.dumps(r2))
+            two_ones["trial"]["n"] = 1
+            pend = json.loads(json.dumps(r2))
+            pend["trial"].pop("ok", None)
+            d = m._sessions_all()
+            res4 = {}
+            for name, lst in (("valid", [r1, r2]), ("cancelled", [r1, cancelled]), ("two_ones", [r1, two_ones]),
+                              ("no_verdict", [r1, pend])):
+                d[str(x)] = lst
+                m.SESSIONS.write_text(json.dumps(d))
+                ev = await p.energy_evidence(x, goal, tg)
+                gs = await p.get_sessions(x, goal, tg)
+                res4[name] = {"observed": len(ev.get("observed") or []), "n_cmp": (gs.get("group") or {}).get("n_cmp")}
+            out["pairs"] = res4
+        out["tune_untouched_end"] = json.dumps(m._load_tune().get(str(a)), sort_keys=True) == tune0
+    finally:
+        m._som_get, m._battery, m._apu_watts, m._panel_active = olds
+    out["prof"], out["b"] = prof, prof - step
+    return out
+
 async def run():
     p = m.Plugin()
     res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
@@ -1708,6 +1878,7 @@ async def run():
     res["u2_review"] = await u2_review(p)
     res["context_changes"] = await context_changes(p)
     res["measure_view"] = await measure_view(p)
+    res["trial_flow"] = await trial_flow(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res
 

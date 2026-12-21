@@ -1,20 +1,8 @@
 # Changelog
 
 All notable changes to SweetSpot. Versions follow [Semantic Versioning](https://semver.org/). Each version has the
-same notes in English (`### What's new`) and Spanish (`
-- Measure is rebuilt for the console's screen and the gamepad: a summary of your FPS against the target and the
-  APU's power use (the processor and integrated graphics, not the whole console), how many sessions give FPS, watts
-  and comparisons, the differences observed between sessions played at two power limits, and a compact history.
-  A opens a session or a comparison: what it is good for, why not, and what to do so the next one counts. A valid
-  measurement and reaching the target are told apart. Nothing in Measure changes your settings or recommends a change.
-
-### Novedades`): they are published as its GitHub release
+same notes in English (`### What's new`) and Spanish (`### Novedades`): they are published as its GitHub release
 notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](docs/RELEASING.md).
-- Medir se ha rehecho para la pantalla de la consola y el mando: un resumen de tus FPS frente al objetivo y del
-  consumo de la APU (el procesador y los gráficos integrados, no toda la consola), cuántas partidas aportan FPS,
-  vatios y comparaciones, las diferencias observadas entre partidas jugadas con dos límites de potencia y un historial
-  compacto. Con A abres una partida o una comparación: para qué sirve, por qué no y qué hacer para que la próxima
-  cuente. Una medida válida y alcanzar el objetivo se distinguen. Nada en Medir cambia tus ajustes ni recomienda cambios.
 
 ## [Unreleased]
 
@@ -45,6 +33,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   with nothing editable, or shortcuts; a session whose priority changed mid-game counts at neither.
 - A session played with a different FPS limit for a while (from Steam too), or plugged in for part of it, is no
   longer taken as a steady one to save power, even if everything was back as before by the end.
+- Measure is rebuilt for the console's screen and the gamepad: a summary of your FPS against the target and the
+  APU's power use (the processor and integrated graphics, not the whole console), how many sessions give FPS, watts
+  and comparisons, the differences observed between sessions played at two power limits, and a compact history.
+  A opens a session or a comparison: what it is good for, why not, and what to do so the next one counts. A valid
+  measurement and reaching the target are told apart. Nothing in Measure changes your settings or recommends a change.
 
 ### Novedades
 
@@ -73,6 +66,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   ajustes editables o accesos directos; una partida cuya prioridad cambió a mitad no cuenta en ninguna.
 - Una partida jugada un rato con otro límite de FPS (también desde Steam), o enchufada durante una parte, ya no se
   toma como estable para ahorrar potencia, aunque al final todo volviera a estar como al principio.
+- Medir se ha rehecho para la pantalla de la consola y el mando: un resumen de tus FPS frente al objetivo y del
+  consumo de la APU (el procesador y los gráficos integrados, no toda la consola), cuántas partidas aportan FPS,
+  vatios y comparaciones, las diferencias observadas entre partidas jugadas con dos límites de potencia y un historial
+  compacto. Con A abres una partida o una comparación: para qué sirve, por qué no y qué hacer para que la próxima
+  cuente. Una medida válida y alcanzar el objetivo se distinguen. Nada en Medir cambia tus ajustes ni recomienda cambios.
 
 ## [0.1.6] - 2026-12-20
 

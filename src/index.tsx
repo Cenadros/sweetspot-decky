@@ -1,4 +1,4 @@
-import { steamPerfStart, steamPerfStop, steamPerfWant } from "./steamperf";
+import { steamPerfStart, steamPerfStop, steamPerfTrial, steamPerfWant } from "./steamperf";
 import {
   ConfirmModal,
   DialogButton,
@@ -2849,6 +2849,14 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } catch {}
     return;
   }
+  if (kind === "steam_trial") {
+    // a controlled trial's temporary power limit (block U2.2), or the original put back
+    try {
+      steamPerfTrial(appid, JSON.parse(detail));
+    } catch {}
+    return;
+  }
+  if (kind === "trial") return; // the trial's notices: shown by its screens (block U2.3)
   const name = appName(appid);
   if (kind === "notice") {
     // At launch (first time: getting to know it; later: goal and state) and after the first close

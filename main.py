@@ -92,7 +92,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, keeper, learn, ludusavi, optimal, research, sensors, updater  # noqa: E402
+from advisor import autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -119,6 +119,7 @@ CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # session hist
 SHORT_S = 60      # shorter than this: "closed right away"
 STABLE_S = 600    # 10 min without failures: that Proton version works
 SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS and watts per session and profile
+TRIALS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "trials.json"  # controlled trials (block U2.2): one per game
 TUNE_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "tune.json"  # learned from sessions, per game and goal
 MIN_SESSION_S = 300
 WARMUP_S = 240  # title screen, menus and loading: not representative of the game
@@ -2888,7 +2889,8 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     # (graphics, power) is block 03's: until then they are called sessions at this goal and target, nothing more
     def whole_here(r) -> bool:
         try:
-            return (_rec_goal(r) == goal and not r.get("mixed") and "target" in r and _rec_target(r, goal) == rec_fps
+            return (_rec_goal(r) == goal and not r.get("mixed") and not (r.get("trial") or {}).get("id")
+                    and "target" in r and _rec_target(r, goal) == rec_fps
                     and float(r.get("min") or 0) >= MIN_SESSION_S // 60)
         except (TypeError, ValueError, AttributeError):
             return False  # an unreadable row from an older version: not counted
@@ -2908,6 +2910,73 @@ def _same_value(a, b) -> bool:
     """Same setting value, written either way (2 and "2", "High" and "high")."""
     return optimal._norm(a) == optimal._norm(b) or (optimal._num(a) is not None and optimal._num(a) == optimal._num(b)
                                                     and optimal._word(a) is None)
+
+
+class _TrialPort:
+    """What the controlled trial (advisor/trial.py, block U2.2) reads and writes on the console. The effective power
+    limit is read from the system (SteamOS Manager over D-Bus, SweetSpot's helper, or Panel de Control's last valid
+    observation), never from what SweetSpot sent, and only while the game is the one running and has loaded its
+    profile; otherwise None ("can't be read now")."""
+
+    def __init__(self, plugin):
+        self.p = plugin
+
+    def owner(self, appid: int):
+        if _panel_active():
+            return "panel"
+        return {"steamos-manager": "steam", "helper": "helper"}.get(self.p._power_backend())
+
+    def alone(self, appid: int) -> bool:
+        ses = getattr(self.p, "_sessions", {})
+        return set(getattr(self.p, "_running_now", set())) == {int(appid)} and set(ses) == {int(appid)} \
+            and _played(ses[int(appid)]) >= trial.LOAD_S
+
+    def read(self, appid: int):
+        if not self.alone(appid):
+            return None
+        o = self.owner(appid)
+        if o == "steam":
+            return _som_get()
+        if o == "helper":
+            st = _helper("get")
+            return int(st["pl1"]) if st.get("ok") and st.get("pl1") is not None else None
+        if o == "panel":
+            pw = _power_now(appid, self.p._power_backend())
+            return pw.get("limit") if pw.get("limit") is not None and pw.get("auto") is False else None
+        return None
+
+    def readable(self) -> bool:
+        """A read-back path exists on this console (else no automatic trial: what can't be checked isn't written)."""
+        o = self.owner(0)
+        if o == "steam":
+            return _som_get() is not None
+        if o == "helper":
+            return bool(_helper("get").get("ok"))
+        return o == "panel"
+
+    def settled(self, appid: int) -> bool:
+        if self.owner(appid) != "steam":
+            return True
+        return "watts" not in ((_get_last(appid) or {}).get("steam_pending") or {})
+
+    def send(self, appid: int, msg: dict):
+        o = self.owner(appid)
+        if o == "steam":
+            self.p._emit_threadsafe("steam_trial", appid, msg)  # Steam answers through steam_trial_written
+            return None
+        if o == "helper":
+            return self.p._trial_helper_write(appid, msg)
+        return {"tid": msg.get("tid"), "req": msg.get("req"), "failed": True}  # never over Panel de Control
+
+    def drop(self, appid: int, tid: str):
+        self.p._emit_threadsafe("steam_trial", appid, {"drop": True, "tid": tid})
+
+    def emit(self, appid: int, data: dict):
+        self.p._emit_threadsafe("trial", appid, data)
+
+    def limits(self):
+        lo, hi = device.detect()["tdp_range"]
+        return int(lo), int(hi), _tdp_step()
 
 
 class Plugin:
@@ -3257,13 +3326,217 @@ class Plugin:
         settings and scene stay the same for the whole session. Only then can its energy be compared, at lower
         confidence. None clears it. Applies to the session being played."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
-        if ses is None:
-            return False
+        if ses is None or (ses.get("trial") or {}).get("id"):
+            return False  # a session of a trial of two limits keeps its trial (block U2.2)
         if not scene:
             ses.pop("trial", None)
             return True
         ses["trial"] = {"scene": str(scene)[:80], "confirmed": bool(confirmed)}
         return True
+
+    # ----- Comparing two power limits (block U2.2: engine; its screens are U2.3)
+    def _tr(self) -> "trial.Engine":
+        e = getattr(self, "_trial", None)
+        if e is None:
+            e = self._trial = trial.Engine(TRIALS, _TrialPort(self), warmup_s=WARMUP_S)
+        return e
+
+    def _emit_threadsafe(self, kind: str, appid: int, data: dict):
+        loop = getattr(self, "_loop", None)
+        if loop is not None:
+            asyncio.run_coroutine_threadsafe(decky.emit("ally_event", kind, int(appid), json.dumps(data)), loop)
+
+    def _trial_ctx(self, appid: int) -> dict:
+        """What session 2 must share with session 1: game build, priority, FPS target, FPS limit, power owner."""
+        goal = _game_goal(appid)
+        return {"build": _buildid(appid), "goal": goal, "target": _game_fps(appid, goal),
+                "fps_limit": _fps_limit_now(appid), "source": _TrialPort(self).owner(appid)}
+
+    def _trial_offer(self, appid: int) -> dict:
+        """Whether a trial can be offered for the game, and how: automatic (SweetSpot sets the second limit and
+        puts the first back, checking both on the system) or manual (Panel de Control: the player sets them)."""
+        port = _TrialPort(self)
+        if int(appid) >= STEAM_SHORTCUT_MIN:
+            return {"ok": False, "why": "shortcut"}  # no per-game Steam profile to hold a temporary limit
+        rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)][-5:]
+        if rows and not any((r.get("apu_n") or 0) >= evidence.MIN_APU_SAMPLES for r in rows):
+            return {"ok": False, "why": "no_telemetry"}
+        if not rows and _apu_watts() is None:
+            return {"ok": False, "why": "no_telemetry"}
+        owner = port.owner(appid)
+        if owner is None:
+            return {"ok": False, "why": "no_power_control"}
+        if not port.readable():
+            return {"ok": False, "why": "no_read_back"}
+        goal = _game_goal(appid)
+        g = _gfx_now(appid, goal) or {}
+        lo, hi, step = port.limits()
+        mode, note = ("manual", "panel") if owner == "panel" else ("auto", None)
+        last = _get_last(appid) or {}
+        if owner == "steam" and (not last.get("steam") or (last.get("steam_pending") or {}).get("off")):
+            # SweetSpot doesn't keep this game's Steam profile: writing would turn the game's own profile on, and
+            # whether it was on before can't be read, so it couldn't be put back as it was. The player sets both
+            # limits in Steam instead (SweetSpot measures and reminds them to put theirs back)
+            mode, note = "manual", "profile_not_ours"
+        return {"ok": True, "why": None, "note": note, "owner": owner, "mode": mode,
+                "graphics": "readable" if g.get("state") == "confirmed" and g.get("print") else "opaque",
+                "range": [lo, hi], "step": step}
+
+    def _trial_helper_write(self, appid: int, msg: dict) -> dict:
+        """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
+        any of SweetSpot's), then the value; the answer is the helper's."""
+        w = int(msg["watts"])
+        cur = self._power_read().get("current")
+        if cur is None or cur not in (msg.get("expect") or []):
+            # changed between the read and this write (or unreadable): not written
+            return {"tid": msg.get("tid"), "req": msg.get("req"), "voided": True}
+        if self._tdp_base is None:
+            cur = self._power_read().get("current")
+            if cur is not None:
+                self._tdp_base = cur
+                _write_atomic(POWER_BASE, json.dumps({"base": cur}))
+        r = _helper(f"set {w}")
+        if not r.get("ok"):
+            return {"tid": msg.get("tid"), "req": msg.get("req"), "failed": True}
+        cur = self._power_read().get("current")
+        self._power_set = int(cur) if cur is not None else w  # not taken as a change by someone else
+        return {"tid": msg.get("tid"), "req": msg.get("req"), "watts": w}
+
+    async def trial_get(self, appid: int) -> dict:
+        """The game's trial (or none) and whether one can be offered."""
+        def run():
+            e = self._tr()
+            rec = e.get(int(appid))
+            ses = getattr(self, "_sessions", {}).get(int(appid))
+            live = e.live(int(appid), _played(ses)) if ses else None
+            return {"trial": trial.view(rec, live), "offer": self._trial_offer(int(appid)),
+                    "store_ok": not e.store.broken}
+        return await asyncio.to_thread(run)
+
+    async def trial_prepare(self, appid: int, scene: str | None = None, confirmed: bool = False,
+                            limit_b: int | None = None) -> dict:
+        """"Preparar partida N": the game's next session joins the trial (it must be armed before the game opens)."""
+        def run():
+            a = int(appid)
+            if a in getattr(self, "_sessions", {}):
+                return {"ok": False, "why": "running"}
+            e = self._tr()
+            r = e.prepare(a, offer=self._trial_offer(a), ctx=self._trial_ctx(a), scene=scene,
+                          confirmed=bool(confirmed), limit_b=limit_b)
+            return {**r, "trial": trial.view(r.get("trial"))}
+        return await asyncio.to_thread(run)
+
+    async def trial_set_limit(self, appid: int, watts: int) -> dict:
+        r = await asyncio.to_thread(self._tr().set_limit, int(appid), int(watts))
+        return {**r, "trial": trial.view(r.get("trial"))}
+
+    async def trial_cancel(self, appid: int) -> dict:
+        r = await asyncio.to_thread(self._tr().cancel, int(appid), f"cancel:{int(time.time() * 1000)}")
+        return {**r, "trial": trial.view(r.get("trial"))}
+
+    async def trial_retry(self, appid: int) -> dict:
+        r = await asyncio.to_thread(self._tr().retry, int(appid))
+        return {**r, "trial": trial.view(r.get("trial"))}
+
+    async def trial_keep(self, appid: int) -> dict:
+        r = await asyncio.to_thread(self._tr().keep, int(appid))
+        return {**r, "trial": trial.view(r.get("trial"))}
+
+    async def steam_trial_check(self, appid: int, data: str) -> bool:
+        """Asked by the frontend right before it writes a trial's queued request: whether it still stands."""
+        d = json.loads(data) if isinstance(data, str) else dict(data)
+        return await asyncio.to_thread(self._tr().check, int(appid), d)
+
+    async def steam_trial_written(self, appid: int, data: str) -> bool:
+        """Steam's answer to a trial's write (src/steamperf.ts): counted only for its trial and request number."""
+        d = json.loads(data) if isinstance(data, str) else dict(data)
+        ok = await asyncio.to_thread(self._tr().answer, int(appid), d)
+        if not ok:
+            decky.logger.info(f"Trial {appid}: answer ignored {d}")
+        return ok
+
+    def _trial_tick(self, running: set):
+        """Every watcher tick (in a thread)."""
+        e = self._tr()
+        for a in running:
+            ses = getattr(self, "_sessions", {}).get(a)
+            if ses is None or e.session(a) is None:
+                continue
+            if ses.get("trial_restoring") and "restored_at" not in ses \
+                    and ((e.get(a) or {}).get("state") or "") not in trial.RESTORE:
+                ses["restored_at"] = _played(ses)
+            try:
+                for ev in e.tick(a, _played(ses), _TrialPort(self).alone(a)):
+                    if ev.get("kind") == "window":
+                        # the valid window starts: the session's context from here, at the limit read back
+                        c = self._session_ctx(a)
+                        c["power"] = {**(c.get("power") or {}), "limit": ev["limit"], "pending": False}
+                        ses["trial_ctx0"] = c
+                        ses["trial_cctx"] = self._trial_ctx(a)
+                        ses["varied_before"] = list(ses.get("varied") or [])
+                        ses["power_user_before"] = bool(ses.get("power_user"))
+            except Exception as ex:  # noqa: BLE001
+                decky.logger.error(f"Trial {a}: {ex}")
+
+    def _trial_record(self, appid: int, ses: dict, rec: dict, ctx1: dict | None, rt: dict) -> dict:
+        """A trial session's record: its values over the valid window only, its context from the window's start,
+        linked to the trial by id. → what the engine needs at the close."""
+        tag = ses.get("trial") or {}
+        out = {"n": rt.get("n"), "ok": False, "why": rt.get("cut")}
+        rec["trial"] = {k: tag.get(k) for k in ("id", "n", "scene", "confirmed", "graphics")}
+        if rt.get("w0") is None:
+            out["why"] = out["why"] or "no_window"
+            return out
+        win = trial.window(ses.get("fps") or [], ses.get("apu_t") or [], rt["w0"], _played(ses))
+        f = evidence._first(win, win["min"])
+        rec.update(fps=f["fps"], low=f["low"], w=f["w"], fps_n=f["fps_n"], apu_n=f["apu_n"], win=win)
+        rec["ctx0"] = ses.get("trial_ctx0")
+        if ctx1 is not None:
+            ctx1 = {**ctx1, "power": {**((ses.get("trial_ctx0") or {}).get("power") or {}),
+                                      "limit": "moved" if rt.get("moved") else rt.get("limit")}}
+            rec["ctx1"] = ctx1
+        before = set(ses.get("varied_before") or [])
+        var = sorted(set(rec.get("varied") or []) - before)
+        if var:
+            rec["varied"] = var
+        else:
+            rec.pop("varied", None)
+        if ses.get("power_user") and ses.get("power_user_before"):
+            rec.pop("power_user", None)  # changed by the player before the window: not while measuring
+        out.update(limit=rt.get("limit"), at=rec.get("at"), win_min=win["min"], ctx=ses.get("trial_cctx"))
+        return out
+
+    def _trial_judge(self, appid: int, rec: dict, out: dict) -> dict:
+        """Whether a trial session counts: 10 minutes of valid window with its readings, valid for energy, the limit
+        unchanged while measuring; session 2 must also compare with session 1 at a lower limit."""
+        if out.get("why"):
+            return out
+        if (out.get("win_min") or 0) < trial.WINDOW_MIN:
+            return {**out, "why": "window_short"}
+        ok, why, _ = evidence.power_ok(rec)
+        if not ok:
+            return {**out, "why": why}
+        if out["n"] == 2:
+            tr = self._tr().get(appid) or {}
+            sa = tr.get("session_a") or {}
+            rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
+            ra = next((r for r in reversed(rows) if (r.get("trial") or {}).get("id") == tr.get("id")
+                       and (r.get("trial") or {}).get("n") == 1 and evidence.sid(r) == sa.get("sid")), None)
+            if ra is None:
+                return {**out, "why": "session_1_missing"}
+            c = evidence.compare(ra, rec, provisional=True)  # session 2's own verdict is being decided here
+            if not c["comparable"]:
+                return {**out, "why": ",".join(c["why"])}
+            if not (c["limit"][1] < c["limit"][0]):
+                return {**out, "why": "not_lower"}
+            out = {**out, "result": c}
+        return {**out, "ok": True, "why": None}
+
+    @staticmethod
+    def _trial_dirty(ses: dict) -> bool:
+        """A session that started with a trial's restoration pending, not settled before the warm-up ended: played
+        (partly) at an unknown limit. Never evidence for energy, never learned from."""
+        return bool(ses.get("trial_restoring")) and (ses.get("restored_at") is None or ses["restored_at"] >= WARMUP_S)
 
     async def record_apply(self, appid: int, results: dict) -> bool:
         """What the panel applied itself (power and FPS limits): {part: {"ok": bool, "reason": str}}. A failure stays
@@ -3804,8 +4077,10 @@ class Plugin:
                     ses = getattr(self, "_sessions", {}).get(a)
                     if ses is not None:
                         ses.setdefault("marks", set()).update(m)
+                self._running_now = now
                 if now:
                     await asyncio.to_thread(self._sample_power, now)
+                    await asyncio.to_thread(self._trial_tick, now)
                 for a in now - active:
                     await self._on_start(a)
                 for a in now:
@@ -3833,6 +4108,8 @@ class Plugin:
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
+            if ses is not None and w and "apu_t" in ses:
+                ses["apu_t"].append([round(_played(ses)), round(w, 2)])  # a trial's window starts at its own time
             if ses is not None and w and _played(ses) >= WARMUP_S:
                 ses["apu_s"] += w
                 ses["apu_n"] += 1
@@ -4201,6 +4478,11 @@ class Plugin:
         sliders while the game was on screen (then it stays: Steam keeps it and it shows as "Yours" in the panel)."""
         d = json.loads(data) if isinstance(data, str) else dict(data)
         appid = int(appid)
+        if d.get("player") and d.get("watts") is not None:
+            try:  # a trial's temporary limit: a value of the player's from now on is theirs (block U2.2)
+                await asyncio.to_thread(self._tr().note_player, appid, d["watts"])
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Trial {appid}: {e}")
         if d.get("player"):
             if not (_get_last(appid) or {}).get("steam"):
                 return True  # a profile SweetSpot doesn't keep
@@ -4519,6 +4801,8 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
+        if self._trial_dirty(ses) and "watts" not in ses.setdefault("varied", []):
+            ses["varied"].append("watts")  # its power limit isn't known for the whole session
         # The session's context at the close, while the panel's last observation still holds; then it goes old
         ctx1 = None
         try:
@@ -4558,12 +4842,15 @@ class Plugin:
             rec["varied"] = sorted(ses["varied"])  # changed at some point while playing, even if back by the close
         if ses.get("power_user"):
             rec["power_user"] = True
-        if ses.get("trial"):
+        rt = self._tr().session(appid) if (ses.get("trial") or {}).get("id") else None
+        if rt is not None:
+            self._trial_out = {appid: self._trial_record(appid, ses, rec, ctx1, rt)}
+        elif ses.get("trial"):
             rec["trial"] = ses["trial"]
         if (ses.get("gpu_n") or 0) >= evidence.MIN_APU_SAMPLES:
             rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])  # a GPU reading only with enough of them
         rec["gpu_n"] = ses.get("gpu_n") or 0
-        if ses.get("learn"):
+        if ses.get("learn") and rt is None:  # a trial's session is an observation: nothing is learned from it
             rec.update(ses["learn"])  # goal, FPS target and power limit when played optimized
         if ctx1:
             # The priority and FPS target it was played at, whatever graphics preset was applied (a game with no
@@ -4598,6 +4885,13 @@ class Plugin:
             rec["ev"] = evidence.assess(rec)
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session evidence {appid}: {e}")
+        if rt is not None:
+            try:
+                self._trial_out[appid] = self._trial_judge(appid, rec, self._trial_out[appid])
+                rec["trial"]["ok"] = self._trial_out[appid]["ok"]
+                rec["trial"]["why"] = self._trial_out[appid].get("why")
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Trial session {appid}: {e}")
         lst = d.setdefault(str(appid), [])
         lst.append(rec)
         d[str(appid)] = lst[-30:]
@@ -4865,6 +5159,21 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session goal {appid}: {e}")
         self._steam_sync(appid)
+        try:  # a controlled trial's session (armed before the game opened), or a restoration due at launch
+            late = not getattr(self, "_watch_ticked", False)
+            trig = getattr(self, "_boot_trigger", "start") if late else f"launch:{appid}:{int(time.time() * 1000)}"
+            tag = await asyncio.to_thread(self._tr().launch, appid, self._trial_ctx(appid), trig)
+            if ((self._tr().get(appid) or {}).get("state") or "") in trial.RESTORE:
+                # the second limit may still be in the game's profile: this session's power isn't the one recorded
+                # until the restoration is read back (normally in seconds, inside the warm-up)
+                self._sessions[appid]["trial_restoring"] = True
+            if tag:
+                tr = self._tr().get(appid) or {}
+                self._sessions[appid]["trial"] = {**tag, "scene": tr.get("scene"), "graphics": tr.get("graphics"),
+                                                  "confirmed": bool(tr.get("confirmed"))}
+                self._sessions[appid]["apu_t"] = []
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Trial at launch {appid}: {e}")
         try:  # what it starts with: the profile SweetSpot is handing to Steam now, not an older one
             st = _get_last(appid) or {}
             self._note_ctx(appid, plugged=(b0["status"] != "Discharging") if b0["status"] in PLUG_STATES else None,
@@ -4929,7 +5238,8 @@ class Plugin:
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
-                ses["learn"] = {} if ses.get("mixed") or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
+                ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") or self._trial_dirty(ses) \
+                    or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
                     else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
@@ -4937,6 +5247,15 @@ class Plugin:
             rec = self._close_session(appid)
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
+        try:
+            # the trial's session ends (recorded or too short), then its temporary limit's recovery
+            if self._tr().session(appid) is not None:
+                out = (getattr(self, "_trial_out", None) or {}).pop(appid, None)
+                if out is not None and rec is not None:
+                    out["sid"] = evidence.sid(rec)
+                await asyncio.to_thread(self._tr().close, appid, out or {"ok": False, "why": "short"})
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Trial at close {appid}: {e}")
         if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
             try:
                 await self._learn_from(appid, rec)
@@ -5046,6 +5365,13 @@ class Plugin:
             POWER_BASE.unlink(missing_ok=True)
         if self._tdp_base is not None:
             asyncio.get_event_loop().create_task(self._restore_stale_base())
+        try:
+            # controlled trials first (block U2.2): a session cut short doesn't count; a temporary limit that may
+            # still be in a game's profile is checked now if the game runs, else when it next opens
+            self._boot_trigger = f"start:{int(time.time() * 1000)}"
+            await asyncio.to_thread(self._tr().start, self._boot_trigger, running)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Trials at load: {e}")
         self.watch_task = asyncio.get_event_loop().create_task(self._watch())
         self.older_task = asyncio.get_event_loop().create_task(self._yield_to_newer())
         decky.logger.info("SweetSpot loaded")
