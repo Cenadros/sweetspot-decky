@@ -1208,7 +1208,33 @@ SITU_DEFAULT = {"bateria": "equilibrado", "enchufado": "calidad", "tv": "calidad
 
 def _timeline(appid: int, sessions: list) -> list:
     """Recorded sessions + unexpected crashes, newest first."""
-    items = [dict(r, kind="ses") for r in sessions]
+    items = []
+    for r, sid in zip(sessions, evidence.sids(sessions)):
+        if not isinstance(r, dict):
+            continue
+        it = dict(r, kind="ses", sid=sid)
+        # what Measure shows per session (block U2.1): each use with its reason, and the target reached apart
+        try:
+            it["ev"] = evidence.assess(r)
+        except Exception:  # noqa: BLE001  (an unreadable row from an older version)
+            it.pop("ev", None)
+        goal = _rec_goal(r)
+        it["gk"] = goal  # the priority it counts at in Measure's summary (None: attributed to none)
+        it["tgt"] = None if r.get("mixed") else _rec_target(r, goal)
+        it["reached"] = evidence.reached(r.get("fps"), it["tgt"])
+        it["legacy"] = "ctx0" not in r  # recorded before U2: no context saved with it
+        fv = (it.get("ev") or {}).get("fps") or {}
+        if it["legacy"] and it.get("ev"):
+            if fv.get("why") == "no_target" and it["tgt"]:
+                # an older session counts in Measure's summary at its priority's automatic target (_session_group):
+                # its detail says the same, and that the target was attributed, not recorded
+                it["ev"]["fps"] = {"ok": True, "why": None, "attributed": True}
+            # not "no target" nor "few readings": what it was played with, and how many readings, weren't saved then
+            old = {"no_target"} | ({"coverage"} if r.get("apu_n") is None else set())
+            for use in ("power", "graphics"):
+                if (it["ev"].get(use) or {}).get("why") in old:
+                    it["ev"][use] = {**it["ev"][use], "why": "changed:unknown"}
+        items.append(it)
     try:
         cr = (json.loads(CRASHES.read_text()).get(str(appid)) or {}).get("history") or []
     except Exception:
@@ -1251,8 +1277,7 @@ def _rec_target(r: dict, goal: str | None) -> int | None:
 def _session_group(sessions: list, goal: str, fps: int) -> dict:
     """The sessions played at a priority and FPS target (older ones without a target count at the priority's
     automatic FPS): minutes-weighted averages and each session's FPS, oldest first (the last 8)."""
-    rows = [r for r in sessions if isinstance(r, dict) and r.get("min") and not r.get("mixed")
-            and _rec_goal(r) == goal and _rec_target(r, goal) == int(fps)]
+    rows = _group_rows(sessions, goal, fps)
     m = sum(r["min"] for r in rows)
     on_bat = [r for r in rows if r.get("bat") is not None and r["min"] >= 5]
     mb = sum(r["min"] for r in on_bat)
@@ -1261,7 +1286,26 @@ def _session_group(sessions: list, goal: str, fps: int) -> dict:
             "pct_h": round(sum(r["bat"] for r in on_bat) * 60 / mb, 1) if mb and sum(r["bat"] for r in on_bat) > 0 else None,
             "fps": _wavg(rows, "fps"),
             "w": _wavg(rows, "w"),  # APU watts over the sessions that measured them (FPS-only ones have none)
-            "rows": [{"at": r["at"], "fps": r["fps"]} for r in sorted(rows, key=lambda r: r["at"])[-8:]]}
+            "rows": [{"at": r["at"], "fps": r["fps"]} for r in sorted(rows, key=lambda r: r["at"])[-8:]],
+            # block U2.1: who enters each average and the target reached, counted apart from a valid measurement
+            "n_w": sum(1 for r in rows if isinstance(r.get("w"), (int, float))),
+            "n_cmp": sum(1 for r in rows if _power_ok(r)),
+            "reached": sum(1 for r in rows if evidence.reached(r.get("fps"), int(fps))),
+            "reach_pct": evidence.REACHED_PCT,
+            "n_hist": sum(1 for r in sessions if isinstance(r, dict) and r.get("mixed"))}
+
+
+def _group_rows(sessions: list, goal: str, fps: int) -> list:
+    """The sessions played at a priority and FPS target, oldest first (mixed ones belong to none)."""
+    return [r for r in sessions if isinstance(r, dict) and r.get("min") and not r.get("mixed")
+            and _rec_goal(r) == goal and _rec_target(r, goal) == int(fps)]
+
+
+def _power_ok(r: dict) -> bool:
+    try:
+        return bool(evidence.power_ok(r)[0])
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _live_stats(ses: dict) -> dict:
@@ -1281,28 +1325,51 @@ def _live_stats(ses: dict) -> dict:
     return out
 
 
-def _regression(sessions: list):
-    """Did the game's latest update lower FPS with the same profile? (≥10 min before and after)"""
-    by: dict = {}
+def _regression(sessions: list, goal: str | None = None, fps: int | None = None):
+    """FPS before and after the game's latest update, in the same conditions (block U2.1). The two latest builds
+    are found over all the game's sessions first; then only sessions of both builds at the same priority and FPS
+    target and in the same known context (evidence.regression_key: FPS limit, power source and limit, plugged,
+    graphics; nothing changed or pending mid-game) are compared, ≥10 min on each side. Otherwise it abstains (None).
+    With goal and fps, only that view. W only when both sides measured them. "preset" keeps the old field name and
+    holds the priority. An observation: it says nothing about the cause."""
+    seq = []
     for r in sessions:
-        if r.get("build") and not r.get("mixed"):
-            by.setdefault(r["preset"], []).append(r)
-    for preset, lst in by.items():
-        builds = []
-        for r in lst:
-            if not builds or builds[-1] != r["build"]:
-                builds.append(r["build"])
-        if len(builds) < 2:
+        if isinstance(r, dict) and r.get("build") and (not seq or seq[-1] != r["build"]):
+            seq.append(r["build"])
+    builds = []
+    for b_ in reversed(seq):  # the two latest distinct builds, newest last
+        if b_ not in builds:
+            builds.insert(0, b_)
+        if len(builds) == 2:
+            break
+    if len(builds) < 2:
+        return None
+    sides: dict = {}
+    for r in sessions:
+        if not isinstance(r, dict) or r.get("build") not in builds or not isinstance(r.get("fps"), (int, float)):
             continue
-        def agg(b):
-            rs = [r for r in lst if r["build"] == b]
-            return sum(r.get("min") or 0 for r in rs), _wavg(rs, "fps") or 0, _wavg(rs, "w")
-        m0, f0, w0 = agg(builds[-2])
-        m1, f1, w1 = agg(builds[-1])
-        if m0 >= 10 and m1 >= 10 and f1 < f0 * 0.9:
-            return {"preset": preset, "fps_before": round(f0, 1), "fps_after": round(f1, 1),
-                    "w_before": round(w0, 1) if w0 is not None else None,
-                    "w_after": round(w1, 1) if w1 is not None else None, "build": builds[-1]}
+        g = _rec_goal(r)
+        t_ = _rec_target(r, g) if g else None
+        if not g or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
+            continue
+        try:
+            k = evidence.regression_key(r)
+        except Exception:  # noqa: BLE001
+            k = None
+        if k is None:
+            continue
+        sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(r)
+    for (g, t_, _k), (r0, r1) in sides.items():
+        m0, m1 = sum(r.get("min") or 0 for r in r0), sum(r.get("min") or 0 for r in r1)
+        if m0 < 10 or m1 < 10:
+            continue
+        f0, f1 = _wavg(r0, "fps"), _wavg(r1, "fps")
+        w0, w1 = _wavg(r0, "w"), _wavg(r1, "w")
+        if f0 and f1 is not None and f1 < f0 * 0.9:
+            both = w0 is not None and w1 is not None
+            return {"preset": g, "goal": g, "target": t_, "fps_before": round(f0, 1), "fps_after": round(f1, 1),
+                    "w_before": round(w0, 1) if both else None, "w_after": round(w1, 1) if both else None,
+                    "build": builds[1]}
     return None
 
 
@@ -3151,9 +3218,10 @@ class Plugin:
             ev = await self._eval_safe(appid)
         return ev
 
-    async def energy_evidence(self, appid: int) -> dict:
+    async def energy_evidence(self, appid: int, goal: str | None = None, fps: int | None = None) -> dict:
         """The game's sessions as evidence (block U2): what each is good for and why not, and the energy comparisons
-        between sessions that share their context. Observation only: nothing is learned or applied from it."""
+        between sessions that share their context. With goal and fps, "observed" holds the comparisons Measure
+        shows for that priority and FPS target (block U2.1). Observation only: nothing is learned or applied."""
         def run():
             rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
             out, ok = [], []
@@ -3175,7 +3243,13 @@ class Plugin:
                         pairs.append(evidence.compare(a, b))
                     except Exception:  # noqa: BLE001
                         pass
-            return {"sessions": out[-12:], "comparisons": [c for c in pairs if c["comparable"]][-6:]}
+            try:
+                seen = evidence.observed(_group_rows(rows, goal, fps)) if goal and fps else []
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Observed comparisons {appid}: {e}")
+                seen = []
+            return {"sessions": out[-12:], "comparisons": [c for c in pairs if c["comparable"]][-6:],
+                    "observed": seen, "appid": int(appid), "goal": goal, "fps": fps}
         return await asyncio.to_thread(run)
 
     async def controlled_trial(self, appid: int, scene: str | None, confirmed: bool = False) -> bool:
@@ -4633,8 +4707,12 @@ class Plugin:
         live = None
         if cur:
             live = {"preset": cur["preset"], "min": round(_played(cur) / 60), "samples": len(cur["fps"]),
-                    "target": cur.get("target"), **_live_stats(cur)}
-        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst),
+                    "target": cur.get("target"), **_live_stats(cur),
+                    # block U2.1: when the APU starts being read and when the session is saved, from the rules here
+                    "warmup_min": WARMUP_S // 60, "save_min": MIN_SESSION_S // 60}
+        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst, goal, fps),
+                "sids": evidence.sids(lst),  # every session's identity (block U2.1): history shows the latest 12
+                "appid": int(appid), "goal": goal, "fps": fps,
                 "group": _session_group(lst, goal, fps) if goal and fps else None}
 
     async def get_lab(self, appid: int) -> dict:

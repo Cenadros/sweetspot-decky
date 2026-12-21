@@ -1438,6 +1438,167 @@ async def u2_review(p):
     return out
 
 
+async def measure_view(p):
+    """Block U2.1, through the endpoints the Measure tab reads (get_sessions, energy_evidence): a clean install, a
+    game whose graphics are read with a comparison, older and mixed history, a game without a profile, a shortcut
+    without watts, a discarded session and a context change. Every answer says which game, priority and target it
+    is for, so the panel can drop a late one."""
+    out = {}
+    if not m.SESSIONS.resolve().is_relative_to(t.TMP.resolve()):
+        raise RuntimeError("outside the test directory")
+
+    def put(appid, rows):
+        d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
+        d[str(appid)] = rows
+        m.SESSIONS.write_text(json.dumps(d))
+
+    def view(g, e):
+        grp = g["group"] or {}
+        return {"echo": [g["appid"], g["goal"], g["fps"], e["appid"], e["goal"], e["fps"]],
+                "group": {k: grp.get(k) for k in ("n", "n_w", "n_cmp", "reached", "reach_pct", "n_hist", "fps", "w")},
+                "rows": [[h["kind"], h["at"], h.get("tgt"), h.get("reached"), h.get("legacy"),
+                          ((h.get("ev") or {}).get("fps") or {}).get("ok"),
+                          ((h.get("ev") or {}).get("power") or {}).get("why")] for h in g["history"]],
+                "observed": [[c["trace"]["a"], c["trace"]["b"], c["limit"], c["w"], c["low"], c["delta_w"],
+                              c["pct_w"], c["confidence"]] for c in e["observed"]],
+                # every comparison points at two sessions of this history, and no two rows share an identity
+                "linked": all(set(c["sids"]) <= {h.get("sid") for h in g["history"]} for c in e["observed"]),
+                "unique": len({h.get("sid") for h in g["history"] if h["kind"] == "ses"})
+                == sum(1 for h in g["history"] if h["kind"] == "ses")}
+
+    async def both(a, goal, fps):
+        return view(await p.get_sessions(a, goal, fps), await p.energy_evidence(a, goal, fps))
+
+    # 1. A clean install: a game never played
+    out["clean"] = await both(1999981, "equilibrado", 60)
+    # 2. Graphics read and confirmed, three sessions at two limits, one plugged in for a while, one history only
+    ctx = {"goal": "equilibrado", "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": False,
+           "gfx": {"state": "confirmed", "print": "p1", "at_goal": True}}
+
+    def rec(at, w, fps, low, limit, **kw):
+        c = {**ctx, "power": {"source": "steam", "limit": limit, "pending": False}}
+        r = {"preset": "equilibrado", "goal": "equilibrado", "target": 60, "min": 18, "fps": fps, "low": low,
+             "w": w, "fps_n": 14, "apu_n": 84, "at": at, "build": "7", "ctx0": c, "ctx1": dict(c)}
+        r.update(kw)
+        return r
+    a = 1999982
+    plugged_end = {**ctx, "power": {"source": "steam", "limit": 15, "pending": False}, "plugged": True}
+    put(a, [rec("2026-12-20 18:30", 14.4, 57, 50, 15, mixed=True, goal=None, target=None, varied=["fps_limit"]),
+            rec("2026-12-20 22:10", 14.8, 59, 49, 15, ctx1=plugged_end, varied=["plugged"]),
+            rec("2026-12-21 17:05", 15.1, 60, 52, 15),
+            rec("2026-12-21 19:40", 13.9, 59, 51, 13)])
+    out["readable"] = await both(a, "equilibrado", 60)
+    out["other_target"] = await both(a, "equilibrado", 40)
+    # 3. Older history (before U2: no goal, no context) mixed with a newer session
+    b = 1999983
+    tb = m._goal_fps("bateria")  # the device's automatic target for Battery (the Ally X and the Deck differ)
+    put(b, [{"preset": "bateria", "min": 20, "fps": round(tb * 0.98, 1), "low": tb - 6, "w": 11.0, "at": "2026-11-02 21:00"},
+            {"preset": "bateria", "min": 15, "fps": round(tb * 0.9, 1), "low": tb - 9, "w": 11.5, "at": "2026-11-03 21:00"},
+            # between 3d922b8 and U2: a target and watts, no goal, no context, no reading counts
+            {"preset": "bateria", "min": 12, "fps": float(tb), "low": tb - 5, "w": 10.5, "target": tb,
+             "at": "2026-11-04 21:00"}])
+    out["legacy"] = await both(b, "bateria", tb)
+    # 4. No profile, graphics SweetSpot can't read (recorded through the real close, power limit 15 W)
+    e = IDS["Small"]
+    out["no_profile"] = await both(e, "bateria", m._game_fps(e, "bateria"))
+    # 5. A non-Steam shortcut without APU watts, and a session too short to be kept
+    sc = IDS["Shortcut"]
+    await p.set_game_goal(sc, "equilibrado")
+    tg = m._game_fps(sc, "equilibrado")
+    put(sc, [])
+    for _ in range(2):
+        fake_session(p, sc, tg, tg - 4, 70, 0, apu=False)
+        await close(p, sc)
+    fake_session(p, sc, tg, tg - 4, 70, 0, minutes=3, apu=False)
+    out["short_kept"] = bool(await close(p, sc))
+    out["shortcut"] = await both(sc, "equilibrado", tg)
+    out["shortcut_target"] = tg
+    # 6. The update regression notice (Codex review of #75, 1): only sessions of the same priority and target,
+    # abstaining when the power limits differ; W only when both sides measured them
+    def ses_(build, goal, target, fps, w, at, limit=None):
+        r = {"preset": "sin_perfil", "goal": goal, "target": target, "min": 15, "fps": fps, "low": fps - 4, "w": w,
+             "fps_n": 11, "apu_n": 66 if w is not None else 0, "at": at, "build": build}
+        if limit is not None:
+            pw = {"source": "steam", "limit": limit, "pending": False}
+            r["ctx0"] = r["ctx1"] = {"goal": goal, "target": target, "power": pw, "plugged": False}
+        return r
+
+    async def reg(rows, views):
+        x = 1999984
+        put(x, rows)
+        out_ = {}
+        for v in views:
+            g = await p.get_sessions(x, *v) if v else await p.get_sessions(x)
+            out_["|".join(map(str, v)) or "none"] = {"regress": g["regress"],
+                                                      "reached": (g["group"] or {}).get("reached")}
+        return out_
+    out["regress"] = {
+        "codex": await reg([ses_("1", "calidad", 60, 60.0, 15.0, "2026-12-20 18:00"),
+                            ses_("2", "bateria", 40, 40.0, None, "2026-12-21 18:00")],
+                           [("bateria", 40), ("calidad", 60), ()]),
+        "same_target_no_watts": await reg([ses_("1", "bateria", 40, 40.0, 15.0, "2026-12-20 18:00"),
+                                           ses_("2", "bateria", 40, 33.0, None, "2026-12-21 18:00")],
+                                          [("bateria", 40), ("calidad", 60)]),
+        "compatible": await reg([ses_("1", "bateria", 40, 40.0, 12.0, "2026-12-20 18:00", 15),
+                                 ses_("2", "bateria", 40, 33.0, 12.5, "2026-12-21 18:00", 15)],
+                                [("bateria", 40), ()]),
+        "other_limits": await reg([ses_("1", "bateria", 40, 40.0, 15.0, "2026-12-20 18:00", 15),
+                                   ses_("2", "bateria", 40, 33.0, 10.0, "2026-12-21 18:00", 10)],
+                                  [("bateria", 40)]),
+    }
+    # Codex review of ca53001: the control (Quality 60, the same graphics, FPS limit 60 and 15 W confirmed at the
+    # start and the close, 60 → 30 FPS) warns; each variant on its own abstains
+    def ctl(build, fps, at, goal="calidad", target=60, fl=60, limit=15, plugged=False, gfx="g1", w=12.0, **kw):
+        c = {"goal": goal, "target": target, "fps_limit": {"value": fl, "source": "confirmed"}, "plugged": plugged,
+             "power": {"source": "steam", "limit": limit, "pending": False},
+             "gfx": {"state": "confirmed", "print": gfx, "at_goal": True}}
+        r = {"preset": "sin_perfil", "goal": goal, "target": target, "min": 15, "fps": fps, "low": fps - 4, "w": w,
+             "fps_n": 11, "apu_n": 66 if w is not None else 0, "at": at, "build": build, "ctx0": c, "ctx1": dict(c)}
+        for k_, v in kw.items():
+            if k_.startswith("c0_"):
+                r["ctx0"] = {**r["ctx0"], k_[3:]: v}
+            elif k_.startswith("c1_"):
+                r["ctx1"] = {**r["ctx1"], k_[3:]: v}
+            elif k_.startswith("both_"):
+                r["ctx0"] = {**r["ctx0"], k_[5:]: v}
+                r["ctx1"] = {**r["ctx1"], k_[5:]: v}
+            else:
+                r[k_] = v
+        return r
+    A = ctl("1", 60.0, "2026-12-20 18:00")
+    pw = lambda **x: {"source": "steam", "limit": 15, "pending": False, **x}  # noqa: E731
+    cases = {
+        "control": [A, ctl("2", 30.0, "2026-12-21 18:00")],
+        "control_no_watts": [ctl("1", 60.0, "2026-12-20 18:00", w=None), ctl("2", 30.0, "2026-12-21 18:00", w=None)],
+        "fps_limit_30": [A, ctl("2", 30.0, "2026-12-21 18:00", fl=30)],
+        "other_graphics": [A, ctl("2", 30.0, "2026-12-21 18:00", gfx="g2")],
+        "plugged": [A, ctl("2", 30.0, "2026-12-21 18:00", plugged=True)],
+        "watts_varied": [A, ctl("2", 30.0, "2026-12-21 18:00", c1_power=pw(limit=8), varied=["watts"])],
+        "watts_varied_back": [A, ctl("2", 30.0, "2026-12-21 18:00", varied=["watts"])],
+        "power_pending": [A, ctl("2", 30.0, "2026-12-21 18:00", both_power=pw(pending=True))],
+        "auto_tdp": [A, ctl("2", 30.0, "2026-12-21 18:00", both_power={"source": "panel", "limit": 15, "auto": True})],
+        "auto_unknown": [A, ctl("2", 30.0, "2026-12-21 18:00", both_power={"source": "panel", "limit": 15})],
+        "fps_limit_pending": [A, ctl("2", 30.0, "2026-12-21 18:00",
+                                     both_fps_limit={"value": 60, "source": "pending"})],
+        # per limit nothing dropped (15 W: 60 → 58; 8 W: 32 → 31), but averaging the two mixes would (50.7 → 40)
+        "mixed_limits": [A, ctl("1", 60.0, "2026-12-20 19:00"), ctl("1", 32.0, "2026-12-20 20:00", limit=8),
+                         ctl("2", 31.0, "2026-12-21 18:00", limit=8), ctl("2", 31.0, "2026-12-21 19:00", limit=8),
+                         ctl("2", 58.0, "2026-12-21 20:00")],
+        "later_build_other_view": [A, ctl("2", 30.0, "2026-12-21 18:00"),
+                                   ctl("3", 40.0, "2026-12-22 18:00", goal="bateria", target=40)],
+    }
+    out["regress_ctx"] = {}
+    for name, rows in cases.items():
+        x = 1999985
+        put(x, rows)
+        g1, g0 = await p.get_sessions(x, "calidad", 60), await p.get_sessions(x)
+        out["regress_ctx"][name] = {"view": g1["regress"], "none": g0["regress"]}
+    # 7. The panel asks for one game, then another quickly: each answer names its own
+    g1, g2 = await asyncio.gather(p.get_sessions(a, "equilibrado", 60), p.get_sessions(sc, "equilibrado", tg))
+    out["switch"] = [[g1["appid"], len(g1["history"])], [g2["appid"], len(g2["history"])]]
+    return out
+
+
 async def context_changes(p):
     """Codex review of #73 (3f56b3e): changes while playing that are back by the close. Two sessions per case on a
     game whose graphics SweetSpot confirms: what each session is evidence for, Measure, energy_evidence and the
@@ -1546,6 +1707,7 @@ async def run():
     res["evidence"] = await evidence_scenario(p)
     res["u2_review"] = await u2_review(p)
     res["context_changes"] = await context_changes(p)
+    res["measure_view"] = await measure_view(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res
 

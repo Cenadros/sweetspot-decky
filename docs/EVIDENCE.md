@@ -115,6 +115,46 @@ over the sessions that measured them; none, and the value is `None` (no watts an
 `get_sessions` (per preset and per priority and target), the update regression check and the evidence all follow
 this rule. A GPU reading is kept only with at least 10 samples.
 
+## The Measure tab (block U2.1, built)
+
+Built from the approved design (docs/design/u2, screens 01–09 and the reasons of screen 24), read-only: it changes no
+setting and no power limit, starts no trial and recommends nothing. In order: the session being played, a summary,
+the observed differences, the compact history and, with A, each session's or comparison's detail. Nothing is shown
+for the power comparison trial (U2.2 and U2.3).
+
+The read contracts grew without losing a field:
+
+- `get_sessions(appid, goal, fps)` echoes `appid`, `goal` and `fps`; `group` adds `n_w` (sessions with APU watts),
+  `n_cmp` (sessions whose power use can be compared), `reached` (sessions at 97 % of the target or more, counted
+  apart from a valid measurement), `reach_pct` and `n_hist` (history-only sessions, in no average); each history
+  session adds `sid` (its identity, `evidence.sid`/`sids`: the time is only to the minute), `ev` (`evidence.assess`,
+  fresh), `gk` and `tgt` (the priority and target it counts at), `reached` and `legacy` (recorded before U2). An older
+  session counted at its priority's automatic target says so (`ev.fps.attributed`), and its power and graphics say
+  that its context wasn't saved (`changed:unknown`) rather than "no target". `live` adds `warmup_min` and `save_min`.
+- `energy_evidence(appid, goal, fps)` echoes the same three and adds `observed` (`evidence.observed`): comparable
+  pairs at two different power limits, at that priority and target, newest first, each session in one comparison at
+  most, with `sids` naming its two sessions, their lows, minutes and `pct_w`.
+
+`n_cmp` counts sessions fit to be compared, each on its own; a comparison also needs a pair that matches in every
+other context at two different limits, and the panel says so when there is none. `get_sessions` adds `sids` (every
+session's identity) so a comparison is shown only against the history it comes from. The update regression notice
+(`regress`, kept under its old name) finds the game's two latest builds over all its sessions first, then compares
+only sessions of those builds at the same priority and FPS target and in the same known context
+(`evidence.regression_key`: confirmed FPS limit, power source and limit, plugged, graphics fingerprint; nothing
+changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it abstains. Watts aren't
+needed, and W are given only when both sides measured them. It names its `goal` and `target`; with goal and fps it is
+that view's only, and the panel shows it (and the tab's mark) only for the view on screen, as a neutral observation
+that doesn't name a cause nor suggest a change. FPS are shown with their decimal, as recorded, so a reading and its verdict never disagree.
+
+A failed refresh keeps the last good answer of the same view, marked as not updated with a retry; the session being
+played is hidden meanwhile rather than frozen. Recovering clears the mark (`settle`).
+
+The panel (src/measure.ts) only picks which of the backend's reasons each row shows: a row warns about its own
+session (history only, a missed target, a reason that session can't be compared); reasons that belong to the game or
+the device (no watts, graphics unreadable, limit or Auto-TDP unknown) are said once, in the summary. Each answer is
+used only for the game, priority and target on screen and only if no newer request is pending: a late answer is
+dropped.
+
 ## Screens, to design (not built)
 
 1. **Controlled trial** (graphics SweetSpot can't read): from the game's panel while it runs, "Compare energy in a

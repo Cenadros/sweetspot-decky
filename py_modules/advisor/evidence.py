@@ -18,6 +18,7 @@ from .learn import REACHED  # one rule for "the target was reached" (learn.py)
 MIN_MIN = 5            # minutes played: shorter sessions say little
 MIN_FPS_SAMPLES = 5    # FPS readings
 MIN_APU_SAMPLES = 10   # APU power readings: below this the average isn't telemetry, it's a guess
+REACHED_PCT = round(REACHED * 100)  # shown to the player as the margin ("97 % of the target or more")
 SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx")  # what must not change for energy
 GFX_KEYS = ("goal", "target", "fps_limit", "gfx")  # what must not change to learn graphics (power, plug don't)
 
@@ -150,3 +151,76 @@ def compare(a: dict, b: dict) -> dict:
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
                reached=[a["fps"] >= a["target"] * REACHED, b["fps"] >= b["target"] * REACHED])
     return out
+
+
+def reached(fps, target) -> bool | None:
+    """The target reached (97 % or more, learn.REACHED), apart from whether the measurement is valid. None when
+    either is unknown."""
+    if not isinstance(fps, (int, float)) or not target:
+        return None
+    return fps >= target * REACHED
+
+
+def sid(rec: dict) -> str:
+    """A session's identity for the panel: its record's own values, so it survives the list being trimmed and two
+    sessions saved in the same minute stay apart."""
+    return "|".join(str(rec.get(k)) for k in ("at", "min", "fps", "low", "w", "fps_n", "apu_n"))
+
+
+def sids(recs: list) -> list:
+    """Each session's identity in a list, oldest first: identical records (impossible in play, a session lasts 5
+    minutes) are told apart by their order, the same in any part of the list that keeps them."""
+    seen: dict = {}
+    out = []
+    for r in recs:
+        k = sid(r) if isinstance(r, dict) else ""
+        n = seen.get(k, 0)
+        seen[k] = n + 1
+        out.append(k if n == 0 else f"{k}#{n}")
+    return out
+
+
+def observed(recs: list, limit: int = 3) -> list:
+    """The comparisons Measure shows (block U2.1): comparable pairs played at two different power limits, newest
+    first, each session in at most one of them so every comparison points at its own two sessions. recs: one
+    game's sessions, oldest first, already narrowed to one priority and FPS target. Observation only."""
+    ids = {id(r): i for r, i in zip(recs, sids(recs))}
+    ok = [r for r in recs if isinstance(r, dict) and power_ok(r)[0]]
+    pairs = []
+    for i, a in enumerate(ok):
+        for b in ok[i + 1:]:
+            c = compare(a, b)
+            if c["comparable"] and c["limit"][0] != c["limit"][1]:
+                pairs.append((max(str(a.get("at")), str(b.get("at"))), c, a, b))
+    pairs.sort(key=lambda p: p[0], reverse=True)
+    used, out = set(), []
+    for _, c, a, b in pairs:
+        ia, ib = ids[id(a)], ids[id(b)]
+        if ia in used or ib in used:
+            continue
+        used |= {ia, ib}
+        out.append(dict(c, sids=[ia, ib], low=[a.get("low"), b.get("low")], min=[a.get("min"), b.get("min")],
+                        target=a.get("target"), pct_w=round(100 * c["delta_w"] / a["w"]) if a["w"] else None))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def regression_key(rec: dict):
+    """The context a session's FPS can be compared in across game builds (block U2.1, the update notice): None when
+    it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an
+    external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
+    context recorded) are compared only among themselves. Watts aren't needed."""
+    if rec.get("mixed") or rec.get("varied") or rec.get("power_user"):
+        return None
+    c0, c1 = rec.get("ctx0"), rec.get("ctx1")
+    if not c0 and not c1:
+        return ("legacy",)
+    if not c0 or not c1 or _changed(rec):
+        return None
+    fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
+    if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
+            or (pw.get("source") == "panel" and pw.get("auto") is None):
+        return None
+    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
+            pw.get("limit"), g.get("state"), g.get("print"))

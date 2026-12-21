@@ -107,6 +107,9 @@ def runs_without_boottime_clock():
         tr = ((r.get("evidence") or {}).get("comparison") or {}).get("trace") or {}
         for k in ("a", "b"):  # when each session was recorded: the clock moves between the two runs
             tr.pop(k, None)
+        for name in ("no_profile", "shortcut"):  # sessions closed during the run carry the time they were saved
+            for row in ((r.get("measure_view") or {}).get(name) or {}).get("rows") or []:
+                row[1] = None
         return r
     eq(strip(NO_BOOT), strip(same), "same results")
 
@@ -627,6 +630,75 @@ def panel_power_only_while_its_observation_holds():
         eq(q["auto_unknown"], "auto_unknown", tag)
         eq(q["close_order"], {"same": True, "limit": 12, "after": None},
            tag + ": the close takes the context first, then the observation goes old")
+
+
+@test
+def measure_reads_each_view_with_its_own_evidence():
+    """Block U2.1: what the Measure tab reads through get_sessions and energy_evidence. A clean install has nothing;
+    a game whose graphics are read counts sessions with FPS, with watts and comparable apart, reached apart from a
+    valid measurement, the history-only session outside every average, and one comparison at two limits linked to
+    its own two sessions; another target has none; older sessions count at their priority's automatic target and say
+    why they can't be compared; a game without a profile and a shortcut without watts keep FPS; a session too short
+    isn't kept. Every answer names the game, priority and target it belongs to."""
+    for (dev, var), res in R.items():
+        q, tag = res["measure_view"], f"{dev}/{var}"
+        for name in ("clean", "readable", "other_target", "legacy", "no_profile", "shortcut"):
+            assert q[name]["linked"] and q[name]["unique"], (tag, name)
+            ech = q[name]["echo"]
+            eq(ech[:3], ech[3:], f"{tag} {name}: both answers for the same view")
+        eq((q["clean"]["group"]["n"], q["clean"]["rows"], q["clean"]["observed"]), (0, [], []), tag)
+        r = q["readable"]
+        eq(r["group"], {"n": 3, "n_w": 3, "n_cmp": 2, "reached": 3, "reach_pct": 97, "n_hist": 1, "fps": 59.3,
+                        "w": 14.6}, tag)
+        eq(r["observed"], [["2026-12-21 17:05", "2026-12-21 19:40", [15, 13], [15.1, 13.9], [52, 51], -1.2, -8,
+                            "high"]], tag)
+        eq([x[6] for x in r["rows"]], [None, None, "changed:plugged", "mixed"], tag)
+        eq([x[5] for x in r["rows"]], [True, True, True, False], tag + ": valid measurement")
+        eq([x[3] for x in r["rows"]], [True, True, True, None], tag + ": reached, apart")
+        eq((q["other_target"]["group"]["n"], q["other_target"]["observed"]), (0, []), tag)
+        lg = q["legacy"]
+        eq((lg["group"]["n"], lg["group"]["reached"], [x[3] for x in lg["rows"]], [x[4] for x in lg["rows"]]),
+           (3, 2, [True, False, True], [True, True, True]), tag + ": older sessions")
+        eq([(x[5], x[6]) for x in lg["rows"]], [(True, "changed:unknown")] * 3,
+           tag + ": an older session counts for FPS and says its context (and reading counts) weren't saved")
+        eq(q["no_profile"]["observed"], [], tag)
+        sc = q["shortcut"]
+        eq((sc["group"]["n"], sc["group"]["n_w"], sc["group"]["w"], sc["observed"]), (2, 0, None, []), tag)
+        assert not q["short_kept"], tag
+        eq([x[0] for x in q["switch"]], [1999982, 3100000099], tag)
+
+
+@test
+def the_update_notice_never_mixes_targets_or_contexts():
+    """Codex review of #75, 1, through get_sessions: a game without a profile played at Quality 60 (60 FPS, 15 W)
+    before an update and at Battery 40 (40 FPS, no watts) after it gives no regression in any view: the target was
+    reached, and the sessions belong to different priorities. At the same target the drop is reported, without W
+    when one side has none; with the same power limit, with W; at different limits, nothing."""
+    for (dev, var), res in R.items():
+        q, tag = res["measure_view"]["regress"], f"{dev}/{var}"
+        c = q["codex"]
+        eq((c["bateria|40"], c["calidad|60"], c["none"]),
+           ({"regress": None, "reached": 1}, {"regress": None, "reached": 1}, {"regress": None, "reached": None}), tag)
+        r = q["same_target_no_watts"]["bateria|40"]["regress"]
+        eq({k: r[k] for k in ("goal", "target", "preset", "fps_before", "fps_after", "w_before", "w_after")},
+           {"goal": "bateria", "target": 40, "preset": "bateria", "fps_before": 40.0, "fps_after": 33.0,
+            "w_before": None, "w_after": None}, tag + ": one side without watts: no W")
+        eq(q["same_target_no_watts"]["calidad|60"]["regress"], None, tag + ": never shown in another view")
+        r = q["compatible"]["bateria|40"]["regress"]
+        eq((r["fps_before"], r["fps_after"], r["w_before"], r["w_after"]), (40.0, 33.0, 12.0, 12.5), tag)
+        eq(q["compatible"]["none"]["regress"]["goal"], "bateria", tag + ": the old call says which view it is for")
+        eq(q["other_limits"]["bateria|40"]["regress"], None, tag + ": other power limits: it abstains")
+        z = res["measure_view"]["regress_ctx"]
+        for name in ("control", "control_no_watts"):
+            r = z[name]["view"]
+            eq((r and (r["goal"], r["target"], r["fps_before"], r["fps_after"], r["build"])),
+               ("calidad", 60, 60.0, 30.0, "2"), f"{tag} {name}: the same conditions warn (watts not needed)")
+            eq(z[name]["none"], r, f"{tag} {name}: the old call gives the same, naming its view")
+        eq((z["control"]["view"]["w_before"], z["control_no_watts"]["view"]["w_before"]), (12.0, None), tag)
+        for name in ("fps_limit_30", "other_graphics", "plugged", "watts_varied", "watts_varied_back",
+                     "power_pending", "auto_tdp", "auto_unknown", "fps_limit_pending", "mixed_limits",
+                     "later_build_other_view"):
+            eq((z[name]["view"], z[name]["none"]), (None, None), f"{tag} {name}: abstains")
 
 
 @test
