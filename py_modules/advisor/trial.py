@@ -13,6 +13,8 @@ _TrialPort; tests use a fake one):
   settled(appid)        SweetSpot's own writes for the game are done (nothing of its own pending)
   send(appid, msg)      hands a numbered request to the system; returns the answer when it is synchronous (helper),
                         else None (Steam answers later through answer())
+  check(...)            (none: the engine's check() is what the writer asks right before writing)
+  drop(appid, tid)      the writer forgets a queued request of that trial that no longer stands
   emit(appid, data)     a notice for the panel
   limits()              (lowest, highest, step) of the device's power limit
 
@@ -372,7 +374,7 @@ class Engine:
                         "request": {"value": b, "req": req, "appid": appid, "tid": rec["id"]},
                         "sent_at": None, "confirmed_at": None, "read_back": None, "failed": None}
         self._set(rec, "applying", f"original {v}, request {b}")  # on disk before anything is written
-        self._send(rec, {"tid": rec["id"], "req": req, "watts": b})
+        self._send(rec, {"tid": rec["id"], "req": req, "watts": b, "owner": owner, "expect": [v]})
         if rec["state"] == "applying" and rec["power"]["sent_at"] is None:
             rec["power"]["sent_at"] = int(self.now())
             self._save(rec)
@@ -397,12 +399,19 @@ class Engine:
             p["read_back"] = {"value": v, "at": int(self.now())}
             self._set(rec, "active_2", f"read back {v}")
             return
+        seen = p.setdefault("seen", [])
+        if v not in seen:
+            seen.append(v)  # every value read since the confirmation
         if self.now() - p["confirmed_at"] >= CONFIRM_S:
-            # confirmed, but the system holds something else: the original (not applied) or another value right
-            # after SweetSpot's own write (rounded, clamped): SweetSpot's, so put back like the second limit
-            if v != p["original"]["value"]:
+            # Confirmed, but the system holds something else. It is SweetSpot's own write, as the system rounded it,
+            # only with proof: nothing but the original (not applied yet) and this one value read since, within one
+            # device step of the request, and no change by the player noted. Otherwise it is someone else's: kept
+            orig, b = p["original"]["value"], p["request"]["value"]
+            _, _, step = self.port.limits()
+            mine = v != orig and abs(v - b) < step and set(seen) <= {orig, v} and not p.get("player")
+            if mine:
                 p["applied_as"] = v
-            rec["why"] = "refused" if v == p["original"]["value"] else "not_applied"
+            rec["why"] = "refused" if v == orig else ("not_applied" if mine else "changed")
             rt["cut"] = rec["why"]
             rec["next"] = self._next_after_b(rec, False)
             self._set(rec, "restore_pending", f"read back {v} after confirmation")
@@ -417,6 +426,8 @@ class Engine:
                 return False
             p, rs = rec.get("power") or {}, rec.get("restore") or {}
             req = d["req"]
+            if d.get("voided"):
+                return self._void(rec, req)
             if rec["state"] == "applying" and (p.get("request") or {}).get("req") == req \
                     and not p.get("confirmed_at") and not p.get("failed"):
                 if d.get("failed"):
@@ -457,6 +468,71 @@ class Engine:
                 self._save(rec, "restore confirmed")
                 return True
             return False
+
+    def _current(self, rec: dict, req) -> tuple:
+        """The request that stands now for this trial: ("write" | "restore", its record, values expected in the
+        system before it is written) or (None, None, None)."""
+        p, rs = rec.get("power") or {}, rec.get("restore") or {}
+        w, q = p.get("request") or {}, rs.get("request") or {}
+        if rec["state"] == "applying" and w.get("req") == req and not p.get("confirmed_at") and not p.get("failed"):
+            return "write", w, {p["original"]["value"]}
+        if rec["state"] in RESTORE and q.get("req") == req and not q.get("answered"):
+            ours = {w.get("value"), p.get("applied_as")} - {None}
+            unsure = bool(w) and not p.get("confirmed_at") and not p.get("failed")
+            return "restore", q, ours | ({p["original"]["value"]} if unsure else set())
+        return None, None, None
+
+    def check(self, appid: int, d: dict) -> bool:
+        """Asked by the writer right before it writes a queued request: it still stands (this game, this trial,
+        this request number and value, nothing answered since), the power owner is still the one the original was
+        read from, no change by the player was noted since, and the system holds what is expected before it (the
+        original before the second limit; SweetSpot's own value, or the original while the write may still be
+        queued, before a restore). Otherwise it is voided: never written."""
+        with self.lock:
+            rec = self.get(appid)
+            if not rec or not isinstance(d, dict) or d.get("tid") != rec["id"]:
+                return False
+            kind, r, expect = self._current(rec, d.get("req"))
+            p = rec.get("power") or {}
+            ok = kind is not None and d.get("watts") == r.get("value") \
+                and self.port.owner(int(appid)) == (p.get("original") or {}).get("owner") \
+                and not (kind == "write" and p.get("player")) \
+                and self.port.read(int(appid)) in expect
+            if not ok and kind is not None and d.get("watts") == r.get("value"):
+                self._void(rec, d.get("req"))  # the standing request itself no longer stands: never written
+            return ok
+
+    def _void(self, rec: dict, req) -> bool:
+        """A request refused before it was written (it no longer stood): nothing was written by it."""
+        kind, r, _ = self._current(rec, req)
+        if kind is None:
+            return False
+        r["voided"] = int(self.now())
+        if kind == "write":
+            p = rec["power"]
+            p["failed"] = int(self.now())  # proven not written
+            rec["why"] = rec.get("why") or "voided"
+            rt = self.rt.get(int(rec["appid"]))
+            if rt:
+                rt["cut"] = rt.get("cut") or "voided"
+            rec["next"] = self._next_after_b(rec, False)
+            self._set(rec, "restore_pending", "write voided before writing")
+        else:
+            r["answered"] = int(self.now())
+            self._save(rec, "restore voided before writing")  # not a refusal: the next trigger reads again
+        return True
+
+    def note_player(self, appid: int, watts) -> None:
+        """The player moved Steam's power limit for this game (src/steamperf.ts): from now on a value read that isn't
+        SweetSpot's own is theirs, and a queued write of SweetSpot's no longer stands."""
+        with self.lock:
+            rec = self.get(appid)
+            if not rec or rec["state"] not in WRITTEN:
+                return
+            p = rec.setdefault("power", {})
+            p["player"] = {"value": watts, "at": int(self.now())}
+            self._save(rec, f"player set {watts}")
+            self.port.drop(int(appid), rec["id"])
 
     def close(self, appid: int, ses: dict | None) -> dict | None:
         """The game closed. ses (from main): {n, ok, why, limit, at, sid} for a trial session. Session 1 valid →
@@ -531,11 +607,15 @@ class Engine:
             # nothing was written (manual variant, or no request saved before a cut): nothing to put back
             rs.update(result="nothing_written", at=int(self.now()))
             return self._finish(rec, "nothing to restore")
-        if self.port.owner(appid) == "panel":
-            if rs.get("why") != "panel" or rec["state"] != "restore_pending":
-                rs["why"] = "panel"  # Panel de Control controls the power now: SweetSpot never writes
-                self._set(rec, "restore_pending", "panel")
-                self.port.emit(appid, {"kind": "restore_panel", "id": rec["id"]})
+        now_owner = self.port.owner(appid)
+        if now_owner != (p.get("original") or {}).get("owner"):
+            # another controller now (Panel de Control, or the helper instead of Steam, or the reverse): its values
+            # say nothing about the game's limit where SweetSpot wrote it, and it is never written through: wait
+            why = "panel" if now_owner == "panel" else "owner"
+            if rs.get("why") != why or rec["state"] != "restore_pending":
+                rs["why"] = why
+                self._set(rec, "restore_pending", f"owner now {now_owner}")
+                self.port.emit(appid, {"kind": "restore_" + why, "id": rec["id"], "owner": now_owner})
             return
         v = self.port.read(appid)
         if v is None:
@@ -557,8 +637,11 @@ class Engine:
             self.port.emit(appid, {"kind": "restored", "id": rec["id"], "value": v})
             return self._finish(rec, f"read {v}: original")
         ours = {req_b, p.get("applied_as")} - {None}  # what SweetSpot's own write was read back as
+        if p.get("player") and v == p["player"].get("value"):
+            ours = set()  # the player set this very value since (even the second limit): theirs, kept
         if v != orig and v not in ours:
             rs.update(result="changed", skipped="changed", at=int(self.now()))
+            self.port.drop(appid, rec["id"])  # whatever of SweetSpot's is still queued no longer stands
             self.port.emit(appid, {"kind": "kept", "id": rec["id"], "value": v})
             return self._finish(rec, f"read {v}: changed by someone else, kept")
         if q and not q.get("answered") and q.get("launch") == rec.get("launches"):
@@ -578,9 +661,9 @@ class Engine:
                 self.port.emit(appid, {"kind": "restore_failed", "id": rec["id"], "auto_stopped": True})
             return
         req = secrets.randbelow(1 << 30) + 1
-        msg = {"tid": rec["id"], "req": req, "watts": orig, "restore": True}
-        if isinstance(p.get("before"), dict):
-            msg["before"] = p["before"]
+        # the verified original, never Steam's values cached at the write (they may say otherwise)
+        expect = sorted(ours | ({orig} if unsure else set()))
+        msg = {"tid": rec["id"], "req": req, "watts": orig, "restore": True, "owner": now_owner, "expect": expect}
         rs["request"] = {"value": orig, "req": req, "trigger": trigger, "sent_at": None,
                          "launch": rec.get("launches")}
         rs["attempts"] = int(rs.get("attempts") or 0) + 1
@@ -597,6 +680,7 @@ class Engine:
             self._save(rec)
 
     def _finish(self, rec: dict, note: str):
+        self.port.drop(int(rec["appid"]), rec["id"])  # nothing of this trial stays queued in the writer
         nxt = rec.pop("next", None) or ("done" if (rec.get("session_b") or {}).get("ok") else
                                         self._next_after_b(rec, False))
         if nxt == "ready_2" and self._a_expired(rec):

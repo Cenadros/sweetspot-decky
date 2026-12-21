@@ -1706,8 +1706,11 @@ async def trial_flow(p):
         pl._watch_ticked = True
 
         def emit(kind, appid, data):
+            if kind == "steam_trial" and data.get("drop"):
+                return  # the frontend forgets a queued request that no longer stands
             sent.append((kind, appid, data))
-            if kind == "steam_trial" and con["apply"] and con["on"]:
+            # the frontend asks the backend right before writing (src/trialqueue.ts)
+            if kind == "steam_trial" and con["apply"] and con["on"] and pl._tr().check(appid, data):
                 b = data.get("before") if data.get("restore") else None
                 con["game"] = b["tdp"] if b and b.get("tdp") is not None else data["watts"]
         pl._emit_threadsafe = emit
@@ -1820,6 +1823,29 @@ async def trial_flow(p):
         t4 = (await q.trial_get(a))["trial"]
         out["recovered"] = {"state": t4["state"], "game_profile": con["game"], "b_why": (t4["session_b"] or {}).get("why")}
         out["cancel"] = (await q.trial_cancel(a))["trial"]["state"]
+
+        # Codex review of ba6b72e, 4: Measure and energy_evidence pair only a trial's valid session 1 and session 2
+        x = 1999986
+        rows = [r for r in m._sessions_all()[str(a)] if (r.get("trial") or {}).get("id")][:2]
+        if len(rows) == 2:
+            r1, r2 = (json.loads(json.dumps(r)) for r in rows)
+            cancelled = json.loads(json.dumps(r2))
+            cancelled["trial"].update(ok=False, why="cancelled")
+            two_ones = json.loads(json.dumps(r2))
+            two_ones["trial"]["n"] = 1
+            pend = json.loads(json.dumps(r2))
+            pend["trial"].pop("ok", None)
+            d = m._sessions_all()
+            res4 = {}
+            for name, lst in (("valid", [r1, r2]), ("cancelled", [r1, cancelled]), ("two_ones", [r1, two_ones]),
+                              ("no_verdict", [r1, pend])):
+                d[str(x)] = lst
+                m.SESSIONS.write_text(json.dumps(d))
+                ev = await p.energy_evidence(x, goal, tg)
+                gs = await p.get_sessions(x, goal, tg)
+                res4[name] = {"observed": len(ev.get("observed") or []), "n_cmp": (gs.get("group") or {}).get("n_cmp")}
+            out["pairs"] = res4
+        out["tune_untouched_end"] = json.dumps(m._load_tune().get(str(a)), sort_keys=True) == tune0
     finally:
         m._som_get, m._battery, m._apu_watts, m._panel_active = olds
     out["prof"], out["b"] = prof, prof - step

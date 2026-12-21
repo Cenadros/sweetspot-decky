@@ -855,6 +855,9 @@ def trial_compares_two_limits_and_puts_the_first_back():
         eq((q["cut_state"], q["after_power_off"]), ("active_2", "restore_on_launch"), tag)
         eq(q["recovered"], {"state": "ready_2", "game_profile": prof, "b_why": "cut"}, tag + ": repeat only session 2")
         eq(q["cancel"], "cancelled", tag)
+        eq({k: v["observed"] for k, v in q["pairs"].items()},
+           {"valid": 1, "cancelled": 0, "two_ones": 0, "no_verdict": 0}, tag + ": only a valid 1 + 2 pair")
+        eq(q["tune_untouched_end"], True, tag)
 
 
 if __name__ == "__main__":

@@ -162,7 +162,26 @@ def _windows(a: dict, b: dict):
     return {**a, **fa}, {**b, **fb}, n
 
 
-def compare(a: dict, b: dict) -> dict:
+def _trial_pair(a: dict, b: dict, provisional: bool) -> list:
+    """Two sessions of a controlled trial (block U2.2) compare only as its session 1 and its session 2, each with
+    its verdict saved as valid. provisional: session 2's verdict is being decided now (main's judge), so only its
+    number counts; everywhere else (Measure, energy_evidence) only the saved verdicts do: a cancelled, discarded or
+    earlier attempt never pairs."""
+    ta, tb = a.get("trial") or {}, b.get("trial") or {}
+    if not ta.get("id") and not tb.get("id"):
+        return []
+    if {ta.get("n"), tb.get("n")} != {1, 2}:
+        return ["trial:pair"]
+    why = []
+    for name, t in (("a", ta), ("b", tb)):
+        if provisional and t.get("n") == 2:
+            continue
+        if t.get("ok") is not True:
+            why.append(f"trial:{name}:{t.get('why') or 'not_valid'}")
+    return why
+
+
+def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     """Two sessions' energy, side by side, only when both may be compared and share their context. The trace names
     both sessions and the context, so the result can be checked; nothing is learned or applied from it here (block
     U2 keeps new proposals as observations until 01, 02 and 03)."""
@@ -174,6 +193,8 @@ def compare(a: dict, b: dict) -> dict:
     ka, kb = _key(a), _key(b)
     if not why:
         why += [f"differs:{k}" for k in ka if ka[k] != kb[k]]
+    if not why:
+        why += _trial_pair(a, b, provisional)
     n = None
     if not why and (a.get("win") or b.get("win")):
         a2, b2, n = _windows(a, b)

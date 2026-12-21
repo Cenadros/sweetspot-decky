@@ -2968,6 +2968,9 @@ class _TrialPort:
             return self.p._trial_helper_write(appid, msg)
         return {"tid": msg.get("tid"), "req": msg.get("req"), "failed": True}  # never over Panel de Control
 
+    def drop(self, appid: int, tid: str):
+        self.p._emit_threadsafe("steam_trial", appid, {"drop": True, "tid": tid})
+
     def emit(self, appid: int, data: dict):
         self.p._emit_threadsafe("trial", appid, data)
 
@@ -3383,6 +3386,10 @@ class Plugin:
         """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
         any of SweetSpot's), then the value; the answer is the helper's."""
         w = int(msg["watts"])
+        cur = self._power_read().get("current")
+        if cur is None or cur not in (msg.get("expect") or []):
+            # changed between the read and this write (or unreadable): not written
+            return {"tid": msg.get("tid"), "req": msg.get("req"), "voided": True}
         if self._tdp_base is None:
             cur = self._power_read().get("current")
             if cur is not None:
@@ -3434,6 +3441,11 @@ class Plugin:
     async def trial_keep(self, appid: int) -> dict:
         r = await asyncio.to_thread(self._tr().keep, int(appid))
         return {**r, "trial": trial.view(r.get("trial"))}
+
+    async def steam_trial_check(self, appid: int, data: str) -> bool:
+        """Asked by the frontend right before it writes a trial's queued request: whether it still stands."""
+        d = json.loads(data) if isinstance(data, str) else dict(data)
+        return await asyncio.to_thread(self._tr().check, int(appid), d)
 
     async def steam_trial_written(self, appid: int, data: str) -> bool:
         """Steam's answer to a trial's write (src/steamperf.ts): counted only for its trial and request number."""
@@ -3512,7 +3524,7 @@ class Plugin:
                        and (r.get("trial") or {}).get("n") == 1 and evidence.sid(r) == sa.get("sid")), None)
             if ra is None:
                 return {**out, "why": "session_1_missing"}
-            c = evidence.compare(ra, rec)
+            c = evidence.compare(ra, rec, provisional=True)  # session 2's own verdict is being decided here
             if not c["comparable"]:
                 return {**out, "why": ",".join(c["why"])}
             if not (c["limit"][1] < c["limit"][0]):
@@ -4466,6 +4478,11 @@ class Plugin:
         sliders while the game was on screen (then it stays: Steam keeps it and it shows as "Yours" in the panel)."""
         d = json.loads(data) if isinstance(data, str) else dict(data)
         appid = int(appid)
+        if d.get("player") and d.get("watts") is not None:
+            try:  # a trial's temporary limit: a value of the player's from now on is theirs (block U2.2)
+                await asyncio.to_thread(self._tr().note_player, appid, d["watts"])
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Trial {appid}: {e}")
         if d.get("player"):
             if not (_get_last(appid) or {}).get("steam"):
                 return True  # a profile SweetSpot doesn't keep

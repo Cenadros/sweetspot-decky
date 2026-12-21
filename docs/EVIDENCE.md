@@ -292,6 +292,21 @@ reads and writes on the console. No screen yet (U2.3); the contract the screens 
   per game, so it replaces the queued one) and only its confirmation, or the original read at 3 launches, settles it;
   a value read right after SweetSpot's own confirmed write (rounded or clamped) is SweetSpot's (`applied_as`) and is
   put back, never kept as someone else's.
+- After Codex's review of ba6b72e: (1) a value read after SweetSpot's confirmed write counts as SweetSpot's
+  (`applied_as`, put back) only with proof: within one device step of the request, nothing but the original and that
+  value read since, and no change by the player noted (`note_player`, from Steam's own notice of the slider moving);
+  otherwise it is kept and the player is told (`kept`). A value the player set is kept even when it equals the
+  second limit. (2) The frontend's trial queue (`src/trialqueue.ts`) asks the backend right before writing
+  (`steam_trial_check` → `Engine.check`: this game, this trial, this request number and value still standing, the
+  power owner the original was read from, no player change since, and the system holding what is expected before
+  the write: the original before the second limit, SweetSpot's own value before a restore) and writes nothing
+  otherwise; a request that no longer stands is voided (never written: the write is then known not applied), and
+  every end of a trial, keep, a kept value or a player change drops what is still queued. A restore writes the
+  verified original, never Steam's values cached at the write. (3) Recovery never reads or writes through another
+  controller than the one the original was read from (Steam ↔ helper, Panel de Control): it waits, with a notice.
+  The helper checks the value it expects right before writing. (4) `evidence.compare` pairs a trial's sessions only
+  as its session 1 and session 2, each saved as valid (`trial.ok`); `provisional=True` only while session 2's own
+  verdict is being judged.
 - A session that starts with a restoration pending and doesn't see it settled before the warm-up ends is played at
   an unknown limit: noted as a power change (never energy evidence) and not learned from. The second limit must be
   within the device's range and below the first. Triggers: close, cancel, the game's launch, plugin start (also after a
