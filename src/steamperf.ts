@@ -231,6 +231,7 @@ function onSettings(buf: ArrayBuffer) {
   const wattsNow = settings.get(F_TDP_ON) === 0 ? 0 : settings.get(F_TDP)!;
   const oursW = ours.get(F_TDP_ON) === 0 ? 0 : ours.get(F_TDP);
   if ((changed.includes(F_TDP) || changed.includes(F_TDP_ON)) && wattsNow !== oursW) {
+    trials.playerChanged(current); // at once: a trial's write queued or being checked must not land on it
     d.watts = wattsNow; // 0: the player switched Steam's power limit off
     ours.set(F_TDP_ON, wattsNow ? 1 : 0);
     if (wattsNow) ours.set(F_TDP, wattsNow);

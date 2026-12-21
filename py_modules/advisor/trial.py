@@ -532,6 +532,11 @@ class Engine:
             p = rec.setdefault("power", {})
             p["player"] = {"value": watts, "at": int(self.now())}
             self._save(rec, f"player set {watts}")
+            # whatever of SweetSpot's stands now (the write, or a restore) is voided here, in the engine: a drop
+            # to the frontend may be late or lost, and check() must already refuse it
+            for req in ((p.get("request") or {}).get("req"), ((rec.get("restore") or {}).get("request") or {}).get("req")):
+                if req is not None and self._current(rec, req)[0] is not None:
+                    self._void(rec, req)
             self.port.drop(int(appid), rec["id"])
 
     def close(self, appid: int, ses: dict | None) -> dict | None:

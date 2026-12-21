@@ -150,5 +150,44 @@ await test("a reload starts with nothing queued", async () => {
   eq(q.pending(), []);
 });
 
+await test("Codex review of 3a63d11, 1: the player moves the limit while a restore is being checked", async () => {
+  for (const restore of [true, false]) {
+    const s = steam({ slowCheck: true });
+    s.st.current = 5;
+    s.st.tdp = 15;
+    // as src/steamperf.ts onSettings: Steam's limit moved and it isn't the trial's own write
+    const onSettings = (tdp: number) => {
+      if (tdp !== s.st.tdp) {
+        s.st.tdp = tdp;
+        s.q.playerChanged(5);
+      }
+    };
+    s.q.want(5, { ...W(1, restore ? 17 : 13), restore });
+    await tick();
+    onSettings(10); // before the backend's (already computed) OK arrives; no drop from the backend at all
+    s.release();
+    await tick();
+    eq([s.st.tdp, s.st.written], [10, []], `restore=${restore}: never written over the player's value`);
+    eq(s.st.answers, [{ tid: "t1", req: 1, voided: true }], "answered as voided: nothing left waiting");
+    eq(s.q.pending(), [], "nothing left queued");
+    s.q.want(5, W(2, 17)); // a later request still goes through its own check
+    await tick();
+    s.release();
+    await tick();
+    eq(s.st.written, [17]);
+  }
+});
+
+await test("a player change voids the queued order too, not only the one being checked", async () => {
+  const { st, q } = steam();
+  q.want(5, W(1, 15)); // queued: its game isn't on screen
+  q.playerChanged(5);
+  st.current = 5;
+  await q.flush();
+  eq([st.written, st.answers, q.pending()], [[], [{ tid: "t1", req: 1, voided: true }], []]);
+  q.playerChanged(6); // another game: nothing to do
+  eq(st.answers.length, 1);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

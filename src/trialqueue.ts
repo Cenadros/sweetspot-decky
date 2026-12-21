@@ -18,6 +18,24 @@ export type TrialDeps = {
 export function trialQueue(deps: TrialDeps) {
   const queued = new Map<number, TrialWant>();
   let busy = false;
+  let inflight: { appid: number; w: TrialWant; voided: boolean } | null = null; // being asked to the backend
+
+  /** The player moved this game's power limit (Steam's own notice, src/steamperf.ts onSettings): nothing of the
+   * trial's queued or being asked for that game may be written any more. Synchronous, before any backend answer;
+   * each request dropped is answered as voided so the backend doesn't wait for it. */
+  function playerChanged(appid: number) {
+    const gone: TrialWant[] = [];
+    const q = queued.get(appid);
+    if (q) {
+      queued.delete(appid);
+      gone.push(q);
+    }
+    if (inflight && inflight.appid === appid && !inflight.voided) {
+      inflight.voided = true;
+      if (inflight.w !== q) gone.push(inflight.w);
+    }
+    for (const w of gone) deps.answer(appid, { tid: w.tid, req: w.req, voided: true });
+  }
 
   function want(appid: number, w: TrialWant) {
     if (w.drop) {
@@ -35,15 +53,19 @@ export function trialQueue(deps: TrialDeps) {
     const w = appid ? queued.get(appid) : undefined;
     if (!w || !deps.ready(appid)) return;
     busy = true;
+    const mine = { appid, w, voided: false };
+    inflight = mine;
     let ok = false;
     try {
       ok = await deps.check(appid, w);
     } catch {
-      ok = false; // the backend can't say it stands: not written (it stays queued for the next try)
       busy = false;
-      return;
+      inflight = null;
+      return; // the backend can't say it stands: not written (it stays queued for the next try)
     }
     busy = false;
+    inflight = null;
+    if (mine.voided) return flush(); // the player moved the limit while asking: never written (already answered)
     if (queued.get(appid) !== w) return flush(); // replaced or dropped while asking: the newer one goes through
     if (!ok) {
       queued.delete(appid); // it no longer stands (the backend voided it): never written
@@ -60,5 +82,5 @@ export function trialQueue(deps: TrialDeps) {
     return flush();
   }
 
-  return { want, flush, pending: () => [...queued] };
+  return { want, flush, playerChanged, pending: () => [...queued] };
 }

@@ -307,6 +307,11 @@ reads and writes on the console. No screen yet (U2.3); the contract the screens 
   The helper checks the value it expects right before writing. (4) `evidence.compare` pairs a trial's sessions only
   as its session 1 and session 2, each saved as valid (`trial.ok`); `provisional=True` only while session 2's own
   verdict is being judged.
+- After Codex's review of 3a63d11: a change of the power limit by the player voids the trial's standing request at
+  once in both places, without waiting for anything: in the frontend (`onSettings` → `playerChanged`, before any
+  backend answer: the queued and the in-flight request are never written and are answered as voided) and in the
+  engine (`note_player` voids the write or the restore that stands, so `check` refuses it even if the drop to the
+  frontend is late or lost). A later retry reads the player's value and keeps it.
 - A session that starts with a restoration pending and doesn't see it settled before the warm-up ends is played at
   an unknown limit: noted as a power change (never energy evidence) and not learned from. The second limit must be
   within the device's range and below the first. Triggers: close, cancel, the game's launch, plugin start (also after a

@@ -830,6 +830,36 @@ def codex_3_never_restored_through_another_controller(dev):
     eq((con.prof, e.get(A)["power"]["request"].get("voided") is not None), (10, True))
 
 
+@per_device
+def codex_3a63d11_2_the_player_back_at_b_keeps_it(dev):
+    """Review of 3a63d11, 2: the second limit confirmed, cancelled, the restore queued; the player sets 10 W then
+    goes back to the second limit. The queued restore no longer stands in the engine itself (no drop needed), and
+    a retry never writes over the player's choice."""
+    lo, hi, step, prof = DEVICES[dev]
+    e, con, clock, path = _to_confirmed(dev)
+    e.tick(A, 60, True)
+    con.delay = True
+    e.cancel(A, "cancel:1")
+    q = dict(con.queued)
+    con.prof = 10
+    e.note_player(A, 10)
+    con.prof = prof - step
+    e.note_player(A, con.prof)  # back at the second limit: the player's own choice now
+    eq(e.check(A, q), False, "the stale restore no longer stands")
+    con.queued = q  # the drop got lost: the writer still has it
+    eq((con.deliver(), con.prof), (None, prof - step))
+    for trig in ("launch:x", None):
+        if trig:
+            e.close(A, None)
+            relaunch(e, con, clock, trig)
+        else:
+            e.retry(A) if e.get(A)["state"] in T.RESTORE else None
+        eq(con.prof, prof - step, f"{trig or 'manual retry'}: the player's value")
+    r = e.get(A)
+    eq((r["state"], (r.get("last_restore") or r["restore"]).get("result")), ("cancelled", "changed"))
+    eq([m for m in con.sent if m.get("restore") and m is not q and m["req"] != q["req"]], [], "no other restore sent")
+
+
 def _cut_flow(dev, owner):
     """A whole trial, keeping every saved record with the console at that moment."""
     lo, hi, step, prof = DEVICES[dev]
