@@ -11,28 +11,32 @@ Run (clean install), Old Tracks (non-Steam shortcut, no power data).
 | # | Screen | Case |
 |---|---|---|
 | 01 | [Measure, clean install](01-measure-empty.png) | no sessions |
-| 02 | [Measure: summary, comparison, history](02-measure-summary-comparison-history.png) | readable graphics; coverage FPS 3 · power 2; one comparison in one line; compact history with warnings |
+| 02 | [Measure: summary, comparison, history](02-measure-summary-comparison-history.png) | sessions with FPS, with watts, comparable; what enters each average; one comparison in one line; compact history |
 | 03 | [Comparison detail](03-measure-comparison-detail.png) | high confidence, both sessions identified |
-| 04 | [Measure, no profile](04-measure-no-profile-unreadable-graphics.png) | unreadable graphics, no comparisons, the optional action |
+| 04 | [Measure, no profile](04-measure-no-profile-unreadable-graphics.png) | unreadable graphics; irregular result (2 of 3) in amber; no comparisons |
 | 05 | [Measure, shortcut without power data](05-measure-shortcut-no-power-data.png) | FPS only |
-| 06 | [Session detail](06-measure-session-detail.png) | valid measurement and target reached on separate lines; each use with reason and next step |
+| 06 | [Session detail](06-measure-session-detail.png) | valid measurement and target reached apart; APU consumption explained; each use with reason and next step |
 | 07 | [Session detail, history only](07-measure-session-history-only.png) | two FPS limits |
 | 08 | [Measure while playing, minute 3](08-measure-in-progress.png) | no APU value before minute 4 |
-| 09 | [Measure, comparisons can't be loaded](09-measure-error.png) | error |
+| 09 | [Measure, comparisons can't be loaded](09-measure-error.png) | error, retry |
 | 10 | [Compare two limits: what it is](10-compare-what-it-is.png) | explained before starting |
-| 11 | [Prepare session 1](11-compare-prepare-session-1.png) | optional name, one confirmation, second limit with the D-pad, when time counts |
-| 12 | [Session 1](12-compare-session-1.png) | the player's limit, 10-minute notice |
+| 11 | [Prepare session 1](11-compare-prepare-session-1.png) | optional name, one confirmation, second limit, the valid window |
+| 12 | [Session 1](12-compare-session-1.png) | limit checked, valid time 3 of 10 |
 | 13 | [Prepare session 2](13-compare-prepare-session-2.png) | what arms it; opening the game without arming it |
 | 14 | [Limit pending](14-compare-limit-pending.png) | original saved, nothing counts yet |
-| 15 | [Session 2 active](15-compare-session-2-active.png) | 12 W confirmed, only this game |
-| 16 | [Restore pending](16-compare-restore-pending.png) | not announced before Steam confirms |
-| 17 | [Restore failed](17-compare-restore-failed.png) | original, current, retry, set it yourself |
-| 18 | [After an unexpected power-off](18-compare-after-power-off.png) | resolved at start, confirmed |
-| 19 | [Result](19-compare-result-low-confidence.png) | numeric summary first; limit set vs power measured; what the player confirmed |
-| 20 | [Session 2 discarded](20-compare-repeat-session-2.png) | repeat only session 2 while session 1 holds |
-| 21 | [No power data](21-compare-unavailable-no-power-data.png) | not offered |
-| 22 | [Power owned by Panel de Control](22-compare-power-by-panel-de-control.png) | the player acts, SweetSpot measures; reminder to put back limit and Auto-TDP |
-| 23 | [Reference](23-reference-reasons-confidence.png) | every `evidence.py` reason, as the player sees it, what it rules out and the next step; confidence |
+| 15 | [Session 2 active](15-compare-session-2-active.png) | lower limit confirmed, valid time 2 of 10 |
+| 16 | [Restore pending](16-compare-restore-pending.png) | not announced before it is read back |
+| 17 | [Restore pending the game's launch](17-compare-restore-on-game-launch.png) | Steam applies it when the profile loads; not a failure |
+| 18 | [Restore refused](18-compare-restore-refused.png) | original, current, retry, set it yourself |
+| 19 | [After an unexpected power-off](19-compare-after-power-off.png) | resolved at start and read back; header consistent |
+| 20 | [Result](20-compare-result-low-confidence.png) | 17 % less APU consumption, FPS and low FPS differences and confidence highlighted as observations |
+| 21 | [Session 2 discarded](21-compare-repeat-session-2.png) | repeat only session 2 while session 1 holds |
+| 22 | [No power data](22-compare-unavailable-no-power-data.png) | not offered |
+| 23 | [Power owned by Panel de Control](23-compare-power-by-panel-de-control.png) | the player acts, SweetSpot measures |
+| 24 | [Reference](24-reference-reasons-confidence.png) | every `evidence.py` reason; confidence |
+
+Screens 01–09 and the reasons in 24 that apply to them are built in U2.1. Screens 10–23 wait for U2.2 (engine and
+recovery) and U2.3 (interface).
 
 ## Rules
 
@@ -43,8 +47,11 @@ Run (clean install), Old Tracks (non-Steam shortcut, no power data).
 - **Valid measurement ≠ target reached.** A session's FPS is the median of its samples (from minute 4); reached means
   97 % of the target or more (the current margin); the summary counts both apart.
 - **Timing as the backend does it:** no APU value before minute 4; a session is saved from 5 minutes with 5 FPS
-  readings; energy needs 10 APU readings; a comparison session needs 10 minutes, counted from the game's launch
-  (session 1) or from the lower limit's confirmation (session 2).
+  readings; energy needs 10 APU readings. A comparison session needs 10 minutes of valid window, with the same rule
+  in both sessions: it starts once the game has run 4 minutes and that session's limit is confirmed effective;
+  samples before it are excluded and both sessions are compared over equivalent windows (EVIDENCE.md).
+- **"Consumo APU"** is the processor and integrated graphics, not the whole console; the summary tells sessions with
+  FPS, with watts measured and comparable apart, and says which enter each average.
 - **Comparisons are observations:** numeric summary first, limit set and power measured on separate rows, both
   sessions identified, no battery-life extrapolation, no cause, no "best", no advice. High confidence = everything
   SweetSpot can check matched; it doesn't guarantee the scene asked the same of the APU. Low confidence says what the
@@ -64,10 +71,11 @@ out; the power-off screen shows only the real case and "Ahora no"; the selectabl
 no progress bars contradicting minutes; "start again" explained instead of offered next to "repeat"; the comparison
 in Measure folded to one line so the history fits; larger small print; numbers never split from their unit.
 
-## Open decisions (owner)
+## Owner decisions (approved with revision 3)
 
-1. Second limit offered by default: 12 W from 15 W (step of 3 W) or the device's step below the current limit.
-2. Whether "Comparar dos límites de potencia" also appears for games whose graphics SweetSpot reads (today: only
-   where it can't, since those already get high-confidence comparisons from normal play).
-3. Session 1 kept until the game updates or its target/FPS limit changes, or also expiring after N days.
-4. Restore retry limit: on every launch until confirmed (proposed), or give up after N attempts and leave a notice.
+1. Second limit: one device power step below by default, configurable within the device's allowed range.
+2. Offered also for games with readable graphics when they meet the requirements.
+3. Session 1 kept up to 7 days, invalidated earlier by an incompatible change.
+4. Restore retries controlled (each game launch and plugin start, at most once each; automatic retries stop after
+   3 refusals), a persistent notice and a manual way out; later changes by the player or other plugins respected.
+   Details in EVIDENCE.md.
