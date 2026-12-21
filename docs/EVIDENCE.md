@@ -123,7 +123,8 @@ this rule. A GPU reading is kept only with at least 10 samples.
 2. **Evidence in Measure**: per session, what it was good for (FPS, energy, graphics) and why not, in plain words; and
    the comparable pairs with their trace and confidence ("low: the scene was confirmed by you").
 
-Both need the design round (screens, blind review, owner validation) before any interface change.
+Both need the design round (screens, blind review, owner validation) before any interface change. Proposal:
+[docs/design/u2](design/u2/README.md) (revision 2, pending validation).
 
 ## Tests
 
