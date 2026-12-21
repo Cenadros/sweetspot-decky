@@ -289,8 +289,10 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
   game open); graphics queued with the game open wait for the `close`; a power limit saved for Panel de Control,
   Steam's profile or SweetSpot's helper waits for the launch until it is written (`native_written` for the helper).
 - Each request to Steam's profile is numbered (`steam_pending.req`); `src/steamperf.ts` answers with that number, and
-  only the answer to the current request with the value requested confirms it and clears an earlier failure of that
-  part. A refused write (`failed`) marks the part as unapplied and keeps it requested. In the panel, Optimize's FPS
+  only the answer to the last request issued (`steam_req`, kept after it is confirmed) with the value it still waits
+  for confirms it and clears an earlier failure of that part. An older request's answer, or failure, arriving late,
+  and a repeated answer, are dropped before anything is changed; the player's own changes and unnumbered answers
+  (an older frontend) keep working by value. A refused write (`failed`) marks the part as unapplied and keeps it requested. In the panel, Optimize's FPS
   limit follows `src/fpscap.ts`: `set_fps_cap` only accepts the request; the outcome is confirmed (Steam's profile
   holds this value, written by SweetSpot), at the launch (game closed), waiting for Steam (game open, not confirmed
   within 8 s) or failed (`false` or an exception). Only confirmed and failed are recorded, so a retry still waiting

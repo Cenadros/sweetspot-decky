@@ -3942,7 +3942,19 @@ class Plugin:
                 return True
         last = _get_last(appid) or {}
         pend = dict(last.get("steam_pending") or {})
-        this_req = "req" not in pend or d.get("req") == pend.get("req")  # not an older request's answer
+        if not d.get("player") and d.get("req") is not None:
+            # A numbered answer: only one to the last request issued counts, and only for what that request still
+            # waits for. An older request's answer (late), or a repeated one, changes nothing at all
+            if d["req"] != last.get("steam_req"):
+                decky.logger.info(f"Steam profile {appid}: answer to an older request ignored {d}")
+                return True
+            live = [k for k in ("watts", "fps", "refresh") if k in d and k in pend and pend[k] == d[k]]
+            if not live:
+                decky.logger.info(f"Steam profile {appid}: answer already handled {d}")
+                return True
+            d = {**{k: v for k, v in d.items() if k not in ("watts", "fps", "refresh")}, **{k: d[k] for k in live}}
+        # Unnumbered (written by an older version of the frontend): as before, by value
+        this_req = "req" not in pend or d.get("req") == pend.get("req")
         if d.get("failed"):
             # Steam refused the write: the parts stay unapplied (and pending, retried when the game is on screen)
             if this_req and not d.get("player"):

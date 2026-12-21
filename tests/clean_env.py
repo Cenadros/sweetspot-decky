@@ -1179,6 +1179,45 @@ async def sequences(p):
     p._sessions.pop(g, None)
     out["review3"] = rv
 
+    # Fourth review: late and repeated answers from Steam never change a completed request
+    rv = {}
+    u = IDS["Unreal"]
+    await p.set_game_goal(u, "bateria")
+    m._op_set(u, None)
+
+    def snap():
+        last = m._get_last(u) or {}
+        return {k: last.get(k) for k in ("steam", "steam_pending", "steam_player")} | {"op": m._op_get(u)}
+
+    for case in ("late_answer", "late_failure"):
+        await p.set_fps_cap(u, 50)
+        first = (m._get_last(u) or {})["steam_pending"]["req"]
+        await p.set_fps_cap(u, 40)
+        second = (m._get_last(u) or {})["steam_pending"]["req"]
+        await p.steam_written(u, {"fps": 40, "req": second})
+        before = snap()
+        late = {"fps": 50, "req": first, **({"failed": True} if case == "late_failure" else {})}
+        await p.steam_written(u, late)
+        after = snap()
+        rv[case] = {"unchanged": after == before, "fps": (after["steam"] or {}).get("fps"),
+                    "incomplete": "fps_limit" in after["op"], "first_before_second": first < second}
+    # the current request's answer again, once it was handled: nothing changes
+    before = snap()
+    await p.steam_written(u, {"fps": 40, "req": second})
+    await p.steam_written(u, {"fps": 40, "req": second, "failed": True})
+    rv["duplicate_unchanged"] = snap() == before
+    # the player moves Steam's slider, then a repeated answer arrives: the player's value stays theirs
+    await p.steam_written(u, {"player": True, "fps": 45})
+    before = snap()
+    await p.steam_written(u, {"fps": 40, "req": second})
+    rv["player_kept"] = snap() == before and before["steam"]["fps"] == 45 and before["steam_player"]["fps"] is True
+    # an answer from an older frontend, without a number, still works by value (data from before)
+    m._set_last(u, steam_pending={"fps": 30}, steam_req=None)
+    await p.steam_written(u, {"fps": 30})
+    last = m._get_last(u) or {}
+    rv["unnumbered_ok"] = (last.get("steam") or {}).get("fps") == 30 and "fps" not in (last.get("steam_pending") or {})
+    out["review4"] = rv
+
     # Sessions: only whole ones at this goal and FPS target count
     sess = m.SESSIONS
     if not sess.resolve().is_relative_to(t.TMP.resolve()):

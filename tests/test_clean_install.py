@@ -530,6 +530,20 @@ def only_steams_answer_to_this_request_confirms_it():
 
 
 @test
+def a_late_or_repeated_answer_from_steam_changes_nothing():
+    """Codex review of e085e08: request 50, request 40, Steam confirms 40, then the first request's answer (or its
+    failure) arrives late: 40 stays and nothing is marked incomplete. A repeated answer changes nothing either, even
+    after the player moved the slider; an unnumbered answer (older frontend) still works by value."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"]["review4"], f"{dev}/{var}"
+        for case in ("late_answer", "late_failure"):
+            eq(q[case], {"unchanged": True, "fps": 40, "incomplete": False, "first_before_second": True}, f"{tag} {case}")
+        assert q["duplicate_unchanged"], tag
+        assert q["player_kept"], tag
+        assert q["unnumbered_ok"], tag
+
+
+@test
 def only_whole_sessions_at_this_target_count():
     """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
     for (dev, var), res in R.items():
