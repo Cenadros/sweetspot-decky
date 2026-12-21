@@ -389,12 +389,173 @@ def editions_characterised():
         eq((e["2483190"]["rows"], e["2483190"]["apply_ok"]), (22, False), "forza without file")
 
 
-@known("U1", "Forza with no settings file says it can apply graphics, then the write fails")
+@test
 def can_apply_means_the_file_exists():
+    """U1: a game whose settings file isn't there never says it can apply graphics (Forza with no file)."""
     for (dev, var), res in R.items():
         if var != "bare":
             f = res["editions"]["2483190"]
             assert not f["can_apply"] or f["apply_ok"], (dev, var, f)
+
+
+# ------------------------------------------------------------------ U1: capabilities and state (docs/CAPABILITIES.md)
+
+@test
+def a_new_game_is_neither_optimized_nor_offered_what_cant_run():
+    """No profile, no history, no Panel de Control: a game whose settings file isn't written yet is "not optimized"
+    with graphics pending; Optimize offers only parts that can run now."""
+    for (dev, var), res in R.items():
+        c = res["capabilities"]
+        eq((c["empty"]["code"], c["empty"]["graphics"]), ("not_optimized", "pending"), f"{dev}/{var}")
+        assert "graphics" not in c["empty"]["optimize"], (dev, var)
+        eq(c["shortcut"]["fps_limit"], "unavailable", f"{dev}/{var}: no FPS limit for a shortcut")
+        assert "fps_limit" not in c["shortcut"]["optimize"], (dev, var)
+
+
+@test
+def external_power_and_a_quick_change_of_game():
+    """Panel de Control owning one game's power limit is shown as someone else's and never offered; the next game's
+    observation doesn't leak into it, and back on the first one it still says so."""
+    for (dev, var), res in R.items():
+        q = res["capabilities"]["quick"]
+        eq((q["a"]["power"], q["b"]["power"], q["a_again"]["power"]), ("external", "ready", "external"), f"{dev}/{var}")
+        assert "power" not in q["a"]["optimize"] and "power" in q["b"]["optimize"], (dev, var)
+        assert q["external_line"], (dev, var)
+        assert res["capabilities"]["stale_dropped"], (dev, var, "an observation of a Panel that's gone is dropped")
+
+
+@test
+def an_incomplete_application_is_the_same_everywhere_until_applied():
+    for (dev, var), res in R.items():
+        eq(res["capabilities"]["incomplete"], {"panel": "incomplete", "list": "incomplete", "status": "incomplete",
+                                               "after_ok": "not_optimized"}, f"{dev}/{var}")
+
+
+def _same_everywhere(step: dict, code: str, tag: str):
+    """Panel, library label, game list and (with the game open) the launch notice: one state."""
+    seen = {k: step[k] for k in ("panel", "library", "list", "notice") if k in step}
+    eq(seen, {k: code for k in seen}, tag)
+
+
+@test
+def a_change_waiting_is_never_applied_end_to_end():
+    """Codex review of #72, 1: Optimize with the game closed, it opens, Steam confirms; Optimize with the game open,
+    it closes. What waits for the launch, the close or Steam is never applied, matching or verified."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"], f"{dev}/{var}"
+        assert q["gfx_closed"] and q["queued_ok"], tag
+        _same_everywhere(q["closed"], "apply_pending", tag + " closed")
+        eq((q["closed"]["waiting"], q["closed"]["applied"]), ([["open", ["fps_limit"]]], ["graphics"]), tag)
+        eq((q["closed"]["fps"]["matches"], q["closed"]["fps"]["applied"]), (False, False), tag)
+        _same_everywhere(q["opened"], "apply_pending", tag + " opened, not confirmed")
+        eq(q["opened"]["waiting"], [["confirm", ["fps_limit"]]], tag)
+        _same_everywhere(q["confirmed"], "applied", tag + " confirmed")
+        eq(q["confirmed"]["applied"], ["graphics", "fps_limit"], tag)
+        _same_everywhere(q["open_apply"], "apply_pending", tag + " applied with the game open")
+        eq(q["open_apply"]["waiting"], [["close", ["graphics"]], ["confirm", ["fps_limit"]]], tag)
+        eq(q["open_apply"]["applied"], [], tag + ": nothing written yet")
+        _same_everywhere(q["closed_after"], "apply_pending", tag + " closed before Steam confirmed")
+        eq((q["closed_after"]["waiting"], q["closed_after"]["applied"]), ([["open", ["fps_limit"]]], ["graphics"]), tag)
+        _same_everywhere(q["all_written"], "applied", tag + " all written")
+
+
+@test
+def an_old_comparison_is_never_reused():
+    """Codex review of #72, 2: the player moves Steam's FPS slider; the FPS target, then the goal, change."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"], f"{dev}/{var}"
+        f = q["player_fps"]["fps"]
+        assert f["current"] != f["recommended"] and f["matches"] is False and not f["applied"], (tag, f)
+        _same_everywhere(q["player_fps"], "not_optimized", tag)
+        eq(q["player_fps"]["optimize"], ["fps_limit"], tag)
+        f = q["player_back"]["fps"]
+        eq((f["matches"], f["applied"]), (True, False), tag + ": the player's value matches but isn't SweetSpot's")
+        f = q["new_target"]["fps"]
+        assert f["recommended"] != f["current"] and f["matches"] is False, (tag, f)
+        _same_everywhere(q["new_goal"], "not_optimized", tag)
+        assert "graphics" in q["new_goal"]["optimize"], tag
+        eq({k: q["back"][k] for k in ("code", "waiting", "applied")},
+           {k: q["open_apply"][k] for k in ("code", "waiting", "applied")}, tag + ": another game in between")
+
+
+@test
+def panel_power_values_only_for_their_setup():
+    """Codex review of #72, 2 and 4: Panel de Control's limit as values stamped with the goal; silence is unknown."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"], f"{dev}/{var}"
+        eq(q["panel_silent"], "unknown", tag + ": Panel de Control on, no answer")
+        eq(q["panel_match"], {"recommended": 12, "current": 12, "matches": True, "applied": True}, tag)
+        eq(q["panel_after_goal"], None, tag + ": compared again only when the panel looks at the new goal")
+        eq(q["panel_pending"], {"recommended": 12, "matches": False, "applied": False}, tag + ": 10 W saved, 12 W wanted")
+
+
+@test
+def the_same_context_gives_the_same_state_everywhere():
+    """Codex review of #72, 3 and 6: a game measured only, and a failure while queueing graphics."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"], f"{dev}/{var}"
+        _same_everywhere(q["measure_only"], "measure_only", tag)
+        eq(q["queue_bad"], False, tag)
+        _same_everywhere(q["queue_failed"], "incomplete", tag)
+        eq(q["queue_cleared"], "applied", tag)
+
+
+@test
+def saved_is_not_written_and_old_data_never_breaks_the_state():
+    """Second independent review of the #72 fixes: native limits saved with the game closed, a legacy FPS limit,
+    unreadable session rows, what makes the panel look again, and "Check again"."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"]["review2"], f"{dev}/{var}"
+        eq((q["helper_saved"].get("wait"), q["helper_saved"]["applied"]), ("open", False), tag + ": helper, saved")
+        eq((q["helper_written"].get("matches"), q["helper_written"]["applied"]), (True, True), tag + ": helper, written")
+        eq((q["som_saved"].get("wait"), q["som_saved"]["applied"]), ("open", False), tag + ": not in Steam yet")
+        eq((q["fps_legacy_new"], q["fps_legacy_handed"]), ("open", None), tag)
+        eq(q["bad_rows"], 0, tag)
+        assert q["epoch_fps_only"] and q["epoch_power"], (tag, "only a power write makes the panel's view old")
+        assert q["reused"] and q["fresh_looks_again"], tag
+
+
+@test
+def only_steams_answer_to_this_request_confirms_it():
+    """Codex review of a0f36ee: accepted isn't applied; a refusal stays until Steam confirms a retry of the same value;
+    an older answer, or another value, confirms nothing."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"]["review3"], f"{dev}/{var}"
+        assert q["numbered"] and q["new_number"], tag
+        eq(q["refused"], ["incomplete", "confirm"], tag + ": refused, still requested")
+        eq(q["retry_waiting"], "incomplete", tag + ": a retry waiting doesn't clear the failure")
+        eq(q["old_answer"], ["incomplete", "confirm", False], tag + ": the first request's late answer")
+        eq(q["other_value"], "confirm", tag)
+        eq(q["confirmed"], [True, True, True], tag)
+
+
+@test
+def a_late_or_repeated_answer_from_steam_changes_nothing():
+    """Codex review of e085e08: request 50, request 40, Steam confirms 40, then the first request's answer (or its
+    failure) arrives late: 40 stays and nothing is marked incomplete. A repeated answer changes nothing either, even
+    after the player moved the slider; an unnumbered answer (older frontend) still works by value."""
+    for (dev, var), res in R.items():
+        q, tag = res["sequences"]["review4"], f"{dev}/{var}"
+        for case in ("late_answer", "late_failure"):
+            eq(q[case], {"unchanged": True, "fps": 40, "incomplete": False, "first_before_second": True}, f"{tag} {case}")
+        assert q["duplicate_unchanged"], tag
+        assert q["player_kept"], tag
+        assert q["unnumbered_ok"], tag
+
+
+@test
+def only_whole_sessions_at_this_target_count():
+    """Codex review of #72, 5: mixed sessions, another FPS target, another goal or no target don't count."""
+    for (dev, var), res in R.items():
+        eq(res["sequences"]["sessions"], 1, f"{dev}/{var}")
+
+
+@test
+def measuring_is_known_per_metric():
+    """Before any session nothing is claimed; a session with FPS but without APU watts measures FPS."""
+    for (dev, var), res in R.items():
+        ms = res["capabilities"]["measure"]
+        eq(ms, {"before": ["unknown"], "fps": "ready", "apu_w": "unavailable", "temp": "unavailable"}, f"{dev}/{var}")
 
 
 # ------------------------------------------------------------------ sessions and learning

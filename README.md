@@ -19,7 +19,7 @@
 
 SweetSpot is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that works out, game by game,
 the optimal graphics settings for your handheld and applies them with one button, together with the power limit and
-the FPS limit. You choose a priority (Battery, Balanced or Image) and an FPS target; SweetSpot shows your settings next
+the FPS limit. You choose a priority (Battery, Balanced or Quality) and an FPS target; SweetSpot shows your settings next
 to the optimal ones and learns from your sessions to improve them. It ships tested profiles for a few games;
 for the rest it reads the game's own settings file and learns its options on your handheld.
 
@@ -49,7 +49,7 @@ for the rest it reads the game's own settings file and learns its options on you
   Games without a built-in profile are learned on the device, and "Research this game" can prepare one with Claude
   (optional; needs [Claude Code](https://claude.com/claude-code) installed and signed in on the handheld). If the game is
   open, the graphics are written when you close it.
-- **Priority and FPS target, per game**: Battery (fewest watts), Balanced (good image, moderate use) or Image (best
+- **Priority and FPS target, per game**: Battery (fewest watts), Balanced (good image, moderate use) or Quality (best
   image), with Automatic FPS (40 for Battery, 60 for the others) or any target from 20 up to the screen's refresh rate.
 - **Power and FPS limits** saved in Steam's own per-game performance settings. On the Steam Deck the screen's refresh
   rate follows the FPS (25 FPS → 50 Hz) so motion stays smooth.

@@ -118,18 +118,20 @@ as lines under the state (what was applied, what's pending, what failed, the per
 
 | # | State | Holds when |
 |---|---|---|
-| 1 | **Analizando** (analysing) | no capability is checked yet (all `null`) |
-| 2 | **Sin funciones disponibles** (no functions available) | checked: nothing can be changed, and measuring is known to be impossible on this device |
-| 3 | **Aplicación incompleta** (incomplete application) | an operation left a component unapplied. It stays while the error needs attention, **even if that capability later disappears**; it clears only when that component is applied successfully, or with Restore |
+| 1 | **Aplicación incompleta** (incomplete application) | an operation left a component unapplied. It stays while the error needs attention, **even if that capability later disappears**; it clears only when that component is applied successfully, or with Restore |
+| 2 | **Analizando** (analysing) | nothing can be changed now and part of what SweetSpot could do isn't checked yet (`null`) |
+| 3 | **Sin funciones disponibles** (no functions available) | checked: nothing can be changed, and measuring is known to be impossible on this device |
 | 4 | **Objetivo no alcanzado** (goal not reached) | an **evaluated configuration** (every changeable component matches: applied or already matching) and enough evidence, at the current goal, context and configuration, that it misses (`verdict` = misses, block 01). An available improvement is shown as the fix, a secondary action |
 | 5 | **Mejora disponible** (improvement available) | what was learned changed the recommendation |
 | 6 | **Sin optimizar** (not optimized yet) | a component SweetSpot can change differs from the recommendation. Neutral colour: a new game isn't a problem. A value the player set on purpose, or another plugin owns, is `external` and never counts here |
+| 6b | **Aplicación pendiente** (application pending) | nothing left to apply, but a requested change isn't written yet: graphics at the game's close, a limit at its launch, or as soon as Steam confirms the write. The line under it says what waits and when. A change waiting is never applied, matching or verified |
 | 7 | **Solo medición** (measure only) | nothing SweetSpot can change; at least one measurement is **confirmed** on this device |
 | 8 | **Pendiente de medir** (measuring to be known) | nothing SweetSpot can change; measuring not known yet (no session on this device). Never shown as confirmed |
 | 9 | **Aplicado · sin comprobar** / **Ya configurado** | every changeable component matches; `verdict` null. "Ya configurado" when SweetSpot changed nothing because the player's settings already matched; the line under it says so and that performance is still to check |
 | 10 | **Optimizado** (optimized) | every changeable component matches and `verdict` = meets (block 01) |
 
-Why this order: while nothing is known, say so; an unapplied component needs attention first; a measured miss of an
+Why this order: an unapplied component needs attention first, even when every capability went away meanwhile (an
+incomplete application is never hidden by "no functions"); while nothing is known, say so; a measured miss of an
 evaluated configuration is the main fact, with the improvement as its fix; anything left to apply comes before
 reporting what's already right, so a new game, or one measured before SweetSpot applied anything, is "Sin optimizar"
 (the measurement as a line), never "goal not reached"; "optimized" is the last word, only when nothing contradicts it.
@@ -243,6 +245,13 @@ session. **Optimal** column with a tag: *estimated* or *verified*.
   above an improvement, which becomes its fix; an incomplete application stays while it needs attention; no promise
   of automatic checks in U1; measured power and drain apart from estimated battery life; the power limit wording;
   the measure-only advice; the visible FPS target control; the learning screen matched to what the code does.
+- Codex review of PR #72 (commit 62c0b4c), applied: a change waiting (graphics queued, an FPS limit Steam hadn't
+  confirmed, a power limit saved for the launch) counted as applied, so "Aplicación pendiente" was added; the panel
+  sent `matches` booleans that outlived a new goal, FPS target or a change on Steam's slider (now values, stamped);
+  the list and the library skipped what the panel had found (one evaluation now); Panel de Control without an answer
+  came out as ready (now unknown); a mixed session at another FPS target counted as measured at this one; a failure
+  while queueing graphics wasn't kept; the fallbacks could still say "Optimized". Each is a required test with real
+  sequences through the endpoints (`sequences` in `tests/clean_env.py`).
 - Owner and Codex, round 2, applied here: the three dimensions; Optimized only with performance evidence and without
   requiring graphics; new states (goal not reached, incomplete application, no functions available, applied · pending
   check); independent measurements; one decision place in the backend with frontend observations and `null`; the
@@ -259,8 +268,65 @@ capabilities is never optimized; full configuration with `verdict` null is "Appl
 the precedence table resolves to the higher one. The known defects `can_apply_means_the_file_exists` and
 `power_context_without_graphics` (part) become required.
 
+## As implemented (U1)
+
+- `py_modules/advisor/capabilities.py` decides; `main.py` (`_game_eval`) gathers the facts and returns them as `eval`
+  from `get_game`, `game_status`, `list_games` and `game_state`, and the launch notice sends its `state` code.
+  `src/caps.tsx` only turns the codes into words.
+- The panel sends what only it sees through `game_state(appid, obs)`, as **values, never conclusions**: the power
+  backend, whether it may write, whether Panel de Control owns it, the recommended watts, the watts Panel de Control
+  holds and whether the game has its own entry there. The backend compares them, and stamps them with the goal, the FPS
+  target and an epoch bumped whenever Panel de Control's limit may have changed (a session with Panel de Control
+  closes, a limit saved for the launch is written, Restore, a power limit applied); a stamp that no longer matches
+  drops the comparison, and the eval's `obs_epoch` makes the panel send a new observation. "Check again" looks at
+  everything anew (`get_game(appid, fresh)`). With SweetSpot's own backends the current limit is read by the backend itself. The recommended
+  watts are still computed in the panel in U1 (they come from Panel de Control's measurements and the lab); moving
+  them to the backend belongs with U2 and block 01. `set_panel_state` is kept for Decky's contract, and with it the
+  learning that reads the panel's old state (`_learn_context`) until U2 moves it.
+- The FPS limit is decided from values only the backend holds: what was requested (`steam_pending`), what Steam
+  confirmed its profile holds (`steam`), and who wrote it (`steam_player`: a value the player set on Steam's slider
+  matches, but is never applied by SweetSpot). A request Steam hasn't written is waiting (`open`, or `confirm` with the
+  game open); graphics queued with the game open wait for the `close`; a power limit saved for Panel de Control,
+  Steam's profile or SweetSpot's helper waits for the launch until it is written (`native_written` for the helper).
+- Each request to Steam's profile is numbered (`steam_pending.req`); `src/steamperf.ts` answers with that number, and
+  only the answer to the last request issued (`steam_req`, kept after it is confirmed) with the value it still waits
+  for confirms it and clears an earlier failure of that part. An older request's answer, or failure, arriving late,
+  and a repeated answer, are dropped before anything is changed; the player's own changes and unnumbered answers
+  (an older frontend) keep working by value. A refused write (`failed`) marks the part as unapplied and keeps it requested. In the panel, Optimize's FPS
+  limit follows `src/fpscap.ts`: `set_fps_cap` only accepts the request; the outcome is confirmed (Steam's profile
+  holds this value, written by SweetSpot), at the launch (game closed), waiting for Steam (game open, not confirmed
+  within 8 s) or failed (`false` or an exception). Only confirmed and failed are recorded, so a retry still waiting
+  never clears an earlier failure. `tests/frontend/fpscap.test.ts` drives that flow with a fake backend.
+- The panel, the library label, the game list and the launch notice run the **same** evaluation. The slow looks
+  (Ludusavi's locations, the learning plan) are reused for up to two minutes while the profile and the number of
+  closes without a file stay the same, so the list doesn't search every game each time and never sees less than the
+  panel.
+- Sessions counted under the state are whole ones (not mixed) at the game's goal **and** FPS target; the line says so
+  ("2 sessions measured at this priority and 40 FPS"), not "with this configuration": the rest of the context is
+  block 03's.
+- Without the backend's answer (it failed), the panel, the list and the library label fall back to the old reading
+  but never say "Optimized": at most "Applied · not checked".
+- An incomplete application lives in its own file (`applied/<appid>.op.json`), outside the game's records, so a
+  failed write still leaves those exactly as they were (block 00B). `apply_graphics` sets and clears the graphics
+  part; `record_apply` the power and FPS parts the panel applies; a Restore clears it.
+- Which metrics this device's sessions gave is kept in `measure_seen.json` after any session of 5 minutes or more,
+  whether or not it was recorded; how each metric is stored and learned is U2.
+- "Applied" or "Already configured" needs **every** part SweetSpot can change compared and matching; a part not
+  compared yet (no observation from the panel) gives "Analizando", and a part with nothing recommended yet (no watts
+  known for the goal) doesn't count either way. A limit owned by Panel de Control or the player is never counted as
+  applied by SweetSpot.
+- The panel's last observation is dropped when it no longer describes the console (Panel de Control turned on or off,
+  another power backend); Panel de Control installed but not answering sends no observation (unknown, never "no").
+- A power limit saved for the game's next launch is reported as waiting, not as applied; Optimize never reports
+  anything when nothing ran.
+- `can_apply_graphics` now also requires the goal's files to exist (`can_apply_means_the_file_exists` is a required
+  test).
+- The FPS target stays the goal card's Automatic FPS switch and FPS slider: both are Decky's own gamepad controls.
+
 ## Out of U1
 
-Storing and learning each metric on its own and energy evidence without editable graphics: U2. Research: U3. Native
+Storing and learning each metric on its own and energy evidence without editable graphics: U2. Also U2: battery
+drain is noted as measurable from the battery status at the session's end, so a session started plugged in and
+unplugged just before closing counts; it should require discharging over the session. Research: U3. Native
 games without Proton: U4. The rule for enough evidence (`verdict`) and what counts as reaching the goal: block 01.
 U1 changes what is shown, offered and decided about state, not how values are chosen.

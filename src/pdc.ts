@@ -18,6 +18,7 @@ export interface PdcTdp {
   running: boolean; // it is Panel's active game (can be written now)
   writable: boolean;
   native?: boolean; // without Panel: SweetSpot's own TDP (ROG Ally helper)
+  backend?: string; // native only: who writes it ("steamos-manager" or "helper")
 }
 
 const ally = <T = any>(m: string, ...a: any[]): Promise<T> =>
@@ -41,6 +42,7 @@ async function nativeTdp(appid: number): Promise<PdcTdp | null> {
     running: !!st.running, // game running (saving is always possible: it applies when the game opens)
     writable: true,
     native: true,
+    backend: st.backend ?? undefined,
   };
 }
 

@@ -24,7 +24,7 @@ const STEAM_UI = 769; // current_game_id with no game on screen
 
 /** watts / fps: write them (watts 0 = power limit off, fps 0 = no limit); off: back to the profile every game
  * shares; enable: the game's per-game profile isn't on yet. */
-type Want = { watts?: number; fps?: number; refresh?: number; off?: boolean; enable?: boolean };
+type Want = { watts?: number; fps?: number; refresh?: number; off?: boolean; enable?: boolean; req?: number };
 
 const steamWritten = callable<[appid: number, data: string], boolean>("steam_written");
 
@@ -115,8 +115,19 @@ function flush() {
     wait(5000);
     return;
   }
-  perGameProfile(appid, true); // already on: Steam does nothing
   wanted.delete(appid);
+  try {
+    write(appid, w);
+  } catch (e) {
+    // Steam refused: the backend keeps these parts unapplied (and pending: sent again when the game is on screen)
+    const failed: Record<string, any> = { failed: true, req: w.req };
+    for (const k of ["watts", "fps", "refresh"] as const) if (w[k] != null) failed[k] = w[k];
+    steamWritten(appid, JSON.stringify(failed)).catch(() => {});
+  }
+}
+
+function write(appid: number, w: Want) {
+  perGameProfile(appid, true); // already on: Steam does nothing
   const done: Record<string, any> = {};
   if (w.watts != null) {
     if (w.watts === 0) setSetting(F_TDP_ON, 0);
@@ -139,6 +150,7 @@ function flush() {
     setSetting(F_FPS, w.fps || w.refresh || settings.get(F_REFRESH) || 60);
     done.fps = w.fps;
   }
+  if (w.req != null) done.req = w.req; // which request this answers: an older answer never confirms a newer one
   steamWritten(appid, JSON.stringify(done)).catch(() => {});
 }
 

@@ -19,7 +19,7 @@
 
 SweetSpot es un plugin de [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) que calcula, juego a juego,
 los ajustes gráficos óptimos para tu consola y los aplica con un botón, junto con el límite de potencia y el de FPS.
-Tú eliges una prioridad (Batería, Equilibrado o Imagen) y un objetivo de FPS; SweetSpot pone tus ajustes al lado de
+Tú eliges una prioridad (Batería, Equilibrado o Calidad) y un objetivo de FPS; SweetSpot pone tus ajustes al lado de
 los óptimos y aprende de tus partidas para mejorarlos. Incluye perfiles probados para algunos juegos; en los demás
 lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
 
@@ -50,7 +50,7 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   puede preparar uno con Claude (opcional; necesita [Claude Code](https://claude.com/claude-code) instalado y con la
   sesión iniciada en la consola). Si el juego está abierto, los gráficos se escriben al cerrarlo.
 - **Prioridad y objetivo de FPS, por juego**: Batería (mínimos vatios), Equilibrado (buena imagen, gasto moderado) o
-  Imagen (máxima imagen), con FPS automáticos (40 en Batería, 60 en las demás) o cualquier objetivo de 20 a la frecuencia de la pantalla.
+  Calidad (máxima imagen), con FPS automáticos (40 en Batería, 60 en las demás) o cualquier objetivo de 20 a la frecuencia de la pantalla.
 - **Límites de potencia y de FPS** guardados en los ajustes de rendimiento por juego de Steam. En la Steam Deck la
   frecuencia de la pantalla sigue a los FPS (25 FPS → 50 Hz) para que el movimiento sea fluido.
 - **Aprende de tus partidas**: tras dos partidas parecidas te propone un cambio pequeño, como bajar un ajuste o
