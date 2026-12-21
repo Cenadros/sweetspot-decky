@@ -84,6 +84,13 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
     return any(_template_dir(x) for x in parts)
 
 
+def template_at(path, prefix: Path, install_dir) -> bool:
+    """looks_template() with the folders between the game's search root and the file: the same check a search makes
+    (a file kept from an earlier version, or about to be written, is judged as a new search would judge it)."""
+    root, skip, _ = _root_of(Path(path), Path(prefix), install_dir)
+    return looks_template(path, root, skip)
+
+
 def _template_dir(name: str) -> bool:
     """A folder named as a copy: its whole name (Templates, Backup, Defaults), a copy word with a number or date
     (Backup_2023, Backup (1)), or a name ending in one (Config.bak, settings_backup)."""
@@ -393,11 +400,21 @@ def settings_like(p: Path) -> bool:
     return bool(NAME_HINT.search(p.name)) and p.suffix.lower() not in (".cache", ".log", ".dmp", ".bak")
 
 
-def passive_pick(results: list):
-    """What a normal play session shows (learn(strict=True) at close): the first file that changed with enough
-    graphics settings, never a template or backup copy (a game may refresh one on its own; only Learn, where the
-    player changes the graphics on purpose, may show such a file is the one in use)."""
-    return next((c for c in results if not is_weak(c) and not c.get("template")), None)
+def pick_observed(results: list, why: dict | None = None, passive: bool = True):
+    """The file a session shows the game uses, from learn()'s results (the files that changed), with the same rules
+    as choose(): rival copies or files that rank the same are told apart by evidence, else None (why["reason"] =
+    "ambiguous").
+    passive (a normal play session, at close): only files with enough graphics settings, never a template or backup
+    copy (a game may refresh one on its own). Learn (passive False), where the player changes the graphics on
+    purpose, may show that such a file is the one in use."""
+    pool = [c for c in results if not passive or (not is_weak(c) and not c.get("template"))]
+    if not pool:
+        return None
+    return in_use(pool[0], pool, why)
+
+
+def passive_pick(results: list, why: dict | None = None):
+    return pick_observed(results, why, passive=True)
 
 
 WAIT_CLOSES = 2  # times the game is played and closed before settling for a file that isn't the known one
@@ -419,9 +436,12 @@ def _evidence(c: dict) -> tuple:
 
 
 def in_use(best: dict, cands: list, why: dict | None = None):
-    """best, unless a rival copy of it exists: then the one evidence shows the game uses, or None when nothing tells
-    them apart (writing to the wrong one would change nothing in the game, or change a file it never reads)."""
-    group = [best] + [c for c in cands if c is not best and rivals(best, c)]
+    """best, unless a rival copy of it exists, or another file ranks exactly as high (same score): then the one
+    evidence shows the game uses, or None when nothing tells them apart (writing to the wrong one would change
+    nothing in the game, or change a file it never reads). The order files are listed in, or their names, never
+    decide."""
+    group = [best] + [c for c in cands if c is not best and c.get("path") != best.get("path")
+                      and (rivals(best, c) or (c.get("score") is not None and c.get("score") == best.get("score")))]
     if len(group) == 1:
         return best
     group.sort(key=_evidence, reverse=True)
@@ -593,9 +613,13 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
         if sel:
             root, skip, where = _root_of(p, prefix, install_dir)
             tpl = looks_template(p, root, skip)
+            try:
+                mtime = p.stat().st_mtime
+            except OSError:
+                mtime = 0
             results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
                             "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0) - (40 if tpl else 0),
-                            "path": path, "template": tpl, "where": where, "observed": True})
+                            "path": path, "template": tpl, "where": where, "observed": True, "mtime": mtime})
     for sec, vals in after["reg"].items():
         old = before["reg"].get(sec, {})
         changed = [n for n, v in vals.items() if old.get(n) != v]

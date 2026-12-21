@@ -188,14 +188,45 @@ def the_users_folder_over_the_install_folder():
 
 
 @test
-def different_settings_are_not_rivals():
-    """A graphics file and a controls file with a few keys each: one is chosen as before, no abstention."""
+def different_settings_by_rank_or_none():
+    """Two different files: the one with more graphics settings is chosen; with exactly the same rank and nothing
+    else to tell them apart (same place, same time), neither: their names or order never decide."""
     prefix, install = game()
     base = prefix / "drive_c/users/steamuser/AppData/Local/Game"
-    put(base / "graphics.ini", INI)
+    put(base / "graphics.ini", INI + "AntiAliasingQuality=High\n")
     put(base / "display_settings.ini", "[Display]\nWidth=1280\nHeight=800\nFullscreen=1\nVSync=0\n")
     got, why = both_orders(prefix, install)
-    assert got is not None and why is None, (got, why)
+    eq((str(got).rsplit("/", 1)[-1], why), ("graphics.ini", None))
+    prefix, install = game()
+    base = prefix / "drive_c/users/steamuser/AppData/Local/Game"
+    t = time.time()
+    for n in ("graphics.ini", "display_settings.ini"):
+        os.utime(put(base / n, "[Display]\nWidth=1280\nHeight=800\nFullscreen=1\nVSync=0\n"
+                 if n.startswith("display") else INI), (t, t))
+    eq(both_orders(prefix, install), (None, "ambiguous"))
+
+
+@test
+def a_session_never_picks_between_equals():
+    """Two profile folders whose settings both changed in the session, same keys, same time: abstain, whether at
+    close (passive) or in Learn; with one changed later than the other by over a minute, that one."""
+    prefix, install = game()
+    base = prefix / "drive_c/users/steamuser/AppData/Local/Game"
+    a, b = put(base / "profileA/settings.ini", INI, age=3600), put(base / "profileB/settings.ini", INI, age=3600)
+    before = discovery.snapshot(prefix, install)
+    t = time.time()
+    for f in (a, b):
+        f.write_text(INI.replace("High", "Low"))
+        os.utime(f, (t, t))
+    for passive in (True, False):
+        for order in (1, -1):
+            res = discovery.learn(before, prefix, install, strict=passive)[::order]
+            why = {}
+            eq((discovery.pick_observed(res, why, passive), why.get("reason")), (None, "ambiguous"),
+               f"passive {passive} order {order}")
+    os.utime(a, (t - 600, t - 600))
+    res = discovery.learn(before, prefix, install, strict=True)
+    eq(Path(discovery.pick_observed(res)["path"]).parent.name, "profileB")
 
 
 @test
@@ -556,6 +587,51 @@ def a_source_that_vanishes_is_a_failed_write():
     except filesafe.Failed as f:
         eq((f.code, f.rolled_back), ("write_failed", True))
     eq(leftovers(d), [])
+
+
+@test
+def a_copy_is_provisional_until_confirmed():
+    """backup() leaves an unlisted copy; commit() confirms it on success, and on a partial failure (Restore's way
+    back); a failure that changed nothing leaves it unconfirmed."""
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    eq(((bdir / "manifest.json").exists(), filesafe.provisional(bdir)), (False, True))
+    filesafe.commit(targets, bdir, d / "journal.json")
+    eq(((bdir / "manifest.json").exists(), filesafe.provisional(bdir)), (True, False))
+    d, targets, state = files3()
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    try:
+        with Fail("replace", n=3):
+            filesafe.commit(targets, bdir, d / "journal.json")
+    except filesafe.Failed as f:
+        eq(f.rolled_back, True)
+    eq(filesafe.provisional(bdir), True, "nothing changed: not a Restore target")
+
+
+@test
+def an_unconfirmed_copy_goes_only_when_provably_unused():
+    d = TMP / "orph"
+    a, b = d / "1", d / "2"
+    for x in (a, b):
+        put(x / filesafe.PENDING, "{}")
+    eq(sorted(x.name for x in filesafe.orphans(d, 0)), ["1", "2"])
+    eq(filesafe.orphans(d), [], "a copy being taken now is never one")
+    put(d / "journal.waiting-1.json", json.dumps({"copy": str(a)}))
+    eq([x.name for x in filesafe.orphans(d, 0)], ["2"], "one a journal refers to stays")
+    put(d / "journal.failed-2.json", "{broken")
+    eq(filesafe.orphans(d, 0), [], "a journal that can't be read may refer to any")
+
+
+@test
+def a_template_folder_is_judged_from_the_search_root():
+    prefix, install = game()
+    base = prefix / "drive_c/users/steamuser/AppData/Local"
+    eq(discovery.template_at(base / "Game/Backup/settings.ini", prefix, install), True)
+    eq(discovery.template_at(base / "Game/settings.ini", prefix, install), False)
+    eq(discovery.looks_template(base / "Game/Backup/settings.ini"), False, "(the name alone says nothing)")
+    eq(discovery.template_at(base / "Backup Game/settings.ini", prefix, install), False, "a game's own folder")
 
 
 @test

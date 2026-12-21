@@ -13,6 +13,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Applying and restoring settings is all or nothing: if anything fails (no permission, no space, a file that can't be
   written, the console stopping halfway) your files stay as they were, the next change puts back anything left
   halfway, and you see what went wrong.
+- After updating, a settings file an earlier version picked from a backup or template folder is checked again and
+  set aside, so SweetSpot writes your game's real file and leaves the copy alone.
 
 ### Novedades
 
@@ -21,6 +23,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Aplicar y restaurar ajustes es todo o nada: si algo falla (sin permiso, sin espacio, un archivo que no se puede
   escribir, la consola que se apaga a medias) tus archivos quedan como estaban, el siguiente cambio deshace lo que
   quedara a medias y ves qué ha fallado.
+- Tras actualizar, si una versión anterior eligió un archivo de una carpeta de copias o plantillas, se revisa otra vez
+  y se aparta: SweetSpot escribe el archivo real de tu juego y deja la copia intacta.
 
 ## [0.1.6] - 2026-12-20
 

@@ -3,8 +3,10 @@
 One operation (an Optimize, a restore) changes one or more files:
 
 1. preflight(): every folder is writable and has room. Nothing is touched if not.
-2. backup(): the files are copied and each copy checked; its manifest is written last, so a half copy is never
-   listed. If the copy fails its folder goes and nothing is written.
+2. backup(): the files are copied and each copy checked; its manifest is written last, as manifest.pending.json:
+   a provisional copy, never listed (never a Restore target) until promote() confirms it, when the operation
+   succeeded or when it must stay so Restore can go back to it. If the copy fails its folder goes and nothing is
+   written.
 3. commit(): every new file is written next to its target first (".name.sweetspot-tmp"), then each target is
    replaced. A journal records the operation until it ends, with a fingerprint of each file's old and new contents.
    If a replacement fails, the files already replaced are put back from the copy (rolled back). An operation
@@ -23,6 +25,28 @@ import shutil
 from pathlib import Path
 
 MARGIN = 1 << 20  # free space kept beyond the new files themselves
+PENDING = "manifest.pending.json"  # a provisional copy: listed only once promote() renames it to manifest.json
+
+
+def _manifest_of(bdir: Path) -> Path:
+    return bdir / "manifest.json" if (bdir / "manifest.json").exists() else bdir / PENDING
+
+
+def promote(bdir: Path) -> bool:
+    """Confirm a provisional copy: from now on it is listed and Restore can go back to it."""
+    if (bdir / "manifest.json").exists():
+        return True
+    if _quiet(IO.replace, bdir / PENDING, bdir / "manifest.json"):
+        return True
+    try:  # a rename refused: a written copy of the manifest confirms it as well
+        IO.write_bytes(bdir / "manifest.json", (bdir / PENDING).read_bytes())
+        return True
+    except OSError:
+        return False
+
+
+def provisional(bdir: Path) -> bool:
+    return (bdir / PENDING).exists() and not (bdir / "manifest.json").exists()
 
 
 class Failed(Exception):
@@ -126,7 +150,7 @@ def backup(bdir: Path, paths, meta: dict) -> dict:
             man["files"].append(entry)
         tmp = bdir / "manifest.json.tmp"
         IO.write_bytes(tmp, json.dumps(man, indent=2).encode())
-        IO.replace(tmp, bdir / "manifest.json")
+        IO.replace(tmp, bdir / PENDING)
         return man
     except OSError as e:
         if created:
@@ -163,7 +187,7 @@ def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
     A folder that's gone is never made again."""
     out = {"restored": [], "as_copy": [], "changed": [], "missing": [], "failed": []}
     try:
-        man = json.loads((bdir / "manifest.json").read_text())
+        man = json.loads(_manifest_of(bdir).read_text())
     except (OSError, ValueError):
         out["failed"] = [str(p) for p in paths]
         return out
@@ -270,14 +294,47 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True):
             _quiet(tmp_of(p).unlink, True)
         if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
+        promote(bdir)  # some file may hold the new contents: the copy is the way back
         raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) may hold the new contents",
                      rolled_back=False) from e
-    if not _quiet(journal.unlink, True):
-        # written, but its journal can't go: a later recovery would undo it. Undone now if possible, else reported.
-        r = put_back(paths, bdir)
-        if not (r["failed"] or r["missing"]) and _quiet(journal.unlink, True):
-            raise Failed("write_failed", "the journal couldn't be removed; the change was undone")
-        raise Failed("partial", "the journal couldn't be removed", rolled_back=False)
+    # written: the copy is confirmed, then the journal goes (a stop in between is undone by recovery, which then
+    # finds every file as in the copy)
+    if promote(bdir) and _quiet(journal.unlink, True):
+        return
+    # the copy can't be confirmed or the journal can't go: a later recovery would undo it. Undone now if possible.
+    r = put_back(paths, bdir)
+    if not (r["failed"] or r["missing"]) and _quiet(journal.unlink, True):
+        raise Failed("write_failed", "the copy or the journal couldn't be recorded; the change was undone")
+    promote(bdir)
+    raise Failed("partial", "the copy or the journal couldn't be recorded", rolled_back=False)
+
+
+def back_targets(bdir: Path) -> dict:
+    """{path: its copy in bdir, or None if it didn't exist}: commit() targets that put the copy back."""
+    man = json.loads(_manifest_of(bdir).read_text())
+    return {Path(e["path"]): (bdir / e["backup"] if e.get("existed") else None) for e in man.get("files") or []}
+
+
+def orphans(folder: Path, min_age_s: float = 3600) -> list:
+    """Provisional copies (never confirmed) no journal in folder refers to: taken for an operation that stopped
+    before its journal, so before any file was replaced. Older than min_age_s (not one being taken right now).
+    [] when any journal there can't be read: nothing can then be shown safe to remove."""
+    import time
+    refs = set()
+    for j in folder.glob("journal*.json"):
+        try:
+            refs.add(str(Path(json.loads(j.read_text())["copy"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+    out = []
+    for d in folder.iterdir() if folder.is_dir() else []:
+        try:
+            if d.is_dir() and provisional(d) and str(d) not in refs \
+                    and time.time() - (d / PENDING).stat().st_mtime > min_age_s:
+                out.append(d)
+        except OSError:
+            continue
+    return out
 
 
 def set_aside(journal: Path, why: str = "failed") -> Path:
@@ -329,6 +386,8 @@ def recover(journal: Path) -> dict | None:
             aside = set_aside(journal)
     else:
         aside = set_aside(journal, "waiting" if waiting else "failed")  # (a rename keeps its time: its age)
+    if not (rolled_back and not r["changed"]):
+        promote(bdir)  # the files may differ from the copy: it stays as a way back
     return {"copy": bdir, "own_copy": bool(j.get("own_copy")), "rolled_back": rolled_back,
             "clean": rolled_back and not r["changed"], "waiting": waiting, "state": j.get("state"), "result": r,
             "aside": str(aside) if aside else None}

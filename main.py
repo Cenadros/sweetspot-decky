@@ -519,7 +519,8 @@ def _load_discovered(appid: int):
 
 def _save_discovered(appid: int, cand: dict, method: str) -> dict:
     spec = {"file": cand["file"], "format": cand["format"], "keys": cand["keys"],
-            "engine": cand.get("engine"), "method": method, "source": cand.get("source"), "detected_at": time.strftime("%Y-%m-%d %H:%M")}
+            "engine": cand.get("engine"), "method": method, "source": cand.get("source"),
+            "detected_at": time.strftime("%Y-%m-%d %H:%M"), "rev": SPEC_REV}
     for k in ("template", "observed"):  # evidence that the file is a copy, or that the game was seen writing it
         if cand.get(k):
             spec[k] = True
@@ -536,16 +537,62 @@ def _closes(appid: int) -> int:
         return 0
 
 
+SPEC_REV = 2  # discoveries saved with the 00B rules (templates by folder, rival copies by evidence)
+
+
+def _seen_in_use(spec: dict) -> bool:
+    """The game was seen writing the file (Learn, or a play session), or the player chose it: not a guess."""
+    return bool(spec.get("observed")) or spec.get("method") in ("aprendizaje", "manual")
+
+
+def _set_aside_discovery(appid: int, why: str):
+    """A discovery that's no longer believed: moved aside (kept for diagnosis), never deleted. The copies, the record
+    of what was applied and the player's captures stay: Restore still goes back."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    aside = DISCOVERED_DIR / "superseded"
+    aside.mkdir(parents=True, exist_ok=True)
+    for n in (f"{appid}.json", f"{appid}.baseline.json"):
+        f = DISCOVERED_DIR / n
+        if f.exists():
+            os.replace(f, aside / f"{n[:-5]}.{why}-{stamp}.json")
+
+
 def _drop_wrong_file(appid: int):
-    """A file taken by an earlier version that is nearly empty of graphics settings is forgotten, so the right one can
-    be found; kept if SweetSpot wrote to it or it's still the best there is."""
+    """A file taken by searching is judged again with the current rules: forgotten (set aside) when a search today
+    would not take it, so the right one can be found.
+    - Any version's guess that is nearly empty of graphics settings, unless SweetSpot wrote to it or the player
+      captured from it, or nothing better is found.
+    - An earlier version's guess (no SPEC_REV) that is a template or backup copy by its folders, or a copy of
+      settings the evidence shows the game doesn't use (another copy is in use).
+    What the game was seen using or the player chose, checked profiles and the player's captures are kept."""
     spec = _load_discovered(appid)
-    if not spec or not str(spec.get("method", "")).startswith("auto") or _applied_file(appid).exists() \
-            or not discovery.is_weak(spec) or _load_captures(appid):
+    if not spec or not str(spec.get("method", "")).startswith("auto") or _seen_in_use(spec):
         return
     loc = _find_app(appid)
     if not Path(loc["prefix"]).exists() or not _expand(spec["file"], appid).exists():
         return  # uninstalled, or its drive isn't mounted: nothing to compare with
+    path = _expand(spec["file"], appid)
+    legacy = spec.get("rev") != SPEC_REV
+    if legacy:
+        if discovery.template_at(path, Path(loc["prefix"]), loc["install_dir"]):
+            decky.logger.info(f"Settings file of {appid} set aside (a template or backup copy): {spec['file']}")
+            return _set_aside_discovery(appid, "template")
+        hints = _hints(appid, loc)
+        found = discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints)
+        me = next((c for c in found if c.get("file") == spec["file"]), None)
+        if me:
+            why = {}
+            pick = discovery.in_use(me, found, why)
+            if pick is not None and pick is not me and discovery.rivals(me, pick):
+                decky.logger.info(f"Settings file of {appid} set aside (another copy is in use): {spec['file']}")
+                return _set_aside_discovery(appid, "unused-copy")
+            if why.get("reason"):
+                decky.logger.info(f"Settings file of {appid} set aside (copies nothing tells apart): {spec['file']}")
+                return _set_aside_discovery(appid, "ambiguous")
+        spec["rev"] = SPEC_REV
+        _write_atomic(DISCOVERED_DIR / f"{appid}.json", json.dumps(spec, indent=2, ensure_ascii=False))
+    if _applied_file(appid).exists() or not discovery.is_weak(spec) or _load_captures(appid):
+        return
     hints = _hints(appid, loc)
     why = {}
     best, _ = discovery.choose(discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints), hints, _closes(appid),
@@ -553,8 +600,7 @@ def _drop_wrong_file(appid: int):
     if (best or {}).get("file") == spec["file"] or not (best or hints["patterns"]) or why.get("reason"):
         return  # (nothing better: an ambiguous search or only templates keep the file it had)
     decky.logger.info(f"Settings file of {appid} dropped: {spec['file']}")
-    for n in (f"{appid}.json", f"{appid}.baseline.json"):
-        (DISCOVERED_DIR / n).unlink(missing_ok=True)
+    _set_aside_discovery(appid, "weak")
 
 
 def _auto_detect(appid: int):
@@ -1905,6 +1951,9 @@ def _recover(appid: int) -> dict | None:
         if r["clean"] and r["own_copy"] and r["copy"]:  # every file as in the copy: it would only be a duplicate
             shutil.rmtree(r["copy"], ignore_errors=True)
         found.append(r)
+    for d in filesafe.orphans(_journal(appid).parent):  # stopped before its journal: no file was touched
+        decky.logger.info(f"Unconfirmed copy of {appid} removed: {d.name}")
+        shutil.rmtree(d, ignore_errors=True)
     # what the game's next operation needs to know: something couldn't be undone (a journal set aside as failed);
     # one waiting for a card or an uninstalled game's folder doesn't block it
     return next((r for r in found if not r["rolled_back"] and not r["waiting"]), found[0] if found else None)
@@ -1925,8 +1974,66 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
             f = filesafe.Failed("partial", str(f), rolled_back=False)
         if own and f.rolled_back:
             shutil.rmtree(bdir, ignore_errors=True)  # nothing changed: the copy would be the next Restore's target
+        elif not f.rolled_back:
+            filesafe.promote(bdir)  # the files may hold the new contents: the copy is listed, Restore goes back
         raise f
     return stamp
+
+
+def _undo(appid: int, stamp: str, own: bool) -> bool:
+    """Put back the copy a successful _commit() took (a step after the write failed), journaled like any write.
+    own: the copy was taken for that write; it goes once the files match it again. → True if every file is back."""
+    bdir = BACKUP_DIR / str(appid) / stamp
+    try:
+        filesafe.commit(filesafe.back_targets(bdir), bdir, _journal(appid), own_copy=False)
+    except (filesafe.Failed, OSError, ValueError, KeyError) as e:
+        decky.logger.error(f"Undoing the write of {appid}: {e}")
+        return False
+    if own:
+        shutil.rmtree(bdir, ignore_errors=True)
+    return True
+
+
+def _keep_meta(appid: int) -> dict:
+    """The current bytes of the game's records an operation updates after writing (None: absent)."""
+    out = {}
+    for f in (_applied_file(appid), _last_file(appid)):
+        try:
+            out[f] = f.read_bytes()
+        except FileNotFoundError:
+            out[f] = None
+        except OSError:
+            out[f] = False  # unreadable: left as it is
+    return out
+
+
+def _put_meta(saved: dict):
+    for f, data in saved.items():
+        try:
+            if data is None:
+                f.unlink(missing_ok=True)
+            elif data is not False:
+                tmp = f.with_suffix(f.suffix + ".tmp")
+                tmp.write_bytes(data)
+                os.replace(tmp, f)
+        except OSError as e:
+            decky.logger.error(f"Putting back {f.name}: {e}")
+
+
+def _after_write(appid: int, stamp: str, own: bool, record) -> dict | None:
+    """Record a write (record()), or, if that fails, undo the write and the records: files, history and state always
+    tell the same story. → None (recorded), or the result to return."""
+    saved = _keep_meta(appid)
+    try:
+        record()
+        return None
+    except Exception as e:  # noqa: BLE001
+        decky.logger.error(f"Recording the write of {appid}: {e}")
+        _put_meta(saved)
+    if _undo(appid, stamp, own):
+        return {"ok": False, "code": "write_failed", "rolled_back": True, "error": tr("err.write.write_failed")}
+    # the files keep the new contents, with their copy listed: Restore goes back
+    return {"ok": False, "code": "partial", "rolled_back": False, "error": tr("err.write.partial")}
 
 
 def _failed(f: "filesafe.Failed") -> dict:
@@ -2796,9 +2903,10 @@ class Plugin:
         # A file found by searching that looks like a default, template or backup copy is never written, unless the
         # game was seen writing it (learning) or a checked profile names it
         spec = profile.get("capture") or {}
-        if not profile.get("adapter_verified") and not spec.get("observed") and any(
-                spec.get("template") and str(p) == str(_expand(spec["file"], appid)) or discovery.looks_template(p)
-                for p in new_contents):
+        loc = _find_app(appid)
+        if not profile.get("adapter_verified") and not _seen_in_use(spec) and any(
+                spec.get("template") and str(p) == str(_expand(spec["file"], appid))
+                or discovery.template_at(p, Path(loc["prefix"]), loc["install_dir"]) for p in new_contents):
             return {"ok": False, "code": "template", "rolled_back": True, "error": tr("err.write.template")}
 
         # Write all or nothing, checking once more that the game didn't start meanwhile
@@ -2809,17 +2917,24 @@ class Plugin:
             stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset)
         except filesafe.Failed as f:
             return _failed(f)
-        _prune_backups(appid)  # only once the new copy and the write are in place
-        APPLIED_DIR.mkdir(parents=True, exist_ok=True)
-        _save_applied(appid,
-            {"preset": preset, "at": time.time(), "known": {},
-             "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
-                          "label": c.get("setting") or c.get("label") or c["key"]} for c in changes]})
-        situ = _situation()
-        prefs = (_get_last(appid) or {}).get("situ") or {}
-        prefs[situ] = preset  # what you pick in each situation is your preference for it
-        _set_last(appid, preset=preset, at=time.strftime("%d/%m %H:%M"), total=len(changes), verified=None,
-                  situation=situ, situ=prefs)
+
+        def record():
+            _save_applied(appid,
+                {"preset": preset, "at": time.time(), "known": {},
+                 "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
+                              "label": c.get("setting") or c.get("label") or c["key"]} for c in changes]})
+            situ = _situation()
+            prefs = (_get_last(appid) or {}).get("situ") or {}
+            prefs[situ] = preset  # what you pick in each situation is your preference for it
+            _set_last(appid, preset=preset, at=time.strftime("%d/%m %H:%M"), total=len(changes), verified=None,
+                      situation=situ, situ=prefs)
+        bad = await asyncio.to_thread(_after_write, appid, stamp, True, record)
+        if bad:
+            return bad
+        try:
+            _prune_backups(appid)  # only once the new copy, the write and its record are in place
+        except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
+            decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Applied preset {preset} to {appid} ({len(changes)} settings in {len(new_contents)} files)")
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
@@ -2851,13 +2966,18 @@ class Plugin:
         # pressing twice adds no duplicate: the newest copy already holds the current files
         same = await asyncio.to_thread(_same_as_copy, appid, stamps[-1], list(targets))
         try:
-            await asyncio.to_thread(_commit, appid, targets, "restore", None, stamps[-1] if same else None)
+            now = await asyncio.to_thread(_commit, appid, targets, "restore", None, stamps[-1] if same else None)
         except filesafe.Failed as f:
             return _failed(f)
-        if drop and stamp != stamps[0]:
-            shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
-        _prune_backups(appid, protect=None if drop else stamp)
-        self._forget_optimize(appid)
+        bad = await asyncio.to_thread(_after_write, appid, now, not same, lambda: self._forget_optimize(appid))
+        if bad:
+            return bad
+        try:  # housekeeping, once the restore is recorded: the restore stands
+            if drop and stamp != stamps[0]:
+                shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
+            _prune_backups(appid, protect=None if drop else stamp)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Restored backup {stamp} of {appid}")
         return {"ok": True, "restored": stamp}
 
@@ -2937,7 +3057,11 @@ class Plugin:
         f.unlink()
         if not res:
             return {"ok": False, "error": tr("err.learnNothing")}
-        spec = _save_discovered(appid, res[0], "aprendizaje")
+        why = {}
+        best = discovery.pick_observed(res, why, passive=False)
+        if not best:  # several copies changed alike: the order they're listed in never decides
+            return {"ok": False, "code": "ambiguous", "error": tr("err.learnAmbiguous")}
+        spec = _save_discovered(appid, best, "aprendizaje")
         return {"ok": True, "file": spec["file"], "count": len(spec["keys"])}
 
     async def learn_cancel(self, appid: int) -> dict:

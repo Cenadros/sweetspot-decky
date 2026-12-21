@@ -187,6 +187,68 @@ def a_template_detected_by_an_earlier_version_is_never_written():
 
 
 @test
+def an_earlier_versions_guess_on_a_copy_is_judged_again():
+    """Updating: a guess saved before 00B on a backup or template folder, or on a copy in the install folder, is set
+    aside; the game's own file is written and the copy never."""
+    for (dev, var), res in R.items():
+        u = res["upgrade"]
+        for folder in ("Backup", "Templates", "Config.bak", "Backup_2023"):
+            eq({k: u[folder][k] for k in ("ok", "copy_untouched", "real_written", "aside")},
+               {"ok": True, "copy_untouched": True, "real_written": True, "aside": 1}, f"{dev}/{var} {folder}")
+            eq(u[folder]["file"][-1], "settings.ini")
+            assert u[folder]["file"][0].startswith("Upg"), (dev, var, folder, u[folder]["file"])
+        eq(u["install_copy"], {"file": "{user}/AppData/Local/UpgInstall/settings.ini", "ok": True,
+                               "install_untouched": True}, f"{dev}/{var}")
+
+
+@test
+def updating_keeps_copies_records_and_the_players_choices():
+    for (dev, var), res in R.items():
+        u = res["upgrade"]
+        eq(u["applied_before"], {"applied": True, "copies_kept": True, "restore_ok": True, "backup_back": True},
+           f"{dev}/{var}")
+        eq((u["aprendizaje"], u["manual"]), (["Backup", "settings.ini"],) * 2, f"{dev}/{var}: Learn, manual kept")
+
+
+@test
+def copies_nothing_tells_apart_are_never_chosen_by_order():
+    for (dev, var), res in R.items():
+        eq(res["ambiguity"], {"close": {"spec": None, "code": None, "written": False, "apply": False},
+                              "learn": {"spec": None, "code": "ambiguous", "written": False, "apply": False}},
+           f"{dev}/{var}")
+
+
+@test
+def an_optimize_stopped_at_any_boundary_ends_consistent():
+    """Stopped after its copy, its journal, its files, or its confirmed copy: recovery puts the file back and no new
+    copy is listed; an unconfirmed copy is never Restore's target, goes only when provably unused."""
+    for (dev, var), res in R.items():
+        lc = res["lifecycle"]
+        for where, listed, same, rec in (("after_copy", False, True, False), ("after_journal", False, True, True),
+                                         ("after_files", False, False, True), ("after_confirmed", True, False, True)):
+            got = {k: lc[where][k] for k in ("listed", "file_same", "recovered", "file_back", "new_listed")}
+            eq(got, {"listed": listed, "file_same": same, "recovered": rec, "file_back": True, "new_listed": 0},
+               f"{dev}/{var} {where}")
+        eq({k: lc[k] for k in ("orphans_now", "kept_with_unreadable_journal", "orphans_after", "restore_differs",
+                               "restore_ok")},
+           {"orphans_now": 1, "kept_with_unreadable_journal": True, "orphans_after": 0, "restore_differs": True,
+            "restore_ok": True}, f"{dev}/{var}")
+
+
+@test
+def a_step_after_the_write_failing_undoes_it_or_says_so():
+    for (dev, var), res in R.items():
+        aw = res["after_write"]
+        for step in ("applied", "state"):
+            eq(aw[step], {"code": "write_failed", "rolled_back": True, "file_same": True, "copies_same": True,
+                          "records_same": True}, f"{dev}/{var} {step}")
+        eq(aw["undo_fails"], {"code": "partial", "rolled_back": False, "written": True, "copy_listed": True,
+                              "restore_ok": True}, f"{dev}/{var}")
+        eq(aw["restore_record"], {"applied": True, "code": "write_failed", "file_same": True, "copies_same": True,
+                                  "applied_kept": True, "then_ok": True}, f"{dev}/{var}")
+
+
+@test
 def restore_puts_back_any_file_written():
     for where, dev, var, run in every():
         eq(run["Decoy"]["decoys_after_restore"], True, where)

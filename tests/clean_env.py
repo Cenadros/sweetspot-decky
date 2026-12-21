@@ -506,6 +506,247 @@ async def legacy_template(p):
             "template_identical": tpl.read_bytes() == before}
 
 
+
+def game(name, a, files):
+    """A Proton game of its own: {relative path under AppData/Local/<name>: text} → its folder."""
+    lib = m.STEAM / "steamapps"
+    (lib / "common" / name).mkdir(parents=True, exist_ok=True)
+    (lib / f"appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"name" "{name}"\n'
+                                              f'"installdir" "{name}"\n}}\n')
+    base = lib / f"compatdata/{a}/pfx/drive_c/users/steamuser/AppData/Local" / name
+    for rel, text in files.items():
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text)
+    return base
+
+
+KEYS5 = ["Video/ShadowQuality", "Video/TextureQuality", "Video/ReflectionQuality", "Video/EffectsQuality", "Video/VSync"]
+
+
+def old_spec(a, rel, name, **extra):
+    """What a version before 00B saved for a file it found: no rev, template or observed fields."""
+    m.DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps(
+        {"file": f"{{user}}/AppData/Local/{name}/{rel}", "format": "ini", "keys": KEYS5, "engine": None,
+         "method": "auto", "source": "búsqueda", **extra}))
+
+
+async def upgrade(p):
+    """Updating from an earlier version: its guesses are judged again with today's rules. A guess on a template or
+    backup folder, or on a copy the game doesn't use, is set aside (kept for diagnosis); the real file is then
+    written and the copy untouched. Earlier copies, the applied record and the player's choices stay."""
+    out = {}
+    for i, rel in enumerate(("Backup/settings.ini", "Templates/settings.ini", "Config.bak/settings.ini",
+                             "Backup_2023/settings.ini")):
+        a, name = 1999960 + i, f"Upg{i}"
+        base = game(name, a, {"settings.ini": TEXT, rel: TEXT})
+        old_spec(a, rel, name)
+        real, copy = base / "settings.ini", base / rel
+        r0, c0 = real.read_bytes(), copy.read_bytes()
+        d = await p.get_game(a)
+        r = await p.apply_graphics(a, "equilibrado")
+        out[rel.split("/")[0]] = {"file": ((d.get("profile") or {}).get("capture") or {}).get("file", "").split("/")[-2:],
+                                  "ok": bool(r.get("ok")), "copy_untouched": copy.read_bytes() == c0,
+                                  "real_written": real.read_bytes() != r0,
+                                  "aside": len(list((m.DISCOVERED_DIR / "superseded").glob(f"{a}.template-*.json")))}
+    # a copy in the install folder taken before; the game's own file (user folder) is in use
+    a, name = 1999965, "UpgInstall"
+    base = game(name, a, {"settings.ini": TEXT})
+    inst = m.STEAM / "steamapps/common" / name / "settings.ini"
+    inst.write_text(TEXT)
+    m.DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps(
+        {"file": "{install}/settings.ini", "format": "ini", "keys": KEYS5, "engine": None, "method": "auto"}))
+    i0 = inst.read_bytes()
+    d = await p.get_game(a)
+    r = await p.apply_graphics(a, "equilibrado")
+    out["install_copy"] = {"file": ((d.get("profile") or {}).get("capture") or {}).get("file", ""),
+                           "ok": bool(r.get("ok")), "install_untouched": inst.read_bytes() == i0}
+    # a legacy guess on a backup folder, already applied by that version: the copies and the record stay, and
+    # Restore puts the backup-folder file back
+    a, name = 1999966, "UpgApplied"
+    base = game(name, a, {"settings.ini": TEXT, "Backup/settings.ini": TEXT})
+    old_spec(a, "Backup/settings.ini", name, rev=2)  # as if written by this version, to apply it
+    bk = base / "Backup/settings.ini"
+    b0 = bk.read_bytes()
+    m._load_profile(a)
+    spec = json.loads((m.DISCOVERED_DIR / f"{a}.json").read_text())
+    spec.pop("rev")
+    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps({**spec, "observed": True}))
+    applied = await p.apply_graphics(a, "equilibrado")  # the earlier version wrote it
+    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps(spec))  # ... and saved no evidence
+    copies = m._stamps(a)
+    await p.get_game(a)
+    restore = await p.restore_last(a)
+    out["applied_before"] = {"applied": bool(applied.get("ok")), "copies_kept": m._stamps(a)[:1] == copies[:1],
+                             "restore_ok": bool(restore.get("ok")), "backup_back": bk.read_bytes() == b0}
+    # what the player or the game showed is kept: a Learn choice in a backup folder, a manual one
+    for method in ("aprendizaje", "manual"):
+        a, name = 1999967 + (method == "manual"), f"Upg{method}"
+        game(name, a, {"settings.ini": TEXT, "Backup/settings.ini": TEXT})
+        old_spec(a, "Backup/settings.ini", name, method=method)
+        await p.get_game(a)
+        out[method] = ((m._load_discovered(a) or {}).get("file") or "").split("/")[-2:]
+    return out
+
+
+async def ambiguity(p):
+    """Two profile folders whose settings both changed in a session, same keys, same time: neither is taken, at
+    close (passive) or in Learn, and nothing is written; then a game with one clear file is taken as before."""
+    out = {}
+    for n, (a, how) in enumerate(((1999970, "close"), (1999971, "learn"))):
+        name = f"Prof{n}"
+        base = game(name, a, {"profileA/settings.ini": TEXT, "profileB/settings.ini": TEXT})
+        old = time.time() - 3600
+        for f in base.rglob("*.ini"):
+            os.utime(f, (old, old))
+        loc = m._find_app(a)
+        m.LEARN_DIR.mkdir(parents=True, exist_ok=True)
+        if how == "close":
+            snap = m.discovery.snapshot(Path(loc["prefix"]), loc["install_dir"])
+            (m.LEARN_DIR / f"{a}.passive.json").write_text(json.dumps(snap))
+        else:
+            await p.learn_start(a)
+        t = time.time()
+        for f in base.rglob("*.ini"):
+            f.write_text(TEXT.replace("High", "Low"))
+            os.utime(f, (t, t))
+        files0 = {f: f.read_bytes() for f in base.rglob("*.ini")}
+        r = await p._on_exit(a) if how == "close" else await p.learn_finish(a)
+        a2 = await p.apply_graphics(a, "equilibrado")
+        out[how] = {"spec": (m._load_discovered(a) or {}).get("file"),
+                    "code": (r or {}).get("code") if how == "learn" else None,
+                    "written": any(f.read_bytes() != b for f, b in files0.items()), "apply": bool(a2.get("ok"))}
+    return out
+
+
+async def lifecycle(p):
+    """An Optimize stopped at each boundary of its life: after its copy, after its journal, after its files, after
+    the copy is confirmed. The game's file ends as it was, or as written with its copy listed; never a listed copy
+    that holds the current settings (Restore would do nothing) and never a removed copy that's needed."""
+    out = {}
+    a = 1999975
+    f = game("Life", a, {"settings.ini": TEXT}) / "settings.ini"
+    await p.get_game(a)
+    await p.apply_graphics(a, "calidad")  # a first copy, the original settings
+    fs = m.filesafe
+
+    class Stop(BaseException):
+        pass
+
+    def at(obj, name, when="before"):
+        real = getattr(obj, name)
+
+        def stop(*x, **k):
+            if when == "after":
+                real(*x, **k)
+            raise Stop()
+        setattr(obj, name, stop)
+        return lambda: setattr(obj, name, real)
+
+    stops = {
+        "after_copy": lambda: at(fs, "_write_journal"),
+        "after_journal": lambda: at(fs, "_stage"),
+        "after_files": lambda: at(fs, "promote"),
+        "after_confirmed": lambda: journal_unlink_stops(),
+    }
+
+    def journal_unlink_stops():  # the copy is confirmed (listed), the journal not yet removed
+        real = fs._quiet
+
+        def quiet(fn, *x):
+            if getattr(fn, "__name__", "") == "unlink" and getattr(fn, "__self__", None) == m._journal(a):
+                raise Stop()
+            return real(fn, *x)
+        fs._quiet = quiet
+        return lambda: setattr(fs, "_quiet", real)
+    for where, arm in stops.items():
+        before, listed = f.read_bytes(), m._stamps(a)
+        undo = arm()
+        try:
+            await p.apply_graphics(a, "bateria")
+        except Stop:
+            pass
+        finally:
+            undo()
+        stopped = {"listed": m._stamps(a) != listed, "file_same": f.read_bytes() == before,
+                   "provisional": len([d for d in (m.BACKUP_DIR / str(a)).iterdir() if fs.provisional(d)])}
+        rec = m._recover(a)
+        newer = [s for s in m._stamps(a) if s not in listed]
+        out[where] = {**stopped, "recovered": bool(rec), "file_back": f.read_bytes() == before,
+                      "new_listed": len(newer),
+                      "dirs": len([d for d in (m.BACKUP_DIR / str(a)).iterdir() if d.is_dir()])}
+    # an unconfirmed copy left behind: removed once old, only when no journal refers to it, and none when a journal
+    # there can't be read (it might refer to it)
+    left = fs.orphans(m.BACKUP_DIR / str(a), 0)
+    out["orphans_now"] = len(left)
+    old = time.time() - 7200
+    for d in left:
+        os.utime(d / fs.PENDING, (old, old))
+    bad = m.BACKUP_DIR / str(a) / "journal.failed-x.json"
+    bad.write_text("{not json")
+    m._recover(a)
+    out["kept_with_unreadable_journal"] = len(fs.orphans(m.BACKUP_DIR / str(a), 0)) == 0 and all(d.exists() for d in left)
+    bad.unlink()
+    m._recover(a)
+    out["orphans_after"] = sum(d.exists() for d in left)
+    # Restore's target is the copy before the last confirmed Optimize: it differs from the current file
+    out["restore_differs"] = not m._same_as_copy(a, m._stamps(a)[-1], [f])
+    r = await p.restore_last(a)
+    out["restore_ok"] = bool(r.get("ok"))
+    return out
+
+
+async def after_write(p):
+    """A step after the write fails (the record of what was applied, the game's state, a restore's record): the
+    write is undone and the records too, or, if the files can't go back, the result says so and the copy is
+    listed for Restore."""
+    out = {}
+    a = IDS["JSON"]
+    f = FILES["JSON"]
+    await p.get_game(a)
+    for name, target in (("applied", "_save_applied"), ("state", "_set_last")):
+        before, listed = f.read_bytes(), m._stamps(a)
+        meta = {x: x.read_bytes() if x.exists() else None for x in (m._applied_file(a), m._last_file(a))}
+        real = getattr(m, target)
+        setattr(m, target, lambda *x, **k: (_ for _ in ()).throw(OSError(5, "boom")))
+        try:
+            r = await p.apply_graphics(a, "equilibrado")
+        finally:
+            setattr(m, target, real)
+        out[name] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "file_same": f.read_bytes() == before,
+                     "copies_same": m._stamps(a) == listed,
+                     "records_same": all((x.read_bytes() if x.exists() else None) == v for x, v in meta.items())}
+    # and the undo fails too: partial, the file as written, its copy listed
+    before, listed = f.read_bytes(), m._stamps(a)
+    real_save, real_undo = m._save_applied, m._undo
+    m._save_applied = lambda *x, **k: (_ for _ in ()).throw(OSError(5, "boom"))
+    m._undo = lambda *x, **k: False
+    try:
+        r = await p.apply_graphics(a, "equilibrado")
+    finally:
+        m._save_applied, m._undo = real_save, real_undo
+    out["undo_fails"] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "written": f.read_bytes() != before,
+                         "copy_listed": len(m._stamps(a)) == len(listed) + 1}
+    r = await p.restore_last(a)
+    out["undo_fails"]["restore_ok"] = bool(r.get("ok")) and f.read_bytes() == before
+    # Restore whose record fails: the restore is undone (the optimized file stays, its copy listed)
+    ok = await p.apply_graphics(a, "equilibrado")
+    optimized, listed = f.read_bytes(), m._stamps(a)
+    real = p._forget_optimize
+    p._forget_optimize = lambda *x: (_ for _ in ()).throw(OSError(5, "boom"))
+    try:
+        r = await p.restore_last(a)
+    finally:
+        p._forget_optimize = real
+    out["restore_record"] = {"applied": bool(ok.get("ok")), "code": r.get("code"),
+                             "file_same": f.read_bytes() == optimized, "copies_same": m._stamps(a) == listed,
+                             "applied_kept": m._applied_file(a).exists()}
+    r = await p.restore_last(a)
+    out["restore_record"]["then_ok"] = bool(r.get("ok"))
+    return out
+
+
 FILES = {}
 
 
@@ -522,6 +763,10 @@ async def run():
     res["sessions"] = await sessions(p)
     res["partial"] = await partial(p)
     res["legacy_template"] = await legacy_template(p)
+    res["upgrade"] = await upgrade(p)
+    res["ambiguity"] = await ambiguity(p)
+    res["lifecycle"] = await lifecycle(p)
+    res["after_write"] = await after_write(p)
     if VARIANT != "bare":
         res["editions"] = await editions(p)
     res["blocked"] = sorted(set(BLOCKED))
