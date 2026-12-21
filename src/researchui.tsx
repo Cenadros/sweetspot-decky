@@ -106,24 +106,123 @@ function CardView({ c, on, busy }: { c: RS.Card; on: (id: string) => void; busy?
   );
 }
 
-// ----- a modal whose body scrolls under the pad: every part is a stop, the first one takes the focus (so the
-// start is what shows), and the buttons are only at the end
-function Scroll({ children, onEnd }: { children: any; onEnd?: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const seen = useRef(false);
+// ----- U3 dialogs. Steam mounts showModal in another document (the main window), where the panel's <style> does not
+// exist: each dialog carries its own stylesheet (MODAL_CSS) and the sizes that matter are inline, so it never depends on
+// the panel's CSS. A name and its value are separate elements with a space between them, readable even unstyled.
+export const MODAL_CSS = `
+.aa-rs-modal{display:flex;flex-direction:column;gap:10px;max-width:560px;color:#d6dae0}
+.aa-rs-mt{font-size:18px;font-weight:700;color:#fff}
+.aa-rs-lead{font-size:13px;line-height:1.45;color:#d6dae0}
+.aa-rs-modal .aa-rs-small{font-size:11.5px;line-height:1.4;color:#8b929a}
+.aa-rs-modal .aa-note{font-size:13px;line-height:1.45;color:#c4c9cf}
+.aa-rs-stop{padding:6px 8px;border-radius:6px;font-size:13px;line-height:1.4}
+.aa-rs-stop.gpfocus{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 2px rgba(255,255,255,.5)}
+.aa-rs-sk{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#8b929a;margin-bottom:1px}
+.aa-rs-row{border-top:1px solid rgba(255,255,255,.06)}
+.aa-rs-row b,.aa-rs-mkv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.aa-rs-more{border-top:1px solid rgba(255,255,255,.08)}
+.aa-rs-modal .aa-primary{background:#1a9fff !important;color:#fff !important;font-weight:700;min-height:44px}
+.aa-rs-modal .aa-primary.gpfocus{background:#4cb4ff !important}
+.aa-rs-modal .aa-primary[disabled]{background:#2a2f38 !important;color:#8b929a !important;opacity:.7}
+.aa-rs-modal .aa-secondary{min-height:40px;font-size:13px}
+.aa-rs-btns{display:flex;flex-direction:row;gap:8px}.aa-rs-btns>*{flex:1;min-width:0}
+`;
+// inline: what the end check and the layout need, whatever stylesheet the document has
+const S_SCROLL = { display: "flex", flexDirection: "column", gap: "6px", maxHeight: "min(62vh, 520px)", overflowY: "auto",
+  padding: "2px 4px 2px 0", boxSizing: "border-box" } as const;
+const S_ROW = { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "12px" } as const;
+const S_KV = { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px" } as const;
+const S_BTNS = { display: "flex", flexDirection: "row", gap: "8px" } as const;
+const S_MORE = { fontSize: "12px", color: "#8cc8ff", textAlign: "center", paddingTop: "4px" } as const;
+
+function ModalBody({ children }: { children: any }) {
+  return (
+    <div className="aa-rs-modal">
+      <style>{MODAL_CSS}</style>
+      {children}
+    </div>
+  );
+}
+const Btns = ({ children }: { children: any }) => (
+  <Focusable className="aa-rs-btns" flow-children="horizontal" style={S_BTNS}>{children}</Focusable>
+);
+const Pair = ({ k, v }: { k: any; v: any }) => (
+  <>
+    <span>{k}</span>{" "}<b>{v}</b>
+  </>
+);
+
+/** What the end check reads, in the dialog's own document */
+function measureEnd(box: HTMLElement | null): RS.EndMetrics | null {
+  const foot = box?.querySelector(".aa-rs-end") as HTMLElement | null;
+  const win = box?.ownerDocument?.defaultView;
+  if (!box || !foot || !win) return null;
+  const cs = win.getComputedStyle(box);
+  const r = (e: Element) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height }; };
+  // the dialog's own containers (Steam's modal can scroll too): what they clip doesn't show
+  let clip: { top: number; bottom: number } | undefined;
+  for (let a = box.parentElement; a && a !== box.ownerDocument.documentElement; a = a.parentElement) {
+    const o = win.getComputedStyle(a);
+    if (/(auto|scroll|hidden|clip)/.test(o.overflowY + o.overflow)) {
+      const b = a.getBoundingClientRect();
+      clip = { top: Math.max(clip?.top ?? -Infinity, b.top), bottom: Math.min(clip?.bottom ?? Infinity, b.bottom) };
+    }
+  }
+  return { foot: r(foot), box: r(box), viewport: { height: win.innerHeight }, clip,
+    styled: (cs.overflowY === "auto" || cs.overflowY === "scroll") && cs.maxHeight !== "none" && cs.display !== "none" };
+}
+
+// ----- a dialog whose body scrolls (pad, touch or wheel): every part is a stop, the first one takes the focus (so the
+// start is what shows), and the buttons are only at the end. `end` turns true once the last part (.aa-rs-end) was really
+// on screen inside a styled box of bounded height; seen() lets a handler check it again before acting.
+function useEnd() {
+  const box = useRef<HTMLDivElement>(null);
+  const [end, setEnd] = useState(false);
+  const latched = useRef(false);
   const check = () => {
-    const el = ref.current;
-    if (!seen.current && el && el.scrollTop + el.clientHeight >= el.scrollHeight - 4) {
-      seen.current = true;
-      onEnd?.();
+    if (!latched.current && RS.endSeen(measureEnd(box.current))) {
+      latched.current = true;
+      setEnd(true);
+    }
+    return latched.current;
+  };
+  // the pad moved the focus and Steam scrolls it into view: measure once that happened
+  const later = () => {
+    const w = box.current?.ownerDocument?.defaultView || window;
+    w.requestAnimationFrame(() => w.setTimeout(check, 60));
+  };
+  // a handler acts only if the end was seen and the box is still a styled box that fits the screen
+  const seen = () => check() && RS.boxBounded(measureEnd(box.current));
+  // one action at a time, whatever React has rendered yet
+  const acting = useRef(false);
+  const once = async (f: () => Promise<void>) => {
+    if (acting.current || !seen()) return;
+    acting.current = true;
+    try {
+      await f();
+    } finally {
+      acting.current = false;
     }
   };
+  return { box, end, check, later, seen, once };
+}
+function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }) {
   useEffect(() => {
-    const id = setTimeout(check, 50); // after layout: a list that fits is read as it shows
-    return () => clearTimeout(id);
+    const el = e.box.current;
+    const w = el?.ownerDocument?.defaultView || window;
+    // what fits never scrolls: check again whenever the dialog's layout changes (Steam's opening animation, fonts,
+    // a resize) and for a few seconds after mounting, until the end was seen
+    let n = 0, id = 0;
+    const tick = () => { if (!e.check() && n++ < 40) id = w.setTimeout(tick, 150); };
+    id = w.setTimeout(tick, 80);
+    const RO = (w as any).ResizeObserver;
+    const ro = RO ? new RO(() => e.check()) : null;
+    if (ro && el) { ro.observe(el); if (el.parentElement) ro.observe(el.parentElement); }
+    w.addEventListener("resize", e.check);
+    return () => { w.clearTimeout(id); ro?.disconnect(); w.removeEventListener("resize", e.check); };
   }, []);
   return (
-    <div ref={ref} className="aa-rs-scroll" onScroll={check}>
+    <div ref={e.box} className="aa-rs-scroll" style={S_SCROLL} onScroll={e.check}>
       {children}
     </div>
   );
@@ -139,9 +238,10 @@ const Stop = ({ first, children, className, onFocus }: { first?: boolean; childr
 export function ConsentModal({ version, readOnly, closeModal, onDone }: {
   version: number; readOnly?: boolean; closeModal?: () => void; onDone?: () => void;
 }) {
-  const [end, setEnd] = useState(false);
+  const e = useEnd();
   const [busy, setBusy] = useState(false);
-  const turnOn = async () => {
+  // never by a box without height, styles or that runs off the screen; never twice at once
+  const turnOn = () => e.once(async () => {
     setBusy(true);
     const r = await setResearch(true, version).catch((e) => ({ ok: false, error: String(e) }));
     setBusy(false);
@@ -153,37 +253,39 @@ export function ConsentModal({ version, readOnly, closeModal, onDone }: {
     closeModal?.();
     onDone?.();
     changed(null);
-  };
+  });
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <div className="aa-rs-modal">
+      <ModalBody>
         <div className="aa-rs-mt">{t("rs.consent.title" as any)}</div>
-        <Scroll onEnd={() => setEnd(true)}>
-          <Stop first>
+        <Scroll e={e}>
+          <Stop first onFocus={e.later}>
             <div className="aa-rs-lead">{t("rs.consent.lead" as any)}</div>
           </Stop>
           {RS.CONSENT_SECTIONS.map((s) => (
-            <Stop key={s}>
+            <Stop key={s} onFocus={e.later}>
               <span className="aa-rs-sk">{t(`rs.consent.${s}.k` as any)}</span>
               <div>{t(`rs.consent.${s}.v` as any)}</div>
             </Stop>
           ))}
-          <Stop onFocus={() => setEnd(true)}>
-            <div className="aa-rs-small">{t("rs.consent.foot" as any)}</div>
+          <Stop onFocus={e.later}>
+            <div className="aa-rs-small aa-rs-end">{t("rs.consent.foot" as any)}</div>
           </Stop>
           {readOnly ? (
             <DialogButton className="aa-secondary" onClick={closeModal}>{t("rs.consent.close" as any)}</DialogButton>
           ) : (
-            <Focusable className="aa-rs-btns" flow-children="horizontal">
+            <Btns>
               <DialogButton className="aa-secondary" onClick={closeModal}>{t("rs.consent.notNow" as any)}</DialogButton>
-              <DialogButton className="aa-primary" disabled={!end || busy} onClick={turnOn}>
+              <DialogButton className="aa-primary" disabled={!e.end || busy} onClick={turnOn}>
                 {t("rs.consent.turnOn" as any)}
               </DialogButton>
-            </Focusable>
+            </Btns>
           )}
         </Scroll>
-        {!end && <div className="aa-rs-more">{t("rs.consent.readAll" as any)}</div>}
-      </div>
+        {!e.end && (
+          <div className="aa-rs-more" style={S_MORE}>{t((readOnly ? "rs.consent.readAllRo" : "rs.consent.readAll") as any)}</div>
+        )}
+      </ModalBody>
     </ModalRoot>
   );
 }
@@ -204,7 +306,7 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
   };
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <div className="aa-rs-modal">
+      <ModalBody>
         <div className="aa-rs-mt">{t("rs.revoke.title" as any)}</div>
         <div className="aa-rs-lead">{t("rs.revoke.body" as any)}</div>
         {proposals > 0 && (
@@ -212,11 +314,11 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
             checked={also} onChange={setAlso} />
         )}
         <div className="aa-rs-small">{t("rs.revoke.sent" as any)}</div>
-        <Focusable className="aa-rs-btns" flow-children="horizontal">
+        <Btns>
           <DialogButton className="aa-secondary" onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={off}>{t("rs.revoke.ok" as any)}</DialogButton>
-        </Focusable>
-      </div>
+        </Btns>
+      </ModalBody>
     </ModalRoot>
   );
 }
@@ -231,14 +333,14 @@ async function doDelete() {
 }
 
 // ----- 23 and the per-game discard: Cancel takes the focus
-function ConfirmDelete({ title, body, closeModal, onOK }: { title: string; body: string; closeModal?: () => void; onOK: () => Promise<void> }) {
+export function ConfirmDelete({ title, body, closeModal, onOK }: { title: string; body: string; closeModal?: () => void; onOK: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <div className="aa-rs-modal">
+      <ModalBody>
         <div className="aa-rs-mt">{title}</div>
         <div className="aa-rs-lead">{body}</div>
-        <Focusable className="aa-rs-btns" flow-children="horizontal">
+        <Btns>
           <DialogButton className="aa-secondary" onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={async () => {
               setBusy(true);
@@ -251,8 +353,8 @@ function ConfirmDelete({ title, body, closeModal, onOK }: { title: string; body:
             }}>
             {t("rs.delete.ok" as any)}
           </DialogButton>
-        </Focusable>
-      </div>
+        </Btns>
+      </ModalBody>
     </ModalRoot>
   );
 }
@@ -263,8 +365,9 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
 }) {
   const v = RS.previewView(p, device);
   const [busy, setBusy] = useState(false);
-  const [end, setEnd] = useState(false);
-  const go = async () => {
+  const e = useEnd();
+  // every value passed through the screen up to the note at the end before anything is sent; never twice at once
+  const go = () => e.once(async () => {
     setBusy(true);
     const r = await start(appid, game, p.digest || "").catch((e) => ({ ok: false, error: String(e) }) as any);
     setBusy(false);
@@ -278,34 +381,33 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
     }
     changed(appid);
     onStarted?.();
-  };
+  });
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
-      <div className="aa-rs-modal">
+      <ModalBody>
         <div className="aa-rs-mt">{t("rs.pv.title" as any)}</div>
-        <Scroll onEnd={() => setEnd(true)}>
+        <Scroll e={e}>
           {!v.ok ? (
-            <Stop first><div className="aa-rs-lead">{rt(v.error)}</div></Stop>
+            <Stop first><div className="aa-rs-lead aa-rs-end">{rt(v.error)}</div></Stop>
           ) : (
             <>
-              <Stop first>
-                <div className="aa-rs-kv">
-                  <span>{t("rs.pv.game" as any)}</span><b>{rt(v.game)}</b>
-                  <span>{t("rs.pv.device" as any)}</span><b>{rt(v.device)}</b>
+              <Stop first onFocus={e.later}>
+                <div className="aa-rs-mkv" style={S_KV}>
+                  <Pair k={t("rs.pv.game" as any)} v={rt(v.game)} />
+                  <Pair k={t("rs.pv.device" as any)} v={rt(v.device)} />
                 </div>
                 {v.shortcut && <div className="aa-rs-small">{t("rs.pv.shortcut" as any)}</div>}
               </Stop>
               <div className="aa-rs-sk">{rt(v.head)}</div>
               {v.rows.length === 0 && <div className="aa-note">{t("rs.pv.empty" as any)}</div>}
               {v.rows.map(([k, val], i) => (
-                <Stop key={i} className="aa-rs-row">
-                  <span>{k}</span>
-                  <b>{val}</b>
+                <Stop key={i} className="aa-rs-row" onFocus={e.later}>
+                  <div style={S_ROW}><Pair k={k} v={val} /></div>
                 </Stop>
               ))}
-              <Stop onFocus={() => setEnd(true)}><div className="aa-rs-small">{rt(v.note)}</div></Stop>
+              <Stop onFocus={e.later}><div className="aa-rs-small aa-rs-end">{rt(v.note)}</div></Stop>
               {v.canResearch && (
-                <DialogButton className="aa-secondary" disabled={busy} onClick={go}>
+                <DialogButton className="aa-secondary" disabled={busy || !e.end} onClick={go}>
                   {t("rs.pv.research" as any, { game })}
                 </DialogButton>
               )}
@@ -313,10 +415,10 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
           )}
           <DialogButton className="aa-secondary aa-rs-main" onClick={closeModal}>{t("rs.pv.back" as any)}</DialogButton>
         </Scroll>
-        {v.ok && !end && v.rows.length > 0 && (
-          <div className="aa-rs-more">{t("rs.pv.more" as any, { n: v.rows.length, game })}</div>
+        {v.ok && !e.end && v.rows.length > 0 && (
+          <div className="aa-rs-more" style={S_MORE}>{t("rs.pv.more" as any, { n: v.rows.length, game })}</div>
         )}
-      </div>
+      </ModalBody>
     </ModalRoot>
   );
 }
@@ -443,15 +545,5 @@ export const RS_CSS = `
 .aa-rs-fold{display:flex;justify-content:space-between;align-items:center;padding:6px 4px;border-radius:6px;font-size:13px}
 .aa-rs-fold.gpfocus{background:rgba(255,255,255,.12)}
 .aa-rs-idx{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;padding-top:6px;border-top:1px solid rgba(255,255,255,.06)}
-.aa-rs-modal{display:flex;flex-direction:column;gap:10px;max-width:560px}
-.aa-rs-mt{font-size:18px;font-weight:700;color:#fff}
-.aa-rs-lead{font-size:13px;line-height:1.45;color:#d6dae0}
-.aa-rs-scroll{display:flex;flex-direction:column;gap:6px;max-height:62vh;overflow-y:auto;padding:2px 4px 2px 0}
-.aa-rs-stop{padding:6px 8px;border-radius:6px;font-size:13px;line-height:1.4}
-.aa-rs-stop.gpfocus{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 2px rgba(255,255,255,.5)}
-.aa-rs-sk{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#8b929a;margin-bottom:1px}
-.aa-rs-row{display:flex;justify-content:space-between;gap:10px;border-top:1px solid rgba(255,255,255,.06)}
-.aa-rs-more{font-size:12px;color:#8cc8ff;text-align:center;padding-top:4px;border-top:1px solid rgba(255,255,255,.08)}
-.aa-rs-btns{display:flex;gap:8px}.aa-rs-btns>*{flex:1}
 .aa-rs-ai{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:#2d2440;color:#c9b3ff;margin-left:6px}
 `;

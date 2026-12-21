@@ -1,0 +1,190 @@
+ok   04 800-es: own stylesheet, no panel CSS in the dialog's document  {"own":true,"panelCss":false,"title":"18px"}
+ok   04 800-es: the box is bounded by the screen  box 496 / vh 800
+ok   04 800-es: the notice scrolls at this size (the full set of checks runs)  sh 631 / box 496
+     04 800-es: branch scrolls
+ok   04 800-es: Activar looks disabled by the dialog's own styles  rgb(42, 47, 56)
+ok   04 800-es: start — Activar disabled, hint shown  Baja hasta el final, con el mando o la pantalla, p
+ok   04 800-es: Activar's handler refuses before the end
+ok   04 800-es: pad, one stop before the end — still disabled
+ok   04 800-es: pad reaches the last part — enabled, hint gone
+ok   04 800-es: enabled Activar has the primary look  rgb(26, 159, 255)
+ok   04 800-es: Ahora no / Activar on one row  [272,272]
+ok   04 800-es: Activar after the end calls set_research once
+ok   04 800-es: touch scroll to the end enables Activar  scrollTop 135
+ok   04 800-es: without styles — Activar stays disabled and its handler refuses
+ok   04 800-es: unbounded (runs off the screen) — Activar stays disabled and its handler refuses
+ok   04 800-es: without height — Activar stays disabled and its handler refuses
+ok   04 800-es: clipped by Steam's modal around it — Activar stays disabled and its handler refuses
+ok   15 800-es: read-only notice bounded, styled
+ok   27 800-es: own stylesheet, bounded box  box 496 / vh 800
+ok   27 800-es: 12 rows, name and value apart (≥ 8 px, a space in the text)  min gap 368
+ok   27 800-es: Game/Console name and value apart  [12,12]
+ok   27 800-es: the list scrolls at this size (the full set of checks runs)  sh 665 / box 496
+     27 800-es: branch scrolls
+ok   27 800-es: start shows the first values, Investigar disabled, hint
+ok   27 800-es: the first value is on screen at the start
+ok   27 800-es: Investigar's handler refuses before the end
+ok   27 800-es: pad shows each value on screen in turn
+ok   27 800-es: at the note — Investigar enabled, hint gone
+ok   27 800-es: Investigar after the end sends once
+ok   27 800-es: unbounded box — Investigar never enabled nor sent
+ok   06 800-es: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancelar"}
+ok   23 800-es: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancelar"}
+ok   04 ally-es: own stylesheet, no panel CSS in the dialog's document  {"own":true,"panelCss":false,"title":"18px"}
+ok   04 ally-es: the box is bounded by the screen  box 520 / vh 1080
+     04 ally-es: branch scrolls
+ok   04 ally-es: Activar looks disabled by the dialog's own styles  rgb(42, 47, 56)
+ok   04 ally-es: start — Activar disabled, hint shown  Baja hasta el final, con el mando o la pantalla, p
+ok   04 ally-es: Activar's handler refuses before the end
+ok   04 ally-es: pad, one stop before the end — still disabled
+ok   04 ally-es: pad reaches the last part — enabled, hint gone
+ok   04 ally-es: enabled Activar has the primary look  rgb(26, 159, 255)
+ok   04 ally-es: Ahora no / Activar on one row  [272,272]
+ok   04 ally-es: Activar after the end calls set_research once
+ok   04 ally-es: touch scroll to the end enables Activar  scrollTop 111
+ok   04 ally-es: without styles — Activar stays disabled and its handler refuses
+ok   04 ally-es: unbounded (runs off the screen) — Activar stays disabled and its handler refuses
+ok   04 ally-es: without height — Activar stays disabled and its handler refuses
+ok   04 ally-es: clipped by Steam's modal around it — Activar stays disabled and its handler refuses
+ok   15 ally-es: read-only notice bounded, styled
+ok   27 ally-es: own stylesheet, bounded box  box 520 / vh 1080
+ok   27 ally-es: 12 rows, name and value apart (≥ 8 px, a space in the text)  min gap 368
+ok   27 ally-es: Game/Console name and value apart  [12,12]
+     27 ally-es: branch scrolls
+ok   27 ally-es: start shows the first values, Investigar disabled, hint
+ok   27 ally-es: the first value is on screen at the start
+ok   27 ally-es: Investigar's handler refuses before the end
+ok   27 ally-es: pad shows each value on screen in turn
+ok   27 ally-es: at the note — Investigar enabled, hint gone
+ok   27 ally-es: Investigar after the end sends once
+ok   27 ally-es: unbounded box — Investigar never enabled nor sent
+ok   06 ally-es: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancelar"}
+ok   23 ally-es: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancelar"}
+ok   04 v1-es: own stylesheet, no panel CSS in the dialog's document  {"own":true,"panelCss":false,"title":"18px"}
+ok   04 v1-es: the box is bounded by the screen  box 315 / vh 508
+ok   04 v1-es: the notice scrolls at this size (the full set of checks runs)  sh 631 / box 315
+     04 v1-es: branch scrolls
+ok   04 v1-es: Activar looks disabled by the dialog's own styles  rgb(42, 47, 56)
+ok   04 v1-es: start — Activar disabled, hint shown  Baja hasta el final, con el mando o la pantalla, p
+ok   04 v1-es: Activar's handler refuses before the end
+ok   04 v1-es: pad, one stop before the end — still disabled
+ok   04 v1-es: pad reaches the last part — enabled, hint gone
+ok   04 v1-es: enabled Activar has the primary look  rgb(26, 159, 255)
+ok   04 v1-es: Ahora no / Activar on one row  [272,272]
+ok   04 v1-es: Activar after the end calls set_research once
+ok   04 v1-es: touch scroll to the end enables Activar  scrollTop 316
+ok   04 v1-es: without styles — Activar stays disabled and its handler refuses
+ok   04 v1-es: unbounded (runs off the screen) — Activar stays disabled and its handler refuses
+ok   04 v1-es: without height — Activar stays disabled and its handler refuses
+ok   04 v1-es: clipped by Steam's modal around it — Activar stays disabled and its handler refuses
+ok   15 v1-es: read-only notice bounded, styled
+ok   27 v1-es: own stylesheet, bounded box  box 315 / vh 508
+ok   27 v1-es: 12 rows, name and value apart (≥ 8 px, a space in the text)  min gap 368
+ok   27 v1-es: Game/Console name and value apart  [12,12]
+ok   27 v1-es: the list scrolls at this size (the full set of checks runs)  sh 665 / box 315
+     27 v1-es: branch scrolls
+ok   27 v1-es: start shows the first values, Investigar disabled, hint
+ok   27 v1-es: the first value is on screen at the start
+ok   27 v1-es: Investigar's handler refuses before the end
+ok   27 v1-es: pad shows each value on screen in turn
+ok   27 v1-es: at the note — Investigar enabled, hint gone
+ok   27 v1-es: Investigar after the end sends once
+ok   27 v1-es: unbounded box — Investigar never enabled nor sent
+ok   06 v1-es: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancelar"}
+ok   23 v1-es: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancelar"}
+ok   04 800-en: own stylesheet, no panel CSS in the dialog's document  {"own":true,"panelCss":false,"title":"18px"}
+ok   04 800-en: the box is bounded by the screen  box 496 / vh 800
+ok   04 800-en: the notice scrolls at this size (the full set of checks runs)  sh 631 / box 496
+     04 800-en: branch scrolls
+ok   04 800-en: Activar looks disabled by the dialog's own styles  rgb(42, 47, 56)
+ok   04 800-en: start — Activar disabled, hint shown  Scroll to the end, with the pad or the touchscreen
+ok   04 800-en: Activar's handler refuses before the end
+ok   04 800-en: pad, one stop before the end — still disabled
+ok   04 800-en: pad reaches the last part — enabled, hint gone
+ok   04 800-en: enabled Activar has the primary look  rgb(26, 159, 255)
+ok   04 800-en: Ahora no / Activar on one row  [272,272]
+ok   04 800-en: Activar after the end calls set_research once
+ok   04 800-en: touch scroll to the end enables Activar  scrollTop 135
+ok   04 800-en: without styles — Activar stays disabled and its handler refuses
+ok   04 800-en: unbounded (runs off the screen) — Activar stays disabled and its handler refuses
+ok   04 800-en: without height — Activar stays disabled and its handler refuses
+ok   04 800-en: clipped by Steam's modal around it — Activar stays disabled and its handler refuses
+ok   15 800-en: read-only notice bounded, styled
+ok   27 800-en: own stylesheet, bounded box  box 496 / vh 800
+ok   27 800-en: 12 rows, name and value apart (≥ 8 px, a space in the text)  min gap 368
+ok   27 800-en: Game/Console name and value apart  [12,12]
+ok   27 800-en: the list scrolls at this size (the full set of checks runs)  sh 665 / box 496
+     27 800-en: branch scrolls
+ok   27 800-en: start shows the first values, Investigar disabled, hint
+ok   27 800-en: the first value is on screen at the start
+ok   27 800-en: Investigar's handler refuses before the end
+ok   27 800-en: pad shows each value on screen in turn
+ok   27 800-en: at the note — Investigar enabled, hint gone
+ok   27 800-en: Investigar after the end sends once
+ok   27 800-en: unbounded box — Investigar never enabled nor sent
+ok   06 800-en: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancel"}
+ok   23 800-en: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancel"}
+ok   04 ally-en: own stylesheet, no panel CSS in the dialog's document  {"own":true,"panelCss":false,"title":"18px"}
+ok   04 ally-en: the box is bounded by the screen  box 520 / vh 1080
+     04 ally-en: branch scrolls
+ok   04 ally-en: Activar looks disabled by the dialog's own styles  rgb(42, 47, 56)
+ok   04 ally-en: start — Activar disabled, hint shown  Scroll to the end, with the pad or the touchscreen
+ok   04 ally-en: Activar's handler refuses before the end
+ok   04 ally-en: pad, one stop before the end — still disabled
+ok   04 ally-en: pad reaches the last part — enabled, hint gone
+ok   04 ally-en: enabled Activar has the primary look  rgb(26, 159, 255)
+ok   04 ally-en: Ahora no / Activar on one row  [272,272]
+ok   04 ally-en: Activar after the end calls set_research once
+ok   04 ally-en: touch scroll to the end enables Activar  scrollTop 111
+ok   04 ally-en: without styles — Activar stays disabled and its handler refuses
+ok   04 ally-en: unbounded (runs off the screen) — Activar stays disabled and its handler refuses
+ok   04 ally-en: without height — Activar stays disabled and its handler refuses
+ok   04 ally-en: clipped by Steam's modal around it — Activar stays disabled and its handler refuses
+ok   15 ally-en: read-only notice bounded, styled
+ok   27 ally-en: own stylesheet, bounded box  box 520 / vh 1080
+ok   27 ally-en: 12 rows, name and value apart (≥ 8 px, a space in the text)  min gap 368
+ok   27 ally-en: Game/Console name and value apart  [12,12]
+     27 ally-en: branch scrolls
+ok   27 ally-en: start shows the first values, Investigar disabled, hint
+ok   27 ally-en: the first value is on screen at the start
+ok   27 ally-en: Investigar's handler refuses before the end
+ok   27 ally-en: pad shows each value on screen in turn
+ok   27 ally-en: at the note — Investigar enabled, hint gone
+ok   27 ally-en: Investigar after the end sends once
+ok   27 ally-en: unbounded box — Investigar never enabled nor sent
+ok   06 ally-en: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancel"}
+ok   23 ally-en: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancel"}
+ok   04 v1-en: own stylesheet, no panel CSS in the dialog's document  {"own":true,"panelCss":false,"title":"18px"}
+ok   04 v1-en: the box is bounded by the screen  box 315 / vh 508
+ok   04 v1-en: the notice scrolls at this size (the full set of checks runs)  sh 631 / box 315
+     04 v1-en: branch scrolls
+ok   04 v1-en: Activar looks disabled by the dialog's own styles  rgb(42, 47, 56)
+ok   04 v1-en: start — Activar disabled, hint shown  Scroll to the end, with the pad or the touchscreen
+ok   04 v1-en: Activar's handler refuses before the end
+ok   04 v1-en: pad, one stop before the end — still disabled
+ok   04 v1-en: pad reaches the last part — enabled, hint gone
+ok   04 v1-en: enabled Activar has the primary look  rgb(26, 159, 255)
+ok   04 v1-en: Ahora no / Activar on one row  [272,272]
+ok   04 v1-en: Activar after the end calls set_research once
+ok   04 v1-en: touch scroll to the end enables Activar  scrollTop 316
+ok   04 v1-en: without styles — Activar stays disabled and its handler refuses
+ok   04 v1-en: unbounded (runs off the screen) — Activar stays disabled and its handler refuses
+ok   04 v1-en: without height — Activar stays disabled and its handler refuses
+ok   04 v1-en: clipped by Steam's modal around it — Activar stays disabled and its handler refuses
+ok   15 v1-en: read-only notice bounded, styled
+ok   27 v1-en: own stylesheet, bounded box  box 315 / vh 508
+ok   27 v1-en: 12 rows, name and value apart (≥ 8 px, a space in the text)  min gap 368
+ok   27 v1-en: Game/Console name and value apart  [12,12]
+ok   27 v1-en: the list scrolls at this size (the full set of checks runs)  sh 665 / box 315
+     27 v1-en: branch scrolls
+ok   27 v1-en: start shows the first values, Investigar disabled, hint
+ok   27 v1-en: the first value is on screen at the start
+ok   27 v1-en: Investigar's handler refuses before the end
+ok   27 v1-en: pad shows each value on screen in turn
+ok   27 v1-en: at the note — Investigar enabled, hint gone
+ok   27 v1-en: Investigar after the end sends once
+ok   27 v1-en: unbounded box — Investigar never enabled nor sent
+ok   06 v1-en: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancel"}
+ok   23 v1-en: own styles, two buttons on one row, Cancel first  {"own":true,"title":"18px","n":2,"row":true,"first":"Cancel"}
+
+188/188 passed

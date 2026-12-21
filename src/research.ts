@@ -238,3 +238,27 @@ export function keysOf(c: Card | null): string[] {
   if (c.note) all.push(c.note);
   return all.map((x) => x.k);
 }
+
+// ----- 04/27: has the player really seen the end? (Steam mounts these dialogs in another document)
+export type Rect = { top: number; bottom: number; height: number };
+export type EndMetrics = { foot: Rect; box: Rect; viewport: { height: number }; styled: boolean;
+  /** what the containers around the box let show (their overflow clips it), if any clips */
+  clip?: { top: number; bottom: number } };
+/** True only when the dialog's own stylesheet is applied (styled), its scrolling box has a height and fits the
+ * screen, and the last part is visible inside both. A box without height, without styles or taller than the screen
+ * never counts: it would say "seen" for text that is off screen. */
+export function endSeen(m: EndMetrics | null | undefined): boolean {
+  if (!m || !boxBounded(m) || !(m.foot.height > 0)) return false;
+  const { foot, box, viewport } = m;
+  const top = Math.max(box.top, 0, m.clip?.top ?? 0);
+  const bottom = Math.min(box.bottom, viewport.height, m.clip?.bottom ?? Infinity);
+  if (!(bottom > top)) return false;
+  // its bottom edge is on screen, and all of it too unless it is taller than what shows
+  return foot.bottom <= bottom + 1 && foot.bottom >= top && (foot.top >= top - 1 || foot.height > bottom - top);
+}
+/** The scrolling box is styled, has a height and fits the screen (not one that grows past it) */
+export function boxBounded(m: EndMetrics | null | undefined): boolean {
+  if (!m || !m.styled) return false;
+  const { box, viewport } = m;
+  return box.height > 0 && viewport.height > 0 && box.height <= viewport.height + 1;
+}

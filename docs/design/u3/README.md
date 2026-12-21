@@ -21,6 +21,11 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
   marks the AI's values and the game's header names the proposal with the research off too (`24`). The game reloads
   when another game's research ends, the running time moves, Advanced settings reloads on every change and drops
   late answers.
+- V1 on the ROG Ally X ([V1.md](V1.md)): Steam mounts these dialogs in the main window's document, without the
+  panel's stylesheet. Every U3 dialog now carries its own styles and inline sizes; "Turn on" and "Research" enable,
+  and their handlers act, only once the last part was really on screen inside a styled box that fits the screen
+  (pad, touch or wheel). Regression in a separate document at 800 px, Ally size and the window V1 measured, ES/EN:
+  `tests/frontend/modaldoc/run.sh` (CI), screenshots `ui/sepdoc-*`.
 - Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
   newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
   never brings back a previous state, and a load of another game never invalidates it. A research event makes one

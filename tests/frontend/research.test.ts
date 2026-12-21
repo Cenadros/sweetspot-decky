@@ -259,5 +259,56 @@ test("live: another game's research ending frees this one; answers that arrive l
   eq([during.buttons[1].disabled, after.buttons[1].disabled], [true, false]);
 });
 
+test("04/27 end: only a styled, bounded box whose last part shows counts (V1: Steam mounts them in another document)", () => {
+  const vp = { height: 508 };
+  const box = { top: 90, bottom: 405, height: 315 };
+  const at = (top: number, h = 60) => ({ top, bottom: top + h, height: h });
+  const m = (o: Partial<RS.EndMetrics>): RS.EndMetrics => ({ foot: at(330), box, viewport: vp, styled: true, ...o });
+  ok(RS.endSeen(m({})), "last part inside the box and the screen");
+  ok(!RS.endSeen(m({ foot: at(420) })), "last part below the box: still to scroll");
+  ok(!RS.endSeen(m({ foot: at(380) })), "last part cut by the box's bottom");
+  ok(!RS.endSeen(m({ styled: false })), "without the dialog's own styles nothing counts");
+  // what V1 measured on the Ally: no max-height, a 770 px box in a 508 px window, its foot inside the box
+  ok(!RS.endSeen(m({ box: { top: 0, bottom: 770, height: 770 }, foot: at(700) })), "a box taller than the screen");
+  ok(!RS.endSeen(m({ box: { top: 0, bottom: 770, height: 770 }, foot: at(300) })), "even with the foot in view");
+  ok(!RS.endSeen(m({ box: { top: 0, bottom: 0, height: 0 }, foot: { top: 0, bottom: 0, height: 0 } })), "no height");
+  ok(!RS.endSeen(m({ foot: { top: 330, bottom: 330, height: 0 } })), "a last part that is not laid out");
+  ok(!RS.endSeen(m({ viewport: { height: 0 } })), "no viewport");
+  ok(!RS.endSeen(null) && !RS.boxBounded(null), "nothing measured");
+  // a box pushed partly off screen: only what is on screen counts
+  ok(!RS.endSeen(m({ box: { top: 300, bottom: 615, height: 315 }, foot: at(520) })), "foot inside the box but off screen");
+  // a last part taller than the visible box: its bottom edge on screen is the end
+  ok(RS.endSeen(m({ foot: { top: 50, bottom: 400, height: 350 } })), "tall last part scrolled to its bottom");
+  ok(!RS.endSeen(m({ foot: { top: 200, bottom: 550, height: 350 } })), "tall last part not at its bottom yet");
+  ok(RS.boxBounded(m({})) && !RS.boxBounded(m({ box: { top: 0, bottom: 600, height: 600 } })));
+  // Steam's modal around the box clips it: what the container hides is not seen
+  ok(!RS.endSeen(m({ clip: { top: 0, bottom: 360 } })), "foot inside the box and the screen, clipped by the modal");
+  ok(RS.endSeen(m({ clip: { top: 0, bottom: 480 } })), "a container that shows it");
+  ok(!RS.endSeen(m({ clip: { top: 500, bottom: 480 } })), "a container that shows nothing");
+});
+
+test("U3 dialogs carry their own styles and guard their handlers (static check of researchui.tsx)", () => {
+  const src = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
+  const panelCss = src.slice(src.indexOf("export const RS_CSS"));
+  for (const c of [".aa-rs-modal", ".aa-rs-scroll", ".aa-rs-btns", ".aa-rs-row", ".aa-rs-more", ".aa-rs-stop"])
+    ok(!panelCss.includes(c + "{"), `${c} must not live only in the panel's CSS`);
+  const modals = ["ConsentModal", "RevokeModal", "ConfirmDelete", "PreviewModal"];
+  for (const name of modals) {
+    const body = src.slice(src.indexOf(`function ${name}(`));
+    const own = body.slice(0, body.indexOf("\n}\n"));
+    ok(own.includes("<ModalBody>") && !own.includes('<div className="aa-rs-modal">'), `${name} renders its own stylesheet`);
+    ok(!own.includes('<Focusable className="aa-rs-btns"'), `${name}: its buttons row is the inline-styled Btns`);
+  }
+  ok(/<style>\{MODAL_CSS\}<\/style>/.test(src), "ModalBody puts MODAL_CSS in the dialog's document");
+  ok(src.includes("maxHeight:") && src.includes('overflowY: "auto"') && src.includes("style={S_SCROLL}"), "inline bounds");
+  ok(/const turnOn = \(\) => e\.once\(/.test(src), "Activar's handler goes through the end check");
+  ok(/const go = \(\) => e\.once\(/.test(src), "Investigar's handler goes through the end check");
+  ok(/if \(acting\.current \|\| !seen\(\)\) return;/.test(src), "once(): checks the end again, one action at a time");
+  ok(src.includes("disabled={!e.end || busy}") && src.includes("disabled={busy || !e.end}"), "both buttons gated by the end");
+  ok(!src.includes("onFocus={() => setEnd(true)}"), "focus alone never counts as seen");
+  ok(src.includes("<Pair k={k} v={val} />") && src.includes('<span>{k}</span>{" "}<b>{v}</b>'), "name and value apart");
+  for (const k of ["rs.consent.readAll", "rs.consent.readAllRo", "rs.pv.more"]) ok(ES.has(k) && EN.has(k), k);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);
