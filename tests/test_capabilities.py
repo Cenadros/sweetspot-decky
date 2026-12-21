@@ -212,7 +212,7 @@ def external_power_never_counts():
     c = caps(gfx={"found": True, "file_exists": True, "learnable": True}, pw=POWER_PANEL_OWNS, seen=SEEN_ALL)
     r = C.evaluate(c, {"fps_limit": {"matches": True, "applied": True}})
     eq(r["code"], "applied")
-    eq(r["lines"][0], {"code": "applied", "parts": ["fps_limit"], "queued": []},
+    eq(r["lines"][0], {"code": "applied", "parts": ["fps_limit"]},
        "Panel de Control's limit is never listed as applied by SweetSpot")
     assert {"code": "external", "part": "power", "reason": "panel_owns"} in r["lines"]
     assert {"id": "learn"} in r["actions"]
@@ -236,12 +236,49 @@ def binary_game_with_sensors_is_measure_only():
 
 
 @test
-def queued_graphics_count_as_applied_at_close():
-    cfg = {**ALL_MATCH, "graphics": {"matches": False, "queued": True, "applied": False}}
+def a_change_waiting_is_never_applied():
+    """Codex review of #72: queued graphics, an FPS limit Steam hasn't confirmed, a power limit saved for the launch."""
+    cfg = {**ALL_MATCH, "graphics": {"matches": False, "wait": "close", "applied": False}}
     r = C.evaluate(caps(), cfg)
-    eq(r["code"], "applied")
-    eq(r["lines"][0]["queued"], ["graphics"])
+    eq(r["code"], "apply_pending", "graphics written at the close aren't applied yet")
+    assert {"code": "waiting", "parts": ["graphics"], "when": "close"} in r["lines"], r["lines"]
+    eq(r["lines"][0], {"code": "applied", "parts": ["power", "fps_limit"]}, "only what was written")
     eq([a["id"] for a in r["actions"]], [], "nothing to apply again while it waits for the close")
+    # a stale "applied" or "matches" alongside a wait still counts for neither
+    cfg = {**ALL_MATCH, "fps_limit": {"matches": True, "applied": True, "wait": "open"}}
+    r = C.evaluate(caps(), cfg)
+    eq(r["code"], "apply_pending")
+    assert all(l["code"] != "applied" or "fps_limit" not in l["parts"] for l in r["lines"]), r["lines"]
+    eq(state(caps(), {**ALL_MATCH, "power": {"matches": True, "wait": "confirm"}}), "apply_pending")
+    # one part still to apply outranks one waiting: the button applies what's left
+    r = C.evaluate(caps(), {**ALL_MATCH, "graphics": {"matches": False}, "fps_limit": {"wait": "open"}})
+    eq(r["code"], "not_optimized")
+    eq(r["actions"][0], {"id": "optimize", "parts": ["graphics"]})
+    assert {"code": "waiting", "parts": ["fps_limit"], "when": "open"} in r["lines"]
+    # waiting is never evidence for a miss either
+    eq(state(caps(), {**ALL_MATCH, "graphics": {"matches": False, "wait": "close", "applied": True}}, verdict="misses"),
+       "apply_pending")
+
+
+@test
+def panel_without_an_answer_is_unknown():
+    c = C.power({"backend": "panel"}, False)
+    eq(c["status"], "unknown", "Panel de Control on, not answering: never 'ready'")
+    eq(c["writable"], None)
+    eq(state(caps(gfx={"found": True, "file_exists": True, "manual": True}, pw={"backend": "panel"}),
+             {"fps_limit": {"matches": True}}), "configured", "the power limit isn't offered; the rest still counts")
+
+
+@test
+def a_failure_whose_capability_went_away_says_why():
+    c = caps(pw=POWER_PANEL_OWNS)
+    r = C.evaluate(c, ALL_MATCH, op={"power": "rejected"})
+    eq(r["code"], "incomplete")
+    assert all(a["id"] != "retry" for a in r["actions"]), "can't be retried while Panel de Control owns it"
+    nl = next(l for l in r["lines"] if l["code"] == "not_applied")
+    eq(nl["blocked"], {"power": "panel_owns"})
+    r = C.evaluate(caps(), {**ALL_MATCH, "power": {"matches": False}}, op={"power": "rejected"})
+    assert {"id": "retry", "parts": ["power"]} in r["actions"]
 
 
 @test

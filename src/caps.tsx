@@ -8,12 +8,13 @@ export type CapStatus = "ready" | "pending" | "read_only" | "external" | "unavai
 export type Cap = { status: CapStatus; reason: string | null; next: string | null; source: string | null };
 export type Part = "graphics" | "power" | "fps_limit";
 export type StateCode =
-  | "incomplete" | "analysing" | "no_functions" | "goal_missed" | "improve" | "not_optimized" | "measure_only"
-  | "measure_pending" | "applied" | "configured" | "optimized";
-export type Line = { code: string; parts?: Part[]; part?: Part; queued?: Part[]; reason?: string | null;
-  reasons?: Record<string, string>; sessions?: number };
+  | "incomplete" | "analysing" | "no_functions" | "goal_missed" | "improve" | "not_optimized" | "apply_pending"
+  | "measure_only" | "measure_pending" | "applied" | "configured" | "optimized";
+export type Line = { code: string; parts?: Part[]; part?: Part; when?: "open" | "close" | "confirm"; reason?: string | null;
+  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null };
 export type Action = { id: string; parts?: Part[]; secondary?: boolean };
 export type Eval = {
+  obs_epoch?: number;
   goal: string;
   caps: Record<Part, Cap> & { measure: Record<string, Cap> };
   config: Record<string, { matches: boolean | null; applied?: boolean; queued?: boolean }>;
@@ -39,15 +40,29 @@ export function partList(parts: string[], key = "caps.part."): string {
 export function stateLines(e: Eval): string[] {
   const out: string[] = [];
   for (const l of e.state.lines) {
-    if (l.code === "applied" && l.parts?.length) {
-      const q = l.queued ?? [];
-      out.push(t("caps.line.applied", { parts: partList(l.parts) }) + (q.length ? ` ${t("caps.line.atClose", { parts: partList(q) })}` : ""));
-    } else if (l.code === "not_applied" && l.parts?.length) out.push(t("caps.line.notApplied", { parts: partList(l.parts) }));
+    if (l.code === "applied" && l.parts?.length) out.push(t("caps.line.applied", { parts: partList(l.parts) }));
+    else if (l.code === "waiting" && l.parts?.length)
+      out.push(t(("caps.line.waiting." + l.when) as any, { parts: partList(l.parts) }));
+    else if (l.code === "not_applied" && l.parts?.length) {
+      // and, for a part that can't be retried now, why (its capability went away meanwhile)
+      const why = Object.entries(l.blocked ?? {}).map(([k, r]) => {
+        const s = t(`caps.why.${k}.${r}` as any);
+        if (s !== `caps.why.${k}.${r}`) return s;
+        const g = t(`caps.why.${r}` as any);
+        return g !== `caps.why.${r}` ? g : t("caps.why.gone"); // never a raw key
+      });
+      out.push([t("caps.line.notApplied", { parts: partList(l.parts) }), ...why, why.length ? t("caps.line.restoreHint") : ""]
+        .filter(Boolean).join(" "));
+    }
     else if (l.code === "external" && l.part) out.push(t(("caps.line.external." + l.reason) as any));
     else if (l.code === "pending" && l.part === "graphics") out.push(t("caps.line.gfxPending"));
     else if (l.code === "read_only" && l.part === "graphics") out.push(t(l.reason === "manual" ? "caps.line.gfxManual" : "caps.line.gfxToLearn"));
     else if (l.code === "already_matched") out.push(t("caps.line.alreadyMatched"));
-    else if (l.code === "not_checked") out.push(l.sessions ? t("caps.line.sessions", { n: l.sessions }) : t("caps.line.noSessions"));
+    else if (l.code === "not_checked")
+      out.push(l.fps
+        ? (l.sessions ? t(l.sessions === 1 ? "caps.line.sessionsAt.one" : "caps.line.sessionsAt", { n: l.sessions, fps: l.fps })
+          : t("caps.line.noSessionsAt", { fps: l.fps }))
+        : l.sessions ? t(l.sessions === 1 ? "caps.line.sessions.one" : "caps.line.sessions", { n: l.sessions }) : t("caps.line.noSessions"));
   }
   return out;
 }

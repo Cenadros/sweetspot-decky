@@ -952,8 +952,8 @@ async def capabilities_scenario(p):
     panel_was = m._panel_active
     m._panel_active = lambda: True
     try:
-        a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "matches": False}})
-        b = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "matches": False}})
+        a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "recommended": 12, "current": 15}})
+        b = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "recommended": 12, "current": 15}})
         out["quick"] = {"a": st(a), "b": st(b), "a_again": st((await p.get_game(e))["eval"]),
                         "external_line": any(l.get("code") == "external" for l in a["state"]["lines"])}
     finally:
@@ -962,16 +962,14 @@ async def capabilities_scenario(p):
     out["stale_dropped"] = (await p.get_game(e))["eval"]["caps"]["power"]["status"] != "external"
     # A part the panel couldn't apply stays until it is applied, in the list too
     nb = p._power_backend()  # this console's own backend (none on the simulated devices)
-    await p.game_state(i, {"power": {"backend": nb, "writable": True, "matches": False}})
+    await p.game_state(i, {"power": {"backend": nb, "writable": True}})
     await p.record_apply(i, {"power": {"ok": False, "reason": "rejected"}})
     listed = {x["appid"]: x for x in await p.list_games()}
-    out["incomplete"] = {"panel": (await p.game_state(i, {"power": {"backend": nb, "writable": True,
-                                                                    "matches": True}}))["state"]["code"],
+    out["incomplete"] = {"panel": (await p.game_state(i, {"power": {"backend": nb, "writable": True}}))["state"]["code"],
                          "list": ((listed.get(i) or {}).get("eval") or {}).get("state", {}).get("code"),
                          "status": (await p.game_status(i))["eval"]["state"]["code"]}
     await p.record_apply(i, {"power": {"ok": True}})
-    out["incomplete"]["after_ok"] = (await p.game_state(i, {"power": {"backend": nb, "writable": True,
-                                                                      "matches": True}}))["state"]["code"]
+    out["incomplete"]["after_ok"] = (await p.game_state(i, {"power": {"backend": nb, "writable": True}}))["state"]["code"]
     # Measuring, per metric, on a device with no session yet: a long session with FPS but no APU watts
     if not m.MEASURE_SEEN.resolve().is_relative_to(t.TMP.resolve()):
         raise RuntimeError("outside the test directory")
@@ -982,6 +980,182 @@ async def capabilities_scenario(p):
     ms = (await p.get_game(e))["eval"]["caps"]["measure"]
     out["measure"] = {"before": before, "fps": ms["fps"]["status"], "apu_w": ms["apu_w"]["status"],
                       "temp": ms["temp"]["status"]}
+    return out
+
+
+async def surfaces(p, a) -> dict:
+    """The game's state on every surface, through the methods that feed each: the panel (get_game, and game_state
+    with no new observation), the library label (game_status), the game list (list_games) and, with the game open,
+    the launch notice."""
+    out = {"panel": (await p.get_game(a))["eval"]["state"]["code"],
+           "library": (await p.game_status(a))["eval"]["state"]["code"],
+           "list": next(((x.get("eval") or {}).get("state", {}).get("code") for x in await p.list_games()
+                         if x["appid"] == a), None)}
+    if a in getattr(p, "_sessions", {}):
+        got, was, wait = [], p._notice, m.LAUNCH_NOTICE_S
+
+        async def keep(appid, d):
+            got.append(d)
+        p._notice, m.LAUNCH_NOTICE_S = keep, 0
+        late = p._sessions[a].pop("late", None)
+        try:
+            await p._launch_notice(a)
+        finally:
+            p._notice, m.LAUNCH_NOTICE_S = was, wait
+            if late is not None:
+                p._sessions[a]["late"] = late
+        out["notice"] = next((d.get("state") for d in got if d.get("kind") == "status"), None)
+    return out
+
+
+def _detail(ev) -> dict:
+    c = ev["config"]
+    return {"code": ev["state"]["code"],
+            "waiting": sorted((l["when"], tuple(l["parts"])) for l in ev["state"]["lines"] if l["code"] == "waiting"),
+            "applied": next((l["parts"] for l in ev["state"]["lines"] if l["code"] == "applied"), []),
+            "optimize": next((a["parts"] for a in ev["state"]["actions"] if a["id"] == "optimize"), []),
+            "fps": {k: (c.get("fps_limit") or {}).get(k) for k in ("recommended", "current", "matches", "applied", "wait")},
+            "power": c.get("power")}
+
+
+async def sequences(p):
+    """Codex's review of #72 as real sequences on one fictional game, every surface checked at each step: apply with
+    the game closed, open it and Steam confirms, the player moves Steam's FPS slider, the FPS target and the goal
+    change, apply with the game open, it closes and the graphics are written, another game in between."""
+    i, e = IDS["INI"], IDS["Empty"]
+    out = {}
+    m._game_running = lambda a: a in getattr(p, "_sessions", {})
+    goal = "bateria"
+    await p.set_game_goal(i, goal)
+    await p.set_fps_target(i, None)
+    fps = m._game_fps(i, goal)
+    # 1. Optimize with the game closed: graphics written now, the FPS limit waits for the launch
+    out["gfx_closed"] = (await p.apply_graphics(i, goal)).get("ok")
+    await p.set_fps_cap(i, fps)
+    out["closed"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    # 2. The game opens: until Steam confirms the write, it still waits; then it is applied
+    fake_session(p, i, fps, fps - 5, 60, 0, minutes=1, apu=False)
+    out["opened"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    await p.steam_written(i, {"fps": fps})
+    out["confirmed"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    # 3. The player moves Steam's FPS slider: neither matching nor applied by SweetSpot
+    await p.steam_written(i, {"player": True, "fps": fps + 10})
+    out["player_fps"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    # ... and back to the recommended value: it matches, but it's the player's, not SweetSpot's
+    await p.steam_written(i, {"player": True, "fps": fps})
+    out["player_back"] = _detail((await p.get_game(i))["eval"])
+    # 4. A new FPS target, then a new goal: the old comparison is never reused
+    await p.set_fps_target(i, 60 if fps != 60 else 45)
+    out["new_target"] = _detail((await p.get_game(i))["eval"])
+    goal2 = "calidad"
+    await p.set_game_goal(i, goal2)
+    await p.set_fps_target(i, None)
+    fps2 = m._game_fps(i, goal2)
+    out["new_goal"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    # 5. Optimize with the game open: graphics at the close, the FPS limit as soon as Steam confirms
+    out["queued_ok"] = await p.queue_graphics(i, goal2)
+    await p.set_fps_cap(i, fps2)
+    out["open_apply"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    # 6. Another game in between, then back
+    await p.get_game(e)
+    await p.game_state(e, {"power": {"backend": None}})
+    out["back"] = _detail((await p.get_game(i))["eval"])
+    # 7. It closes before Steam confirmed: the queued graphics are written; the FPS limit waits for the next launch
+    p._sessions.pop(i, None)
+    await p._apply_queued(i, goal2)
+    out["closed_after"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    await p.steam_written(i, {"fps": fps2})
+    out["all_written"] = {**await surfaces(p, i), **_detail((await p.get_game(i))["eval"])}
+    # 8. A failure while queueing stays as an incomplete application, everywhere
+    out["queue_bad"] = await p.queue_graphics(i, "not_a_goal")
+    out["queue_failed"] = await surfaces(p, i)
+    await p.apply_graphics(i, goal2)
+    out["queue_cleared"] = (await p.get_game(i))["eval"]["state"]["code"]
+
+    # Power through Panel de Control: values, stamped with the goal and FPS target they were seen at
+    panel_was = m._panel_active
+    m._panel_active = lambda: True
+    try:
+        out["panel_silent"] = (await p.game_state(i, {}))["caps"]["power"]["status"]
+        ev = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "recommended": 12, "current": 12,
+                                              "own": True}})
+        out["panel_match"] = _detail(ev)["power"]
+        await p.set_game_goal(i, goal)
+        out["panel_after_goal"] = _detail((await p.get_game(i))["eval"])["power"]
+        await p.set_game_goal(i, goal2)
+        await p.game_state(i, {"power": {"backend": "panel", "writable": True, "recommended": 12, "current": 12,
+                                         "own": True}})
+        await p.set_tdp_pending(i, "k", 10)
+        out["panel_pending"] = _detail((await p.get_game(i))["eval"])["power"]
+        await p.set_tdp_pending(i, None, None)
+    finally:
+        m._panel_active = panel_was
+
+    # A non-Steam game without settings, closed four times, on a device that measures FPS: measuring only, on
+    # every surface (the list and the library used to skip what the panel had already found)
+    x = 3100000555
+    await p.set_game_goal(x, "bateria")
+    for f in (m.LEARN_DIR / f"{x}.closes", m.MEASURE_SEEN):
+        if not f.resolve().is_relative_to(t.TMP.resolve()):
+            raise RuntimeError("outside the test directory")
+    m.LEARN_DIR.mkdir(parents=True, exist_ok=True)
+    (m.LEARN_DIR / f"{x}.closes").write_text(str(m.discovery.WAIT_CLOSES))
+    seen_was = m.MEASURE_SEEN.read_text() if m.MEASURE_SEEN.exists() else None
+    m.MEASURE_SEEN.write_text(json.dumps({"fps": True}))
+    out["measure_only"] = await surfaces(p, x)
+    if seen_was is None:
+        m.MEASURE_SEEN.unlink()
+    else:
+        m.MEASURE_SEEN.write_text(seen_was)
+
+    # Second review: a native limit saved with the game closed waits for the launch until it's written
+    if not m.NATIVE_TDP.resolve().is_relative_to(t.TMP.resolve()):
+        raise RuntimeError("outside the test directory")
+    nat_was = m.NATIVE_TDP.read_text() if m.NATIVE_TDP.exists() else None
+    m.NATIVE_TDP.write_text(json.dumps({str(i): 12}))
+    m._set_last(i, native_written=None)
+    rv = {}
+    rv["helper_saved"] = m._power_config(i, {"backend": "helper", "recommended": 12}, "helper", False)
+    m._set_last(i, native_written=12)
+    rv["helper_written"] = m._power_config(i, {"backend": "helper", "recommended": 12}, "helper", False)
+    st_was = (m._get_last(i) or {}).get("steam")
+    m._set_last(i, steam={})
+    rv["som_saved"] = m._power_config(i, {"backend": "steamos-manager", "recommended": 12}, "steamos-manager", False)
+    m._set_last(i, steam=st_was)
+    if nat_was is None:
+        m.NATIVE_TDP.unlink()
+    else:
+        m.NATIVE_TDP.write_text(nat_was)
+    rv["fps_legacy_new"] = m._fps_config(i, {"fps_cap": 40}, 40, False).get("wait")
+    rv["fps_legacy_handed"] = m._fps_config(i, {"fps_cap": 40, "steam_pending": {}}, 40, False).get("wait")
+    rv["bad_rows"] = m._game_eval(i, None, False, sessions_all={str(i): ["junk", {"goal": goal2, "target": "x",
+                                                                                  "min": 12}]})["perf"]["sessions"]
+    e0 = (m._get_last(i) or {}).get("obs_epoch")
+    await p.record_apply(i, {"fps_limit": {"ok": True}})
+    rv["epoch_fps_only"] = (m._get_last(i) or {}).get("obs_epoch") == e0
+    await p.record_apply(i, {"power": {"ok": True}})
+    rv["epoch_power"] = (m._get_last(i) or {}).get("obs_epoch") != e0
+    await p.get_game(e)  # a game without settings found: its slow looks are reused...
+    before = {k: v[1] for k, v in m._PROBES.items() if k[0] == e}
+    await p.get_game(e)
+    rv["reused"] = before == {k: v[1] for k, v in m._PROBES.items() if k[0] == e}
+    await p.get_game(e, True)  # ...except when asked to look again
+    after = {k: v[1] for k, v in m._PROBES.items() if k[0] == e}
+    rv["fresh_looks_again"] = bool(before) and all(after.get(k, 0) > t0 for k, t0 in before.items())
+    out["review2"] = rv
+
+    # Sessions: only whole ones at this goal and FPS target count
+    sess = m.SESSIONS
+    if not sess.resolve().is_relative_to(t.TMP.resolve()):
+        raise RuntimeError("outside the test directory")
+    d = json.loads(sess.read_text()) if sess.exists() else {}
+    d[str(i)] = [{"goal": goal2, "target": fps2, "min": 12},
+                 {"goal": goal2, "target": fps2, "min": 12, "mixed": True},
+                 {"goal": goal2, "target": 30 if fps2 != 30 else 45, "min": 12},
+                 {"goal": goal, "target": fps2, "min": 12},
+                 {"preset": goal2, "min": 12}]
+    sess.write_text(json.dumps(d))
+    out["sessions"] = (await p.get_game(i))["eval"]["perf"]["sessions"]
     return out
 
 
@@ -1007,6 +1181,7 @@ async def run():
     if VARIANT != "bare":
         res["editions"] = await editions(p)
     res["capabilities"] = await capabilities_scenario(p)
+    res["sequences"] = await sequences(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res
 

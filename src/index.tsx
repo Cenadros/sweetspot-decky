@@ -159,16 +159,16 @@ interface GameInfo {
 
 // --------------------------------------------------------------- backend
 
-const getGame = callable<[appid: number], GameInfo>("get_game");
+const getGame = callable<[appid: number, fresh?: boolean], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
 type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
-type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null; matches?: boolean; applied?: boolean;
-  recommended?: boolean };
-  fps_limit?: { matches: boolean } };
+// Values, never conclusions: the backend compares them and stamps them with the goal and FPS target they belong to
+type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null;
+  recommended?: number | null; current?: number | null; own?: boolean } };
 const gameStateCall = callable<[appid: number, obs: Obs], Eval | null>("game_state");
 // What the panel applied itself (power and FPS limits): a failure stays shown until that part is applied
 const recordApply = callable<[appid: number, results: Record<string, { ok: boolean; reason?: string }>], boolean>("record_apply");
@@ -429,7 +429,7 @@ function Content() {
   const [nUnknown, setNUnknown] = useState(0);
   // The panel's state, sent to the backend for the library label, the game list and the launch notice
   const panelSent = useRef("");
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState; obs: Obs } | null>(null);
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState; obs: Obs; epoch: number } | null>(null);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   useEffect(() => {
     if (!panelToSend) return;
@@ -506,7 +506,7 @@ function Content() {
 
   const reload = async (id: number, fresh = false) => {
     const [g, d, tools, saved] = await Promise.all([
-      getGame(id),
+      getGame(id, fresh), // fresh ("Check again"): no look reused
       getAppDetails(id),
       listCustomTools(),
       hasLaunchOriginal(id),
@@ -689,7 +689,13 @@ function Content() {
     try {
       await setGameGoal(appid, preset).catch(() => {});
       if (parts.includes("graphics") && info.can_apply_graphics && nChanged > 0) {
-        if (info.running) (await queueGraphics(appid, preset).catch(() => false)) ? waits.push("graphics") : bad.push("graphics");
+        if (info.running) {
+          if (await queueGraphics(appid, preset).catch(() => false)) waits.push("graphics");
+          else {
+            bad.push("graphics"); // stays as an incomplete application until applied
+            await recordApply(appid, { graphics: { ok: false, reason: "queue_failed" } }).catch(() => {});
+          }
+        }
         else {
           const r = await applyGraphics(appid, preset).catch((e) => ({ ok: false, error: String(e) }));
           if (r.ok) ok.push("graphics");
@@ -703,7 +709,7 @@ function Content() {
       if (parts.includes("power") && tdpTodo) {
         const r = await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
         (r === "queued" ? atOpen : r ? ok : bad).push("power"); // saved for the game's launch isn't applied yet
-        done.power = r ? { ok: true } : { ok: false, reason: "rejected" };
+        if (r !== "queued") done.power = r ? { ok: true } : { ok: false, reason: "rejected" }; // a wait clears nothing
       }
       if (parts.includes("fps_limit") && capOk) {
         const r = await doFpsCap(recFps).then(() => true, () => false);
@@ -896,6 +902,8 @@ function Content() {
     if (pdc.running || pdc.native) {
       ok = fps ? await pdcWriteAuto(pdc.key, fps, w) : await pdcWriteTdp(pdc.key, w);
       if (ok) await setTdpPending(appid, null, null);
+      // SweetSpot's own limit with the game closed is saved, not applied: written when the game starts
+      if (ok && pdc.native && !info.running) ok = "queued";
       if (!quiet || !ok)
         toaster.toast({
           title: "SweetSpot",
@@ -968,7 +976,7 @@ function Content() {
     : gManualOnly && !improve
     ? [t("v13.manual.chip"), "muted"] // never "Optimized": its graphics are up to the player
     : optimizedNow
-    ? [t("v8.state.optimized"), "ok"]
+    ? [t("caps.state.applied"), "info"] // the backend didn't answer: never "Optimized" without its evidence
     : improve
     ? [t("v8.state.improve"), "info"]
     : gState === "learning"
@@ -1067,11 +1075,13 @@ function Content() {
           ? { backend: null }
           : { backend: pdc.native ? pdc.backend ?? "helper" : "panel", writable: pdc.writable,
               owner: !pdc.native && !pdc.writable ? "panel" : null,
-              ...(recTdp != null ? { matches: tdpOk, applied: tdpOk && !!pdc.own } : { recommended: false }) } }),
-    ...(capOk ? { fps_limit: { matches: !capTodo } } : {}),
+              recommended: recTdp ?? null, current: pdc.watts ?? null, own: !!pdc.own } }),
   };
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState, obs })))
-    setTimeout(() => setPanelToSend({ appid, s: panelState, obs }), 0);
+  // sent again when the backend's epoch moves: what the panel saw before is old (the power limit may have changed)
+  const epoch = ev?.obs_epoch ?? 0;
+  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) &&
+      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState, obs, epoch })))
+    setTimeout(() => setPanelToSend({ appid, s: panelState, obs, epoch }), 0);
 
   return (
     <div className="aa-root">
@@ -2156,7 +2166,7 @@ function GameList() {
   );
 }
 // What needs attention first, then what can be done, then what is done (old states: a list from before U1)
-const ORDER: Record<string, number> = { incomplete: 0, goal_missed: 1, improve: 2, not_optimized: 3, analysing: 4,
+const ORDER: Record<string, number> = { incomplete: 0, goal_missed: 1, improve: 2, not_optimized: 3, apply_pending: 4, analysing: 4,
   applied: 5, configured: 5, optimized: 6, measure_only: 7, measure_pending: 7, no_functions: 8,
   to_learn: 3, learning: 4, unchecked: 4 };
 const TONE: Record<string, Tone> = {
@@ -2165,14 +2175,14 @@ const TONE: Record<string, Tone> = {
   to_learn: "info",
   learning: "info",
   unchecked: "muted",
-  optimized: "ok",
+  optimized: "info", // a list from before U1, without the backend's answer: never green without evidence
 };
 const STATE_KEY: Record<string, string> = {
   not_optimized: "v8.state.notOptimized",
   improve: "v8.state.improve",
   to_learn: "v8.state.toLearn",
   learning: "v8.state.learning",
-  optimized: "v8.state.optimized",
+  optimized: "caps.state.applied",
   unchecked: "list.unchecked",
 };
 
@@ -2571,10 +2581,8 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
         if (w == null) w = await pdcTdp(appid).then((p) => (p?.own ? p.watts : null)).catch(() => null);
         const goal = d.preset ? PRESET_LABEL[d.preset as PresetKey] ?? d.preset : null;
         const parts = [d.fps ? `${d.fps} FPS` : null, w ? `${w} W` : null].filter(Boolean).join(" · ");
-        if (d.state && d.state !== "optimized") {
-          // the backend's state, the same as the panel's: never "optimized" without the evidence for it
-          show(`${name} · ${stateLabel(d.state)}`, [goal, parts].filter(Boolean).join(" · "));
-        } else if (goal && d.ok) show(`${name} · ${t("notice.optimized")}`, [goal, parts].filter(Boolean).join(" · "));
+        // the backend's state, the same as the panel's; without it, never "optimized"
+        if (d.state) show(`${name} · ${stateLabel(d.state)}`, [goal, parts].filter(Boolean).join(" · "));
         else show(name, goal ? t("notice.notOptimizedGoal", { goal }) : t("notice.notOptimized"));
       })();
     }
@@ -2814,8 +2822,8 @@ function LibraryButton({ appid }: { appid: number }) {
   // The backend's state, the same as the panel's
   const label = e
     ? stateLabel(e.state.code) + (e.state.code === "optimized" && ps?.fps ? ` · ${ps.fps} FPS` : "")
-    : ps?.state === "optimized"
-      ? `${t("v8.state.optimized")} · ${ps.fps ? `${ps.fps} FPS` : PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
+    : ps?.state === "optimized" // without the backend's answer: applied, never "optimized" without evidence
+      ? `${t("caps.state.applied")} · ${ps.fps ? `${ps.fps} FPS` : PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
       : ps?.state === "improve"
       ? t("v8.state.improve")
       : ps?.state === "learning"

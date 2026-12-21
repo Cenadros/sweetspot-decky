@@ -11,11 +11,13 @@ COMPONENTS = ("graphics", "power", "fps_limit")  # what SweetSpot can change
 METRICS = ("fps", "stability", "apu_w", "battery", "temp", "gpu")  # what it can measure, each on its own
 
 # The game's states, first that holds wins (docs/CAPABILITIES.md, "The game's state")
-STATES = ("incomplete", "analysing", "no_functions", "goal_missed", "improve", "not_optimized", "measure_only",
-          "measure_pending", "applied", "configured", "optimized")
+STATES = ("incomplete", "analysing", "no_functions", "goal_missed", "improve", "not_optimized", "apply_pending",
+          "measure_only", "measure_pending", "applied", "configured", "optimized")
+WAITS = ("open", "close", "confirm")  # a change requested, not written yet: at the game's launch, at its close, or
+#                                       as soon as Steam confirms the write (the game is open)
 # The chip's tone: green only for optimized, red for a measured miss, amber for what needs attention
 TONE = {"analysing": "muted", "no_functions": "muted", "incomplete": "warn", "goal_missed": "bad", "improve": "info",
-        "not_optimized": "muted", "measure_only": "muted", "measure_pending": "muted", "applied": "info",
+        "not_optimized": "muted", "apply_pending": "info", "measure_only": "muted", "measure_pending": "muted", "applied": "info",
         "configured": "info", "optimized": "ok"}
 
 CHANGEABLE = ("ready", "pending", "failed")  # SweetSpot can change it now, after the player does something, or retry
@@ -69,6 +71,8 @@ def power(obs: dict | None, shortcut: bool) -> dict:
         return cap("external", "player_owns", None, b, exists=True, readable=True, writable=False)
     if b == "panel" and (obs.get("writable") is False or obs.get("owner") == "panel"):
         return cap("external", "panel_owns", None, b, exists=True, readable=True, writable=False)
+    if b == "panel" and obs.get("writable") is None:
+        return cap("unknown", "panel_no_answer", None, b)  # Panel de Control is on but hasn't said what it allows
     if b == "steamos-manager" and shortcut:
         return cap("unavailable", "shortcut", None, b, exists=False)
     return cap("ready", None, None, b, exists=True, readable=True, writable=True, verifiable=True)
@@ -97,16 +101,19 @@ def measures(seen: dict | None) -> dict:
 
 
 def _applied(c: dict) -> bool:
-    return bool(c and (c.get("applied") or c.get("queued")))
+    """Written by SweetSpot and confirmed: a change still waiting is never applied."""
+    return bool(c and c.get("applied") and not c.get("wait"))
 
 
 def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, improve: bool = False,
-             verdict: str | None = None, sessions: int = 0) -> dict:
+             verdict: str | None = None, sessions: int = 0, target: int | None = None) -> dict:
     """The game's state from its three dimensions.
 
     caps: {"graphics", "power", "fps_limit": cap, "measure": {metric: cap}}
-    config: per component {"matches": bool|None, "applied": bool (SweetSpot wrote it), "queued": bool (written when
-            the game closes), "todo": int, "known": int}; matches None = not compared (unknown)
+    config: per component {"matches": bool|None (what is written now, against the recommendation; None = not
+            compared), "applied": bool (SweetSpot wrote it and the write is confirmed), "wait": "open" | "close" |
+            "confirm" | None (requested, not written yet), "no_recommendation": bool, "todo": int, "known": int}
+    sessions, target: sessions measured at this goal and FPS target (not mixed), and that target
     op: the last operation's components left unapplied {component: reason}; kept until that component is applied or
         restored, even if the capability went away meanwhile
     improve: what was learned changed the recommendation and it isn't applied yet
@@ -121,17 +128,18 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
 
     ready = [k for k in COMPONENTS if st[k] == "ready"]
     changeable = [k for k in COMPONENTS if st[k] in CHANGEABLE]
+    cf = {k: config.get(k) or {} for k in COMPONENTS}
     # A part with nothing recommended (no watts known yet) has nothing to compare: it doesn't count either way
-    counted = [k for k in changeable if not (config.get(k) or {}).get("no_recommendation")]
-    differs = [k for k in ready if k in counted and (config.get(k) or {}).get("matches") is False
-               and not (config.get(k) or {}).get("queued")]
-    matched = [k for k in counted if st[k] == "ready" and ((config.get(k) or {}).get("matches") is True
-                                                          or (config.get(k) or {}).get("queued"))]
+    counted = [k for k in changeable if not cf[k].get("no_recommendation")]
+    # Requested but not written yet: neither applied nor matching, whatever the file or profile says meanwhile
+    waiting = [k for k in counted if st[k] == "ready" and cf[k].get("wait") in WAITS]
+    differs = [k for k in ready if k in counted and k not in waiting and cf[k].get("matches") is False]
+    matched = [k for k in counted if st[k] == "ready" and k not in waiting and cf[k].get("matches") is True]
     pending = [k for k in counted if st[k] == "pending"]  # waits for the player (open the game once)
-    not_compared = [k for k in counted if st[k] == "ready" and k not in differs and k not in matched]
+    not_compared = [k for k in counted if st[k] == "ready" and k not in differs + matched + waiting]
     all_matched = bool(counted) and len(matched) == len(counted)
     # Only what SweetSpot itself can change: a limit another plugin or the player owns is never "applied by SweetSpot"
-    applied_any = any(_applied(config.get(k)) for k in counted)
+    applied_any = any(_applied(cf[k]) for k in counted)
     measure_ready = [m for m, c in meas.items() if c["status"] == "ready"]
     measure_unknown = [m for m, c in meas.items() if c["status"] == "unknown"]
     failed = {k: r for k, r in op.items() if k in COMPONENTS}
@@ -143,12 +151,14 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
         code = "analysing"  # nothing to do now, and part of what SweetSpot could do isn't checked yet
     elif not changeable and not unknown and meas and all(c["status"] == "unavailable" for c in meas.values()):
         code = "no_functions"
-    elif verdict == "misses" and (all_matched or (applied_any and not pending)):
+    elif verdict == "misses" and (all_matched or (applied_any and not pending and not waiting)):
         code = "goal_missed"  # an evaluated configuration misses; an improvement is its fix (secondary action)
     elif improve and differs:
         code = "improve"
     elif differs or pending:
         code = "not_optimized"  # something to apply, or something the player must do first (open the game once)
+    elif waiting:
+        code = "apply_pending"  # requested; written when the game opens, closes or Steam confirms it
     elif not_compared:
         code = "analysing"  # a part SweetSpot can change wasn't compared yet: never called configured
     elif not counted:
@@ -158,7 +168,8 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
     else:
         code = "applied" if applied_any else "configured"
 
-    # What Optimize would do now: only what can run (docs/CAPABILITIES.md, rule 3)
+    # What can run now (docs/CAPABILITIES.md, rule 3). A failed part whose capability went away meanwhile can't be
+    # retried: it stays shown, with why, until a Restore or the capability coming back
     actions = []
     if differs:
         actions.append({"id": "optimize", "parts": differs})
@@ -169,16 +180,22 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
         actions.append({"id": g["next"]})
     if code in ("no_functions",) or (g["next"] == "recheck" and not changeable):
         actions.append({"id": "recheck"})
-    if failed:
-        actions.append({"id": "retry", "parts": sorted(failed)})
+    retry = sorted(k for k in failed if st[k] in CHANGEABLE)
+    if retry:
+        actions.append({"id": "retry", "parts": retry})
 
     lines = []
-    done = [k for k in counted if _applied(config.get(k))]
+    done = [k for k in counted if _applied(cf[k])]
     if done:
-        lines.append({"code": "applied", "parts": done,
-                      "queued": [k for k in done if (config.get(k) or {}).get("queued")]})
+        lines.append({"code": "applied", "parts": done})
+    for w in WAITS:
+        parts = [k for k in waiting if cf[k].get("wait") == w]
+        if parts:
+            lines.append({"code": "waiting", "parts": parts, "when": w})
     if failed:
-        lines.append({"code": "not_applied", "parts": sorted(failed), "reasons": failed})
+        lines.append({"code": "not_applied", "parts": sorted(failed), "reasons": failed,
+                      "blocked": {k: comp[k]["reason"] or comp[k]["status"] for k in sorted(failed)
+                                  if st[k] not in CHANGEABLE}})
     for k in COMPONENTS:
         if st[k] == "external":
             lines.append({"code": "external", "part": k, "reason": comp[k]["reason"]})
@@ -189,7 +206,7 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
     if code == "configured":
         lines.append({"code": "already_matched"})
     if code in ("applied", "configured"):
-        lines.append({"code": "not_checked", "sessions": sessions})
+        lines.append({"code": "not_checked", "sessions": sessions, "fps": target})
 
     return {"code": code, "tone": TONE[code], "actions": actions, "lines": lines,
             "summary": {"can_change": ready, "can_measure": measure_ready, "later": [k for k in COMPONENTS if st[k] == "pending"],
