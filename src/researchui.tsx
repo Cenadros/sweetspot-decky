@@ -127,7 +127,8 @@ export const MODAL_CSS = `
 .aa-rs-modal .aa-primary.Disabled.gpfocus,.aa-rs-modal .aa-primary[disabled],.aa-rs-modal .aa-primary:disabled{
 background:#2a2f38 !important;color:#8b929a !important;box-shadow:inset 0 0 0 1px #4a515c !important;font-weight:600}
 .aa-rs-modal .aa-rs-locked.gpfocus,.aa-rs-modal .aa-primary.Disabled.gpfocus{box-shadow:inset 0 0 0 2px #8b929a !important}
-.aa-rs-modal .aa-rs-locked::before{content:"🔒 ";font-size:.9em}
+.aa-rs-modal .aa-rs-lock{display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px}
+.aa-rs-modal .aa-rs-lock svg{display:block;width:12px;height:12px;fill:currentColor}
 .aa-rs-modal .aa-secondary{min-height:40px;font-size:13px}
 .aa-rs-btns{display:flex;flex-direction:row;gap:8px}.aa-rs-btns>*{flex:1;min-width:0}
 `;
@@ -148,8 +149,16 @@ function ModalBody({ children }: { children: any }) {
     </div>
   );
 }
-const Btns = ({ children }: { children: any }) => (
-  <Focusable className="aa-rs-btns" flow-children="horizontal" style={S_BTNS}>{children}</Focusable>
+// `first`: the dialog opens with the focus on this row (its first button). Steam honours preferredFocus only among
+// siblings, never on a button nested inside a row (V3): the row itself asks for it, and Cancel goes first in it.
+const Btns = ({ children, first }: { children: any; first?: boolean }) => (
+  <Focusable className="aa-rs-btns" flow-children="horizontal" style={S_BTNS} preferredFocus={first}>{children}</Focusable>
+);
+// drawn inside the button: Steam's own DialogButton rules hide ::before content (V3)
+const Lock = () => (
+  <span className="aa-rs-lock" aria-hidden="true">
+    <svg viewBox="0 0 12 12"><path d="M3 5V3.6a3 3 0 0 1 6 0V5h.5c.55 0 1 .45 1 1v4.5c0 .55-.45 1-1 1h-7c-.55 0-1-.45-1-1V6c0-.55.45-1 1-1H3Zm1.4 0h3.2V3.6a1.6 1.6 0 0 0-3.2 0V5Z" /></svg>
+  </span>
 );
 const Pair = ({ k, v }: { k: any; v: any }) => (
   <>
@@ -198,9 +207,43 @@ function useEnd() {
       if (latched.current || box.current !== el || gen.current !== g) return;
       if (RS.endSettled(a, measureEnd(el), sa, el.scrollTop)) {
         latched.current = true;
+        hold(el.scrollTop);
         setEnd(true);
       } else check(); // still moving: wait for it to stop again
     }, RS.SAMPLE_MS);
+  };
+  // Unlocking re-renders the buttons, and Steam then scrolls the element holding the document's focus back into view:
+  // after a touch read that is still the first part, so the box jumped to the start (V3). For HOLD_MS the box keeps the
+  // reader's position, unless the reader touched (or keeps a finger moving), wheeled, clicked, pressed a key or a pad
+  // button, or the pad moved the focus. The
+  // focus itself is never moved (not to the button that spends either). Listeners sit on the document, so they hold
+  // whatever node React keeps for the box.
+  const hold = (pos: number) => {
+    const d = box.current?.ownerDocument;
+    const w = d?.defaultView;
+    if (!d || !w) return;
+    const focusKey = () => {
+      const m = box.current?.closest(".aa-rs-modal");
+      const a = d.activeElement?.closest?.(".aa-rs-stop, button, .DialogButton");
+      return m && a ? Array.prototype.indexOf.call(m.querySelectorAll(".aa-rs-stop, button, .DialogButton"), a) : -1;
+    };
+    const h = { at: Date.now(), pos, focus: focusKey() };
+    let input = false;
+    const acted = () => { input = true; };
+    const keep = (ev: Event) => {
+      const el = box.current;
+      if (!el || ev.target !== el) return;
+      const to = RS.holdPosition(h, { t: Date.now(), pos: el.scrollTop, focus: focusKey(), input });
+      if (to != null) el.scrollTop = to;
+    };
+    // a finger already down when it unlocks only sends moves; Steam's pad buttons arrive as vgp_onbuttondown
+    const IN = ["touchstart", "touchmove", "wheel", "pointerdown", "pointermove", "keydown", "vgp_onbuttondown"];
+    IN.forEach((k) => d.addEventListener(k, acted, true));
+    d.addEventListener("scroll", keep, true);
+    w.setTimeout(() => {
+      IN.forEach((k) => d.removeEventListener(k, acted, true));
+      d.removeEventListener("scroll", keep, true);
+    }, RS.HOLD_MS + 50);
   };
   // every scroll, focus move, resize or layout change restarts the wait
   const check = () => {
@@ -303,6 +346,7 @@ export function ConsentModal({ version, readOnly, closeModal, onDone }: {
               <DialogButton className="aa-secondary" onClick={closeModal}>{t("rs.consent.notNow" as any)}</DialogButton>
               <DialogButton className={"aa-primary" + (e.end ? "" : " aa-rs-locked")} disabled={!e.end || busy}
                 aria-disabled={!e.end || busy} onClick={turnOn}>
+                {!e.end && <Lock />}
                 {t("rs.consent.turnOn" as any)}
               </DialogButton>
             </Btns>
@@ -340,7 +384,7 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
             checked={also} onChange={setAlso} />
         )}
         <div className="aa-rs-small">{t("rs.revoke.sent" as any)}</div>
-        <Btns>
+        <Btns first>
           <DialogButton className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={off}>{t("rs.revoke.ok" as any)}</DialogButton>
         </Btns>
@@ -366,7 +410,7 @@ export function ConfirmDelete({ title, body, closeModal, onOK }: { title: string
       <ModalBody>
         <div className="aa-rs-mt">{title}</div>
         <div className="aa-rs-lead">{body}</div>
-        <Btns>
+        <Btns first>
           <DialogButton className="aa-secondary" preferredFocus onClick={closeModal}>{t("common.cancel")}</DialogButton>
           <DialogButton className="aa-primary" disabled={busy} onClick={async () => {
               setBusy(true);
@@ -435,6 +479,7 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
               {v.canResearch && (
                 <DialogButton className={"aa-secondary" + (e.end ? "" : " aa-rs-locked")} disabled={busy || !e.end}
                   aria-disabled={busy || !e.end} onClick={go}>
+                  {!e.end && <Lock />}
                   {t("rs.pv.research" as any, { game })}
                 </DialogButton>
               )}

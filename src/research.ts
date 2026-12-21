@@ -247,6 +247,15 @@ export const STEAM_BAR_PX = 44;
 /** The scrolling must stand still this long, and the end show in two samples this far apart, before it counts:
  * a fling that passes the end and bounces back never unlocks anything (V2). */
 export const SETTLE_MS = 180, SAMPLE_MS = 120;
+/** Right after the end unlocks, Steam may scroll the box back to the element that holds the document's focus (after a
+ * touch read that is still the first part: V3). For this long the box keeps the reader's position, unless the reader
+ * moved it (touch, wheel, pointer, key) or the pad moved the focus. */
+export const HOLD_MS = 800;
+/** Steady unless the reader acted: the scroll position to put back, or null to leave it alone */
+export function holdPosition(h: { at: number; pos: number; focus: number }, now: { t: number; pos: number; focus: number; input: boolean }): number | null {
+  if (now.input || now.t - h.at > HOLD_MS || now.focus !== h.focus) return null;
+  return Math.abs(now.pos - h.pos) > 2 ? h.pos : null;
+}
 /** Less than this showing of the box is no window to read in: nothing counts as seen through it */
 export const MIN_VISIBLE_PX = 60;
 export type EndMetrics = { foot: Rect; box: Rect; viewport: { height: number; bottom?: number }; styled: boolean;

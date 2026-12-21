@@ -24,6 +24,7 @@ body{margin:0;background:#0e141b;font-family:"Motiva Sans",Arial,sans-serif;colo
   max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;background:#23262e;border-radius:6px;padding:18px 22px}
 .DialogButton{background:#3d4450;color:#fff;border:0;border-radius:3px;padding:9px 12px;font-size:14px;width:100%}
 .DialogButton.gpfocus{background:#fff;color:#0e141b}
+button.steamx.DialogButton::before,button.steamx.DialogButton:enabled::before{content:none}
 #steam-bar{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:50;background:#16191f}
 </style></head><body><div class="steam-modal" id="root"></div><div id="steam-bar"></div></body></html>`);
 doc.close();
@@ -64,17 +65,38 @@ const modal = () => kind === "consent" ? h(ConsentModal, { version: 1, readOnly:
   : kind === "revoke" ? h(RevokeModal, { proposals: 2 })
   : kind === "delete" ? h(ConfirmDelete, { title: t("rs.delete.title"), body: t("rs.delete.body", { n: 2 }), onOK: async () => { calls.push("delete_research_results"); } })
   : h(PreviewModal, { appid: 1999907, game: "Lumen Drift", device: "ROG Ally X", p: PV });
+const navs = () => [...doc.querySelectorAll("[data-nav]")];
+const enabled = () => [...doc.querySelectorAll("button")].map((b) => !(b.hasAttribute("disabled") || b.classList.contains("Disabled")));
 window.__render = () => {
   handlers.length = 0;
   window.__gfh = [];
   __begin();
   const box0 = doc.querySelector(".aa-rs-scroll"), keep = box0 ? box0.scrollTop : 0;
-  const focusIdx = [...doc.querySelectorAll("[data-stop], button")].findIndex((e) => e.classList.contains("gpfocus"));
+  const focusIdx = navs().findIndex((e) => e.classList.contains("gpfocus"));
+  const activeIdx = navs().indexOf(doc.activeElement);
+  const was = enabled();
   root.replaceChildren(dom(modal()));
   const box = doc.querySelector(".aa-rs-scroll");
   if (box) box.scrollTop = keep; // a real React keeps the node and its scroll
-  if (focusIdx >= 0) [...doc.querySelectorAll("[data-stop], button")][focusIdx]?.classList.add("gpfocus");
+  if (focusIdx >= 0) navs()[focusIdx]?.classList.add("gpfocus");
+  if (activeIdx >= 0) navs()[activeIdx]?.focus({ preventScroll: true }); // and the document's focus
   __effects();
+  // Steam (V3): when a button becomes enabled, its nav tree changes and Steam scrolls the element that holds the
+  // document's focus back into view. After a touch read that is the first part: the box jumps to the start.
+  if (window.__steamDisabled && enabled().some((on, i) => on && was[i] === false))
+    setTimeout(() => { const a = doc.activeElement; if (a && a !== doc.body) a.scrollIntoView({ block: "nearest" }); window.__jumps = (window.__jumps || 0) + 1; }, 0);
+};
+// Steam's first focus (V3): among the dialog's top-level focusables the one asking for it (preferredFocus), else the
+// first; inside it the same rule. A preferredFocus nested inside a row that does not ask for it is not honoured.
+window.__steamFirst = () => {
+  let level = root, pick = null;
+  for (;;) {
+    const kids = [...level.querySelectorAll("[data-nav]")].filter((n) => n !== level && n.parentElement.closest("[data-nav]") === (level === root ? null : level));
+    if (!kids.length) break;
+    pick = kids.find((n) => n.dataset.pf === "1") || kids[0];
+    level = pick;
+  }
+  return pick;
 };
 // the handler of a button, called directly (what a stale click or a scripted press would do)
 window.__press = (text) => {
@@ -84,17 +106,22 @@ window.__press = (text) => {
   return "called";
 };
 // the pad: focus moves to the next stop or button and Steam scrolls it into view, then onGamepadFocus fires
-window.__padDown = () => {
+const padMove = (d) => {
   const all = [...doc.querySelectorAll("[data-stop], button")];
   const i = all.findIndex((e) => e.classList.contains("gpfocus"));
-  const next = all[Math.min(i + 1, all.length - 1)];
+  const next = all[Math.max(0, Math.min(i + d, all.length - 1))];
   all.forEach((e) => e.classList.remove("gpfocus"));
   next.classList.add("gpfocus");
+  next.focus({ preventScroll: true });
   next.scrollIntoView({ block: "nearest" });
   if (next.dataset.gf != null) window.__gfh[+next.dataset.gf]?.();
   return next.textContent.trim().slice(0, 40);
 };
+window.__padDown = () => padMove(1);
+window.__padUp = () => padMove(-1);
 window.__render();
-const first = doc.querySelector("[data-pf='1']");
+// the first focus, by Steam's rule (measured in V3) in both button modes
+const first = window.__steamFirst();
 first?.classList.add("gpfocus");
+first?.focus({ preventScroll: true });
 document.title = "READY";

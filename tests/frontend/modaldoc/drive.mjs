@@ -48,7 +48,8 @@ const btn = (t) => `[...__doc.querySelectorAll('button')].find(b=>b.textContent.
 // disabled the way either DialogButton does it: Steam's class or the native attribute
 const disabled = (t) => ev(`(()=>{const b=${btn(t)}; return b? (b.hasAttribute('disabled')||b.classList.contains('Disabled')) : 'missing'})()`);
 const look = (t, focus = false) => ev(`(()=>{const b=${btn(t)}; __doc.querySelectorAll('.gpfocus').forEach(e=>e.classList.remove('gpfocus')); if(${focus}) b.classList.add('gpfocus');
-  const c=__doc.defaultView.getComputedStyle(b); return {bg:c.backgroundColor, color:c.color, lock:__doc.defaultView.getComputedStyle(b,'::before').content}})()`);
+  const c=__doc.defaultView.getComputedStyle(b), i=b.querySelector('.aa-rs-lock svg'), r=i&&i.getBoundingClientRect();
+  return {bg:c.backgroundColor, color:c.color, lock:!!(r&&r.width>=8&&r.height>=8&&__doc.defaultView.getComputedStyle(i).display!=='none'), before:c&&__doc.defaultView.getComputedStyle(b,'::before').content}})()`);
 const metrics = () => ev(`(()=>{const d=__doc, w=d.defaultView, box=d.querySelector('.aa-rs-scroll'), r=box&&box.getBoundingClientRect();
   const panel=[...d.styleSheets].some(s=>[...s.cssRules].some(x=>/\\.aa-root|\\.aa-card\\b/.test(x.cssText)));
   const hint=d.querySelector('.aa-rs-more'), hr=hint&&hint.getBoundingClientRect();
@@ -97,6 +98,57 @@ async function touchSampled(w, label, drags) {
   await sampler;
   return samples;
 }
+// V3: after a touch read, the document's focus is still on the first part; unlocking re-renders the buttons and Steam
+// scrolls that element back into view (the bench's Steam mode does the same). The box must keep the reader's position
+// without moving the focus to the button; a touch or a pad move right after must still move freely.
+const ACTIVE = `(()=>{const a=__doc.activeElement; const all=[...__doc.querySelectorAll('.aa-rs-stop,button')]; return all.indexOf(a&&a.closest&&a.closest('.aa-rs-stop,button'))})()`;
+// fingers up the box until it is at its end, then hands off: nothing else moves it
+async function touchToEnd(w) {
+  const atEnd = () => ev("(()=>{const b=__doc.querySelector('.aa-rs-scroll'); return b.scrollTop + b.clientHeight >= b.scrollHeight - 2})()");
+  for (let k = 0; k < 12 && !(await atEnd()); k++) { await flick(w, 1); await sleep(150); }
+  await sleep(SETTLED_MS);
+}
+async function afterTouchUnlock(id, tag, w, h, steam, kind, label) {
+  await open(kind, lang0, w, h, steam);
+  await touchToEnd(w);
+  await sleep(500);
+  const s = await ev(`(()=>{const b=__doc.querySelector('.aa-rs-scroll'), x=${btn(label)}; return {st:Math.round(b.scrollTop), max:b.scrollHeight-b.clientHeight, end:${ENDVIS}, on:!(x.hasAttribute('disabled')||x.classList.contains('Disabled')), btnFocus:x.classList.contains('gpfocus')||__doc.activeElement===x, jumps:window.__jumps||0}})()`);
+  check(`${id} ${tag}: after a touch read unlocks, the box stays where the reader was (no jump to the start)`, s.on && s.end && s.st >= s.max - 3 && (!steam || s.jumps >= 1), JSON.stringify(s));
+  check(`${id} ${tag}: …and the focus was not moved to the button that acts`, !s.btnFocus && (await ev(ACTIVE)) !== (await ev(`[...__doc.querySelectorAll('.aa-rs-stop,button')].indexOf(${btn(label)})`)));
+  // a finger that was already down when it unlocked: its moves alone (no new touchstart) count as the reader's
+  await open(kind, lang0, w, h, steam);
+  await touchToEnd(w);
+  const held = await ev(`(()=>{const b=__doc.querySelector('.aa-rs-scroll'); const top=b.scrollTop, to=Math.round(top/2); __doc.dispatchEvent(new Event('touchmove')); b.scrollTop=to; return {top, to}})()`);
+  await sleep(300);
+  const moved = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  check(`${id} ${tag}: a finger kept down through the unlock still scrolls (its moves count)`, held.top > 40 && Math.abs(moved - held.to) <= 2, `${Math.round(held.top)} → ${Math.round(moved)} (to ${held.to})`);
+  // a touch right after unlocking moves freely (the hold yields to the reader)
+  await open(kind, lang0, w, h, steam);
+  await touchToEnd(w);
+  const before = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  await flick(w, -1);
+  await sleep(400);
+  const after = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  check(`${id} ${tag}: a touch right after unlocking scrolls back up freely`, after < before - 40, `${Math.round(before)} → ${Math.round(after)}`);
+  // the pad right after unlocking: the focus moves from where it is and the box follows it
+  await open(kind, lang0, w, h, steam);
+  await touchToEnd(w);
+  const f0 = await ev(ACTIVE), e0 = await ev("__doc.querySelector('.aa-rs-scroll').scrollTop");
+  await ev("__padDown()"); await sleep(300);
+  const p = await ev(`(()=>({st:__doc.querySelector('.aa-rs-scroll').scrollTop, active:${ACTIVE}}))()`);
+  check(`${id} ${tag}: the pad right after unlocking moves the focus and the box follows it`, p.active === f0 + 1 && p.st < e0 - 20, JSON.stringify({ f0, e0, ...p }));
+}
+// one quick finger stroke over the box's text: dir 1 scrolls down, -1 scrolls up
+async function flick(w, dir) {
+  const r = (await metrics()).box;
+  const vh = await ev("__doc.defaultView.innerHeight");
+  const top = Math.round(r.top + 14), bot = Math.round(Math.min(r.bottom, vh - BAR) - 14), tx = Math.round(w / 2);
+  const [a, b] = dir > 0 ? [bot, top] : [top, bot];
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: tx, y: a }] });
+  for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: tx, y: Math.round(a + (b - a) * i / 8) }] }); await sleep(12); }
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+let lang0 = "es";
 // the first enabled sample must follow ≥ 120 ms where the end showed at one unchanged scroll position
 function unlockedOnlyWhenSettled(samples) {
   const i = samples.findIndex((s) => !s.dis);
@@ -111,6 +163,7 @@ for (const mode of ["steam", "native"]) {
   const steam = mode === "steam" ? "&steam=1" : "";
   for (const lang of ["es", "en"]) {
     const L = T[lang];
+    lang0 = lang;
     for (const [sz, w, h] of SIZES) {
       const tag = `${mode} ${sz}-${lang}`;
       // ---- 04 consent
@@ -126,7 +179,7 @@ for (const mode of ["steam", "native"]) {
         if (mode === "steam") check(`04 ${tag}: Steam's way — no disabled attribute on Activar`, (await ev(`${btn(L.on)}.hasAttribute('disabled')`)) === false);
         check(`04 ${tag}: the hint is on screen, not under Steam's bar`, m.hintShown && m.hintBottom <= m.vh - BAR, `hint bottom ${Math.round(m.hintBottom)} / bar ${m.vh - BAR}`);
         const lk = await look(L.on), lkf = await look(L.on, true);
-        check(`04 ${tag}: locked look, also with the pad's focus on it`, lk.bg === LOCKED && lkf.bg === LOCKED && lkf.bg !== PRIMARY && /🔒/.test(lk.lock), JSON.stringify([lk.bg, lkf.bg, lk.lock]));
+        check(`04 ${tag}: locked look with a visible lock drawn in the button, also with the pad's focus on it`, lk.bg === LOCKED && lkf.bg === LOCKED && lkf.bg !== PRIMARY && lk.lock && lkf.lock, JSON.stringify([lk.bg, lkf.bg, lk.lock, lk.before]));
         await ev("__doc.querySelectorAll('.gpfocus').forEach(e=>e.classList.remove('gpfocus')); __doc.querySelector(\"[data-pf='1']\").classList.add('gpfocus')");
         if (sz === "800") await shot(`04-consent-start-${tag.replace(" ", "-")}`);
         await ev(`__press(${JSON.stringify(L.on)})`); await sleep(100);
@@ -138,7 +191,7 @@ for (const mode of ["steam", "native"]) {
         await walk(1); await sleep(SETTLED_MS);
         check(`04 ${tag}: pad reaches the last part — enabled, hint gone`, (await disabled(L.on)) === false && !(await metrics()).more);
         const en = await look(L.on), enf = await look(L.on, true);
-        check(`04 ${tag}: enabled Activar has the primary look, focused too`, en.bg === PRIMARY && enf.bg !== LOCKED && !/🔒/.test(en.lock), JSON.stringify([en.bg, enf.bg]));
+        check(`04 ${tag}: enabled Activar has the primary look, focused too, no lock`, en.bg === PRIMARY && enf.bg !== LOCKED && !en.lock, JSON.stringify([en.bg, enf.bg]));
         if (sz === "800") await shot(`04-consent-end-${tag.replace(" ", "-")}`);
         const row = await ev(`(()=>{const a=${btn(L.notNow)}, b=${btn(L.on)}; const x=a.getBoundingClientRect(), y=b.getBoundingClientRect(); return {same:Math.abs(x.top-y.top)<2, w:[x.width,y.width]}})()`);
         check(`04 ${tag}: Ahora no / Activar on one row`, row.same, JSON.stringify(row.w.map(Math.round)));
@@ -172,6 +225,7 @@ for (const mode of ["steam", "native"]) {
         const u2 = unlockedOnlyWhenSettled([...smp, ...smp2.map((s) => ({ ...s, t: s.t + 1e5 }))]);
         const lastS = smp2[smp2.length - 1];
         check(`04 ${tag}: touch to the end and rest — enabled, only after it settled`, !lastS.dis && lastS.end && u2.ok, `st ${Math.round(lastS.st)}, ${JSON.stringify(u2)}`);
+        await afterTouchUnlock("04", tag, w, h, steam, "consent", L.on);
         await send("Emulation.setTouchEmulationEnabled", { enabled: false });
 
         // broken layouts: never enabled, handler refuses
@@ -213,7 +267,7 @@ for (const mode of ["steam", "native"]) {
       if (!pfits) {
         check(`27 ${tag}: start — first values, Investigar disabled, hint on screen above the bar`, (await disabled(L.research)) === true && m.more && m.hintShown && m.hintBottom <= m.vh - BAR);
         const lk = await look(L.research), lkf = await look(L.research, true);
-        check(`27 ${tag}: Investigar's locked look, also focused`, lk.bg === LOCKED && lkf.bg === LOCKED && /🔒/.test(lk.lock), JSON.stringify([lk.bg, lkf.bg]));
+        check(`27 ${tag}: Investigar's locked look with a visible lock, also focused`, lk.bg === LOCKED && lkf.bg === LOCKED && lk.lock && lkf.lock, JSON.stringify([lk.bg, lkf.bg, lk.lock]));
         await ev("__doc.querySelectorAll('.gpfocus').forEach(e=>e.classList.remove('gpfocus')); __doc.querySelector(\"[data-pf='1']\").classList.add('gpfocus')");
         const firstVisible = await ev(`(()=>{const b=__doc.querySelector('.aa-rs-scroll').getBoundingClientRect(), r=__doc.querySelector('.aa-rs-row').getBoundingClientRect(); return r.top>=b.top && r.bottom<=b.bottom})()`);
         check(`27 ${tag}: the first value is on screen at the start`, firstVisible);
@@ -237,6 +291,13 @@ for (const mode of ["steam", "native"]) {
         for (const y of [80, pmax, pmax, Math.max(0, pmax - 60), Math.max(0, pmax - 160)]) { await scrollTo(y); await sleep(16); }
         await sleep(SETTLED_MS);
         check(`27 ${tag}: fling past the end and back — Investigar stays disabled`, (await disabled(L.research)) === true);
+        await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+        await open("preview", lang, w, h, steam);
+        await touchSampled(w, L.research, 4);
+        const ok27 = await ev(`(()=>!(${btn(L.research)}.hasAttribute('disabled')||${btn(L.research)}.classList.contains('Disabled')))()`);
+        check(`27 ${tag}: touch to the note and rest — Investigar enabled`, ok27 === true);
+        await afterTouchUnlock("27", tag, w, h, steam, "preview", L.research);
+        await send("Emulation.setTouchEmulationEnabled", { enabled: false });
         await open("preview", lang, w, h, steam);
         await ev(`(()=>{const b=__doc.querySelector('.aa-rs-scroll'); b.style.maxHeight='none'; b.scrollTop=1e6; b.dispatchEvent(new Event('scroll'))})()`);
         await walk(16); await sleep(SETTLED_MS);
@@ -250,8 +311,8 @@ for (const mode of ["steam", "native"]) {
       // ---- 06 revoke and 23 delete: own styles, one row, Cancel first and focused
       for (const k of ["revoke", "delete"]) {
         await open(k, lang, w, h, steam);
-        const r = await ev(`(()=>{const d=__doc, bs=[...d.querySelectorAll('.aa-rs-btns button')].map(b=>b.getBoundingClientRect()); const f=d.querySelector('.gpfocus'); return {own:!!d.querySelector('.aa-rs-modal > style'), title:d.defaultView.getComputedStyle(d.querySelector('.aa-rs-mt')).fontSize, n:bs.length, row:bs.length===2&&Math.abs(bs[0].top-bs[1].top)<2, first:d.querySelector('.aa-rs-btns button').textContent.trim(), focus:f&&f.textContent.trim(), aboveBar:bs.every(b=>b.bottom<=d.defaultView.innerHeight-${BAR})}})()`);
-        check(`${k === "revoke" ? "06" : "23"} ${tag}: own styles, one row above the bar, Cancel first and focused`, r.own && r.title === "18px" && r.row && r.first === L.cancel && r.focus === L.cancel && r.aboveBar, JSON.stringify(r));
+        const r = await ev(`(()=>{const d=__doc, toggle=!!d.querySelector('.bm-toggle'), bs=[...d.querySelectorAll('.aa-rs-btns button')].map(b=>b.getBoundingClientRect()); const f=d.querySelector('.gpfocus'); return {own:!!d.querySelector('.aa-rs-modal > style'), title:d.defaultView.getComputedStyle(d.querySelector('.aa-rs-mt')).fontSize, n:bs.length, row:bs.length===2&&Math.abs(bs[0].top-bs[1].top)<2, first:d.querySelector('.aa-rs-btns button').textContent.trim(), focus:f&&f.textContent.trim(), active:d.activeElement&&d.activeElement.textContent.trim(), toggle, aboveBar:bs.every(b=>b.bottom<=d.defaultView.innerHeight-${BAR})}})()`);
+        check(`${k === "revoke" ? "06" : "23"} ${tag}: own styles, one row above the bar, Cancel first and focused`, r.own && r.title === "18px" && r.row && r.first === L.cancel && r.focus === L.cancel && r.active === L.cancel && (k !== "revoke" || r.toggle) && r.aboveBar, JSON.stringify(r));
         if (sz === "800" && mode === "steam") await shot(`${k === "revoke" ? "06-revoke" : "23-delete"}-${tag.replace(" ", "-")}`);
       }
     }

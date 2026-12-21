@@ -307,6 +307,15 @@ test("04/27 end only counts once the scrolling stood still (V2: a fling that pas
   ok(RS.SETTLE_MS >= 150 && RS.SAMPLE_MS >= 100, "long enough to outlast a fling's last frames");
 });
 
+test("04/27 V3: after unlocking, the reader's position holds unless the reader acts", () => {
+  const h = { at: 1000, pos: 372, focus: 0 };
+  ok(RS.holdPosition(h, { t: 1010, pos: 2, focus: 0, input: false }) === 372, "Steam's jump to the first part is undone");
+  ok(RS.holdPosition(h, { t: 1010, pos: 371, focus: 0, input: false }) === null, "a pixel is no jump");
+  ok(RS.holdPosition(h, { t: 1010, pos: 2, focus: 0, input: true }) === null, "a touch, wheel, pointer or key yields");
+  ok(RS.holdPosition(h, { t: 1010, pos: 2, focus: 1, input: false }) === null, "the pad moved the focus: its scroll stays");
+  ok(RS.holdPosition(h, { t: 1000 + RS.HOLD_MS + 1, pos: 2, focus: 0, input: false }) === null, "only right after unlocking");
+});
+
 test("U3 dialogs carry their own styles and guard their handlers (static check of researchui.tsx)", () => {
   const src = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
   const panelCss = src.slice(src.indexOf("export const RS_CSS"));
@@ -334,6 +343,16 @@ test("U3 dialogs carry their own styles and guard their handlers (static check o
     ok(css.includes(sel), `locked look covers ${sel}`);
   ok(css.indexOf(".aa-rs-locked") > css.indexOf(".aa-primary.gpfocus"), "the locked look comes after the focused primary (wins at equal specificity)");
   ok(/const seen = \(\) => latched\.current &&/.test(src), "a handler never unlocks by itself: it only reads what settled");
+  // V3: Steam's button rules hide ::before; the lock is content of the button
+  ok(!/aa-rs-locked::before/.test(css) && src.includes('{!e.end && <Lock />}'), "the lock is drawn inside the button, not by ::before");
+  ok((src.match(/\{!e\.end && <Lock \/>\}/g) || []).length === 2, "both Turn on and Research carry it");
+  ok(/latched\.current = true;\n\s+hold\(el\.scrollTop\);/.test(src), "unlocking holds the reader's position");
+  ok(!/\.focus\(/.test(src.slice(src.indexOf("const hold ="), src.indexOf("// every scroll, focus move"))), "the hold never moves the focus");
+  for (const k of ["touchmove", "pointermove", "vgp_onbuttondown"]) ok(src.includes(`"${k}"`), `the hold yields to ${k}`);
+  for (const name of ["RevokeModal", "ConfirmDelete"]) {
+    const body = src.slice(src.indexOf(`function ${name}(`));
+    ok(body.slice(0, body.indexOf("\n}\n")).includes("<Btns first>"), `${name}: the buttons' row asks for the focus (not only a nested button)`);
+  }
   ok(src.includes("calc(100vh - 250px)"), "the box leaves room for the hint and Steam's bar");
   ok(/gen\.current !== g\) return;/.test(src) && /return true;\n    gen\.current\+\+;/.test(src), "a movement after the first sample voids the second");
   const tick = Number((src.match(/id = w\.setTimeout\(tick, (\d+)\)/) || [])[1]);

@@ -30,6 +30,9 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
   bottom bar over the window. "Turn on" and "Research" now have their own locked look (also focused), the dialogs end
   above the bar, 06 opens on Cancel, and the end only counts once the scrolling stood still (a fling that passes it
   and bounces back unlocks nothing).
+- V3 on the ROG Ally X ([V3.md](V3.md)): locked look, hint above the bar and the settled-end gate held on the device.
+  Fixed after it: the lock is drawn inside the button (Steam hides `::before`), the box keeps the reader's position
+  when a touch read unlocks (Steam scrolled back to the first part), and 06 opens on Cancel through the buttons' row.
 - Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
   newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
   never brings back a previous state, and a load of another game never invalidates it. A research event makes one
