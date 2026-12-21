@@ -3380,7 +3380,8 @@ class Plugin:
             mode, note = "manual", "profile_not_ours"
         return {"ok": True, "why": None, "note": note, "owner": owner, "mode": mode,
                 "graphics": "readable" if g.get("state") == "confirmed" and g.get("print") else "opaque",
-                "range": [lo, hi], "step": step}
+                "range": [lo, hi], "step": step,
+                "current": port.read(appid)}  # read only: the panel's suggestion for the second limit
 
     def _trial_helper_write(self, appid: int, msg: dict) -> dict:
         """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
@@ -3503,7 +3504,8 @@ class Plugin:
             rec.pop("varied", None)
         if ses.get("power_user") and ses.get("power_user_before"):
             rec.pop("power_user", None)  # changed by the player before the window: not while measuring
-        out.update(limit=rt.get("limit"), at=rec.get("at"), win_min=win["min"], ctx=ses.get("trial_cctx"))
+        out.update(limit=rt.get("limit"), at=rec.get("at"), win_min=win["min"], ctx=ses.get("trial_cctx"),
+                   fps=rec.get("fps"), w=rec.get("w"))  # the window's, for the panel
         return out
 
     def _trial_judge(self, appid: int, rec: dict, out: dict) -> dict:

@@ -210,7 +210,7 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
         return out
     conf = "low" if "low" in (power_ok(a)[2], power_ok(b)[2]) else "high"
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
-    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]],
+    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
                reached=[a["fps"] >= a["target"] * REACHED, b["fps"] >= b["target"] * REACHED])
     return out

@@ -58,7 +58,9 @@ for the rest it reads the game's own settings file and learns its options on you
   target it does reach.
 - **In-game warnings**: FPS below the target for a few minutes (the panel then shows what to change), high
   temperature or low battery.
-- **Measure**: FPS against your target, power draw and temperature of every session, and estimated battery life.
+- **Measure**: FPS against your target, power draw and temperature of every session, and estimated battery life. It can
+  also compare two power limits in the same scene: SweetSpot lowers the game's limit for one session only and checks
+  yours is back afterwards.
 - **Compatibility**: recommended Proton version and launch options, and a warning when a Proton version makes the game crash.
 - **Your games at a glance**: every game's state in the panel, and a label on each game's page.
 - **English and Spanish**, following Steam's language.

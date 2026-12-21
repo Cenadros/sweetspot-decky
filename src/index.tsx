@@ -47,6 +47,7 @@ import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
+import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
   FaCheck,
   FaChevronDown,
@@ -528,6 +529,8 @@ function Content() {
   };
 
   const qamVisible = useQuickAccessVisible();
+  // the controlled trial (block U2.3): its header chip, the Measure card and a refused restore's notice
+  const tr = useTrial(appid ?? 0, qamVisible && !!appid, !!info?.running);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
@@ -1074,20 +1077,29 @@ function Content() {
 
   return (
     <div className="aa-root">
-      <style>{CSS + CAPS_CSS}</style>
+      <style>{CSS + CAPS_CSS + TRIAL_CSS}</style>
 
       <div className="aa-head">
         <div className="aa-title">{appName(appid)}</div>
         <div className="aa-chips">
           <Chip tone="muted">{toolLabel(details.compat)}</Chip>
           {tier && <Chip tone="gold">ProtonDB {TIER_LABEL[tier] ?? tier}</Chip>}
-          <Chip tone={stateChip[1]}>{stateChip[0]}</Chip>
+          {tab === "medir" && tr.m?.chip ? (
+            <Chip tone={tr.m.chip.tone}>{tt(tr.m.chip, appName(appid))}</Chip>
+          ) : (
+            <Chip tone={stateChip[1]}>{stateChip[0]}</Chip>
+          )}
         </div>
-        {stateLine && <div className="aa-state-line">{stateLine}</div>}
+        {tab === "medir" && tr.m?.line ? (
+          <div className="aa-state-line">{tt(tr.m.line, appName(appid))}</div>
+        ) : (
+          stateLine && <div className="aa-state-line">{stateLine}</div>
+        )}
       </div>
 
       <Tabs tab={tab} setTab={setTab} marks={tabMarks} />
       <UpdateCard />
+      {tab !== "medir" && <TrialNotice tr={tr} game={appName(appid)} onOpen={() => setTab("medir")} />}
 
       {tab === "perfil" && (
         <>
@@ -1418,6 +1430,8 @@ function Content() {
           fps={recFps}
           active={qamVisible}
           onCompat={() => setTab("juego")}
+          tr={tr}
+          running={!!info.running}
         />
       )}
 
@@ -2140,8 +2154,11 @@ const deltaText = (d: number) => (d < 0 ? t("m3.less", { n: watts(-d) }) : d > 0
 type MView = { kind: "ses"; id: string } | { kind: "cmp"; id: string } | null;
 
 function MeasureTab({
-  appid, goal, goalLabel, fps, active, onCompat,
-}: { appid: number; goal: string; goalLabel: string; fps: number | null; active: boolean; onCompat: () => void }) {
+  appid, goal, goalLabel, fps, active, onCompat, tr, running = false,
+}: {
+  appid: number; goal: string; goalLabel: string; fps: number | null; active: boolean; onCompat: () => void;
+  tr?: Trial; running?: boolean;
+}) {
   const key = M.viewKey(appid, goal, fps);
   const [ses, setSes] = useState<M.Slot<MeasureSessions> | null>(null);
   const [evd, setEvd] = useState<M.Slot<MeasureEvidence> | null>(null);
@@ -2202,12 +2219,15 @@ function MeasureTab({
   }
   if (s.err || !s.d) {
     return (
-      <div className="aa-card aa-pane aa-m3-warnb">
-        <div className="aa-sub">{t("m3.err.title")}</div>
-        <div className="aa-note">{t("m3.err.body")}</div>
-        <DialogButton className="aa-secondary" onClick={() => { setSes(null); loadSes(); loadEv(); }}>
-          {t("m3.retry")}
-        </DialogButton>
+      <div className="aa-m3">
+        {tr && <TrialCard appid={appid} game={appName(appid)} tr={tr} running={running} place="top" />}
+        <div className="aa-card aa-pane aa-m3-warnb">
+          <div className="aa-sub">{t("m3.err.title")}</div>
+          <div className="aa-note">{t("m3.err.body")}</div>
+          <DialogButton className="aa-secondary" onClick={() => { setSes(null); loadSes(); loadEv(); }}>
+            {t("m3.retry")}
+          </DialogButton>
+        </div>
       </div>
     );
   }
@@ -2215,7 +2235,8 @@ function MeasureTab({
   const hist = d.history ?? [];
   const grp = d.group ?? null;
   // a session being played is only shown while it is being followed: never frozen from an old answer
-  const live = s.stale ? null : d.live ?? null;
+  // (a trial's session has its own card with its valid time: never two cards for the same game being played)
+  const live = s.stale || tr?.data?.trial?.live ? null : d.live ?? null;
   const pct = grp?.reach_pct ?? 97;
   // only comparisons of sessions in this answer's history (the two answers can come from different moments)
   const observed = M.linked(e?.d?.observed ?? [], hist, d.sids);
@@ -2348,6 +2369,7 @@ function MeasureTab({
           <DialogButton className="aa-secondary" onClick={() => { loadSes(); loadEv(); }}>{t("m3.retry")}</DialogButton>
         </div>
       )}
+      {tr && <TrialCard appid={appid} game={appName(appid)} tr={tr} running={running} place="top" />}
       {live && (
         <div className="aa-card aa-pane">
           <div className="aa-goal-h">
@@ -2524,6 +2546,7 @@ function MeasureTab({
           })}
         </div>
       )}
+      {tr && <TrialCard appid={appid} game={appName(appid)} tr={tr} running={running} place="bottom" />}
     </div>
   );
 }
@@ -2856,7 +2879,13 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } catch {}
     return;
   }
-  if (kind === "trial") return; // the trial's notices: shown by its screens (block U2.3)
+  if (kind === "trial") {
+    // the trial's notices (block U2.3): its screens reload, a few are also a toast
+    try {
+      trialEvent(appid, JSON.parse(detail));
+    } catch {}
+    return;
+  }
   const name = appName(appid);
   if (kind === "notice") {
     // At launch (first time: getting to know it; later: goal and state) and after the first close

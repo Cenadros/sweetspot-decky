@@ -1,0 +1,1872 @@
+{
+ "rog_ally_x": [
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "offer",
+   "store_ok": true,
+   "trial": null
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "opaque",
+    "mode": "manual",
+    "note": "profile_not_ours",
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "offer_unmanaged",
+   "store_ok": true,
+   "trial": null
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "armed_1",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": null,
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "armed_1",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "session_1_warmup",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": {
+     "cut": null,
+     "limit": null,
+     "moved": false,
+     "n": 1,
+     "needed_s": 600,
+     "started": false,
+     "valid_s": 0
+    },
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "active_1",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": 15,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "session_1_valid_3min",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": {
+     "cut": null,
+     "limit": 15,
+     "moved": false,
+     "n": 1,
+     "needed_s": 600,
+     "started": true,
+     "valid_s": 190
+    },
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "active_1",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "ready_2",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "ready_2",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "armed_2",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "armed_2",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": 13,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "applying",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": {
+     "cut": null,
+     "limit": null,
+     "moved": false,
+     "n": 2,
+     "needed_s": 600,
+     "started": false,
+     "valid_s": 0
+    },
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "applying",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": 13,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "session_2_valid",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": {
+     "cut": null,
+     "limit": 13,
+     "moved": false,
+     "n": 2,
+     "needed_s": 600,
+     "started": true,
+     "valid_s": 130
+    },
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "active_2",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "restore_on_launch",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": "launch"
+    },
+    "result": {
+     "comparable": true,
+     "confidence": "high",
+     "delta_fps": 0.0,
+     "delta_w": -1.5,
+     "fps": [
+      40.0,
+      40.0
+     ],
+     "limit": [
+      15,
+      13
+     ],
+     "low": [
+      35.0,
+      35.0
+     ],
+     "reached": [
+      true,
+      true
+     ],
+     "trace": {
+      "a": "2026-12-20 18:05",
+      "b": "2026-12-21 19:40",
+      "context": {
+       "build": null,
+       "fps_limit": {
+        "source": "confirmed",
+        "value": 40
+       },
+       "goal": "bateria",
+       "graphics": "0ab2d725db1a6b5b",
+       "plugged": false,
+       "source": "steam",
+       "target": 40,
+       "trial": "TRIAL"
+      },
+      "window_min": 12
+     },
+     "w": [
+      11.0,
+      9.5
+     ],
+     "why": []
+    },
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "at": "2026-12-20 18:05",
+     "fps": 40.0,
+     "limit": 13,
+     "ok": true,
+     "sid": "SID",
+     "w": 9.5,
+     "why": null,
+     "win_min": 12
+    },
+    "state": "restore_on_launch",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "result",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": "restored",
+     "value": 15,
+     "why": null
+    },
+    "result": {
+     "comparable": true,
+     "confidence": "high",
+     "delta_fps": 0.0,
+     "delta_w": -1.5,
+     "fps": [
+      40.0,
+      40.0
+     ],
+     "limit": [
+      15,
+      13
+     ],
+     "low": [
+      35.0,
+      35.0
+     ],
+     "reached": [
+      true,
+      true
+     ],
+     "trace": {
+      "a": "2026-12-20 18:05",
+      "b": "2026-12-21 19:40",
+      "context": {
+       "build": null,
+       "fps_limit": {
+        "source": "confirmed",
+        "value": 40
+       },
+       "goal": "bateria",
+       "graphics": "0ab2d725db1a6b5b",
+       "plugged": false,
+       "source": "steam",
+       "target": 40,
+       "trial": "TRIAL"
+      },
+      "window_min": 12
+     },
+     "w": [
+      11.0,
+      9.5
+     ],
+     "why": []
+    },
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "at": "2026-12-20 18:05",
+     "fps": 40.0,
+     "limit": 13,
+     "ok": true,
+     "sid": "SID",
+     "w": 9.5,
+     "why": null,
+     "win_min": 12
+    },
+    "state": "done",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "after_power_off",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": "launch"
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "ok": false,
+     "why": "cut"
+    },
+    "state": "restore_on_launch",
+    "why": "cut"
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "recovered",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": {
+     "original": 15,
+     "result": "restored",
+     "value": 15,
+     "verified": 15
+    },
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "ok": false,
+     "why": "cut"
+    },
+    "state": "ready_2",
+    "why": "cut"
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "cancelled",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": {
+     "original": 15,
+     "result": "restored",
+     "value": 15,
+     "verified": 15
+    },
+    "limit_a": 15,
+    "limit_b": 13,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 40
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 40
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "ok": false,
+     "why": "cut"
+    },
+    "state": "cancelled",
+    "why": "cut"
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     8,
+     30
+    ],
+    "step": 2,
+    "why": null
+   },
+   "step": "session_1_short",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": null,
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "ready_1",
+    "why": "short"
+   }
+  }
+ ],
+ "steam_deck_lcd": [
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "offer",
+   "store_ok": true,
+   "trial": null
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "opaque",
+    "mode": "manual",
+    "note": "profile_not_ours",
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "offer_unmanaged",
+   "store_ok": true,
+   "trial": null
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "armed_1",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": null,
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "armed_1",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "session_1_warmup",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": {
+     "cut": null,
+     "limit": null,
+     "moved": false,
+     "n": 1,
+     "needed_s": 600,
+     "started": false,
+     "valid_s": 0
+    },
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "active_1",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": 15,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "session_1_valid_3min",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": {
+     "cut": null,
+     "limit": 15,
+     "moved": false,
+     "n": 1,
+     "needed_s": 600,
+     "started": true,
+     "valid_s": 190
+    },
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "active_1",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "ready_2",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "ready_2",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "armed_2",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "armed_2",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": 14,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "applying",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": {
+     "cut": null,
+     "limit": null,
+     "moved": false,
+     "n": 2,
+     "needed_s": 600,
+     "started": false,
+     "valid_s": 0
+    },
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "applying",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": 14,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "session_2_valid",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": {
+     "cut": null,
+     "limit": 14,
+     "moved": false,
+     "n": 2,
+     "needed_s": 600,
+     "started": true,
+     "valid_s": 130
+    },
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": null,
+    "state": "active_2",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "restore_on_launch",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": "launch"
+    },
+    "result": {
+     "comparable": true,
+     "confidence": "high",
+     "delta_fps": 0.0,
+     "delta_w": -1.5,
+     "fps": [
+      40.0,
+      40.0
+     ],
+     "limit": [
+      15,
+      14
+     ],
+     "low": [
+      35.0,
+      35.0
+     ],
+     "reached": [
+      true,
+      true
+     ],
+     "trace": {
+      "a": "2026-12-20 18:05",
+      "b": "2026-12-21 19:40",
+      "context": {
+       "build": null,
+       "fps_limit": {
+        "source": "confirmed",
+        "value": 30
+       },
+       "goal": "bateria",
+       "graphics": "0ab2d725db1a6b5b",
+       "plugged": false,
+       "source": "steam",
+       "target": 30,
+       "trial": "TRIAL"
+      },
+      "window_min": 12
+     },
+     "w": [
+      11.0,
+      9.5
+     ],
+     "why": []
+    },
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "at": "2026-12-20 18:05",
+     "fps": 40.0,
+     "limit": 14,
+     "ok": true,
+     "sid": "SID",
+     "w": 9.5,
+     "why": null,
+     "win_min": 12
+    },
+    "state": "restore_on_launch",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "result",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": "restored",
+     "value": 15,
+     "why": null
+    },
+    "result": {
+     "comparable": true,
+     "confidence": "high",
+     "delta_fps": 0.0,
+     "delta_w": -1.5,
+     "fps": [
+      40.0,
+      40.0
+     ],
+     "limit": [
+      15,
+      14
+     ],
+     "low": [
+      35.0,
+      35.0
+     ],
+     "reached": [
+      true,
+      true
+     ],
+     "trace": {
+      "a": "2026-12-20 18:05",
+      "b": "2026-12-21 19:40",
+      "context": {
+       "build": null,
+       "fps_limit": {
+        "source": "confirmed",
+        "value": 30
+       },
+       "goal": "bateria",
+       "graphics": "0ab2d725db1a6b5b",
+       "plugged": false,
+       "source": "steam",
+       "target": 30,
+       "trial": "TRIAL"
+      },
+      "window_min": 12
+     },
+     "w": [
+      11.0,
+      9.5
+     ],
+     "why": []
+    },
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "at": "2026-12-20 18:05",
+     "fps": 40.0,
+     "limit": 14,
+     "ok": true,
+     "sid": "SID",
+     "w": 9.5,
+     "why": null,
+     "win_min": 12
+    },
+    "state": "done",
+    "why": null
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "after_power_off",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": 15,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": "launch"
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "ok": false,
+     "why": "cut"
+    },
+    "state": "restore_on_launch",
+    "why": "cut"
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "recovered",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": {
+     "original": 15,
+     "result": "restored",
+     "value": 15,
+     "verified": 15
+    },
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "ok": false,
+     "why": "cut"
+    },
+    "state": "ready_2",
+    "why": "cut"
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "cancelled",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": {
+     "original": 15,
+     "result": "restored",
+     "value": 15,
+     "verified": 15
+    },
+    "limit_a": 15,
+    "limit_b": 14,
+    "live": null,
+    "mode": "auto",
+    "next_session": 2,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": {
+     "at": "2026-12-20 18:05",
+     "ctx": {
+      "build": null,
+      "fps_limit": {
+       "source": "confirmed",
+       "value": 30
+      },
+      "goal": "bateria",
+      "source": "steam",
+      "target": 30
+     },
+     "fps": 40.0,
+     "limit": 15,
+     "sid": "SID",
+     "w": 11.0,
+     "win_min": 14
+    },
+    "session_b": {
+     "ok": false,
+     "why": "cut"
+    },
+    "state": "cancelled",
+    "why": "cut"
+   }
+  },
+  {
+   "offer": {
+    "current": null,
+    "graphics": "readable",
+    "mode": "auto",
+    "note": null,
+    "ok": true,
+    "owner": "steam",
+    "range": [
+     3,
+     15
+    ],
+    "step": 1,
+    "why": null
+   },
+   "step": "session_1_short",
+   "store_ok": true,
+   "trial": {
+    "confidence": "high",
+    "expires": "TS",
+    "graphics": "readable",
+    "id": "ID",
+    "last_restore": null,
+    "limit_a": null,
+    "limit_b": null,
+    "live": null,
+    "mode": "auto",
+    "next_session": 1,
+    "original": null,
+    "remind": false,
+    "restore": {
+     "auto_stopped": false,
+     "refused": 0,
+     "result": null,
+     "value": null,
+     "why": null
+    },
+    "result": null,
+    "scene": null,
+    "session_a": null,
+    "session_b": null,
+    "state": "ready_1",
+    "why": "short"
+   }
+  }
+ ]
+}

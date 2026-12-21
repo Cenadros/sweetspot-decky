@@ -551,7 +551,7 @@ class Engine:
             st, n = rec["state"], rt["n"]
             if n == 1 and st == "active_1":
                 if ses and ses.get("ok"):
-                    rec["session_a"] = {k: ses.get(k) for k in ("at", "sid", "limit", "ctx", "win_min")}
+                    rec["session_a"] = {k: ses.get(k) for k in ("at", "sid", "limit", "ctx", "win_min", "fps", "w")}
                     rec["limit_a"] = ses["limit"]
                     rec["expires"] = int(self.now()) + VALID_S
                     lo, _, step = self.port.limits()
@@ -570,7 +570,7 @@ class Engine:
                 self._recover(rec, f"close:{rt['trigger']}")
             elif n == 2 and st in ("armed_2", "applying", "active_2"):
                 ok = bool(ses and ses.get("ok")) and not rt.get("cut")
-                rec["session_b"] = {k: (ses or {}).get(k) for k in ("at", "sid", "limit", "win_min")}
+                rec["session_b"] = {k: (ses or {}).get(k) for k in ("at", "sid", "limit", "win_min", "fps", "w")}
                 rec["session_b"].update(ok=ok, why=None if ok else ((ses or {}).get("why") or rt.get("cut")))
                 if ok:
                     rec["result"] = ses.get("result")
