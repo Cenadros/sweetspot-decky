@@ -102,7 +102,7 @@ Per component SweetSpot can change (graphics, power limit, FPS limit):
   proof.
 - **`verdict` is decided by block 01**, not in U1. U1 only prepares the field: while there's no rule for "enough
   evidence", `verdict` is `null`, `evidence` says what's missing (`no_session_yet`, `not_enough_sessions`,
-  `no_fps_metric`), and the states stay honest: "Applied · pending check". One five-minute session never makes a game
+  `no_fps_metric`), and the states stay honest: "Applied · not checked". One five-minute session never makes a game
   optimized.
 - Consequence to accept: until block 01 lands, no game shows "Optimized" or "Goal not reached" in a release; the
   screens with them show where U1 leaves room for that evidence.
@@ -114,19 +114,22 @@ as lines under the state (what was applied, what's pending, what failed, the per
 
 | # | State | Holds when |
 |---|---|---|
-| 1 | **Sin funciones disponibles** (no functions available) | every capability is checked and none can change or measure anything |
-| 2 | **Por comprobar** (being checked) | no capability is checked yet (all `null`) |
-| 3 | **Aplicación incompleta** (incomplete application) | the last operation left a component unapplied or failed |
-| 4 | **Objetivo no alcanzado** (goal not reached) | `verdict` = misses (block 01), at the current goal and configuration |
-| 5 | **Mejora disponible** (improvement available) | what was learned changed the recommendation |
-| 6 | **No optimizado** (not optimized) | a component SweetSpot can change differs from the recommendation |
-| 7 | **Solo medición** (measure only) | nothing SweetSpot can change; at least one metric can be measured |
-| 8 | **Aplicado · pendiente de comprobar** / **Ya configurado · pendiente de comprobar** | every changeable component matches; `verdict` null |
+| 1 | **Analizando** (analysing) | no capability is checked yet (all `null`) |
+| 2 | **Sin funciones disponibles** (no functions available) | checked: nothing can be changed, and measuring is known to be impossible on this device |
+| 3 | **Aplicación incompleta** (incomplete application) | the last operation left a component unapplied; cleared by a successful retry, or when that component stops being changeable |
+| 4 | **Mejora disponible** (improvement available) | what was learned changed the recommendation |
+| 5 | **No optimizado** (not optimized) | a component SweetSpot can change differs from the recommendation. A value the player set on purpose, or another plugin owns, is `external` and never counts here |
+| 6 | **Objetivo no alcanzado** (goal not reached) | `verdict` = misses (block 01), from sessions at the current goal, context and configuration |
+| 7 | **Solo medición** (measure only) | nothing SweetSpot can change; measuring is ready **or not known yet** |
+| 8 | **Aplicado · sin comprobar** / **Ya configurado · sin comprobar** | every changeable component matches; `verdict` null |
 | 9 | **Optimizado** (optimized) | every changeable component matches and `verdict` = meets |
 
-Why this order: a failure needs attention before anything else; a measured miss outranks a recommendation that was
-never tested; something left to apply comes before reporting what's already right; "optimized" is the last word, only
-when nothing contradicts it. "Partly optimized" is gone: the line under the state names exactly what was applied
+Why this order: while nothing is known, say so; a failure needs attention first; anything left to apply comes before
+judging performance, so a game measured before SweetSpot applied anything is "not optimized" (with the measurement as a
+line), never "goal not reached"; a measured miss outranks "pending"; "optimized" is the last word, only when nothing
+contradicts it. Evidence belongs to one goal, context and configuration: changing any of them sends the game back to
+"pending" until new sessions say otherwise. A check that fails outside an operation (Steam not answering) makes that
+capability `failed` for the line under the state and `null` for the state itself. "Partly optimized" is gone: the line under the state names exactly what was applied
 ("Applied: graphics (13), power limit and FPS limit"; "Applied: FPS limit. Power is managed by Panel de Control").
 
 Rules:
@@ -173,13 +176,13 @@ session. **Optimal** column with a tag: *estimated* or *verified*.
 ## Screens (canvas page "v15 · capacidades (U1, rev. 2)"; images in design/u1/)
 
 1. **New game, before its first launch**: graphics pending (`open_once`); "Apply power and FPS"; measuring unknown.
-2. **Applied · pending check**: everything applied, no sessions yet.
+2. **Applied · not checked**: everything applied, no sessions yet.
 3. **Optimized**: applied and verified by four sessions (verdict from block 01).
 4. **Graphics by hand, goal met through power and FPS**: graphics read only, optimized anyway.
 5. **Everything applied, goal not reached**: 48 of 60 FPS at full power; executable choices, nothing changed alone.
 6. **Measures FPS but not watts**: power and APU watts unavailable; FPS, stability and battery shown.
 7. **Capabilities still unknown**: being checked; the goal can be set meanwhile.
-8. **Already matches before any change**: "Already configured · pending check"; nothing written.
+8. **Already matches before any change**: "Already configured · not checked"; nothing written.
 9. **Non-Steam shortcut**: graphics and power applied, no FPS limit, with the reason.
 10. **Graphics to learn, power owned by another plugin**: numbered Learn steps; Panel de Control introduced.
 11. **Measure only**: goal picker kept; advice leads with what the player can do.
@@ -194,6 +197,13 @@ session. **Optimal** column with a tag: *estimated* or *verified*.
   a power limit another plugin owns; "4 changes" read as already made; "Optimized" looked the same before and after
   checking; the capability card was too long; the read-only screen had raw values and unclear steps; the
   measure-only advice led with what the player can't do.
+- Blind review, round 3 (the 15 images only), applied: a game measured before any change came out as "goal not
+  reached"; "nothing changeable, measuring not known yet" fell through to "pending"; "Por comprobar" clashed with
+  "pendiente de comprobar" (now "Analizando" and "sin comprobar"); "no functions" blamed the device for measuring
+  before any session showed it; the Learn action sat below the fold; a missing graphics file was "no" on one screen and
+  "pending" on another (a file not created yet is always pending); the incomplete application was red for a benign
+  cause (now amber, with "look for the file again"); the battery unit differed between screens; "improvement
+  available" had no example in the list.
 - Owner and Codex, round 2, applied here: the three dimensions; Optimized only with performance evidence and without
   requiring graphics; new states (goal not reached, incomplete application, no functions available, applied · pending
   check); independent measurements; one decision place in the backend with frontend observations and `null`; the
@@ -205,7 +215,7 @@ The module is tested from tables of fictional cases, profiles off, empty history
 capability absent, `null`, read only, pending, external, failed; non-Steam game, game without a file, unchecked
 adapter, quick title change. Required: a binary game with an FPS reader is "Measure only"; a device with FPS but no
 watts still measures FPS; a shortcut with an editable file applies graphics without an FPS limit; a game with no
-capabilities is never optimized; full configuration with `verdict` null is "Applied · pending check", with `misses`
+capabilities is never optimized; full configuration with `verdict` null is "Applied · not checked", with `misses`
 "Goal not reached", with `meets` "Optimized"; graphics by hand plus `meets` is "Optimized"; every pair of states in
 the precedence table resolves to the higher one. The known defects `can_apply_means_the_file_exists` and
 `power_context_without_graphics` (part) become required.
