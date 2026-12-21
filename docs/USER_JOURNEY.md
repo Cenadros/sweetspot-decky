@@ -14,7 +14,7 @@ the one GeForce Experience uses:
 
 - **SweetSpot shows, the player applies.** One table: the player's settings next to the optimal ones. One state:
   optimized or not. One button: Optimize. SweetSpot never changes anything on its own.
-- **The player decides two things: a priority** (Battery, Balanced or Image) **and an FPS target**. SweetSpot decides
+- **The player decides two things: a priority** (Battery, Balanced or Quality) **and an FPS target**. SweetSpot decides
   the graphics, the watts and the FPS limit that reach them.
 - **It works for any game**, learning on the player's device. Checking games one by one doesn't scale: the community
   won't have the games we have.
@@ -35,13 +35,13 @@ the one GeForce Experience uses:
 
 - **Goal**: the game's **priority** and **FPS target** together, written "Balanced · 60 FPS". Both are chosen per game
   and remembered for that game only (see [FPS target and priority](#fps-target-and-priority)):
-  - **Priority**: *Battery* (fewest watts at your FPS), *Balanced* (a better image, still few watts) or *Image* (the
+  - **Priority**: *Battery* (fewest watts at your FPS), *Balanced* (a better image, still few watts) or *Quality* (the
     best image at your FPS). It says where the room left at that FPS goes: fewer watts or more graphics.
   - **FPS target**: any whole number from 20 to the screen's refresh rate, one per game. Until the player picks one
-    it is **Auto** and follows the priority: Battery 40, Balanced and Image 60 (screens under 90 Hz: 30 and 40).
+    it is **Auto** and follows the priority: Battery 40, Balanced and Quality 60 (screens under 90 Hz: 30 and 40).
 
   Until Dec 17 each goal came with its own FPS target (a ladder step; the backend could store another one per goal,
-  but the panel never offered it). The old Quality goal is now the Image priority.
+  but the panel never offered it). The priority keeps the old goal's name, Quality.
 - **Optimal settings**: SweetSpot's recommendation for this game, this device and this goal: each graphics setting,
   the power limit and the FPS limit.
 - **Optimized**: every row SweetSpot knows how to optimize matches the optimal settings. Otherwise **not optimized**.
@@ -69,7 +69,7 @@ the one GeForce Experience uses:
 
    ```
    Spider-Man                                   Not optimized
-   Priority:  (•) Battery   ( ) Balanced   ( ) Image
+   Priority:  (•) Battery   ( ) Balanced   ( ) Quality
    Automatic FPS  [on]   40 FPS, from the priority
                                                  Yours       Optimal
    Texture quality                               High        High       ✓
@@ -84,7 +84,7 @@ the one GeForce Experience uses:
    ```
 
    - **The goal**: the first time, the priority is preselected from the situation (on battery: Battery; plugged in:
-     Image) and the FPS target follows it. After that, the game's own priority and FPS are remembered and win;
+     Quality) and the FPS target follows it. After that, the game's own priority and FPS are remembered and win;
      plugging in or unplugging never changes them, nor the state. Changing either recomputes the "Optimal" column at
      once.
    - **Battery hours** are shown only once a session has been measured ("about 3 h, measured").
@@ -177,7 +177,7 @@ order:
 What makes the difference on these devices is known by the type of setting, not by the game, and setting names nearly
 always say their type:
 
-| Type (name contains) | Cost on a handheld | Visible | Starting value for Battery / Balanced / Image |
+| Type (name contains) | Cost on a handheld | Visible | Starting value for Battery / Balanced / Quality |
 |---|---|---|---|
 | Ray tracing | Very high | Medium | Off / Off / Off |
 | Shadows, global illumination, volumetrics, fog | High | Medium | Lowest / Low / Medium |
@@ -304,19 +304,19 @@ step).
 |---|---|---|---|
 | Battery | lowest | fewer watts; graphics up only at the device's lowest power | the Battery column |
 | Balanced | low | graphics up first, then fewer watts | the cost table's **Medium** for each setting |
-| Image | medium | graphics up first; fewer watts only when graphics reach their ceiling | each setting's highest |
+| Quality | medium | graphics up first; fewer watts only when graphics reach their ceiling | each setting's highest |
 
 So the three differ after learning too: Battery saves every watt it can, Balanced spends spare room on the image up
-to Medium and then saves watts, Image spends it all on the image. "Graphics up" raises the cheapest visible setting
+to Medium and then saves watts, Quality spends it all on the image. "Graphics up" raises the cheapest visible setting
 first (bottom of the cost table), as today. The ceiling never includes ray tracing or the taste rows (motion blur
 and the others stay Off), and textures stay as in the cost table; settings SweetSpot doesn't know aren't counted.
-When Balanced or Image miss the target after raising graphics, the last setting raised goes back first, before the
+When Balanced or Quality miss the target after raising graphics, the last setting raised goes back first, before the
 power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
 
 **The FPS target.**
 - Any whole number from 20 to the screen's refresh rate, **one per game** (not per priority). Steam's per-game FPS
   limit applies it, as today.
-- **Automatic FPS** (on until the player turns it off): it follows the priority (Battery 40, Balanced and Image 60;
+- **Automatic FPS** (on until the player turns it off): it follows the priority (Battery 40, Balanced and Quality 60;
   screens under 90 Hz: 30 and 40), also when the priority changes. Off, the player's number stays when the priority
   changes. Turning it on again goes back. Taking a "can't reach" or "processor" offer sets the number (it's the
   player's choice).

@@ -42,6 +42,7 @@ import {
 import * as launchMerge from "./launch";
 import { LabResult, fpsWindows } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
+import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import {
@@ -120,6 +121,7 @@ const steamTdp = (dev: Device | null) => dev?.tdp_backend === "steam";
 
 interface GameInfo {
   appid: number;
+  eval?: Eval | null; // what SweetSpot can do here and the game's state, decided by the backend
   goal?: string;
   gfx_pending?: string | null;
   profile: Profile | null;
@@ -163,6 +165,12 @@ const setBackendLang = callable<[lang: string], string>("set_lang");
 const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
 type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
+// What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
+type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null; matches?: boolean; applied?: boolean };
+  fps_limit?: { matches: boolean } };
+const gameStateCall = callable<[appid: number, obs: Obs], Eval | null>("game_state");
+// What the panel applied itself (power and FPS limits): a failure stays shown until that part is applied
+const recordApply = callable<[appid: number, results: Record<string, { ok: boolean; reason?: string }>], boolean>("record_apply");
 const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_goal");
 // The game's FPS target (one per game); null: Automatic FPS, the priority's
 const setFpsTarget = callable<[appid: number, fps: number | null], boolean>("set_fps_target");
@@ -296,7 +304,8 @@ const learnFinish = callable<[appid: number], { ok: boolean; error?: string; fil
 const learnCancel = callable<[appid: number], { ok: boolean }>("learn_cancel");
 const gameStatus = callable<
   [appid: number],
-  { has_profile: boolean; last_applied: { preset: string; at: string; verified: number | null; total: number } | null }
+  { has_profile: boolean; last_applied: { preset: string; at: string; verified: number | null; total: number } | null;
+    eval?: Eval | null }
 >("game_status");
 interface EditorRow {
   key: string;
@@ -419,14 +428,19 @@ function Content() {
   const [nUnknown, setNUnknown] = useState(0);
   // The panel's state, sent to the backend for the library label, the game list and the launch notice
   const panelSent = useRef("");
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState } | null>(null);
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState; obs: Obs } | null>(null);
+  const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   useEffect(() => {
     if (!panelToSend) return;
     const k = JSON.stringify(panelToSend);
     if (k === panelSent.current) return;
     panelSent.current = k;
-    setPanelState(panelToSend.appid, panelToSend.s)
-      .then(() => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: panelToSend.appid })))
+    const id = panelToSend.appid;
+    Promise.all([setPanelState(id, panelToSend.s), gameStateCall(id, panelToSend.obs)])
+      .then(([, e]) => {
+        if (e && currentAppId() === id) setEv(e);
+        window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: id }));
+      })
       .catch(() => {});
   }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
@@ -499,6 +513,8 @@ function Content() {
     if (currentAppId() !== id) return; // arrived late: you are already on another game
     setDynamic(g.i18n);
     setInfo(g);
+    setEv(g.eval ?? null);
+    panelSent.current = ""; // the backend looks again with the panel's next observation
     if (!userPicked || fresh) {
       // The game's priority (remembered; the first time from the situation). An old "Performance" is Battery now.
       const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : g.goal === "rendimiento" ? "bateria" : "equilibrado") as PresetKey;
@@ -661,23 +677,49 @@ function Content() {
   };
   // Optimize: graphics (now if the game is closed, at its close if it's open), power limit and FPS limit, at once.
   // apply_graphics keeps a copy of the game's settings first.
+  // Only what the backend says can run now; the result names what was applied, what waits for the close and what failed
   const doOptimize = async () => {
     setBusy(true);
-    let queued = false;
+    const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
+      ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
+        ...(capTodo ? ["fps_limit"] : [])] as string[]);
+    const ok: string[] = [], bad: string[] = [], waits: string[] = [];
+    let why = "";
     try {
       await setGameGoal(appid, preset).catch(() => {});
-      if (info.can_apply_graphics && nChanged > 0) {
-        if (info.running) queued = await queueGraphics(appid, preset).catch(() => false);
+      if (parts.includes("graphics") && info.can_apply_graphics && nChanged > 0) {
+        if (info.running) (await queueGraphics(appid, preset).catch(() => false)) ? waits.push("graphics") : bad.push("graphics");
         else {
-          const r = await applyGraphics(appid, preset);
-          if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.error ?? t("toast.gfxFailed") });
+          const r = await applyGraphics(appid, preset).catch((e) => ({ ok: false, error: String(e) }));
+          if (r.ok) ok.push("graphics");
+          else {
+            bad.push("graphics");
+            why = r.error ?? t("toast.gfxFailed");
+          }
         }
       }
-      if (tdpTodo) await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
-      await doFpsCap(recFps);
+      const done: Record<string, { ok: boolean; reason?: string }> = {};
+      if (parts.includes("power") && tdpTodo) {
+        const r = await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
+        (r ? ok : bad).push("power");
+        done.power = r ? { ok: true } : { ok: false, reason: "rejected" };
+      }
+      if (parts.includes("fps_limit") && capOk) {
+        const r = await doFpsCap(recFps).then(() => true, () => false);
+        (r ? ok : bad).push("fps_limit");
+        done.fps_limit = r ? { ok: true } : { ok: false, reason: "rejected" };
+      }
+      if (Object.keys(done).length) await recordApply(appid, done).catch(() => {});
+      const game = appName(appid);
       toaster.toast({
         title: "SweetSpot",
-        body: t(queued ? "v8.toast.queued" : "v8.toast.optimized", { game: appName(appid), goal: PRESET_LABEL[preset] }),
+        body: bad.length && !ok.length && !waits.length
+          ? t("caps.result.none", { game, why: why || partList(bad) })
+          : bad.length
+          ? t("caps.result.partial", { game, ok: partList([...ok, ...waits]), bad: partList(bad) })
+          : waits.length && !ok.length
+          ? t("caps.result.queued", { game, parts: partList(waits) })
+          : t("caps.result.applied", { game, parts: partList([...ok, ...waits]) }),
       });
     } finally {
       setBusy(false);
@@ -846,11 +888,12 @@ function Content() {
     await reload(appid);
   };
 
-  const doSaveTdp = async (w: number, fps: number | null = null, quiet = false) => {
-    if (!pdc) return;
+  const doSaveTdp = async (w: number, fps: number | null = null, quiet = false): Promise<boolean> => {
+    if (!pdc) return false;
+    let ok = true;
     const what = fps ? t("tdp.what.auto", { fps }) : `${w} W`;
     if (pdc.running || pdc.native) {
-      const ok = fps ? await pdcWriteAuto(pdc.key, fps, w) : await pdcWriteTdp(pdc.key, w);
+      ok = fps ? await pdcWriteAuto(pdc.key, fps, w) : await pdcWriteTdp(pdc.key, w);
       if (ok) await setTdpPending(appid, null, null);
       if (!quiet || !ok)
         toaster.toast({
@@ -869,6 +912,7 @@ function Content() {
     }
     setTdpDraft(null);
     await reloadPdc(appid);
+    return ok;
   };
 
 
@@ -916,6 +960,9 @@ function Content() {
   const live = info.live?.kind === "fps" ? info.live : null;
   const stateChip: [string, Tone] = live && optimizedNow
     ? [t("v10.live.chip", { fps: live.target }), "warn"]
+    : ev
+    ? [stateLabel(ev.state.code) + (ev.state.code === "optimized" ? ` · ${PRESET_LABEL[preset]} ${recFps ?? ""}`.trimEnd() : ""),
+       ev.state.tone as Tone]
     : gManualOnly && !improve
     ? [t("v13.manual.chip"), "muted"] // never "Optimized": its graphics are up to the player
     : optimizedNow
@@ -926,7 +973,7 @@ function Content() {
     ? [t("v8.state.learning"), "info"]
     : gState === "learn"
     ? [t("v8.state.toLearn"), "info"]
-    : [t("v8.state.notOptimized"), "warn"];
+    : [t("v8.state.notOptimized"), "muted"];
   const knownText = nUnknown > 0 && nKnown > 0 ? t("v8.line.known", { k: nKnown, t: nKnown + nUnknown }) : "";
   // With one setting left, which one: easier than finding it in the table
   const oneTodo =
@@ -948,7 +995,10 @@ function Content() {
       ? sesNow.fps
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
-  const stateLine = optimizedNow
+  const stateLine = ev
+    ? [[PRESET_LABEL[preset], recFps ? `${recFps} FPS` : "", reachText].filter(Boolean).join(" · "), ...stateLines(ev)]
+        .filter(Boolean).join(" · ")
+    : optimizedNow
     ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
     : [
         oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
@@ -1000,18 +1050,27 @@ function Content() {
     await reload(appid);
   };
   const tabMarks: Partial<Record<TabKey, boolean>> = {
-    perfil: !optimizedNow && nTodo > 0,
+    perfil: ev ? !!optimizeLabel(ev) || ev.state.code === "incomplete" : !optimizedNow && nTodo > 0,
     medir: !!ses?.regress,
     juego: crashed || !!((p?.proton && !protonOk && !recMissing) || (recLaunch && !launchOk)),
   };
 
   // pdc data arrive after the game's: send once they're in (a stale value is replaced at the next look)
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState })))
-    setTimeout(() => setPanelToSend({ appid, s: panelState }), 0);
+  // What only the panel sees about the power limit; the backend decides the rest
+  const obs: Obs = {
+    power: !pdc
+      ? { backend: null }
+      : { backend: pdc.native ? pdc.backend ?? "helper" : "panel", writable: pdc.writable,
+          owner: !pdc.native && !pdc.writable ? "panel" : null,
+          ...(recTdp != null ? { matches: tdpOk, applied: tdpOk && !!pdc.own } : {}) },
+    ...(capOk ? { fps_limit: { matches: !capTodo } } : {}),
+  };
+  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState, obs })))
+    setTimeout(() => setPanelToSend({ appid, s: panelState, obs }), 0);
 
   return (
     <div className="aa-root">
-      <style>{CSS}</style>
+      <style>{CSS + CAPS_CSS}</style>
 
       <div className="aa-head">
         <div className="aa-title">{appName(appid)}</div>
@@ -1028,6 +1087,7 @@ function Content() {
 
       {tab === "perfil" && (
         <>
+          {ev && <CapsCard e={ev} open={open} setOpen={setOpen} />}
           <div className="aa-card aa-pane">
             <div className="aa-goal-h">
               <span className="aa-sub">{t("v8.goal.title")}</span>
@@ -1303,11 +1363,19 @@ function Content() {
             {recTdp == null && <div className="aa-note">{t("v8.power.unknown")}</div>}
           </div>
 
-          {!optimizedNow && (
+          {ev?.state.actions.some((a) => a.id === "recheck") && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={busy || nTodo === 0} onClick={doOptimize}>
+              <DialogButton disabled={busy} onClick={() => reload(appid, true)}>{t("caps.recheck")}</DialogButton>
+              <div className="aa-status">{t("caps.recheckNote")}</div>
+            </div>
+          )}
+          {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
+            <div className="aa-card aa-pane">
+              <DialogButton className="aa-primary" disabled={busy || (!ev && nTodo === 0)} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
+                  : ev
+                  ? optimizeLabel(ev)
                   : improve
                   ? t("v8.improve.apply")
                   : gState === "rows"
@@ -1830,7 +1898,7 @@ function Editor({ appid, preset, onChange }: { appid: number; preset: PresetKey;
 
 // ------------------------------------------------------------- UI pieces
 
-type Tone = "ok" | "warn" | "info" | "muted" | "gold";
+type Tone = "ok" | "warn" | "info" | "muted" | "gold" | "bad";
 
 function OptimalExtras(props: {
   appid: number;
@@ -1985,6 +2053,7 @@ function OptimalExtras(props: {
 
 type ListItem = {
   appid: number;
+  eval?: Eval | null;
   panel: PanelState | null;
   gfx_optimized: string | null;
   has_goals: boolean;
@@ -2010,6 +2079,12 @@ function GameList() {
     .filter((x) => installed(x.appid) && (x.panel || x.gfx_optimized || x.has_goals))
     .map((x) => {
       const p = x.panel;
+      if (x.eval) {
+        // The backend's state, the same as the panel's: the goal, then the first thing that happened or waits
+        const e = x.eval;
+        return { ...x, st: e.state.code as string, tone: e.state.tone as Tone, label: stateLabel(e.state.code),
+          line: [goalName(e.goal), stateLines(e)[0] ?? ""].filter(Boolean).join(" · ") };
+      }
       // Never looked at in the panel: only the graphics are known, so it isn't called optimized (power and FPS unchecked)
       const st = p?.state ?? "unchecked";
       const goal = goalName(p?.goal ?? x.gfx_optimized ?? x.goal);
@@ -2027,10 +2102,10 @@ function GameList() {
           : [goal, p ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
               .filter(Boolean)
               .join(" · ");
-      return { ...x, st, line };
+      return { ...x, st, line, tone: TONE[st], label: t(STATE_KEY[st] as any) };
     })
-    .sort((a, b) => ORDER[a.st] - ORDER[b.st] || appName(a.appid).localeCompare(appName(b.appid)));
-  const count = (s: string) => rows.filter((r) => r.st === s).length;
+    .sort((a, b) => (ORDER[a.st] ?? 9) - (ORDER[b.st] ?? 9) || appName(a.appid).localeCompare(appName(b.appid)));
+  const count = (...s: string[]) => rows.filter((r) => s.includes(r.st)).length;
   const open = (id: number) => {
     Navigation.Navigate(`/library/app/${id}`);
     setTimeout(openAllyTab, 400);
@@ -2051,9 +2126,9 @@ function GameList() {
         <>
           <div className="aa-stats">
             <Stat k={t("list.optimized")} v={String(count("optimized"))} />
-            <Stat k={t("list.notOptimized")} v={String(count("not_optimized"))} />
-            <Stat k={t("list.learningN")} v={String(count("learning") + count("to_learn"))} />
-            <Stat k={t("list.uncheckedN")} v={String(count("unchecked"))} />
+            <Stat k={t("list.attention")} v={String(count("incomplete", "goal_missed"))} />
+            <Stat k={t("list.notOptimized")} v={String(count("not_optimized", "improve"))} />
+            <Stat k={t("list.notChecked")} v={String(count("applied", "configured"))} />
           </div>
           <div className="aa-note">{t("list.hint")}</div>
           <Focusable className="aa-card aa-pane" flow-children="column">
@@ -2063,7 +2138,7 @@ function GameList() {
                   <span className="aa-game-n">{appName(r.appid)}</span>
                   <span className="aa-game-l">{r.line}</span>
                 </div>
-                <Chip tone={TONE[r.st]}>{t(STATE_KEY[r.st] as any)}</Chip>
+                <Chip tone={r.tone}>{r.label}</Chip>
               </Focusable>
             ))}
           </Focusable>
@@ -2075,9 +2150,12 @@ function GameList() {
     </div>
   );
 }
-const ORDER: Record<string, number> = { not_optimized: 0, improve: 1, to_learn: 2, learning: 3, unchecked: 4, optimized: 5 };
+// What needs attention first, then what can be done, then what is done (old states: a list from before U1)
+const ORDER: Record<string, number> = { incomplete: 0, goal_missed: 1, improve: 2, not_optimized: 3, analysing: 4,
+  applied: 5, configured: 5, optimized: 6, measure_only: 7, measure_pending: 7, no_functions: 8,
+  to_learn: 3, learning: 4, unchecked: 4 };
 const TONE: Record<string, Tone> = {
-  not_optimized: "warn",
+  not_optimized: "muted", // a new game isn't a problem: amber is for what needs attention
   improve: "info",
   to_learn: "info",
   learning: "info",
@@ -2488,7 +2566,10 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
         if (w == null) w = await pdcTdp(appid).then((p) => (p?.own ? p.watts : null)).catch(() => null);
         const goal = d.preset ? PRESET_LABEL[d.preset as PresetKey] ?? d.preset : null;
         const parts = [d.fps ? `${d.fps} FPS` : null, w ? `${w} W` : null].filter(Boolean).join(" · ");
-        if (goal && d.ok) show(`${name} · ${t("notice.optimized")}`, [goal, parts].filter(Boolean).join(" · "));
+        if (d.state && d.state !== "optimized") {
+          // the backend's state, the same as the panel's: never "optimized" without the evidence for it
+          show(`${name} · ${stateLabel(d.state)}`, [goal, parts].filter(Boolean).join(" · "));
+        } else if (goal && d.ok) show(`${name} · ${t("notice.optimized")}`, [goal, parts].filter(Boolean).join(" · "));
         else show(name, goal ? t("notice.notOptimizedGoal", { goal }) : t("notice.notOptimized"));
       })();
     }
@@ -2724,9 +2805,11 @@ function LibraryButton({ appid }: { appid: number }) {
   }, [appid]);
   const ps = (st as any)?.panel as PanelState | undefined;
   const gfxOk = (st as any)?.gfx_optimized as string | undefined;
-  // Same state as the panel; before the panel has looked, what the graphics alone say
-  const label =
-    ps?.state === "optimized"
+  const e = st?.eval;
+  // The backend's state, the same as the panel's
+  const label = e
+    ? stateLabel(e.state.code) + (e.state.code === "optimized" && ps?.fps ? ` · ${ps.fps} FPS` : "")
+    : ps?.state === "optimized"
       ? `${t("v8.state.optimized")} · ${ps.fps ? `${ps.fps} FPS` : PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
       : ps?.state === "improve"
       ? t("v8.state.improve")

@@ -1,0 +1,192 @@
+"""What SweetSpot can do for a game, what it applied, what playing showed, and the game's state (docs/CAPABILITIES.md).
+
+Pure: facts in, dicts out (no disk, no network, no clock). main.py gathers the facts; the panel, the game list, the
+library label and the launch notice all show this module's answer, so they can't disagree.
+
+A fact that hasn't been checked is None, and None is never read as "no": a capability nobody looked at is "unknown".
+"""
+
+STATUSES = ("ready", "pending", "read_only", "external", "unavailable", "unknown", "failed")
+COMPONENTS = ("graphics", "power", "fps_limit")  # what SweetSpot can change
+METRICS = ("fps", "stability", "apu_w", "battery", "temp", "gpu")  # what it can measure, each on its own
+
+# The game's states, first that holds wins (docs/CAPABILITIES.md, "The game's state")
+STATES = ("incomplete", "analysing", "no_functions", "goal_missed", "improve", "not_optimized", "measure_only",
+          "measure_pending", "applied", "configured", "optimized")
+# The chip's tone: green only for optimized, red for a measured miss, amber for what needs attention
+TONE = {"analysing": "muted", "no_functions": "muted", "incomplete": "warn", "goal_missed": "bad", "improve": "info",
+        "not_optimized": "muted", "measure_only": "muted", "measure_pending": "muted", "applied": "info",
+        "configured": "info", "optimized": "ok"}
+
+CHANGEABLE = ("ready", "pending", "failed")  # SweetSpot can change it now, after the player does something, or retry
+
+
+def cap(status: str, reason: str | None = None, nxt: str | None = None, source: str | None = None,
+        exists=None, readable=None, writable=None, verifiable=None) -> dict:
+    assert status in STATUSES, status
+    return {"status": status, "exists": exists, "readable": readable, "writable": writable, "verifiable": verifiable,
+            "reason": reason, "source": source, "next": nxt}
+
+
+def graphics(f: dict | None) -> dict:
+    """The game's settings file.
+    f: found (a settings file is known), file_exists, writable (SweetSpot has values it may write), template,
+    manual (found, but SweetSpot can neither optimize nor learn it), learnable ("Learn this game" can run),
+    binary, gave_up (its files can't be read, or it was played and closed several times without one), source."""
+    if f is None:
+        return cap("unknown")
+    src = f.get("source")
+    if f.get("found"):
+        if f.get("file_exists") is False:
+            return cap("pending", "file_missing", "open_once", src, exists=False)
+        if f.get("template"):
+            return cap("pending", "template", "open_once", src, exists=True, readable=False, writable=False)
+        if f.get("writable"):
+            return cap("ready", None, None, src, exists=True, readable=True, writable=True, verifiable=True)
+        if f.get("manual"):
+            return cap("read_only", "manual", None, src, exists=True, readable=True, writable=False)
+        return cap("read_only", "unknown_scale", "learn" if f.get("learnable") else None, src,
+                   exists=True, readable=True, writable=False)
+    if f.get("binary"):
+        return cap("unavailable", "binary", None, src, exists=True, readable=False, writable=False)
+    if f.get("gave_up"):
+        return cap("unavailable", "not_found", "recheck", src, exists=False)
+    if f.get("found") is None:
+        return cap("unknown")
+    # Not found yet: most games write their settings the first time they're played
+    return cap("pending", "no_file_yet", "open_once", src, exists=False)
+
+
+def power(obs: dict | None, shortcut: bool) -> dict:
+    """The power limit. obs, from the frontend (only it sees Panel de Control) and the backend's backend check:
+    backend ("panel", "steamos-manager", "helper" or None for none), writable, owner ("panel", "player" or None)."""
+    if obs is None or "backend" not in obs:
+        return cap("unknown")
+    b = obs.get("backend")
+    if b is None:
+        return cap("unavailable", "no_backend", None, None, exists=False)
+    if obs.get("owner") == "player":
+        return cap("external", "player_owns", None, b, exists=True, readable=True, writable=False)
+    if b == "panel" and (obs.get("writable") is False or obs.get("owner") == "panel"):
+        return cap("external", "panel_owns", None, b, exists=True, readable=True, writable=False)
+    if b == "steamos-manager" and shortcut:
+        return cap("unavailable", "shortcut", None, b, exists=False)
+    return cap("ready", None, None, b, exists=True, readable=True, writable=True, verifiable=True)
+
+
+def fps_limit(shortcut: bool | None) -> dict:
+    """Steam's per-game FPS limit: Steam games only."""
+    if shortcut is None:
+        return cap("unknown")
+    if shortcut:
+        return cap("unavailable", "shortcut", None, "steam", exists=False)
+    return cap("ready", None, None, "steam", exists=True, readable=True, writable=True, verifiable=True)
+
+
+def measures(seen: dict | None) -> dict:
+    """Each metric on its own, from what this device's sessions gave: True (it answered), False (a long enough session
+    without it), None (no session long enough yet). Battery drain also needs playing unplugged."""
+    seen = seen or {}
+    out = {}
+    for m in METRICS:
+        v = seen.get(m)
+        out[m] = cap("ready", None, None, "device", exists=True, readable=True) if v is True else \
+            cap("unavailable", "no_sensor", None, "device", exists=False) if v is False else \
+            cap("unknown", "no_session_yet", "play")
+    return out
+
+
+def _applied(c: dict) -> bool:
+    return bool(c and (c.get("applied") or c.get("queued")))
+
+
+def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, improve: bool = False,
+             verdict: str | None = None, sessions: int = 0) -> dict:
+    """The game's state from its three dimensions.
+
+    caps: {"graphics", "power", "fps_limit": cap, "measure": {metric: cap}}
+    config: per component {"matches": bool|None, "applied": bool (SweetSpot wrote it), "queued": bool (written when
+            the game closes), "todo": int, "known": int}; matches None = not compared (unknown)
+    op: the last operation's components left unapplied {component: reason}; kept until that component is applied or
+        restored, even if the capability went away meanwhile
+    improve: what was learned changed the recommendation and it isn't applied yet
+    verdict: "meets" / "misses" / None: performance evidence at this goal, context and configuration (block 01; None
+             until then)
+    """
+    config = config or {}
+    op = op or {}
+    meas = caps.get("measure") or {}
+    comp = {k: caps.get(k) or cap("unknown") for k in COMPONENTS}
+    st = {k: c["status"] for k, c in comp.items()}
+
+    ready = [k for k in COMPONENTS if st[k] == "ready"]
+    changeable = [k for k in COMPONENTS if st[k] in CHANGEABLE]
+    differs = [k for k in ready if (config.get(k) or {}).get("matches") is False and not (config.get(k) or {}).get("queued")]
+    matched = [k for k in ready if (config.get(k) or {}).get("matches") is True or (config.get(k) or {}).get("queued")]
+    applied_any = any(_applied(config.get(k)) for k in COMPONENTS)
+    measure_ready = [m for m, c in meas.items() if c["status"] == "ready"]
+    measure_unknown = [m for m, c in meas.items() if c["status"] == "unknown"]
+    failed = {k: r for k, r in op.items() if k in COMPONENTS}
+
+    unknown = [k for k in COMPONENTS if st[k] == "unknown"]
+    if failed:
+        code = "incomplete"  # stays even if the capabilities went away meanwhile: it still needs attention
+    elif not changeable and unknown and not measure_ready:
+        code = "analysing"  # nothing to do now, and part of what SweetSpot could do isn't checked yet
+    elif not changeable and not unknown and meas and all(c["status"] == "unavailable" for c in meas.values()):
+        code = "no_functions"
+    elif verdict == "misses" and (applied_any or (matched and not differs)):
+        code = "goal_missed"
+    elif improve and differs:
+        code = "improve"
+    elif differs or (changeable and not matched):
+        code = "not_optimized"  # something to apply, or only something the player must do first (open the game once)
+    elif not changeable:
+        code = "measure_only" if measure_ready else "measure_pending" if measure_unknown or not meas else "no_functions"
+    elif verdict == "meets":
+        code = "optimized"
+    else:
+        code = "applied" if applied_any else "configured"
+
+    # What Optimize would do now: only what can run (docs/CAPABILITIES.md, rule 3)
+    actions = []
+    if differs:
+        actions.append({"id": "optimize", "parts": differs})
+    if code == "goal_missed" and improve and differs:
+        actions[0]["secondary"] = True  # the fix of a measured miss: offered, not the headline
+    g = comp["graphics"]
+    if g["next"] in ("open_once", "learn"):
+        actions.append({"id": g["next"]})
+    if code in ("no_functions",) or (g["next"] == "recheck" and not changeable):
+        actions.append({"id": "recheck"})
+    if failed:
+        actions.append({"id": "retry", "parts": sorted(failed)})
+
+    lines = []
+    done = [k for k in COMPONENTS if _applied(config.get(k)) and st[k] in ("ready", "pending")]
+    if done:
+        lines.append({"code": "applied", "parts": done,
+                      "queued": [k for k in done if (config.get(k) or {}).get("queued")]})
+    if failed:
+        lines.append({"code": "not_applied", "parts": sorted(failed), "reasons": failed})
+    for k in COMPONENTS:
+        if st[k] == "external":
+            lines.append({"code": "external", "part": k, "reason": comp[k]["reason"]})
+        elif st[k] == "pending" and k not in failed:
+            lines.append({"code": "pending", "part": k, "reason": comp[k]["reason"]})
+        elif st[k] == "read_only":
+            lines.append({"code": "read_only", "part": k, "reason": comp[k]["reason"]})
+    if code == "configured":
+        lines.append({"code": "already_matched"})
+    if code in ("applied", "configured"):
+        lines.append({"code": "not_checked", "sessions": sessions})
+
+    return {"code": code, "tone": TONE[code], "actions": actions, "lines": lines,
+            "summary": {"can_change": ready, "can_measure": measure_ready, "later": [k for k in COMPONENTS if st[k] == "pending"],
+                        "unknown_measure": bool(measure_unknown)}}
+
+
+def folded(caps: dict) -> bool:
+    """The capability card folds to one line when nothing relevant is missing, failed or unlockable."""
+    return not any((caps.get(k) or {}).get("status") in ("pending", "read_only", "failed", "unavailable", "external")
+                   for k in COMPONENTS)

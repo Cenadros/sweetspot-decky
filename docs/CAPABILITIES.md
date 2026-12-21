@@ -118,9 +118,9 @@ as lines under the state (what was applied, what's pending, what failed, the per
 
 | # | State | Holds when |
 |---|---|---|
-| 1 | **Analizando** (analysing) | no capability is checked yet (all `null`) |
-| 2 | **Sin funciones disponibles** (no functions available) | checked: nothing can be changed, and measuring is known to be impossible on this device |
-| 3 | **Aplicación incompleta** (incomplete application) | an operation left a component unapplied. It stays while the error needs attention, **even if that capability later disappears**; it clears only when that component is applied successfully, or with Restore |
+| 1 | **Aplicación incompleta** (incomplete application) | an operation left a component unapplied. It stays while the error needs attention, **even if that capability later disappears**; it clears only when that component is applied successfully, or with Restore |
+| 2 | **Analizando** (analysing) | nothing can be changed now and part of what SweetSpot could do isn't checked yet (`null`) |
+| 3 | **Sin funciones disponibles** (no functions available) | checked: nothing can be changed, and measuring is known to be impossible on this device |
 | 4 | **Objetivo no alcanzado** (goal not reached) | an **evaluated configuration** (every changeable component matches: applied or already matching) and enough evidence, at the current goal, context and configuration, that it misses (`verdict` = misses, block 01). An available improvement is shown as the fix, a secondary action |
 | 5 | **Mejora disponible** (improvement available) | what was learned changed the recommendation |
 | 6 | **Sin optimizar** (not optimized yet) | a component SweetSpot can change differs from the recommendation. Neutral colour: a new game isn't a problem. A value the player set on purpose, or another plugin owns, is `external` and never counts here |
@@ -129,7 +129,8 @@ as lines under the state (what was applied, what's pending, what failed, the per
 | 9 | **Aplicado · sin comprobar** / **Ya configurado** | every changeable component matches; `verdict` null. "Ya configurado" when SweetSpot changed nothing because the player's settings already matched; the line under it says so and that performance is still to check |
 | 10 | **Optimizado** (optimized) | every changeable component matches and `verdict` = meets (block 01) |
 
-Why this order: while nothing is known, say so; an unapplied component needs attention first; a measured miss of an
+Why this order: an unapplied component needs attention first, even when every capability went away meanwhile (an
+incomplete application is never hidden by "no functions"); while nothing is known, say so; a measured miss of an
 evaluated configuration is the main fact, with the improvement as its fix; anything left to apply comes before
 reporting what's already right, so a new game, or one measured before SweetSpot applied anything, is "Sin optimizar"
 (the measurement as a line), never "goal not reached"; "optimized" is the last word, only when nothing contradicts it.
@@ -258,6 +259,24 @@ capabilities is never optimized; full configuration with `verdict` null is "Appl
 "Goal not reached", with `meets` "Optimized"; graphics by hand plus `meets` is "Optimized"; every pair of states in
 the precedence table resolves to the higher one. The known defects `can_apply_means_the_file_exists` and
 `power_context_without_graphics` (part) become required.
+
+## As implemented (U1)
+
+- `py_modules/advisor/capabilities.py` decides; `main.py` (`_game_eval`) gathers the facts and returns them as `eval`
+  from `get_game`, `game_status`, `list_games` and `game_state`, and the launch notice sends its `state` code.
+  `src/caps.tsx` only turns the codes into words.
+- The panel sends what only it sees through `game_state(appid, obs)`: the power backend, whether it may write,
+  whether Panel de Control owns it, and whether the power and FPS limits match. The recommended watts are still
+  computed in the panel in U1 (they come from Panel de Control's measurements and the lab); moving them to the backend
+  belongs with U2 and block 01. `set_panel_state` is kept for Decky's contract.
+- An incomplete application lives in its own file (`applied/<appid>.op.json`), outside the game's records, so a
+  failed write still leaves those exactly as they were (block 00B). `apply_graphics` sets and clears the graphics
+  part; `record_apply` the power and FPS parts the panel applies; a Restore clears it.
+- Which metrics this device's sessions gave is kept in `measure_seen.json` after any session of 5 minutes or more,
+  whether or not it was recorded; how each metric is stored and learned is U2.
+- `can_apply_graphics` now also requires the goal's files to exist (`can_apply_means_the_file_exists` is a required
+  test).
+- The FPS target stays the goal card's Automatic FPS switch and FPS slider: both are Decky's own gamepad controls.
 
 ## Out of U1
 

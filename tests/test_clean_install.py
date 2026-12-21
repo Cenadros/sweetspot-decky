@@ -389,12 +389,53 @@ def editions_characterised():
         eq((e["2483190"]["rows"], e["2483190"]["apply_ok"]), (22, False), "forza without file")
 
 
-@known("U1", "Forza with no settings file says it can apply graphics, then the write fails")
+@test
 def can_apply_means_the_file_exists():
+    """U1: a game whose settings file isn't there never says it can apply graphics (Forza with no file)."""
     for (dev, var), res in R.items():
         if var != "bare":
             f = res["editions"]["2483190"]
             assert not f["can_apply"] or f["apply_ok"], (dev, var, f)
+
+
+# ------------------------------------------------------------------ U1: capabilities and state (docs/CAPABILITIES.md)
+
+@test
+def a_new_game_is_neither_optimized_nor_offered_what_cant_run():
+    """No profile, no history, no Panel de Control: a game whose settings file isn't written yet is "not optimized"
+    with graphics pending; Optimize offers only parts that can run now."""
+    for (dev, var), res in R.items():
+        c = res["capabilities"]
+        eq((c["empty"]["code"], c["empty"]["graphics"]), ("not_optimized", "pending"), f"{dev}/{var}")
+        assert "graphics" not in c["empty"]["optimize"], (dev, var)
+        eq(c["shortcut"]["fps_limit"], "unavailable", f"{dev}/{var}: no FPS limit for a shortcut")
+        assert "fps_limit" not in c["shortcut"]["optimize"], (dev, var)
+
+
+@test
+def external_power_and_a_quick_change_of_game():
+    """Panel de Control owning one game's power limit is shown as someone else's and never offered; the next game's
+    observation doesn't leak into it, and back on the first one it still says so."""
+    for (dev, var), res in R.items():
+        q = res["capabilities"]["quick"]
+        eq((q["a"]["power"], q["b"]["power"], q["a_again"]["power"]), ("external", "ready", "external"), f"{dev}/{var}")
+        assert "power" not in q["a"]["optimize"] and "power" in q["b"]["optimize"], (dev, var)
+        assert q["external_line"], (dev, var)
+
+
+@test
+def an_incomplete_application_is_the_same_everywhere_until_applied():
+    for (dev, var), res in R.items():
+        eq(res["capabilities"]["incomplete"], {"panel": "incomplete", "list": "incomplete", "status": "incomplete",
+                                               "after_ok": "not_optimized"}, f"{dev}/{var}")
+
+
+@test
+def measuring_is_known_per_metric():
+    """Before any session nothing is claimed; a session with FPS but without APU watts measures FPS."""
+    for (dev, var), res in R.items():
+        ms = res["capabilities"]["measure"]
+        eq(ms, {"before": ["unknown"], "fps": "ready", "apu_w": "unavailable", "temp": "unavailable"}, f"{dev}/{var}")
 
 
 # ------------------------------------------------------------------ sessions and learning

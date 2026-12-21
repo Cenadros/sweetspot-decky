@@ -15,6 +15,13 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   halfway, and you see what went wrong.
 - After updating, a settings file an earlier version picked from a backup or template folder is checked again and
   set aside, so SweetSpot writes your game's real file and leaves the copy alone.
+- Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
+  isn't available and what unlocks it. A game is no longer called "Optimized" just because nothing was left to do:
+  until its performance is checked it says "Applied · not checked", and a new game says "Not optimized yet".
+- Optimize offers only what can be applied now, is named after it ("Apply power and FPS"), and afterwards says what
+  was applied and what wasn't. A part that couldn't be applied stays shown until it is.
+- The panel, the game list, the label on the game's page and the notice when a game opens always show the same state.
+- The Quality priority is called Quality everywhere (it was "Image" in places).
 
 ### Novedades
 
@@ -25,6 +32,13 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   quedara a medias y ves qué ha fallado.
 - Tras actualizar, si una versión anterior eligió un archivo de una carpeta de copias o plantillas, se revisa otra vez
   y se aparta: SweetSpot escribe el archivo real de tu juego y deja la copia intacta.
+- Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),
+  por qué algo no está disponible y qué lo desbloquea. Un juego ya no sale «Optimizado» solo porque no quede nada
+  pendiente: hasta comprobar su rendimiento dice «Aplicado · sin comprobar», y un juego nuevo dice «Sin optimizar».
+- Optimizar ofrece solo lo que se puede aplicar ahora, se llama como lo que hace («Aplicar potencia y FPS») y después
+  dice qué se aplicó y qué no. Lo que no se pudo aplicar sigue a la vista hasta que se aplique.
+- El panel, la lista de juegos, la etiqueta de la página del juego y el aviso al abrirlo dicen siempre el mismo estado.
+- La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).
 
 ## [0.1.6] - 2026-12-20
 

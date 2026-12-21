@@ -933,6 +933,48 @@ async def later_choices(p):
 FILES = {}
 
 
+async def capabilities_scenario(p):
+    """U1 (docs/CAPABILITIES.md): what the backend decides for fictional games with no history, through the real
+    endpoints: unknown capabilities, an external power owner, a failed part, a quick change of game, and which
+    measurements this device's sessions gave."""
+    out = {}
+    def st(ev):
+        return {"code": ev["state"]["code"], "graphics": ev["caps"]["graphics"]["status"],
+                "power": ev["caps"]["power"]["status"], "fps_limit": ev["caps"]["fps_limit"]["status"],
+                "measure": sorted({c["status"] for c in ev["caps"]["measure"].values()}),
+                "optimize": next((a["parts"] for a in ev["state"]["actions"] if a["id"] == "optimize"), [])}
+    e, i, s = IDS["Empty"], IDS["INI"], IDS["Shortcut"]
+    out["empty"] = st((await p.get_game(e))["eval"])
+    out["shortcut"] = st((await p.get_game(s))["eval"])
+    # The panel saw Panel de Control owning the power limit of one game, and SweetSpot's own backend for another,
+    # one right after the other: each keeps its own observation
+    a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "matches": False}})
+    b = await p.game_state(i, {"power": {"backend": "steamos-manager", "writable": True, "matches": False}})
+    out["quick"] = {"a": st(a), "b": st(b), "a_again": st((await p.get_game(e))["eval"]),
+                    "external_line": any(l.get("code") == "external" for l in a["state"]["lines"])}
+    # A part the panel couldn't apply stays until it is applied, in the list too
+    await p.record_apply(i, {"power": {"ok": False, "reason": "rejected"}})
+    listed = {x["appid"]: x for x in await p.list_games()}
+    out["incomplete"] = {"panel": (await p.game_state(i, {"power": {"backend": "steamos-manager", "writable": True,
+                                                                    "matches": True}}))["state"]["code"],
+                         "list": ((listed.get(i) or {}).get("eval") or {}).get("state", {}).get("code"),
+                         "status": (await p.game_status(i))["eval"]["state"]["code"]}
+    await p.record_apply(i, {"power": {"ok": True}})
+    out["incomplete"]["after_ok"] = (await p.game_state(i, {"power": {"backend": "steamos-manager", "writable": True,
+                                                                      "matches": True}}))["state"]["code"]
+    # Measuring, per metric, on a device with no session yet: a long session with FPS but no APU watts
+    if not m.MEASURE_SEEN.resolve().is_relative_to(t.TMP.resolve()):
+        raise RuntimeError("outside the test directory")
+    m.MEASURE_SEEN.unlink(missing_ok=True)
+    before = sorted({c["status"] for c in (await p.get_game(e))["eval"]["caps"]["measure"].values()})
+    fake_session(p, e, 41, 35, 0, 0, minutes=12, apu=False)
+    p._close_session(e)
+    ms = (await p.get_game(e))["eval"]["caps"]["measure"]
+    out["measure"] = {"before": before, "fps": ms["fps"]["status"], "apu_w": ms["apu_w"]["status"],
+                      "temp": ms["temp"]["status"]}
+    return out
+
+
 async def run():
     p = m.Plugin()
     res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
@@ -954,6 +996,7 @@ async def run():
     res["later_choices"] = await later_choices(p)
     if VARIANT != "bare":
         res["editions"] = await editions(p)
+    res["capabilities"] = await capabilities_scenario(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res
 
