@@ -604,6 +604,7 @@ def records_go_back_with_the_files_and_only_once():
     filesafe.commit(targets, bdir, d / "journal.json", meta={str(rec): rec.read_bytes(), str(gone): None},
                     finish=False)
     assert (d / "journal.json").exists(), "kept until done()"
+    filesafe.recorded(d / "journal.json", {str(rec): b'{"preset": "bateria"}', str(gone): b"{}"})  # before writing
     rec.write_bytes(b'{"preset": "bateria"}')
     gone.write_bytes(b"{}")
     with Fail("replace", n=1, exc=Stop(), after=True):  # the undo stops after its first file
@@ -620,6 +621,7 @@ def records_go_back_with_the_files_and_only_once():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     filesafe.commit(targets, bdir, d / "journal.json", meta={str(d / "no/such/dir/x.json"): b"{}"}, finish=False)
+    filesafe.recorded(d / "journal.json", {str(d / "no/such/dir/x.json"): b'{"a": 1}'})
     (d / "no").write_text("a file where a folder should be")
     r = filesafe.recover(d / "journal.json")
     eq((r["rolled_back"], r["clean"]), (False, False), "a record that can't go back")
@@ -631,8 +633,8 @@ def recorded_op(d, targets, bdir, rec, before, after):
     rec.write_bytes(before)
     filesafe.backup(bdir, list(targets), {})
     filesafe.commit(targets, bdir, d / "journal.json", meta={str(rec): before}, finish=False)
-    rec.write_bytes(after)
     filesafe.recorded(d / "journal.json", {str(rec): after})
+    rec.write_bytes(after)
 
 
 @test
@@ -659,6 +661,22 @@ def only_what_the_operation_recorded_is_undone():
     recorded_op(d, targets, d / "copies/1", rec, b'{"preset": "calidad"}', b'{"preset": "bateria"}')
     r = filesafe.recover(d / "journal.json")
     eq((r["rolled_back"], r["clean"], rec.read_bytes()), (True, True, b'{"preset": "calidad"}'), "untouched since")
+
+
+@test
+def records_not_journaled_were_never_written():
+    """Stopped before its records were journaled: the operation wrote none; whatever they hold now (the player's
+    later choices) stays, and the files go back."""
+    d, targets, state = files3()
+    before = state()
+    rec = d / "last.json"
+    rec.write_bytes(b'{"goal": "bateria", "queued": "bateria"}')
+    bdir = d / "copies/1"
+    filesafe.backup(bdir, list(targets), {})
+    filesafe.commit(targets, bdir, d / "journal.json", meta={str(rec): rec.read_bytes()}, finish=False)
+    rec.write_bytes(b'{"goal": "equilibrado"}')  # the player cancelled the queue and chose another goal
+    r = filesafe.recover(d / "journal.json")
+    eq((r["rolled_back"], r["clean"], state(), rec.read_bytes()), (True, True, before, b'{"goal": "equilibrado"}'))
 
 
 @test

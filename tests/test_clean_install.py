@@ -263,6 +263,16 @@ def an_operation_is_whole_until_recorded():
 
 
 @test
+def recovery_keeps_the_players_later_choices():
+    """Codex's case: stopped before its records, recovered after the player cancelled the queued Optimize and chose
+    another goal and FPS limit: files back, every later choice kept, repeatable. Optimize and Restore."""
+    for (dev, var), res in R.items():
+        for kind in ("optimize", "restore"):
+            eq(res["later_choices"][kind], {"pending": True, "put_off": True, "choices_kept": True, "file_back": True,
+                                            "journal_left": False, "again_same": True}, f"{dev}/{var} {kind}")
+
+
+@test
 def recovery_never_claims_more_than_it_did():
     """A file the player changed since stays theirs (the copy stays, listed); a record that can't go back means not
     rolled back."""

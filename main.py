@@ -1978,7 +1978,8 @@ def _records(appid: int) -> dict:
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
             record=None) -> str:
     """One operation on the game's files, all or nothing: a copy of them (or with copy, an existing one that already
-    holds them), the write, record() (what SweetSpot keeps about it), then the copy confirmed and the journal gone.
+    holds them), the write, its records (record() → {path: new content (a dict) or None to remove}, journaled before
+    they're written), then the copy confirmed and the journal gone.
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
@@ -2001,8 +2002,15 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
         raise f
     try:
         if record:
-            record()
-            filesafe.recorded(journal, {str(k): v for k, v in _records(appid).items()})
+            with _LAST_LOCK:  # computed, journaled and written with no other update in between
+                new = {Path(k): (None if v is None else json.dumps(v).encode()) for k, v in record().items()}
+                filesafe.recorded(journal, {str(k): v for k, v in new.items()})
+                for f, data in new.items():
+                    if data is None:
+                        f.unlink(missing_ok=True)
+                    else:
+                        f.parent.mkdir(parents=True, exist_ok=True)
+                        _write_atomic(f, data.decode())
         if filesafe.done(bdir, journal):
             return stamp
         why = "the copy or the journal couldn't be recorded"
@@ -2897,16 +2905,18 @@ class Plugin:
             return {"ok": False, "error": tr("err.closeGameToApply")}
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
 
-        def record():
-            _save_applied(appid,
-                {"preset": preset, "at": time.time(), "known": {},
-                 "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
-                              "label": c.get("setting") or c.get("label") or c["key"]} for c in changes]})
-            situ = _situation()
-            prefs = (_get_last(appid) or {}).get("situ") or {}
+        situ = _situation()
+
+        def record():  # (called with the records' lock held)
+            last = _get_last(appid) or {}
+            prefs = dict(last.get("situ") or {})
             prefs[situ] = preset  # what you pick in each situation is your preference for it
-            _set_last(appid, preset=preset, at=time.strftime("%d/%m %H:%M"), total=len(changes), verified=None,
-                      situation=situ, situ=prefs)
+            return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
+                                           "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
+                                                        "label": c.get("setting") or c.get("label") or c["key"]}
+                                                       for c in changes]},
+                    _last_file(appid): {**last, "preset": preset, "at": time.strftime("%d/%m %H:%M"),
+                                        "total": len(changes), "verified": None, "situation": situ, "situ": prefs}}
         try:
             stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record)
         except filesafe.Failed as f:
@@ -2918,16 +2928,15 @@ class Plugin:
         decky.logger.info(f"Applied preset {preset} to {appid} ({len(changes)} settings in {len(new_contents)} files)")
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
-    def _forget_optimize(self, appid: int):
-        """After a restore: what the Optimize did goes; what SweetSpot learned about the game (which files it uses,
-        which settings it sets itself) and the goal stay."""
-        with _LAST_LOCK:
-            last = _get_last(appid) or {}
-            keep = {k: v for k, v in last.items() if k not in
-                ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", "gfx_pending",
-                 "panel")}
-            _write_atomic(_last_file(appid), json.dumps(keep))
-        _applied_file(appid).unlink(missing_ok=True)
+    def _forget_optimize(self, appid: int) -> dict:
+        """After a restore, the game's records ({path: content or None}, for _commit): what the Optimize did goes;
+        what SweetSpot learned about the game (which files it uses, which settings it sets itself) and the goal stay.
+        Called with the records' lock held."""
+        last = _get_last(appid) or {}
+        keep = {k: v for k, v in last.items() if k not in
+            ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", "gfx_pending",
+             "panel")}
+        return {_last_file(appid): keep, _applied_file(appid): None}
 
     async def _restore(self, appid: int, stamp: str, drop: bool) -> dict:
         """Put a copy back, after copying the current settings (so a restore can be undone). drop: remove the

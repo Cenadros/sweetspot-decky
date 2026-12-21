@@ -697,6 +697,18 @@ async def lifecycle(p):
     return out
 
 
+def failing_record(*paths):
+    """main._write_atomic fails for these records (the others are written): a record step that fails halfway."""
+    real = m._write_atomic
+
+    def write(path, text):
+        if Path(path) in [Path(x) for x in paths]:
+            raise OSError(5, "simulated record failure")
+        return real(path, text)
+    m._write_atomic = write
+    return lambda: setattr(m, "_write_atomic", real)
+
+
 async def after_write(p):
     """A step after the write fails (the record of what was applied, the game's state, a restore's record): the
     write is undone and the records too, or, if the files can't go back, the result says so and the copy is
@@ -705,27 +717,27 @@ async def after_write(p):
     a = IDS["JSON"]
     f = FILES["JSON"]
     await p.get_game(a)
-    for name, target in (("applied", "_save_applied"), ("state", "_set_last")):
+    for name, target in (("applied", m._applied_file(a)), ("state", m._last_file(a))):  # first, second record
         before, listed = f.read_bytes(), m._stamps(a)
         meta = {x: x.read_bytes() if x.exists() else None for x in (m._applied_file(a), m._last_file(a))}
-        real = getattr(m, target)
-        setattr(m, target, lambda *x, **k: (_ for _ in ()).throw(OSError(5, "boom")))
+        undo = failing_record(target)
         try:
             r = await p.apply_graphics(a, "equilibrado")
         finally:
-            setattr(m, target, real)
+            undo()
         out[name] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "file_same": f.read_bytes() == before,
                      "copies_same": m._stamps(a) == listed,
                      "records_same": all((x.read_bytes() if x.exists() else None) == v for x, v in meta.items())}
     # and a record can't go back either: partial, never "rolled back", the copy listed for Restore
     before, listed = f.read_bytes(), m._stamps(a)
-    real_save, real_put = m._save_applied, m.filesafe._put_meta
-    m._save_applied = lambda *x, **k: (_ for _ in ()).throw(OSError(5, "boom"))
+    real_put = m.filesafe._put_meta
+    undo = failing_record(m._last_file(a))
     m.filesafe._put_meta = lambda meta, after: (list(meta or {}), [])
     try:
         r = await p.apply_graphics(a, "equilibrado")
     finally:
-        m._save_applied, m.filesafe._put_meta = real_save, real_put
+        undo()
+        m.filesafe._put_meta = real_put
     out["undo_fails"] = {"code": r.get("code"), "rolled_back": r.get("rolled_back"), "file_back": f.read_bytes() == before,
                          "copy_listed": len(m._stamps(a)) == len(listed) + 1}
     r = await p.restore_last(a)
@@ -733,12 +745,11 @@ async def after_write(p):
     # Restore whose record fails: the restore is undone (the optimized file stays, its copy listed)
     ok = await p.apply_graphics(a, "equilibrado")
     optimized, listed = f.read_bytes(), m._stamps(a)
-    real = p._forget_optimize
-    p._forget_optimize = lambda *x: (_ for _ in ()).throw(OSError(5, "boom"))
+    undo = failing_record(m._last_file(a))
     try:
         r = await p.restore_last(a)
     finally:
-        p._forget_optimize = real
+        undo()
     out["restore_record"] = {"applied": bool(ok.get("ok")), "code": r.get("code"),
                              "file_same": f.read_bytes() == optimized, "copies_same": m._stamps(a) == listed,
                              "applied_kept": m._applied_file(a).exists()}
@@ -781,7 +792,7 @@ async def transaction(p):
     real_done = fs.done
     fs.done = lambda *x: (_ for _ in ()).throw(Stop())
     try:
-        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: {m._applied_file(a): {"preset": "bateria"}})
     except Stop:
         pass
     finally:
@@ -803,16 +814,17 @@ async def transaction(p):
             if calls["n"] == 3:  # 1-2: the write; 3: the undo's first file
                 raise Stop()
 
-    def record():
-        m._save_applied(a, {"preset": "bateria"})
-        raise OSError(5, "record fails")
+    def record():  # the applied record is written, the state's fails
+        return {m._applied_file(a): {"preset": "bateria"}, m._last_file(a): {"preset": "bateria"}}
     fs.IO.replace = staticmethod(replace)
+    undo = failing_record(m._last_file(a))
     try:
         m._commit(a, dict(targets), "optimize", "bateria", None, record)
     except Stop:
         pass
     finally:
         fs.IO.replace = staticmethod(real_replace)
+        undo()
     mid = state()
     r1, after1, r2 = recover_twice()
     out["undo_stopped"] = {"half": mid[0] == [before[0][0], targets[paths[1]]],  # first back, second still written
@@ -822,7 +834,7 @@ async def transaction(p):
     before = state()
     fs.done = lambda *x: (_ for _ in ()).throw(Stop())
     try:
-        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: {m._applied_file(a): {"preset": "bateria"}})
     except Stop:
         pass
     finally:
@@ -843,7 +855,7 @@ async def transaction(p):
     before = state()
     fs.done = lambda *x: (_ for _ in ()).throw(Stop())
     try:
-        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: {m._applied_file(a): {"preset": "bateria"}})
     except Stop:
         pass
     finally:
@@ -861,7 +873,7 @@ async def transaction(p):
     paths[1].write_bytes(before[0][1])
     fs.done = lambda *x: (_ for _ in ()).throw(Stop())
     try:
-        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: m._save_applied(a, {"preset": "bateria"}))
+        m._commit(a, dict(targets), "optimize", "bateria", None, lambda: {m._applied_file(a): {"preset": "bateria"}})
     except Stop:
         pass
     finally:
@@ -872,6 +884,49 @@ async def transaction(p):
     finally:
         fs._put_meta = real_put
     out["record_fails"] = {"rolled_back": (r1 or {}).get("rolled_back"), "clean": (r1 or {}).get("clean")}
+    return out
+
+
+
+async def later_choices(p):
+    """An operation stopped before its records, recovery put off while the game runs, the player then cancels the
+    queued Optimize and picks another goal and FPS limit: recovery puts the files back and keeps every later choice
+    (never a cancelled queue back). For an Optimize and for a Restore."""
+    out = {}
+
+    class Stop(BaseException):
+        pass
+
+    def stop():
+        raise Stop()
+
+    for n, kind in enumerate(("optimize", "restore")):
+        a = 1999977 + n
+        f = game(f"Later{n}", a, {"settings.ini": TEXT}) / "settings.ini"
+        before = f.read_bytes()
+        m._set_last(a, goal_key="bateria", fps_target=40, gfx_pending="bateria")
+        try:
+            m._commit(a, {f: before.replace(b"High", b"Low")}, kind, "bateria" if kind == "optimize" else None,
+                      None, stop)
+        except Stop:
+            pass
+        pending = m._journal(a).exists()
+        running = m._game_running
+        m._game_running = lambda x: x == a
+        put_off = await p._recover_pending(set())
+        m._game_running = running
+        await p.queue_graphics(a, None)
+        await p.set_game_goal(a, "equilibrado")
+        await p.set_fps_target(a, 45)
+        want = ("equilibrado", 45, None)
+        await p._recover_pending(set())
+        last = m._get_last(a)
+        got = (last.get("goal_key"), last.get("fps_target"), last.get("gfx_pending"))
+        await p._recover_pending(set())
+        again = m._get_last(a)
+        out[kind] = {"pending": pending, "put_off": put_off == [], "choices_kept": got == want,
+                     "file_back": f.read_bytes() == before, "journal_left": m._journal(a).exists(),
+                     "again_same": (again.get("goal_key"), again.get("fps_target"), again.get("gfx_pending")) == want}
     return out
 
 
@@ -896,6 +951,7 @@ async def run():
     res["lifecycle"] = await lifecycle(p)
     res["after_write"] = await after_write(p)
     res["transaction"] = await transaction(p)
+    res["later_choices"] = await later_choices(p)
     if VARIANT != "bare":
         res["editions"] = await editions(p)
     res["blocked"] = sorted(set(BLOCKED))

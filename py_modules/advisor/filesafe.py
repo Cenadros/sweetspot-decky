@@ -333,8 +333,10 @@ def _unb64(v):
 
 
 def recorded(journal: Path, after: dict):
-    """The operation's records as it wrote them ({path: bytes or None}), kept in its journal before done(): recovery
-    then undoes only what still holds them, never what was written to the records since (a goal, an FPS limit)."""
+    """The operation's records as it is about to write them ({path: bytes or None}), kept in its journal before any
+    of them is written: recovery then undoes only what still holds them, never what was written to the records since
+    (a goal, an FPS limit, a cancelled queue). A journal without them: the operation wrote no record, and recovery
+    leaves the records alone."""
     j = json.loads(journal.read_text())
     _write_journal(journal, {**j, "meta_after": _b64(after)})
 
@@ -372,8 +374,7 @@ def _merge(before: bytes | None, after: bytes | None, cur: bytes | None):
 
 def _put_meta(meta: dict, after: dict | None) -> tuple:
     """The records as they were before the operation, keeping what was written to them since. after: as the
-    operation wrote them (None: it stopped before recording them all; whatever differs then is taken as its own).
-    → (records that couldn't be put back, records where a later change was kept)."""
+    operation wrote them. → (records that couldn't be put back, records where a later change was kept)."""
     bad, kept = [], []
     for p, b in (meta or {}).items():
         path = Path(p)
@@ -385,8 +386,10 @@ def _put_meta(meta: dict, after: dict | None) -> tuple:
                 cur = None
             if cur == before:
                 continue
-            aft = _unb64(after[p]) if after is not None and p in after else _ABSENT
-            if aft is _ABSENT or cur == aft:
+            if p not in after:
+                continue  # not written by the operation
+            aft = _unb64(after[p])
+            if cur == aft:
                 target = before
             else:
                 m = _merge(before, aft, cur)
@@ -460,9 +463,10 @@ def recover(journal: Path) -> dict | None:
     Anything else that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal
     aside: the copy stays, Restore can go back to it.
     The records the journal holds (meta) go back too, once the files are back: only what the operation wrote to
-    them (meta_after) is undone, anything written since is kept (like a file the player changed: not clean). An undo
-    cut short is finished by the next recover(): the journal stays until everything is back, and running it again
-    changes nothing. A record that can't be put back is a failure: never reported as rolled back."""
+    them (meta_after; without it the operation wrote none, and they're left alone) is undone, anything written
+    since is kept (like a file the player changed: not clean). An undo cut short is finished by the next recover():
+    the journal stays until everything is back, and running it again changes nothing. A record that can't be put
+    back is a failure: never reported as rolled back."""
     if not journal.exists():
         return None
     try:
@@ -487,22 +491,10 @@ def recover(journal: Path) -> dict | None:
             _quiet(tmp_of(p).unlink, True)
     # the records go back once the files are back (or the player's): never while a file still holds what was
     # written and can't be put back, so files and records keep telling the same story
-    if j.get("state") == "replacing" and not (r["failed"] or r["missing"]):
+    if j.get("state") == "replacing" and meta_after is not None and not (r["failed"] or r["missing"]):
         bad_meta, kept = _put_meta(meta, meta_after)
         r["failed"] = r["failed"] + [f"record {p}" for p in bad_meta]
         r["changed"] = r["changed"] + [f"record {p}" for p in kept]
-    elif r["missing"] and not r["failed"] and meta and meta_after is None:
-        # waiting: what the records hold now is the operation's (or as before); later operations' changes to them
-        # are then kept when it is tried again
-        cur = {}
-        for p in meta:
-            try:
-                cur[p] = Path(p).read_bytes()
-            except FileNotFoundError:
-                cur[p] = None
-            except OSError:
-                pass
-        _quiet(_write_journal, journal, {**j, "meta_after": _b64(cur)})
     waiting = bool(r["missing"]) and not r["failed"]
     rolled_back = not (r["failed"] or r["missing"])
     aside = None
