@@ -18,9 +18,13 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
   refuses its preview and start (`not_used`); a stored proposal is always shown and discardable, as unused (`12u`),
   kept with the research off (`12k`), or with the last failed or cancelled attempt apart from it (`12c`, `12q`,
   `11p`); Advanced settings counts and deletes proposals without consent or Claude Code (`02k`, `03k`); the table
-  marks the AI's values and the game's header names the proposal with the research off too (`24`). The card reloads
-  when another game's research ends (`18b`), the running time moves, Advanced settings reloads on every change and
-  drops late answers.
+  marks the AI's values and the game's header names the proposal with the research off too (`24`). The game reloads
+  when another game's research ends, the running time moves, Advanced settings reloads on every change and drops
+  late answers.
+- Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
+  newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
+  never brings back a previous state, and a load of another game never invalidates it. A research event makes one
+  reload, from the panel; the card only redraws (`tests/frontend/loads.test.ts`, answers resolved in reverse order).
 
 A white button is the one with gamepad focus. Dialogs default to the safe choice and B cancels. A button that spends
 the player's quota is never where focus lands.

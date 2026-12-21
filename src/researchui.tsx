@@ -331,10 +331,8 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
   appid: number; game: string; device: string; research: RS.GameResearch | null | undefined; applied: boolean;
   busyName: string; reload: () => void;
 }) {
-  // Another game's research ending frees this one (busy), and the running card's time moves
-  useResearchChanges((a) => {
-    if (a == null || RS.reloadOn(appid, research, a)) reload();
-  }, [appid, research?.busy_other, research?.running]);
+  // Redraws on research changes; the game's data is reloaded once per event by the panel (index.tsx), not here
+  useResearchChanges(() => {}, [appid]);
   const now = useNow(RS.ticks(research));
   const [busy, setBusy] = useState(false);
   const c = RS.gameCard(research ?? null, outcomes.get(appid) ?? null, now, applied, busyName);

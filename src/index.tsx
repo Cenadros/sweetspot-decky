@@ -49,6 +49,8 @@ import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
 // The AI proposal in force is named on the game and its values marked, even with the research turned off (design 24)
 import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, researchEvent } from "./researchui";
+import { reloadOn } from "./research";
+import { loadGame, perGame } from "./loads";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
   FaCheck,
@@ -499,14 +501,14 @@ function Content() {
     setCrashes(cr);
   };
 
-  const reload = async (id: number, fresh = false) => {
-    const [g, d, tools, saved] = await Promise.all([
-      getGame(id, fresh), // fresh ("Check again"): no look reused
-      getAppDetails(id),
-      listCustomTools(),
-      hasLaunchOriginal(id),
-    ]);
-    if (currentAppId() !== id) return; // arrived late: you are already on another game
+  // Only the newest load of the game on screen is shown: an older answer arriving late (a research that ended, a
+  // proposal discarded, switching games and back) never brings back what was there before
+  const loads = useRef(perGame()).current;
+  const reload = (id: number, fresh = false) =>
+    loadGame(loads, { game: getGame, details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
+      currentAppId, id, fresh, // fresh ("Check again"): no look reused
+      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved));
+  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
     setDynamic(g.i18n);
     setInfo(g);
     setEv(g.eval ?? null);
@@ -521,6 +523,8 @@ function Content() {
     setLaunchSaved(saved);
     reloadPdc(id);
   };
+  const infoRef = useRef(info);
+  infoRef.current = info;
 
   const qamVisible = useQuickAccessVisible();
   // the controlled trial (block U2.3): its header chip, the Measure card and a refused restore's notice
@@ -538,8 +542,10 @@ function Content() {
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
+    // The only reload for a research event (the research card only redraws): its own game, or the one that was
+    // blocked by it (busy) or showing one running
     const f = (id: number) => {
-      if (id === appid) reload(id);
+      if (appid != null && reloadOn(appid, infoRef.current?.research, id)) reload(appid);
     };
     researchListeners.add(f);
     return () => {

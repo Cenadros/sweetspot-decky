@@ -1,0 +1,36 @@
+// Loading a game's data for the panel (Content.reload) without an old answer overwriting a newer one. No React and
+// no Decky here, so the very path the panel uses is tested on its own (tests/frontend/loads.test.ts).
+
+/** Per game, only the newest load may show: an answer to an older load of the same game is dropped, and so is any
+ * answer once another game is on screen. A load of another game never invalidates this one's. */
+export function perGame() {
+  const last = new Map<number, number>();
+  let n = 0;
+  return async function run<T>(id: number, ask: () => Promise<T>, current: () => number | null): Promise<T | null> {
+    const k = ++n;
+    last.set(id, k);
+    const r = await ask();
+    return last.get(id) === k && current() === id ? r : null;
+  };
+}
+export type Loads = ReturnType<typeof perGame>;
+
+/** What Content.reload asks the backend and Steam for a game, all at once */
+export type GameFetch<G, D, T, S> = {
+  game: (id: number, fresh: boolean) => Promise<G>;
+  details: (id: number) => Promise<D>;
+  tools: () => Promise<T>;
+  saved: (id: number) => Promise<S>;
+};
+
+/** Content.reload: ask everything, and apply it only if it is still the newest load of the game on screen.
+ * Returns whether it was applied. */
+export async function loadGame<G, D, T, S>(loads: Loads, f: GameFetch<G, D, T, S>, current: () => number | null,
+                                          id: number, fresh: boolean,
+                                          apply: (r: { g: G; d: D; tools: T; saved: S }) => void): Promise<boolean> {
+  const got = await loads(id, () => Promise.all([f.game(id, fresh), f.details(id), f.tools(), f.saved(id)]), current);
+  if (!got) return false; // a newer load of this game answered or will, or you are on another game
+  const [g, d, tools, saved] = got;
+  apply({ g, d, tools, saved });
+  return true;
+}
