@@ -126,6 +126,66 @@ this rule. A GPU reading is kept only with at least 10 samples.
 Both need the design round (screens, blind review, owner validation) before any interface change. Proposal:
 [docs/design/u2](design/u2/README.md) (revision 2, pending validation).
 
+## Comparing two power limits: design of the temporary limit and its recovery (not built)
+
+The player-facing name of the controlled trial is "Comparar dos límites de potencia". Its screens are in
+[docs/design/u2](design/u2/README.md) (revision 3). Nothing here is implemented: this is what the backend must do
+before any screen promises it.
+
+### Trial state, linking and no mixing
+
+- A trial is a record of its own per game (`trials.json`, written atomically like the other data files), not a flag on
+  the running session: `{id, appid, state, scene?, created, limit_a, limit_b, original, build, goal, target,
+  fps_limit, plugged?, session_a?, session_b?, restore?}`. `id` is a random token, so the two sessions are linked by
+  it, never by the scene name (which is optional and only for the player). `evidence._key` uses `("trial", id)`.
+- One trial per game at a time; starting another cancels the first (restoring its limit first). A session belongs to
+  a trial only if the trial was armed before the game opened ("Preparar partida N"); a session with the game opened
+  without arming it is an ordinary session and never joins the trial.
+- Session 1 stays valid for the trial while its context holds: same build, goal, target, FPS limit and power source.
+  Any of those changes invalidates the trial (the player starts again); a discarded session 2 can be repeated alone.
+- The minimum for a trial session is 10 minutes played and the normal evidence minimums (5 FPS readings, 10 APU
+  readings from minute 4). Time counts from the game's launch for session 1, and from the moment the lower limit is
+  confirmed for session 2. The 10-minute notice uses the same clock.
+
+### The temporary limit
+
+1. **Save before writing.** When session 2 is armed and the game opens, read the effective limit and the owner (Steam
+   per-game profile, steamos-manager, helper). Store `original = {value, source, read_at}` in the trial record and
+   flush it to disk before any write. If the limit can't be read, don't start: say so.
+2. **Write and confirm.** Write `limit_b` through the same path Optimize uses (numbered Steam requests, U1's
+   `steam_req`); session 2 counts only once Steam confirms `limit_b` as effective ("aplicación pendiente" until then;
+   a failure ends session 2 with nothing to restore).
+3. **Restore** on: game close, cancel, another game opening, the plugin starting with a trial in state `active` or
+   `restoring` (reboot or crash), and the next launch of the game. Restore writes `original.value` and waits for the
+   confirmation. The screen says "Esperando a que Steam confirme 15 W" until it arrives; it never says the limit is
+   back before that.
+4. **Respect later changes.** Before restoring, read the effective limit: if it isn't `limit_b` any more (the player,
+   Panel de Control or another plugin changed it), don't write: record `restore = {skipped: "changed", value}` and
+   tell the player their value was kept. SweetSpot's own later Optimize counts as a change too.
+5. **Failure.** If the restore fails (Steam refused, no confirmation in time), state `restore_failed` with the
+   original value, the current value if it can be read, a retry, the safe exit (the player sets it in Steam's
+   Performance menu, or turns the per-game profile off), and a retry on each launch of the game until confirmed or
+   superseded by a change of the player's.
+6. **Unexpected power-off.** On the next start, a trial in `active`/`restoring` is resolved before anything else: read
+   the limit; still `limit_b` → restore as above; something else → keep it (changed); can't read yet → retry on the
+   game's next launch and show "no lo puedo leer todavía". Session 2 doesn't count (cut short).
+7. **Power owned by someone else** (Panel de Control or another plugin): SweetSpot never writes. The player sets both
+   limits there; each session counts only if SweetSpot saw the limit (valid observation) with Auto-TDP off. The result
+   screen reminds the player to put back their limit and Auto-TDP if they changed them.
+8. **No useful telemetry** (no APU readings in recent sessions): the action isn't offered.
+
+### What #73's backend lacks for this
+
+- A persistent trial record and its states (`armed_1`, `active_1`, `armed_2`, `applying`, `active_2`, `restoring`,
+  `restore_failed`, `done`, `cancelled`); today `controlled_trial` only tags the running session with a scene name.
+- Linking by trial id instead of scene name, and refusing to compare sessions of different trials.
+- Arming before launch and attaching only the next launch's session; session minimum of 10 minutes for trials.
+- Saving the original limit before writing, writing `limit_b` with confirmation, restore with confirmation, the
+  "changed since" check, retries on launch and resolution at plugin start.
+- Telling whether APU telemetry is useful for a game before offering the trial (recent sessions with ≥ 10 APU
+  readings).
+- A notice at 10 minutes (the frontend's toast) and the trial state in `get_game` for the panel.
+
 ## Tests
 
 `tests/test_evidence.py` (pure: each reason on its own, opaque graphics and trials, traceable comparison that

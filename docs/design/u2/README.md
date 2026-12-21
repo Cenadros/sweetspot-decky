@@ -1,54 +1,73 @@
-# U2 screens: controlled trial and evidence in Measure (revision 2)
+# U2 screens: comparing two power limits and evidence in Measure (revision 3)
 
 Mockups for [docs/EVIDENCE.md](../../EVIDENCE.md), in the panel's Spanish UI, fictional games. They are images of
-the design canvas (page "U2 · ensayo controlado y evidencias") so reviewers don't need access to it. Design only:
-none of this is in the plugin yet.
+the design canvas (page "U2 · rev. 3") so reviewers don't need access to it. Design only: none of this is in the
+plugin yet, and the comparison's temporary limit needs backend work first (EVIDENCE.md, "Comparing two power
+limits").
 
 Fictional games: Hollow Lands (graphics SweetSpot reads), Lumen Drift (no profile, graphics it can't read), Nimbus
-Run (clean install, no sessions), Old Tracks (non-Steam shortcut, no power readings).
+Run (clean install), Old Tracks (non-Steam shortcut, no power data).
 
 | # | Screen | Case |
 |---|---|---|
-| 01 | [Measure, clean install](01-measure-empty.png) | no sessions yet |
-| 02 | [Measure, readable graphics](02-measure-readable-graphics-high-confidence.png) | high-confidence comparison; a session plugged in mid-game; a session at two FPS limits (counts for nothing) |
-| 03 | [Measure, unreadable graphics](03-measure-unreadable-graphics.png) | no profile; energy can't be compared; the optional trial offered |
-| 04 | [Measure, shortcut without power readings](04-measure-shortcut-no-watts.png) | FPS only; no watts, no hours |
-| 05 | [Session detail](05-measure-session-detail.png) | each use with its reason and what to do |
-| 06 | [Measure while playing](06-measure-in-progress.png) | session not counted yet; plugin restarted mid-session |
-| 07 | [Measure, evidence can't be loaded](07-measure-error.png) | error; nothing changed, sessions kept |
-| 08 | [Trial setup (Decky modal)](08-trial-setup.png) | one confirmation, optional scene name, second limit chosen with the D-pad |
-| 09 | [Trial, session 1](09-trial-session-1.png) | in progress, notice at 10 minutes |
-| 10 | [Trial, between sessions](10-trial-between-sessions.png) | session 1 kept; limit stays until the game opens again |
-| 11 | [Trial result](11-trial-result-low-confidence.png) | low confidence, observation only, limit back |
-| 12 | [Trial session discarded](12-trial-session-discarded.png) | charger plugged in; repeat session 2 |
-| 13 | [Trial unavailable](13-trial-unavailable-no-watts.png) | no power readings |
-| 14 | [Trial with power owned by another plugin](14-trial-power-by-another-plugin.png) | Panel de Control: the player sets the limit |
-| 15 | [Reference](15-reference-reasons-confidence.png) | why a session doesn't serve, what to do; high vs low confidence |
+| 01 | [Measure, clean install](01-measure-empty.png) | no sessions |
+| 02 | [Measure: summary, comparison, history](02-measure-summary-comparison-history.png) | readable graphics; coverage FPS 3 · power 2; one comparison in one line; compact history with warnings |
+| 03 | [Comparison detail](03-measure-comparison-detail.png) | high confidence, both sessions identified |
+| 04 | [Measure, no profile](04-measure-no-profile-unreadable-graphics.png) | unreadable graphics, no comparisons, the optional action |
+| 05 | [Measure, shortcut without power data](05-measure-shortcut-no-power-data.png) | FPS only |
+| 06 | [Session detail](06-measure-session-detail.png) | valid measurement and target reached on separate lines; each use with reason and next step |
+| 07 | [Session detail, history only](07-measure-session-history-only.png) | two FPS limits |
+| 08 | [Measure while playing, minute 3](08-measure-in-progress.png) | no APU value before minute 4 |
+| 09 | [Measure, comparisons can't be loaded](09-measure-error.png) | error |
+| 10 | [Compare two limits: what it is](10-compare-what-it-is.png) | explained before starting |
+| 11 | [Prepare session 1](11-compare-prepare-session-1.png) | optional name, one confirmation, second limit with the D-pad, when time counts |
+| 12 | [Session 1](12-compare-session-1.png) | the player's limit, 10-minute notice |
+| 13 | [Prepare session 2](13-compare-prepare-session-2.png) | what arms it; opening the game without arming it |
+| 14 | [Limit pending](14-compare-limit-pending.png) | original saved, nothing counts yet |
+| 15 | [Session 2 active](15-compare-session-2-active.png) | 12 W confirmed, only this game |
+| 16 | [Restore pending](16-compare-restore-pending.png) | not announced before Steam confirms |
+| 17 | [Restore failed](17-compare-restore-failed.png) | original, current, retry, set it yourself |
+| 18 | [After an unexpected power-off](18-compare-after-power-off.png) | resolved at start, confirmed |
+| 19 | [Result](19-compare-result-low-confidence.png) | numeric summary first; limit set vs power measured; what the player confirmed |
+| 20 | [Session 2 discarded](20-compare-repeat-session-2.png) | repeat only session 2 while session 1 holds |
+| 21 | [No power data](21-compare-unavailable-no-power-data.png) | not offered |
+| 22 | [Power owned by Panel de Control](22-compare-power-by-panel-de-control.png) | the player acts, SweetSpot measures; reminder to put back limit and Auto-TDP |
+| 23 | [Reference](23-reference-reasons-confidence.png) | every `evidence.py` reason, as the player sees it, what it rules out and the next step; confidence |
 
-## Rules the screens follow
+## Rules
 
-- Each session says in one line what it serves for: checking FPS (the measurement is valid, whether or not it reached
-  the target), comparing energy (with another session) and learning graphics. Each "no" gives the reason in plain
-  words and what the player can do. A session played at two FPS limits serves for nothing and leaves Measure's
-  averages, and says so.
-- The power limit and the watts spent are always told apart ("Límite de potencia 15 W", "Gastó (media) 14,2 W").
-- Every comparison carries "observación" on top and explains its confidence in place: high when SweetSpot reads the
-  graphics and the whole context matched; low in a controlled trial, where the player confirms scene and settings.
-  No comparison changes anything, and none is worded as advice (no "use 12 W", no "try 10 W").
-- The trial is voluntary and can be cancelled at any time: one confirmation, the scene name is optional, SweetSpot
-  sets the lower limit only during session 2, warns at 10 minutes, and puts the player's limit back when the game
-  closes, on cancel, if another game opens or if the console turns off. With power owned by Panel de Control, the
-  player sets the limit there; without power readings the trial isn't offered.
-- Native Decky navigation: focusable rows and buttons (focus shown in white), the setup as a Decky modal, A to
-  select, left/right to change the limit, B to go back.
+- **Measure** reads in this order: summary (target, FPS, APU power, how many sessions give FPS and power), observed
+  differences (one line each, A opens the comparison), compact history (one row per session: date, FPS, APU watts
+  if known, a warning with icon and text when needed, A opens the detail). Why a session serves or not is only in its
+  detail, with the next step.
+- **Valid measurement ≠ target reached.** A session's FPS is the median of its samples (from minute 4); reached means
+  97 % of the target or more (the current margin); the summary counts both apart.
+- **Timing as the backend does it:** no APU value before minute 4; a session is saved from 5 minutes with 5 FPS
+  readings; energy needs 10 APU readings; a comparison session needs 10 minutes, counted from the game's launch
+  (session 1) or from the lower limit's confirmation (session 2).
+- **Comparisons are observations:** numeric summary first, limit set and power measured on separate rows, both
+  sessions identified, no battery-life extrapolation, no cause, no "best", no advice. High confidence = everything
+  SweetSpot can check matched; it doesn't guarantee the scene asked the same of the APU. Low confidence says what the
+  player confirmed.
+- **The temporary limit** is never announced as restored before Steam confirms it; later changes by the player or
+  other plugins are respected; failures show the original value, the current one if known, a retry and how to set
+  it by hand. It only affects that game.
+- Focus in white, warnings with icon and text (never color alone), numbers kept with their units, disabled buttons
+  look disabled. Outside the modals, Steam's own button hints apply (A select, B back).
 
-## Blind review (a player who just installed SweetSpot)
+## Blind reviews
 
-Changes made from it in revision 2: "cuenta / no cuenta / no aplica" badges replaced by one "Sirve para…" line;
-limit and watts spent separated; the observation tag on top of every comparison and no advice-like wording;
-internal jargon removed ("fases 01 a 03"), Auto-TDP explained; "3 de 4 partidas · 53 min en total" with the reason;
-the trial simplified (one checkbox, optional scene, 10-minute notice, what happens to the limit if the player
-leaves); the trial badge after session 1 fixed; the Panel de Control case moved to its own screen; the detail
-screen's battery line explained.
+Revision 2 came from a first blind review. Revision 3 follows Codex's review of revision 2, then a second blind
+review (a new player with a gamepad) whose changes are in: "valid measurement" and "target reached" on separate
+lines; no "back to 15 W" before it is confirmed ("pido volver", "compruebo"); the restore-pending screen with a way
+out; the power-off screen shows only the real case and "Ahora no"; the selectable second limit in the explanation;
+no progress bars contradicting minutes; "start again" explained instead of offered next to "repeat"; the comparison
+in Measure folded to one line so the history fits; larger small print; numbers never split from their unit.
 
-Kept on purpose: the U1 state chips ("Aplicado · sin comprobar", priorities), already approved in U1.
+## Open decisions (owner)
+
+1. Second limit offered by default: 12 W from 15 W (step of 3 W) or the device's step below the current limit.
+2. Whether "Comparar dos límites de potencia" also appears for games whose graphics SweetSpot reads (today: only
+   where it can't, since those already get high-confidence comparisons from normal play).
+3. Session 1 kept until the game updates or its target/FPS limit changes, or also expiring after N days.
+4. Restore retry limit: on every launch until confirmed (proposed), or give up after N attempts and leave a notice.
