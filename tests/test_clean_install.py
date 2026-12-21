@@ -323,6 +323,9 @@ def research_needs_consent_not_the_old_marker():
         eq(r["marker_with_claude"]["legacy_marker"], True, f"{w}: the marker is noted for the notice")
         eq((r["marker_run"], r["no_consent_run"]), ("no_consent", "no_consent"), f"{w}: refused by the backend")
         eq(r["stale_grant"], "stale_consent", f"{w}: a consent for an older dialog doesn't count")
+        # The panel's card: nothing about AI without consent; with it, whether Claude Code is there now
+        eq(r["claude_no_consent"]["card"], {"enabled": False, "provider": None, "file": True}, f"{w}: off")
+        eq(r["granted"]["card"], {"enabled": True, "provider": True, "file": True}, f"{w}: on")
 
 
 @test

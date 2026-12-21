@@ -48,9 +48,9 @@ for the rest it reads the game's own settings file and learns its options on you
   "Optimize" writes them into the game's own config file, after a backup; "Restore my settings" brings yours back.
   Games without a built-in profile are learned on the device. If the game is
   open, the graphics are written when you close it.
-- **AI research (experimental, off by default; not in the panel yet)**: once its control in Advanced settings arrives
-  (its design is waiting for approval), you will be able to turn on an optional research that asks your own
-  [Claude Code](https://claude.com/claude-code) what a game's graphics settings mean. Until then it stays off. It only runs when you ask
+- **AI research (experimental, off by default)**: in Advanced settings, at the end of "Your games", you can turn on an
+  optional research that asks your own [Claude Code](https://claude.com/claude-code) what a game's graphics settings
+  mean. It only runs when you ask
   on one game, and its proposal goes through the same checks and the same "Optimize" as any other. SweetSpot works
   fully without it, without Claude and without internet. See [Privacy](#privacy).
 - **Priority and FPS target, per game**: Battery (fewest watts), Balanced (good image, moderate use) or Quality (best
@@ -161,8 +161,8 @@ Where each game stores its settings comes from an index of the [Ludusavi manifes
 (MIT licence) bundled in the package when it is built: SweetSpot doesn't download it. Without it SweetSpot still
 works, and finds the settings file of fewer games.
 
-**AI research** is experimental and off. Its control in Advanced settings is not in the panel yet; when it arrives you
-turn it on after a notice of what it sends. Turning it on sends nothing. It only runs when you ask on a game, one game
+**AI research** is experimental and off. You turn it on in Advanced settings, at the end of "Your games", after a
+notice of what it sends. Turning it on sends nothing. It only runs when you ask on a game, one game
 at a time, after going through the full list of what will be sent, every value; if the game's settings change meanwhile, nothing is sent. Your own
 Claude Code (installed and signed in on the handheld, in a safe mode limited to web search, in an empty folder)
 receives the game's name and engine, the handheld model and only the graphics settings SweetSpot recognises, by their

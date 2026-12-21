@@ -1,11 +1,19 @@
-# U3 screens: optional AI research (revision 5, pending the owner's validation)
+# U3 screens: optional AI research (revision 5; implemented, see ui/)
 
 Design for the owner's decision of 21-Dec-2026 (docs/PLAN_OPTIMIZACION.es.md, U3): AI research is optional,
 experimental, off by default, turned on in Advanced settings after an informed and revocable consent, run only on
 demand per game, and its result goes through the same checks and the same explicit "Optimize" as any other proposal.
-Static mockups in the panel's style with fictional games. **Not implemented in the panel yet**: the backend
-(`py_modules/advisor/aiprovider.py`, `get_research_settings`, `set_research`, `research_preview`, `research_game` (needs the preview's digest),
-`cancel_research`, `discard_research`, `delete_research_results`, `close_research_notice`, `get_install_info`) is.
+Static mockups in the panel's style with fictional games. Codex's technical review of rev. 5 cleared the panel; it is
+implemented in `src/research.ts` (what each screen shows, tested in `tests/frontend/research.test.ts`) and
+`src/researchui.tsx`, on the backend (`py_modules/advisor/aiprovider.py`, `get_research_settings`, `set_research`,
+`research_preview`, `research_game` (needs the preview's digest), `cancel_research`, `discard_research`,
+`delete_research_results`, `close_research_notice`, `get_install_info`). `ui/` holds screenshots of the real
+components rendered with simulated backend answers (fictional game, ES and EN). Differences from the mockups:
+- 04 and 27 scroll inside the dialog. Each part is a stop for the pad, the first one takes the focus, so the start is
+  what shows on an 800-pixel-high screen (`04-consent-start-800`, `27-preview-start-800`). A fixed line under the list
+  says the rest and the button are below until the end is reached (`04b`, `27b`). "Turn on" is enabled only once the
+  last part was reached; "Not now" is first in its row.
+- 27's research button is only after the last value and the note; "Back" is the last button.
 
 A white button is the one with gamepad focus. Dialogs default to the safe choice and B cancels. A button that spends
 the player's quota is never where focus lands.

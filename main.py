@@ -3335,6 +3335,8 @@ class Plugin:
             and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto"))
             and _files_there(appid, pr)  # what Optimize would write must be there
             for p in PRESETS)))
+        consent = await asyncio.to_thread(_research_consent)
+        research_on = aiprovider.enabled(consent)
         return {
             "appid": appid,
             "profile": profile,
@@ -3353,7 +3355,11 @@ class Plugin:
                 # Experimental and opt-in (U3): offered only with the player's consent and the provider installed
                 "available": bool(profile and profile.get("capture")
                                   and not _bundled_checked(appid)  # its result wouldn't be used
-                                  and aiprovider.may_run(_research_consent(), str(HOME)) is None),
+                                  and aiprovider.may_run(consent, str(HOME)) is None),
+                # The panel shows the research card only with consent; "provider" says whether it can run now
+                "enabled": research_on,
+                "provider": aiprovider.state(consent, str(HOME))["provider_available"] if research_on else None,
+                "file": bool(profile and profile.get("capture")),
                 "running": appid in self._jobs(),
                 "started": (self._jobs().get(appid) or {}).get("t0"),  # for the elapsed time
                 "busy_other": next((a for a in self._jobs() if a != appid), None),
@@ -3846,6 +3852,8 @@ class Plugin:
                         newp, dropped = research.to_profile(appid, request["name"], r["spec"], r["values"], data, labels)
                         if not newp["presets"]:
                             raise RuntimeError(tr("err.research.noValidChanges"))
+                        valid = sum(len(pr["files"]) for pr in newp["presets"].values())
+                        newp["research"].update(valid=valid, suggested=valid + dropped, sent=len(request["settings"]))
                         _research_store(appid, newp)
                         return newp, dropped
                     newp, dropped = await asyncio.to_thread(gate.unless_stopped, save)
@@ -3863,6 +3871,7 @@ class Plugin:
                     else:
                         res = {"ok": False, "error": str(e)[:200], "secs": round(time.time() - t0),
                                "code": "no_valid_changes" if str(e) == tr("err.research.noValidChanges")
+                               else "timeout" if str(e) == tr("err.research.noResponse")
                                else aiprovider.classify_error(str(e))}
                         decky.logger.error(f"Research {appid}: {e}")
                 finally:

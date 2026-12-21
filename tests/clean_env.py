@@ -256,6 +256,7 @@ async def research_gate(p):
         g = await p.get_game(a)
         st = await p.get_research_settings()
         out[tag] = {"available": g["research"]["available"], "enabled": st["enabled"],
+                    "card": {k: g["research"][k] for k in ("enabled", "provider", "file")},
                     "provider_available": st["provider_available"], "legacy_marker": st["legacy_marker"],
                     "can_apply_graphics": g["can_apply_graphics"],
                     "graphics": ((g.get("eval") or {}).get("caps") or {}).get("graphics", {}).get("status")}

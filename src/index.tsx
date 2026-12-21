@@ -47,6 +47,7 @@ import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
+import { AdvancedSettings, RS_CSS, ResearchCard, researchEvent } from "./researchui";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
   FaCheck,
@@ -135,13 +136,7 @@ interface GameInfo {
   gfx_manual?: boolean;
   gfx_gave_up?: boolean;
   can_capture: boolean;
-  research?: {
-    available: boolean;
-    running: boolean;
-    done: { at: string; by: string; notes?: string } | null;
-    confidence: string | null;
-    sources: string[] | null;
-  };
+  research?: import("./research").GameResearch;
   capture_info: { file: string; format: string; engine: string | null; method: string; count: number } | null;
   learning: boolean;
   running: boolean;
@@ -247,9 +242,6 @@ type Crashes = {
   history: CrashRec[];
 };
 const setSessionTool = callable<[appid: number, tool: string, launch: string], boolean>("set_session_tool");
-const researchGame = callable<[appid: number, name: string], { ok: boolean; error?: string; keys?: number }>(
-  "research_game"
-);
 const researchListeners = new Set<(appid: number) => void>();
 
 // ----- The Optimal column and "Learn this game" (the game writes its own presets; see main.py _learn_plan)
@@ -1033,15 +1025,6 @@ function Content() {
       ].filter((t): t is string => t != null && t !== "")
     )
   ).filter((t) => t !== details.compat && toolOk(t) && !crashes?.bad_tools?.[t]);
-  const doResearch = async () => {
-    const r = await researchGame(appid, appName(appid));
-    if (!r.ok) {
-      toaster.toast({ title: "SweetSpot", body: r.error ?? t("toast.research.failed") });
-      return;
-    }
-    toaster.toast({ title: "SweetSpot", body: t("toast.research.started", { game: appName(appid), n: r.keys }) });
-    await reload(appid);
-  };
   const doTryTool = async (tool: string) => {
     SteamClient.Apps.SpecifyCompatTool(appid, tool);
     toaster.toast({
@@ -1077,7 +1060,7 @@ function Content() {
 
   return (
     <div className="aa-root">
-      <style>{CSS + CAPS_CSS + TRIAL_CSS}</style>
+      <style>{CSS + CAPS_CSS + TRIAL_CSS + RS_CSS}</style>
 
       <div className="aa-head">
         <div className="aa-title">{appName(appid)}</div>
@@ -1266,7 +1249,7 @@ function Content() {
             </div>
           )}
 
-          <div className="aa-card aa-pane">
+          <div className="aa-card aa-pane" id="aa-gfx-card">
             <div className="aa-goal-h">
               <span className="aa-sub">{t("v8.gfx.title")}</span>
               <span className="aa-goal-hint">
@@ -1654,34 +1637,10 @@ function Content() {
         </DialogButton>
       )}
 
-      {tab === "perfil" && info.research?.available && (
-        <div className="aa-card aa-pane">
-          <div className="aa-sub">{t("research.title")}</div>
-          {info.research.running ? (
-            <div className="aa-note aa-pad">
-              {t("research.running")}
-            </div>
-          ) : (
-            <>
-              <div className="aa-note aa-pad">
-                {info.research.done
-                  ? t("research.done", { date: shortDate(info.research.done.at), confidence: tx(info.research.confidence) }) +
-                    (info.research.sources?.length
-                      ? ` · ${t("research.sources", {
-                          list: info.research.sources
-                            .map((u) => u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0])
-                            .filter((v, i, a) => a.indexOf(v) === i)
-                            .join(", "),
-                        })}`
-                      : "")
-                  : t("research.intro", { device: deviceName() })}
-              </div>
-              <DialogButton className="aa-secondary" disabled={busy} onClick={doResearch}>
-                {info.research.done ? t("research.again") : t("research.start")}
-              </DialogButton>
-            </>
-          )}
-        </div>
+      {tab === "perfil" && (
+        <ResearchCard appid={appid} game={appName(appid)} device={deviceName()} research={info.research}
+          applied={!!info.last_applied} busyName={info.research?.busy_other ? appName(info.research.busy_other) : ""}
+          reload={() => reload(appid)} />
       )}
 
       {tab === "perfil" && info.can_capture && (
@@ -1971,7 +1930,7 @@ function GameList() {
   };
   return (
     <div className="aa-root">
-      <style>{CSS}</style>
+      <style>{CSS + RS_CSS}</style>
       <div className="aa-head">
         <div className="aa-title">{t("list.title")}</div>
       </div>
@@ -2004,6 +1963,7 @@ function GameList() {
         </>
       )}
       <UpdateCard />
+      <AdvancedSettings />
       <UpdateFooter />
       <UpdateToggle />
     </div>
@@ -2970,6 +2930,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     try {
       d = JSON.parse(detail);
     } catch {}
+    researchEvent(appid, detail);
     researchListeners.forEach((f) => f(appid));
     toaster.toast({
       title: d.ok ? t("event.research.ok", { game: name }) : t("event.research.fail", { game: name }),
