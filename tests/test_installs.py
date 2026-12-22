@@ -3389,6 +3389,46 @@ def who_changed_the_limit_while_one_was_held():
 
 
 @test
+def the_last_range_seen_tells_the_player_from_the_console():
+    """What the console takes changes first and the player picks its end afterwards (review of 6463634): theirs, also after a
+    reload. Both changing at once, or SweetSpot's value no longer fitting: the console's. Nothing is written while nothing
+    changes."""
+    def go(steps, reload, base=25, own=15):
+        with rails((base, 8, 30)) as (p, h):
+            p._native_write(own, 1999990)
+            h.orders.clear()
+            writes, real = [], m._write_atomic
+            m._write_atomic = lambda path, text: (writes.append(1) if path == m.POWER_BASE else None, real(path, text))[1]
+            try:
+                for now in steps:
+                    if reload:
+                        q = m.Plugin()
+                        q._power_backend, q._native_ok = p._power_backend, p._native_ok
+                        q._load_base()
+                        p = q
+                    h.reads = [dict(zip(("pl1", "min", "max"), now))]
+                    p._native_restore()
+            finally:
+                m._write_atomic = real
+            return h.orders, p._tdp_base, m.POWER_BASE.exists(), len(writes)
+    for reload in (False, True):
+        top = [(15, 8, 20), (15, 8, 18), (15, 8, 18)]
+        eq(go([*top, (18, 8, 18), (18, 8, 30)], reload)[:3], ([], None, False), (reload, "the most, picked by the player"))
+        eq(go([*top, (18, 8, 30)], reload)[:3], ([], None, False), (reload, "picked just before it takes more"))
+        low = [(15, 8, 20), (15, 10, 20), (15, 10, 20)]
+        eq(go([*low, (10, 10, 20), (10, 8, 30)], reload)[:3], ([], None, False), (reload, "the least"))
+        for end in ((18, 8, 18), (16, 16, 20)):  # both at once: the console's (one the player sets then can't be told)
+            eq(go([(15, 8, 20), (15, 8, 20), end], reload)[:3], ([], 25, True), (reload, end, "at once"))
+            eq(go([(15, 8, 20), end, (end[0], 8, 30)], reload)[:3], ([25], None, False), (reload, end, "and it goes back"))
+        for late, end in (((15, 8, 14), (14, 8, 14)), ((15, 16, 20), (16, 16, 20))):  # what it takes first, the limit a moment later
+            eq(go([(15, 8, 20), late, late, end, (end[0], 8, 30)], reload)[:3], ([25], None, False), (reload, end, "it no longer fitted"))
+        eq(go([(15, 8, 20), (None, None, None), (15, 8, None), (15, 8, 18), (18, 8, 18), (18, 8, 30)], reload)[:3], ([], None, False), (reload, "with readings missing"))
+        eq(go([(15, 8, 20), (15, 8, None), (None, None, None), (18, 8, 18), (18, 8, 30)], reload)[:3], ([25], None, False), (reload, "the last whole one still counts"))
+        eq(go([(15, 8, 20)] * 50, reload)[3], 1, (reload, "noted once"))
+        eq(go([(15, 8, 20)] * 20 + [(15, 8, 18)] * 20, reload)[3], 2, (reload, "and once more when it changes"))
+
+
+@test
 def a_held_limit_goes_back_once_no_game_runs():
     with rails((15, 8, 14), base={"base": 17}) as (p, h):
         p._native_restore()

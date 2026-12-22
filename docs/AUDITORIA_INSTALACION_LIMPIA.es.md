@@ -131,7 +131,7 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 
 ## U4 · Juegos nativos y externos (22-dic-2026)
 
-**Método.** Diseño previo en docs/design/u4, 136 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
+**Método.** Diseño previo en docs/design/u4, 137 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
 
 **Cobertura frente a 00** (los mismos nueve escenarios sintéticos, no una muestra de Steam; igual en Ally X y Deck LCD simuladas):
 

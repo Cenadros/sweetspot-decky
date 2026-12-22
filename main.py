@@ -5608,16 +5608,19 @@ class Plugin:
 
     def _someone_set(self, now: dict) -> bool:
         """With a limit held: what is there now was set by someone else since. Not when what SweetSpot set isn't known (from
-        this reading on, it is), nor when the system itself moved it: what it takes changed, and it's at one of its ends."""
+        this reading on, it is), nor when the system itself moved it: it's at one of the ends of what it takes, and that
+        has changed since the last reading, or what SweetSpot set no longer fits in it."""
         cur, rng, was = now.get("current"), [now.get("min"), now.get("max")], self._base_range or [None]
         if not self._base_held or cur is None:
             return False
         if cur == self._power_set:
-            if None in was and None not in rng:
-                self._note_base(now)  # it couldn't be read when it was held
+            if None not in rng and rng != was:
+                self._note_base(now)  # the last one seen whole, though the limit is the same: a later change is judged by it
             return False
-        if self._power_set is not None and (None in rng or None in was or rng == was or cur not in rng):
-            return True
+        if self._power_set is not None:
+            moved = None not in rng and cur in rng and ((None not in was and rng != was) or not rng[0] <= self._power_set <= rng[1])
+            if not moved:
+                return True
         self._power_set = cur
         self._note_base(now)
         return False
