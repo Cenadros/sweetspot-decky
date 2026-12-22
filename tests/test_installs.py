@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
@@ -24,6 +25,12 @@ def _blocked(*a, **k):
 
 subprocess.run = subprocess.Popen = subprocess.check_output = _blocked
 socket.socket.connect = socket.create_connection = _blocked
+# macOS has no CLOCK_BOOTTIME: tests only, a boot clock that doesn't sleep (SWEETSPOT_TEST_NO_BOOTTIME simulates that)
+if os.environ.get("SWEETSPOT_TEST_NO_BOOTTIME") and hasattr(time, "CLOCK_BOOTTIME"):
+    del time.CLOCK_BOOTTIME
+if not hasattr(time, "CLOCK_BOOTTIME"):
+    time.CLOCK_BOOTTIME, _clock = -7, getattr(time, "clock_gettime", None)
+    time.clock_gettime = lambda c: time.monotonic() if c == time.CLOCK_BOOTTIME else _clock(c)
 OWN = Path(tempfile.mkdtemp(prefix="sweetspot-installs-"))
 os.environ.update(HOME=str(OWN / "home"), DECKY_PLUGIN_SETTINGS_DIR=str(OWN / "settings"))
 for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
@@ -119,8 +126,10 @@ def round_trip(appid, real, others=()):
     assert r["ok"], r
     assert real.read_bytes() != before, "nothing written"
     eq({p: p.read_bytes() for p in others}, rest, "other files")
-    manifest = json.loads(next((m.BACKUP_DIR / str(appid)).glob("*/manifest.json")).read_text())
-    eq([e["path"] for e in manifest["files"]], [str(real)], "the copy names the right file")
+    copy = m.BACKUP_DIR / str(appid) / r["backup"]  # this Optimize's own copy, among the game's others
+    files = json.loads((copy / "manifest.json").read_text())["files"]
+    eq([Path(e["path"]).resolve() for e in files], [real.resolve()], "the copy names the right file")
+    eq((copy / files[0]["backup"]).read_bytes(), before, "and holds what it had")
     r = run(m.Plugin().restore_last(appid))
     assert r["ok"], r
     eq(real.read_bytes(), before, "restored")
@@ -416,10 +425,11 @@ def a_shared_or_common_folder_is_nobodys():
 
 @test
 def accounts_that_disagree_about_a_shortcut():
-    for n in ("x", "y"):
+    for n in ("xilofono", "yunque"):
         put(HOME / f"Juegos/{n}/{n}.x86_64", ELF), put(HOME / f"Juegos/{n}/settings.ini")
-    shortcuts([(N1, "X", HOME / "Juegos/x/x.x86_64")])
-    shortcuts([(N1, "X", HOME / "Juegos/y/y.x86_64")], account="2")
+    shortcuts([(N1, "X", HOME / "Juegos/xilofono/xilofono.x86_64")])
+    assert m._find_app(N1)["install_dir"], "one account"
+    shortcuts([(N1, "X", HOME / "Juegos/yunque/yunque.x86_64")], account="2")
     try:
         eq(m._find_app(N1)["install_dir"], None)
     finally:
@@ -551,46 +561,185 @@ def two_profiles_that_fit_are_no_evidence():
     eq(m._read_profile_file(N1), None)
 
 
-@test
-def a_shortcut_that_opens_another_game_starts_over():
-    """Steam keeps the id when the program is changed: what was detected belongs to the game before."""
-    a = 3100004001
-    for n in ("alfa", "bravo"):
-        put(HOME / f"Juegos/{n}/{n}.x86_64", ELF)
-        put(HOME / f"Juegos/{n}/settings.ini")
-    shortcuts([(a, "Atajo", HOME / "Juegos/alfa/alfa.x86_64")])
-    look(a)
-    old = m._load_discovered(a)
-    eq(old["file"], "{install}/settings.ini")
-    put(HOME / "Juegos/bravo/settings.ini", INI.replace("ShadowQuality", "SombrasQuality"))
-    shortcuts([(a, "Atajo", HOME / "Juegos/bravo/bravo.x86_64")])
-    look(a)
-    new = m._load_discovered(a)
-    assert "Video/SombrasQuality" not in old["keys"] and new["keys"] != old["keys"], new
-    assert list((m.DISCOVERED_DIR / "superseded").glob(f"{a}.other-program-*")), "kept for diagnosis"
+def two_programs(appid, first="alfa", second="bravo", exe=None, title="Atajo"):
+    """A shortcut and the two native games it may open: (open(n), {n: its settings.ini})."""
+    ini = {}
+    for n in (first, second):
+        put(HOME / f"Juegos/{n}/{exe or n + '.x86_64'}", ELF)
+        ini[n] = put(HOME / f"Juegos/{n}/settings.ini", INI + f"Owner={n}\n")
+
+    def point(n):
+        shortcuts([(appid, title or n, HOME / f"Juegos/{n}/{exe or n + '.x86_64'}")])
+    point(first)
+    return point, ini
 
 
 @test
-def captures_do_not_follow_a_shortcut_to_another_game():
-    a = 3100004002
-    for n in ("cierzo", "levante"):
-        put(HOME / f"Juegos/{n}/{n}.x86_64", ELF)
-        put(HOME / f"Juegos/{n}/settings.ini", INI.replace("High", "Ultra" if n == "cierzo" else "Low"))
-    shortcuts([(a, "Atajo", HOME / "Juegos/cierzo/cierzo.x86_64")])
+def nothing_crosses_to_the_program_a_shortcut_opens_now():
+    """Steam keeps the id. Straight after the change, before the panel looks: no copy listed, none restored, not even
+    by its stamp; no queue, capture, edit, record, proposal or history of the game before. All of it is back when the
+    shortcut opens that game again, and Restore works."""
+    a, p = 3100004567, m.Plugin()
+    for exe in (None, "game.x86_64"):  # also when both programs have the same file name
+        a += 1
+        point, ini = two_programs(a, *(("alfa", "bravo") if exe is None else ("cobalto", "dorado")), exe=exe,
+                                  title="Atajo" if exe is None else None)  # (a generic program: its folder is known by the title)
+        one, two = ini
+        look(a)
+        r = run(p.capture_preset(a, "calidad"))
+        assert r["ok"], (exe, r, m._find_app(a))
+        run(p.set_override(a, "bateria", "Video/ShadowQuality", "Low"))
+        run(p.set_fps_target(a, 45))
+        run(p.set_tdp_pending(a, None, 11))
+        r = run(p.apply_graphics(a, "equilibrado"))
+        assert r["ok"], r
+        stamp, applied = r["backup"], ini[one].read_text()
+        run(p.queue_graphics(a, "calidad"))
+        m._set_last(a, gfx_pending="calidad")
+        put(m.SESSIONS, json.dumps({str(a): [{"fps": 60}], "77": [1]}))
+        put(m.USER_PROFILES_DIR / f"{a}.json", json.dumps({"appid": a, "name": "IA de " + one, "research": True,
+                                                         "adapter_verified": False, "presets": {}}))
+        point(two)
+        for call in (lambda: p.restore_backup(a, stamp), lambda: p.restore_last(a)):
+            r = run(call())
+            eq((r["ok"], ini[one].read_text(), ini[two].read_text()), (False, applied, INI + f"Owner={two}\n"), r)
+        run(p._apply_queued(a, "calidad"))
+        eq(ini[two].read_text(), INI + f"Owner={two}\n", "the queued change")
+        d, f = look(a)
+        eq((f, d["backups"], (d["profile"] or {}).get("name")), ("{install}/settings.ini", [], None))
+        run(p._apply_queued(a, "calidad"))  # and once the panel has found the new game's file
+        eq(ini[two].read_text(), INI + f"Owner={two}\n", "the queued change, after looking")
+        last = m._get_last(a) or {}
+        eq([last.get(k) for k in ("gfx_pending", "fps_target", "preset")], [None] * 3)
+        eq((m._load_captures(a), m._load_overrides(a), m._get_applied(a)), ({}, {}, None))
+        eq((json.loads(m.SESSIONS.read_text()), json.loads(m.PDC_PENDING.read_text()).get(str(a))), ({"77": [1]}, None))
+        # the new game's own Optimize and Restore, then back to the first one
+        round_trip(a, ini[two], [ini[one]])
+        assert run(p.apply_graphics(a, "calidad"))["ok"]
+        point(one)
+        eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp])
+        eq((m._get_last(a)["fps_target"], bool(m._load_captures(a)), json.loads(m.SESSIONS.read_text())[str(a)]),
+           (45, True, [{"fps": 60}]))
+        assert run(p.restore_backup(a, stamp))["ok"]
+        eq(ini[one].read_text(), INI + f"Owner={one}\n")
+        assert "Owner=" + two in ini[two].read_text() and ini[two].read_text() != INI + f"Owner={two}\n", "still its own"
+
+
+@test
+def a_change_of_program_cut_short_is_finished():
+    a = 3100004600
+    point, ini = two_programs(a, "etna", "fuego")
     look(a)
-    assert run(m.Plugin().capture_preset(a, "calidad"))["ok"]
-    m._set_last(a, gfx_pending="calidad")
-    shortcuts([(a, "Atajo", HOME / "Juegos/levante/levante.x86_64")])
-    run(m.Plugin().apply_graphics(a, "calidad"))  # straight away, before the panel looks at it
-    assert "Ultra" not in (HOME / "Juegos/levante/settings.ini").read_text()
+    stamp = run(m.Plugin().apply_graphics(a, "equilibrado"))["backup"]
+    run(m.Plugin().set_fps_target(a, 45))
+    point("fuego")
+    real = m.custody._move
+    for stop in range(1, 6):
+        n = [0]
+
+        def cut(src, dst):
+            n[0] += 1  # (n and stop are read when it runs)
+            if n[0] == stop:
+                raise OSError("cut")
+            real(src, dst)
+        m.custody._move = cut
+        try:
+            r = run(m.Plugin().restore_backup(a, stamp))
+            eq(r["ok"], False, stop)
+        finally:
+            m.custody._move = real
+    eq((look(a)[0]["backups"], (m._get_last(a) or {}).get("fps_target")), ([], None))
+    run(m.Plugin().set_fps_target(a, 30))
+    point("etna")  # and on the way back: nothing of one ends up in the other's box
+    back = [0]
+
+    def cut_coming_back(src, dst):
+        if Path(src).is_relative_to(m.OTHER_PROGRAMS):
+            back[0] += 1
+            if back[0] > 1:  # one file is back in its place, the rest isn't
+                raise OSError("cut")
+        real(src, dst)
+    m.custody._move = cut_coming_back
+    try:
+        eq(run(m.Plugin().restore_backup(a, stamp))["ok"], False)
+    finally:
+        m.custody._move = real
+    eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp])
+    eq((m._get_last(a)["fps_target"], bool(m._get_applied(a))), (45, True))
+    point("fuego")
+    eq((look(a)[0]["backups"], m._get_last(a)["fps_target"]), ([], 30))
+    eq(m._get_applied(a), None)
+
+
+@test
+def a_session_is_not_kept_for_another_program():
+    """The shortcut is changed while the game is open."""
+    a, p = 3100004700, m.Plugin()
+    point, _ = two_programs(a, "gris", "hierro")
     look(a)
-    eq((m._load_captures(a), m._get_last(a).get("gfx_pending")), ({}, None))
-    # the same program in another folder is the same game: nothing is lost
-    assert run(m.Plugin().capture_preset(a, "calidad"))["ok"]
-    shutil.move(HOME / "Juegos/levante", HOME / "Mudado/levante") if (HOME / "Mudado").mkdir() is None else None
+
+    async def go(change):
+        await p._on_start(a)
+        for k in ("m0", "boot0", "t0"):
+            p._sessions[a][k] -= 3600
+        for _ in range(50):
+            await p.add_fps(a, 60.0, 55.0, 30)
+        if change:
+            point("hierro")
+        await p._on_exit(a)
+    count = lambda: len(m._sessions_all().get(str(a)) or [])  # noqa: E731
+    run(go(False))
+    eq(count(), 1, "a session of its own is kept")
+    run(go(True))
+    eq((a in p._sessions, count()), (False, 0))
+    point("gris")
+    look(a)
+    eq(count(), 1, "nor for the game before")
+
+
+@test
+def the_same_install_keeps_its_data():
+    """Moved to another folder (the old one is gone and it is the same file), updated in place, or a store its
+    installer has just put in the shortcut's own prefix."""
+    a, p = 3100004800, m.Plugin()
+    point, ini = two_programs(a, "levante", "poniente")
+    look(a)
+    assert run(p.capture_preset(a, "calidad"))["ok"]
+    put(HOME / "Juegos/levante/levante.x86_64", ELF + b"updated")
+    look(a)
+    (HOME / "Mudado").mkdir()
+    shutil.move(HOME / "Juegos/levante", HOME / "Mudado/levante")
     shortcuts([(a, "Atajo", HOME / "Mudado/levante/levante.x86_64")])
     look(a)
-    assert m._load_captures(a)
+    assert m._load_captures(a), "moved"
+    # not a move: a second folder with the same file while the first is still there, or another file of that name
+    shutil.copytree(HOME / "Mudado/levante", HOME / "Doble/levante")
+    shortcuts([(a, "Atajo", HOME / "Doble/levante/levante.x86_64")])
+    look(a)
+    eq(m._load_captures(a), {}, "a second copy of the game")
+    assert run(p.capture_preset(a, "calidad"))["ok"]
+    shutil.rmtree(HOME / "Doble")
+    put(HOME / "Tercero/levante/levante.x86_64", ELF + b"another game"), put(HOME / "Tercero/levante/settings.ini")
+    shortcuts([(a, "Atajo", HOME / "Tercero/levante/levante.x86_64")])
+    look(a)
+    eq(m._load_captures(a), {}, "another program with that name")
+    b = 3100004801
+    f = put(user(b) / "AppData/Local/Tienda/settings.ini")
+    shortcuts([(b, "Mi tienda", put(HOME / "Downloads/Tienda-Setup.exe", PE))])
+    look(b)
+    assert run(p.capture_preset(b, "calidad"))["ok"]
+    stamp = run(p.apply_graphics(b, "equilibrado"))["backup"]
+    shortcuts([(b, "Mi tienda", put(user(b).parents[1] / "Program Files/Tienda/Tienda.exe", PE))])
+    assert run(p.restore_backup(b, stamp))["ok"] and f.read_text() == INI
+    assert m._load_captures(b)
+
+
+@test
+def installs_json_can_be_anything():
+    for data in ("[]", "{", '{"3100004900": 5}', '"x"'):
+        put(m.INSTALLS, data)
+        point, ini = two_programs(3100004900, "jaspe", "kiwi")
+        round_trip(3100004900, ini["jaspe"]) if look(3100004900)[1] else eq(True, False, data)
 
 
 @test
@@ -652,7 +801,6 @@ def the_games_program_is_found_wherever_its_prefix_has_it():
 
 @test
 def many_shortcuts_stay_fast():
-    import time
     a, _ = steam("Entre Muchos", {"em.x86_64": ELF})
     put(HOME / ".config/Entre Muchos/settings.ini")
     rows = [(3100010000 + i, f"Juego {i}", put(HOME / f"Lote/J{i}/j{i}.x86_64", ELF)) for i in range(400)]
@@ -720,7 +868,9 @@ def a_windows_game_never_gets_the_indexs_native_place():
     a, _ = steam("Solo Ventanas", {"sv.exe": PE}, prefix=True)
     put(HOME / ".solov/prefs.ini", RICH)
     b, _ = steam("Ni Abierto", {"na.exe": PE, "prefs.ini": INI})
-    with index(g=(a, [["f", "<home>/.solov/prefs.ini"]]), h=(b, [["f", "<base>/prefs.ini"]])):
+    put(HOME / ".config/solov/prefs.ini", RICH), put(HOME / ".local/share/solov/prefs.ini", RICH)
+    with index(g=(a, [["f", "<home>/.solov/prefs.ini"], ["f", "<xdgConfig>/solov/prefs.ini"],
+                      ["f", "<xdgData>/solov/prefs.ini"]]), h=(b, [["f", "<base>/prefs.ini"]])):
         eq((look(a)[1], look(b)[1]), (None, None))
 
 
@@ -736,9 +886,10 @@ def the_index_never_reaches_through_links_or_into_a_shared_place():
             eq(look(a)[1], None, raw)
     c, _ = steam("Disputado", {"d.x86_64": ELF}, installdir="Disputado1")
     steam("Disputado", {"d.x86_64": ELF}, installdir="Disputado2")
-    put(HOME / ".disp/prefs.ini", RICH)
-    with index(g=(c, [["f", "<home>/.disp/prefs.ini"]])):
-        eq(look(c)[1], None, "two installs answer to the name")
+    put(HOME / ".disp/prefs.ini", RICH), put(HOME / ".config/disp/prefs.ini", RICH)
+    for raw in ("<home>/.disp/prefs.ini", "<xdgConfig>/disp/prefs.ini"):
+      with index(g=(c, [["f", raw]])):
+          eq(look(c)[1], None, "two installs answer to the name")
 
 
 @test
@@ -787,6 +938,57 @@ def learn_prefers_what_isnt_a_saved_game():
 
 
 @test
+def an_engines_name_is_not_the_games():
+    """The only native program at the top is its engine or an emulator: that program's folder holds other games."""
+    for n in ("love", "dosbox", "scummvm"):
+        a, _ = steam(f"Titulo {n}", {n: ELF})
+        for d in (".config", ".local/share"):
+            other = put(HOME / d / n / "otro/settings.ini", RICH)
+            eq(look(a)[1], None, n)
+            eq(run(m.Plugin().apply_graphics(a, "equilibrado"))["ok"], False)
+            other.unlink()
+
+
+@test
+def a_launchers_folder_is_not_a_game():
+    exe = put(HOME / "Games/Heroe/Heroe.AppImage", ELF)
+    for rel, prog in (("Torre Alta/bin/config/settings.ini", "Torre Alta/bin/x64/torre.exe"), ("games/Rom/settings.ini", None)):
+        other = put(exe.parent / rel, RICH)
+        put(exe.parent / prog, PE) if prog else None
+        shortcuts([(N1, "Heroe Launcher", exe)])
+        eq(look(N1)[1], None, rel)
+        eq(other.read_text(), RICH)
+        shutil.rmtree(exe.parent / rel.split("/")[0])
+    put(exe.parent / "settings.ini")
+    put(exe.parent / "lib/crash_handler.exe", PE)
+    eq(look(N1)[1], "{install}/settings.ini", "with nothing else in it")
+
+
+@test
+def played_without_a_prefix_is_native_whatever_it_looks_like():
+    a, _ = steam("Jarro", {"Jarro.sh": b"#!/bin/sh\n", "Jarro.exe": PE})
+    real = put(HOME / ".jarro/prefs.ini")
+    with index(g=(a, [["f", "<home>/.jarro/prefs.ini"]])):
+        eq(look(a)[1], None)
+        run(session(m.Plugin(), a, lambda: None))
+        eq(look(a)[1], "{home}/.jarro/prefs.ini")
+        round_trip(a, real)
+
+
+@test
+def a_saved_detection_it_can_no_longer_write_is_not_offered():
+    """A shortcut that opens a script: no folder of its own, so a place in the home folder rests on its name alone."""
+    script = put(HOME / "Guiones/guionx.sh", b"#!/bin/sh\n")
+    f = put(HOME / ".guionx/prefs.ini")
+    shortcuts([(N1, "Guionx", script)])
+    put(m.DISCOVERED_DIR / f"{N1}.json", json.dumps({"file": "{home}/.guionx/prefs.ini", "format": "ini", "method": "auto",
+        "keys": ["Video/ShadowQuality", "Video/TextureQuality", "Video/ReflectionQuality"], "engine": None, "rev": 2}))
+    with index(g=(N1, [["f", "<home>/.guionx/prefs.ini"]])):
+        d, found = look(N1)
+        eq((found, d["can_apply_graphics"], f.read_text()), (None, False, INI))
+
+
+@test
 def a_bundled_tools_name_is_not_the_games():
     a, _ = steam("Con Visor", {"cv.x86_64": ELF, "tools/visor": ELF})
     tool = put(HOME / ".config/visor/settings.ini", RICH)
@@ -827,22 +1029,116 @@ def playing_settles_the_platform_for_good():
 
 
 @test
-def restore_never_writes_through_a_link_placed_since():
-    a, _ = steam("Vuelta", {"vuelta.x86_64": ELF})
-    d = HOME / ".config/Vuelta"
-    put(d / "settings.ini")
+def a_folder_replaced_by_a_link_to_another_game():
+    """The install folder, the prefix, a folder inside, or the game's folder in the home folder: neither Restore, an
+    interrupted write's recovery, nor Optimize reaches the other game."""
+    p = m.Plugin()
+    for i, where in enumerate(("install", "prefix", "inside", "home")):
+        n1, n2 = f"Umbra {i}", f"Orion {i}"
+        native = where != "prefix"
+        a, da = steam(n1, {"umbra.x86_64" if native else "umbra.exe": ELF if native else PE}, prefix=not native)
+        b, db = steam(n2, {"orion.x86_64" if native else "orion.exe": ELF if native else PE}, prefix=not native)
+        root = {"install": (da, db), "prefix": (user(a).parents[2], user(b).parents[2]), "inside": (da / "cfg", db / "cfg"),
+                "home": (HOME / f".config/{n1}", HOME / f".config/{n2}")}[where]
+        rel = {"prefix": "drive_c/users/steamuser/AppData/Local/G/settings.ini"}.get(where, "settings.ini")
+        mine, other = put(root[0] / rel), put(root[1] / rel, RICH)
+        look(a)
+        r = run(p.apply_graphics(a, "equilibrado"))
+        assert r["ok"], (where, r)
+        applied = mine.read_bytes()
+        away = root[0].with_name(root[0].name + "-away")
+        root[0].rename(away)
+        root[0].symlink_to(root[1])
+        for call in (lambda: p.restore_last(a), lambda: p.restore_backup(a, r["backup"]), lambda: p.apply_graphics(a, "calidad")):
+            eq((run(call())["ok"], other.read_text()), (False, RICH), where)
+        # an interrupted write: even if the other game's file holds exactly what was written
+        copy = m.BACKUP_DIR / str(a) / r["backup"]
+        put(other, applied)
+        put(m._journal(a), json.dumps({"files": [str(mine)], "copy": str(copy), "own_copy": True, "state": "replacing",
+                                       "written": {str(mine): m.filesafe._digest(applied)}}))
+        m._recover(a)
+        eq(other.read_bytes(), applied, where + ": recovery")
+        put(other, RICH)
+        root[0].unlink()
+        away.rename(root[0])
+        r = run(p.restore_last(a))
+        assert r["ok"], (where, r)
+        eq((mine.read_text(), other.read_text()), (INI, RICH), where + ": the copy still works")
+
+
+@test
+def a_folder_that_leads_elsewhere_since_the_copy():
+    """Behind a link to a folder no install is known for, or to another one inside the game's own: not where the copy
+    was taken, and nothing says it is the same."""
+    p = m.Plugin()
+    for i, inside in enumerate((False, True)):
+        a, d = steam(f"Deriva {i}", {"d.x86_64": ELF})
+        f = put(d / "cfg/settings.ini")
+        look(a)
+        assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+        folder = d / "cfg" if inside else d
+        other = put((d / "mods" if inside else OWN / "nobodys/Orion") / ("settings.ini" if inside else "cfg/settings.ini"), RICH)
+        shutil.move(folder, OWN / f"deriva{i}")
+        folder.symlink_to(other.parent if inside else other.parent.parent)
+        eq((run(p.restore_last(a)).get("code"), other.read_text()), ("outside", RICH), inside)
+        put(m.LEARN_DIR / f"{a}.orig.json", json.dumps({"path": str(f), "hex": b"x=1".hex(), "mtime": 1, "where":
+            json.loads(next((m.BACKUP_DIR / str(a)).glob("*/manifest.json")).read_text())["where"][str(f)]}))
+        eq((m._learn_restore(a), other.read_text()), (False, RICH), "what learning the presets puts back")
+
+
+@test
+def a_save_written_while_playing_is_not_detected():
+    a, _ = steam("Juega Y Guarda", {"jg.exe": PE}, prefix=True)
+    run(session(m.Plugin(), a, lambda: put(user(a) / "AppData/Local/JG/saves/settings.ini", RICH)))
+    eq(m._load_discovered(a), None)
+
+
+@test
+def a_folder_moved_behind_a_link_is_still_the_game():
+    """After Optimize, the game's folder, its prefix or the whole library goes to another drive, with a link left in
+    its place (also one named otherwise, while the file is the one SweetSpot wrote)."""
+    p = m.Plugin()
+    for i, (where, name) in enumerate((("install", None), ("install", "otro-nombre"), ("prefix", None), ("prefix", "compat"))):
+        native = where == "install"
+        a, d = steam(f"Viajero {i}", {"v.x86_64" if native else "v.exe": ELF if native else PE}, prefix=not native)
+        root = d if native else user(a).parents[2].parent
+        f = put(d / "settings.ini" if native else user(a) / "AppData/Local/V/settings.ini")
+        look(a)
+        assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+        far = OWN / f"drive{i}" / (name or root.name)
+        far.parent.mkdir()
+        shutil.move(root, far)
+        root.symlink_to(far)
+        if not name:  # rewritten by the game since: its folder's name is what says it's the same
+            put(f, f.read_text() + "Played=1\n")
+        r = run(p.restore_last(a))
+        assert r["ok"], (where, name, r)
+        eq(f.read_text(), INI)
+        round_trip(a, f)
+    # a copy made before copies recorded where their files were
+    a, d = steam("Copia Antigua", {"ca.x86_64": ELF, "settings.ini": INI})
     look(a)
-    assert run(m.Plugin().apply_graphics(a, "equilibrado"))["ok"]
-    other = put(OWN / "other game/settings.ini", RICH)
-    shutil.rmtree(d)
-    d.symlink_to(other.parent)
-    r = run(m.Plugin().restore_last(a))
-    eq((r["ok"], r.get("code"), other.read_text()), (False, "outside", RICH))
-    eq(look(a)[0]["can_apply_graphics"], False)
-    d.unlink()
-    d.mkdir()
-    assert run(m.Plugin().restore_last(a))["ok"], "the copy is still there"
-    eq((d / "settings.ini").read_text(), INI)
+    man = m.BACKUP_DIR / str(a) / run(p.apply_graphics(a, "equilibrado"))["backup"] / "manifest.json"
+    old = json.loads(man.read_text())
+    del old["where"]
+    put(man, json.dumps(old))
+    assert run(p.restore_last(a))["ok"] and (d / "settings.ini").read_text() == INI
+
+
+@test
+def a_whole_library_behind_a_link():
+    a, d = steam("En Tarjeta", {"et.x86_64": ELF, "settings.ini": INI})
+    common = STEAM / "steamapps/common"
+    far = OWN / "card/common"
+    far.parent.mkdir()
+    shutil.move(common, far)
+    common.symlink_to(far)
+    try:
+        assert look(a)[1]
+        round_trip(a, d / "settings.ini")
+    finally:
+        common.unlink()
+        shutil.move(far, common)
 
 
 @test
@@ -937,6 +1233,9 @@ if __name__ == "__main__":
                     for f in d.glob(f"{n}*"):
                         shutil.rmtree(f) if f.is_dir() else f.unlink()
             m.INSTALLS.unlink(missing_ok=True)
+            shutil.rmtree(m.OTHER_PROGRAMS, True)
+            for f in (m.SESSIONS, m.PDC_PENDING):
+                f.unlink(missing_ok=True)
             fn()
             ok += 1
         except Exception:

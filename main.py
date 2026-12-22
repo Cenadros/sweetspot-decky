@@ -6,7 +6,9 @@ with a backup) and FPS/TDP limits.
 """
 import asyncio
 import concurrent.futures
+import contextvars
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -93,7 +95,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -642,19 +644,22 @@ def _native_home(appid: int, loc: dict, scan: dict) -> list | None:
     return dirs
 
 
-INSTALLS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "installs.json"  # {app id: {"program", "native"}}
-_INSTALLS_LOCK = threading.Lock()
+INSTALLS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "installs.json"  # {app id: {"program", "stat", "native", "moving"}}
+OTHER_PROGRAMS = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "other_programs"  # what belongs to a program a shortcut opened before
+_INSTALLS_LOCK = threading.RLock()
 
 
 def _install_note(appid: int, **kw) -> dict:
-    """What is remembered about an install: the program a shortcut opened (Steam keeps its id when the program is
-    changed) and that a game was played without Proton making a prefix. Writes only a change."""
+    """What is remembered about an install: the program a shortcut opens, and that a game was played without Proton
+    making a prefix. Writes only a change."""
     with _INSTALLS_LOCK:
         try:
             data = json.loads(INSTALLS.read_text())
         except (OSError, ValueError):
             data = {}
-        mine = data.get(str(appid)) or {}
+        data = data if isinstance(data, dict) else {}
+        mine = data.get(str(appid))
+        mine = mine if isinstance(mine, dict) else {}
         if any(mine.get(k) != v for k, v in kw.items()):
             data[str(appid)] = mine = {**mine, **kw}
             INSTALLS.parent.mkdir(parents=True, exist_ok=True)
@@ -662,31 +667,145 @@ def _install_note(appid: int, **kw) -> dict:
         return mine
 
 
-def _same_install(appid: int):
-    """A shortcut that opens another program now is another game: what was detected, captured, edited and learned for
-    the one before is set aside (kept, not deleted) and a queued change is dropped. Its copies stay: each names the
-    file it came from. The same program moved to another folder is the same game."""
-    if int(appid) < STEAM_SHORTCUT_MIN:
-        return
-    now = (installs.shortcuts(STEAM).get(int(appid)) or {}).get("exe")
+def _program(appid: int) -> str | None:
+    """The program a shortcut opens now; None for a Steam game or when it can't be told."""
+    return (installs.shortcuts(STEAM).get(int(appid)) or {}).get("exe") if int(appid) >= STEAM_SHORTCUT_MIN else None
+
+
+def _program_stat(exe: str) -> list | None:
+    try:
+        st = os.stat(exe)
+        return [st.st_size, st.st_mtime_ns]
+    except OSError:
+        return None
+
+
+def _other_program(appid: int) -> bool:
+    """The shortcut opens another program than the one its data belongs to (or a change of hands was cut short).
+    The same one, moved (the old path is gone, and the file has the same name, size and date), or a store that its
+    installer has just put in the shortcut's own prefix, is still the same install."""
+    now = _program(appid)
     if not now:
-        return
-    was = _install_note(appid).get("program")
+        return False
+    note = _install_note(appid)
+    was = note.get("program")
+    if note.get("moving"):
+        return True
     if was == now:
-        return
-    if was and not (Path(was).name == Path(now).name and installs.identities({installs.program_name(Path(now).name)})):
-        decky.logger.info(f"{appid} opens another program now: what was known about the one before is set aside")
-        _set_aside_discovery(appid, "other-program")
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        for d in (CAPTURES_DIR, OVERRIDES_DIR, PRESETS_SEEN_DIR, SEEN_DIR, APPLIED_DIR):
-            if (f := d / f"{appid}.json").exists():
-                (d / "superseded").mkdir(exist_ok=True)
-                os.replace(f, d / "superseded" / f"{appid}.other-program-{stamp}.json")
-        for n in ("closes", "passive.json", "last.json", "json"):
-            (LEARN_DIR / f"{appid}.{n}").unlink(missing_ok=True)
-        if _get_last(appid):
-            _set_last(appid, gfx_pending=None, preset=None, total=None, verified=None, game_sets=None, panel=None)
-    _install_note(appid, program=now, native=False)
+        if note.get("stat") != (st := _program_stat(now)) and st:
+            _install_note(appid, stat=st)  # updated
+        return False
+    own = Path(_find_app(appid)["prefix"])
+    moved = bool(was) and Path(was).name == Path(now).name and not os.path.lexists(was) \
+        and bool(note.get("stat")) and note["stat"] == _program_stat(now)
+    installed = bool(was) and Path(now).is_relative_to(own) and not Path(was).is_relative_to(own) and os.path.exists(now)
+    if not was or moved or installed:
+        _install_note(appid, program=now, stat=_program_stat(now))
+        return False
+    return True
+
+
+def _change_hands(appid: int):
+    """Everything kept under a shortcut's id goes into the box of the program it opened, and what the program it
+    opens now had, if it was opened before, comes back. Nothing crosses: copies, records, queued changes, captures,
+    edits, learned values, history and AI proposals. Finished on the next call if cut short."""
+    with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK:
+        now, note = _program(appid), _install_note(appid)
+        dirs = {"captures": CAPTURES_DIR, "overrides": OVERRIDES_DIR, "presets_seen": PRESETS_SEEN_DIR, "seen": SEEN_DIR,
+                "applied": APPLIED_DIR, "discovered": DISCOVERED_DIR, "learn": LEARN_DIR, "profiles": USER_PROFILES_DIR}
+        shared = [SESSIONS, TUNE_FILE, LAB_FILE, CRASHES, POWER_LOG, PDC_PENDING, NATIVE_TDP]
+        copies = BACKUP_DIR / str(appid)
+        moving = note.get("moving")
+        if not moving:
+            moving = {"to": now, "in": False}
+            _install_note(appid, moving=moving)
+        if not moving["in"]:
+            decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
+            custody.put_away(appid, custody.box_of(OTHER_PROGRAMS, appid, note["program"]), dirs, shared, copies)
+            moving = {**moving, "in": True}
+            _install_note(appid, moving=moving)
+        custody.bring_back(appid, custody.box_of(OTHER_PROGRAMS, appid, moving["to"]), dirs, shared, copies)
+        _install_note(appid, program=moving["to"], stat=_program_stat(moving["to"]), native=False, moving=None)
+
+
+# ---- where a file really is: checked before every write
+
+def _roots(appid: int) -> dict:
+    loc = _find_app(appid)
+    return {"prefix": Path(loc["prefix"]), "install": Path(loc["install_dir"]) if loc["install_dir"] else None}
+
+
+def _whereabouts(appid: int, path) -> dict | None:
+    """Which of this install's folders a file is in and where that leads once links are followed: {"kind": "prefix" |
+    "install" | "home", "root", "real", "rel"}. None: in none of them, or a link inside takes it out of it."""
+    path = Path(path)
+    for kind, root in [*_roots(appid).items(), ("home", ludusavi.home_folder(path, appid, HOME))]:
+        if root and path.is_relative_to(root):
+            try:
+                real = root.resolve()
+                return {"kind": kind, "root": str(root), "real": str(real), "rel": str(path.resolve().relative_to(real))}
+            except (OSError, RuntimeError, ValueError):
+                return None
+    return None
+
+
+def _anothers(appid: int, root: Path, real: Path) -> bool:
+    """A folder reached through a link is another install's: its prefix, its install folder, or something in them."""
+    rows = installs.shortcuts(STEAM)
+    theirs = {x for a, r in _steam_apps().items() if a != int(appid) for x in (r["install_dir"], r["prefix"]) if x}
+    theirs |= {str(Path(r["exe"]).parent) for a, r in rows.items() if a != int(appid) and r.get("exe")}
+    theirs |= {str(STEAM / f"steamapps/compatdata/{a}/pfx") for a in rows if a != int(appid)}
+    for x in theirs - {str(root)}:  # (Steam gives some games one folder on purpose)
+        x = Path(x).resolve()
+        if x == real or real.is_relative_to(x) or x.is_relative_to(real):
+            return True
+    return False
+
+
+def _sha(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _target_ok(appid: int, path, was: dict | None = None, current: bool = True) -> bool:
+    """Writing this file changes this install's own and nobody else's. was: what a copy recorded about it
+    (_whereabouts, with "sha": what SweetSpot wrote and what the copy holds). The folder must lead where it led then;
+    a library or prefix moved since behind a link is accepted when it isn't another install's and its name, or the
+    file in it, says it's the same one. current False: a file of the program the shortcut opened before."""
+    path = Path(path)
+    now = _whereabouts(appid, path)
+    if now is None:
+        return False
+    root, real = Path(now["root"]), Path(now["real"])
+    try:
+        plain = HOME.resolve() / root.relative_to(HOME)
+    except ValueError:
+        plain = root
+    if real != plain and _anothers(appid, root, real):
+        return False
+    if not was:
+        return True
+    if (current and was["kind"] != now["kind"]) or was["root"] != now["root"] or was["rel"] != now["rel"]:
+        return False
+    if was["real"] == now["real"]:
+        return True
+    named = real.parent.name == str(appid) if now["kind"] == "prefix" else real.name == root.name
+    return named or _sha(path) in (was.get("sha") or [])
+
+
+def _copy_where(appid: int, stamp: str) -> dict:
+    """{path: what the copy recorded about it}. Copies from before this was recorded: the file must be where its path
+    says, with no link inside its folder."""
+    man = _manifest(appid, stamp)
+    rec = man.get("where") if isinstance(man.get("where"), dict) else {}
+    out = {}
+    for e in man.get("files") or []:
+        w = _whereabouts(appid, e["path"])
+        out[e["path"]] = rec.get(e["path"]) or (
+            {**w, "rel": str(Path(e["path"]).relative_to(w["root"]))} if w else {"kind": "?", "root": "", "real": "", "rel": ""})
+    return out
 
 
 def _search_scope(appid: int, played: bool = False) -> dict:
@@ -700,10 +819,11 @@ def _search_scope(appid: int, played: bool = False) -> dict:
     opened, kind = prefix.exists(), scan["platform"]
     if int(appid) >= STEAM_SHORTCUT_MIN and loc["install_dir"]:  # the program it opens decides
         kind = installs.program((installs.shortcuts(STEAM).get(int(appid)) or {}).get("exe") or "")
-    native = kind == "native" or (kind is None and not opened and bool(loc["install_dir"])
+    # whatever its programs look like: Proton would have made a prefix
+    native = kind == "native" or (not opened and bool(loc["install_dir"])
                                   and (played or bool(_install_note(appid).get("native"))))
     # the index's native places also serve a game whose folder doesn't say what it is, never a Windows one
-    home = _native_home(appid, loc, scan) if loc["install_dir"] and kind != "windows" else None
+    home = _native_home(appid, loc, scan) if loc["install_dir"] and (native or kind != "windows") else None
     try:
         hints = ludusavi.resolve(prefix, loc["install_dir"], appid, _app_name(appid), home is not None, HOME)
     except Exception as e:
@@ -926,7 +1046,7 @@ def _drop_wrong_file(appid: int):
         return
     path = _expand(spec["file"], appid)
     sc = _search_scope(appid)
-    if not path.exists() or (not sc["prefix"].exists() and not sc["install"]):
+    if not path.exists() or (not sc["prefix"].exists() and not sc["install"] and not _program(appid)):
         return  # uninstalled, or its drive isn't mounted: nothing to compare with
     if not _own_file(path, sc):  # however it was found: it would never be written
         decky.logger.info(f"Settings file of {appid} set aside (not this install's own): {spec['file']}")
@@ -2194,7 +2314,7 @@ def _learn_backup(appid: int, path: Path):
     if not mark.exists():  # never overwrite the user's original with a learning run's file
         raw = path.read_bytes()
         st = path.stat()
-        _write_atomic(mark, json.dumps({"path": str(path), "hex": raw.hex(), "mtime": st.st_mtime,
+        _write_atomic(mark, json.dumps({"path": str(path), "where": _whereabouts(appid, path), "hex": raw.hex(), "mtime": st.st_mtime,
                                         "mode": st.st_mode & 0o7777, "at": time.time()}))
 
 
@@ -2213,7 +2333,7 @@ def _learn_stale_mark(appid: int, path: Path):
 
 
 def _learn_write(appid: int, path: Path, spec: dict, pk: str, word: str, quoted: bool):
-    if installs.linked_away(path, HOME):
+    if not _target_ok(appid, path):
         raise OSError(f"{path.name}: outside the game's folder")
     orig = json.loads((LEARN_DIR / f"{appid}.orig.json").read_text())
     raw = bytes.fromhex(orig["hex"]).decode("utf-8", errors="surrogateescape")
@@ -2229,6 +2349,9 @@ def _learn_restore(appid: int) -> bool:
         return True
     orig = json.loads(mark.read_text())
     path = Path(orig["path"])
+    if not _target_ok(appid, path, orig.get("where")):
+        decky.logger.error(f"Learning {appid}: the original isn't put back, its folder isn't this install's now")
+        return False
     data = bytes.fromhex(orig["hex"])
     tmp = path.with_name(path.name + ".sweetspot-tmp")
     tmp.write_bytes(data)
@@ -2374,7 +2497,12 @@ def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
     root = BACKUP_DIR / str(appid)
     taken = [int(p.name[16:]) for p in root.glob(stamp + "-*") if p.name[16:].isdigit()] if root.exists() else []
     stamp = f"{stamp}-{max(taken, default=-1) + 1:02d}"
-    filesafe.backup(root / stamp, list(paths), {"preset": preset, "kind": kind})  # Failed: nothing left behind
+    where = {}
+    for p in paths:
+        new = paths[p] if isinstance(paths, dict) else None
+        wrote = hashlib.sha256(new).hexdigest() if isinstance(new, (bytes, bytearray)) else _sha(new) if new else None
+        where[str(p)] = {**(_whereabouts(appid, p) or {}), "sha": [x for x in (wrote, _sha(p)) if x]}
+    filesafe.backup(root / stamp, list(paths), {"preset": preset, "kind": kind, "where": where})  # Failed: nothing left
     return stamp
 
 
@@ -2419,6 +2547,19 @@ def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
     found = []
+    folder = _journal(appid).parent
+    for j in [_journal(appid), *sorted(folder.glob("journal.waiting-*.json"))] if folder.exists() else []:
+        try:
+            data = json.loads(j.read_text())
+            where = _copy_where(appid, Path(data["copy"]).name)
+            if all(_target_ok(appid, p, where.get(p)) for p in data["files"]):
+                continue
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # nothing there, or not as written: filesafe's own verdict
+        decky.logger.error(f"Interrupted write of {appid} left as it is: its folder isn't this install's now")
+        filesafe.set_aside(j, "outside")
+        filesafe.promote(folder / Path(data["copy"]).name)
+        found.append({"rolled_back": False, "waiting": False, "clean": False, "own_copy": False, "copy": None})
     with _LAST_LOCK:  # the records go back too: not while the watcher updates them
         pending = [filesafe.recover(_journal(appid)), *filesafe.recover_waiting(_journal(appid).parent)]
     for r in pending:
@@ -2458,10 +2599,12 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
+    if not all(_target_ok(appid, p) for p in targets) or (_program(appid) and _other_program(appid)):
+        raise filesafe.Failed("outside", "not this install's file")
     filesafe.preflight(targets)
     before = _records(appid)
     own = copy is None
-    stamp = _snapshot(appid, list(targets), kind, preset) if own else copy
+    stamp = _snapshot(appid, targets, kind, preset) if own else copy
     bdir = BACKUP_DIR / str(appid) / stamp
     journal = _journal(appid)
     try:
@@ -2507,6 +2650,25 @@ def _failed(f: "filesafe.Failed") -> dict:
     return {"ok": False, "code": f.code, "rolled_back": f.rolled_back, "error": tr(f"err.write.{f.code}")}
 
 
+_IN_OPERATION = contextvars.ContextVar("sweetspot_operation", default=False)  # inside a game's file operation
+
+
+def _settled(fn):
+    """A Decky method about one game: first, what is kept under its id belongs to the program it opens now."""
+    import functools
+
+    @functools.wraps(fn)
+    async def wrapper(self, appid, *a, **k):
+        try:
+            if not _IN_OPERATION.get() and int(appid) >= STEAM_SHORTCUT_MIN and _other_program(appid):
+                async with self.__dict__.setdefault("_file_locks", {}).setdefault(int(appid), asyncio.Lock()):
+                    self._settle_install(appid)
+        except Exception as e:  # noqa: BLE001  (what writes the game's files checks again, and stops)
+            decky.logger.error(f"What belongs to {appid}'s program: {e}")
+        return await fn(self, appid, *a, **k)
+    return wrapper
+
+
 def _never_raises(fn):
     """A Decky method that touches the game's files: one at a time per game (an Optimize queued at close and one from
     the panel share the game's journal), and {ok: False, code: "unexpected"} instead of raising."""
@@ -2517,7 +2679,12 @@ def _never_raises(fn):
         locks = self.__dict__.setdefault("_file_locks", {})
         try:
             async with locks.setdefault(int(appid), asyncio.Lock()):
-                return await fn(self, appid, *a, **k)
+                self._settle_install(appid)  # (raises if it can't: nothing is written for the wrong program)
+                token = _IN_OPERATION.set(True)
+                try:
+                    return await fn(self, appid, *a, **k)
+                finally:
+                    _IN_OPERATION.reset(token)
         except Exception as e:  # noqa: BLE001
             decky.logger.exception(f"{fn.__name__} {appid}: {e}")
             return {"ok": False, "code": "unexpected", "error": tr("err.write.unexpected")}
@@ -2927,11 +3094,12 @@ def _op_set(appid: int, part: str | None, reason: str | None = None):
 
 
 def _files_there(appid: int, pr: dict) -> bool:
-    """Every file a goal writes exists (or the game lets SweetSpot create it): what apply_graphics checks first."""
-    for c in pr.get("files") or []:
+    """Every file a goal writes exists (or the game lets SweetSpot create it) and is this install's: what
+    apply_graphics checks first."""
+    for c in {(c["file"], bool(c.get("create"))): c for c in pr.get("files") or []}.values():
         try:
             path = _expand(c["file"], appid)
-            if (not c.get("create") and not path.exists()) or installs.linked_away(path, HOME):
+            if (not c.get("create") and not path.exists()) or not _target_ok(appid, path):
                 return False
         except Exception:
             return False
@@ -3531,7 +3699,6 @@ class Plugin:
         if fresh:
             _probes_drop(int(appid))
         try:
-            await asyncio.to_thread(_same_install, appid)
             await asyncio.to_thread(_drop_wrong_file, appid)
         except Exception as e:
             decky.logger.error(f"Settings file check {appid}: {e}")
@@ -4154,6 +4321,7 @@ class Plugin:
         game is chosen."""
         backend = await asyncio.to_thread(self._power_backend)
         running = set(getattr(self, "_sessions", {}))
+        self._settle_installs()
 
         def run():
             every = _sessions_all()
@@ -4242,8 +4410,11 @@ class Plugin:
             return False
         return True
 
+    @_settled
     async def _apply_queued(self, appid: int, preset: str):
         """Graphics left for the close by Optimize with the game open: written once the game has fully closed."""
+        if (_get_last(appid) or {}).get("gfx_pending") != preset:
+            return  # cancelled, or it was for the program the shortcut opened before
         try:
             r = await self.apply_graphics(appid, preset)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
@@ -4278,6 +4449,36 @@ class Plugin:
         prefs[_situation()] = last["preset"]
         _set_last(appid, situ=prefs)
         return True
+
+    def _settle_install(self, appid: int):
+        """If the shortcut opens another program now, its data changes hands (_change_hands). On the event loop, with
+        no await: nothing else reads or writes the game's records halfway."""
+        appid = int(appid)
+        if appid < STEAM_SHORTCUT_MIN or not _other_program(appid):
+            return
+        self._stop_jobs([appid])  # an AI research in progress was about the program before
+        _change_hands(appid)
+        for kept in (getattr(self, "_power_log", None), getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
+            if isinstance(kept, dict):
+                kept.pop(appid, None)
+                kept.pop(str(appid), None)
+        _probes_drop(appid)
+        _obs_stale(appid)
+
+    def _settle_installs(self):
+        """Every shortcut known: at start, before anything queued runs, and for the list of games."""
+        try:
+            known = [int(a) for a in json.loads(INSTALLS.read_text()) if str(a).isdigit()]
+        except (OSError, ValueError, TypeError):
+            return
+        for a in known:
+            lock = self.__dict__.setdefault("_file_locks", {}).get(a)
+            if a < STEAM_SHORTCUT_MIN or (lock and lock.locked()):
+                continue
+            try:
+                self._settle_install(a)
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"What belongs to {a}'s program: {e}")
 
     async def _recover_pending(self, running) -> list:
         """At plugin start: writes cut short (the plugin or the console stopped) are undone for closed games, and those
@@ -4317,7 +4518,6 @@ class Plugin:
     async def _apply_graphics(self, appid: int, preset: str) -> dict:
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
-        await asyncio.to_thread(_same_install, appid)
         profile = _load_profile(appid)
         pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
@@ -4420,7 +4620,8 @@ class Plugin:
         src = BACKUP_DIR / str(appid) / stamp
         targets = {Path(e["path"]): (src / e["backup"] if e.get("existed") else None)
                    for e in _manifest(appid, stamp).get("files", [])}
-        if any(installs.linked_away(p, HOME) for p in targets):  # a link put there since: the copy stays
+        where = _copy_where(appid, stamp)
+        if not all(_target_ok(appid, p, where[str(p)]) for p in targets):  # its folder leads elsewhere now
             return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
         # pressing twice adds no duplicate: the newest copy already holds the current files
         same = await asyncio.to_thread(_same_as_copy, appid, stamps[-1], list(targets))
@@ -5689,6 +5890,7 @@ class Plugin:
             "game_dropped": bool(confirmed_game), "by": by}))
         return True
 
+    @_settled
     async def _on_start(self, appid: int):
         decky.logger.info(f"Game started: {appid}")
         if self._learning_app() == appid:  # opened by "Learn this game": no session, no checks, no caps
@@ -5703,7 +5905,7 @@ class Plugin:
             self._sessions = {}
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
-        self._sessions[appid] = {"t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        self._sessions[appid] = {"program": _program(appid), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         try:  # the priority and FPS target at launch: a session whose context is missing still knows them
@@ -5775,6 +5977,14 @@ class Plugin:
             return
         if self._tdp_base is not None:
             await asyncio.to_thread(self._power_reconcile, appid)
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses and ses.get("program") != _program(appid) and _other_program(appid):
+            # the shortcut was changed while the game was open: this session is neither program's to judge
+            decky.logger.info(f"{appid} opens another program since it was started: the session isn't kept")
+            self._sessions.pop(appid, None)
+            async with self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()):
+                self._settle_install(appid)
+            return
         if getattr(self, "_power_dirty", 0):
             self._power_dirty = 0
             POWER_LOG.write_text(json.dumps(self._power_log))
@@ -5883,6 +6093,7 @@ class Plugin:
             _migrate_data()
         except Exception as e:
             decky.logger.error(f"Migrating saved data: {e}")
+        self._settle_installs()
         running = set()
         try:
             running = _running_appids()
@@ -5958,3 +6169,10 @@ class Plugin:
 
     async def _uninstall(self):
         pass
+
+
+for _name, _fn in list(vars(Plugin).items()):  # every method the panel calls about one game (see _settled)
+    if not _name.startswith("_") and asyncio.iscoroutinefunction(_fn) \
+            and list(inspect.signature(_fn).parameters)[1:2] == ["appid"]:
+        setattr(Plugin, _name, _settled(_fn))
+del _name, _fn

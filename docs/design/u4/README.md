@@ -3,7 +3,7 @@
 Design, written before the code. Backend only: no new screen, button or state. A search that finds nothing or can't
 tell two files apart ends as it does today (nothing is written).
 
-Points marked (R) were changed after the first implementation's blind review; `tests/test_installs.py` has a case for each.
+Points marked (R) were changed after the blind reviews and the owner's review of c1c802d; `tests/test_installs.py` has a case for each.
 
 ## 1. Which install this is
 
@@ -16,12 +16,12 @@ A Windows program next to a Linux one of the same name (`Game.exe`, `Game.bin.x8
 
 A shortcut's folder is used only when it is **named as the program or the shortcut** (R), and never when the program
 isn't ELF or PE (scripts, launch commands), the folder is a container (home, Games, Downloads, bin...) or hidden, it is
-in a Steam library, it holds another game (a Steam library, or a subfolder with a program of its own name) (R), or
-another shortcut opens a program in it, the same one included (an emulator with two games) (R). Two Steam accounts that
+in a Steam library, it holds another program at any depth looked at or a folder made to hold games (`games`,
+`roms`, `steamapps`...): a store's or an emulator's folder (R), or another shortcut opens a program in it, the same one included (an emulator with two games) (R). Two Steam accounts that
 disagree about a shortcut's program: no folder.
 
-An unknown platform with no Proton prefix is settled by playing: Proton always creates the prefix, so a game played for
-a minute or more that still has none is native, and that is remembered (`installs.json`) (R). Before that, only the
+Playing settles the platform, whatever the programs look like (R): Proton always creates the prefix, so a game played
+for a minute or more that still has none is native, and that is remembered (`installs.json`) (R). Before that, only the
 places the index names are looked at. A game that later has a prefix is judged again.
 
 ## 2. Where a native game's settings are looked for
@@ -34,8 +34,8 @@ Its install folder and, by exact name (letters and digits only), these folders. 
 - the places the settings index knows for that game, also in visible folders or directly in the home folder (R), and
   Steam's `userdata/<account>/<app id>` for its own app id
 
-`<name>` is the manifest's name or folder, the Unreal project's, or the program's when it is the only native one at the
-top of the folder (R: a bundled tool's name leads to another program's settings). Generic names (game, launcher,
+`<name>` is the manifest's name or folder, or the Unreal project's. A program's own name is never used (R): it is often
+its engine's or a tool's (love, dosbox), and leads to that program's folder. Generic names (game, launcher,
 start...) identify nothing. If another install that may be native answers to the same name, those folders are not used:
 they can't be told apart.
 
@@ -49,9 +49,19 @@ the files it ships.
 - links that leave the folder being searched, or a game's folder that is itself a link in the home folder;
 - two files nothing tells apart (00B's rule, now with native folders too).
 
-The same selection (`_search_scope`) is used when the game is looked at, opened, closed, and in Learn. Every way of
-writing checks again that no link leads out of the game's folder: Optimize (which also checks the file is still this
-install's), Restore and learning the game's presets (R).
+The same selection (`_search_scope`) is used when the game is looked at, opened, closed, and in Learn.
+
+### Before writing (R)
+
+Every write (Optimize, Restore, an interrupted write's recovery, learning the game's presets) goes through one check,
+`_target_ok`: the file is in this install's prefix, install folder or own folder in the home folder, and no link takes
+it out of there or into another install's folder.
+
+Each copy records, for every file, the folder it was in, where that folder really led, and the file's path inside it.
+Restore needs the same three. A folder that leads elsewhere since (a game, a prefix or a library moved to another drive,
+with a link in its place) is accepted when it isn't another install's and it still has the game's name (or the prefix's
+app id), or the file there is the one SweetSpot wrote or copied. Copies from earlier versions have no record: their
+files must be where their paths say, with no link inside the game's folder. A refused copy stays.
 
 ## 4. A bundled profile on a shortcut
 
@@ -68,14 +78,30 @@ shortcuts with `"shortcut": {"executable": "...", "title": "..."}` and is used o
 Otherwise the shortcut is searched like any unknown game. Steam games keep using their Steam ID. `adapter_verified`
 isn't changed anywhere. Each install keeps its own prefix, records, sessions and copies, all by its own ID.
 
-A shortcut that starts opening another program is another game: what was detected, captured, edited, learned and queued
-for it is set aside (R). Its copies stay, each names the file it came from. The same program in another folder is the
-same game.
+### When a shortcut opens another program (R)
+
+Steam keeps the shortcut's ID, so what is kept under it belongs to the game before. All of it goes into a box of that
+program (`other_programs/<app id>/<program>` in the plugin's data): copies, records, queued changes, captures, edits,
+learned values, AI proposal, sessions and limits. If the shortcut opens that program again, its box comes back whole.
+
+- It happens before anything else, in every method the panel calls about a game, when a game opens or closes, at start
+  and before the list of games: a copy can't be listed or restored for the new game, not even by its stamp.
+- It is recorded in steps, and finished on the next call if cut short. Until then nothing is written.
+- A session open while the shortcut was changed is not kept for either game. An AI research in progress is stopped.
+- The same install, whose data stays: the same path; the program moved (the old path is gone and the file has the same
+  name, size and date); a store that its installer has just put in the shortcut's own prefix. The same file name in
+  another folder is not enough.
+- Kept with the shortcut whatever it opens: its original launch options.
 
 ## 5. Limits
 
 - Unity's native `prefs` file (a format of its own) and games inside Heroic, Lutris or Flatpak, whose prefix Steam
   doesn't manage. Numeric levels without a known scale stay manual.
+- An updated program with another file name (`Game-1.0.AppImage`, `Game-1.1.AppImage`) counts as another program: its
+  data waits in the box of the old one.
+- After moving a shortcut's game to another folder, its copies refuse to go back to the old one.
+- A shortcut that opens a script never gets a place in the home folder, even one the index names: only its name would
+  say it's its own.
 - A shortcut whose folder isn't named as its program or itself gets no install folder. Its prefix is still searched.
 - A Windows program with the profile's exact name and a settings file that fits gets the profile, whatever folder it is
   in: there is no more evidence of its edition than that.

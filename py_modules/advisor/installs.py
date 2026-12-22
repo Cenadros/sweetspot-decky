@@ -22,7 +22,7 @@ CONTAINERS = {"games", "juegos", "game", "juego", "downloads", "descargas", "des
               "public", "program files", "program files (x86)", "windows", "system32", "drive_c"}
 SHARED = {".config", ".local", ".local/share", ".config/unity3d", ".config/Epic", ".local/share/godot",
           ".local/share/godot/app_userdata"}
-_PROGRAM_TAIL = re.compile(r"([-_. ]?(linux|win64|win32|windows|x86[-_]64|x86|x64|amd64|64|32|shipping|release|sh|exe|bin))+$",
+_PROGRAM_TAIL = re.compile(r"([-_. ]?(appimage|linux|win64|win32|windows|x86[-_]64|x86|x64|amd64|64|32|shipping|release|sh|exe|bin))+$",
                            re.I)
 
 
@@ -76,16 +76,6 @@ def own_folder(path, home):
     return home.joinpath(*parts)
 
 
-def linked_away(path, home) -> bool:
-    """A link takes this file out of the folder of the game it's in (its prefix, its install folder or its own
-    folder in the home folder): the last look before writing, whichever part of SweetSpot writes."""
-    m = re.match(r"(.*/steamapps/(?:compatdata/\d+/pfx|common/[^/]+))(?=/)", str(path))
-    if m:
-        return not inside(path, m.group(1))
-    base = own_folder(path, home)
-    return Path(path).is_symlink() if base is None else is_link(base) or not inside(path, base)
-
-
 def program(path) -> str | None:
     """'native' (an ELF program), 'windows' (PE) or None, by its first bytes."""
     try:
@@ -118,12 +108,12 @@ def scan(install_dir) -> dict:
     """{"platform": 'native' | 'windows' | None (can't tell), "names": what its programs say it's called, "unity":
     [(company, product)]}. A bounded look at the folder; links aren't followed.
     .NET games ship one Game.exe for every system next to the Linux program that runs it: a Windows program with a
-    Linux one of its name says nothing. Names come only from the game's own program: Unreal's project, or the only
-    native program at the top (a bundled tool's name would lead to another program's folder)."""
+    Linux one of its name says nothing. The only name taken is Unreal's project: a program's own is often its engine's
+    or a tool's (love, dosbox), and would lead to that program's folder."""
     out = {"platform": None, "names": set(), "unity": []}
     root = Path(install_dir)
     left, level = MAX_ENTRIES, [root]
-    native, windows, top = set(), set(), set()
+    native, windows = set(), set()
     for _ in range(EXE_DEPTH):  # level by level: the programs near the top are seen first, in any directory order
         below = []
         for d in sorted(level):
@@ -153,17 +143,13 @@ def scan(install_dir) -> dict:
                         windows.add(norm(name))
                     elif kind == "native":
                         native.add(norm(name))
-                        if d == root:
-                            top.add(name)
-                        elif d.name == "Linux" and d.parent.name == "Binaries":
+                        if d.name == "Linux" and d.parent.name == "Binaries":
                             out["names"].add(d.parent.parent.name)
         level = below
     if native and not windows - native:
         out["platform"] = "native"
     elif windows and not native:
         out["platform"] = "windows"
-    if len(top) == 1:
-        out["names"] |= top
     return out
 
 
@@ -298,22 +284,37 @@ def _program_count(rows: dict) -> dict:
     return _folders["count"]
 
 
-def _holds_other_games(d: Path) -> bool:
-    """A Steam library, or a subfolder with a program of its own name (Otro/Otro.exe): not one game's folder."""
-    try:
-        subs = [e for e in os.scandir(d) if e.is_dir()]
-    except OSError:
-        return True
-    for e in subs:
-        if e.name.lower() in ("steamapps", "steamlibrary"):
-            return True
-        try:
-            if any(_might_be_program(f.name) and _same_game(e.name, program_name(f.name)) and program(f.path)
-                   for f in os.scandir(e.path) if f.is_file()):
+_LIBRARY = CONTAINERS | {"steamapps", "steamlibrary", "library", "biblioteca", "prefixes", "compatdata", "isos"}
+
+
+def _holds_other_games(d: Path, exe: str, name: str) -> bool:
+    """Another program is in it, at any depth looked at, or a folder made to hold games: a store's or an emulator's
+    folder. When there's too much to look at, it can't be told: yes."""
+    left, level = MAX_ENTRIES, [d]
+    for depth in range(8):
+        below = []
+        for x in level:
+            try:
+                entries = list(os.scandir(x))
+            except OSError:
                 return True
-        except OSError:
-            continue
-    return False
+            for e in entries:
+                left -= 1
+                if left < 0:
+                    return True
+                if e.is_dir(follow_symlinks=False):
+                    if e.name.lower() in _LIBRARY - {"bin", "common", "game", "public", "media", "music", "videos"}:
+                        return True
+                    below.append(Path(e.path))
+                elif e.is_file() and _might_be_program(e.name) and not _HELPER.search(e.name) and program(e.path) \
+                        and Path(e.path) != Path(exe).resolve() \
+                        and not (_same_game(program_name(e.name), program_name(Path(exe).name))
+                                 or _same_game(program_name(e.name), name) or _same_game(d.name, program_name(e.name))):
+                    return True
+        if not below:
+            return False
+        level = below
+    return True
 
 
 def _same_game(folder: str, name: str) -> bool:
@@ -347,7 +348,7 @@ def shortcut_dir(appid: int, rows: dict, home) -> str | None:
         return None
     # another shortcut opens a program in it, or this same one (an emulator with two games): whose settings they
     # are can't be told
-    if _program_count(rows).get(d, 0) > 1 or _holds_other_games(d):
+    if _program_count(rows).get(d, 0) > 1 or _holds_other_games(d, exe, rows[appid].get("name") or ""):
         return None
     return str(d)
 

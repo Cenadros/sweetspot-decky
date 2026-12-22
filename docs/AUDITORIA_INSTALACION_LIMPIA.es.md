@@ -131,7 +131,7 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 
 ## U4 · Juegos nativos y externos (22-dic-2026)
 
-**Método.** Diseño previo en docs/design/u4, 53 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
+**Método.** Diseño previo en docs/design/u4, 64 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
 
 **Cobertura frente a 00** (los mismos nueve escenarios sintéticos, no una muestra de Steam; igual en Ally X y Deck LCD simuladas):
 
@@ -144,6 +144,10 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 
 **Casos nuevos.** Carpetas nativas del jugador por nombre exacto (`~/.config`, `~/.local/share`, Unreal, Godot, Unity); señuelos, partidas y enlaces; dos instalaciones homónimas; dos accesos directos con ID distinto y un mismo perfil, sin compartir archivo, copia ni registro; homónimos incompatibles por programa, formato, claves o tipo de valor; copia y restauración en la ruta de cada uno.
 
-**Revisión independiente a ciegas.** La primera versión pasaba sus 34 pruebas y tenía defectos reproducidos: escribía en archivos de otros juegos si el acceso directo abría un programa en una carpeta compartida, mezclaba dos accesos al mismo programa, dejaba de reconocer juegos nativos que además llevan un `.exe`, tardaba 24 s con 400 accesos directos y una captura seguía al acceso directo al cambiarlo de programa. Corregidos, con un caso por hallazgo; retirar cada una de 22 protecciones hace fallar alguna prueba.
+**Revisiones.** La primera versión pasaba sus 34 pruebas y tenía defectos reproducidos por una revisión independiente: escribía en archivos de otros juegos si el acceso directo abría un programa en una carpeta compartida, mezclaba dos accesos al mismo programa, dejaba de reconocer juegos nativos que además llevan un `.exe` y tardaba 24 s con 400 accesos directos.
+
+La versión siguiente (c1c802d) también falló, en la revisión del propietario y en una segunda independiente: si la carpeta de un juego se sustituía por un enlace a la de otro, Restaurar sobrescribía el otro; si un acceso directo pasaba a abrir otro programa, sus copias antiguas seguían disponibles y modificaban el juego anterior, y la cola y la propuesta de IA pasaban al nuevo; el nombre de un motor (`love`, `dosbox`) llevaba a su carpeta compartida. Además, una prueba tomaba una copia cualquiera y fallaba según el orden del directorio (CI con Python 3.14).
+
+Solución: cada copia registra a qué carpeta llevaba y un único control la comprueba antes de cualquier escritura; los datos de un acceso directo pertenecen al programa que abre y se guardan aparte, enteros, cuando cambia. Once pruebas fallan sobre c1c802d. Se comprobó quitando las protecciones una a una: todas menos una hacen fallar alguna prueba, y esa está cubierta por otra comprobación posterior.
 
 **Pendiente de hardware.** Un juego nativo real y uno añadido a mano: detección, detección de juego abierto por `SteamGameId`, persistencia al reiniciar y restauración. El perfil de Diablo IV (Battle.net) exige ahora encontrar `Diablo IV.exe` en su prefijo, sin comprobar en la consola.

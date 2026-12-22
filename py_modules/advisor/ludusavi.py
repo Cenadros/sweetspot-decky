@@ -84,8 +84,8 @@ def _placeholders(prefix: Path, install_dir) -> dict:
         "<winDir>": prefix / "drive_c/windows",
         "<base>": Path(install_dir) if install_dir else None,
         "<root>": home / ".local/share/Steam",
-        "<xdgConfig>": home / ".config",
-        "<xdgData>": home / ".local/share",
+        "<xdgConfig>": None,  # native places: only _native_placeholders() has them
+        "<xdgData>": None,
         "<storeUserId>": "*",
     }
 
@@ -116,7 +116,7 @@ def _expand_path(raw: str, ph: dict, prefix=None):
     return path
 
 
-def _home_folder(path, appid: int, home):
+def home_folder(path, appid: int, home):
     """The game's own folder in the home folder that holds this file (see installs.own_folder), or Steam's
     userdata/<account>/<app id>; None when it's a link to somewhere else or isn't the game's."""
     home = Path(home)
@@ -170,5 +170,5 @@ def resolve(prefix: Path, install_dir, appid: int, name: str = "", native: bool 
             seen.add(str(f))
             uniq.append(f)
     uniq.sort(key=lambda f: -f.stat().st_mtime)
-    homes = [d for d in dict.fromkeys(_home_folder(f, appid, home or Path.home()) for f in uniq[:MAX_FILES]) if d]
+    homes = [d for d in dict.fromkeys(home_folder(f, appid, home or Path.home()) for f in uniq[:MAX_FILES]) if d]
     return {"files": uniq[:MAX_FILES], "patterns": patterns, "registry": registry, "homes": homes, "exact": exact}
