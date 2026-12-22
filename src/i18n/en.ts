@@ -153,7 +153,6 @@ export const en: Record<keyof typeof es, string> = {
   "modal.capture.desc": "The game's current graphics settings will be read and, from then on, “Optimize” will apply them as they are for this profile.",
 
   // Toasts
-  "toast.gfxFailed": "Couldn't apply the graphics",
   "toast.compat": "Compatibility: {tool}",
   "toast.launch.applied": "Launch options applied",
   "toast.launch.kept": "kept {n} of yours or from other plugins",
@@ -166,11 +165,6 @@ export const en: Record<keyof typeof es, string> = {
   "toast.capture.cleared": "Deleted your “{preset}” settings",
   "toast.learn.found": "Found {n} graphics settings",
   "toast.learn.found.one": "Found {n} graphics setting",
-  "toast.tdp.native": "{what} for {game}: I apply it while you play and restore it when you quit",
-  "toast.tdp.saveFailed": "Couldn't save the TDP",
-  "toast.tdp.savedPdc": "{what} saved in Panel de Control for {game}",
-  "toast.tdp.pdcRejected": "Panel de Control didn't accept the change",
-  "toast.tdp.pending": "{what}: it will be saved in Panel de Control as soon as you open {game}",
   "toast.tdp.pushed": "{game}: {what} saved in Panel de Control",
   "toast.research.failed": "Couldn't start",
   "toast.research.started": "Researching {game} ({n} settings)… I'll let you know when it's done.",
@@ -489,6 +483,7 @@ export const en: Record<keyof typeof es, string> = {
   "caps.result.applied": "{game}: applied {parts}.",
   "caps.result.none": "{game}: nothing was applied ({why}).",
   "caps.result.queued": "{game}: {parts} will be applied when the game closes.",
+  "result.changed": "the recommendation changed while it was on screen: look at it and press again",
   "notice.state": "{state}",
   "list.attention": "Need attention",
   "list.notChecked": "Not checked",

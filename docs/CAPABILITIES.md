@@ -112,6 +112,35 @@ Per component SweetSpot can change (graphics, power limit, FPS limit):
 - **Measured and estimated stay apart.** APU power (W) and battery drain (%/h) are measured, separately and never
   mixed; battery life in hours is an extrapolation and is always labelled *estimated*.
 
+## Applying (block 02)
+
+Optimize runs part by part (`src/optimize.ts`), each with its own result:
+
+| Result | Means |
+|---|---|
+| `applied` | written, and read back with the value asked: graphics by the backend's transaction, the FPS limit by Steam's answer to that very request, the power limit by who holds it (Power Control's profile of the game, Steam's answer, SweetSpot's helper) |
+| `pending` | accepted, not written yet: `open` (the game's launch), `close` (its close), `confirm` (sent, and nobody has said it's there after 8 s) |
+| `unchanged` · `unsupported` | nothing to change; it can't be changed here |
+| `failed` | refused, an error, or out of date, with why |
+
+- **Sent isn't applied.** A power limit taken without an error is `pending` until it's read back; so is an Auto-TDP until
+  its target is.
+- **One part failing never hides the rest**, and nothing else is touched to make up for it. An exception in one is that
+  part's failure. Pressing again tries only what's left: the backend offers only what still differs.
+- **An order belongs to a game, a priority, an FPS target and a proposal.** The panel sends back the fingerprint of the
+  graphics it showed (`proposals`); if they'd be others now, nothing is written, limits included, and it says so.
+- **What waits is checked again when it's written.** Graphics for the close and limits for the launch (Steam's, the
+  helper's or Power Control's), also after the plugin starts again, are written only if the priority and FPS target are
+  still those, and the graphics' values the same. Going back to them before then, they stand. Otherwise the game keeps
+  what it had and the panel offers today's. A Restore never goes out of date. Orders from before this block carry no
+  note, and are written as before.
+- One operation at a time for each game, whatever is pressed. While a new FPS target is being saved, Optimize waits:
+  what's on screen isn't for it yet.
+- `state.install` says how much is in place (`unsupported`, `recommended`, `partial`, `pending`, `applied`) and
+  `perf.proof` whether it's been proven (`unmeasured`, `measuring`, `verified`, `below`, `unstable`, `unknown`). They're
+  apart: something applied may not be proven, and an improvement may be on offer for what's verified. No screen shows
+  them yet as such (docs/design/b02).
+
 ## The game's state
 
 The state combines the three dimensions. **When several apply, the first row that holds wins**; the others still show

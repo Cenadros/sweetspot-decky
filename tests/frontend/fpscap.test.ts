@@ -52,6 +52,12 @@ await test("game closed: accepted is reported as applied when the game opens", a
   eq(calls.slept, 0, "no waiting with the game closed");
 });
 
+await test("opened since the panel looked: the backend says it waits for Steam, so it's waited for", async () => {
+  const { deps, calls } = backend(true, [WAIT_STEAM, DONE]);
+  eq(await applyFpsCap(deps, 1, 40, false), "confirmed");
+  eq(calls.reads, 2);
+});
+
 await test("game open: applied only once Steam confirms this value", async () => {
   const { deps, calls } = backend(true, [WAIT_STEAM, WAIT_STEAM, DONE]);
   const r = await applyFpsCap(deps, 1, 40, true);

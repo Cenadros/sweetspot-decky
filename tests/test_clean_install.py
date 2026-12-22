@@ -968,6 +968,37 @@ def stable_sessions_settle_after_three():
 
 
 @test
+def what_waits_is_written_only_if_it_is_still_what_was_accepted():
+    """Block 02: graphics queued for the close (also after a restart), and limits waiting for the launch, belong to a
+    priority, an FPS target and a proposal. Going back to them before they're written, they stand."""
+    for (dev, var), res in R.items():
+        q, tag = res["block02"], f"{dev}/{var}"
+        for name in ("queue_same", "queue_goal_back"):
+            eq(q[name], {"took": True, "written": True, "left": None, "notices": ["gfx_applied"], "op": {}}, f"{tag} {name}")
+        eq(q["queue_goal"], {"took": True, "written": False, "left": None, "notices": [], "op": {}}, tag + ": another priority")
+        eq(q["queue_override"], {"took": True, "written": False, "left": None, "notices": ["gfx_failed"], "op": {}},
+           tag + ": other values than the ones accepted: said, and nothing left broken")
+        eq((q["queue_restart"]["written"], q["queue_restart"]["left"]), (False, None), tag + ": also when the plugin starts again")
+        eq(q["open"], {"ok": False, "code": "running", "op": {}}, tag)
+        eq(q["proposals"], ["bateria", "calidad", "equilibrado", "rendimiento"], tag)
+        eq(q["seen_changed"], {"ok": False, "code": "proposal_changed", "written": False}, tag)
+        eq(q["panel_wait"], [True, False, True, False], tag + ": Power Control's: same, another priority, back, another target")
+        for name in ("steam_same", "steam_goal_back"):
+            eq((q[name]["sent"], q[name]["saved"], q[name]["cap"]), (["fps", "watts"], 10, 30 if dev == "steam_deck_lcd" else 40), f"{tag} {name}")
+        eq(q["steam_goal"], {"sent": [], "waits": [], "saved": None, "cap": None}, tag + ": the game keeps what it had: nothing")
+        eq(q["twice"], [17, {}, 60, {}], tag + ": what never took effect isn't what there was")
+        eq((q["state_native"], q["state_native_waits"]), ({"held": 17, "waiting": False}, {"held": None, "waiting": True}), tag)
+        eq(q["steam_restore"], {"off": True, "watts": None, "fps": None}, tag + ": a Restore is never out of date")
+
+
+@test
+def learning_starts_from_what_is_applied_not_from_what_was_asked():
+    for (dev, var), res in R.items():
+        q, tag = res["block02"]["learn"], f"{dev}/{var}"
+        eq(q, {"asked": {}, "applied": "bateria", "verdict": None, "proof": "unmeasured"}, tag)
+
+
+@test
 def spare_room_is_only_spent_while_the_target_holds():
     """Block 01 end to end: two stable sessions with room offer fewer watts; applied, two that don't quite hold bring the
     limit back, and that saving isn't offered again; not applied yet, one that doesn't hold withdraws it."""

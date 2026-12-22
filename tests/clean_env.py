@@ -2081,6 +2081,172 @@ async def measure_view(p):
     return out
 
 
+async def block02(p, FILES):
+    """Plan block 02: what Optimize accepted belongs to its game, priority, FPS target and proposal. Written later (the
+    game closes, opens, or the plugin starts again), it's written only if it's still what the player accepted."""
+    a, f = IDS["INI"], FILES["INI"]
+    import re as _re
+    first = _re.sub(rb"(?m)^(\w*(?:Quality|Resolution)\w*=).*$", rb"\1High", f.read_bytes())  # as a player who likes it all on High
+    entry = f.read_bytes()
+    out = {}
+    was = {k: getattr(m, k) for k in ("_game_running", "_power_backend_", "_panel_active", "_som_get") if hasattr(m, k)}
+    m._game_running = lambda x: x in getattr(p, "_sessions", {})
+    sent = []
+    p._steam_emit = lambda appid, data: sent.append((appid, dict(data)))
+    pb = p._power_backend
+    p._power_backend = lambda: "steamos-manager"
+    m._panel_active = lambda: False
+    low, high = "bateria", "calidad"
+
+    async def fresh():
+        for x in (low, high):
+            await p.clear_overrides(a, x)
+        await p.queue_graphics(a, None)
+        f.write_bytes(first)
+        for x in (m._applied_file(a),):
+            x.unlink(missing_ok=True)
+        m._set_last(a, steam_pending={}, steam={"fps": 0, "watts": 0}, steam_player={}, fps_cap=None, limits_for={})
+        m.NATIVE_TDP.write_text("{}")
+        await p.set_tdp_pending(a, None, None)
+        await p.set_fps_target(a, None)
+        await p.set_game_goal(a, low)
+        sent.clear()
+        return f.read_bytes()
+
+    async def queued(change, back=None, plugin=None):
+        """Optimize for the battery with the game open, something changes, it closes. → was the file written, what's left"""
+        before = await fresh()
+        p._sessions = {a: {"fps": []}}
+        took = await p.queue_graphics(a, low)
+        await change()
+        if back:
+            await back()
+        p._sessions = {}
+        notices = []
+        old = p._notice
+
+        async def note(appid, d):
+            notices.append(d["kind"])
+        p._notice = note
+        try:
+            await (plugin or p)._apply_queued(a, low)
+        finally:
+            p._notice = old
+        return {"took": took, "written": f.read_bytes() != before, "left": m._get_last(a).get("gfx_pending"),
+                "notices": notices, "op": m._op_get(a)}
+
+    async def nothing():
+        pass
+    key = next(c["key"] for c in (m._load_profile(a)["presets"][low]["files"]))
+
+    async def goal(g):
+        await p.set_game_goal(a, g)
+    try:
+        out["queue_same"] = await queued(nothing)
+        out["queue_goal"] = await queued(lambda: goal(high))
+        out["queue_goal_back"] = await queued(lambda: goal(high), lambda: goal(low))
+        out["queue_override"] = await queued(lambda: p.set_override(a, low, key, "Ultra"))
+        out["queue_restart"] = await queued(lambda: goal(high), plugin=m.Plugin())
+        before = await fresh()
+        p._sessions = {a: {"fps": []}}
+        m.CLOSED_WAIT_S, wait = 0, m.CLOSED_WAIT_S
+        r = await p.apply_graphics(a, low)
+        m.CLOSED_WAIT_S = wait
+        out["open"] = {"ok": r.get("ok"), "code": r.get("code"), "op": m._op_get(a)}
+        p._sessions = {}
+        m._op_set(a, None)
+        g = await p.get_game(a)
+        out["proposals"] = sorted((g.get("proposals") or {}))
+        seen = (g.get("proposals") or {}).get(low)
+        await p.set_override(a, low, key, "Ultra")  # it changed after the panel read it
+        try:
+            r = await p.apply_graphics(a, low, seen)
+        except TypeError:
+            r = await p.apply_graphics(a, low)
+        out["seen_changed"] = {"ok": r.get("ok"), "code": r.get("code"), "written": f.read_bytes() != before}
+
+        # The same limit asked twice before the game opens, the second for another priority: the way back is the first one's
+        await fresh()
+        m.NATIVE_TDP.write_text(json.dumps({str(a): 17}))
+        m._set_last(a, steam={"fps": 60, "watts": 17}, fps_cap=60)
+        await p.set_native_tdp(a, 10)
+        await goal(high)
+        await p.set_native_tdp(a, 20)
+        await goal(low)
+        await p._on_start(a)
+        p._sessions = {}
+        last = m._get_last(a)
+        out["twice"] = [m._native_get().get(str(a)), last.get("steam_pending"), last.get("fps_cap"), last.get("limits_for")]
+        out["state_native"] = {k: (await p.native_tdp_state(a)).get(k) for k in ("held", "waiting")}
+        await p.set_native_tdp(a, 12)
+        out["state_native_waits"] = {k: (await p.native_tdp_state(a)).get(k) for k in ("held", "waiting")}
+
+        # Power Control's: saved for the launch
+        await fresh()
+        await p.set_tdp_pending(a, "k", 10)
+        got = [str(a) in await p.get_tdp_pending()]
+        await goal(high)
+        got.append(str(a) in await p.get_tdp_pending())
+        await goal(low)
+        got.append(str(a) in await p.get_tdp_pending())
+        await p.set_fps_target(a, 50)
+        got.append(str(a) in await p.get_tdp_pending())
+        out["panel_wait"] = got
+
+        # Steam's profile: accepted with the game closed, handed over when it opens
+        async def launch(change, back=None):
+            await fresh()
+            await p.set_native_tdp(a, 10)
+            await p.set_fps_cap(a, m._game_fps(a, low))
+            await change()
+            if back:
+                await back()
+            sent.clear()
+            p._sessions = {}
+            await p._on_start(a)
+            p._sessions = {}
+            last = m._get_last(a)
+            d = sent[-1][1] if sent else {}
+            return {"sent": sorted(k for k in ("watts", "fps") if d.get(k)), "waits": sorted(k for k in ("watts", "fps") if k in (last.get("steam_pending") or {})),
+                    "saved": m._native_get().get(str(a)), "cap": last.get("fps_cap")}
+        out["steam_same"] = await launch(nothing)
+        out["steam_goal"] = await launch(lambda: goal(high))
+        out["steam_goal_back"] = await launch(lambda: goal(high), lambda: goal(low))
+
+        # Learning starts from what's applied, never from what was only asked, and needs no verification first
+        await fresh()
+        await p.apply_graphics(a, low)
+        await p.set_fps_cap(a, m._game_fps(a, low))
+        asked = p._learn_context(a)
+        await steam_answer(p, a, {"fps": m._game_fps(a, low)})
+        ev = (await p.game_status(a))["eval"]
+        out["learn"] = {"asked": asked, "applied": p._learn_context(a).get("opt"), "verdict": ev["perf"]["verdict"], "proof": ev["perf"]["proof"]}
+
+        async def restore():
+            await p.set_fps_cap(a, None)
+            await p.set_native_tdp(a, None)
+            await goal(high)
+        await fresh()
+        m._set_last(a, steam={"fps": 40, "watts": 10})
+        m.NATIVE_TDP.write_text(json.dumps({str(a): 10}))
+        m._set_last(a, fps_cap=40)
+        await restore()
+        sent.clear()
+        await p._on_start(a)
+        p._sessions = {}
+        out["steam_restore"] = {k: sent[-1][1].get(k) for k in ("off", "watts", "fps")} if sent else None
+    finally:
+        p._sessions = {}
+        await fresh()
+        for k, v in was.items():
+            setattr(m, k, v)
+        p._power_backend = pb
+        del p._steam_emit
+        m._set_last(a, steam={}, steam_pending={})
+        f.write_bytes(entry)
+    return out
+
+
 async def block01(p, FILES):
     """Plan block 01 through the plugin: what sessions that hold, stutter, almost reach or can't say do to the
     recommendation, on a game nobody made a profile for. The power limit in force is the only thing faked besides the
@@ -2668,6 +2834,7 @@ async def run():
     res["context_changes"] = await context_changes(p)
     res["measure_view"] = await measure_view(p)
     res["block01"] = await block01(p, FILES)
+    res["block02"] = await block02(p, FILES)
     res["trial_flow"] = await trial_flow(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res

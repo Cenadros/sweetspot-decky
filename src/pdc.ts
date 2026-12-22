@@ -19,6 +19,8 @@ export interface PdcTdp {
   writable: boolean;
   native?: boolean; // without Panel: SweetSpot's own TDP (ROG Ally helper)
   backend?: string; // native only: who writes it ("steamos-manager" or "helper")
+  held?: number | null; // native only: the game's own limit once really written (Steam said so, or the helper did)
+  waiting?: boolean; // native only: one is on its way
 }
 
 const ally = <T = any>(m: string, ...a: any[]): Promise<T> =>
@@ -43,6 +45,8 @@ async function nativeTdp(appid: number): Promise<PdcTdp | null> {
     writable: true,
     native: true,
     backend: st.backend ?? undefined,
+    held: st.held ?? null,
+    waiting: !!st.waiting,
   };
 }
 

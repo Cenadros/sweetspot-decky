@@ -54,7 +54,8 @@ export async function applyFpsCap(deps: FpsDeps, appid: number, fps: number | nu
     c = null;
   }
   if (confirmed(c, fps)) return "confirmed";
-  if (!running) return "open"; // closed: Steam writes it at the launch
+  // closed: Steam writes it at the launch. (Opened since the panel looked: the backend says it waits for Steam)
+  if (!running && c?.wait !== "confirm") return "open";
   // Open: wait for Steam to confirm this very value; an earlier confirmation of another value doesn't count
   for (let t = 0; t < CONFIRM_WAIT_MS; t += CONFIRM_STEP_MS) {
     await deps.sleep(CONFIRM_STEP_MS);

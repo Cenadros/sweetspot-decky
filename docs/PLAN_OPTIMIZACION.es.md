@@ -149,6 +149,13 @@ Fase intermedia decidida tras 00: corrige antes de U1 los defectos que afectan a
 
 **Salida** · probar éxito, fallo de cada componente, rechazo de cola, juego abierto, falta de soporte, cambio rápido de FPS y restauración. En consola, comparar archivo antes y después de restaurar, comprobar potencia y límite anteriores y navegar por panel y biblioteca con mando en ambos idiomas.
 
+**Estado (23-dic-2026)** · hecho en simulación ([CAPABILITIES.md](CAPABILITIES.md#applying-block-02)). **Sin validar en consola**: casos pendientes en [TESTING.md](TESTING.md#block-02-physical-validation-pending). U1 y U2 ya habían resuelto el resultado por componente, la confirmación del límite de FPS, la cola rechazada y el filtro de `_learn_context`. Faltaba, y se ha corregido:
+
+- La potencia se daba por aplicada al enviarla, y el Auto-TDP siempre. Ahora se relee.
+- Lo que esperaba al cierre o a la apertura se escribía aunque el jugador hubiera cambiado de prioridad, objetivo o ajustes. Ahora se comprueba al escribir, también tras reiniciar el plugin.
+- Una excepción en una parte perdía el resultado de las demás, y dos pulsaciones rápidas podían lanzar dos operaciones.
+- Estado de instalación y evidencia van separados en los datos. Enseñarlos como tales necesita diseño: [propuesta](design/b02/README.md).
+
 ## 03 · Identificar exactamente qué se está midiendo
 
 **Dónde** · `_fps_stop`, `_tune_get`, `_update_tune`, `_tune_inherit`, `_apply_tune`, `_learn_context`, `datastore.py`. Proponer un almacén versionado separado para evidencias nuevas.

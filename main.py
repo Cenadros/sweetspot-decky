@@ -3513,6 +3513,31 @@ def _op_set(appid: int, part: str | None, reason: str | None = None):
             _op_file(appid).unlink(missing_ok=True)
 
 
+def _proposal(profile: dict | None, preset: str | None) -> str | None:
+    """The graphics Optimize would write for a goal, as a short fingerprint: what the player saw and accepted, to tell
+    whether it's still the same when it's written (block 02). None: nothing to write."""
+    import hashlib
+    files = (((profile or {}).get("presets") or {}).get(preset) or {}).get("files") or []
+    if not files:
+        return None
+    raw = json.dumps(sorted([str(c.get("file")), str(c.get("key")), str(c.get("value"))] for c in files))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _accepted_for(appid: int) -> dict:
+    """What a limit is accepted for: the game's priority and FPS target now. One never chosen is None: what's assumed
+    meanwhile goes by whether it's plugged in, and that changing isn't the player changing their mind."""
+    last = _get_last(appid) or {}
+    goal = last.get("goal_key") or last.get("preset")
+    return {"goal": goal, "target": _game_fps(appid, goal) if goal else last.get("fps_target")}
+
+
+def _obsolete(appid: int, asked: dict | None) -> bool:
+    """A change still to be written was accepted for another priority or FPS target than the game's now: not what the
+    player wants any more, unless they go back to it before it's written. Without a note (an earlier version's): no."""
+    return bool(asked) and {k: asked.get(k) for k in ("goal", "target")} != _accepted_for(appid)
+
+
 def _files_there(appid: int, pr: dict) -> bool:
     """Every file a goal writes exists (or the game lets SweetSpot create it) and is this install's: what
     apply_graphics checks first."""
@@ -3714,7 +3739,7 @@ def _power_config(appid: int, pobs: dict, backend: str | None, running: bool) ->
             pend = allp.get(str(appid)) if isinstance(allp, dict) else None
         except (OSError, ValueError):
             pass
-        if pend is not None and not isinstance(pend, dict):
+        if pend is not None and (not isinstance(pend, dict) or _obsolete(appid, pend.get("for"))):
             pend = None
         if pend:
             if pend.get("watts") is not None and int(pend["watts"]) == int(rec):
@@ -3729,14 +3754,15 @@ def _power_config(appid: int, pobs: dict, backend: str | None, running: bool) ->
     last = _get_last(appid) or {}
     pend = last.get("steam_pending") or {}
     wait = "confirm" if running else "open"
+    old = _obsolete(appid, (last.get("limits_for") or {}).get("watts"))  # accepted for something else: to accept again
     if b == "steamos-manager" and "watts" in pend:
-        if (pend["watts"] or None) == rec:
+        if (pend["watts"] or None) == rec and not old:
             out["wait"] = wait
         return {**out, "matches": False, "applied": False}
     if saved and ((b == "steamos-manager" and "watts" not in (last.get("steam") or {}))
                   or (b == "helper" and last.get("native_written") != int(saved))):
         # saved, not written yet: Steam's profile or the helper takes it when the game runs
-        if int(saved) == int(rec):
+        if int(saved) == int(rec) and not old:
             out["wait"] = wait
         return {**out, "current": None, "matches": False, "applied": False}
     cur = _steam_or_saved(appid, b)
@@ -3837,7 +3863,8 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
                                verdict=met,
                                sessions=sessions, target=None if shortcut else rec_fps)
     return {"goal": goal, "caps": caps, "config": cfg, "state": st, "folded": capabilities.folded(caps),
-            "perf": {"sessions": sessions, "target": rec_fps, "verdict": met, "evidence": lacking},
+            "perf": {"sessions": sessions, "target": rec_fps, "verdict": met, "evidence": lacking,
+                     "proof": capabilities.evidence(met, lacking, sessions)},
             # the panel looks again when this changes (its last power observation went old)
             "obs_epoch": int(last.get("obs_epoch") or 0)}
 
@@ -4261,6 +4288,8 @@ class Plugin:
             "goal": (_get_last(appid) or {}).get("goal_key") or (_get_last(appid) or {}).get("preset") or
                     ("bateria" if _situation() == "bateria" else "calidad"),
             "gfx_pending": (_get_last(appid) or {}).get("gfx_pending"),
+            # what Optimize would write for each goal, by fingerprint: sent back with the order (block 02)
+            "proposals": {g: x for g in PRESETS if (x := _proposal(profile, g))},
             "situation": _suggest(appid, profile),
             "diffs": await asyncio.to_thread(
                 lambda: {k: _diff_rows(appid, v, ai_keys.get(k)) for k, v in ((profile or {}).get("presets") or {}).items()
@@ -4883,6 +4912,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is not None and cap != _fps_now(appid):
             ses["mixed"] = True  # played at two FPS limits: the session can't tell how either one does
+        self._accept_limit(int(appid), "fps", cap, (_get_last(appid) or {}).get("fps_cap"))
         _set_last(appid, fps_cap=cap)
         if ses is not None and int(appid) >= STEAM_SHORTCUT_MIN:
             self._note_ctx(appid, fps_limit=cap or 0)  # a shortcut's limit isn't in Steam's profile
@@ -4907,9 +4937,11 @@ class Plugin:
         _set_last(appid, goal_key=goal)
         return True
 
-    async def queue_graphics(self, appid: int, preset) -> bool:
+    async def queue_graphics(self, appid: int, preset, seen: str | None = None):
         """Optimize with the game running: its graphics are written as soon as it has fully closed (games read their
-        settings only at startup). None cancels."""
+        settings only at startup), if they're still what was accepted: the same priority and the same values. None
+        cancels. seen: the fingerprint of what the player saw (get_game's "proposals"); "changed", and nothing queued, if
+        that's no longer what would be written."""
         if preset is not None and preset not in PRESETS:
             _op_set(int(appid), "graphics", "queue_failed")
             return False
@@ -4917,7 +4949,10 @@ class Plugin:
             if preset and _not_its_turn(appid):
                 _op_set(int(appid), "graphics", "queue_failed")
                 return False
-            _set_last(appid, gfx_pending=preset)
+            now = _proposal(await asyncio.to_thread(_load_profile, appid), preset) if preset else None
+            if seen and now != seen:
+                return "changed"
+            _set_last(appid, gfx_pending=preset, gfx_want=now, **({"goal_key": preset} if preset else {}))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
             _op_set(int(appid), "graphics", "queue_failed")
@@ -4982,12 +5017,17 @@ class Plugin:
             return
         if last.get("gfx_waits"):
             _set_last(appid, gfx_waits=None)
+        if last.get("gfx_want") and _game_goal(appid) != preset:
+            # the player chose another priority since and didn't go back: this isn't wanted any more, and nothing failed
+            _set_last(appid, gfx_pending=None, gfx_want=None)
+            decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, the priority is another one now")
+            return
         try:
             owner = _standing(appid)
             for again in (True, False):
                 token, queued = _MEANT_FOR.set(owner), _QUEUED.set(preset)
                 try:
-                    r = await self.apply_graphics(appid, preset)
+                    r = await self.apply_graphics(appid, preset, last.get("gfx_want"))
                 finally:
                     _MEANT_FOR.reset(token)
                     _QUEUED.reset(queued)
@@ -5007,7 +5047,7 @@ class Plugin:
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
                 # a game opened again before it could be written keeps it for its next close
                 if (_get_last(appid) or {}).get("gfx_pending") == preset:
-                    _set_last(appid, gfx_pending=None)
+                    _set_last(appid, gfx_pending=None, gfx_want=None)
             elif int(appid) in getattr(self, "_sessions", {}):
                 return
             panel = (_get_last(appid) or {}).get("panel") or {}
@@ -5101,11 +5141,12 @@ class Plugin:
         return done
 
     @_never_raises
-    async def apply_graphics(self, appid: int, preset: str) -> dict:
+    async def apply_graphics(self, appid: int, preset: str, seen: str | None = None) -> dict:
         """Apply a preset's graphics settings. Makes a backup first. A failure that needs the player's attention is
-        kept as the game's incomplete application until the graphics are applied or restored."""
+        kept as the game's incomplete application until the graphics are applied or restored. seen: what the player
+        accepted (get_game's "proposals"): anything else is refused with "proposal_changed", and nothing is written."""
         try:
-            r = await self._apply_graphics(appid, preset)
+            r = await self._apply_graphics(appid, preset, seen)
         except Exception:
             await asyncio.to_thread(_op_set, int(appid), "graphics", "unexpected")
             raise
@@ -5114,7 +5155,7 @@ class Plugin:
             await asyncio.to_thread(_op_set, int(appid), "graphics", code or "write_failed")
         return r
 
-    async def _apply_graphics(self, appid: int, preset: str) -> dict:
+    async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None) -> dict:
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         if (no := _not_its_turn(appid)):
@@ -5124,8 +5165,10 @@ class Plugin:
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
                                or pr_data.get("engine_auto")):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
+        if seen and _proposal(profile, preset) != seen:
+            return {"ok": False, "code": "proposal_changed", "error": tr("err.proposalChanged")}
         if not await self._wait_closed(appid):
-            return {"ok": False, "error": tr("err.closeGameToApply")}
+            return {"ok": False, "code": "running", "error": tr("err.closeGameToApply")}
         r = await asyncio.to_thread(_recover, appid)
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
@@ -5170,7 +5213,7 @@ class Plugin:
 
         # Write all or nothing, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
-            return {"ok": False, "error": tr("err.closeGameToApply")}
+            return {"ok": False, "code": "running", "error": tr("err.closeGameToApply")}
         if _QUEUED.get() and (_get_last(appid) or {}).get("gfx_pending") != _QUEUED.get():
             return {"ok": False, "code": "superseded"}
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
@@ -5184,7 +5227,7 @@ class Plugin:
             if _QUEUED.get() and last.get("gfx_pending") == _QUEUED.get():
                 # no longer queued in the same step as it's written: cut short right after, it isn't written twice (the
                 # second copy would hold what the first one wrote)
-                last = {**last, "gfx_pending": None}
+                last = {**last, "gfx_pending": None, "gfx_want": None}
             return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
                                            "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                                         "label": c.get("setting") or c.get("label") or c["key"]}
@@ -5209,7 +5252,7 @@ class Plugin:
         Called with the records' lock held."""
         last = _get_last(appid) or {}
         keep = {k: v for k, v in last.items() if k not in
-            ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", "gfx_pending",
+            ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", "gfx_pending", "gfx_want",
              "panel")}
         return {_last_file(appid): keep, _applied_file(appid): None}
 
@@ -5393,7 +5436,8 @@ class Plugin:
     async def get_tdp_pending(self) -> dict:
         """TDPs chosen here, to be saved into Power Control when each game starts."""
         try:
-            return {a: v for a, v in json.loads(PDC_PENDING.read_text()).items() if not (a.isdigit() and _not_its_turn(int(a)))}
+            return {a: v for a, v in json.loads(PDC_PENDING.read_text()).items()
+                    if not (a.isdigit() and (_not_its_turn(int(a)) or _obsolete(int(a), (v or {}).get("for"))))}
         except Exception:
             return {}
 
@@ -5409,7 +5453,8 @@ class Plugin:
                 _obs_stale(int(appid))  # written to Panel de Control (or dropped): the limit seen before is old
             d.pop(str(appid), None)
         else:
-            d[str(appid)] = {"key": key or str(appid), "watts": int(watts), "fps": int(fps) if fps else None}
+            d[str(appid)] = {"key": key or str(appid), "watts": int(watts), "fps": int(fps) if fps else None,
+                              "for": _accepted_for(int(appid))}
         PDC_PENDING.parent.mkdir(parents=True, exist_ok=True)
         PDC_PENDING.write_text(json.dumps(d, indent=2))
         return d
@@ -5873,7 +5918,9 @@ class Plugin:
             return {"available": ok and st.get("current") is not None, "panel": _panel_active(),
                     "backend": self._power_backend(), "min": st.get("min"), "max": st.get("max"),
                     "current": st.get("current"), "watts": _steam_or_saved(appid, self._power_backend()),
-                    "running": int(appid) in getattr(self, "_sessions", {})}
+                    "running": int(appid) in getattr(self, "_sessions", {}),
+                    # what's really in force of the game's own: Steam said so, or the helper wrote it (block 02)
+                    "held": (pw := _power_now(appid, self._power_backend()))["limit"], "waiting": pw["pending"]}
         return await asyncio.to_thread(read)
 
     async def set_native_tdp(self, appid: int, watts) -> bool:
@@ -5881,6 +5928,7 @@ class Plugin:
         if not await asyncio.to_thread(self._native_ok):
             return False
         d = _native_get()
+        self._accept_limit(int(appid), "watts", int(watts) if watts is not None else None, d.get(str(appid)))
         if watts is None:
             d.pop(str(appid), None)
         else:
@@ -5913,6 +5961,54 @@ class Plugin:
         if self._power_backend() != "steamos-manager" or _panel_active():
             return None
         return _native_get().get(str(appid))
+
+    def _limit_waits(self, appid: int, part: str) -> bool:
+        """A limit accepted and not written yet: in Steam's profile, or by SweetSpot's helper."""
+        last = _get_last(appid) or {}
+        if part in (last.get("steam_pending") or {}):
+            return True
+        saved = _native_get().get(str(appid))
+        return part == "watts" and bool(saved) and self._power_backend() == "helper" and last.get("native_written") != int(saved)
+
+    def _accept_limit(self, appid: int, part: str, value, was):
+        """The player accepts a limit: noted what for (priority and FPS target) and what there was, until it's written.
+        value None (a Restore): there's nothing to go out of date."""
+        notes = dict((_get_last(appid) or {}).get("limits_for") or {})
+        old = notes.pop(part, None)
+        if value:
+            # one still waiting never took effect: what there was is still what was there before it
+            notes[part] = {**_accepted_for(appid), "was": old["was"] if old and self._limit_waits(appid, part) else was}
+        _set_last(appid, limits_for=notes)
+
+    def _drop_obsolete(self, appid: int):
+        """The game opens: limits accepted for another priority or FPS target, never written, aren't handed over now. The
+        game keeps the ones it had; the panel shows today's as still to apply."""
+        last = _get_last(appid) or {}
+        notes = dict(last.get("limits_for") or {})
+        out = [k for k in ("watts", "fps") if _obsolete(appid, notes.get(k)) and self._limit_waits(appid, k)]
+        if out:
+            pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in out}
+            if "fps" in out:
+                pend.pop("refresh", None)
+                _set_last(appid, fps_cap=notes["fps"].get("was"))
+            if "watts" in out:
+                d = _native_get()
+                d.pop(str(appid), None)
+                if notes["watts"].get("was"):
+                    d[str(appid)] = notes["watts"]["was"]
+                NATIVE_TDP.write_text(json.dumps(d))
+            if not any(k in pend for k in ("watts", "fps", "refresh", "off")):
+                pend = {}
+            _set_last(appid, steam_pending=pend, limits_for={k: v for k, v in notes.items() if k not in out})
+            decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target")
+        try:
+            d = json.loads(PDC_PENDING.read_text())
+        except (OSError, ValueError):
+            d = {}
+        if isinstance(d, dict) and isinstance(d.get(str(appid)), dict) and _obsolete(appid, d[str(appid)].get("for")):
+            d.pop(str(appid))
+            PDC_PENDING.write_text(json.dumps(d, indent=2))
+            decky.logger.info(f"Power waiting for {appid} in Power Control: dropped, accepted for another priority or FPS target")
 
     def _steam_want(self, appid: int, **want):
         """SweetSpot changed the game's power or FPS limit (watts= / fps=, 0 = no limit): it goes into the game's
@@ -6025,6 +6121,8 @@ class Plugin:
         for k, part in (("fps", "fps_limit"), ("watts", "power")):
             if k in confirmed:
                 _op_set(appid, part, None)  # this very request is in Steam's profile: an earlier failure is over
+                notes = {x: v for x, v in ((_get_last(appid) or {}).get("limits_for") or {}).items() if x != k}
+                _set_last(appid, limits_for=notes)  # written: from now on it's what there is
         who = dict(last.get("steam_player") or {})
         if d.get("off"):
             who = {}
@@ -6730,6 +6828,10 @@ class Plugin:
             self._sessions[appid].update(goal0=g0, target0=_game_fps(appid, g0))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session goal {appid}: {e}")
+        try:
+            self._drop_obsolete(appid)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Limits waiting for {appid}: {e}")
         self._steam_sync(appid)
         try:  # a controlled trial's session (armed before the game opened), or a restoration due at launch
             late = not getattr(self, "_watch_ticked", False)
