@@ -2444,6 +2444,23 @@ def a_save_an_earlier_version_took_is_set_aside():
 
 
 @test
+def a_copy_or_a_save_named_in_another_language_is_never_written():
+    """One an earlier version, or a search with other rules, had taken: refused when writing, and then let go."""
+    p = m.Plugin()
+    for i, rel in enumerate(("Copias/ajustes.ini", "Copia/ajustes.ini", "Partidas guardadas/ajustes_video.ini", "configuración_partida1.ini", "ajustes_partida1_video.ini")):
+        a, _ = steam(f"Protegido {i}", {"p.exe": PE}, prefix=True)
+        base = user(a) / f"AppData/Local/Protegido {i}"
+        bad = put(base / rel, RICH)
+        put(m.DISCOVERED_DIR / f"{a}.json", json.dumps({"file": f"{{user}}/AppData/Local/Protegido {i}/{rel}", "format": "ini", "method": "auto", "source": "búsqueda",
+            "keys": ["Video/ShadowQuality", "Video/TextureQuality", "Video/ReflectionQuality"], "engine": None}))
+        r = run(p.apply_graphics(a, "equilibrado"))
+        eq((r["ok"], r.get("code"), bad.read_text(), m._stamps(a)), (False, "template", RICH, []), rel)
+        real = put(base / "ajustes.ini", INI, mtime=1_600_000_000)
+        eq(look(a)[1], f"{{user}}/AppData/Local/Protegido {i}/ajustes.ini", (rel, "the real one, though older"))
+        round_trip(a, real, [bad])
+
+
+@test
 def learn_prefers_what_isnt_a_saved_game():
     a, _ = steam("Aprende Partida", {"ap.exe": PE}, prefix=True)
     base = user(a) / "AppData/Local/Aprende Partida"

@@ -1159,6 +1159,98 @@ def each_game_of_a_shortcut_has_its_own_trial():
 
 
 @test
+def a_damaged_record_never_stops_the_others():
+    """Whatever is wrong with one entry: another game's trial is read, survives a start and gets its limit back; the
+    entry stays as it was, and nothing is done for it."""
+    G = 3100004567
+    base = {"id": "b", "appid": G, "state": "armed_1", "who": "x", "mode": "auto", "owner": "steam"}
+    assert T.Engine._sound(f"{G}@x", base), "(what's wrong below is only what each one changes)"
+    full = {**base, "state": "restore_pending", "launches": 1, "restore": {"refused": 0},
+            "power": {"original": {"value": 20, "owner": "steam"}, "request": {"value": 15, "req": 5}, "confirmed_at": 1}}
+    bad = [{**base, "who": w} for w in (123, ["x"], {"a": 1}, True, None, "", "steam:5", f"steam:{G}", "y")] \
+        + [{**base, "appid": x} for x in (str(G), float(G), None, [G], True, -1, 0, 2**32, G + 1)] \
+        + [{**base, "id": x} for x in (None, 5, ["b"], "")] + [{**base, "state": x} for x in (None, 5, ["armed_1"], {}, "other")] \
+        + [{**full, k: v} for k, v in (("power", "x"), ("power", [1]), ("power", {"original": 20}), ("power", {"original": {"value": "20"}, "request": {"value": 15, "req": 5}}),
+                                       ("power", {"original": {"value": 20}, "request": {"value": 15}}), ("restore", 3), ("restore", {"refused": "many"}), ("restore", {"request": "r"}),
+                                       ("expires", "soon"), ("launches", [1]), ("log", {}), ("next", "nowhere"), ("session_a", "a"), ("session_b", 7), ("limit_b", "low"), ("mode", 4), ("mode", None), ("owner", None), ("owner", 3),
+                                       ("power", {**full["power"], "original": {"value": 20, "appid": 440}}), ("power", {**full["power"], "request": {"value": 15, "req": 5, "tid": "other"}}),
+                                       ("power", {**full["power"], "request": {"value": 15, "req": 5, "appid": 440}}))] \
+        + [{**base, "state": "applying"}, {**base, "state": "applying", "power": {}}, "text", 7, None, [], {}]
+    for dev in DEVICES:
+        prof = DEVICES_PROF[0] = DEVICES[dev][3]
+        e, con, clock, path = engine(dev)
+        e.prepare(A, offer=OFFER), session_1(e, con, clock), e.prepare(A, offer=OFFER, ctx=CTX), e.launch(A, CTX, "launch:2")
+        con.running = True
+        e.tick(A, 40, True), steam_answer(e, con)
+        own = path.read_text()
+        for x in bad:
+            p2 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+            p2.write_text(json.dumps({f"{G}@x": x, **json.loads(own)}))  # (read before the good one)
+            c2, clock2 = Console(*DEVICES[dev][:3], prof - DEVICES[dev][2]), Clock()
+            c2.who = "x"
+            e2 = T.Engine(p2, c2, warmup_s=240, now=clock2)
+            eq(e2.get(A)["state"], "applying", x)
+            e2.start("start:1", set())
+            for g in (G,):
+                c2.running = True
+                eq((e2.get(g), e2.launch(g, CTX, "l"), e2.tick(g, 60, True), e2.check(g, {"tid": "b", "req": 5, "watts": 15}), e2.answer(g, {"tid": "b", "req": 5, "watts": 15}),
+                    e2.retry(g)["ok"], e2.cancel(g, "c")["ok"], e2.keep(g)["ok"], e2.close(g, None), c2.sent), (None, None, [], False, False, False, False, False, None, []), x)
+                eq(e2.prepare(g, offer=OFFER), {"ok": False, "why": "store"}, "never written over")
+                c2.running = False
+            relaunch(e2, c2, clock2, "launch:r")
+            eq((c2.prof, e2.get(A)["restore"].get("result") or e2.get(A)["last_restore"]["result"], json.loads(p2.read_text())[f"{G}@x"]), (prof, "restored", x), x)
+        # the same with a Steam game's own entry damaged: the others go on, and it's never written over
+        p3 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+        hurt = {**json.loads(own)[str(A)], "power": "lost"}
+        p3.write_text(json.dumps({str(A): hurt}))
+        c3 = Console(*DEVICES[dev][:3], prof)
+        e3 = T.Engine(p3, c3, warmup_s=240, now=Clock())
+        e3.start("start:1", set())
+        eq((e3.get(A), e3.prepare(A, offer=OFFER)["why"], e3.prepare(OTHER, offer=OFFER)["ok"], json.loads(p3.read_text())[str(A)]), (None, "store", True, hurt))
+        # one that can't be settled for another reason (its write fails) doesn't stop the next one
+        p4 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+        rec = json.loads(own)[str(A)]
+        p4.write_text(json.dumps({str(OTHER): json.loads(json.dumps(rec).replace(str(A), str(OTHER)).replace(rec["id"], "o")), str(A): rec}))
+        e4 = T.Engine(p4, Console(*DEVICES[dev][:3], prof), warmup_s=240, now=Clock())
+        real = e4._set
+
+        def fails(r, *args):
+            if r["appid"] == OTHER:
+                raise OSError("no space")
+            real(r, *args)
+        e4._set = fails
+        try:
+            e4.start("start:1", set())
+            raise AssertionError("it wasn't said")
+        except OSError:
+            pass
+        eq(json.loads(p4.read_text())[str(A)]["state"], "restore_on_launch", "the other one was settled")
+        # a part lost as null, with the limit written: it still comes back. Values no trial leaves are never sent
+        text, b = own, prof - DEVICES[dev][2]
+        for change, sent in ((("restore", None), True), (("log", None), True), (("next", None), True), (("value", -5), False), (("value", 0), False), (("value", b), False),
+                             (("value", prof + 0.5), False), (("value", 10**9), False)):
+            r = json.loads(text)[str(A)]
+            r.update({change[0]: change[1]} if change[0] != "value" else {"power": {**r["power"], "original": {**r["power"]["original"], "value": change[1]}}})
+            p5 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+            p5.write_text(json.dumps({str(A): r}))
+            c5, clock5 = Console(*DEVICES[dev][:3], b), Clock()
+            e5 = T.Engine(p5, c5, warmup_s=240, now=clock5)
+            e5.start("start:1", set())
+            relaunch(e5, c5, clock5, "launch:n")
+            eq((c5.prof, bool(c5.sent)), (prof if sent else b, sent), (dev, change))
+            if not sent:
+                eq((e5.get(A)["state"], [x["kind"] for x in c5.events]), ("restore_failed", ["restore_failed"]), (dev, change, "said once"))
+                eq((e5.retry(A)["ok"], c5.sent, e5.keep(A)["ok"]), (True, [], True), "and the player can end it")
+    # everything the engine itself writes is sound
+    for dev in DEVICES:
+        for owner in ("steam", "helper"):
+            DEVICES_PROF[0] = DEVICES[dev][3]
+            for text, _ in _cut_flow(dev, owner)[0]:
+                for k, v in json.loads(text).items():
+                    assert T.Engine._sound(k, v), v
+
+
+@test
 def records_from_before_games_were_noted():
     """A Steam game's is still its own; a shortcut's can't be told whose it is: it never acts, and stays as it was."""
     for dev in DEVICES:

@@ -94,6 +94,37 @@ def copies_defaults_and_saved_games_in_every_language_are_never_taken():
         eq(game({f"{d}/ajustes.ini": INI})[0], None, d)
 
 
+CLEAR = ["Copias/ajustes.ini", "Copia/ajustes.ini", "Partidas guardadas/ajustes_video.ini", "configuración_partida1.ini", "ajustes_partida1_video.ini",  # (review of 461fe58)
+         "Copia (2)/ajustes_video.ini", "Kopien/Videoeinstellungen.ini", "Copies/config.ini", "コピー/設定.ini", "Partidas guardadas/config.ini", "Juegos guardados/settings.ini",
+         "Partida 1/ajustes_video.ini", "Sauvegardes/config.ini", "Spielstände/Videoeinstellungen.ini", "存档/config.ini", "Сохранения/video.ini",
+         "config_partida_02.ini", "PartidaGuardadaVideo.ini", "config_partida_guardada.ini", "video_sauvegarde.ini", "partie3_config.ini", "Videoeinstellungen_Spielstand.ini",
+         "config_partita2.ini", "video_salvataggio.ini", "сохранение2_config.ini", "セーブ1_config.ini", "存档_config.ini", "저장1_video.ini", "ajustes_video_ranura2.ini",
+         "Gemte spil/indstillinger.ini", "Lagrede spill/innstillinger.ini", "Sparade spel/inställningar.ini", "Tallennukset/asetukset.ini", "Mentések/beállítások.ini", "Salvări/setări.ini",
+         "Αποθηκεύσεις/ρυθμίσεις.ini", "保存/设置.ini", "保存/設定.ini", "حفظ/إعدادات.ini", "Partidas guardadas 1/ajustes.ini", "Partida guardada 3/ajustes.ini",
+         "Mis partidas guardadas/ajustes.ini", "Ranura 1/ajustes.ini", "Slot 2/ajustes.ini", "Copia1/ajustes.ini", "Copia de seguridad 2023-12-01/ajustes.ini",
+         "Copia de config.ini", "Kopie von config.ini", "config_copia1.ini", "copia de ajustes.ini", "config_partida_007.ini", "config_partida20.ini",
+         "config_guardado_1.ini", "Autoguardado/config.ini", "autoguardado_video.ini", "Guardado 1/ajustes.ini", "保存1_config.ini"]
+
+
+@test
+def clear_evidence_counts_whatever_english_word_the_name_has():
+    """A folder named only as copies or saved games, or a numbered slot: "video" or "config" in the file's name doesn't
+    undo it. Alone, next to an older real file, and in what a session or Learn sees change."""
+    for i, n in enumerate(CLEAR):
+        eq(game({n: INI})[0], None, (n, "alone"))
+        for real in ("ajustes.ini", "settings.ini"):
+            eq(game({n: INI, real: INI}, {n: 1_700_009_000})[0], real, (n, "newer than the real one"))
+        pfx = TMP / f"clear{i}/pfx"
+        base = pfx / "drive_c/users/steamuser/AppData/Local/Faro"
+        (base / n).parent.mkdir(parents=True)
+        before = D.snapshot(pfx, None)
+        (base / n).write_text(INI)
+        eq(D.passive_pick(D.learn(before, pfx, None, True)), None, (n, "at close"))
+        (base / "ajustes.ini").write_text(INI)
+        got = D.pick_observed(D.learn(before, pfx, None), passive=False)  # (a copy that changed with it: none, as in 00B)
+        assert got is None or got["path"] == str(base / "ajustes.ini"), (n, "Learn", got["path"])
+
+
 @test
 def two_that_nothing_tells_apart_are_left_alone():
     for a, b in (("ajustes.ini", "settings.ini"), ("ajustes.ini", "opciones.ini"), ("設定.ini", "config.ini"), ("a/ajustes.ini", "b/ajustes.ini")):
@@ -110,7 +141,7 @@ def what_was_found_before_still_is():
     eq(game({"settings.ini": INI, "ajustes.ini": same}, {"ajustes.ini": 1_700_009_000})[0], "settings.ini", "as many keys, others")
     # its English words were enough before: an ordinary word next to them says nothing
     for n in ("ConfiguracionPartida.ini", "configuracion_guardada.ini", "configurazione_partita.ini", "configuracion_modelo.ini",
-              "Grafikoptionen Standard.ini", "Videoeinstellungen_alt.ini", "Partidas guardadas/config.ini", "Juegos guardados/settings.ini", "Modelos/config.ini"):
+              "Grafikoptionen Standard.ini", "Videoeinstellungen_alt.ini", "Modelos/config.ini", "Guardado/config.ini", "Partida Doble/video.cfg"):
         eq(game({n: INI})[0], n)
     # at close, too
     pfx = TMP / "close/pfx"
@@ -138,7 +169,15 @@ def a_games_title_is_not_a_kind_of_file():
     for title in ("Partida Doble", "Copia Perfecta", "Ejemplo", "Guardado del Rey", "Modelo 3000", "Partie", "存档之王"):
         for n in ("settings.ini", "ajustes.ini", "video.cfg"):
             eq(game({f"{title}/{n}": INI})[0], f"{title}/{n}", title)
-    for n in ("PartidaDobleSettings.ini", "CopiaPerfecta_config.ini", "GuardadoGraphics.ini"):
+    pfx = TMP / "sequel/pfx"  # the game's own folder, right under the user's: a sequel
+    f = pfx / "drive_c/users/steamuser/AppData/Local/Partida 3/config.ini"
+    f.parent.mkdir(parents=True)
+    f.write_text(INI)
+    eq(D.choose(D.discover(pfx, None), None)[0]["path"], str(f))
+    for n in ("PartidaDobleSettings.ini", "CopiaPerfecta_config.ini", "GuardadoGraphics.ini", "partida_doble_video.ini", "Partida3000_config.ini",
+              "Partida Doble 2/config.ini", "La Copia/video.cfg", "Copia Perfecta 2/ajustes.ini", "Slot1Racing_config.ini", "config_1.ini",
+              "config_partida_60.ini", "partita90_config.ini", "partida4k_video.ini", "partida2v2_config.ini", "config_partida_1vs1.ini", "video_partita_3d.ini",
+              "partida 2D config.ini", "Mentes 2/config.ini", "mentes3_config.ini", "存档之王_config.ini"):
         eq(game({n: INI})[0], n)
 
 

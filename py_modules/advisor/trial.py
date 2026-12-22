@@ -127,11 +127,48 @@ class Engine:
 
     # ----- the record
     def _all(self) -> dict:
-        """The records that can be told whose they are: sound, and kept where their game's is. Any other (a shortcut's
-        from before games were noted, one under another game's id) stays in the file as it is and never acts."""
-        return {k: v for k, v in self.store.load().items() if isinstance(v, dict) and v.get("state") in STATES
-                and v.get("id") and str(v.get("appid")).isdigit() and k == self._key(v["appid"], v.get("who"))
-                and (v.get("who") or int(v["appid"]) < 2**31)}
+        """The records that are sound and can be told whose they are, kept where their game's is. Any other (damaged, a
+        shortcut's from before games were noted, one under another game's id) stays in the file as it is, never acts and
+        never keeps the rest from being read."""
+        # (a part that says nothing, null, is as if it weren't there: what it can still put back, it does)
+        return {k: {n: x for n, x in v.items() if x is not None or n not in ("restore", "log", "power", "next")}
+                for k, v in self.store.load().items() if self._sound(k, v)}
+
+    @classmethod
+    def _sound(cls, key: str, v) -> bool:
+        """An entry with the types and values this engine writes (what's missing is as from an earlier version)."""
+        def num(x):
+            return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) < 1e15
+
+        def opt(d, names, ok):
+            return all(d.get(n) is None or ok(d[n]) for n in names)
+
+        def part(d, name, inner=lambda d: True):
+            return d.get(name) is None or (isinstance(d[name], dict) and inner(d[name]))
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"] or not isinstance(v.get("state"), str) \
+                or v["state"] not in STATES:
+            return False
+        appid, who = v.get("appid"), v.get("who")
+        if not isinstance(appid, int) or isinstance(appid, bool) or not 0 < appid < 2**32:
+            return False
+        if appid < 2**31:
+            if who is not None and who != f"steam:{appid}":
+                return False
+        elif not isinstance(who, str) or not who or who.startswith("steam:"):
+            return False
+        def own(d):  # a limit read or asked for with another game, or by another trial, isn't this one's
+            return d.get("appid") in (None, appid) and d.get("tid") in (None, v["id"])
+        return key == cls._key(appid, who) and v.get("mode") in ("auto", "manual") and isinstance(v.get("owner"), str) \
+            and opt(v, ("expires", "created", "launches", "limit_a", "limit_b", "limit_b_choice"), num) \
+            and opt(v, ("graphics", "next", "why"), lambda x: isinstance(x, str)) \
+            and (v.get("next") is None or v["next"] in STATES) and opt(v, ("log",), lambda x: isinstance(x, list)) \
+            and part(v, "session_a", lambda a: part(a, "ctx")) and part(v, "session_b") \
+            and part(v, "power", lambda p: opt(p, ("sent_at", "confirmed_at", "failed", "applied_as"), num) and opt(p, ("seen",), lambda x: isinstance(x, list))
+                     and part(p, "original", lambda o: num(o.get("value")) and own(o)) and part(p, "request", lambda r: num(r.get("value")) and num(r.get("req")) and own(r))
+                     and part(p, "player")) \
+            and part(v, "restore", lambda r: opt(r, ("refused", "attempts", "orig_reads"), num)
+                     and part(r, "request", lambda q: num(q.get("value")) and num(q.get("req")) and opt(q, ("answered", "confirmed_at"), num))) \
+            and (v["state"] not in ("applying",) or bool(v.get("power") and v["power"].get("original") and v["power"].get("request")))
 
     @staticmethod
     def _key(appid: int, who: str | None) -> str:
@@ -147,7 +184,8 @@ class Engine:
 
     def _of(self, appid: int, tid) -> dict | None:
         """The record of a trial by its own id, whatever game the app id stands for now."""
-        return next((r for r in self._all().values() if r["id"] == tid and int(r["appid"]) == int(appid)), None) if tid else None
+        found = [r for r in self._all().values() if r["id"] == tid and int(r["appid"]) == int(appid)] if tid else []
+        return found[0] if len(found) == 1 else None  # (two with one id: neither can be told)
 
     def _emit(self, rec: dict, data: dict):
         """A notice for the panel: only of the game it's about."""
@@ -156,11 +194,14 @@ class Engine:
 
     def _save(self, rec: dict, note: str | None = None):
         d = self.store.load()
+        key = self._key(rec["appid"], rec.get("who"))
+        if key in d and not self._sound(key, d[key]):
+            raise OSError("a damaged trial is kept there: not overwritten")  # (it may hold a limit to put back)
         if note:
             log = rec.setdefault("log", [])
             log.append([int(self.now()), rec["state"], note])
             del log[:-LOG_MAX]
-        d[self._key(rec["appid"], rec.get("who"))] = rec
+        d[key] = rec
         self.store.save(d)
 
     def _set(self, rec: dict, state: str, note: str | None = None):
@@ -199,6 +240,8 @@ class Engine:
                 return {"ok": False, "why": "store"}
             if who is None:
                 return {"ok": False, "why": "identity"}
+            if rec is None and self._key(appid, who) in self.store.load():
+                return {"ok": False, "why": "store"}  # its record is damaged: it stays, for whoever can read it
             if rec and rec["state"] not in FINAL:
                 if rec["state"] in ARMED:
                     return {"ok": True, "trial": rec}
@@ -290,20 +333,30 @@ class Engine:
     # ----- the game's life
     def start(self, trigger: str, running: set):
         """Plugin start (also after a power-off): every record is settled first. A session that was running is cut
-        short; a write that may be in the system goes to recovery (now if the game runs, else on its launch)."""
+        short; a write that may be in the system goes to recovery (now if the game runs, else on its launch). One that
+        can't be settled never keeps another's limit from being put back."""
         with self.lock:
+            failed = None
             for rec in self.records():
-                st = rec["state"]
-                if st == "active_1":
-                    rec["why"] = "cut"
-                    self._set(rec, "ready_1", "cut by a restart")
-                elif st in ("applying", "active_2"):
-                    rec["why"] = "cut"
-                    rec["session_b"] = {"ok": False, "why": "cut"}  # cut short: never counts
-                    rec.setdefault("next", self._next_after_b(rec, False))
-                    self._set(rec, "restore_pending", "cut by a restart")
-                if rec["state"] in RESTORE and int(rec["appid"]) not in running:
-                    self._recover(rec, trigger)
+                try:
+                    self._settle(rec, trigger, running)
+                except Exception as e:  # noqa: BLE001
+                    failed = failed or e
+            if failed:
+                raise failed  # said once the rest is done
+
+    def _settle(self, rec: dict, trigger: str, running: set):
+        st = rec["state"]
+        if st == "active_1":
+            rec["why"] = "cut"
+            self._set(rec, "ready_1", "cut by a restart")
+        elif st in ("applying", "active_2"):
+            rec["why"] = "cut"
+            rec["session_b"] = {"ok": False, "why": "cut"}  # cut short: never counts
+            rec.setdefault("next", self._next_after_b(rec, False))
+            self._set(rec, "restore_pending", "cut by a restart")
+        if rec["state"] in RESTORE and int(rec["appid"]) not in running:
+            self._recover(rec, trigger)
 
     def launch(self, appid: int, ctx: dict | None, trigger: str) -> dict | None:
         """The game opened. → the session's trial tag ({id, n}) when it joins the trial (armed before it opened)."""
@@ -654,6 +707,15 @@ class Engine:
             # nothing was written (manual variant, or no request saved before a cut): nothing to put back
             rs.update(result="nothing_written", at=int(self.now()))
             return self._finish(rec, "nothing to restore")
+        lo, hi, _ = self.port.limits()
+        if not (isinstance(orig, int) and isinstance(req_b, int) and lo <= req_b < orig <= 2 * hi):
+            # not values a trial leaves (the first is always above the second): never sent. The player is told, with the
+            # way to set theirs in Steam
+            if rec["state"] != "restore_failed":
+                rs["auto_stopped"] = True
+                self._set(rec, "restore_failed", "the limit to put back makes no sense")
+                self._emit(rec, {"kind": "restore_failed", "id": rec["id"], "auto_stopped": True})
+            return
         now_owner = self.port.owner(appid)
         if now_owner != (p.get("original") or {}).get("owner"):
             # another controller now (Panel de Control, or the helper instead of Steam, or the reverse): its values

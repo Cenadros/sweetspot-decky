@@ -82,8 +82,12 @@ saved_game = _match("""
 # "settings - copia.ini", "options - Kopie (2).ini": what a file manager calls a copy, at the end of any name
 _COPY = {fold(w).lower() for w in "copia copie kopie kopia kopya kopi kopio masolat copiere salinan копия копія αντιγραφο コピー 複製 副本 사본 نسخة עותק สำเนา".split()}
 
+_OF = {"de", "di", "von", "van", "av", "af", "z", "of"}  # "Copia de config.ini", "Kopie von config.ini"
+
 # folders, by their whole name: a word in one is too often the game's or the studio's own ("Partida Doble")
 _COPY_DIRS = {fold(x.strip()).lower() for x in """
+    copia, copias, cópia, cópias, copie, copies, kopie, kopien, kopia, kopier, kopi, kopio, kopiot, kopya, kopyalar, copii, copiere, másolat, másolatok,
+    salinan, копия, копии, копія, копії, αντίγραφο, αντίγραφα, コピー, 複製, 副本, 拷贝, 사본, 복사본, نسخة, نسخ, עותק, עותקים, สำเนา,
     plantillas, plantilla, copia de seguridad, copias de seguridad, respaldo, respaldos, ejemplos, por defecto, predeterminados, exemplos,
     exemples, par défaut, esempi, copia di backup, predefiniti, vorlagen, vorlage, beispiele, sicherung, sicherungen,
     sicherungskopie, sicherungskopien, sjablonen, voorbeelden, reservekopie, szablony, kopia zapasowa, kopie zapasowe, domyślne, šablony, záloha,
@@ -91,11 +95,45 @@ _COPY_DIRS = {fold(x.strip()).lower() for x in """
     バックアップ, テンプレート, サンプル, デフォルト, 初期設定, 备份, 備份, 模板, 範本, 示例, 默认, 預設, 백업, 템플릿, 예제, 기본값
 """.split(",")}
 _SAVE_DIRS = {fold(x.strip()).lower() for x in """
-    partidas, partidas guardadas, partida guardada, juegos guardados, guardado, guardados, guardadas, jogos salvos, jogos guardados,
+    partidas, partidas guardadas, partida guardada, juegos guardados, jogos salvos, jogos guardados,
     sauvegardes, sauvegarde, parties sauvegardées, salvataggi, salvataggio, partite salvate, spielstände, spielstaende, spielstand,
     speicherstände, gespeicherte spiele, opgeslagen spellen, zapisy, zapisane gry, zapisy gry, uložené hry, kayıtlar, kayıtlı oyunlar,
-    sparfiler, сохранения, сохраненные игры, збереження, セーブ, セーブデータ, 存档, 存檔, 儲存檔, 저장, 세이브, 저장 데이터
+    sparfiler, сохранения, сохраненные игры, збереження, セーブ, セーブデータ, 存档, 存檔, 儲存檔, 저장, 세이브, 저장 데이터,
+    保存, 保存データ, gemte, gemte spil, lagrede, lagrede spill, sparade spel, sparfiler, tallennukset, tallennetut pelit, mentések, mentett játékok, salvări, jocuri salvate,
+    permainan tersimpan, simpanan, збережені ігри, αποθηκεύσεις, αποθηκευμένα παιχνίδια, حفظ, الألعاب المحفوظة, שמירות, משחקים שמורים, บันทึก, บันทึกเกม
 """.split(",")}
+# "saved" alone: like Unreal's Saved, it may hold the settings of a game whose file has an English name
+_SAVED_DIRS = {"guardado", "guardados", "guardadas", "salvos", "gespeichert"}
+
+# what a saved game is called. With a number after it, it's a slot, whatever else the name says (configuracion_partida1);
+# without one it may be a match, or the game's title ("Partida Doble")
+_SAVE_NOUN = {fold(w).lower() for w in """
+    partida partita partie guardado guardada gemt lagret sparad 保存 sauvegarde salvataggio spielstand speicherstand opgeslagen zapis ulozeni kayit sparfil tallennus salvare simpanan
+    сохранение сейв збереження αποθηκευση セーブ 存档 存檔 저장 세이브 حفظ שמירה บันทึก
+""".split()}
+_SLOT = {"slot", "ranura", "emplacement", "speicherplatz", "yuva", "слот", "スロット", "슬롯", "槽"}
+# and what nothing else is called
+_ONLY_SAVES = ("autoguardad", "sauvegarde", "salvataggi", "spielstand", "spielstaend", "speicherstand")
+_ONLY_SAVES_WHOLE = {fold(w) for w in ("セーブデータ", "存档", "存檔", "세이브")}  # (a whole word: a title may begin with one)
+_PHRASE = re.compile(r"\b(partidas? guardadas?|juegos? guardados?|jogos? (salvos?|guardados?)|partidas? salvas?|parties? sauvegardees?|partit[ae] salvat[ae]|"
+                     r"gespeichertes? spiele?|zapisan[ea] gr[ya]|сохраненн\w+ игр\w+)\b")
+
+
+def _parts(name: str) -> list:
+    """The name's words and numbers in order: "ajustesPartida01" → ajustes, partida, 01."""
+    return [x.lower() for x in re.findall(r"\d+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+", fold(name))]
+
+
+def _numbered(name: str, nouns: set) -> bool:
+    """One of the nouns and a slot's number right after it: 1 to 20, or written with zeros (007). Not "60", "4k", "2v2" or
+    "3D", which say something else."""
+    for a, n in re.findall(r"([^\W\d_]+)[\s_\-.()#]*(\d+)(?![^\W\d_])", fold(name)):
+        if not (len(n) <= 3 and (n[0] == "0" or 1 <= int(n) <= 20)):
+            continue
+        a = (_parts(a) or [""])[-1]
+        if a in nouns or not a.isascii() and any(a.endswith(x) for x in nouns if not x.isascii()):
+            return True
+    return False
 
 
 def _whole(name: str) -> str:
@@ -106,18 +144,30 @@ def template_file(stem: str, english: bool = False) -> bool:
     """english: the name was already known as settings by its English words; an ordinary word in it says nothing."""
     if settings(stem) and (template(stem) or (not english and _loose(stem))):
         return True
-    last = [w for w in _whole(stem).split() if not w.isdigit()][-1:]
-    return bool(last) and last[0] in _COPY
+    said = [w for w in _parts(stem) if not w.isdigit()]
+    return bool(said) and (said[-1] in _COPY or (len(said) > 2 and said[0] in _COPY and said[1] in _OF))
 
 
 def template_dir(name: str) -> bool:
-    return re.sub(r" \d+$", "", _whole(name)) in _COPY_DIRS
+    """With a number or a date too: "Copia1", "Copia de seguridad 2023-12-01"."""
+    return " ".join(w for w in _parts(name) if not w.isdigit()) in _COPY_DIRS
 
 
-def save_file(stem: str) -> bool:
-    """Asked only of a name no English word says is settings: in one of those, such a word may be the game's title."""
-    return settings(stem) and saved_game(stem)
+def save_file(stem: str, english: bool = False) -> bool:
+    """A saved game's, by a name in another language. Clear in any name: a numbered slot, "partida guardada", or a word
+    that means nothing else. english: the name was already known as settings by its English words; then a lone word
+    ("ConfiguracionPartida") may be a match's settings or the game's title, and isn't enough."""
+    said = _parts(stem)
+    if _numbered(stem, _SAVE_NOUN) or any(w.startswith(_ONLY_SAVES) or w in _ONLY_SAVES_WHOLE for w in said) or _PHRASE.search(" ".join(said)):
+        return True
+    return settings(stem) and (_numbered(stem, _SLOT) or not english and saved_game(stem))
 
 
-def save_dir(name: str) -> bool:
-    return _whole(name) in _SAVE_DIRS
+def save_dir(name: str, english: bool = False, top: bool = False) -> bool:
+    """A folder kept for saved games: its whole name says so ("Partidas guardadas", "Partida 1"), whatever its files are
+    called. top: the first one in the user's folders is the game's or the studio's own, and a number there may be a
+    sequel's."""
+    n, said = _whole(name), _parts(name)
+    return n in _SAVE_DIRS or (not english and n in _SAVED_DIRS) or (len(said) == 1 and n.startswith(_ONLY_SAVES)) \
+        or bool(_PHRASE.search(" ".join(said))) \
+        or (not top and len(said) == 2 and _numbered(name, _SAVE_NOUN | _SLOT))

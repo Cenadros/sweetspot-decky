@@ -97,14 +97,15 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
 def looks_save(path, root=None) -> bool:
     """A saved game's file, by its name or by a folder between the search root and it."""
     p = Path(path)
-    if _words(p.stem) & SAVE_WORDS or (not NAME_HINT.search(p.name) and names.save_file(p.stem)):
+    english = bool(NAME_HINT.search(p.name))
+    if _words(p.stem) & SAVE_WORDS or names.save_file(p.stem, english):
         return True
     try:
         parts = p.relative_to(root).parts[:-1] if root is not None else ()
     except ValueError:
         return False
-    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS
-               or (not NAME_HINT.search(p.name) and names.save_dir(x)) for x in parts)
+    own = Path(root).name in ("Documents", "Local", "LocalLow", "Roaming") if parts else False
+    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS or names.save_dir(x, english, own and i == 0) for i, x in enumerate(parts))
 
 
 def template_at(path, prefix: Path, install_dir, native=()) -> bool:
