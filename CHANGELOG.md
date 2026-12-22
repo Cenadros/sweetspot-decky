@@ -61,6 +61,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   name: a built-in profile keeps working if the shortcut changes, and a different game with the same name never gets it.
 - If you make a shortcut open another game, the copies, settings and sessions of the one before are put aside and never
   applied to the new one. They come back if the shortcut opens the first game again.
+- If a shortcut's launch options change in a way that may open another game, SweetSpot changes nothing until you put
+  them back or press "Search now" in the game's file details, which starts over with the current ones.
 - SweetSpot leaves alone saved games, files reached through links that lead outside the game's folders, and folders
   that two installs of a game could share.
 
@@ -119,6 +121,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   nombre: un perfil incluido sigue sirviendo si cambia el acceso directo, y otro juego que se llame igual nunca lo recibe.
 - Si haces que un acceso directo abra otro juego, las copias, ajustes y partidas del anterior se guardan aparte y nunca
   se aplican al nuevo. Vuelven si el acceso directo abre otra vez el primero.
+- Si las opciones de lanzamiento de un acceso directo cambian de forma que podrían abrir otro juego, SweetSpot no
+  modifica nada hasta que las devuelvas o pulses «Buscar ahora» en los detalles de su archivo, que empieza de nuevo con las actuales.
 - SweetSpot no toca partidas guardadas, archivos a los que se llega por enlaces que salen de las carpetas del juego, ni
   carpetas que podrían compartir dos instalaciones de un juego.
 

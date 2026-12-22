@@ -189,9 +189,9 @@ def native_dirs(home, names, unity=()) -> list:
 
 # ------------------------------------------------------------------ non-Steam shortcuts
 
-def _vdf(data: bytes) -> dict:
-    """Steam's binary VDF as nested dicts with lower-case keys. A broken file gives what could be read before, and "" set
-    on the top: it can't be relied on."""
+def _vdf(data: bytes) -> tuple:
+    """(Steam's binary VDF as nested dicts with lower-case keys, whether it is whole). Whole: every record and the file
+    itself are closed and nothing follows; a file cut anywhere, also between two records, isn't."""
     i, root = 0, {}
     stack = [root]
 
@@ -208,10 +208,7 @@ def _vdf(data: bytes) -> dict:
                 stack.pop()
                 continue
             key = text().lower()
-            if kind == 0:
-                if len(stack) > 8:
-                    root[""] = True
-                    break
+            if kind == 0 and len(stack) <= 8 and key not in stack[-1]:
                 node = {}
                 stack[-1][key] = node
                 stack.append(node)
@@ -221,11 +218,10 @@ def _vdf(data: bytes) -> dict:
                 stack[-1][key] = struct.unpack("<I", data[i:i + 4])[0]
                 i += 4
             else:
-                root[""] = True
-                break
+                return root, False
     except (ValueError, struct.error):
-        root[""] = True
-    return root
+        return root, False
+    return root, not stack and i == len(data) and isinstance(root.get("shortcuts"), dict)
 
 
 def _exe(raw: str) -> tuple:
@@ -248,33 +244,61 @@ _SELECTS = {"exec", "launch", "launchgame", "launchid", "launchproduct", "applau
             "id", "slug"}
 
 
-# Programs that run another one, and variables that set how: they never say which game it is
-_WRAPPERS = {"mangohud", "gamemoderun", "gamescope", "switcherooctl", "env", "bash", "sh", "nice", "taskset", "prime-run", "obs-gamecapture",
-             "lsfg", "fgmod", "fgmod-uninstaller.sh", "strangle", "proton", "wine", "steam-run", "game-performance", "systemd-run"}
-_TUNING = re.compile(r"(PROTON|DXVK|VKD3D|WINE|MANGOHUD|RADV|SDL|STEAM|LD_|MESA|AMD|__|ENABLE_|DISABLE_|GAMESCOPE|OBS_|LSFG|FSR|PULSE|"
-                     r"VK_|GALLIUM|LANG|LC_|TZ|DRI_PRIME|HOST_|UMU_|XDG|QT_|GDK_|GTK_)", re.I)
+# What is known to say nothing about the game, in the exact form it is known. Anything that doesn't fit whole, and
+# doesn't name a game (_SELECTS), is unsure: never assumed.
+# Programs that run another one: {name: {option: how many words follow it}}; "" how many numbers of its own it takes
+_WRAPPERS = {
+    "mangohud": {"--dlsym": 0}, "gamemoderun": {}, "switcherooctl": {}, "prime-run": {}, "obs-gamecapture": {}, "lsfg": {}, "fgmod": {},
+    "game-performance": {}, "env": {}, "strangle": {"": 1}, "nice": {"-n": 1}, "taskset": {"": 1, "-c": 1},
+    "gamescope": {**dict.fromkeys(("-w", "-h", "-W", "-H", "-r", "-o", "-m", "-S", "-F", "-s", "-O", "-T", "-C", "--nested-width", "--nested-height",
+                                   "--output-width", "--output-height", "--nested-refresh", "--nested-unfocused-refresh", "--max-scale",
+                                   "--scaler", "--filter", "--sharpness", "--fsr-sharpness", "--framerate-limit", "--prefer-output",
+                                   "--default-touch-mode", "--hide-cursor-delay", "--hdr-sdr-content-nits", "--hdr-itm-target-nits",
+                                   "--backend"), 1),
+                  **dict.fromkeys(("-f", "-b", "-g", "-e", "-U", "-n", "-Y", "--fullscreen", "--borderless", "--grab", "--steam", "--rt",
+                                   "--adaptive-sync", "--hdr-enabled", "--hdr-itm-enable", "--immediate-flips", "--mangoapp", "--expose-wayland",
+                                   "--force-grab-cursor", "--force-windows-fullscreen", "--force-composition"), 0)},
+}
+_WRAPPER_VALUE = re.compile(r"(-?\d[\d.,:x-]*|0x[\da-f]+|fsr|nis|linear|nearest|pixel|integer|auto|fit|fill|stretch|wayland|sdl|drm|headless|"
+                            r"eDP-\d|HDMI-A-\d|DP-\d)$", re.I)
+_TUNING = re.compile(r"(PROTON_|DXVK_|VKD3D_|MANGOHUD|RADV_|MESA_|SDL_|LSFG_|GAMESCOPE_|ENABLE_|DISABLE_|VK_|AMD_|__GL|__NV|OBS_VK|"
+                     r"WINE_FULLSCREEN_)\w*$|(WINEDLLOVERRIDES|WINEESYNC|WINEFSYNC|WINENTSYNC|WINEDEBUG|LANG|LC_ALL|HOST_LC_ALL|TZ|DRI_PRIME|"
+                     r"PULSE_LATENCY_MSEC|SteamDeck|mesa_glthread|vblank_mode)$")
+_NAMES_ONE = re.compile(r"(^|_)(\w*ID|GAME\w*|APP\w*|TITLE|ROM|PREFIX|PFX|EXE\w*|LAUNCH\w*|RUN\w*|PROFILE|PATH|DIR|FILE|CMD|COMMAND)(_|$)")
+_TUNING_ANYWAY = {"ENABLE_GAMESCOPE_WSI", "SDL_GAMECONTROLLERCONFIG", "PROTON_LOG_DIR", "DXVK_STATE_CACHE_PATH", "DXVK_LOG_PATH",
+                  "DXVK_CONFIG_FILE", "MANGOHUD_CONFIGFILE", "VK_ICD_FILENAMES"}
+_FLAGS = {"novid", "nosplash", "nointro", "nointros", "skipintro", "skipintros", "nolauncher", "skiplauncher", "nologo", "nostartupmovies",
+          "dx9", "dx10", "dx11", "dx12", "d3d9", "d3d11", "d3d12", "vulkan", "opengl", "gl", "glcore", "forced3d11", "forced3d12",
+          "forcevulkan", "forceopengl", "forceglcore", "sm4", "sm5", "sm6", "windowed", "window", "fullscreen", "borderless", "noborder",
+          "popupwindow", "windowedfullscreen", "screenfullscreen", "high", "nojoy", "nosound", "useallavailablecores", "novsync", "vsync",
+          "forcenovsync", "console", "batch", "nogui", "fs", "f"}
+# {option: how many numbers it takes at most}
+_NUMBERS = {**dict.fromkeys(("w", "h", "width", "height", "resx", "resy", "screenwidth", "screenheight", "screenfullscreen", "screenquality",
+                             "refresh", "refreshrate", "freq", "hz", "fps", "fpsmax", "maxfps", "framerate", "threads", "dxlevel", "monitor",
+                             "vsync"), 1), "res": 2, "resolution": 2}
 _CONFIG_EXT = {"cfg", "ini", "conf", "config", "json", "xml", "log", "txt", "yml", "yaml", "toml", "vdf", "so", "dll"}
-_NUMBER = re.compile(r"[\d.,:x%-]+$", re.I)
+_NUMBER = re.compile(r"\d+([.x:]\d+)*$", re.I)
 
 
 def _names_file(w: str) -> bool:
     """A path, or a file name with an extension, that isn't a settings or log file: what's opened (a ROM, a .jar)."""
+    if re.search(r"[\[\]=]", w):  # a setting (-ini:Engine:[/Script/X]:a=0)
+        return False
     ext = re.search(r"\.([A-Za-z][A-Za-z0-9]{1,4}|7z)$", w)
     if ext:
         return ext.group(1).lower() not in _CONFIG_EXT
-    return ("/" in w.strip("/") or "\\" in w) and not w.startswith("/dev/")
+    return "/" in w.strip("/") or "\\" in w
 
 
 def picks(options: str, target: str = "") -> tuple:
     """(says, unsure): digests of what a shortcut's own arguments (`target`) and its launch options say about the game
     its program opens; "" when nothing.
-    - says: the value of an option of _SELECTS (--game-id x, --game-id=x, --exec "launch X"), an address
-      (store://...), a file that isn't a settings one, or a plain word right after the program. Another one is another
-      game.
-    - unsure: any other value that may name one (-p Fen, a variable, a script before %command%). Another one proves
-      nothing, so nothing is hidden for it, but an earlier copy isn't trusted blindly.
-    Options without a value (-novid), numbers, known wrappers and tuning variables say nothing. The text is never
-    returned or kept: it may hold the player's own data."""
+    - says: the value of an option or a variable that names a game (_SELECTS: --game-id x, --exec "launch X",
+      GAME_ID=1), an address (store://...), a file that isn't a settings one, or a plain word right after the program.
+      Another one is another game.
+    - unsure: everything else that isn't known to say nothing (tuning variables, wrappers, video options). Another one
+      may be another game: what depends on which game it is waits until that's confirmed.
+    The text is never returned or kept: it may hold the player's own data."""
     if len(options) + len(target) > 8192:
         return _digest([["whole", target, options]]), ""
 
@@ -287,51 +311,99 @@ def picks(options: str, target: str = "") -> tuple:
     cut = words.index("%command%") if "%command%" in words else 0
     before, args = words[:cut], split(target) + words[cut + ("%command%" in words):]
     says, unsure = [], []
-    for w in before:
-        v = re.match(r"([A-Za-z_]\w*)=(.*)$", w, re.S)
-        if v:
-            if not _TUNING.match(v.group(1)) and not _NUMBER.match(v.group(2) or "0"):
-                unsure.append(["variable", w])
-        elif "://" in w:
-            unsure.append(["address", w])
-        elif "/" in w and not w.startswith("-") and Path(w).name.lower() not in _WRAPPERS:
-            unsure.append(["wrapper", w])
+
+    is_var = re.compile(r"[A-Za-z_]\w*=").match
+
+    def variable(w):
+        name, _, value = w.partition("=")
+        if re.sub(r"[^a-z0-9]", "", name.lower()) in _SELECTS:
+            says.append(["variable", w])
+        elif name == "LD_PRELOAD" and all(".so" in x for x in value.split(":") if x):
+            pass
+        elif not _TUNING.match(name) or (name not in _TUNING_ANYWAY and _NAMES_ONE.search(name.upper())):
+            unsure.append(["variable", w])
+
+    def wrapped(k):
+        """Past one known wrapper and its known options, from words[k]; None when it isn't one."""
+        name = Path(before[k]).name.lower()
+        takes = _WRAPPERS.get(name)
+        if takes is None:
+            return None
+        k += 1
+        if name == "switcherooctl" and before[k:k + 1] == ["launch"]:
+            k += 1
+        while k < len(before) and before[k].startswith("-") and before[k] != "--":
+            opt, joined, given = before[k].partition("=")
+            m = re.match(r"(-n)-?\d+$", opt) if name == "nice" else None
+            if m:
+                k += 1
+            elif opt not in takes or (joined and not takes[opt]):
+                return None
+            elif not takes[opt]:
+                k += 1
+            else:
+                value = given if joined else (before[k + 1:k + 2] or [""])[0]
+                if not _WRAPPER_VALUE.match(value):
+                    return None
+                k += 1 if joined else 2
+        own = takes.get("", 0)
+        while own and k < len(before) and re.match(r"(0x)?[\da-f,-]+$", before[k], re.I):
+            k, own = k + 1, own - 1
+        return k + 1 if before[k:k + 1] == ["--"] else k
+    k = 0
+    while k < len(before):  # variables and known wrappers; from the first thing that isn't, all of it is unsure
+        if is_var(before[k]):
+            variable(before[k])
+            k += 1
+        elif (after := wrapped(k)) is not None and after <= len(before):
+            k = after
+        else:
+            unsure.append(["runs it", *before[k:]])
+            break
+    # past it: what the program itself gets
     i, first = 0, True
     while i < len(args):
         w, i = args[i], i + 1
-        if w in (";", "&&", "||", "|", "&") or re.match(r"\d?>", w):
-            break  # the shell's: not the program's
-        ends = w.endswith(";") and len(w) > 1
-        w = w[:-1] if ends else w
+        out = re.match(r"(?:\d?>>?(/dev/null|[\w./~-]+\.(?:log|txt)|&\d)?)$", w)  # where the program's text goes
+        if out and (out.group(1) or (i < len(args) and re.match(r"(/dev/null|[\w./~-]+\.(?:log|txt)|/tmp/[\w.-]+)$", args[i]))):
+            i += not out.group(1)
+            continue
+        if w[:1] in ";&|#<>" or re.match(r"\d>", w):
+            unsure.append(["then", *args[i - 1:]])
+            break
         opt = re.match(r"(--?|/|\+)([A-Za-z][\w.-]*)(?:[=:](.*))?$", w, re.S)
-        var = re.match(r"([A-Za-z_]\w*)=(.*)$", w, re.S)
         if opt and not (opt.group(1) == "/" and _names_file(w)):
             name, value = re.sub(r"[^a-z0-9]", "", opt.group(2).lower()), opt.group(3)
-            if value is None and not ends and i < len(args) and not re.match(r"[-+;&|>]", args[i]) and "://" not in args[i]:
+            if name in _NUMBERS and value is not None and _NUMBER.match(value):
+                continue
+            if name in _NUMBERS and value is None:
+                n = i
+                while i - n < _NUMBERS[name] and i < len(args) and _NUMBER.match(args[i]):
+                    i += 1
+                if i > n:
+                    continue
+            if name in _FLAGS and value is None:
+                continue
+            if value is None and i < len(args) and not re.match(r"[-+;&|<>#]|\d>", args[i]) and "://" not in args[i]:
                 value, i = args[i], i + 1
-            if not value:
-                pass
-            elif opt.group(1) != "+" and name in _SELECTS:
+            if value and opt.group(1) != "+" and name in _SELECTS:
                 says.append([name, value])
-            elif "://" in value or re.search(r"game_?id", value, re.I) or (_names_file(value) and opt.group(1) != "+"):
+            elif value and opt.group(1) != "+" and ("://" in value or re.search(r"game_?id", value, re.I) or _names_file(value)):
                 says.append(["opens", value])
-            elif not _NUMBER.match(value) and not re.search(r"\.(%s)$" % "|".join(_CONFIG_EXT), value, re.I):
+            else:
                 unsure.append([name, value])
-        elif var:
-            if not _TUNING.match(var.group(1)) and not _NUMBER.match(var.group(2) or "0"):
-                unsure.append(["variable", w])
+        elif is_var(w):
+            variable(w)
         elif "://" in w or _names_file(w):
             says.append(["opens", w])
-        elif norm(w) in _SELECTS and not ends and i < len(args) and not re.match(r"[-+/;&|>]", args[i]):
+        elif norm(w) in _SELECTS and i < len(args) and not re.match(r"[-+/;&|<>#]", args[i]):
             says.append([norm(w), args[i]])  # "run Fen", "launch Fen"
             i, first = i + 1, False
-        elif Path(w).name.lower() in _WRAPPERS or _NUMBER.match(w) or w.startswith(("-", "+")):
+        elif first and Path(w).name.lower() in _WRAPPERS:
             pass
         else:
             (says if first else unsure).append(["word", w])
             first = False
-        if ends:
-            break
     return _digest(says), _digest(unsure)
 
 
@@ -339,31 +411,61 @@ def _digest(found: list) -> str:
     return hashlib.sha256(json.dumps(found).encode("utf-8", "surrogatepass")).hexdigest()[:24] if found else ""
 
 
-_cache = {"key": None, "rows": {}}
+class Rows(dict):
+    """The shortcuts of every account. sure False: some account's file couldn't be read whole, so no identity in them
+    can be relied on, nor that nobody else claims something."""
+    sure = True
 
 
-def shortcuts(steam) -> dict:
-    """{app id: {"name", "exe"}} from every account's shortcuts.vdf. exe is None, and conflict set, when two accounts disagree
-    on the program or on the game it is told to open."""
-    files = sorted((Path(steam) / "userdata").glob("*/config/shortcuts.vdf"))
-    key = []
-    for f in files:
+_cache = {"key": None, "rows": Rows()}
+
+
+def _shortcut_files(steam) -> tuple:
+    """([every account's shortcuts.vdf], whether all could be looked for)."""
+    base, out, sure = Path(steam) / "userdata", [], True
+    try:
+        accounts = sorted(e.name for e in os.scandir(base) if e.is_dir())
+    except FileNotFoundError:
+        return [], True
+    except OSError:
+        return [], False
+    for a in accounts:
+        f = base / a / "config/shortcuts.vdf"
         try:
-            st = f.stat()
-            key.append((str(f), st.st_mtime_ns, st.st_size, st.st_ino))
-        except OSError:
-            pass
-    if key == _cache["key"]:
-        return _cache["rows"]
-    rows, broken = {}, False
-    for f in files:
-        try:
-            whole = _vdf(f.read_bytes())
-        except OSError:
-            broken = True
+            f.stat()
+            out.append(f)
+        except (FileNotFoundError, NotADirectoryError):
             continue
-        broken = broken or "" in whole
-        top = whole.get("shortcuts")
+        except OSError:
+            sure = False
+    return out, sure
+
+
+def shortcuts(steam) -> Rows:
+    """{app id: {"name", "exe", "picks", "unsure"}} from every account's shortcuts.vdf. exe is None, and conflict set, when
+    two accounts disagree on the program or on the game it is told to open.
+    When a file can't be read, or isn't whole (cut short, being written), the rows are only good for names (sure False),
+    and nothing remembered from before stands in for them. Read again as soon as a file changes."""
+    files, sure = _shortcut_files(steam)
+
+    def stamp(f):
+        st = f.stat()
+        return str(f), st.st_mtime_ns, st.st_size, st.st_ino
+    try:
+        key = [stamp(f) for f in files] if sure else None
+    except OSError:
+        key = None
+    if key is not None and key == _cache["key"]:
+        return _cache["rows"]
+    rows, failed = Rows(), False
+    for f in files:
+        try:
+            top, whole = _vdf(f.read_bytes())
+        except OSError:
+            failed = True
+            continue
+        sure = sure and whole
+        top = top.get("shortcuts")
         for s in (top.values() if isinstance(top, dict) else ()):
             if not isinstance(s, dict) or not isinstance(s.get("appid"), int):
                 continue
@@ -375,11 +477,17 @@ def shortcuts(steam) -> dict:
             old = rows.get(s["appid"])
             if old and (old.get("conflict") or (old["exe"], old["picks"]) != (row["exe"], row["picks"])):
                 row = {"name": old["name"] or row["name"], "exe": None, "picks": "", "unsure": "", "conflict": True}
-            elif old and old["unsure"] != row["unsure"]:
-                row["unsure"] = "accounts differ"
+            elif old and (old.get("mixed") or old["unsure"] != row["unsure"]):  # maybe two games: only the player knows
+                both = sorted({*(old.get("mixed") or [old["unsure"]]), row["unsure"]})
+                row.update(mixed=both, unsure="accounts " + _digest(both))
             rows[s["appid"]] = row
-    if broken and _cache["rows"] and [k[0] for k in _cache["key"] or []] == [k[0] for k in key]:
-        return _cache["rows"]  # cut short, or being written: as it was until it reads whole again
+    try:
+        steady = key is not None and not failed and key == [stamp(f) for f in files]  # not written while it was read
+    except OSError:
+        steady = False
+    rows.sure = sure and steady
+    if not steady:
+        return rows
     _cache.update(key=key, rows=rows)
     return rows
 

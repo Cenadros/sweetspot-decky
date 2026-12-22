@@ -103,14 +103,27 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
 - A session open while the shortcut was changed is not kept for either game, and what that game saves on closing is
   still its own. An AI research in progress is stopped.
 - What the shortcut stands for is **where its program's path really leads** and **what its target's own arguments and
-  its launch options tell it to open**. A link sent to another program, or a launcher told to open another game, changes
-  hands like a new program. What counts: an option that names a game (`--game-id x`, `--exec "launch X"`), an address, a
-  file that isn't a settings one (a ROM, a `.jar`), or a plain word right after the program.
-- Anything else that may name a game but isn't known to (`-p Fen`, a variable, a script before `%command%`, another
-  start folder) hides nothing. But an earlier copy is then restored only over a file that holds what SweetSpot knows,
-  and a change queued before is dropped.
-- Options without a value (`-novid`), numbers, settings files, known wrappers and tuning variables say nothing. Only
-  digests are kept, never the text.
+  its launch options tell it to open**. A change in them is one of three things, and only digests are kept, never the
+  text:
+
+| Change | Examples | What happens |
+|---|---|---|
+| Names another game | the value of an option or variable that names one (`--game-id x`, `--exec "launch X"`, `GAME_ID=1`), an address, a file to open (a ROM, a `.jar`), a plain word right after the program | It changes hands, like a new program |
+| Known to say nothing, in the exact form it's known | tuning variables by name (`PROTON_*`, `DXVK_*`, `MANGOHUD`...), wrappers with their own options (`gamescope -w 1280 --`, `gamemoderun`...), video options and as many numbers as each takes (`-w 1280`, `-dx11`), text output to a log or `/dev/null` | Nothing |
+| **Anything else** | an option, variable, script or word SweetSpot doesn't know, another start folder | What it has stays, and whatever depends on which game it is **waits** |
+
+  While it waits: Optimize, saving the settings as a preset, Learn, AI research and queued changes don't run, sessions
+  aren't kept, and Restore only goes over the very content SweetSpot knows. It ends when the options are as they were,
+  or when the player presses "Search now", which already existed: what was there is put away and it starts over with the
+  current options. What waited goes on when the panel looks at the game again. An interrupted write waits too, instead
+  of being given up. If nothing the player did, asked for or taught is kept, it just starts over. The lists of what says nothing only ever grow by things
+  known to be harmless: a mistake there means asking, not writing.
+- `shortcuts.vdf` is relied on only when every account's file is read whole: each record and the file itself closed,
+  nothing after them, and not changed while it was read. Otherwise no shortcut's identity is known, whatever was read
+  before: nothing is written, offered or moved, and native folders another shortcut could claim wait too. When a game
+  opens or closes just then, Steam gets five seconds to finish writing it.
+- Two accounts with the same program and options that only may name another game: it waits, also the first time, and
+  "Search now" says it's one game.
 - Two Steam accounts that give the ID different programs or games: whose it is isn't known. What it had is put away
   like in any change, nothing is detected, offered or written, and it all comes back once they agree.
 - Data from earlier versions, which noted no owner, is tied to what the shortcut opens when the plugin starts.
@@ -131,8 +144,12 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
 - A store's installer and the store it installs are two programs: what was applied before the shortcut was pointed at
   the store waits with the installer. So does a shortcut's game moved to another drive.
 - A folder replaced by another real one at the same path (no link), as when Steam reinstalls a game, is the game's.
-- A launcher told to open another game in a way SweetSpot isn't sure of keeps the captures, edits and history of the
-  one before. Its copies are only restored over contents SweetSpot knows.
+- While a shortcut waits for confirmation, the panel shows the reason only when an action is tried. A notice of its own
+  needs a design first. Its FPS target and other choices can still be changed, and belong to the game it had.
+- A `shortcuts.vdf` that stays cut or empty, in any account, keeps every shortcut waiting. The message says so, and
+  Steam writes the file again when that account changes a shortcut.
+- An unknown but harmless option (`-modern`) makes a shortcut wait once, and "Search now" leaves its earlier copies put
+  away until the option is removed.
 - Another program put at the same path (a script edited, a file replaced) is taken for an update.
 - An updated program with another file name (`Game-1.0.AppImage`, `Game-1.1.AppImage`) counts as another program: its
   data waits in the box of the old one. So does one updated by sending a link (`current`) to a new file.
