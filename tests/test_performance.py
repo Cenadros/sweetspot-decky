@@ -59,8 +59,8 @@ def poor_readings_at_their_exact_edge():
         eq((v["state"], v["poor"]), ("met", 0.1), f"{t}: exactly 90 % good")
         v = J([t] * 17 + [bad] * 2, t, target=t)
         eq((v["state"], v["reasons"]), ("unstable", ["readings"]), f"{t}: 17 of 19 is under 90 %")
-        v = J([t] * 4 + [bad], t, target=t)
-        eq(v["state"], "unstable", f"{t}: one of five")
+        v = J([t] * 3 + [bad] * 2, t, target=t)
+        eq((v["state"], v["reasons"]), ("unstable", ["readings"]), f"{t}: two of five")
 
 
 @test
@@ -71,7 +71,7 @@ def lows_at_their_exact_edge():
         eq((v["state"], v["reasons"], v["stable"]), ("unstable", ["lows"], False), f"{t}: under")
         one = [t] * 9 + [t * 0.3]
         eq(J(t, one, target=t)["state"], "met", f"{t}: ten readings: one bad low is under the 10th percentile")
-        eq(J(t, one[1:], n=9, target=t)["state"], "unstable", f"{t}: nine: the lowest counts")
+        eq(J(t, one[2:] + one[-1:], n=9, target=t)["state"], "unstable", f"{t}: nine, two of them bad")
 
 
 @test
@@ -84,6 +84,19 @@ def coverage_at_its_exact_edge():
     eq(P.judge(play(60, n=9, start=0), 60)["reasons"], ["few_readings"], "one reading at 240 s: the warm-up never fills in")
     v = P.judge(play(60, n=20, start=0), 60)
     eq((v["n"], v["left_out"]), (12, {"warmup": 8}), "240 s itself counts")
+
+
+@test
+def one_bad_moment_in_a_short_session_tells_neither_way():
+    """A loading screen: it can't prove the game smooth, nor take back what was working."""
+    for n in range(5, 10):
+        for f, lo in (([20] + [60] * (n - 1), None), (60, [20] + [60] * (n - 1)), ([20] + [60] * (n - 1), [5] + [60] * (n - 1))):
+            v = J(f, lo, n=n)
+            eq((v["state"], v["stable"], v["reasons"]), ("reached", None, ["one_dip"]), f"{n} readings")
+        eq(J([20, 20] + [60] * (n - 2))["state"], "unstable", f"{n}: two aren't a moment")
+        eq(J([60] * n, [20, 60] + [20] + [60] * (n - 3))["state"], "unstable", f"{n}: two lows")
+    eq(J([20] + [60] * 9)["state"], "met", "ten: the percentages can tell")
+    eq(J([20] * 1 + [50] * 5)["state"], "below", "a miss stays a miss")
 
 
 @test
@@ -240,6 +253,10 @@ def the_reader_s_half_seconds():
     eq(min(fpsprobe.windows_of(tail)), 60.0, "a lone slow frame at the end isn't the slowest half-second")
     stall = [(t + (0.25 if t > 2 else 0), 266 * ms if 2 < t < 2.02 else ft) for t, ft in even]
     assert min(fpsprobe.windows_of(stall)) < 45, "a real stall in the middle is"
+    for s in (1.0, 2.6):  # frozen: nothing arrives for a while, then one frame that took all of it
+        cut = [x for x in even if not 1 < x[0] <= 1 + s] + [(1 + s, s * 1e9)]
+        w = fpsprobe.windows_of(sorted(cut))
+        eq((len(w), min(w) < 5, sum(1 for x in w if x < 48) >= 2 * s - 1), (8, True, True), f"a {s} s freeze is all there: {w}")
     eq((fpsprobe.windows_of([]), fpsprobe.windows_of(even[:5])), ([], []))
 
 

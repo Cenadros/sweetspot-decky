@@ -224,22 +224,48 @@ def reached(fps, target) -> bool | None:
     return performance.reached(fps, target)
 
 
+def _power_seen(rec: dict):
+    """The power a session was played with, as [source, limit] or [source, "auto"] (an Auto-TDP is a way of playing of
+    its own); None when nobody knows. Power Control's limit is only known once the panel has looked: a look during the
+    session counts, whichever end it's at. With no limit of the game's own it's the console's ("shared"). A device where
+    nothing sets a limit is a known case: ["none", None]."""
+    ends = [(rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1")]
+    if any(p.get("pending") for p in ends) or not rec.get("ctx0"):
+        return None
+    src = ends[0].get("source")
+    if any(p.get("auto") for p in ends):
+        return [src, "auto"]
+    if src == "panel":
+        known = [p.get("limit") for p in ends if p.get("limit") is not None and p.get("auto") is False]
+        return [src, known[-1]] if known else None
+    limit = ends[0].get("limit") if ends[0].get("limit") is not None else ends[0].get("shared")
+    return None if limit is None and src in ("steam", "helper") else [src, limit]
+
+
 def perf_block(rec: dict) -> str | None:
     """Why a session's readings can't be about one configuration, or None: what it's played at, its power limit or its
-    graphics changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither.)"""
+    graphics changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither, and
+    Power Control's limit seen for the first time isn't a change.)"""
     if rec.get("mixed"):
         return "mixed"
     ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx"))
+    if "power" in ch and not {"watts", "steam_watts", "panel"} & set(rec.get("varied") or []):
+        a, b = ((rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1"))
+        if a.get("source") == b.get("source") == "panel" and None in (a.get("limit"), b.get("limit")):
+            ch.remove("power")
     return "changed:" + ",".join(ch) if ch else None
 
 
-def same_config(rec: dict, plug: bool = True) -> list:
-    """What two sessions must share for their FPS to say the same thing twice, power limit and graphics included.
-    A plain list, to be kept with what was learned. plug: plugged in or not counts too."""
+def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None:
+    """What two sessions must share for their FPS to say the same thing twice, power limit and graphics included; None
+    when part of it isn't known or changed, so it matches no other. A plain list, to be kept with what was learned.
+    plug, build: plugged in or not, and the game's version, count too."""
     c = rec.get("ctx0") or {}
-    fl, pw, g = c.get("fps_limit") or {}, c.get("power") or {}, c.get("gfx") or {}
-    return [rec.get("build"), c.get("goal"), c.get("target"), fl.get("value"), c.get("plugged") if plug else None,
-            pw.get("source"), pw.get("limit"), g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id")]
+    fl, g, pw = c.get("fps_limit") or {}, c.get("gfx") or {}, _power_seen(rec)
+    if pw is None or fl.get("source") == "pending" or plug and "plugged" in _changed(rec, ("plugged",)):
+        return None
+    return [rec.get("build") if build else None, c.get("goal"), c.get("target"), fl.get("value"),
+            c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id")]
 
 
 def sid(rec: dict) -> str:

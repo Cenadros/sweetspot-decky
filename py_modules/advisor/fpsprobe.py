@@ -91,12 +91,15 @@ def _bind(conn):
 
 def windows_of(frames):
     """The FPS of each whole half-second: [(when it arrived, how long it took in ns)] → [FPS]. What's left at the end
-    (a few frames) isn't one: a single slow frame there would read as the slowest half-second of the session."""
+    (a few frames) isn't one: a single slow frame there would read as the slowest half-second of the session. One with no
+    frame at all belongs to the frame everyone was waiting for: skipped, the longest freezes would leave no trace."""
     out, t0 = [], frames[0][0] if frames else 0
     while frames and t0 + WINDOW_S <= frames[-1][0]:
         w = [ft for t, ft in frames if t0 <= t < t0 + WINDOW_S]
         if w and sum(w):
             out.append(round(len(w) * 1e9 / sum(w), 1))
+        elif not w and (late := next((ft for t, ft in frames if t >= t0 + WINDOW_S and ft), None)):
+            out.append(max(0.1, round(1e9 / late, 1)))
         t0 += WINDOW_S
     return out
 

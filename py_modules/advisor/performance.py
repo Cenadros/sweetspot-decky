@@ -22,6 +22,7 @@ READING_PCT = 0.95  # a reading under this share of the target is a poor one (57
 READING_SHARE = 0.90  # ...and at least this share of them must not be
 LOW_PCT = 0.80  # the low half-seconds (their 10th percentile): 48 of 60
 LOW_TENTH = 10
+ENOUGH = 10  # with fewer readings, a single bad moment (a loading screen) tells neither way: stability unknown
 RESUME_S = 60  # readings this soon after the console wakes up don't count
 SLEEP_JUMP_S = 5  # the clocks drifted apart this much between two readings: it slept in between
 MISS_PCT = 0.90  # under this the target is plainly missed; from here to MEDIAN_PCT it nearly was
@@ -103,7 +104,8 @@ def judge(raw: list, target, start: float = WARMUP_S, blocked: str | None = None
     → state    "unknown"   nothing can be said (reasons)
                "below"     the median misses the target, whatever else is known
                "unstable"  the median is there, the smoothness isn't
-               "reached"   the median is there; the smoothness can't be told
+               "reached"   the median is there; the smoothness can't be told (another reader, or a short session with
+                           one bad moment)
                "met"       both, measured
       reasons  what decided it, most telling first
       fps, low (10th percentile of the readings' lowest half-second; only from a comparable source), poor (share of
@@ -139,18 +141,24 @@ def judge(raw: list, target, start: float = WARMUP_S, blocked: str | None = None
     if out["reasons"]:
         return out
     good = sum(1 for r in rs if at_least(r["fps"], READING_PCT, target))
+    one = False  # a short session with one bad moment: not smooth, not proof that it isn't
+    if len(rs) < ENOUGH:
+        bad = [r for r in rs if not at_least(r["fps"], READING_PCT, target)
+               or comparable and not at_least(r["low"], LOW_PCT, target)]
+        one = len(bad) == 1
     out["poor"] = round(1 - good / len(rs), 3)
     steady = good >= READING_SHARE * len(rs) - _EPS
     lows = at_least(low, LOW_PCT, target) if comparable else None
-    out["stable"] = False if not steady or lows is False else True if lows else None
+    out["stable"] = None if one else False if not steady or lows is False else True if lows else None
     miss = not reached(_median([r["fps"] for r in rs]), target)
-    why = (["median"] if miss else []) + ([] if steady else ["readings"]) + (["lows"] if lows is False else [])
+    why = ["median"] if miss else []
+    why += ["one_dip"] if one else ([] if steady else ["readings"]) + (["lows"] if lows is False else [])
     if miss and _num(cap) and 0 < cap < target:
         why.append("fps_limit")  # it ran under a lower limit: not the game's fault
     if lows is None:
         why.append("lows_unknown")
     out["reasons"] = why
-    out["state"] = "below" if miss else "unstable" if out["stable"] is False else "reached" if lows is None else "met"
+    out["state"] = "below" if miss else {False: "unstable", None: "reached", True: "met"}[out["stable"]]
     return out
 
 

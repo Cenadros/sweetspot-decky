@@ -2180,6 +2180,79 @@ async def block01(p):
         out["misses_1"] = await play(fps=0.8, low=0.7, gpu=95)
         out["misses_2"] = await play(fps=0.8, low=0.7, gpu=95)
         clean()
+
+        # The blind review of block 01, each case as it was reproduced
+        build = {"v": "100"}
+        old_build = m._buildid
+        m._buildid = lambda appid: build["v"]
+        try:
+            w["limit"] = (await play(n=2))["watts"]
+            await play()
+            build["v"] = "101"  # an update, and the lowered limit is no longer enough
+            out["update_back"] = await play(fps=0.93, low=0.85, gpu=80, n=2)
+            clean()
+            await play(n=2)
+            build["v"] = "102"  # an update before the saving was applied
+            out["update_withdrawn"] = await play(fps=0.7, low=0.6, gpu=95)
+        finally:
+            m._buildid = old_build
+        clean()
+        old_offer = {"watts": 13, "new": ["watts"], "dir": "down", "kinds": ["spare", "spare"], "fpss": [40, 40], "pws": [True, True]}
+        m._update_tune(a, goal, lambda g: g.update(json.loads(json.dumps(old_offer))), tg)
+        out["old_offer_holds"] = await play()
+        out["old_offer_off"] = await play(fps=0.8, low=0.7, gpu=95)
+        clean()
+
+        def loading(ses):
+            ses["fps"][6][0], ses["fps"][6][1] = tg * 0.3, 2.0
+        w["limit"] = (await play(n=2))["watts"]
+        out["loading"] = await play(n=2, edit=loading)
+        clean()
+        await play(n=2)
+        out["then_nothing"] = await play(minutes=6, plugged=True)
+        clean()
+        out["plugged_midway"] = [(await play())["watts"], (await play(edit=lambda s: s.update(varied=["plugged"])))["watts"]]
+        clean()
+        # Power Control owns the power and nobody opened the panel: nothing to compare, nothing claimed
+        seen = {"v": None}
+        m._power_now = lambda appid, backend: {"source": "panel", "limit": seen["v"], "auto": None if seen["v"] is None else False,
+                                               "pending": False}
+        out["panel_unseen"] = await play(n=3)
+
+        def look(ses):  # opened for the first time while playing
+            seen["v"] = 15
+        rows = []
+        for _ in range(2):
+            seen["v"] = None
+            rows.append(await play(edit=look))
+        out["panel_seen"] = {"perf": [r["perf"]["state"] for r in rows], "verdict": rows[-1]["verdict"]}
+        seen["v"] = None
+        ev = (await p.game_status(a))["eval"]["perf"]
+        out["panel_closed_again"] = [ev["verdict"], ev["evidence"]]
+        m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
+        clean()
+
+        # Image: a raise that didn't hold isn't offered again
+        await p.set_game_goal(a, "calidad")
+        tq = m._game_fps(a, "calidad")
+        await p.set_fps_cap(a, tq)
+        await steam_answer(p, a, {"fps": tq})
+        m._update_tune(a, "calidad", lambda g: g.clear(), tq)
+
+        async def image(low, n=2):
+            await p.apply_graphics(a, "calidad")
+            for _ in range(n):
+                fake_session(p, a, tq, round(tq * low, 1), 60, 12)
+                await close(p, a)
+            t = m._tune_get(a, "calidad", tq)
+            return {k: json.loads(json.dumps(t.get(k))) for k in ("new", "dir", "no_raise")}
+        out["raises"] = [await image(x) for x in (0.95, 0.4, 0.95, 0.4, 0.95)]
+        m._update_tune(a, "calidad", lambda g: g.clear(), tq)
+        await p.set_game_goal(a, goal)
+        await p.set_fps_cap(a, tg)
+        await steam_answer(p, a, {"fps": tg})
+        await p.apply_graphics(a, goal)
+        clean()
     finally:
         m._power_now, m._battery = old_pw, old_bat
         clean()

@@ -248,6 +248,7 @@ export const en: Record<keyof typeof es, string> = {
   "v8.improve.powerUp": "In your last two sessions it didn't reach {fps} FPS and used the whole power limit. Press «Apply improvement» and the limit goes up one step. It will use a bit more battery.",
   "v8.improve.powerDown": "In your last two sessions it had power to spare. Press «Apply improvement» and the limit goes down one step, using less battery.",
   "v8.improve.powerBack": "With the lower limit, your last two sessions didn't hold {fps} FPS steadily. Press «Apply improvement» and the limit goes back to where it did.",
+  "v8.improve.gfxBack": "With better graphics, your last two sessions didn't hold {fps} FPS steadily. Press «Apply improvement» and the setting marked new goes back to how it was.",
   "v8.improve.apply": "Apply improvement",
   "v8.improve.noteGfx": "Nothing changes until you press it. If the game is open, the graphics are applied when you close it. A copy is saved first.",
   "v8.improve.notePower": "Nothing changes until you press it. Only the power changes, right away, even while you play.",

@@ -995,7 +995,7 @@ function Content() {
     ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
     : note && (pendingCause || note.kind === "cant_reach") && note.avg
       ? note.avg
-      : sesNow && recFps && sesNow.fps < recFps * 0.95
+      : sesNow && recFps && sesNow.fps < recFps * 0.98 // performance.MEDIAN_PCT: what "Goal not reached" goes by
       ? sesNow.fps
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
@@ -1175,7 +1175,7 @@ function Content() {
                   ? t("v8.improve.powerTitle")
                   : tuneDir === "undo"
                   ? t("v8.improve.titleUndo")
-                  : tuneDir === "down"
+                  : tuneDir === "down" || tuneDir === "back"
                   ? t("v8.improve.titleDown", { fps: recFps })
                   : t("v8.improve.title")}
               </span>
@@ -1188,6 +1188,8 @@ function Content() {
                     : t("v8.improve.powerDown")
                   : tuneDir === "undo"
                   ? t("v8.improve.undo", { setting: note?.label ?? "", base: dec(note?.base), after: dec(note?.after) })
+                  : tuneDir === "back"
+                  ? t("v8.improve.gfxBack", { fps: recFps })
                   : tuneDir === "down"
                   ? t("v8.improve.gfxDown", { fps: recFps })
                   : t("v8.improve.gfx", { fps: recFps })}

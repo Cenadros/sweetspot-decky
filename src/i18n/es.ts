@@ -246,6 +246,7 @@ export const es = {
   "v8.improve.powerUp": "En tus dos últimas partidas no llegó a {fps} FPS y gastaba todo el límite de potencia. Al pulsar «Aplicar mejora», el límite sube un paso. Gastará algo más de batería.",
   "v8.improve.powerDown": "En tus dos últimas partidas le sobraba potencia. Al pulsar «Aplicar mejora», el límite baja un paso y gastará menos batería.",
   "v8.improve.powerBack": "Con el límite más bajo, tus dos últimas partidas no mantuvieron {fps} FPS estables. Al pulsar «Aplicar mejora», el límite vuelve a donde sí lo hacía.",
+  "v8.improve.gfxBack": "Con mejores gráficos, tus dos últimas partidas no mantuvieron {fps} FPS estables. Al pulsar «Aplicar mejora», el ajuste marcado como nuevo vuelve a como estaba.",
   "v8.improve.apply": "Aplicar mejora",
   "v8.improve.noteGfx": "Nada cambia hasta que lo pulses. Si el juego está abierto, los gráficos se aplican al cerrarlo. Antes guardo una copia.",
   "v8.improve.notePower": "Nada cambia hasta que lo pulses. Solo cambia la potencia, y al momento, aunque estés jugando.",

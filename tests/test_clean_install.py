@@ -1000,6 +1000,31 @@ def nothing_is_spent_without_a_known_stability():
 
 
 @test
+def what_the_blind_review_of_block_01_found():
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        eq([q["update_back"][k] for k in ("watts", "dir")], [15, "back"], tag + ": an update keeps the way back")
+        for name in ("update_withdrawn", "old_offer_off"):
+            eq(q[name]["new"], None, f"{tag} {name}: a saving that isn't there is off")
+        eq((q["update_withdrawn"]["watts"], q["old_offer_off"]["watts"]), (None, 15), tag)
+        eq(q["old_offer_holds"]["new"], ["watts"], tag + ": it stands while the game holds")
+        eq([q["loading"][k] for k in ("watts", "floor")] + [q["loading"]["perf"]["reasons"]], [q["margin_2"]["watts"],
+           None, ["one_dip"]], tag + ": a loading screen in a short session takes nothing back")
+        eq(q["then_nothing"]["verdict"], "meets", tag + ": a session that can't say changes nothing")
+        eq(q["plugged_midway"], [None, None], tag + ": on battery and half plugged in aren't two alike")
+        x = q["panel_unseen"]
+        eq((x["perf"]["state"], x["verdict"], x["evidence"], x["watts"]), ("met", None, "power_unknown", None), tag)
+        eq(q["panel_seen"], {"perf": ["met", "met"], "verdict": "meets"}, tag + ": looked at while playing")
+        eq(q["panel_closed_again"], [None, "power_unknown"], tag + ": not known now: not claimed")
+        r = q["raises"]
+        eq([x["dir"] for x in r[:2]], ["up", "back"], tag)
+        first = r[0]["new"]
+        eq(r[1]["new"], first, tag + ": the raise goes back")
+        assert r[1]["no_raise"] == first and r[2]["new"] != first, (tag, r)
+        assert r[4]["new"] is None or r[4]["new"][0] not in r[3]["no_raise"], (tag, r)
+
+
+@test
 def the_cause_is_never_made_up():
     for (dev, var), res in R.items():
         q, tag = res["block01"], f"{dev}/{var}"

@@ -210,6 +210,34 @@ def regression_key_only_for_steady_known_contexts():
     assert E.regression_key(rec(ctx_both_fps_limit={"value": 30, "source": "confirmed"})) != k, "another FPS limit"
     assert E.regression_key(rec(ctx_both_gfx={"state": "confirmed", "print": "zz", "at_goal": True})) != k
 
+@test
+def the_same_way_of_playing_must_be_known():
+    pw = lambda **k: {"ctx_both_power": k}
+    k = E.same_config
+    assert k(rec()) == k(rec(at="x", fps=1)), "the same"
+    panel = {"source": "panel", "limit": None, "auto": None, "pending": False}
+    seen = {"source": "panel", "limit": 15, "auto": False, "pending": False}
+    eq(k(rec(ctx_both_power=panel)), None, "Power Control never looked at: it matches nothing, not even itself")
+    late = {**rec(ctx_both_power=panel), "ctx1": {**CTX, "power": seen}}
+    eq((k(late), E.perf_block(late)), (k(rec(ctx_both_power=seen)), None), "looked at while playing: known, and no change")
+    eq(E.perf_block({**late, "varied": ["panel"]}), "changed:power", "moved while it was watched")
+    eq(E.perf_block({**rec(ctx_both_power=seen), "ctx1": {**CTX, "power": {**seen, "limit": 20}}}), "changed:power")
+    auto = k(rec(**pw(source="panel", limit=15, auto=True, pending=False)))
+    eq(auto, k(rec(**pw(source="panel", limit=19, auto=True, pending=False))), "an Auto-TDP is one way of playing")
+    assert auto != k(rec(ctx_both_power=seen)), "of its own"
+    for p in (dict(source="steam", limit=None, pending=True), dict(source="steam", limit=None, pending=False),
+              dict(source="helper", limit=None, pending=False)):
+        eq(k(rec(ctx_both_power=p)), None, str(p))
+    a, b = (k(rec(**pw(source="steam", limit=None, pending=False, shared=w))) for w in (15, 20))
+    assert a and b and a != b, "without its own limit, the console's: two of them aren't the same"
+    assert k(rec(**pw(source="none", limit=None, pending=False))), "nothing sets a limit there: known"
+    eq(k(rec(ctx_both_fps_limit={"value": 40, "source": "pending"})), None)
+    for r in (rec(ctx_end_plugged=True), rec(varied=["plugged"])):
+        eq((k(r), k(r, plug=False) is None), (None, False), "plugged in half way: of neither kind")
+    assert k(rec(build="2")) != k(rec()) and k(rec(build="2"), build=False) == k(rec(), build=False)
+    eq(k({"fps": 40}), None, "from before: not known how")
+
+
 def run():
     failed = 0
     for f in TESTS:

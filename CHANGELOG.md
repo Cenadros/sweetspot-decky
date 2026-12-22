@@ -76,7 +76,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   and at the slowest half-seconds, not just the middle value. "Optimized" and "Goal not reached" now appear, after two
   sessions that agree, played with the settings and limits you have now.
 - Fewer watts or better graphics are only suggested when the target held smoothly in two such sessions. If it stops
-  holding afterwards, SweetSpot suggests going back, and doesn't offer that saving again until the game is updated. A
+  holding afterwards, SweetSpot suggests going back, and doesn't offer that same change again until the game is updated. A
   suggestion you haven't applied yet is withdrawn if the game stops holding its target.
 - SweetSpot no longer blames the processor for a missed target: when it can't tell the cause, it says so.
 - The first minutes of a session (menus and loading), the moment after waking the console and sessions where a limit
@@ -152,7 +152,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   los medios segundos más lentos, no solo el valor central. «Optimizado» y «Objetivo no alcanzado» aparecen ya, tras
   dos partidas que coinciden, jugadas con los ajustes y límites que tienes ahora.
 - Bajar vatios o subir gráficos solo se propone si el objetivo se mantuvo con fluidez en dos partidas así. Si después
-  deja de cumplirse, SweetSpot propone volver atrás y no ofrece ese ahorro de nuevo hasta que el juego se actualice. Una
+  deja de cumplirse, SweetSpot propone volver atrás y no ofrece ese mismo cambio hasta que el juego se actualice. Una
   propuesta que aún no aplicaste se retira si el juego deja de cumplir su objetivo.
 - SweetSpot ya no culpa al procesador cuando no se alcanza el objetivo: si no puede saber la causa, lo dice.
 - Los primeros minutos de una partida (menús y carga), el momento tras despertar la consola y las partidas en que

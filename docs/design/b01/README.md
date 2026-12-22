@@ -11,9 +11,11 @@ Block 01 changes what SweetSpot knows. This page is what the interface could say
 | Game state, list, library label, launch notice | never "Optimized" nor "Goal not reached" | both, with two sessions that agree. Their screens were approved in U1 (3, 4 and 5) |
 | The note after a miss with no clear cause | "The processor limits it" | "Cause not known yet", and why it can't tell |
 | The offer to raise the limit back | the text for a power-limited game, untrue here | "With the lower limit, your last two sessions didn't hold {fps} FPS steadily…" |
+| The offer to undo a graphics raise | "it didn't reach {fps} FPS and the GPU was maxed out", untrue here | "With better graphics, your last two sessions didn't hold {fps} FPS steadily…" |
+| "reaches {n}" in the state's line | under 95 % of the target | under 98 %, as "Goal not reached" |
 | Measure's margin | 97 % | 98 % (the number comes from the backend) |
 
-The three texts are new wording in approved places: **to be validated with the rest.**
+The new texts are new wording in approved places: **to be validated with the rest.**
 
 ## Not shown yet
 
@@ -24,7 +26,8 @@ in green about a session that stuttered: true about its median, and misleading.
    under 48 FPS", or "I can't tell how smooth it was: {why}". Green needs both lines.
 2. **Measure, a session's detail.** "Low FPS" says what it is: "Slowest half-seconds · 53". With Power Control's readings,
    "not comparable" instead of a number. A second verdict line: smooth, stutters or not known.
-3. **"Applied · not checked" with sessions played.** Say what's missing: "two sessions so far, and one stuttered".
+3. **"Applied · not checked" with sessions played.** Say what's missing: "two sessions so far, and one stuttered". With
+   Power Control, "open SweetSpot once while you play, so I know the limit".
 4. **"Unstable" as a state of its own?** Now such a game stays "Applied · not checked". Block 02 lists it among the
    evidence states, so the proposal is to decide it there, once.
 

@@ -2090,6 +2090,8 @@ def _group_perf(rows: list, fps: int) -> dict:
     plugged or not): sessions played another way don't confirm it."""
     got = [(evidence.same_config(r), performance.verdict(r, fps)) for r in rows]
     got = [(k, v) for k, v in got if v.get("state") != "unknown"]
+    if got and got[-1][0] is None:
+        got = got[-1:]  # not known how it was played: it's only itself
     return performance.summary([v for k, v in got if k == got[-1][0]] if got else [])
 
 
@@ -3229,10 +3231,24 @@ def _withdraw_spend(gt: dict, rec: dict) -> bool:
     """A proposal to spend spare room (fewer watts, better graphics) that hasn't been applied yet is taken back as soon as
     a session played just as the ones that led to it doesn't hold: it says there was no such room. One is enough, it only
     cancels an offer. rec: any recorded session of the goal at this target."""
-    un = gt.get("unspent")
-    if not un or not gt.get("new"):
+    un, new = gt.get("unspent"), gt.get("new")
+    if not new or performance.verdict(rec)["state"] not in ("below", "unstable"):
         return False
-    if performance.verdict(rec)["state"] not in ("below", "unstable") or evidence.same_config(rec, plug=False) != un.get("as"):
+    if not un:  # offered by a version before block 01, which never looked at how smooth it was
+        limit = (evidence._power_seen(rec) or [None, None])[1]
+        if gt.get("dir") == "down" and new == ["watts"] and isinstance(limit, (int, float)) and limit > (gt.get("watts") or 0):
+            gt["watts"] = limit  # as it's played now: nothing to change
+        elif gt.get("dir") == "up" and new != ["watts"]:
+            gt["gfx"] = {k: v for k, v in (gt.get("gfx") or {}).items() if k not in new}
+        else:
+            return False
+        for k in ("new", "dir"):
+            gt.pop(k, None)
+        gt["votes"] = []
+        return True
+    # (whatever the game's version: an update is one more reason to stop holding)
+    cfg = evidence.same_config(rec, plug=False, build=False)
+    if cfg is None or cfg != un.get("as"):
         return False
     for k in SPENDS:
         gt.pop(k, None)
@@ -3615,6 +3631,15 @@ def _power_now(appid: int, backend: str | None) -> dict:
     return {"source": "none", "limit": None, "pending": False}
 
 
+def _power_played(appid: int, backend: str | None) -> dict:
+    """_power_now(), and, when Steam holds no limit of the game's own, the console's shared one, which is then what it's
+    played with ("shared"): two sessions at two of them aren't the same way of playing. Read, never written."""
+    pw = _power_now(appid, backend)
+    if pw["source"] == "steam" and pw["limit"] is None and not pw["pending"] and (w := _som_get()) is not None:
+        pw["shared"] = w
+    return pw
+
+
 def _sessions_all() -> dict:
     try:
         return json.loads(SESSIONS.read_text())
@@ -3824,9 +3849,12 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
         if sum(1 for r in rows if performance.verdict(r)["state"] != "unknown") < 2:
             return performance.goal([performance.verdict(r) for r in rows])  # nothing to decide: no need to look closer
         now = evidence.same_config({"build": _buildid(appid), "ctx0": {
-            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_now(appid, backend),
+            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_played(appid, backend),
             "gfx": _gfx_now(appid, goal)}}, plug=False)
-        same = [r for r in rows if r.get("ctx0") and evidence.same_config(r, plug=False) == now]
+        if now is None:
+            return None, "power_unknown"  # Power Control's limit, not looked at since the game was last closed
+        same = [r for r in rows if performance.verdict(r)["state"] != "unknown" and evidence.same_config(r)
+                and evidence.same_config(r, plug=False) == now]
         if same:  # on battery and plugged in don't confirm each other: the way it was last played
             same = [r for r in same if evidence.same_config(r) == evidence.same_config(same[-1])]
         return performance.goal([performance.verdict(r) for r in same])
@@ -6101,7 +6129,7 @@ class Plugin:
         plugged in, and the graphics' state and fingerprint."""
         goal = _game_goal(appid)
         return {"goal": goal, "target": _game_fps(appid, goal), "fps_limit": _fps_limit_now(appid),
-                "plugged": _battery()["status"] != "Discharging", "power": _power_now(appid, self._power_backend()),
+                "plugged": _battery()["status"] != "Discharging", "power": _power_played(appid, self._power_backend()),
                 "gfx": _gfx_now(appid, goal)}
 
     def _learn_context(self, appid: int) -> dict:
@@ -6130,7 +6158,7 @@ class Plugin:
 
     @staticmethod
     def _reconsider(appid: int, rec: dict):
-        if _tune_get(appid, rec["goal"], rec["target"]).get("unspent") and \
+        if _tune_get(appid, rec["goal"], rec["target"]).get("new") and \
                 _update_tune(appid, rec["goal"], lambda gt: _withdraw_spend(gt, rec), rec["target"]):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
@@ -6185,7 +6213,8 @@ class Plugin:
         def step(gt):
             if rec.get("build") and gt.get("build") != rec["build"]:
                 gt["votes"], gt["build"] = [], rec["build"]  # an update can change how the game runs: start over
-                for k in ("settled", "settled_as", "check", "cpu_limited", "raised", "lowered", "floor", "spent", "unspent"):
+                # (not what was raised or lowered: it's still in place, and if the update makes it too much, the way back)
+                for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent"):
                     gt.pop(k, None)
             for k in ("kinds", "fpss", "pws"):
                 gt.pop(k, None)  # votes from before block 01: they don't say how smooth it was, nor played with what
@@ -6199,7 +6228,8 @@ class Plugin:
             # one entry a session, with all it's judged by, so nothing can get out of step
             gt["votes"] = ((gt.get("votes") or []) + [{"kind": kind, "fps": rec.get("fps"), "power": power_ev,
                                                        "as": sig}])[-8:]
-            votes = [v for v in gt["votes"] if v.get("as") == sig]  # only the ones played just like this one
+            # only the ones played just like this one; not knowing how it was played, none
+            votes = [v for v in gt["votes"] if v.get("as") == sig] if sig else gt["votes"][-1:]
             if gt.get("settled"):
                 if gt.get("settled_as") == sig and not learn.broke([v["kind"] for v in votes]):
                     return None
@@ -6208,6 +6238,8 @@ class Plugin:
             ctx["last_raised"] = (gt.get("raised") or [None])[-1]
             ctx["last_lowered"] = (gt.get("lowered") or [None])[-1]
             ctx["undo_first"], ctx["floor"] = gt.get("spent"), gt.get("floor")
+            for r in rows:
+                r["cap"] = r.get("cap") or r["key"] in (gt.get("no_raise") or [])  # raised once, and it didn't hold
             # both sessions it decides on must be energy evidence to touch the watts
             ctx["power"] = len(votes) >= 2 and all(v.get("power") for v in votes[-2:])
             d = learn.decide([v["kind"] for v in votes], ctx)
@@ -6224,7 +6256,7 @@ class Plugin:
             spends = d["kind"] == "power" and d["watts"] < (rec.get("limit") or 0) or d["kind"] == "gfx" and d["steps"] > 0
             gt.pop("unspent", None)
             if spends:
-                gt["unspent"] = {"as": evidence.same_config(rec, plug=False),
+                gt["unspent"] = {"as": evidence.same_config(rec, plug=False, build=False),
                                  "was": json.loads(json.dumps({k: gt[k] for k in SPENDS if k in gt}))}
             if d["kind"] == "power":
                 gt["watts"], gt["new"] = d["watts"], ["watts"]
@@ -6245,7 +6277,9 @@ class Plugin:
                 g = gt.setdefault("gfx", {})
                 for k in [r["key"]] + r["also"]:
                     g[k] = v
-                gt["new"], gt["dir"] = [r["key"]], "up" if d["steps"] > 0 else "down"
+                gt["new"], gt["dir"] = [r["key"]], "up" if d["steps"] > 0 else "back" if d.get("undo_raise") else "down"
+                if d.get("undo_raise"):
+                    gt["no_raise"] = ((gt.get("no_raise") or []) + [r["key"]])[-20:]
                 gt.pop("note", None)
                 if d["steps"] > 0:
                     gt["raised"] = ((gt.get("raised") or []) + [r["key"]])[-8:]
