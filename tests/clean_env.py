@@ -147,6 +147,8 @@ def place(name):
     f = base / fn
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(data if isinstance(data, bytes) else data.encode())
+    if kind == "native":
+        (folder / "native.x86_64").write_bytes(b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00" + bytes(64))
     decoys = {}
     if name == "Decoy":
         # A template that looks richer than the game's own file (more graphics keys), a copy in a subfolder and
@@ -932,13 +934,32 @@ async def editions(p):
     """A bundled adapter: Diablo IV's two editions (Steam, Battle.net shortcut), a shortcut with another id and the
     same file, and Forza with no settings file yet."""
     out = {}
-    for a in (2344520, 2446852746, 3100000098, 2483190):
+    spec = json.loads((t.PLUGIN / "profiles/2446852746.json").read_text())
+    text = "".join(f"{k} {v}\n" for k, v in {f["key"]: f["value"] for pr in spec["presets"].values()
+                                            for f in pr.get("files") or []}.items())
+    # both open the store's installer; only the first one has the game's program in its own prefix, and so does the
+    # third with an id nobody has seen
+    exe = m.HOME / "Downloads/Battle.net-Setup.exe"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"MZ" + bytes(64))
+    vdf = b"\0shortcuts\0"
+    for i, a in enumerate((2446852746, 3100000098, 3100000097)):
+        vdf += b"\0%d\0\x02appid\0" % i + a.to_bytes(4, "little") + b"\x01AppName\0Diablo IV\0\x01Exe\0" \
+            + f'"{exe}"'.encode() + b"\0\x08"
+        if a != 3100000098:
+            g = m._expand("{prefix}/drive_c/Program Files (x86)/Diablo IV/Diablo IV.exe", a)
+            g.parent.mkdir(parents=True, exist_ok=True)
+            g.write_bytes(b"MZ" + bytes(64))
+    f = m.STEAM / "userdata/1/config/shortcuts.vdf"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(vdf + b"\x08\x08")
+    for a in (2344520, 2446852746, 3100000098, 3100000097, 2483190):
         if a != 2483190:
             path = m._expand("{user}/Documents/Diablo IV/LocalPrefs.txt", a)
             if not path.resolve().is_relative_to(t.TMP.resolve()):
                 raise RuntimeError("outside the test directory")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text('ShadowQuality "2"\nTextureQuality "2"\nReflectionQuality "2"\n')
+            path.write_text(text)
         d = await p.get_game(a)
         r = await p.apply_graphics(a, "equilibrado")
         out[str(a)] = {"profile": (d["profile"] or {}).get("name"), "can_apply": d["can_apply_graphics"],

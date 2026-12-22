@@ -15,6 +15,7 @@ import os
 import re
 from pathlib import Path
 
+from . import installs
 from .i18n import tr
 
 GFX = re.compile(
@@ -62,6 +63,10 @@ TEMPLATE_WORDS = {"default", "defaults", "template", "templates", "example", "ex
                   "stock", "factory", "orig", "original", "backup", "backups", "bak", "old", "copy", "dist"}
 TEMPLATE_DIRS = {"template", "templates", "example", "examples", "sample", "samples", "backup", "backups",
                  "defaults", "default settings", "default config"}
+# A saved game, not the settings: a folder kept for them (Unreal's "Saved" and Windows'
+# "Saved Games", which holds settings too, aren't) or a file named as one
+SAVE_DIRS = {"save", "saves", "savegame", "savegames", "savedata", "autosave", "autosaves", "saveslots"}
+SAVE_WORDS = {"save", "saves", "savegame", "autosave", "quicksave", "savedata"}
 SAME_TIME_S = 60  # two files written within a minute of each other: their times say nothing about which one is used
 
 
@@ -84,11 +89,38 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
     return any(_template_dir(x) for x in parts)
 
 
-def template_at(path, prefix: Path, install_dir) -> bool:
+def looks_save(path, root=None) -> bool:
+    """A saved game's file, by its name or by a folder between the search root and it."""
+    p = Path(path)
+    if _words(p.stem) & SAVE_WORDS:
+        return True
+    try:
+        parts = p.relative_to(root).parts[:-1] if root is not None else ()
+    except ValueError:
+        return False
+    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS for x in parts)
+
+
+def template_at(path, prefix: Path, install_dir, native=()) -> bool:
     """looks_template() with the folders between the game's search root and the file: the same check a search makes
     (a file kept from an earlier version, or about to be written, is judged as a new search would judge it)."""
-    root, skip, _ = _root_of(Path(path), Path(prefix), install_dir)
+    root, skip, _ = _root_of(Path(path), Path(prefix), install_dir, native)
     return looks_template(path, root, skip)
+
+
+def save_at(path, prefix: Path, install_dir, native=()) -> bool:
+    """looks_save() with the folders between the game's search root and the file."""
+    return looks_save(path, _root_of(Path(path), Path(prefix), install_dir, native)[0])
+
+
+def in_scope(path, prefix: Path, install_dir, native=()) -> bool:
+    """The file is in this install's own folders (its prefix, its install folder, its native folders), also once
+    every link is followed: never written otherwise."""
+    p = Path(path)
+    for base in [Path(prefix)] + ([Path(install_dir)] if install_dir else []) + [Path(d) for d in native]:
+        if p.is_relative_to(base):
+            return ".." not in p.parts and installs.inside(p, base)
+    return False
 
 
 def _template_dir(name: str) -> bool:
@@ -361,15 +393,17 @@ def _iter_files(root: Path, max_depth: int):
             p = d / fn
             if p.suffix.lower() in TEXT_EXT:
                 try:
+                    if p.is_symlink() and not installs.inside(p, root):
+                        continue  # a link out of the folder: not this game's file
                     if 0 < p.stat().st_size <= MAX_SIZE:
                         yield p
                 except OSError:
                     pass
 
 
-def _root_of(p: Path, prefix: Path, install_dir):
+def _root_of(p: Path, prefix: Path, install_dir, native=()):
     """(root, folders to skip, "user" | "install" | None) of a file found in a search root."""
-    for root, _ in search_roots(prefix, install_dir):
+    for root, _ in _roots(prefix, install_dir, native):
         try:
             Path(p).relative_to(root)
         except ValueError:
@@ -380,13 +414,23 @@ def _root_of(p: Path, prefix: Path, install_dir):
     return None, 0, None
 
 
-def search_roots(prefix: Path, install_dir):
+NATIVE_DEPTH = 5
+
+
+def search_roots(prefix: Path, install_dir, native=()):
+    """[(folder, depth)] looked into. native: a native game's own folders in the home folder (installs.native_dirs)."""
+    return [(r, d) for r, d in _roots(prefix, install_dir, native)
+            if not r.is_relative_to(prefix) or installs.inside(r, prefix)]  # a user folder linked out of the prefix
+
+
+def _roots(prefix: Path, install_dir, native=()):
+    prefix = Path(prefix)
     user = prefix / "drive_c/users/steamuser"
     roots = [(user / "Documents", 6), (user / "AppData/Local", 7), (user / "AppData/LocalLow", 6),
              (user / "AppData/Roaming", 6), (user / "Saved Games", 5)]
     if install_dir:
         roots.append((Path(install_dir), 4))
-    return roots
+    return roots + [(Path(d), NATIVE_DEPTH) for d in native]
 
 
 def is_weak(c: dict) -> bool:
@@ -407,7 +451,10 @@ def pick_observed(results: list, why: dict | None = None, passive: bool = True):
     passive (a normal play session, at close): only files with enough graphics settings, never a template or backup
     copy (a game may refresh one on its own). Learn (passive False), where the player changes the graphics on
     purpose, may show that such a file is the one in use."""
-    pool = [c for c in results if not passive or (not is_weak(c) and not c.get("template"))]
+    pool = [c for c in results if not passive or (not is_weak(c) and not c.get("template") and not c.get("save"))]
+    # a saved game changes on its own while playing: Learn takes one only when nothing else changed and its name
+    # says settings
+    pool = [c for c in pool if not c.get("save")] or [c for c in pool if settings_like(Path(c["path"]))]
     if not pool:
         return None
     return in_use(pool[0], pool, why)
@@ -460,7 +507,8 @@ def choose(cands: list, hints: dict | None, closes: int = 0, why: dict | None = 
     defaults and backups are never taken; between two copies of the same settings, the one in use (in_use()).
     why, if given, gets the reason when nothing is taken although there were candidates."""
     templates = [c for c in cands if c.get("template")]
-    cands = [c for c in cands if not c.get("template")]
+    # a saved game that holds the settings too is only believed when the index names that file
+    cands = [c for c in cands if not c.get("template") and not (c.get("save") and not c.get("exact"))]
     if why is not None and templates and not cands:
         why["reason"] = "template"
         why["files"] = sorted(c["file"] for c in templates)
@@ -479,20 +527,14 @@ def choose(cands: list, hints: dict | None, closes: int = 0, why: dict | None = 
 
 def to_token(path: Path, prefix: Path, install_dir) -> str:
     s = str(path)
-    user = str(prefix / "drive_c/users/steamuser")
-    if s.startswith(user):
-        return "{user}" + s[len(user):]
-    if s.startswith(str(prefix)):
-        return "{prefix}" + s[len(str(prefix)):]
-    if install_dir and s.startswith(str(install_dir)):
-        return "{install}" + s[len(str(install_dir)):]
-    home = str(Path.home())
-    if s.startswith(home + "/"):
-        return "{home}" + s[len(home):]
+    for token, base in (("{user}", prefix / "drive_c/users/steamuser"), ("{prefix}", prefix),
+                        ("{install}", install_dir), ("{home}", Path.home())):
+        if base and s.startswith(str(base).rstrip("/") + "/"):  # whole folders: "Saga 2" isn't in "Saga"
+            return token + s[len(str(base).rstrip("/")):]
     return s
 
 
-def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
+def _candidate(p: Path, prefix: Path, install_dir, hinted: bool, native=()):
     rel = str(p)
     unreal = p.name == "GameUserSettings.ini" and "/Saved/Config/" in rel
     try:
@@ -508,7 +550,7 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
         return None
     score = len(sel) + (100 if unreal else 0) + (20 if p.name.lower() in ("localprefs.txt",) else 0) \
         + (60 if hinted else 0)
-    root, skip, where = _root_of(p, prefix, install_dir)
+    root, skip, where = _root_of(p, prefix, install_dir, native)
     try:
         mtime = p.stat().st_mtime
     except OSError:
@@ -516,21 +558,25 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool):
     return {"file": to_token(p, prefix, install_dir), "format": fmt,
             "engine": "Unreal Engine" if unreal else None, "keys": sel, "score": score,
             "path": rel, "source": "ludusavi" if hinted else "búsqueda",
-            "template": looks_template(p, root, skip), "where": where, "mtime": mtime}
+            "template": looks_template(p, root, skip), "save": looks_save(p, root), "where": where, "mtime": mtime}
 
 
-def discover(prefix: Path, install_dir, hints=None) -> list:
+def discover(prefix: Path, install_dir, hints=None, native=()) -> list:
     """Candidates sorted by likelihood: [{file, format, engine, keys, score}].
-    hints: result of ludusavi.resolve() — known settings paths (PCGamingWiki)."""
+    hints: result of ludusavi.resolve() — known settings paths (PCGamingWiki).
+    native: a native game's own folders in the home folder."""
     cands = []
     seen = set()
     for i, p in enumerate((hints or {}).get("files", [])):  # already sorted newest first
-        c = _candidate(p, prefix, install_dir, True)
         seen.add(str(p))
+        if not in_scope(p, prefix, install_dir, [*native, *(hints.get("homes") or [])]):
+            continue  # another program's folder, or a link that leaves this game's
+        c = _candidate(p, prefix, install_dir, True, native)
         if c:
             c["score"] += max(0, 30 - 10 * i)
+            c["exact"] = p in (hints.get("exact") or ())
             cands.append(c)
-    for root, depth in search_roots(prefix, install_dir):
+    for root, depth in search_roots(prefix, install_dir, native):
         for p in _iter_files(root, depth):
             rel = str(p)
             if rel in seen or SKIP_DIRS.search(rel.replace(str(root), "")):
@@ -538,7 +584,7 @@ def discover(prefix: Path, install_dir, hints=None) -> list:
             unreal = p.name == "GameUserSettings.ini" and "/Saved/Config/" in rel
             if not unreal and not NAME_HINT.search(p.name):
                 continue
-            c = _candidate(p, prefix, install_dir, False)
+            c = _candidate(p, prefix, install_dir, False, native)
             if c:
                 cands.append(c)
     # Wine registry (Unity and others)
@@ -564,10 +610,10 @@ def discover(prefix: Path, install_dir, hints=None) -> list:
 
 # -------------------------------------------------------- learning mode
 
-def snapshot(prefix: Path, install_dir) -> dict:
+def snapshot(prefix: Path, install_dir, native=()) -> dict:
     """Snapshot of all candidate text files and of the games registry."""
     files = {}
-    for root, depth in search_roots(prefix, install_dir):
+    for root, depth in search_roots(prefix, install_dir, native):
         for p in _iter_files(root, depth):
             try:
                 st = p.stat()
@@ -585,9 +631,9 @@ def snapshot(prefix: Path, install_dir) -> dict:
     return {"files": files, "reg": reg}
 
 
-def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
+def learn(before: dict, prefix: Path, install_dir, strict: bool = False, native=()):
     """Compare with the previous snapshot and infer the graphics settings file."""
-    after = snapshot(prefix, install_dir)
+    after = snapshot(prefix, install_dir, native)
     results = []
     for path, h in after["files"].items():
         if before["files"].get(path) == h:
@@ -611,7 +657,7 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
         elif not sel and len(keys) <= 80:
             sel = list(keys)
         if sel:
-            root, skip, where = _root_of(p, prefix, install_dir)
+            root, skip, where = _root_of(p, prefix, install_dir, native)
             tpl = looks_template(p, root, skip)
             try:
                 mtime = p.stat().st_mtime
@@ -619,7 +665,7 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False):
                 mtime = 0
             results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
                             "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0) - (40 if tpl else 0),
-                            "path": path, "template": tpl, "where": where, "observed": True, "mtime": mtime})
+                            "path": path, "template": tpl, "save": looks_save(p, root), "where": where, "observed": True, "mtime": mtime})
     for sec, vals in after["reg"].items():
         old = before["reg"].get(sec, {})
         changed = [n for n, v in vals.items() if old.get(n) != v]

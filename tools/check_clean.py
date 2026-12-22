@@ -70,6 +70,8 @@ async def run():
             (root / f"appmanifest_{a}.acf").write_text(
                 f'"name" "{name}"\n"installdir" "{name}"'
             )
+        if name == "Native":  # a Linux program: what tells its platform (docs/design/u4)
+            (folder / "native.x86_64").write_bytes(b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00" + bytes(64))
         if fn:
             base = (
                 folder

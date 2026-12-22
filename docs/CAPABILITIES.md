@@ -328,5 +328,5 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
 Storing and learning each metric on its own and energy evidence without editable graphics: U2. Also U2: battery
 drain is noted as measurable from the battery status at the session's end, so a session started plugged in and
 unplugged just before closing counts; it should require discharging over the session. Research: U3. Native
-games without Proton: U4. The rule for enough evidence (`verdict`) and what counts as reaching the goal: block 01.
+games without Proton: done in U4 (docs/design/u4). The rule for enough evidence (`verdict`) and what counts as reaching the goal: block 01.
 U1 changes what is shown, offered and decided about state, not how values are chosen.

@@ -1,0 +1,176 @@
+# U4 · Finding native and external games' settings without the author's IDs
+
+Design, written before the code. Backend only: no new screen, button or state. A search that finds nothing or can't
+tell two files apart ends as it does today (nothing is written).
+
+Points marked (R) were changed after the blind reviews and the owner's review of c1c802d; `tests/test_installs.py` has a case for each.
+
+## 1. Which install this is
+
+| Install | Install folder | Platform |
+|---|---|---|
+| Steam game | its app manifest | the programs in the folder, read by their header: ELF = `native`, PE `.exe` = `windows`, otherwise unknown |
+| Non-Steam shortcut | the folder of the program it opens (`shortcuts.vdf`), only if everything says it is that game's own | the header of that program |
+
+A Windows program next to a Linux one of the same name (`Game.exe`, `Game.bin.x86_64`: .NET games) is a native build (R).
+
+A shortcut's folder is used only when it is **named as the program or the shortcut** (R), and never when the program
+isn't ELF or PE (scripts, launch commands), the folder is a container (home, Games, Downloads, bin...) or hidden, it is
+in a Steam library, it holds another program at any depth looked at or a folder made to hold games (`games`,
+`roms`, `steamapps`...): a store's or an emulator's folder (R), or another shortcut opens a program in it, the same one included (an emulator with two games) (R). Two Steam accounts that
+disagree about a shortcut's program: no folder.
+
+Playing settles the platform, whatever the programs look like (R): Proton always creates the prefix, so a game played
+for a minute or more that still has none is native, and that is remembered (`installs.json`) (R). Before that, only the
+places the index names are looked at. A game that later has a prefix is judged again.
+
+## 2. Where a native game's settings are looked for
+
+Its install folder and, by exact name (letters and digits only), these folders. The home folder is never walked.
+
+- `~/.config/<name>`, `~/.local/share/<name>`, `~/.<name>`
+- Unreal: `~/.config/Epic/<name>`; Godot: `~/.local/share/godot/app_userdata/<name>`
+- Unity: `~/.config/unity3d/<company>/<product>`, both read from the game's own `app.info`
+- the places the settings index knows for that game, also in visible folders or directly in the home folder (R), and
+  Steam's `userdata/<account>/<app id>` for its own app id
+
+`<name>` is the manifest's name or folder, or the Unreal project's. A program's own name is never used (R): it is often
+its engine's or a tool's (love, dosbox), and leads to that program's folder. Generic names (game, launcher,
+start...) identify nothing. If another install that may be native answers to the same name, those folders are not used:
+they can't be told apart.
+
+A Windows game never gets a native folder, and one that was never opened is not searched: what its folder has then are
+the files it ships.
+
+## 3. What is never taken
+
+- templates, defaults and backups (00B), and now files in a saves folder or named as a save, unless the index names
+  that exact file (not just its folder) (R). Learn takes one only when nothing else changed and its name says settings;
+- links that leave the folder being searched, or a game's folder that is itself a link in the home folder;
+- two files nothing tells apart (00B's rule, now with native folders too).
+
+The same selection (`_search_scope`) is used when the game is looked at, opened, closed, and in Learn.
+
+### Before writing (R)
+
+Every write (Optimize, Restore, an interrupted write's recovery, learning the game's presets) goes through one check,
+`_target_ok`: the file is in this install's prefix, install folder or own folder in the home folder, and no link takes
+it out of there or into another install's folder.
+
+**Where a copy goes back.** Each copy records, for every file, the folder it was in, where that folder really led, the
+file's path inside it, the inodes on the way and the digests of what the copy holds and what was written. If the folder
+leads elsewhere now (a link in its place), a name shows nothing, and neither does the same program: the file must be on
+the same inodes (moved within its drive) or hold what SweetSpot knows (copied to another drive). Otherwise Restore
+refuses and the copy stays. A file in the home folder whose folder name another install now answers to must also hold
+what SweetSpot knows. Copies from earlier versions recorded nothing: they go back where their path says, and through a
+link only if the link is older than the copy or the system's own (SteamOS makes a card's old path again at each start).
+
+**Where Optimize writes.** The first time a game is looked at, where its install folder and its prefix lead is
+remembered. If a link takes one elsewhere later, it isn't searched or written until something shows it's still the
+game's: the same inodes, a settings file SweetSpot knows, or a session of a minute there, since Steam opens the game in
+those folders. The same programs aren't enough: two games may ship one engine. What was known isn't forgotten
+meanwhile, and the game still counts as one with a prefix. A folder Steam's own manifest names, with no link, needs no
+proof (a game moved to another library).
+
+A linked folder is another install's when it is, holds or is inside a Steam game's folder or any prefix, or is the own
+folder of another shortcut's program. A program in the home folder, at a card's root or inside this game's folder (a
+mod's tool) says nothing.
+
+## 4. A bundled profile on a shortcut
+
+A shortcut's ID changes with its name and program, so it isn't enough; neither is its name. A profile offers itself to
+shortcuts with `"shortcut": {"executable": "...", "title": "..."}` and is used only when all of this holds:
+
+1. the shortcut opens that program; or it opens another one (a store), the program is in the shortcut's own prefix,
+   and the shortcut is named after the game or is the very one the profile was made for (R);
+2. it's a Windows program (PE) and it isn't in a Steam library, links included (R): that is the Steam edition;
+3. the settings file exists, reads in the profile's format, and has every key the profile writes, each with the same
+   kind of value;
+4. exactly one profile passes.
+
+Otherwise the shortcut is searched like any unknown game. Steam games keep using their Steam ID. `adapter_verified`
+isn't changed anywhere. Each install keeps its own prefix, records, sessions and copies, all by its own ID.
+
+### When a shortcut opens another program (R)
+
+Steam keeps the shortcut's ID, so what is kept under it belongs to the game before. All of it goes into a box of that
+program (`other_programs/<app id>/<program>` in the plugin's data): copies, records, queued changes, captures, edits,
+learned values, AI proposal, sessions and limits. If the shortcut opens that program again, its box comes back whole.
+
+- It happens before anything else, in every method the panel calls about a game, when a game opens or closes, at start
+  and before the list of games: a copy can't be listed or restored for the new game, not even by its stamp.
+- It is recorded in steps, and finished on the next call if cut short. Until then nothing is written.
+- A session open while the shortcut was changed is not kept for either game, and what that game saves on closing is
+  still its own. An AI research in progress is stopped.
+- What the shortcut stands for is **where its program's path really leads** and **what its target's own arguments and
+  its launch options tell it to open**. A change in them is one of three things, and only digests are kept, never the
+  text:
+
+| Change | Examples | What happens |
+|---|---|---|
+| Names another game | the value of an option or variable that names one (`--game-id x`, `--exec "launch X"`, `GAME_ID=1`), an address, a file to open (a ROM, a `.jar`), a plain word right after the program | It changes hands, like a new program |
+| Known to say nothing, in the exact form it's known | tuning variables by name (`PROTON_*`, `DXVK_*`, `MANGOHUD`...), wrappers with their own options (`gamescope -w 1280 --`, `gamemoderun`...), video options and as many numbers as each takes (`-w 1280`, `-dx11`), text output to a log or `/dev/null` | Nothing |
+| **Anything else** | an option, variable, script or word SweetSpot doesn't know, another start folder | What it has stays, and whatever depends on which game it is **waits** |
+
+  While it waits: Optimize, saving the settings as a preset, Learn, AI research and queued changes don't run, sessions
+  aren't kept, and Restore only goes over the very content SweetSpot knows. It ends when the options are as they were,
+  or when the player presses "Search now", which already existed: what was there is put away and it starts over with the
+  current options. What waited goes on when the panel looks at the game again. An interrupted write waits too, instead
+  of being given up. If nothing the player did, asked for or taught is kept, it just starts over. The lists of what says nothing only ever grow by things
+  known to be harmless: a mistake there means asking, not writing.
+- `shortcuts.vdf` is relied on only when every account's file is read whole: each record and the file itself closed,
+  nothing after them, and not changed while it was read. Otherwise no shortcut's identity is known, whatever was read
+  before: nothing is written, offered or moved, and native folders another shortcut could claim wait too. When a game
+  opens or closes just then, Steam gets five seconds to finish writing it.
+- What was read before never authorises anything by itself. The files are read again each time an identity is asked
+  for, and compared by drive, inode, size, date, change time and content. Only working them out is spared while all of
+  it is the same, which keeps the panel fast. The identity is asked again right before writing, once the copy is
+  taken, and after waiting to see whether the game is open.
+- What was started for one game never ends up in another's, even if the panel hands the data over meanwhile. A queued
+  Optimize, a capture, Learn, preset learning and the end of a session note whose data it is when they start, and stop
+  if it has changed. A queued Optimize refused for this stays queued with its game, and is tried once more in case
+  Steam was just writing its file. An interrupted write and an original that preset learning still has to put back wait
+  for their own game.
+- Two accounts with the same program and options that only may name another game: it waits, also the first time, and
+  "Search now" says it's one game.
+- Two Steam accounts that give the ID different programs or games: whose it is isn't known. What it had is put away
+  like in any change, nothing is detected, offered or written, and it all comes back once they agree.
+- Data from earlier versions, which noted no owner, is tied to what the shortcut opens when the plugin starts.
+- A program that isn't there and was never seen (a card taken out), a link leading nowhere, or a shortcut that is gone: nothing is written or offered until it's known,
+  and nothing changes hands.
+- The same install, whose data stays: the same program, also by another path, or the very same file moved within its drive (the old path is
+  gone, and inode, size and date are the same). The same name, size and date aren't enough (two games may ship one
+  engine), and neither is being in the shortcut's own prefix: it's the shortcut's, whatever it opens.
+- Programs that share the prefix also share its folders. A settings file as the program before left it is still that
+  program's: not detected, offered to a profile or written for the new one until something rewrites it. The same holds
+  on the way back.
+- Kept with the shortcut whatever it opens: its original launch options.
+
+## 5. Limits
+
+- Unity's native `prefs` file (a format of its own) and games inside Heroic, Lutris or Flatpak, whose prefix Steam
+  doesn't manage. Numeric levels without a known scale stay manual.
+- A store's installer and the store it installs are two programs: what was applied before the shortcut was pointed at
+  the store waits with the installer. So does a shortcut's game moved to another drive.
+- A folder replaced by another real one at the same path (no link), as when Steam reinstalls a game, is the game's.
+- While a shortcut waits for confirmation, the panel shows the reason only when an action is tried. A notice of its own
+  needs a design first. Its FPS target and other choices can still be changed, and belong to the game it had.
+- A `shortcuts.vdf` that stays cut or empty, in any account, keeps every shortcut waiting. The message says so, and
+  Steam writes the file again when that account changes a shortcut.
+- An unknown but harmless option (`-modern`) makes a shortcut wait once, and "Search now" leaves its earlier copies put
+  away until the option is removed.
+- Another program put at the same path (a script edited, a file replaced) is taken for an update.
+- If a shortcut changes during preset learning, the original stays with its game. It's put back when the plugin starts
+  or learning runs again with the shortcut as it was, not by just looking at the game.
+- An updated program with another file name (`Game-1.0.AppImage`, `Game-1.1.AppImage`) counts as another program: its
+  data waits in the box of the old one. So does one updated by sending a link (`current`) to a new file.
+- After moving a shortcut's game to another folder, its copies refuse to go back to the old one.
+- A shortcut that opens a script never gets a place in the home folder, even one the index names: only its name would
+  say it's its own.
+- A shortcut whose folder isn't named as its program or itself gets no install folder. Its prefix is still searched.
+- A Windows program with the profile's exact name and a settings file that fits gets the profile, whatever folder it is
+  in: there is no more evidence of its edition than that.
+- A game whose real settings are in a saves folder the index doesn't name is found only by Learn; before U4 it was
+  found by searching.
+- `SteamGameId` as the way to see a native shortcut running comes from how Steam is known to start games. It hasn't
+  been checked on a console.
