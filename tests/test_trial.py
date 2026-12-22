@@ -9,6 +9,7 @@ and recovering again changes nothing."""
 
 import copy
 import json
+import shutil
 import sys
 import tempfile
 import traceback
@@ -19,6 +20,7 @@ from advisor import evidence as E  # noqa: E402
 from advisor import trial as T  # noqa: E402
 
 TESTS = []
+TMP = tempfile.tempdir = tempfile.mkdtemp(prefix="sweetspot-trials-")  # every test's folders, gone at the end
 DEVICES = {"rog_ally_x": (8, 30, 2, 17), "steam_deck_lcd": (3, 15, 1, 12)}  # lo, hi, step, player's limit
 A, OTHER = 1999990, 1999991
 
@@ -49,6 +51,11 @@ class Console:
         self.delay = False        # Steam writes later (the frontend waits for the game's profile): only the last
         self.queued = None        # request for the game is kept, as in src/steamperf.ts
         self.skew = 0             # what the system holds after a write, against what was asked (rounding)
+
+    who = None                # a shortcut's game (None: not known); a Steam game's id is always the same one
+
+    def whose(self, appid):
+        return f"steam:{appid}" if appid < 2**31 else self.who
 
     def owner(self, appid):
         return self.owner_
@@ -98,8 +105,10 @@ class Console:
     def emit(self, appid, data):
         self.events.append(data)
 
-    def limits(self):
-        return self.lo, self.hi, self.step
+    blind = False             # what it takes can't be read now
+
+    def limits(self, fresh=False):
+        return (None, None, self.step) if self.blind else (self.lo, self.hi, self.step)
 
 
 class Clock:
@@ -952,6 +961,505 @@ def every_saved_transition_survives_a_cut():
                     eq((len(con.sent), con.prof), (n, prof), tag + ": idempotent")
 
 
+SHORTCUT = 3200000501  # a non-Steam shortcut: Steam keeps its id when it is told to open another game
+
+
+def _with_id(f):
+    """Run with the tests' game being that shortcut."""
+    def run():
+        global A
+        was, A, Console.who = A, SHORTCUT, "alfa"
+        try:
+            f()
+        finally:
+            A, Console.who = was, None
+    run.__name__ = f.__name__
+    return test(run)
+
+
+def _everything(e, con, clock, ctx):
+    """All that can be asked of the engine for an app id, by the player, the watcher, Steam's answers and a reload."""
+    last = dict(con.sent[-1]) if con.sent else {"tid": "x", "req": 1, "watts": 5}
+    e.start("start:other", set())
+    con.running = True
+    e.start("start:playing", {A})
+    e.launch(A, ctx, "launch:other")
+    for i in range(12):
+        clock.t += 30
+        e.tick(A, 40 + 30 * i, True)
+    for tid in {last["tid"], *(r["id"] for r in e.store.load().values() if isinstance(r, dict) and r.get("id"))}:
+        eq(e.check(A, {**last, "tid": tid}), False, "a queued write is never let through")
+    e.retry(A), e.cancel(A, "cancel:other"), e.keep(A), e.set_limit(A, con.lo), e.note_player(A, con.lo)
+    e.close(A, {"ok": True, "limit": con.prof, "at": "dx", "sid": "sx", "win_min": 15, "ctx": ctx})
+    con.running = False
+
+
+@_with_id
+def a_trial_never_acts_on_another_game():
+    """From every record a trial leaves, with the limit written or not: the shortcut opens another game now, or it can't
+    be told which. Nothing is read, sent or let through, and the other game sees no trial. Once its own game is back,
+    its limit comes back, once."""
+    for dev in DEVICES:
+        for owner in ("steam", "helper"):
+            DEVICES_PROF[0], Console.who = DEVICES[dev][3], "alfa"
+            ctx = {**CTX, "source": owner}
+            snaps, prof, b = _cut_flow(dev, owner)
+            for i, (text, value) in enumerate(snaps):
+                rec = next(iter(json.loads(text).values()))
+                for v in sorted({value, prof, b} if rec["state"] in T.WRITTEN else {value}):
+                    for who in ("bravo", None):
+                        tag = f"[{dev}/{owner}] {who}, cut {i} at {rec['state']} with {v} W"
+                        path = Path(tempfile.mkdtemp(prefix="sweetspot-other-")) / "trials.json"
+                        path.write_text(text)
+                        con, clock = Console(*DEVICES[dev][:3], v, owner), Clock()
+                        con.who = who
+                        e = T.Engine(path, con, warmup_s=240, now=clock)
+                        try:
+                            _everything(e, con, clock, ctx)
+                        except AssertionError as ex:
+                            raise AssertionError(f"{tag}: {ex}") from None
+                        eq((con.sent, con.prof, e.get(A), con.events), ([], v, None, []), tag)
+                        con.who = "alfa"
+                        for n in range(3):
+                            relaunch(e, con, clock, f"launch:back{n}")
+                        if rec["state"] in T.WRITTEN:
+                            eq(con.prof, prof, tag + ": its own limit, with its own game")
+                        n = len(con.sent)
+                        relaunch(e, con, clock, "launch:again")
+                        eq(len(con.sent), n, tag + ": once")
+
+
+@_with_id
+def the_game_changes_in_the_middle_of_a_session():
+    """At each moment of session 2: before the write, with it queued, confirmed, while measuring, while restoring."""
+    for dev in DEVICES:
+        prof = DEVICES[dev][3]
+        DEVICES_PROF[0] = prof
+        for owner in ("steam", "helper"):
+            for moment in ("armed", "queued", "confirmed", "measuring", "restoring"):
+                Console.who = "alfa"
+                off, ctx = {**OFFER, "owner": owner}, {**CTX, "source": owner}
+                e, con, clock, path = engine(dev, owner=owner)
+                e.prepare(A, offer=off), session_1(e, con, clock, ctx=ctx), e.prepare(A, offer=off, ctx=ctx)
+                con.delay = owner == "steam" and moment == "queued"
+                e.launch(A, ctx, "launch:2")
+                con.running = True
+                if moment != "armed":
+                    e.tick(A, 40, True)
+                if moment not in ("armed", "queued") and owner == "steam":
+                    steam_answer(e, con)
+                if moment in ("measuring", "restoring"):
+                    for i in range(2, 20):
+                        clock.t += 30
+                        e.tick(A, 30 * i, True)
+                if moment == "restoring":
+                    con.delay = owner == "steam"
+                    e.cancel(A, "cancel:q")
+                con.who, held, sent = "bravo", con.prof, len(con.sent)
+                tag = (dev, owner, moment)
+                eq(con.deliver(), None, (tag, "what was queued in Steam's writer is refused"))
+                for i in range(20, 24):
+                    clock.t += 30
+                    e.tick(A, 30 * i, True)
+                con.running = False
+                e.close(A, {"ok": True, "limit": held, "at": "d2", "sid": "s2", "win_min": 12, "result": {"comparable": True}})
+                eq((con.prof, len(con.sent), e.get(A)), (held, sent, None), tag)
+                con.who, con.delay = "alfa", False
+                r = e.get(A)
+                assert r["state"] not in ("active_1", "active_2", "applying") and not (r.get("session_b") or {}).get("ok"), (tag, r["state"])
+                for n in range(3):
+                    relaunch(e, con, clock, f"launch:b{n}")
+                    if con.sent and owner == "steam" and e.get(A)["state"] in T.RESTORE:
+                        steam_answer(e, con)
+                eq(con.prof, prof, (tag, "its limit is back with it"))
+
+
+@_with_id
+def each_guard_on_its_own():
+    """The last check before a write, recovery at a reload, notices, and the session of the other game."""
+    for dev in DEVICES:
+        for owner in ("steam", "helper"):
+            prof = DEVICES_PROF[0] = DEVICES[dev][3]
+            off, ctx = {**OFFER, "owner": owner}, {**CTX, "source": owner}
+
+            def to_session_2():
+                Console.who = "alfa"
+                e, con, clock, path = engine(dev, owner=owner)
+                e.prepare(A, offer=off), session_1(e, con, clock, ctx=ctx), e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running = True
+                return e, con, clock, path
+            # it changes between the original being read and the write leaving
+            e, con, clock, path = to_session_2()
+            read = con.read
+
+            def late(appid):
+                v = read(appid)
+                con.who = "bravo"
+                return v
+            con.read = late
+            e.tick(A, 40, True)
+            eq((con.sent, con.prof), ([], prof), (dev, owner, "between the read and the write"))
+            # a reload with the other game open and its limit readable: Alfa's restoration isn't decided from it
+            e, con, clock, path = to_session_2()
+            e.tick(A, 40, True)
+            steam_answer(e, con) if owner == "steam" else None
+            for held in (prof, prof - DEVICES[dev][2], DEVICES[dev][0]):
+                p2 = Path(tempfile.mkdtemp(prefix="sweetspot-guard-")) / "trials.json"
+                p2.write_text(path.read_text())
+                c2 = Console(*DEVICES[dev][:3], held, owner)
+                c2.who, c2.running = "bravo", True
+                e2 = T.Engine(p2, c2, warmup_s=240, now=clock)
+                e2.start("start:r", set())
+                rec = next(iter(json.loads(p2.read_text()).values()))
+                eq((c2.sent, c2.prof, c2.events, rec["state"], rec["restore"].get("result")), ([], held, [], "restore_pending", None), (dev, owner, held))
+        # Alfa's restore refused late, with Bravo's own trial running: noted in Alfa's, and Bravo's session goes on
+        Console.who = "alfa"
+        e, con, clock, path = engine(dev)
+        e.prepare(A, offer=OFFER), session_1(e, con, clock), e.prepare(A, offer=OFFER, ctx=CTX), e.launch(A, CTX, "launch:2")
+        con.running = True
+        e.tick(A, 40, True), steam_answer(e, con), e.cancel(A, "cancel:n")
+        q = dict(con.sent[-1])
+        assert q.get("restore")
+        con.running = False
+        e.close(A, None)
+        con.who = "bravo"
+        e.prepare(A, offer=OFFER), e.launch(A, CTX, "launch:b")
+        con.running, con.events = True, []
+        eq(e.answer(A, {"tid": q["tid"], "req": q["req"], "failed": True}), True)
+        eq((con.events, e.session(A)["cut"], e.get(A)["state"]), ([], None, "active_1"), "Bravo isn't told, nor cut")
+        con.who = "alfa"
+        eq(e.get(A)["restore"]["refused"], 1)
+        # and a write of Alfa's voided then
+        e, con, clock, path = engine(dev)
+        con.who, con.delay = "alfa", True
+        e.prepare(A, offer=OFFER), session_1(e, con, clock), e.prepare(A, offer=OFFER, ctx=CTX), e.launch(A, CTX, "launch:2")
+        con.running = True
+        e.tick(A, 40, True)
+        w = dict(con.sent[-1])
+        e.rt.pop(A)
+        con.who = "bravo"
+        e.prepare(A, offer=OFFER), e.launch(A, CTX, "launch:b")
+        eq(e.check(A, w), False)
+        eq((e.session(A)["cut"], e.get(A)["state"]), (None, "active_1"), "Bravo's session isn't cut")
+
+
+@_with_id
+def each_game_of_a_shortcut_has_its_own_trial():
+    for dev in DEVICES:
+        DEVICES_PROF[0], Console.who = DEVICES[dev][3], "alfa"
+        e, con, clock, path = engine(dev)
+        e.prepare(A, offer=OFFER, scene="Alfa"), session_1(e, con, clock)
+        eq(e.get(A)["state"], "ready_2")
+        con.who = "bravo"
+        eq(e.get(A), None, "Alfa's session 1 isn't Bravo's")
+        r = e.prepare(A, offer=OFFER, ctx=CTX, scene="Bravo")
+        eq((r["ok"], r["trial"]["state"], r["trial"]["scene"], r["trial"]["session_a"]), (True, "armed_1", "Bravo", None), "it starts with its own session 1")
+        con.who = None
+        eq(e.prepare(A, offer=OFFER)["why"], "identity", "not known: none is prepared")
+        con.who = "alfa"
+        eq((e.get(A)["state"], e.get(A)["scene"]), ("ready_2", "Alfa"), "kept, and not written over")
+        eq(T.Engine(path, con, warmup_s=240, now=clock).get(A)["scene"], "Alfa", "also after a reload")
+        assert "alfa" not in json.dumps(T.view(e.get(A))).lower().replace('"scene": "alfa"', ""), "the panel isn't told how it's identified"
+
+
+@test
+def a_damaged_record_never_stops_the_others():
+    """Whatever is wrong with one entry: another game's trial is read, survives a start and gets its limit back; the
+    entry stays as it was, and nothing is done for it."""
+    G = 3100004567
+    base = {"id": "b", "appid": G, "state": "armed_1", "who": "x", "mode": "auto", "owner": "steam"}
+    assert T.Engine._sound(f"{G}@x", base), "(what's wrong below is only what each one changes)"
+    full = {**base, "state": "restore_pending", "launches": 1, "restore": {"refused": 0},
+            "power": {"original": {"value": 20, "owner": "steam"}, "request": {"value": 15, "req": 5}, "confirmed_at": 1}}
+    bad = [{**base, "who": w} for w in (123, ["x"], {"a": 1}, True, None, "", "steam:5", f"steam:{G}", "y")] \
+        + [{**base, "appid": x} for x in (str(G), float(G), None, [G], True, -1, 0, 2**32, G + 1)] \
+        + [{**base, "id": x} for x in (None, 5, ["b"], "")] + [{**base, "state": x} for x in (None, 5, ["armed_1"], {}, "other")] \
+        + [{**full, k: v} for k, v in (("power", "x"), ("power", [1]), ("power", {"original": 20}), ("power", {"original": {"value": "20"}, "request": {"value": 15, "req": 5}}),
+                                       ("power", {"original": {"value": 20}, "request": {"value": 15}}), ("restore", 3), ("restore", {"refused": "many"}), ("restore", {"request": "r"}),
+                                       ("expires", "soon"), ("launches", [1]), ("log", {}), ("next", "nowhere"), ("session_a", "a"), ("session_b", 7), ("limit_b", "low"), ("mode", 4), ("mode", None), ("owner", None), ("owner", 3),
+                                       ("power", {**full["power"], "original": {"value": 20, "appid": 440}}), ("power", {**full["power"], "request": {"value": 15, "req": 5, "tid": "other"}}),
+                                       ("power", {**full["power"], "request": {"value": 15, "req": 5, "appid": 440}}))] \
+        + [{**base, "state": "applying"}, {**base, "state": "applying", "power": {}}, "text", 7, None, [], {}]
+    for dev in DEVICES:
+        prof = DEVICES_PROF[0] = DEVICES[dev][3]
+        e, con, clock, path = engine(dev)
+        e.prepare(A, offer=OFFER), session_1(e, con, clock), e.prepare(A, offer=OFFER, ctx=CTX), e.launch(A, CTX, "launch:2")
+        con.running = True
+        e.tick(A, 40, True), steam_answer(e, con)
+        own = path.read_text()
+        for x in bad:
+            p2 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+            p2.write_text(json.dumps({f"{G}@x": x, **json.loads(own)}))  # (read before the good one)
+            c2, clock2 = Console(*DEVICES[dev][:3], prof - DEVICES[dev][2]), Clock()
+            c2.who = "x"
+            e2 = T.Engine(p2, c2, warmup_s=240, now=clock2)
+            eq(e2.get(A)["state"], "applying", x)
+            e2.start("start:1", set())
+            for g in (G,):
+                c2.running = True
+                eq((e2.get(g), e2.launch(g, CTX, "l"), e2.tick(g, 60, True), e2.check(g, {"tid": "b", "req": 5, "watts": 15}), e2.answer(g, {"tid": "b", "req": 5, "watts": 15}),
+                    e2.retry(g)["ok"], e2.cancel(g, "c")["ok"], e2.keep(g)["ok"], e2.close(g, None), c2.sent), (None, None, [], False, False, False, False, False, None, []), x)
+                eq(e2.prepare(g, offer=OFFER), {"ok": False, "why": "store"}, "never written over")
+                c2.running = False
+            relaunch(e2, c2, clock2, "launch:r")
+            eq((c2.prof, e2.get(A)["restore"].get("result") or e2.get(A)["last_restore"]["result"], json.loads(p2.read_text())[f"{G}@x"]), (prof, "restored", x), x)
+        # the same with a Steam game's own entry damaged: the others go on, and it's never written over
+        p3 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+        hurt = {**json.loads(own)[str(A)], "power": "lost"}
+        p3.write_text(json.dumps({str(A): hurt}))
+        c3 = Console(*DEVICES[dev][:3], prof)
+        e3 = T.Engine(p3, c3, warmup_s=240, now=Clock())
+        e3.start("start:1", set())
+        eq((e3.get(A), e3.prepare(A, offer=OFFER)["why"], e3.prepare(OTHER, offer=OFFER)["ok"], json.loads(p3.read_text())[str(A)]), (None, "store", True, hurt))
+        # one that can't be settled for another reason (its write fails) doesn't stop the next one
+        p4 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+        rec = json.loads(own)[str(A)]
+        p4.write_text(json.dumps({str(OTHER): json.loads(json.dumps(rec).replace(str(A), str(OTHER)).replace(rec["id"], "o")), str(A): rec}))
+        e4 = T.Engine(p4, Console(*DEVICES[dev][:3], prof), warmup_s=240, now=Clock())
+        real = e4._set
+
+        def fails(r, *args):
+            if r["appid"] == OTHER:
+                raise OSError("no space")
+            real(r, *args)
+        e4._set = fails
+        try:
+            e4.start("start:1", set())
+            raise AssertionError("it wasn't said")
+        except OSError:
+            pass
+        eq(json.loads(p4.read_text())[str(A)]["state"], "restore_on_launch", "the other one was settled")
+        # a part lost as null, with the limit written: it still comes back. Values no trial leaves are never sent
+        text, b = own, prof - DEVICES[dev][2]
+        for change, sent in ((("restore", None), True), (("log", None), True), (("next", None), True), (("value", -5), False), (("value", 0), False), (("value", b), False),
+                             (("value", prof + 0.5), False), (("value", 10**9), False)):
+            r = json.loads(text)[str(A)]
+            r.update({change[0]: change[1]} if change[0] != "value" else {"power": {**r["power"], "original": {**r["power"]["original"], "value": change[1]}}})
+            p5 = Path(tempfile.mkdtemp(prefix="sweetspot-bad-")) / "trials.json"
+            p5.write_text(json.dumps({str(A): r}))
+            c5, clock5 = Console(*DEVICES[dev][:3], b), Clock()
+            e5 = T.Engine(p5, c5, warmup_s=240, now=clock5)
+            e5.start("start:1", set())
+            relaunch(e5, c5, clock5, "launch:n")
+            eq((c5.prof, bool(c5.sent)), (prof if sent else b, sent), (dev, change))
+            if not sent:
+                eq((e5.get(A)["state"], [x["kind"] for x in c5.events].count("restore_failed")), ("restore_failed", 1), (dev, change, "said once"))
+                eq((e5.retry(A)["ok"], c5.sent, e5.keep(A)["ok"]), (True, [], True), "and the player can end it")
+    # everything the engine itself writes is sound
+    for dev in DEVICES:
+        for owner in ("steam", "helper"):
+            DEVICES_PROF[0] = DEVICES[dev][3]
+            for text, _ in _cut_flow(dev, owner)[0]:
+                for k, v in json.loads(text).items():
+                    assert T.Engine._sound(k, v), v
+
+
+@test
+def nothing_outside_what_the_console_takes_is_ever_written():
+    """Before a trial, when it's written, when a queued write lands and when the original is put back; at the exact limit it
+    is, just over it isn't. It's never brought into range either: what's known stays, the player is told, and it's put back
+    if the console takes it again."""
+    for dev in DEVICES:
+        lo, hi, step, prof = DEVICES[dev]
+        DEVICES_PROF[0] = prof
+        for owner in ("steam", "helper"):
+            off, ctx = {**OFFER, "owner": owner}, {**CTX, "source": owner}
+
+            def go(limit, session=True):
+                e, con, clock, path = engine(dev, owner=owner)
+                con.prof = limit
+                e.prepare(A, offer=off), session_1(e, con, clock, ctx=ctx)
+                return e, con, clock, path
+            # the player's own limit, at the range's end and past it
+            for limit, ok in ((hi, True), (hi + 1, False), (2 * hi, False), (lo + step, True)):
+                e, con, clock, path = go(limit)
+                r = e.prepare(A, offer=off, ctx=ctx)
+                eq((r["ok"], r.get("why")), (ok, None if ok else "range"), (dev, owner, limit))
+                e.launch(A, ctx, "launch:2")
+                con.running = True
+                e.tick(A, 40, True)
+                eq((len(con.sent), con.prof), (1, limit - step) if ok else (0, limit), (dev, owner, limit))
+            # it changes between being prepared and the game loading
+            for limit in (hi + 1, 2 * hi):
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx)
+                con.prof = limit
+                e.launch(A, ctx, "launch:2")
+                con.running = True
+                e.tick(A, 40, True)
+                eq((con.sent, con.prof, e.get(A)["state"], e.get(A)["why"]), ([], limit, "ready_2", "range"), (dev, owner, limit))
+            # what the console takes shrinks (unplugged): while queued, and once written
+            for moment in ("queued", "written", "restore queued"):
+                if owner == "helper" and moment != "written":
+                    continue  # (it answers at once: nothing waits)
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx)
+                con.delay = moment == "queued"
+                e.launch(A, ctx, "launch:2")
+                con.running = True
+                e.tick(A, 40, True)
+                if moment == "queued":
+                    con.hi = prof - step  # it would take the second limit, but not the original afterwards
+                    eq((con.deliver(), con.prof), (None, prof), (dev, moment))
+                    continue
+                steam_answer(e, con) if owner == "steam" else None
+                clock.t += 30
+                e.tick(A, 70, True)
+                if moment == "restore queued":
+                    con.delay = True
+                    e.cancel(A, "cancel:r")
+                    con.hi = prof - 1
+                    eq((con.deliver(), con.prof), (None, prof - step), (dev, moment))
+                    n = len(con.sent)
+                else:
+                    n, con.hi = len(con.sent), prof - 1
+                    e.cancel(A, "cancel:r")
+                con.delay = False
+                con.running = False
+                e.close(A, None)
+                relaunch(e, con, clock, "launch:3")
+                r = e.get(A)
+                eq((len(con.sent), con.prof, r["state"], r["restore"]["why"], r["power"]["original"]["value"]), (n, prof - step, "restore_failed", "range", prof), (dev, owner, moment))
+                eq([x["kind"] for x in con.events].count("restore_failed"), 1, "said once, though it's looked at every few seconds")
+                for i in range(6):  # nor when its reading comes and goes
+                    con.readable, clock.t = i % 2 == 0, clock.t + 5
+                    e.tick(A, 200 + i, True)
+                con.readable = True
+                eq([x["kind"] for x in con.events].count("restore_failed"), 1)
+                eq(T.view(r)["restore"]["why"], "range", "the panel can say why")
+                e.retry(A), e.start("start:9", set())
+                eq((len(con.sent), con.prof), (n, prof - step), "nor by hand, nor at a reload")
+                con.hi = prof  # exactly what it needs
+                relaunch(e, con, clock, "launch:4")
+                if owner == "steam" and e.get(A)["state"] in T.RESTORE:
+                    steam_answer(e, con)
+                    relaunch(e, con, clock, "launch:5")
+                eq((con.prof, con.sent[-1]["watts"], e.get(A)["state"] in T.RESTORE), (prof, prof, False), (dev, owner, moment, "back once it can be"))
+            # what it takes can't be read for a moment: nothing is written or decided, and it goes on by itself
+            e, con, clock, path = go(prof)
+            con.blind = True
+            eq((e.prepare(A, offer=off, ctx=ctx)["why"], e.set_limit(A, lo)["why"]), ("context", "context"), (dev, owner))
+            con.blind = False
+            e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+            con.running = con.blind = True
+            e.tick(A, 40, True)
+            eq((con.sent, e.get(A)["state"]), ([], "armed_2"), (dev, owner))
+            con.blind = False
+            e.tick(A, 45, True)
+            eq(len(con.sent), 1)
+            steam_answer(e, con) if owner == "steam" else None
+            con.blind, con.events = True, []
+            e.cancel(A, "cancel:b"), e.tick(A, 80, True)
+            eq((len(con.sent), con.prof, e.get(A)["state"], con.events), (1, prof - step, "restore_pending", []), (dev, owner))
+            con.blind = False
+            e.tick(A, 85, True)
+            eq((len(con.sent), con.sent[-1]["watts"]), (2, prof), (dev, owner, "then it's sent"))
+            if owner == "steam":  # queued, and it can't be read when it lands
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running = con.delay = True
+                e.tick(A, 40, True)
+                con.blind = True
+                eq((con.deliver(), con.prof), (None, prof))
+                # never answered, the original there all along and now out of range: settled as before, without a write
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running = con.delay = True
+                e.tick(A, 40, True)
+                con.hi, con.running, n = prof - 1, False, len(con.sent)
+                e.close(A, None)
+                for i in range(6):
+                    relaunch(e, con, clock, f"launch:u{i}")
+                eq((len(con.sent), con.prof, e.get(A)["state"] in T.RESTORE), (n, prof, False), (dev, "it was already back"))
+            # in that same instant the original stops fitting, though the second limit still does (or it can't be read): not sent
+            for left in (prof - 1, prof - step, None):
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running, save = True, e.store.save
+
+                def less(data):
+                    save(data)
+                    con.hi, con.blind = left or con.hi, left is None
+                e.store.save = less
+                e.tick(A, 40, True)
+                eq((con.sent, con.prof), ([], prof), (dev, owner, left))
+                e.store.save, con.hi, con.blind = save, hi, False
+                clock.t += 30
+                e.tick(A, 75, True)
+                assert e.get(A)["state"] not in ("applying", "active_2") and con.prof == prof, (dev, owner, left, "nothing to put back")
+            # only the second limit no longer fits: that never keeps the original from going back
+            for queued in (False, True):
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running = True
+                e.tick(A, 40, True)
+                steam_answer(e, con) if owner == "steam" else None
+                con.lo, con.delay = prof, queued and owner == "steam"  # the least it takes now is the original
+                e.cancel(A, "cancel:l")
+                con.deliver() if con.queued else None
+                eq((con.prof, con.sent[-1]["watts"]), (prof, prof), (dev, owner, queued))
+            # it shrinks in the instant between being noted on disk and leaving: at the write, and at the restore
+            for back in (False, True):
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running = True
+                if back:
+                    e.tick(A, 40, True)
+                    steam_answer(e, con) if owner == "steam" else None
+                n, held, save = len(con.sent), con.prof, e.store.save
+
+                def shrink(data):
+                    save(data)
+                    con.hi = prof - 1 if back else prof - step - 1
+                e.store.save = shrink
+                e.cancel(A, "cancel:s") if back else e.tick(A, 40, True)
+                eq((len(con.sent), con.prof), (n, held), (dev, owner, back, "in the last instant"))
+                assert e.get(A)["state"] in T.RESTORE and e.get(A)["power"]["original"]["value"] == prof
+            # a record that asks for more than the console has
+            e, con, clock, path = go(prof)
+            e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+            con.running = True
+            e.tick(A, 40, True)
+            steam_answer(e, con) if owner == "steam" else None
+            for value, sent in ((hi, [hi]), (hi + 1, []), (2 * hi, []), (10 * hi, [])):
+                d = json.loads(path.read_text())
+                d[str(A)]["power"]["original"]["value"] = value
+                p2 = Path(tempfile.mkdtemp(prefix="sweetspot-range-")) / "trials.json"
+                p2.write_text(json.dumps(d))
+                c2, clock2 = Console(lo, hi, step, prof - step, owner), Clock()
+                e2 = T.Engine(p2, c2, warmup_s=240, now=clock2)
+                e2.start("start:1", set())
+                relaunch(e2, c2, clock2, "launch:n")
+                eq(([m["watts"] for m in c2.sent], c2.prof), (sent, hi if sent else prof - step), (dev, owner, value))
+                if not sent:
+                    eq(json.loads(p2.read_text())[str(A)]["power"]["original"]["value"], value, "kept as it was read")
+
+
+@test
+def records_from_before_games_were_noted():
+    """A Steam game's is still its own; a shortcut's can't be told whose it is: it never acts, and stays as it was."""
+    for dev in DEVICES:
+        DEVICES_PROF[0] = DEVICES[dev][3]
+        snaps, prof, b = _cut_flow(dev, "steam")
+        for text, value in snaps:
+            old = json.loads(text)[str(A)]
+            old.pop("who", None)
+            e, con = _recover_from(dev, "steam", json.dumps({str(A): old}), value, prof, b)
+            eq(con.prof, prof, (dev, old["state"]))
+            path = Path(tempfile.mkdtemp(prefix="sweetspot-old-")) / "trials.json"
+            was = json.dumps({str(SHORTCUT): {**old, "appid": SHORTCUT}, "7": "damaged", "8": {"state": "?"}, "9": {**old, "appid": A}})
+            path.write_text(was)
+            con, clock = Console(*DEVICES[dev][:3], b), Clock()
+            con.who, con.running = "alfa", True
+            e = T.Engine(path, con, warmup_s=240, now=clock)
+            e.start("start:o", set())
+            for g in (SHORTCUT, 9):  # (and a record under another game's id is nobody's)
+                e.launch(g, CTX, "launch:o"), e.tick(g, 60, True), e.retry(g), e.cancel(g, "c"), e.close(g, None)
+                eq((e.get(g), con.sent, con.prof), (None, [], b), (dev, old["state"], g))
+            eq({k: v for k, v in json.loads(path.read_text()).items() if k in ("7", "8", str(SHORTCUT))},
+               {k: v for k, v in json.loads(was).items() if k in ("7", "8", str(SHORTCUT))}, "untouched")
+
+
 @test
 def equivalent_windows_and_linking_by_trial_id():
     def ses(tid, n, limit, mins, w, fps=40.0):
@@ -1001,6 +1509,7 @@ def run():
             print(f"FAIL  {t.__name__}")
             traceback.print_exc()
     print(f"\n{len(TESTS) - failed}/{len(TESTS)} passed")
+    shutil.rmtree(TMP, True)
     return failed
 
 

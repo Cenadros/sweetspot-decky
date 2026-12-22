@@ -201,6 +201,15 @@ test("restore refused (screen 18): original, current, retry, set it yourself; st
   ok(text(unread).includes("tr.v.unknown"), "the current value only when it is known");
   eq(unread?.body[0], { k: "tr.fail.stopped", v: { n: 3 } });
   complete(unread);
+  // nothing was sent (it can't be put back safely): nobody refused it, and a limit the console doesn't take isn't advised
+  for (const [why, body] of [["range", { k: "tr.fail.range", v: { a: 15 } }], ["value", { k: "tr.fail.value" }]] as const) {
+    const held = TR.model(tv({ state: "restore_failed", ...two, restore: { ...restore0, value: 12, refused: 0, why } }), offer);
+    eq(held?.body, [body]);
+    eq(held?.small, []);
+    eq(acts(held), ["retry", "keep"]);
+    complete(held);
+  }
+  eq([TR.whyKey("range"), TR.offerKey("range")], ["tr.why.range", "tr.off.range"]);
   // the refused notice can't be folded away
   eq(TR.model(tv({ state: "restore_failed", ...two, restore: { ...restore0, value: 12 } }), offer, true)?.id, "18");
 });

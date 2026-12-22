@@ -2444,6 +2444,24 @@ def a_save_an_earlier_version_took_is_set_aside():
 
 
 @test
+def a_copy_or_a_save_named_in_another_language_is_never_written():
+    """One an earlier version, or a search with other rules, had taken: refused when writing, and then let go."""
+    p = m.Plugin()
+    for i, rel in enumerate(("Copias/ajustes.ini", "Copia/ajustes.ini", "Partidas guardadas/ajustes_video.ini", "configuración_partida1.ini", "ajustes_partida1_video.ini",
+                             "Ranura 21/ajustes.ini", "Slot 100/ajustes.ini", "configuración_partida21.ini", "config_slot33.ini")):
+        a, _ = steam(f"Protegido {i}", {"p.exe": PE}, prefix=True)
+        base = user(a) / f"AppData/Local/Protegido {i}"
+        bad = put(base / rel, RICH)
+        put(m.DISCOVERED_DIR / f"{a}.json", json.dumps({"file": f"{{user}}/AppData/Local/Protegido {i}/{rel}", "format": "ini", "method": "auto", "source": "búsqueda",
+            "keys": ["Video/ShadowQuality", "Video/TextureQuality", "Video/ReflectionQuality"], "engine": None}))
+        r = run(p.apply_graphics(a, "equilibrado"))
+        eq((r["ok"], r.get("code"), bad.read_text(), m._stamps(a)), (False, "template", RICH, []), rel)
+        real = put(base / "ajustes.ini", INI, mtime=1_600_000_000)
+        eq(look(a)[1], f"{{user}}/AppData/Local/Protegido {i}/ajustes.ini", (rel, "the real one, though older"))
+        round_trip(a, real, [bad])
+
+
+@test
 def learn_prefers_what_isnt_a_saved_game():
     a, _ = steam("Aprende Partida", {"ap.exe": PE}, prefix=True)
     base = user(a) / "AppData/Local/Aprende Partida"
@@ -2922,6 +2940,636 @@ def learning_the_games_presets_checks_whose_file_it_is():
 def a_program_with_crash_in_its_name_is_a_program():
     a, d = steam("Crashtierra", {"Crashtierra.x86_64": ELF, "CrashHandler.exe": PE, "settings.ini": INI})
     eq(look(a)[1], "{install}/settings.ini")
+
+
+# ------------------------------------------------------------------ after F2: short sessions, and trials by game
+
+class followed:
+    """A queue followed in a made-up time: step(n) lets n of the watch's looks go by."""
+
+    def __enter__(self):
+        self.was = {k: getattr(m, k, None) for k in ("QUEUE_POLL_S", "QUEUE_QUIET_S")}
+        m.QUEUE_POLL_S, m.QUEUE_QUIET_S = 0.01, 0.05
+        return self
+
+    def __exit__(self, *_):
+        for k, v in self.was.items():
+            setattr(m, k, v)
+        RUNNING.clear()
+
+    @staticmethod
+    async def step(n=20):
+        await asyncio.sleep(0.02 * n)
+
+
+@test
+def a_queue_made_in_a_session_the_watcher_never_saw():
+    """Open for 1-3 s: closed before the watcher's next look, so no close would write it. It's written once the game is
+    confirmed closed, once; never while it runs."""
+    native, _ = steam("Visto Y No Visto", {"v.x86_64": ELF, "settings.ini": INI})
+    a = 3100018900
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/fugaz/Launcher.exe", PE), "--game-id alfa")])
+    f = {native: STEAM / "steamapps/common/Visto Y No Visto/settings.ini", a: put(user(a) / "AppData/Local/Atajo/settings.ini")}
+    for g in (native, a):
+        look(g)
+
+        async def go(p):
+            RUNNING.add(g)
+            assert await p.queue_graphics(g, "equilibrado")
+            await t.step()
+            eq((f[g].read_text(), m._get_last(g)["gfx_pending"]), (INI, "equilibrado"), "not while it runs")
+            assert await p.queue_graphics(g, "calidad")  # asked again: the last one counts, and it's followed once
+            eq(len(p._following), 1)
+            RUNNING.clear()
+            await t.step(1)
+            RUNNING.add(g)  # opened again at once: it waits
+            await t.step()
+            eq(f[g].read_text(), INI)
+            RUNNING.clear()
+            await t.step(30)
+        with followed() as t:
+            run(go(m.Plugin()))
+        eq((f[g].read_text() != INI, m._get_last(g).get("gfx_pending"), m._get_last(g)["preset"], len(m._stamps(g))), (True, None, "calidad", 1), "once, the last one")
+        assert run(m.Plugin().restore_last(g))["ok"] and f[g].read_text() == INI
+
+
+@test
+def a_queue_the_watcher_has_is_the_watchers():
+    """It saw the game: its close writes it, and only it. Cancelled: nobody does."""
+    a, d = steam("Sesion Normal", {"n.x86_64": ELF, "settings.ini": INI})
+    look(a)
+    f = d / "settings.ini"
+
+    async def go(p, act):
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        await act(p)
+        RUNNING.clear()
+        await t.step(30)
+        eq((f.read_text(), p._following), (INI, {}), "left to it")
+    with followed() as t:
+        async def opens(p):
+            await p._on_start(a)
+            await t.step(3)
+        p = m.Plugin()
+        run(go(p, opens))
+        eq(m._get_last(a)["gfx_pending"], "calidad")
+
+        async def closes():
+            await p._on_exit(a)
+            await asyncio.gather(p._apply_queued(a, "calidad"), p._apply_queued(a, "calidad"))  # asked by others meanwhile
+            await t.step(10)
+        run(closes())
+        eq((f.read_text() != INI, len(m._stamps(a)), m._get_last(a).get("gfx_pending")), (True, 1, None), "written once")
+        assert run(m.Plugin().restore_last(a))["ok"]
+        run(go(m.Plugin(), lambda p: p.queue_graphics(a, None)))
+        eq(m._get_last(a).get("gfx_pending"), None)
+
+
+@test
+def what_is_queued_while_another_write_waits():
+    """The game is opened again while its close is being written: what's asked for then isn't lost, and what is written is
+    what's queued at that moment, not what was."""
+    for i, (second, wrote) in enumerate((("equilibrado", "equilibrado"), ("calidad", "calidad"), (None, None))):
+        a, d = steam(f"Reabierto {i}", {"r.x86_64": ELF, "settings.ini": INI})
+        look(a)
+        p, was = m.Plugin(), m.CLOSED_WAIT_S
+        m.CLOSED_WAIT_S = 1
+
+        async def go():
+            RUNNING.add(a)
+            m._set_last(a, gfx_pending="equilibrado")
+            first = asyncio.create_task(p._apply_queued(a, "equilibrado"))
+            await asyncio.sleep(0.2)
+            m._set_last(a, gfx_pending=second)
+            if i == 0:
+                await asyncio.sleep(1.4)  # the first one is about to give up waiting
+                RUNNING.clear()
+                await p._apply_queued(a, second)
+            else:
+                RUNNING.clear()
+                await asyncio.sleep(0.1)
+                if second:
+                    await p._apply_queued(a, second)
+            await first
+        try:
+            run(go())
+        finally:
+            m.CLOSED_WAIT_S = was
+            RUNNING.clear()
+        last = m._get_last(a) or {}
+        eq((last.get("preset"), last.get("gfx_pending"), len(m._stamps(a)), (d / "settings.ini").read_text() != INI, p._queue_busy),
+           (wrote, None, 1 if wrote else 0, bool(wrote), {}), second)
+
+
+@test
+def a_goal_queued_when_the_game_has_just_gone():
+    """The earlier one is about to be written: the panel still showed the game open. The new one is what's written, though
+    nobody asks for it again; cancelled then, nothing is."""
+    for i, second in enumerate(("calidad", None)):
+        a, d = steam(f"Recien Cerrado {i}", {"r.x86_64": ELF, "settings.ini": INI})
+        look(a)
+        p, was = m.Plugin(), m.CLOSED_QUIET_S
+        m.CLOSED_QUIET_S = 1
+
+        async def go():
+            m._set_last(a, gfx_pending="equilibrado")
+            p._last_seen = {a: time.monotonic()}
+            first = asyncio.create_task(p._apply_queued(a, "equilibrado"))
+            await asyncio.sleep(0.2)
+            assert await p.queue_graphics(a, second)
+            await first
+        try:
+            run(go())
+        finally:
+            m.CLOSED_QUIET_S = was
+        last = m._get_last(a)
+        eq((last.get("preset"), last.get("gfx_pending"), len(m._stamps(a))), (second, None, 1 if second else 0), second)
+
+
+@test
+def the_plugin_unloaded_in_the_middle_of_a_queued_write():
+    """It's written, and noted as such, in one step: the next start doesn't write it again over the player's copy."""
+    a, d = steam("Descarga", {"d.x86_64": ELF, "settings.ini": INI})
+    look(a)
+    real = m._commit
+
+    async def go(p):
+        loop, started = asyncio.get_running_loop(), asyncio.Event()
+
+        def slow(*args, **kw):
+            loop.call_soon_threadsafe(started.set)
+            time.sleep(0.3)
+            return real(*args, **kw)
+        m._commit = slow
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        RUNNING.clear()
+        await asyncio.wait_for(started.wait(), 10)
+        await p._unload()
+        for x in asyncio.all_tasks() - {asyncio.current_task()}:  # and the process goes, whatever was waiting
+            x.cancel()
+        await asyncio.sleep(0.6)
+    with followed():
+        try:
+            run(go(m.Plugin()))
+        finally:
+            m._commit = real
+    eq((m._get_last(a).get("gfx_pending"), m._get_last(a)["preset"], len(m._stamps(a))), (None, "calidad", 1))
+    assert run(m.Plugin().restore_last(a))["ok"] and (d / "settings.ini").read_text() == INI
+
+
+@test
+def the_watchers_old_list_does_not_count_as_seeing_a_game():
+    """With two games closing in one pass, the first may be opened again for a moment meanwhile: it isn't in the watcher's
+    latest look. And an unloaded plugin writes nothing: the next start does."""
+    a, d = steam("Dos A La Vez", {"d.x86_64": ELF, "settings.ini": INI})
+    look(a)
+
+    async def go(p, end):
+        p._watch_active, p._running_now = {a}, set()  # from the pass before, and now
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        await t.step(2)
+        await end(p)
+        RUNNING.clear()
+        p._watch_active = set()
+        await t.step(30)
+
+    async def nothing(p):
+        pass
+    with followed() as t:
+        run(go(m.Plugin(), lambda p: p._unload()))
+        eq(((d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"]), (INI, "calidad"), "unloaded")
+        run(go(m.Plugin(), nothing))
+    assert (d / "settings.ini").read_text() != INI and len(m._stamps(a)) == 1
+
+
+@test
+def a_queue_whose_close_cannot_be_confirmed_stays():
+    """The game isn't seen running when it's queued (its processes can't be read, or it had just gone)."""
+    a, d = steam("Invisible", {"i.x86_64": ELF, "settings.ini": INI})
+    look(a)
+
+    async def go(p):
+        assert await p.queue_graphics(a, "calidad")
+        await t.step(30)
+        await p.get_game(a)
+        await t.step(10)
+    with followed() as t:
+        run(go(m.Plugin()))
+    eq(((d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"], m._stamps(a)), (INI, "calidad", []), "kept, not written")
+    run(session(m.Plugin(), a, lambda: None))
+
+    async def close():
+        await m.Plugin()._apply_queued(a, m._get_last(a)["gfx_pending"])
+    run(close()) if m._get_last(a).get("gfx_pending") else None
+    assert (d / "settings.ini").read_text() != INI, "written at its next close"
+
+
+@test
+def a_shortcut_that_changes_after_a_session_nobody_saw():
+    a = 3100018910
+    f, alfa, bravo = alfa_bravo(a, "fugaz2")
+    vdf = STEAM / "userdata/1/config/shortcuts.vdf"
+
+    async def go(p, looks):
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        swap_unseen(vdf, bravo)
+        if looks:
+            await p.get_game(a)
+        RUNNING.clear()
+        await t.step(30)
+    for looks in (False, True):
+        with followed() as t:
+            run(go(m.Plugin(), looks))
+        eq((f.read_text(), m._stamps(a)), (INI, []), looks)
+        swap_unseen(vdf, alfa)
+        eq((calm_look(a)[1], m._get_last(a)["gfx_pending"]), (["calidad"], "calidad"), (looks, "it goes on with its game"))
+        m._set_last(a, gfx_pending=None, gfx_waits=None)
+
+
+class Rails:
+    """SweetSpot's root helper, made up: reads(n) is the state of the nth reading (the last one stays)."""
+
+    def __init__(self, *reads):
+        self.reads, self.orders = [dict(zip(("pl1", "min", "max"), r)) for r in reads], []
+
+    def __call__(self, cmd):
+        now = self.reads[0]
+        if cmd == "get":
+            if len(self.reads) > 1:
+                self.reads.pop(0)
+            return {"ok": now["pl1"] is not None, **now}
+        w = int(cmd.split()[1])
+        self.orders.append(w)
+        if not now["min"] <= w <= now["max"]:
+            return {"ok": False, "error": "out of range"}
+        for r in self.reads:
+            r["pl1"] = w
+        return {"ok": True, **self.reads[0]}
+
+
+def base_file():
+    d = json.loads(m.POWER_BASE.read_text())
+    return {k: v for k, v in d.items() if k != "boot"} if isinstance(d, dict) else d
+
+
+@contextlib.contextmanager
+def rails(*reads, base=None):
+    was, m._helper = m._helper, Rails(*reads)
+    p = m.Plugin()
+    p._power_backend, p._native_ok = lambda: "helper", lambda: True
+    m.POWER_BASE.unlink(missing_ok=True)
+    if base is not None:
+        put(m.POWER_BASE, json.dumps(base))
+        p._load_base()
+    try:
+        yield p, m._helper
+    finally:
+        m._helper = was
+        m.POWER_BASE.unlink(missing_ok=True)
+
+
+@test
+def the_helper_is_only_asked_by_the_last_whole_reading():
+    """What is there, the least and the most it takes, all from the reading right before writing: for the second limit both it
+    and the one that has to go back. Refused, nothing is left saved."""
+    b = {"tid": "t", "req": 1, "watts": 15, "expect": [17]}
+    back = {"tid": "t", "req": 2, "watts": 17, "expect": [15], "restore": True}
+    no = lambda x: {"tid": "t", "req": x["req"], "voided": True}  # noqa: E731
+    for what, reads in (("the most goes down after the first reading (review of 0d7a7c6)", [(17, 8, 30), (17, 8, 14), (17, 8, 14)]), ("it no longer takes the original", [(17, 8, 30), (17, 8, 16)]),
+                        ("from the start", [(17, 8, 16)]), ("the least goes up", [(17, 8, 30), (17, 16, 30)]), ("someone changes it in between", [(17, 8, 30), (20, 8, 30)]),
+                        ("changed before", [(20, 8, 30)]), ("no reading", [(None, None, None)]), ("no second reading", [(17, 8, 30), (None, None, None)]),
+                        ("no most", [(17, 8, None)]), ("no least the second time", [(17, 8, 30), (17, None, 30)])):
+        with rails(*reads) as (p, h):
+            eq((p._trial_helper_write(1, b), h.orders, p._tdp_base, m.POWER_BASE.exists()), (no(b), [], None, False), what)
+    with rails((17, 8, 30)) as (p, h):
+        eq((p._trial_helper_write(1, b)["watts"], h.orders, p._tdp_base, base_file()), (15, [15], 17, {"base": 17, "set": 15}))
+        eq((p._trial_helper_write(1, back)["watts"], h.orders), (17, [15, 17]))
+        p._native_restore()
+        eq((h.orders[-1], p._tdp_base, m.POWER_BASE.exists()), (17, None, False))
+    with rails((15, 16, 30)) as (p, h):  # only the second limit no longer fits: the original still goes back
+        eq((p._trial_helper_write(1, back)["watts"], h.orders), (17, [17]))
+        eq((p._tdp_base, m.POWER_BASE.exists()), (None, False), "what was there was the trial's: never kept as the player's")
+    with rails((15, 8, 16)) as (p, h):
+        eq((p._trial_helper_write(1, back), h.orders), (no(back), []))
+    real = m._write_atomic
+    with rails((17, 8, 30)) as (p, h):
+        def full(path, text):
+            if path == m.POWER_BASE:
+                raise OSError(28, "No space left on device")
+            real(path, text)
+        m._write_atomic = full
+        try:
+            eq((p._trial_helper_write(1, b), h.orders, p._tdp_base), (no(b), [], None), "what can't be saved isn't changed")
+        finally:
+            m._write_atomic = real
+
+
+@test
+def the_limit_from_before_is_never_sent_when_it_does_not_fit():
+    """At the close, at the unload and after a restart: it's held until the system takes it, nothing in its place, and gives
+    way to what someone sets meanwhile."""
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):
+        for _ in range(3):
+            p._power_reconcile(), p._native_restore()
+        eq((h.orders, p._tdp_base, base_file()), ([], 17, {"base": 17, "held": True, "set": 15, "range": [8, 14]}))
+        q = m.Plugin()  # a restart
+        q._power_backend, q._native_ok = p._power_backend, p._native_ok
+        q._load_base()
+        h.reads = [{"pl1": 15, "min": 8, "max": 16}]
+        q._native_restore()
+        eq(h.orders, [], "one watt short")
+        h.reads = [{"pl1": 15, "min": 8, "max": 17}]
+        q._native_restore()
+        eq((h.orders, q._tdp_base, m.POWER_BASE.exists()), ([17], None, False), "exactly what it takes")
+    for unread in ((None, None, None), (15, None, 30), (15, 8, None)):
+        with rails(unread, base={"base": 17}) as (p, h):
+            p._native_restore()
+            eq((h.orders, p._tdp_base, p._base_held), ([], 17, True), unread)
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):
+        p._native_restore()
+        h.reads = [{"pl1": 12, "min": 8, "max": 30}]  # the player's own now
+        p._native_restore()
+        eq((h.orders, p._tdp_base, m.POWER_BASE.exists()), ([], None, False), "theirs stays")
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):  # and a trial that starts from theirs keeps theirs, not the old one
+        p._native_restore()
+        h.reads = [{"pl1": 20, "min": 8, "max": 30}]
+        p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": 18, "expect": [20]})
+        eq((p._tdp_base, p._base_held, json.loads(m.POWER_BASE.read_text())["base"]), (20, False, 20))
+    for bad in ("x", [17], {"base": "17"}, {"base": -5}, {"base": None}, {"base": True}, {}):
+        with rails((15, 8, 30), base=bad) as (p, h):
+            p._native_restore()
+            eq((h.orders, p._tdp_base, json.loads(m.POWER_BASE.read_text())), ([], None, bad), "not a limit: not used, and its file stays")
+
+
+@test
+def who_changed_the_limit_while_one_was_held():
+    """SweetSpot, the player or the console itself (blind review): only the player's change takes its place."""
+    boot = m.filesafe._owner()["boot"]
+
+    def again(p):
+        q = m.Plugin()
+        q._power_backend, q._native_ok = p._power_backend, p._native_ok
+        q._load_base()
+        return q
+    # a restart in the middle of the game, and a reading that fails when it closes
+    for change, want, orders in ((None, None, [17]), (20, None, [])):
+        with rails((17, 8, 30)) as (p, h):
+            p._native_write(12, 1999990)
+            q = again(p)
+            h.orders.clear()
+            h.reads = [{"pl1": None, "min": None, "max": None}]
+            q._native_restore()
+            eq((h.orders, base_file()["set"], q._base_held), ([], 12, True))
+            h.reads = [{"pl1": change or 12, "min": 8, "max": 30}]
+            q._native_restore()
+            eq((h.orders, q._tdp_base), (orders, want), change)
+    with rails((17, 8, 30)) as (p, h):  # held, and another game with its own limit opens and closes
+        p._native_write(12, 1999990)
+        h.reads = [{"pl1": 12, "min": 8, "max": 16}]
+        q = again(p)
+        q._native_restore()
+        q._native_write(10, 1999991)
+        eq((q._tdp_base, base_file()["set"]), (17, 10), "the first game's limit is never kept as the player's")
+        h.reads = [{"pl1": 10, "min": 8, "max": 30}]
+        q._native_restore()
+        eq((h.orders[-1], q._tdp_base), (17, None))
+    for ends in (30, 8):  # what it took wasn't known when it was held: at one of its ends, it's still the player's
+        with rails((12, 8, 30), base={"base": 17, "held": True, "set": 12, "boot": boot}) as (p, h):
+            h.reads = [{"pl1": ends, "min": 8, "max": 30}]
+            p._native_restore()
+            eq((h.orders, p._tdp_base), ([], None), ends)
+    # a file from before, that doesn't say what was set: the first reading does, then the player's change counts
+    with rails((12, 8, 30), base={"base": 40, "held": True, "set": None}) as (p, h):
+        p._native_restore()
+        eq((h.orders, base_file()["set"], p._tdp_base), ([], 12, 40))
+        h.reads = [{"pl1": 20, "min": 8, "max": 30}]
+        p._native_restore()
+        eq((h.orders, p._tdp_base), ([], None))
+    # the console moves it itself: unplugged it takes less, before or after it's held; and starting it may set its own
+    for first in ((15, 8, 20), (14, 8, 14)):
+        with rails((25, 8, 30)) as (p, h):
+            p._native_write(15, 1999990)
+            h.orders.clear()
+            for now in (first, (14, 8, 14), (14, 8, 14)):
+                h.reads = [dict(zip(("pl1", "min", "max"), now))]
+                p._native_restore()
+                eq((h.orders, p._tdp_base), ([], 25), (first, now))
+            p = again(p)
+            h.reads = [{"pl1": 14, "min": 8, "max": 30}]
+            p._native_restore()
+            eq((h.orders, p._tdp_base), ([25], None), first)
+    with rails((13, 8, 20), base={"base": 25, "held": True, "set": 15, "range": [8, 20], "boot": "another"}) as (p, h):
+        p._native_restore()
+        eq((h.orders, p._tdp_base, base_file()["set"]), ([], 25, 13), "another start of the console")
+        h.reads = [{"pl1": 13, "min": 8, "max": 30}]
+        p._native_restore()
+        eq(h.orders, [25])
+    # the helper rounds, and its answer says so; and when it refuses, nothing is left to put back
+    with rails((25, 8, 30)) as (p, h):
+        real = h.__class__.__call__
+        m._helper = lambda c: {**real(h, c), **({"pl1": 11} if c.startswith("set") else {})}
+        p._native_write(12, 1999990)
+        eq((p._power_set, base_file()["set"]), (11, 11))
+    for after, base in (((17, 8, 30), None), ((15, 8, 30), 17)):  # (partly written: it goes back)
+        with rails((17, 8, 30)) as (p, h):
+            real = h.__class__.__call__
+
+            def refuses(c):
+                if c.startswith("set"):
+                    h.reads = [dict(zip(("pl1", "min", "max"), after))]
+                    return {"ok": False}
+                return real(h, c)
+            m._helper = refuses
+            eq((p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": 15, "expect": [17]}).get("failed"), p._tdp_base, m.POWER_BASE.exists()), (True, base, base is not None))
+    assert boot is None or isinstance(boot, str)
+
+
+@test
+def the_last_range_seen_tells_the_player_from_the_console():
+    """What the console takes changes first and the player picks its end afterwards (review of 6463634): theirs, also after a
+    reload. Both changing at once, or SweetSpot's value no longer fitting: the console's. Nothing is written while nothing
+    changes."""
+    def go(steps, reload, base=25, own=15):
+        with rails((base, 8, 30)) as (p, h):
+            p._native_write(own, 1999990)
+            h.orders.clear()
+            writes, real = [], m._write_atomic
+            m._write_atomic = lambda path, text: (writes.append(1) if path == m.POWER_BASE else None, real(path, text))[1]
+            try:
+                for now in steps:
+                    if reload:
+                        q = m.Plugin()
+                        q._power_backend, q._native_ok = p._power_backend, p._native_ok
+                        q._load_base()
+                        p = q
+                    h.reads = [dict(zip(("pl1", "min", "max"), now))]
+                    p._native_restore()
+            finally:
+                m._write_atomic = real
+            return h.orders, p._tdp_base, m.POWER_BASE.exists(), len(writes)
+    for reload in (False, True):
+        top = [(15, 8, 20), (15, 8, 18), (15, 8, 18)]
+        eq(go([*top, (18, 8, 18), (18, 8, 30)], reload)[:3], ([], None, False), (reload, "the most, picked by the player"))
+        eq(go([*top, (18, 8, 30)], reload)[:3], ([], None, False), (reload, "picked just before it takes more"))
+        low = [(15, 8, 20), (15, 10, 20), (15, 10, 20)]
+        eq(go([*low, (10, 10, 20), (10, 8, 30)], reload)[:3], ([], None, False), (reload, "the least"))
+        for end in ((18, 8, 18), (16, 16, 20)):  # both at once: the console's (one the player sets then can't be told)
+            eq(go([(15, 8, 20), (15, 8, 20), end], reload)[:3], ([], 25, True), (reload, end, "at once"))
+            eq(go([(15, 8, 20), end, (end[0], 8, 30)], reload)[:3], ([25], None, False), (reload, end, "and it goes back"))
+        for late, end in (((15, 8, 14), (14, 8, 14)), ((15, 16, 20), (16, 16, 20))):  # what it takes first, the limit a moment later
+            eq(go([(15, 8, 20), late, late, end, (end[0], 8, 30)], reload)[:3], ([25], None, False), (reload, end, "it no longer fitted"))
+        eq(go([(15, 8, 20), (None, None, None), (15, 8, None), (15, 8, 18), (18, 8, 18), (18, 8, 30)], reload)[:3], ([], None, False), (reload, "with readings missing"))
+        eq(go([(15, 8, 20), (15, 8, None), (None, None, None), (18, 8, 18), (18, 8, 30)], reload)[:3], ([25], None, False), (reload, "the last whole one still counts"))
+        eq(go([(15, 8, 20)] * 50, reload)[3], 1, (reload, "noted once"))
+        eq(go([(15, 8, 20)] * 20 + [(15, 8, 18)] * 20, reload)[3], 2, (reload, "and once more when it changes"))
+
+
+@test
+def a_held_limit_goes_back_once_no_game_runs():
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):
+        p._native_restore()
+        real, m._running_appids = m._running_appids, lambda marks=None: set(RUNNING)
+
+        async def go(running):
+            RUNNING.clear()
+            RUNNING.update(running)
+            w = asyncio.create_task(p._watch())
+            await asyncio.sleep(0.3)
+            w.cancel()
+        try:
+            run(go(set()))
+            eq(h.orders, [], "it still doesn't fit")
+            h.reads = [{"pl1": 15, "min": 8, "max": 30}]
+            p._sessions = {1999990: {}}
+            run(go(set()))
+            eq(h.orders, [], "not under a session")
+            p._sessions = {}
+            run(go(set()))
+            eq((h.orders, p._tdp_base), ([17], None))
+        finally:
+            m._running_appids = real
+            RUNNING.clear()
+
+
+def _limits_now(p):
+    port, now = m._TrialPort(p), {"current": 15, "min": 7, "max": 25}
+    lo, hi = m.device.detect()["tdp_range"]
+    p._power_read = lambda: dict(now)
+    som, helper = m._som_get, m._helper
+    m._som_get = lambda prop="TdpLimit": now[{"TdpLimit": "current", "TdpLimitMin": "min", "TdpLimitMax": "max"}[prop]]
+    m._helper = lambda c: {"ok": now["min"] is not None, "min": now["min"], "max": now["max"], "pl1": now["current"]}
+    for backend in ("steamos-manager", "helper"):
+        p._power_backend = lambda b=backend: b
+        for sys_lo, sys_hi, want in ((7, 25, (max(lo, 7), 25)), (1, 45, (lo, 45)), (None, None, (None, None)), (7, None, (None, None)), (lo + 2, hi - 2, (lo + 2, hi - 2))):
+            if (sys_lo, sys_hi) == (7, None) and backend == "helper":
+                continue
+            now.update(min=sys_lo, max=sys_hi)
+            p._limits_read = (-1e9, None)
+            eq(port.limits()[:2], want, (backend, sys_lo, sys_hi))
+            offer = p._trial_offer(1999990)
+            if want[0] is None:
+                eq((offer["ok"], offer["why"]), (False, "no_read_back"), "not offered")
+    p._power_backend = lambda: "helper"  # read once for all that one operation asks
+    p._limits_read, reads = (-1e9, None), []
+    p._power_range = lambda: reads.append(1) or (7, 25)
+    for _ in range(5):
+        port.limits(), m._TrialPort(p).limits()
+    eq(len(reads), 1)
+    p._power_range = lambda: (7, 18)  # it has just gone down: what lets a write out never uses the one from before
+    eq((port.limits()[1], port.limits(True)[1]), (25, 18))
+    e, out = m.trial.Engine(OWN / "range.json", port, warmup_s=240), []
+    rec = {"id": "t", "appid": 1999990, "state": "restore_pending", "mode": "auto", "owner": "helper", "restore": {"refused": 0, "request": {"value": 20, "req": 2}},
+           "power": {"original": {"value": 20, "owner": "helper"}, "request": {"value": 15, "req": 1}, "confirmed_at": 1}}
+    port.send, port.owner, port.read = lambda a, msg: out.append(msg), lambda a: "helper", lambda a: 15
+    e._save(rec)
+    p._limits_read = (time.monotonic(), (7, 25))
+    e._send(e.get(1999990), {"watts": 20, "req": 2})
+    eq(out, [], "sent on an old reading")
+    e._save(rec)
+    p._limits_read = (time.monotonic(), (7, 25))
+    eq(e.check(1999990, {"tid": "t", "req": 2, "watts": 20}), False, "let through on an old reading")
+    m._som_get, m._helper = som, helper
+    now.update(min=7, max=25)
+    asked, real = [], m._helper
+    m._helper = lambda c: asked.append(c) or {"ok": True}
+    try:
+        for w in (26, 50, 6):
+            eq(p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": w, "expect": [15]}), {"tid": "t", "req": 1, "voided": True}, w)
+        now.update(max=None)
+        eq(p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": 15, "expect": [15]}).get("voided"), True, "not known now")
+        eq(asked, [], "never sent, nor brought into range")
+    finally:
+        m._helper = real
+        m.POWER_BASE.unlink(missing_ok=True)
+
+
+@test
+def the_limits_a_trial_may_write_are_the_consoles_now():
+    """What its system takes at that moment, not the model's range (which is only what profiles ask for): a player may have
+    set more. When it doesn't say, nothing is allowed; and the helper isn't asked for more."""
+    som, helper = m._som_get, m._helper
+    try:
+        _limits_now(m.Plugin())
+    finally:
+        m._som_get, m._helper = som, helper
+        m.POWER_BASE.unlink(missing_ok=True)
+
+
+@test
+def whose_trial_it_is():
+    """What the trial's engine is told about an id: which game, never how it's known, and nothing while it isn't sure."""
+    a, vdf = 3100018920, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "ensayo")
+    whose = m._TrialPort(m.Plugin()).whose
+    g, _ = steam("De Steam", {"s.x86_64": ELF})
+    eq(whose(g), f"steam:{g}")
+    one = whose(a)
+    assert one and len(one) == 24 and set(one) <= set("0123456789abcdef"), one
+    exe = HOME / "Juegos/ensayo/Launcher.exe"  # renamed in its place: the same game, whose data stays, and the same name
+    exe.rename(exe.with_name("Lanzador.exe"))
+    shortcuts([(a, "Atajo", exe.with_name("Lanzador.exe"), "--game-id alfas")])
+    look(a)
+    eq(whose(a), one, "renamed")
+    exe.with_name("Lanzador.exe").rename(exe)
+    put(vdf, alfa), look(a)
+    eq(whose(a), one)
+    swap_unseen(vdf, bravo)
+    eq(whose(a), None, "its data hasn't changed hands yet")
+    look(a)
+    two = whose(a)
+    assert two and two != one
+    put(vdf, alfa[:-3])
+    eq(whose(a), None, "can't be read whole")
+    put(vdf, alfa)
+    look(a)
+    eq(whose(a), one, "the same one again")
+    shortcuts([(a, "Atajo", HOME / "Juegos/ensayo/Launcher.exe", "--game-id alfas -rara 1")])
+    m._set_last(a, fps_target=40)
+    eq(whose(a), None, "an option nobody knows")
+    # and the real engine through it: the limit of one never acts with the other
+    p = m.Plugin()
+    e, sent = p._tr(), []
+    e.port.send = lambda appid, msg: sent.append(msg)
+    e.port.read = lambda appid: 15
+    e.port.owner = lambda appid: "helper"
+    swap_unseen(vdf, vdf.read_bytes()), put(vdf, alfa), look(a)
+    rec = {"id": "t1", "appid": a, "who": one, "state": "restore_on_launch", "mode": "auto", "owner": "helper", "launches": 1, "restore": {"refused": 0},
+           "power": {"original": {"value": 20, "owner": "helper"}, "request": {"value": 15, "req": 5}, "confirmed_at": 1}}
+    e._save(rec)
+    put(vdf, bravo)
+    for looks in (False, True):
+        look(a) if looks else None
+        e.start("start:x", {a}), e.launch(a, {}, "l"), e.tick(a, 60, True), e.retry(a)
+        eq((sent, e.get(a)), ([], None), looks)
+    put(vdf, alfa)
+    look(a)
+    e.launch(a, {}, "l2"), e.tick(a, 60, True)
+    eq([(x["watts"], x.get("restore")) for x in sent], [(20, True)])
+    m.TRIALS.unlink(missing_ok=True)
 
 
 # ------------------------------------------------------------------ regressions: the bundled profiles

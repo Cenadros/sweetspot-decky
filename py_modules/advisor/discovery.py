@@ -15,7 +15,7 @@ import os
 import re
 from pathlib import Path
 
-from . import installs
+from . import installs, names
 from .i18n import tr
 
 GFX = re.compile(
@@ -55,6 +55,11 @@ REG_SYSTEM = re.compile(
 
 MAX_SIZE = 512 * 1024
 
+
+def hinted(name: str) -> bool:
+    """A file named as settings, in English or in the player's language (names.py)."""
+    return bool(NAME_HINT.search(name)) or names.settings(name)
+
 # A copy the game ships or keeps aside, not the file it reads and writes: defaults, templates, examples, backups.
 # Matched as whole words of the file's name (DefaultSettings, settings_template, config.example). A folder counts only
 # when its whole name says so (Templates/, Backup/, Defaults/): words inside a folder name are too often the game's or
@@ -78,7 +83,7 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
     """A default, template, example or backup copy: by its name or, given the search root, by a folder between the
     root and the file named only that (skip: folders right under the root that don't count)."""
     p = Path(path)
-    if _words(p.stem) & TEMPLATE_WORDS:
+    if _words(p.stem) & TEMPLATE_WORDS or names.template_file(p.stem, bool(NAME_HINT.search(p.name))):
         return True
     if root is None:
         return False
@@ -89,16 +94,23 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
     return any(_template_dir(x) for x in parts)
 
 
-def looks_save(path, root=None) -> bool:
-    """A saved game's file, by its name or by a folder between the search root and it."""
+def looks_save(path, root=None, install_dir=None) -> bool:
+    """A saved game's file, by its name or by a folder between the search root and it. The game's own folders (its install
+    folder, and the first one in the user's) tell a title with a number from a slot."""
     p = Path(path)
-    if _words(p.stem) & SAVE_WORDS:
-        return True
     try:
         parts = p.relative_to(root).parts[:-1] if root is not None else ()
     except ValueError:
-        return False
-    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS for x in parts)
+        parts = ()
+    users = root is not None and Path(root).name in ("Documents", "Local", "LocalLow", "Roaming", "Saved Games")
+    own = 1 if users and parts and parts[0].lower() == "my games" else 0  # (Windows' own folder for them)
+    titles = [Path(install_dir).name] if install_dir else []
+    titles += (list(parts[own:own + 1]) if users else [Path(root).name]) if root is not None else []
+    english = bool(NAME_HINT.search(p.name))
+    if _words(p.stem) & SAVE_WORDS or names.save_file(p.stem, english, titles):
+        return True
+    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS or names.save_dir(x, english, users and i <= own, titles)
+               for i, x in enumerate(parts))
 
 
 def template_at(path, prefix: Path, install_dir, native=()) -> bool:
@@ -110,7 +122,7 @@ def template_at(path, prefix: Path, install_dir, native=()) -> bool:
 
 def save_at(path, prefix: Path, install_dir, native=()) -> bool:
     """looks_save() with the folders between the game's search root and the file."""
-    return looks_save(path, _root_of(Path(path), Path(prefix), install_dir, native)[0])
+    return looks_save(path, _root_of(Path(path), Path(prefix), install_dir, native)[0], install_dir)
 
 
 def in_scope(path, prefix: Path, install_dir, native=()) -> bool:
@@ -127,7 +139,7 @@ def _template_dir(name: str) -> bool:
     """A folder named as a copy: its whole name (Templates, Backup, Defaults), a copy word with a number or date
     (Backup_2023, Backup (1)), or a name ending in one (Config.bak, settings_backup)."""
     n = re.sub(r"[\s_\-.()]+", " ", name).strip().lower()
-    if n in TEMPLATE_DIRS:
+    if n in TEMPLATE_DIRS or names.template_dir(name):
         return True
     w = re.findall(r"[a-z]+|\d+", n)
     if not w:
@@ -441,7 +453,7 @@ def is_weak(c: dict) -> bool:
 
 def settings_like(p: Path) -> bool:
     """By its name, a settings file: not the caches and saves that games keep in the same folder."""
-    return bool(NAME_HINT.search(p.name)) and p.suffix.lower() not in (".cache", ".log", ".dmp", ".bak")
+    return hinted(p.name) and p.suffix.lower() not in (".cache", ".log", ".dmp", ".bak")
 
 
 def pick_observed(results: list, why: dict | None = None, passive: bool = True):
@@ -487,7 +499,9 @@ def in_use(best: dict, cands: list, why: dict | None = None):
     evidence shows the game uses, or None when nothing tells them apart (writing to the wrong one would change
     nothing in the game, or change a file it never reads). The order files are listed in, or their names, never
     decide."""
-    group = [best] + [c for c in cands if c is not best and c.get("path") != best.get("path")
+    # (one known only by a name in another language counts against one found by its English name only as its copy)
+    apart = [c for c in cands if not c.get("local") or best.get("local") or rivals(best, c)]
+    group = [best] + [c for c in apart if c is not best and c.get("path") != best.get("path")
                       and (rivals(best, c) or (c.get("score") is not None and c.get("score") == best.get("score")))]
     if len(group) == 1:
         return best
@@ -558,7 +572,7 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool, native=()):
     return {"file": to_token(p, prefix, install_dir), "format": fmt,
             "engine": "Unreal Engine" if unreal else None, "keys": sel, "score": score,
             "path": rel, "source": "ludusavi" if hinted else "búsqueda",
-            "template": looks_template(p, root, skip), "save": looks_save(p, root), "where": where, "mtime": mtime}
+            "template": looks_template(p, root, skip), "save": looks_save(p, root, install_dir), "where": where, "mtime": mtime}
 
 
 def discover(prefix: Path, install_dir, hints=None, native=()) -> list:
@@ -582,10 +596,11 @@ def discover(prefix: Path, install_dir, hints=None, native=()) -> list:
             if rel in seen or SKIP_DIRS.search(rel.replace(str(root), "")):
                 continue
             unreal = p.name == "GameUserSettings.ini" and "/Saved/Config/" in rel
-            if not unreal and not NAME_HINT.search(p.name):
+            if not unreal and not hinted(p.name):
                 continue
             c = _candidate(p, prefix, install_dir, False, native)
             if c:
+                c["local"] = not unreal and not NAME_HINT.search(p.name)
                 cands.append(c)
     # Wine registry (Unity and others)
     reg = prefix / "user.reg"
@@ -604,7 +619,8 @@ def discover(prefix: Path, install_dir, hints=None, native=()) -> list:
                               "score": len(sel) + (80 if unity else 0) + (60 if known else 0), "path": str(reg),
                               "source": "ludusavi" if known else "búsqueda",
                               "section": sec})
-    cands.sort(key=lambda c: (-c["score"], -(c.get("mtime") or 0), c["path"]))  # never the directory's order
+    # a name in another language only adds files: it never goes before one that was already found
+    cands.sort(key=lambda c: (bool(c.get("local")), -c["score"], -(c.get("mtime") or 0), c["path"]))  # never the directory's order
     return cands
 
 
@@ -652,7 +668,7 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False, native=
         sel = gfx_keys(fmt, keys)
         if strict:
             # passive mode: only files that are clearly graphics settings
-            if len(sel) < 3 and not (NAME_HINT.search(p.name) and sel):
+            if len(sel) < 3 and not (hinted(p.name) and sel):
                 continue
         elif not sel and len(keys) <= 80:
             sel = list(keys)
@@ -664,8 +680,9 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False, native=
             except OSError:
                 mtime = 0
             results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
-                            "keys": sel, "score": len(sel) + (50 if NAME_HINT.search(p.name) else 0) - (40 if tpl else 0),
-                            "path": path, "template": tpl, "save": looks_save(p, root), "where": where, "observed": True, "mtime": mtime})
+                            "local": hinted(p.name) and not NAME_HINT.search(p.name),
+                            "keys": sel, "score": len(sel) + (50 if hinted(p.name) else 0) - (40 if tpl else 0),
+                            "path": path, "template": tpl, "save": looks_save(p, root, install_dir), "where": where, "observed": True, "mtime": mtime})
     for sec, vals in after["reg"].items():
         old = before["reg"].get(sec, {})
         changed = [n for n, v in vals.items() if old.get(n) != v]
@@ -676,5 +693,7 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False, native=
             results.append({"file": "{prefix}/user.reg", "format": "reg", "engine": None,
                             "keys": [f"{sec}|{n}" for n in sel], "score": len(changed) + 10,
                             "path": str(prefix / "user.reg"), "section": sec, "observed": True})
-    results.sort(key=lambda c: (-c["score"], c["path"]))
+    # as in discover(): a name in another language never goes before one its English words already told
+    known = any(NAME_HINT.search(Path(r["path"]).name) for r in results if r["format"] != "reg")
+    results.sort(key=lambda c: (known and bool(c.get("local")), -c["score"], c["path"]))
     return results

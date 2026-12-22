@@ -188,7 +188,9 @@ this section doesn't deliver.
 
 ### Trial record, linking and no mixing
 
-- One record per game in `trials.json` (atomic writes, like the other data files): `{id, appid, state, scene?,
+- A record belongs to a game, not to an app id: `who` says which, and a shortcut's is kept under its id and its game. While
+  the id stands for another one, or it can't be told, nothing is read, written or shown for it (docs/design/u4/F2.md).
+- One record per game in `trials.json` (atomic writes, like the other data files): `{id, appid, who, state, scene?,
   created, expires, limit_a, limit_b, context{build, goal, target, fps_limit, source, plugged}, session_a?,
   session_b?, power{original?, owner?, request?, sent_at?, confirmed_at?, read_back?}, restore{...}}`. `id` is a
   random token: sessions are linked by it, never by the scene name (optional, only for the player).
@@ -315,7 +317,8 @@ reads and writes on the console. No screen yet (U2.3); the contract the screens 
   frontend is late or lost). A later retry reads the player's value and keeps it.
 - A session that starts with a restoration pending and doesn't see it settled before the warm-up ends is played at
   an unknown limit: noted as a power change (never energy evidence) and not learned from. The second limit must be
-  within the device's range and below the first. Triggers: close, cancel, the game's launch, plugin start (also after a
+  within the device's range and below the first. Nothing outside what the console takes at that moment (its model's range
+  and what its system says) is written, the original included, nor brought into range (docs/design/u4/F2.md). Triggers: close, cancel, the game's launch, plugin start (also after a
   power-off: a session cut short never counts), another game opening (cuts the session).
 - Learning: trial sessions get no learning context (`opt`), are not counted in the panel's session count, and never
   touch the learned power or graphics.

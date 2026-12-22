@@ -172,5 +172,6 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   in: there is no more evidence of its edition than that.
 - A game whose real settings are in a saves folder the index doesn't name is found only by Learn; before U4 it was
   found by searching.
-- `SteamGameId` as the way to see a native shortcut running comes from how Steam is known to start games. It hasn't
-  been checked on a console.
+- `SteamGameId` as the way to see a native shortcut running was checked on a ROG Ally X with a test program ([F2](F2.md)),
+  not with a real game.
+- Comparisons of two power limits belong to a game too, and stay in `trials.json` ([F2](F2.md#the-fixes)).

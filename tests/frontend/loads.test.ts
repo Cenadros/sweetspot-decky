@@ -127,5 +127,35 @@ await test("the panel uses this path, and the research card does not reload on e
   ok(!/getGame\(id, fresh\)/.test(index.split("const reload = ")[1].slice(0, 300)), "no second fetch path");
 });
 
+await test("F2: a secondary read that fails, throws at once or never answers never leaves the panel waiting", async () => {
+  const errors: unknown[] = [], real = console.error;
+  console.error = (...a: unknown[]) => errors.push(a);
+  try {
+    for (const bad of [async () => { throw new Error("refused"); }, () => { throw new Error("at once"); }, () => new Promise(() => {})]) {
+      for (const which of ["tools", "saved", "both"]) {
+        const f = {
+          game: async (id: number) => ({ appid: id }), details: async () => ({ compat: "x", launch: "y" }),
+          tools: which === "saved" ? async () => ["GE"] : (bad as () => Promise<string[]>),
+          saved: which === "tools" ? async () => true : (bad as () => Promise<boolean>),
+        };
+        let got: any = null;
+        eq(await loadGame(perGame(), f, () => 1, 1, false, (r) => (got = r), 20), true, which);
+        eq([got.g, got.d], [{ appid: 1 }, { compat: "x", launch: "y" }]);
+        eq([got.tools, got.saved], [which === "saved" ? ["GE"] : [], which === "tools"], "without what failed, and nothing made up");
+      }
+    }
+    ok(errors.length >= 6, "said in the log");
+  } finally {
+    console.error = real;
+  }
+});
+
+await test("the game's own data failing is still a failure: nothing is shown as if it were known", async () => {
+  let applied = 0;
+  const f = { game: async () => { throw new Error("no"); }, details: async () => ({}), tools: async () => [], saved: async () => false };
+  const r = await loadGame(perGame(), f as any, () => 1, 1, false, () => applied++).then(() => "ok", () => "failed");
+  eq([r, applied], ["failed", 0]);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

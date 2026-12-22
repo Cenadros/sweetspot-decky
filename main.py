@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import ssl
@@ -111,6 +112,9 @@ APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
 PRESETS_SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "presets_seen"  # what the game writes for each of its presets
 SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
 CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
+LIMITS_TTL_S = 1     # what the system takes as a power limit is read again after this long
+QUEUE_POLL_S = 1     # how often a game with something queued is looked for until the watcher (every 5 s) takes it over
+QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace for Wine to save and exit)
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
 PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
@@ -811,6 +815,9 @@ _BY_ITSELF = {("discovered", "json"), ("discovered", "baseline.json"), ("learn",
 def _anything_kept(appid: int) -> bool:
     """Something the player did, asked for or taught is kept under this id (not just what a search or a look leaves)."""
     dirs, shared = _stores()
+    game = _install_note(appid).get("game")
+    if game and any(k == f"{int(appid)}@{game}" for k in trial.Store(TRIALS).load()):
+        return True
     if _stamps(appid) or set(_get_last(appid) or {}) - {"panel", "obs_epoch", "obs"}:
         return True
     if any((name, f.name.partition(".")[2]) not in _BY_ITSELF for name, d in dirs.items() for f in d.glob(f"{int(appid)}.*")):
@@ -917,7 +924,7 @@ def _change_hands(appid: int, fresh: bool = False):
             moving = {"from": _tenant(note), "to": now if fresh else _box_like(appid, now), "in": False}
             box = _box(appid, moving["from"])
             custody.write(box / "claims.json", _claims(appid, note, fresh))
-            custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict")})
+            custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict", "game")})
             _install_note(appid, moving=moving)
         if not moving["in"]:
             decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
@@ -928,9 +935,16 @@ def _change_hands(appid: int, fresh: bool = False):
             _install_note(appid, moving=moving)
         box = _box(appid, _tenant(moving["to"]))
         custody.bring_back(appid, box, dirs, shared, copies)
+        try:
+            game = json.loads((box / "who.json").read_text()).get("game")
+        except (OSError, ValueError, AttributeError):
+            game = moving.get("game")
+        if game and moving.get("game") != game:  # noted before the box forgets it, in case this is cut short
+            moving = {**moving, "game": game}
+            _install_note(appid, moving=moving)
         for f in ("claims.json", "who.json"):
             (box / f).unlink(missing_ok=True)  # its own again
-        _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None,
+        _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None, game=game,
                       roots=None)
 
 
@@ -2992,6 +3006,7 @@ def _failed(f: "filesafe.Failed") -> dict:
 
 
 _IN_OPERATION = contextvars.ContextVar("sweetspot_operation", default=False)  # inside a game's file operation
+_QUEUED = contextvars.ContextVar("sweetspot_queued", default=None)  # the goal a queued operation writes
 _MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started
 
 
@@ -3786,6 +3801,20 @@ class _TrialPort:
             return "panel"
         return {"steamos-manager": "steam", "helper": "helper"}.get(self.p._power_backend())
 
+    def whose(self, appid: int) -> str | None:
+        """The game the id stands for now: a Steam game's own id; for a shortcut, a name of its own that goes with its
+        data when it changes hands (its program may be renamed or moved and still be the same game). None while which
+        game it is isn't known or confirmed, or its data hasn't changed hands yet."""
+        if int(appid) < STEAM_SHORTCUT_MIN:
+            return f"steam:{int(appid)}"
+        if _changed_since(appid) or not _standing(appid):
+            return None
+        try:
+            with _INSTALLS_LOCK:
+                return _install_note(appid).get("game") or _install_note(appid, game=secrets.token_hex(12))["game"]
+        except OSError:
+            return None
+
     def alone(self, appid: int) -> bool:
         ses = getattr(self.p, "_sessions", {})
         return set(getattr(self.p, "_running_now", set())) == {int(appid)} and set(ses) == {int(appid)} \
@@ -3809,9 +3838,9 @@ class _TrialPort:
         """A read-back path exists on this console (else no automatic trial: what can't be checked isn't written)."""
         o = self.owner(0)
         if o == "steam":
-            return _som_get() is not None
+            return _som_get() is not None and self.limits()[0] is not None
         if o == "helper":
-            return bool(_helper("get").get("ok"))
+            return bool(_helper("get").get("ok")) and self.limits()[0] is not None
         return o == "panel"
 
     def settled(self, appid: int) -> bool:
@@ -3834,13 +3863,27 @@ class _TrialPort:
     def emit(self, appid: int, data: dict):
         self.p._emit_threadsafe("trial", appid, data)
 
-    def limits(self):
-        lo, hi = device.detect()["tdp_range"]
-        return int(lo), int(hi), _tdp_step()
+    def limits(self, fresh: bool = False):
+        """What the system takes now (on battery it may be less): its own word, not the model's range, which is only what
+        profiles may ask for (a player may set more). None, None when it doesn't say. With Panel de Control SweetSpot
+        writes nothing: the model's."""
+        lo, hi = map(int, device.detect()["tdp_range"])
+        if self.p._power_backend() not in ("steamos-manager", "helper") or _panel_active():
+            return lo, hi, _tdp_step()
+        at, rng = getattr(self.p, "_limits_read", (-1e9, None))
+        if fresh or time.monotonic() - at > LIMITS_TTL_S:  # (asked several times in one operation: read once)
+            rng = self.p._power_range()
+            self.p._limits_read = (time.monotonic(), rng)
+        if rng is None:
+            return None, None, _tdp_step()
+        return max(lo, rng[0]), rng[1], _tdp_step()
 
 
 class Plugin:
     _tdp_base = None  # TDP from before our own TDP changed it
+    _base_held = False  # it couldn't be put back yet (outside what the system takes)
+    _base_range = None  # what the system took when it was held
+    _power_set = None  # what the helper last set for SweetSpot
 
     async def set_lang(self, lang: str) -> str:
         """UI language (Steam's): "es" or "en" (anything else → "en")."""
@@ -4262,36 +4305,53 @@ class Plugin:
         goal = _game_goal(appid)
         g = _gfx_now(appid, goal) or {}
         lo, hi, step = port.limits()
+        if lo is None:
+            return {"ok": False, "why": "no_read_back"}
         mode, note = ("manual", "panel") if owner == "panel" else ("auto", None)
+        cur = port.read(appid)
         last = _get_last(appid) or {}
         if owner == "steam" and (not last.get("steam") or (last.get("steam_pending") or {}).get("off")):
             # SweetSpot doesn't keep this game's Steam profile: writing would turn the game's own profile on, and
             # whether it was on before can't be read, so it couldn't be put back as it was. The player sets both
             # limits in Steam instead (SweetSpot measures and reminds them to put theirs back)
             mode, note = "manual", "profile_not_ours"
+        if mode == "auto" and cur is not None and not lo <= cur <= hi:
+            return {"ok": False, "why": "range"}  # it couldn't be put back afterwards
         return {"ok": True, "why": None, "note": note, "owner": owner, "mode": mode,
                 "graphics": "readable" if g.get("state") == "confirmed" and g.get("print") else "opaque",
                 "range": [lo, hi], "step": step,
-                "current": port.read(appid)}  # read only: the panel's suggestion for the second limit
+                "current": cur}  # read only: the panel's suggestion for the second limit
 
     def _trial_helper_write(self, appid: int, msg: dict) -> dict:
         """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
-        any of SweetSpot's), then the value; the answer is the helper's."""
-        w = int(msg["watts"])
-        cur = self._power_read().get("current")
-        if cur is None or cur not in (msg.get("expect") or []):
-            # changed between the read and this write (or unreadable): not written
+        any of SweetSpot's), then the value; the answer is the helper's.
+        Nothing is written unless the system's state, whole and read last, says it can be: what is there is what was
+        expected, and it takes the value, and for the second limit also what is there now, which has to go back."""
+        w, back = int(msg["watts"]), bool(msg.get("restore"))
+
+        def fits():
+            now = self._power_read()
+            cur, lo, hi = now.get("current"), now.get("min"), now.get("max")
+            return None not in (cur, lo, hi) and cur in (msg.get("expect") or []) and lo <= w <= hi and (back or lo <= cur <= hi) \
+                and now
+        now, mine = fits(), False
+        if now and not back:  # (putting the original back, what is there is the trial's own: never a limit from before)
+            try:
+                mine = self._keep_base(now)
+            except OSError as e:
+                decky.logger.error(f"The power limit from before can't be saved, so it isn't changed: {e}")
+                now = None
+            if mine and not fits():  # changed while it was being saved
+                self._drop_base()
+                now = None
+        if not now:
             return {"tid": msg.get("tid"), "req": msg.get("req"), "voided": True}
-        if self._tdp_base is None:
-            cur = self._power_read().get("current")
-            if cur is not None:
-                self._tdp_base = cur
-                _write_atomic(POWER_BASE, json.dumps({"base": cur}))
         r = _helper(f"set {w}")
         if not r.get("ok"):
+            if mine and self._power_read().get("current") == self._tdp_base:
+                self._drop_base()  # nothing was written: nothing to put back
             return {"tid": msg.get("tid"), "req": msg.get("req"), "failed": True}
-        cur = self._power_read().get("current")
-        self._power_set = int(cur) if cur is not None else w  # not taken as a change by someone else
+        self._was_set(r, w)  # not taken as a change by someone else
         return {"tid": msg.get("tid"), "req": msg.get("req"), "watts": w}
 
     async def trial_get(self, appid: int) -> dict:
@@ -4775,11 +4835,58 @@ class Plugin:
             decky.logger.error(f"Queue graphics {appid}: {e}")
             _op_set(int(appid), "graphics", "queue_failed")
             return False
+        if preset:
+            follow = self.__dict__.setdefault("_following", {})
+            if int(appid) not in follow and await asyncio.to_thread(_game_running, int(appid)) and int(appid) not in follow:
+                task = follow[int(appid)] = asyncio.get_running_loop().create_task(self._follow_queue(int(appid)))
+                task.add_done_callback(lambda t: follow.pop(int(appid)) if follow.get(int(appid)) is t else None)
         return True
 
-    @_settled
+    async def _follow_queue(self, appid: int):
+        """The watcher looks for games every few seconds: one closed before its next look (open for 1-3 s) has no close
+        that writes what was queued in it. So it's followed from here until the watcher has it. Only for a game seen
+        running when it was queued: when it isn't (its processes can't be read, or it was just gone), its close can't be
+        confirmed, and what was queued stays for its next close or the plugin's start."""
+        try:
+            quiet = 0.0
+            while quiet < QUEUE_QUIET_S:
+                await asyncio.sleep(QUEUE_POLL_S)
+                # (_running_now: the watcher's latest look; what it holds as active may be from before)
+                if appid in getattr(self, "_sessions", {}) or appid in getattr(self, "_running_now", set()) \
+                        or self._learning_app() == appid or not (_get_last(appid) or {}).get("gfx_pending"):
+                    return  # its close is the watcher's now, or it was cancelled or went away with its game
+                quiet = 0.0 if await asyncio.to_thread(_game_running, appid) else quiet + QUEUE_POLL_S
+            pend = (_get_last(appid) or {}).get("gfx_pending")
+            if pend:
+                self._following.pop(appid, None)  # from here it's a write: never cancelled halfway
+                decky.logger.info(f"{appid} was closed before the watcher saw it: what was queued is written now")
+                await self._apply_queued(appid, pend)
+        except Exception as e:  # noqa: BLE001  (it stays queued)
+            decky.logger.error(f"Following what's queued for {appid}: {e}")
+
     async def _apply_queued(self, appid: int, preset: str):
-        """Graphics left for the close by Optimize with the game open: written once the game has fully closed."""
+        """_write_queued, once at a time for each game: its close, a look at it and _follow_queue may all ask. One asked
+        for while another waits (the game was opened again) isn't lost: what's queued then is written after it."""
+        busy = self.__dict__.setdefault("_queue_busy", {})  # {app id: asked again meanwhile}
+        appid = int(appid)
+        if appid in busy:
+            busy[appid] = True
+            return
+        busy[appid] = False
+        try:
+            while preset:
+                again = await self._write_queued(appid, preset)
+                if not busy[appid] and not again:
+                    return
+                busy[appid] = False
+                preset = (_get_last(appid) or {}).get("gfx_pending")
+        finally:
+            del busy[appid]
+
+    @_settled
+    async def _write_queued(self, appid: int, preset: str) -> bool:
+        """Graphics left for the close by Optimize with the game open: written once the game has fully closed. → True when
+        it was cancelled, or another goal queued, while it waited: what's queued now is still to be written."""
         last = _get_last(appid) or {}
         if last.get("gfx_pending") != preset:
             return  # cancelled, or it was for the program the shortcut opened before
@@ -4791,11 +4898,14 @@ class Plugin:
         try:
             owner = _standing(appid)
             for again in (True, False):
-                token = _MEANT_FOR.set(owner)
+                token, queued = _MEANT_FOR.set(owner), _QUEUED.set(preset)
                 try:
                     r = await self.apply_graphics(appid, preset)
                 finally:
                     _MEANT_FOR.reset(token)
+                    _QUEUED.reset(queued)
+                if r.get("code") == "superseded":
+                    return True
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
@@ -4974,6 +5084,8 @@ class Plugin:
         # Write all or nothing, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
             return {"ok": False, "error": tr("err.closeGameToApply")}
+        if _QUEUED.get() and (_get_last(appid) or {}).get("gfx_pending") != _QUEUED.get():
+            return {"ok": False, "code": "superseded"}
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
 
         situ = _situation()
@@ -4982,6 +5094,10 @@ class Plugin:
             last = _get_last(appid) or {}
             prefs = dict(last.get("situ") or {})
             prefs[situ] = preset  # what you pick in each situation is your preference for it
+            if _QUEUED.get() and last.get("gfx_pending") == _QUEUED.get():
+                # no longer queued in the same step as it's written: cut short right after, it isn't written twice (the
+                # second copy would hold what the first one wrote)
+                last = {**last, "gfx_pending": None}
             return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
                                            "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                                         "label": c.get("setting") or c.get("label") or c["key"]}
@@ -5268,6 +5384,8 @@ class Plugin:
                     if ses is not None:
                         ses.setdefault("marks", set()).update(m)
                 self._running_now = now
+                if self._base_held and not now and not getattr(self, "_sessions", {}):
+                    await asyncio.to_thread(self._native_restore)  # the system may take it again (plugged in)
                 if now:
                     await asyncio.to_thread(self._sample_power, now)
                     await asyncio.to_thread(self._trial_tick, now)
@@ -5429,6 +5547,15 @@ class Plugin:
         st = _helper("get")
         return {"current": st.get("pl1"), "min": st.get("min"), "max": st.get("max")} if st.get("ok") else {}
 
+    def _power_range(self) -> tuple | None:
+        """(lowest, highest) limit the system takes now; None when it doesn't say."""
+        if self._power_backend() == "steamos-manager":
+            lo, hi = _som_get("TdpLimitMin"), _som_get("TdpLimitMax")
+        else:
+            st = _helper("get")
+            lo, hi = (st.get("min"), st.get("max")) if st.get("ok") else (None, None)
+        return (int(lo), int(hi)) if lo is not None and hi is not None and int(lo) <= int(hi) else None
+
     def _steam_emit(self, appid: int, data: dict):
         """Ask the frontend to write a game's limits into Steam's own settings (src/steamperf.ts). Any thread."""
         loop = getattr(self, "_loop", None)
@@ -5443,38 +5570,115 @@ class Plugin:
         rng = self._power_read()
         if rng.get("min") is not None and rng.get("max") is not None:
             watts = max(rng["min"], min(rng["max"], int(watts)))
-        if self._tdp_base is None and rng.get("current") is not None:
-            # what was set before we touched anything, restored when the game closes; on disk, so a plugin
-            # restart mid-game doesn't take the game's own value for it
-            self._tdp_base = rng["current"]
+        if rng.get("current") is not None:
             try:
-                _write_atomic(POWER_BASE, json.dumps({"base": self._tdp_base}))
+                self._keep_base(rng)
             except OSError:
-                pass
+                self._tdp_base = rng["current"]
         r = _helper(f"set {int(watts)}")
         ok, err = bool(r.get("ok")), r.get("error")
         decky.logger.info(f"Power limit (helper): {watts} W ({'ok' if ok else err})")
         if ok:
-            cur = self._power_read().get("current")  # what the helper really set (it may round)
-            self._power_set = int(cur) if cur is not None else int(watts)
+            self._was_set(r, int(watts))
             try:
                 _set_last(int(appid), native_written=int(watts))  # what this game's limit was last written as
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Power limit record {appid}: {e}")
         return ok
 
+    def _was_set(self, answer: dict, watts: int):
+        """What the helper really set (it may round), by its own answer. On disk while there is a limit to put back: after a
+        restart it tells someone else's change from SweetSpot's."""
+        cur = answer.get("pl1")
+        if cur is None:
+            cur = self._power_read().get("current")
+        self._power_set = int(cur) if cur is not None else int(watts)
+        self._note_base()
+
+    def _note_base(self, now: dict | None = None):
+        if self._tdp_base is None:
+            return
+        if now:
+            self._base_range = [now.get("min"), now.get("max")]
+        d = {"base": self._tdp_base, "set": self._power_set, "boot": filesafe._owner()["boot"]}
+        try:
+            _write_atomic(POWER_BASE, json.dumps({**d, "held": True, "range": self._base_range} if self._base_held else d))
+        except OSError as e:
+            decky.logger.error(f"Noting the power limit from before: {e}")
+
+    def _someone_set(self, now: dict) -> bool:
+        """With a limit held: what is there now was set by someone else since. Not when what SweetSpot set isn't known (from
+        this reading on, it is), nor when the system itself moved it: it's at one of the ends of what it takes, and that
+        has changed since the last reading, or what SweetSpot set no longer fits in it."""
+        cur, rng, was = now.get("current"), [now.get("min"), now.get("max")], self._base_range or [None]
+        if not self._base_held or cur is None:
+            return False
+        if cur == self._power_set:
+            if None not in rng and rng != was:
+                self._note_base(now)  # the last one seen whole, though the limit is the same: a later change is judged by it
+            return False
+        if self._power_set is not None:
+            moved = None not in rng and cur in rng and ((None not in was and rng != was) or not rng[0] <= self._power_set <= rng[1])
+            if not moved:
+                return True
+        self._power_set = cur
+        self._note_base(now)
+        return False
+
+    def _keep_base(self, now: dict) -> bool:
+        """What was set before SweetSpot touched anything, restored when the game closes; on disk, so a plugin restart
+        mid-game doesn't take the game's own value for it. One that couldn't be put back gives way to what someone set
+        since. → whether it was taken now. Raises OSError, with nothing kept, when it can't be saved."""
+        if self._tdp_base is not None and not self._someone_set(now):
+            return False
+        cur = now["current"]
+        _write_atomic(POWER_BASE, json.dumps({"base": cur}))
+        self._tdp_base, self._base_held, self._power_set = cur, False, None
+        return True
+
+    def _drop_base(self):
+        self._tdp_base, self._base_held, self._power_set, self._base_range = None, False, None, None
+        POWER_BASE.unlink(missing_ok=True)
+
     def _native_restore(self):
         """SweetSpot's helper only: back to the limit from before. (With SteamOS Manager the limit lives in the
-        game's own Steam profile, and other games keep theirs.)"""
+        game's own Steam profile, and other games keep theirs.)
+        Only one the system takes now, as it is. Otherwise (or if what it takes can't be read) nothing is sent, and it's
+        held, on disk too, until it can be put back; if someone sets another limit meanwhile, theirs stays."""
         if self._tdp_base is None or not self._native_ok() or self._power_backend() != "helper":
             return
-        base = self._tdp_base
-        ok = _helper(f"set {int(base)}").get("ok")
+        base, now = self._tdp_base, self._power_read()
+        cur, lo, hi = now.get("current"), now.get("min"), now.get("max")
+        if self._someone_set(now):
+            decky.logger.info(f"Power limit: {cur} W was set meanwhile; the one from before ({base} W) isn't put back")
+            return self._drop_base()
+        if lo is None or hi is None or not lo <= base <= hi:
+            if not self._base_held:
+                self._base_held = True
+                if cur is not None and (self._power_set is None or cur in (lo, hi)):
+                    self._power_set = cur  # what is there now, also if the system has already moved it to its end
+                decky.logger.warning(f"Power limit: {base} W can't be put back now (the system takes {lo}-{hi} W); held")
+                self._note_base(now)
+            return
+        ok = _helper(f"set {base}").get("ok")
         decky.logger.info(f"Power limit: restored to {base} W ({'ok' if ok else 'failed'})")
         if ok:
-            self._tdp_base = None
-            self._power_set = None
-            POWER_BASE.unlink(missing_ok=True)
+            self._drop_base()
+
+    def _load_base(self):
+        """The limit from before, left on disk by a restart. One that isn't a limit is never used (its file stays)."""
+        try:
+            d = json.loads(POWER_BASE.read_text())
+        except (OSError, ValueError):
+            return
+        num = lambda x: isinstance(x, int) and not isinstance(x, bool) and x > 0  # noqa: E731
+        if not isinstance(d, dict) or not num(d.get("base")):
+            decky.logger.error("power_base.json doesn't hold a power limit: not used")
+            return
+        self._tdp_base, self._base_held = d["base"], d.get("held") is True
+        self._base_range = d.get("range") if isinstance(d.get("range"), list) else None
+        if num(d.get("set")) and d.get("boot") == filesafe._owner()["boot"]:  # (starting the console may set its own)
+            self._power_set = d["set"]
 
     def _power_reconcile(self, leaving: int | None = None):
         """After a game closes or drops its own limit: another running game's own limit if there is one, else the
@@ -6631,10 +6835,7 @@ class Plugin:
                     asyncio.get_event_loop().create_task(self._apply_queued(int(a), pend))
         except Exception as e:
             decky.logger.error(f"Queued graphics at load: {e}")
-        try:
-            self._tdp_base = json.loads(POWER_BASE.read_text()).get("base")
-        except (OSError, ValueError):
-            pass
+        self._load_base()
         if self._tdp_base is not None and await asyncio.to_thread(self._power_backend) == "steamos-manager":
             # left by an older version: with SteamOS Manager the limits live in each game's Steam profile now
             self._tdp_base = None
@@ -6661,12 +6862,15 @@ class Plugin:
             if newer:
                 if getattr(self, "watch_task", None):
                     self.watch_task.cancel()
+                for task in list(getattr(self, "_following", {}).values()):
+                    task.cancel()
                 self._sessions = {}
                 decky.logger.warning(f"A newer SweetSpot backend runs next to this one (pid {newer[0]}): this one is idle")
                 return
 
     async def _unload(self):
-        for task in (getattr(self, "watch_task", None), getattr(self, "older_task", None)):
+        for task in (getattr(self, "watch_task", None), getattr(self, "older_task", None),
+                     *getattr(self, "_following", {}).values()):  # (still queued: the next start writes it)
             if task is not None:
                 task.cancel()
         await asyncio.to_thread(self._native_restore)

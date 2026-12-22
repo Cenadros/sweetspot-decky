@@ -23,12 +23,30 @@ export type GameFetch<G, D, T, S> = {
   saved: (id: number) => Promise<S>;
 };
 
-/** Content.reload: ask everything, and apply it only if it is still the newest load of the game on screen.
+/** What the panel can do without: one of these failing, or not answering in SECONDARY_MS, never leaves it waiting
+ * forever with nothing to focus. */
+export const SECONDARY_MS = 5000;
+const orElse = <T>(ask: () => Promise<T>, without: T, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error("no answer")), ms)));
+  return Promise.race([Promise.resolve().then(ask), late])
+    .catch((e) => {
+      console.error("SweetSpot: a secondary read failed", e);
+      return without;
+    })
+    .finally(() => clearTimeout(timer));
+};
+
+/** Content.reload: ask everything, and apply it only if it is still the newest load of the game on screen. The game's
+ * own data must come; without the list of installed Proton tools or whether the game's launch options were saved, the
+ * panel shows neither those tools nor the button to put the options back, until the next load.
  * Returns whether it was applied. */
-export async function loadGame<G, D, T, S>(loads: Loads, f: GameFetch<G, D, T, S>, current: () => number | null,
+export async function loadGame<G, D, T>(loads: Loads, f: GameFetch<G, D, T[], boolean>, current: () => number | null,
                                           id: number, fresh: boolean,
-                                          apply: (r: { g: G; d: D; tools: T; saved: S }) => void): Promise<boolean> {
-  const got = await loads(id, () => Promise.all([f.game(id, fresh), f.details(id), f.tools(), f.saved(id)]), current);
+                                          apply: (r: { g: G; d: D; tools: T[]; saved: boolean }) => void,
+                                          ms = SECONDARY_MS): Promise<boolean> {
+  const got = await loads(id, () => Promise.all([f.game(id, fresh), f.details(id),
+    orElse(f.tools, [] as T[], ms), orElse(() => f.saved(id), false, ms)]), current);
   if (!got) return false; // a newer load of this game answered or will, or you are on another game
   const [g, d, tools, saved] = got;
   apply({ g, d, tools, saved });
