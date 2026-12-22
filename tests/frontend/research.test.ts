@@ -377,16 +377,33 @@ test("advanced settings (V5): a waiting row while loading, the card only from th
   ok(/open && phase === "ready" && c && <CardView/.test(adv), "the card only once this opening's state is in");
   ok(/open && phase === "loading" && \(\s*<Focusable className="aa-rs-wait"/.test(adv), "a focusable row holds the place while loading");
   ok(/phase === "failed"[\s\S]*aa-rs-first" onClick=\{retry\}/.test(adv), "an error ends in Retry");
-  ok(/if \(fresh\) \{ setS\(null\); setPhase\("loading"\); \}/.test(adv) && /if \(open\) load\(true\)/.test(adv) && /else seq\.current\.begin\(\)/.test(adv), "opening never shows a state from before; closing drops what is on its way");
+  ok(/if \(fresh\) \{ setS\(null\); setPhase\("loading"\); \}/.test(adv) && /if \(open\) load\(true\)/.test(adv) && /else \{ seq\.current\.begin\(\); stale\.current = false;/.test(adv), "opening never shows a state from before; closing drops what is on its way");
   ok(/RS\.withTimeout\(getSettings\(\), RS\.LOAD_TIMEOUT_MS\)/.test(adv), "a backend that never answers ends in Retry");
   ok(/if \(onLeaving\(\)\) handOver\.current = true/.test(adv) && !/handOver\.current = true;\s*load/.test(adv) && /\.aa-rs-wait, \.aa-rs-fail, \.aa-rs-leaves/.test(adv), "the focus is handed over only if the pad was on a row that goes away");
-  ok(/if \(!fresh && shown\.current\) return;/.test(adv), "a refresh that fails keeps the card");
+  ok(/if \(!fresh && shown\.current && !stale\.current\) return;/.test(adv), "a harmless refresh that fails keeps the card");
   ok(/if \(!open\) \{ setS\(null\); setPhase\("loading"\); \}\s*setOpen\(!open\)/.test(adv), "opening starts empty in the same press");
   ok(/!m\.getClientRects\(\)\.length\) return false/.test(adv), "no hand-over while the panel is hidden");
   ok(/PLAYER_INPUT\.forEach\(\(e\) => d\.addEventListener\(e, act, true\)\)/.test(adv) && /!acted && first\.isConnected/.test(adv), "kept for a moment, never against a press");
   ok(/closeNotice\(\)\s*\.then\(\(r\) => \{ if \(!seq\.current\.fresh\(k\)\) return;/.test(adv), "closing the notice never overwrites a newer state");
   ok(RS.LOAD_TIMEOUT_MS >= 3000 && RS.LOAD_TIMEOUT_MS <= 15000, "bounded wait");
   for (const k of ["rs.loading", "rs.loadFailed", "rs.loadRetry"]) ok(ES.has(k) && EN.has(k), k);
+});
+test("after a write: its answer is the state only when it carries all of it; every write says it changed something", () => {
+  const full = { enabled: true, stale_consent: false, consent_version: 1, provider: "claude", provider_name: "Claude Code",
+    provider_available: true, granted_at: 1, runs: 0, running: 0, legacy_marker: false, legacy_notice: false, proposals: 0 };
+  eq(RS.asSettings({ ok: true, ...full }), full, "set_research's answer");
+  eq(RS.asSettings({ ok: true, enabled: true }), null, "a partial answer is not the state");
+  eq(RS.asSettings({ ok: false, ...full }), null, "a failed write is not the state");
+  eq(RS.asSettings(null), null);
+  const src = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
+  ok(src.includes("changed(null, { mutated: true, state: RS.asSettings(r) })"), "turning on gives its state");
+  ok(src.includes("changed(null, { mutated: true, state: r.ok && !also ? RS.asSettings(r) : null })"), "turning off gives its state unless proposals were deleted after it");
+  eq((src.match(/changed\((null|appid), \{ mutated: true \}\)/g) || []).length, 4, "delete, start, cancel and discard void the state");
+  eq((src.match(/changed\(appid\);/g) || []).length, 1, "only a research event is a plain refresh");
+  const adv = src.slice(src.indexOf("export function AdvancedSettings("), src.indexOf("export const RS_CSS"));
+  ok(/if \(!fresh && shown\.current && !stale\.current\) return;/.test(adv), "a failed refresh never keeps a card voided by a write");
+  ok(/stale\.current = true;\s*if \(onCard\(\)\) toWait\.current = true;\s*load\(true\);/.test(adv), "voided: the waiting row, with the pad");
+  ok(!/onDone=\{\(\) => load\(false\)\}/.test(adv) && (adv.match(/invalidate\(\)/g) || []).length >= 3, "the dialogs void it too");
 });
 test("withTimeout: rejects a promise that never settles, passes one that does", async () => {
   let r = "";

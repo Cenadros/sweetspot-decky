@@ -360,8 +360,8 @@ for (const mode of ONLY === "advanced" ? [] : ["steam", "native"]) {
 // focus. The research state is answered fast, slowly, with an error, never, or late after closing and opening again;
 // with and without the old test setting's notice. The player's first DOWN must reach the section's first option, a
 // player who moved on keeps the focus, nothing from an earlier answer can be pressed, and an error ends in Retry.
-const ADV_T = { es: { next: "Check now", close: "Cerrar este aviso", on: "Activar…", del: "Borrar las propuestas de IA…", retry: "Reintentar", wait: "Leyendo" },
-  en: { next: "Check now", close: "Close this notice", on: "Turn on…", del: "Delete AI proposals…", retry: "Retry", wait: "Reading" } };
+const ADV_T = { es: { off: "Desactivar…", next: "Check now", close: "Cerrar este aviso", on: "Activar…", del: "Borrar las propuestas de IA…", retry: "Reintentar", wait: "Leyendo" },
+  en: { off: "Turn off…", next: "Check now", close: "Close this notice", on: "Turn on…", del: "Delete AI proposals…", retry: "Retry", wait: "Reading" } };
 const advState = () => ev(`(()=>{const d=__doc, a=d.activeElement, f=d.querySelector('.gpfocus'), x=(e)=>e&&e!==d.body?e.textContent.trim().slice(0,30):null;
   return {active:x(a), pad:x(f), same:a===f, buttons:[...d.querySelectorAll('.aa-rs button')].map(b=>b.textContent.trim()), wait:!!d.querySelector('.aa-rs-wait'),
     retry:!!d.querySelector('.aa-rs-fail button'), open:d.querySelector('.aa-rs-fold span').textContent}})()`);
@@ -452,6 +452,47 @@ for (const lang of ONLY && ONLY !== "advanced" ? [] : ["es", "en"]) {
   await openThenDown(); await sleep(300); await ev("__padA()"); await sleep(900);
   s = await advState();
   check(`advanced ${lang} a refresh that fails keeps the card and the focus`, s.buttons[0] === A.close && !s.retry && s.active === A.close && s.same, JSON.stringify(s));
+}
+// ---- After a write of this console succeeded (turned on, turned off, proposals deleted), reading the state fails or
+// never answers: the card from before (saying "off" after turning on, offering to delete what is gone) must not stay.
+// The write's own answer is the new state when it carries it; otherwise a waiting row with the pad, then Retry.
+for (const lang of ONLY && ONLY !== "advanced" ? [] : ["es", "en"]) {
+  const A = ADV_T[lang];
+  // turned on / off: the dialog's answer is the new state, whatever the reads do; the pad goes to its first option
+  for (const [aft, from, want] of [["on", A.on, A.off], ["off", A.off, A.on]]) {
+    for (const adv of ["mut-fail", "mut-hang"]) {
+      await open("advanced", lang, 1280, 800, `&steam=1&adv=${adv}&after=${aft}`);
+      await openThenDown(); await sleep(300);
+      const pre = await advState(), a = await ev("__padA()"), w = await ev("__afterWrite()");
+      await sleep(900);
+      const s = await advState();
+      check(`advanced ${lang} turned ${aft}, then the read ${adv === "mut-fail" ? "fails" : "never answers"}: the card says the new state, focus on its first option`,
+        pre.active === from && s.buttons[0] === want && !s.buttons.includes(from) && s.active === want && s.same && !s.retry, JSON.stringify({ pre: pre.active, a, w, s }));
+    }
+  }
+  // proposals deleted: nothing carries the new state; the old card (with "Delete…") goes, the pad waits, then Retry
+  for (const [adv, ms] of [["mut-fail", 900], ["mut-hang", 7000]]) {
+    await open("advanced", lang, 1280, 800, `&steam=1&adv=${adv}&after=del`);
+    await openThenDown(); await sleep(300); await downTrace(1);
+    const pre = await advState(), a = await ev("__padA()"), w = await ev("__afterWrite()");
+    await ev("__event()"); // a research event right after: a harmless refresh must not bring the old card back
+    await sleep(150);
+    const mid = await advState();
+    await sleep(ms);
+    const s = await advState();
+    check(`advanced ${lang} deleted, then the read ${adv === "mut-fail" ? "fails" : "never answers"}: no action from before, the pad waits, then Retry with it`,
+      pre.active === A.del && mid.buttons.length === 0 && mid.wait && mid.active?.startsWith(A.wait) && s.retry && s.buttons.length === 0 && s.active === A.retry && s.same,
+      JSON.stringify({ pre: pre.active, a, w, mid, s }));
+  }
+  // recovery: the first read fails, Retry reads the new state (no proposals left), its first option takes the pad
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=mut-recover&after=del");
+  await openThenDown(); await sleep(300); await downTrace(1);
+  await ev("__padA()"); await ev("__afterWrite()"); await sleep(900);
+  const r1 = await advState();
+  await ev("window.__readsOk = true; __padA()"); await sleep(500);
+  const r2 = await advState();
+  check(`advanced ${lang} deleted, read failed, Retry: the new state, without "Delete…", first option focused`,
+    r1.retry && r1.active === A.retry && r2.buttons.length > 0 && !r2.buttons.includes(A.del) && r2.active === A.on && r2.same && !r2.retry, JSON.stringify({ r1, r2 }));
 }
 writeFileSync(`${out}/results.txt`, results.join("\n") + `\n\n${results.length - fails}/${results.length} passed\n`);
 console.log(results.join("\n") + `\n\n${results.length - fails}/${results.length} passed`);

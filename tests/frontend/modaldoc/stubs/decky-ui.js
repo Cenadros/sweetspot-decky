@@ -25,4 +25,5 @@ export const Dropdown = (p) => { const o = (p.rgOptions || []).find((x) => x.dat
 export const TextField = (p) => h("div", { className: "bm-tf" }, h("div", { className: "bm-tfl" }, p.label), h("div", { className: "bm-tfi" }, p.value || p.placeholder));
 export const Navigation = {}, staticClasses = {}, appDetailsClasses = {};
 export const Router = { get MainRunningApp() { return { appid: window.__APPID }; } };
-export const afterPatch = () => {}, createReactTreePatcher = () => () => {}, findInReactTree = () => null, showModal = () => {};
+// showModal keeps the dialog's element: the bench calls its own handlers (onOK, onDone) as the dialog would
+export const afterPatch = () => {}, createReactTreePatcher = () => () => {}, findInReactTree = () => null, showModal = (el) => { window.__lastModal = el; };

@@ -203,6 +203,16 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     p.then((v) => { clearTimeout(id); ok(v); }, (e) => { clearTimeout(id); no(e); });
   });
 }
+/** The research state when an answer carries all of it (set_research returns it after a change), else null */
+const SETTINGS_KEYS: (keyof Settings)[] = ["enabled", "stale_consent", "consent_version", "provider", "provider_name",
+  "provider_available", "granted_at", "runs", "running", "legacy_marker", "legacy_notice", "proposals"];
+export function asSettings(r: unknown): Settings | null {
+  if (!r || typeof r !== "object" || (r as any).ok === false) return null;
+  return SETTINGS_KEYS.every((k) => k in (r as object)) ? (Object.fromEntries(SETTINGS_KEYS.map((k) => [k, (r as any)[k]])) as Settings) : null;
+}
+/** A research change: from a write of this console that succeeded (`mutated`, with the new state when its answer
+ * carried it) or an event (a research that ended). After a write the shown state is no longer valid. */
+export type Change = { mutated?: boolean; state?: Settings | null };
 /** What Advanced settings shows while open: its card only from this opening's own answer */
 export type AdvPhase = "loading" | "ready" | "failed";
 

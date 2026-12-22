@@ -23,8 +23,11 @@ const toast = (body: string) => toaster.toast({ title: "SweetSpot", body });
 // ----- the last outcome of each game's research (the backend's "research" event), shown on its card
 const outcomes = new Map<number, RS.Outcome>();
 // appid: a research of that game started, ended or was cancelled; null: proposals changed (deleted, discarded)
-const listeners = new Set<(appid: number | null) => void>();
-const changed = (appid: number | null = null) => listeners.forEach((f) => f(appid));
+const listeners = new Set<(appid: number | null, c: RS.Change) => void>();
+// every change of the research state; a write that succeeded says so (and gives the new state when it has it)
+const changed = (appid: number | null = null, c: RS.Change = {}) => listeners.forEach((f) => f(appid, c));
+/** For the bench: a change notified as the dialogs do */
+export const researchChanged = changed;
 export function researchEvent(appid: number, detail: string) {
   try {
     const o: RS.Outcome = JSON.parse(detail);
@@ -36,12 +39,12 @@ export function researchEvent(appid: number, detail: string) {
   changed(appid);
 }
 /** Redraws on every research change and calls on(appid) for it */
-function useResearchChanges(on: (appid: number | null) => void, deps: any[]) {
+function useResearchChanges(on: (appid: number | null, c: RS.Change) => void, deps: any[]) {
   const [, set] = useState(0);
   useEffect(() => {
-    const f = (a: number | null) => {
+    const f = (a: number | null, c: RS.Change) => {
       set((n) => n + 1);
-      on(a);
+      on(a, c);
     };
     listeners.add(f);
     return () => void listeners.delete(f);
@@ -404,7 +407,7 @@ export function ConsentModal({ version, readOnly, closeModal, onDone }: {
     toast(t("rs.toast.on" as any));
     closeModal?.();
     onDone?.();
-    changed(null);
+    changed(null, { mutated: true, state: RS.asSettings(r) });
   });
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
@@ -456,7 +459,8 @@ export function RevokeModal({ proposals, closeModal, onDone }: { proposals: numb
     setBusy(false);
     closeModal?.();
     onDone?.();
-    changed(null);
+    // turned off: the answer is the new state, unless proposals were deleted after it (then it is reread)
+    changed(null, { mutated: true, state: r.ok && !also ? RS.asSettings(r) : null });
   };
   const root = useFirstFocus();
   return (
@@ -484,7 +488,7 @@ async function doDelete() {
   if (r.ok) toast(t("rs.toast.deleted" as any, { n: r.games ?? 0 }));
   else if (r.failed?.length) toast(t("rs.toast.deleteFailed" as any, { ids: r.failed.join(", ") }));
   else toast(t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
-  changed(null);
+  changed(null, { mutated: true });
 }
 
 // ----- 23 and the per-game discard: Cancel takes the focus
@@ -535,7 +539,7 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
     } else {
       toast(t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
     }
-    changed(appid);
+    changed(appid, { mutated: true });
     onStarted?.();
   });
   return (
@@ -607,7 +611,7 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
       setBusy(true);
       await cancel(appid).catch(() => {});
       setBusy(false);
-      changed(appid);
+      changed(appid, { mutated: true });
       return reload();
     }
     if (id === "discard") {
@@ -617,7 +621,7 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
             const r = await discard(appid).catch(() => ({ ok: false, code: "error" }));
             toast(r.ok ? t("rs.toast.discarded" as any) : t("rs.toast.failed" as any, { error: (r as any).error || r.code || "" }));
             if (r.ok) outcomes.delete(appid);
-            changed(null);
+            changed(null, { mutated: true });
             reload();
           }} />
       );
@@ -638,6 +642,10 @@ export function AdvancedSettings() {
   const shown = useRef<RS.Settings | null>(null); // the state the card shows now (a failed refresh keeps it)
   shown.current = phase === "ready" ? s : null;
   const handOver = useRef(false); // the pad is on a row that is about to go: give it the first option once drawn
+  // after a write of this console the state shown is void until an answer confirms the new one; a later refresh (the
+  // second notice of the same write, a research event) never clears it
+  const stale = useRef(false);
+  const toWait = useRef(false); // the waiting row takes the pad when it is drawn (Retry pressed, or a write voided the card)
   // V5: opening used to render nothing until the backend answered, so an immediate DOWN left the section and the
   // card then appeared above the focus. Now a focusable row holds the place; the card comes only from this opening's
   // own answer (never one from before, never a late one), and an error or a backend that never answers ends in Retry.
@@ -653,10 +661,11 @@ export function AdvancedSettings() {
     const k = seq.current.begin(); // a slower, older answer never overwrites a newer one
     if (fresh) { setS(null); setPhase("loading"); }
     RS.withTimeout(getSettings(), RS.LOAD_TIMEOUT_MS)
-      .then((r) => { if (!seq.current.fresh(k)) return; if (onLeaving()) handOver.current = true; setS(r); setPhase("ready"); })
+      .then((r) => { if (!seq.current.fresh(k)) return; stale.current = false; if (onLeaving()) handOver.current = true; setS(r); setPhase("ready"); })
       .catch(() => {
         if (!seq.current.fresh(k)) return;
-        if (!fresh && shown.current) return; // a refresh that fails keeps the card it had (and the player's focus)
+        // a harmless refresh that fails keeps the card it had (and the player's focus); never one voided by a write
+        if (!fresh && shown.current && !stale.current) return;
         if (onLeaving()) handOver.current = true;
         setS(null);
         setPhase("failed");
@@ -670,15 +679,39 @@ export function AdvancedSettings() {
   };
   useEffect(() => {
     if (open) load(true); // every time it opens: never a running count, proposals or a notice from before
-    else seq.current.begin(); // closed: whatever is still on its way is dropped
+    else { seq.current.begin(); stale.current = false; toWait.current = false; handOver.current = false; } // closed: whatever is on its way is dropped
   }, [open]);
-  useResearchChanges(() => {
-    if (open) load(false); // a change while open: the card stays until the new state replaces it
+  // a write of this console changed the state: its own answer, when it carries the whole state, is the new state;
+  // otherwise nothing from before stays pressable: the waiting row (with the pad, if it was on the card) until the
+  // state is read again, Retry if that fails
+  const onCard = () => {
+    const m = root.current, d = m?.ownerDocument, a = d?.activeElement;
+    const at = (m?.querySelector(".gpfocus") as HTMLElement | null) ?? (a && m?.contains(a) ? (a as HTMLElement) : null);
+    return !!at?.closest(".aa-rs, .aa-rs-wait, .aa-rs-fail");
+  };
+  const invalidate = (state?: RS.Settings | null) => {
+    if (!open) { stale.current = false; return; } // closed: the next opening reads it anyway
+    if (state) {
+      seq.current.begin(); // any read still on its way is older than this answer
+      stale.current = false;
+      toWait.current = false; // the card comes back at once: no waiting row to give the pad to
+      if (onCard()) handOver.current = true; // the card is redrawn under the pad: its first option takes it
+      setS(state);
+      setPhase("ready");
+      return;
+    }
+    stale.current = true;
+    if (onCard()) toWait.current = true;
+    load(true);
+  };
+  useResearchChanges((_a, c) => {
+    if (!open) return;
+    if (c.mutated) invalidate(c.state);
+    else load(false); // an event: the card stays until the new state replaces it
   }, [open]);
   // the hand-over: decided when the answer arrived; once the card (or Retry) replaces that row, its first option takes
   // the focus, and keeps it for a moment if Steam re-picks a neighbour of the row that went away, unless the player
   // pressed something meanwhile. Otherwise nothing is focused for the player.
-  const toWait = useRef(false);
   useEffect(() => {
     const m = root.current, d = m?.ownerDocument;
     if (phase === "loading") {
@@ -709,8 +742,8 @@ export function AdvancedSettings() {
   const on = async (id: string) => {
     if (!s) return;
     if (id === "about") return showModal(<ConsentModal version={s.consent_version} readOnly />);
-    if (id === "turnOn") return showModal(<ConsentModal version={s.consent_version} onDone={() => load(false)} />);
-    if (id === "turnOff") return showModal(<RevokeModal proposals={s.proposals} onDone={() => load(false)} />);
+    if (id === "turnOn") return showModal(<ConsentModal version={s.consent_version} onDone={() => invalidate()} />);
+    if (id === "turnOff") return showModal(<RevokeModal proposals={s.proposals} onDone={() => invalidate()} />);
     if (id === "closeNotice") {
       // its answer is the state only for this opening: a newer load or a closed section drops it
       const k = seq.current.begin();
@@ -723,7 +756,7 @@ export function AdvancedSettings() {
         <ConfirmDelete title={t("rs.delete.title" as any)} body={t("rs.delete.body" as any, { n: s.proposals })}
           onOK={async () => {
             await doDelete();
-            load(false);
+            invalidate();
           }} />
       );
     }

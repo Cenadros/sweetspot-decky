@@ -3,6 +3,7 @@
 // window. The iframe has the viewport size under test.
 import { createElement as h, __begin, __effects } from "./stubs/react.js";
 import { ConsentModal, RevokeModal, PreviewModal, ConfirmDelete, AdvancedSettings, RS_CSS } from "./out/researchui.js";
+import * as RU from "./out/researchui.js"; // researchChanged, where it exists
 import { DialogButton } from "./stubs/decky-ui.js";
 import { t } from "./out/i18n/index.js";
 import { CSS } from "./out/index.js";
@@ -37,7 +38,20 @@ const PV = JSON.parse(Q.get("pv") || "null");
 // notice about the old test setting with &legacy=1
 const ADV = Q.get("adv") || "fast", LEGACY = Q.get("legacy") === "1";
 let nSettings = 0;
-const settings = (legacy) => ({ enabled: false, stale_consent: false, consent_version: 1, provider: "claude",
+const AFTER = Q.get("after") || "";
+const after = () => AFTER === "on" ? settings(false, true) : AFTER === "off" ? settings(false) : { ...settings(false), proposals: 0 };
+// the bench's dialogs: what each one does once its write succeeded (ConsentModal and RevokeModal: onDone, then the
+// change with their answer's state; ConfirmDelete: its own onOK, the real path)
+window.__afterWrite = async () => {
+  const m = window.__lastModal;
+  if (!m) return "no dialog";
+  if (AFTER === "del") { await m.props.onOK(); return "onOK"; }
+  m.props.onDone?.();
+  RU.researchChanged?.(null, { mutated: true, state: after() });
+  return "onDone";
+};
+window.__event = () => RU.researchChanged?.(1999907, {});
+const settings = (legacy, on = false) => ({ enabled: on, stale_consent: false, consent_version: 1, provider: "claude",
   provider_name: "Claude Code", provider_available: true, granted_at: null, runs: 0, running: 0, legacy_marker: legacy,
   legacy_notice: legacy, proposals: 2 });
 const later = (ms, v, fail) => new Promise((ok, no) => setTimeout(() => (fail ? no(new Error("bench")) : ok(v)), ms));
@@ -45,6 +59,19 @@ window.__api = (name, args) => {
   calls.push(name);
   if (name === "get_install_info") return Promise.resolve({ ludusavi: { present: true, entries: 10, licence: true } });
   // closing the notice answers the new state after a moment, or fails (&adv=closefail, then the reload fails too)
+  // a write that succeeds, then reads that fail (&adv=mut-fail), never answer (mut-hang), or fail once and then give
+  // the new state once the bench sets __readsOk (mut-recover); &after= the state the write leaves: on, off or del (proposals deleted)
+  if (/^mut-/.test(ADV)) {
+    if (name === "set_research") return later(50, { ok: true, ...after() });
+    if (name === "delete_research_results") return later(50, { ok: true, games: 2 });
+    if (name === "get_research_settings") {
+      const n = ++nSettings;
+      if (n === 1) return later(0, settings(false, AFTER === "off"));
+      if (ADV === "mut-fail") return later(200, null, true);
+      if (ADV === "mut-hang") return new Promise(() => {});
+      return window.__readsOk ? later(0, after()) : later(200, null, true); // mut-recover: fail until the bench lets them
+    }
+  }
   if (name === "close_research_notice") return ADV === "closefail" ? later(200, null, true) : later(200, settings(false));
   if (name === "get_research_settings") {
     const n = ++nSettings;
