@@ -2079,7 +2079,7 @@ type MeasureSessions = Omit<Sessions, "history" | "group" | "live" | "regress"> 
   history?: M.MeasureItem[];
   sids?: string[];
   regress?: (Regress & { goal?: string; target?: number }) | null;
-  group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number }) | null;
+  group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number; states?: Partial<Record<M.PerfState, number>> }) | null;
   live: (NonNullable<Sessions["live"]> & { warmup_min?: number; save_min?: number }) | null;
 };
 type MeasureEvidence = { appid?: number; goal?: string | null; fps?: number | null; observed?: M.Observed[] };
@@ -2279,6 +2279,7 @@ function MeasureTab({
       const ev = h.ev;
       const lines = M.useLines(h);
       const tgt = h.tgt ?? null;
+      const held = M.heldLine(h);
       return (
         <Focusable className="aa-m3" onCancelButton={goBack} onCancelActionDescription={t("m3.backHist")}>
           <DialogButton className="aa-secondary" preferredFocus onClick={goBack}>{t("m3.backHist")}</DialogButton>
@@ -2296,11 +2297,7 @@ function MeasureTab({
             {ev && (ev.fps.ok ? (
               <>
                 <Verdict tone="ok">{t("m3.v.valid")}</Verdict>
-                {h.reached != null && tgt ? (
-                  <Verdict tone={h.reached ? "ok" : "warn"}>
-                    {t(h.reached ? "m3.v.reached" : "m3.v.missed", { fps: dec(h.fps), tgt, pct })}
-                  </Verdict>
-                ) : null}
+                {held ? <Verdict tone={held.tone}>{t(held.key as any, { fps: dec(h.fps), tgt: tgt ?? 0, pct })}</Verdict> : null}
               </>
             ) : (
               <Verdict tone="no">{t("m3.v.invalid")}</Verdict>
@@ -2377,17 +2374,9 @@ function MeasureTab({
           <div className="aa-sub">{t("m3.sum.title")}</div>
           <div className="aa-note">{t("m3.sum.goal", { fps, min: grp.min })}</div>
           {(() => {
-            const r = grp.reached ?? 0;
-            const tone = M.reachTone(r, grp.n);
-            return (
-              <Verdict tone={tone === "ok" ? "ok" : "warn"}>
-                {tone === "ok"
-                  ? t("m3.reach.ok", { r, n: grp.n, pct })
-                  : tone === "some"
-                    ? t("m3.reach.some", { r, n: grp.n, m: grp.n - r })
-                    : t("m3.reach.none", { n: grp.n, pct })}
-              </Verdict>
-            );
+            const v = M.heldSummary(grp.states, grp.n);
+            const parts = v.parts.map((p) => t(p.key as any, { k: p.k })).join(" · ");
+            return <Verdict tone={v.tone}>{t(v.key as any, { r: grp.n, n: grp.n, pct, parts })}</Verdict>;
           })()}
           <div className="aa-m3-sum">
             <span>{t("m3.k.fps")}</span>

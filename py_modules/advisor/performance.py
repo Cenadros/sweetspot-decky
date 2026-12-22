@@ -97,28 +97,48 @@ def readings(raw: list, start: float = WARMUP_S) -> tuple[list, dict]:
     return out, left
 
 
+def _covers(rs: list) -> bool:
+    return len(rs) >= MIN_READINGS and rs[-1]["at"] - rs[0]["at"] >= MIN_SPAN_S
+
+
+def _look(rs: list, target) -> tuple:
+    """What averages alone say, whoever took them: (the median is there, few readings are poor)."""
+    there = bool(reached(_median([r["fps"] for r in rs]), target))
+    return there, there and sum(at_least(r["fps"], READING_PCT, target) for r in rs) >= READING_SHARE * len(rs) - _EPS
+
+
+def _disagree(rs: list, every: list, target) -> bool:
+    """The readings judged don't stand for the session: all of them together, or the other reader's by themselves, say
+    something else about the target. Then neither is believed, for good or for bad."""
+    rest = [r for r in every if r not in rs]
+    return _look(rs, target) != _look(every, target) \
+        or len(rest) >= MIN_READINGS and _look(rest, target) != _look(rs, target)
+
+
 def judge(raw: list, target, start: float = WARMUP_S, blocked: str | None = None, cap=None) -> dict:
     """The verdict on one session.
     blocked: why its readings can't be about one configuration (its limit or settings changed while playing...): what was
     measured is kept, nothing is concluded. cap: the FPS limit it ran with, if known.
-    → state    "unknown"   nothing can be said (reasons): also a short session, there but for one bad moment
+    → state    "unknown"   nothing can be said (reasons): also a short session, there but for one bad moment, or two
+                           readers that contradict each other
                "below"     the median misses the target, whatever else is known
                "unstable"  the median is there, the smoothness isn't
                "reached"   the median is there; the smoothness can't be told (another reader)
                "met"       both, measured
       reasons  what decided it, most telling first
+      (fps is the median of the readings judged; the session's own, over all of them, is its record's)
       fps, low (10th percentile of the readings' lowest half-second; only from a comparable source), poor (share of
       readings under READING_PCT), stable (True, False, None: unknown), source, n, span, left_out"""
     rs, left = readings(raw, start)
-    by: dict = {}
+    every, by = rs, {}
     for x in rs:
-        by[x["source"]] = by.get(x["source"], 0) + 1
-    # two readers in one session (gamescope didn't answer for a while): only one's readings, the comparable one if it
-    # has enough by itself, never both in one figure
-    source = max(by, key=lambda s: (s in SOURCES and by[s] >= MIN_READINGS, by[s], str(s))) if by else None
+        by.setdefault(x["source"], []).append(x)
+    # Two readers in one session (gamescope didn't answer for a while): judged by one's readings, the comparable one if it
+    # covers enough by itself, never both in one figure of lows. The other's must not say otherwise (_disagree)
+    source = max(by, key=lambda s: (s in SOURCES and _covers(by[s]), len(by[s]), str(s))) if by else None
     if len(by) > 1:
-        left["source"] = len(rs) - by[source]
-        rs = [x for x in rs if x["source"] == source]
+        rs = by[source]
+        left["source"] = len(every) - len(rs)
     out = {"state": "unknown", "reasons": [], "fps": None, "low": None, "poor": None, "stable": None, "source": source,
            "n": len(rs), "span": round(rs[-1]["at"] - rs[0]["at"]) if rs else 0, "left_out": left, "target": target}
     if rs:
@@ -133,7 +153,9 @@ def judge(raw: list, target, start: float = WARMUP_S, blocked: str | None = None
     if not _num(target) or target <= 0:
         out["reasons"].append("no_target")
         return out
-    if len(rs) < MIN_READINGS:
+    if len(by) > 1 and _disagree(rs, every, target):
+        out["reasons"].append("sources_disagree")
+    elif len(rs) < MIN_READINGS:
         out["reasons"].append("few_readings")
     elif rs[-1]["at"] - rs[0]["at"] < MIN_SPAN_S:
         out["reasons"].append("short_span")

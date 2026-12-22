@@ -130,10 +130,25 @@ def another_reader_leaves_stability_unknown():
 
 @test
 def two_readers_never_make_one_figure():
-    v = P.judge(play(60, 55, n=6) + play(30, 10, n=8, start=450, source="panel"), 60)
-    eq((v["state"], v["source"], v["n"], v["left_out"]), ("met", "gamescope", 6, {"source": 8}))
-    v = P.judge(play(60, 55, n=3) + play(60, 55, n=8, start=450, source="panel"), 60)
+    two = lambda a, b, **k: P.judge(a + b, 60, **k)
+    late = lambda f, lo, n, at=450: play(f, lo, n=n, start=at, source="panel")
+    v = two(play(60, 58, n=5), late(32, 24, 10, 390))  # the owner's review of #82, as reproduced
+    eq((v["state"], v["reasons"], v["fps"], v["stable"]), ("unknown", ["sources_disagree"], 60, None))
+    v = two(play(60, 55, n=6), late(30, 10, 8))
+    eq(v["reasons"], ["sources_disagree"])
+    v = two(play(60, 55, n=6), late(60, 10, 8))
+    eq((v["state"], v["source"], v["n"], v["low"], v["left_out"]), ("met", "gamescope", 6, 55, {"source": 8}),
+       "they agree; the other's lows are never looked at")
+    eq(two(play(40, 30, n=6), late(60, 60, 8))["state"], "unknown", "a miss the other doesn't see isn't one either")
+    eq(two(play(40, 30, n=6), late(41, 60, 8))["state"], "below", "both see it")
+    eq(two(play(60, 55, n=12), late(20, 5, 1, 630))["state"], "met", "one odd reading of thirteen")
+    eq(two(play(60, 55, n=12), late(20, 5, 2, 630))["state"], "unknown", "two: over a tenth of the session")
+    eq(two(play(60, 55, n=40), late(20, 5, 5, 1470))["state"], "unknown", "few of many, but enough to be believed by themselves")
+    v = two(play(60, 55, n=3), late(60, 55, 8))
     eq((v["state"], v["source"], v["n"]), ("reached", "panel", 8), "too few of the comparable ones")
+    v = two(play(60, 55, n=3), late(60, 55, 4))
+    eq(v["reasons"], ["few_readings"], "neither covers enough")
+    eq(two(play(60, 55, n=6), late(30, 10, 8), blocked="mixed")["reasons"], ["mixed"])
 
 
 # ------------------------------------------------------------------ what can't be about one configuration

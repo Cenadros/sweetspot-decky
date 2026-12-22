@@ -1937,6 +1937,7 @@ async def measure_view(p):
         grp = g["group"] or {}
         return {"echo": [g["appid"], g["goal"], g["fps"], e["appid"], e["goal"], e["fps"]],
                 "group": {k: grp.get(k) for k in ("n", "n_w", "n_cmp", "reached", "reach_pct", "n_hist", "fps", "w")},
+                "states": grp.get("states"), "perf": [(h.get("perf") or {}).get("state") for h in g["history"] if h["kind"] == "ses"],
                 "rows": [[h["kind"], h["at"], h.get("tgt"), h.get("reached"), h.get("legacy"),
                           ((h.get("ev") or {}).get("fps") or {}).get("ok"),
                           ((h.get("ev") or {}).get("power") or {}).get("why")] for h in g["history"]],
@@ -2011,7 +2012,7 @@ async def measure_view(p):
         for v in views:
             g = await p.get_sessions(x, *v) if v else await p.get_sessions(x)
             out_["|".join(map(str, v)) or "none"] = {"regress": g["regress"],
-                                                      "reached": (g["group"] or {}).get("reached")}
+                                                      "reached": ((g["group"] or {}).get("states") or {}).get("reached")}
         return out_
     out["regress"] = {
         "codex": await reg([ses_("1", "calidad", 60, 60.0, 15.0, "2026-12-20 18:00"),
@@ -2080,7 +2081,7 @@ async def measure_view(p):
     return out
 
 
-async def block01(p):
+async def block01(p, FILES):
     """Plan block 01 through the plugin: what sessions that hold, stutter, almost reach or can't say do to the
     recommendation, on a game nobody made a profile for. The power limit in force is the only thing faked besides the
     readings; nothing is ever applied by the plugin itself."""
@@ -2232,6 +2233,57 @@ async def block01(p):
         m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
         clean()
 
+        # The owner's review of #82, 1: gamescope well for two minutes, then Power Control's reader sees 32 of 60
+        def two(good, bad, n1=5, n2=10):
+            def f(ses):
+                ses["fps"][:] = [[good, good * 0.97, 8, 240 + 30 * i, "gamescope", 0] for i in range(n1)] + \
+                                [[bad, bad * 0.75, 8, 240 + 30 * (n1 + i), "panel", 0] for i in range(n2)]
+            return f
+        out["contradict"] = await play(edit=two(tg, tg * 32 / 60), n=2)
+        g = await p.get_sessions(a, goal, tg)
+        out["contradict_measure"] = {"fps": g["history"][0]["fps"], "reached": g["group"]["reached"],
+                                     "perf": g["group"]["perf"]["state"], "states": g["group"]["states"]}
+        clean()
+        out["agree"] = await play(edit=two(tg, tg), n=2)
+        clean()
+
+        # ... and 2: graphics nobody could read confirm nothing, whatever the readings say
+        real_gfx, f = m._gfx_now, FILES["JSON"]
+        aside = f.with_name("aside")
+        for name, gfx in (("gfx_unknown", {"state": "unknown"}), ("gfx_no_print", {"state": "confirmed"}),
+                          ("gfx_opaque", {"state": "opaque", "print": "aa"})):
+            m._gfx_now = lambda appid, goal_, x=gfx: dict(x)
+            r = await play(n=2)
+            out[name] = [r["perf"]["state"], r["verdict"], r["evidence"], (await p.get_sessions(a, goal, tg))["group"]["perf"]["state"]]
+            clean()
+        prints = iter("abcdefgh")
+        for _ in range(2):  # an opaque file that isn't the same one the second time
+            c = next(prints)
+            m._gfx_now = lambda appid, goal_, x=c: {"state": "opaque", "print": x}
+            r = await play()
+        out["gfx_opaque_changed"] = [r["perf"]["state"], r["verdict"], (await p.get_sessions(a, goal, tg))["group"]["perf"]["state"]]
+        m._gfx_now = real_gfx
+        clean()
+        try:
+            r = await play(edit=lambda s: aside.exists() or f.rename(aside))  # it goes away while playing
+            out["file_gone_midway"] = [r["perf"]["state"], r["perf"]["reasons"], r["verdict"]]
+            r = await play(n=2)  # and stays away: measured, and nothing is said of a configuration nobody saw
+            out["file_gone"] = [r["perf"]["state"], r["verdict"], r["evidence"], (await p.get_sessions(a, goal, tg))["group"]["perf"]["state"]]
+        finally:
+            if aside.exists():
+                aside.rename(f)
+        clean()
+        await play(n=2)
+        f.rename(aside)  # verified, and then the file goes away: not claimed while it isn't there
+        try:
+            ev = (await p.game_status(a))["eval"]["perf"]
+            out["file_gone_after"] = [ev["verdict"], ev["evidence"]]
+        finally:
+            aside.rename(f)
+        ev = (await p.game_status(a))["eval"]["perf"]
+        out["file_back"] = ev["verdict"]
+        clean()
+
         # Steam manages the power and the game's limit is the player's own: in force while it runs, gone when it closes
         old_read, on = m._som_get, {"w": 15}
         m._som_get = lambda prop="TdpLimit": on["w"] if prop == "TdpLimit" else {"TdpLimitMin": 3, "TdpLimitMax": 30}[prop]
@@ -2251,6 +2303,21 @@ async def block01(p):
                 clean()
         finally:
             m._som_get = old_read
+        m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
+
+        # The player moves Steam's slider in a game SweetSpot keeps no Steam profile of
+        kept = m._get_last(a).get("steam")
+        m._power_now = lambda appid, backend: {"source": "steam", "limit": None, "pending": False}
+        p_read, p._power_read = p._power_read, lambda: {"current": 15}
+        fake_session(p, a, tg, tg * 0.95, 60, 12)
+        m._set_last(a, steam=None)
+        await p.steam_written(a, json.dumps({"player": True, "watts": 15}))
+        same = list(p._sessions[a].get("varied") or [])
+        await p.steam_written(a, json.dumps({"player": True, "watts": 25}))
+        out["slider_untracked"] = [same, list(p._sessions[a].get("varied") or [])]
+        p._sessions.pop(a)
+        m._set_last(a, steam=kept)
+        p._power_read = p_read
         m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
 
         # A graphics raise offered by an earlier version, never applied: withdrawn, it leaves nothing to undo
@@ -2424,7 +2491,7 @@ async def trial_flow(p):
             ses["t0"] -= 10
             pl._sample_power({a})
             if i % 6 == 5:
-                await pl.add_fps(a, 40.0, 35.0, 60)
+                await pl.add_fps(a, 40.0, 35.0, 8, "gamescope")
             await asyncio.to_thread(pl._trial_tick, {a})
             if on_tick:
                 await on_tick(pl, i)
@@ -2600,7 +2667,7 @@ async def run():
     res["u2_review"] = await u2_review(p)
     res["context_changes"] = await context_changes(p)
     res["measure_view"] = await measure_view(p)
-    res["block01"] = await block01(p)
+    res["block01"] = await block01(p, FILES)
     res["trial_flow"] = await trial_flow(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res

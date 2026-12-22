@@ -2008,8 +2008,8 @@ def _timeline(appid: int, sessions: list) -> list:
         goal = _rec_goal(r)
         it["gk"] = goal  # the priority it counts at in Measure's summary (None: attributed to none)
         it["tgt"] = None if r.get("mixed") else _rec_target(r, goal)
-        it["reached"] = None if r.get("warm") else evidence.reached(r.get("fps"), it["tgt"])
         it["perf"] = performance.verdict(r, it["tgt"])
+        it["reached"] = None if r.get("warm") else evidence.held(r, it["tgt"])  # smoothness included (block 01)
         it["legacy"] = "ctx0" not in r  # recorded before U2: no context saved with it
         fv = (it.get("ev") or {}).get("fps") or {}
         if it["legacy"] and it.get("ev"):
@@ -2078,7 +2078,8 @@ def _session_group(sessions: list, goal: str, fps: int) -> dict:
             # block U2.1: who enters each average and the target reached, counted apart from a valid measurement
             "n_w": sum(1 for r in rows if isinstance(r.get("w"), (int, float))),
             "n_cmp": sum(1 for r in rows if _power_ok(r)),
-            "reached": sum(1 for r in rows if evidence.reached(r.get("fps"), int(fps))),
+            "reached": sum(1 for r in rows if evidence.held(r, int(fps))),
+            "states": {s: sum(1 for r in rows if performance.verdict(r, int(fps))["state"] == s) for s in performance.STATES},
             "reach_pct": evidence.REACHED_PCT,
             # block 01: what they say together about holding the target, smoothness included (docs/EVIDENCE.md)
             "perf": _group_perf(rows, int(fps)),
@@ -3359,9 +3360,12 @@ def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
                 out["gfx"] = dict(v["gfx"])
             if v.get("watts"):
                 out["watts"] = _scale_watts(v["watts"], s, stop)
-                back = [w for w in (_scale_watts(x, s, stop) for x in v.get("lowered") or []) if w > out["watts"]]
-                if back:  # what it was lowered from, in the same proportion: the way back if it doesn't hold here
-                    out["lowered"], out["spent"] = back, "watts"
+                if v.get("lowered"):
+                    # what it was lowered from, in the same proportion: the way back if it doesn't hold here. At least a
+                    # step up, that rounding may have eaten
+                    top = max(_scale_watts(v["lowered"][-1], s, stop), out["watts"] + _tdp_step())
+                    if (top := min(top, device.detect()["tdp_range"][1])) > out["watts"]:
+                        out["lowered"], out["spent"] = [top], "watts"
             if v.get("build"):
                 out["build"] = v["build"]
             break
@@ -3851,8 +3855,9 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
         now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": last_w,
             "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_now(appid, backend),
             "gfx": _gfx_now(appid, goal)}}, plug=False)
-        if now is None:
-            return None, "power_unknown"  # Power Control's limit, not looked at since the game was last closed
+        if now is None:  # its settings can't be read (or the file isn't there), or Power Control's limit hasn't been
+            # looked at since the game was last closed
+            return None, "graphics_unknown" if not _gfx_now(appid, goal).get("print") else "power_unknown"
         same = [r for r in judged if evidence.same_config(r)
                 and evidence.same_config(r, plug=False) == now]
         if same:  # on battery and plugged in don't confirm each other: the way it was last played
@@ -5966,8 +5971,6 @@ class Plugin:
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Trial {appid}: {e}")
         if d.get("player"):
-            if not (_get_last(appid) or {}).get("steam"):
-                return True  # a profile SweetSpot doesn't keep
             ses = getattr(self, "_sessions", {}).get(appid)
             if ses is not None:
                 if d.get("off"):
@@ -5977,6 +5980,8 @@ class Plugin:
                             ses["varied"].append(k)
                 if d.get("watts") is not None:  # Steam's power limit moved by the player, SweetSpot's or not
                     self._note_ctx(appid, steam_watts=d["watts"])
+            if not (_get_last(appid) or {}).get("steam"):
+                return True  # a profile SweetSpot doesn't keep: the session knows it changed, nothing else does
             if not self._som_mine(appid):
                 d.pop("watts", None)  # the power limit isn't SweetSpot's here (Power Control, or none of its own)
             if d.get("watts") is None and d.get("fps") is None:
@@ -6141,6 +6146,7 @@ class Plugin:
         if pw.get("limit") is None and not pw.get("pending") and pw.get("source") in ("steam", "helper"):
             try:
                 c["watts_on"] = self._power_read().get("current")
+                self._note_ctx(appid, steam_watts=c["watts_on"])  # (what a later change of the player's is told from)
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Power in force {appid}: {e}")
         return c

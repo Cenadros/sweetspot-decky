@@ -13,19 +13,21 @@ Block 01 changes what SweetSpot knows. This page is what the interface could say
 | The offer to raise the limit back | the text for a power-limited game, untrue here | "With the lower limit, your last two sessions didn't hold {fps} FPS steadily…" |
 | The offer to undo a graphics raise | "it didn't reach {fps} FPS and the GPU was maxed out", untrue here | "With better graphics, your last two sessions didn't hold {fps} FPS steadily…" |
 | "reaches {n}" in the state's line | under 95 % of the target | under 98 %, as "Goal not reached" |
+| Measure, summary | "Target reached in {r} of {n} sessions" by the median alone | the same only if all held it smoothly; else how many of each: "Target, in 3 sessions: reached in 1 · not steady in 1 · can't tell in 1" |
+| Measure, a session | "Target reached" by the median alone | the same only if smooth; else "The median is at the target, but it wasn't steady" / "but how steady it was isn't known" / "It can't be told whether it held the target" |
+| Measure, a row | nothing about stutter | "Not steady ({fps} of {tgt})", where "Didn't reach the target" goes |
 | Measure's margin | 97 % | 98 % (the number comes from the backend) |
 
 The new texts are new wording in approved places: **to be validated with the rest.**
 
 ## Not shown yet
 
-`get_sessions` already gives each session's `perf` and the group's (`group.perf`). Today Measure can say "Target reached"
-in green about a session that stuttered: true about its median, and misleading.
+Measure no longer says "Target reached" of a session that stuttered or can't be judged. With today's lines it can't say
+why; `get_sessions` already gives it (`perf.reasons`, `group.perf`).
 
-1. **Measure, summary.** One line under the target's: "Smooth in 3 of 4 sessions", "Stutters in 2 of 4: some moments fall
-   under 48 FPS", or "I can't tell how smooth it was: {why}". Green needs both lines.
-2. **Measure, a session's detail.** "Low FPS" says what it is: "Slowest half-seconds · 53". With Power Control's readings,
-   "not comparable" instead of a number. A second verdict line: smooth, stutters or not known.
+1. **Why.** "Stutters: some moments fall under 48 FPS", "two readers disagreed", "it was played before this was measured".
+2. **"Low FPS" says what it is**: "Slowest half-seconds · 53". With Power Control's readings, "not comparable" instead of
+   a number.
 3. **"Applied · not checked" with sessions played.** Say what's missing: "two sessions so far, and one stuttered". With
    Power Control, "open SweetSpot once while you play, so I know the limit".
 4. **"Unstable" as a state of its own?** Now such a game stays "Applied · not checked". Block 02 lists it among the

@@ -214,7 +214,7 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
     out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
-               reached=[reached(a["fps"], a["target"]), reached(b["fps"], b["target"])])
+               reached=[held(a), held(b)])
     return out
 
 
@@ -242,6 +242,12 @@ def _power_seen(rec: dict):
     return None if limit is None and src in ("steam", "helper") else [src, limit]
 
 
+def held(rec: dict, target=None) -> bool | None:
+    """The session held its target, smoothness included (True), missed it (False), or neither can be said (None): what
+    Measure calls "reached"."""
+    return {"met": True, "below": False}.get(performance.verdict(rec, target)["state"])
+
+
 def perf_block(rec: dict) -> str | None:
     """Why a session's readings can't be about one configuration, or None: what it's played at, its power limit or its
     graphics changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither, and
@@ -262,6 +268,8 @@ def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None
     plug, build: plugged in or not, and the game's version, count too."""
     c = rec.get("ctx0") or {}
     fl, g, pw = c.get("fps_limit") or {}, c.get("gfx") or {}, _power_seen(rec)
+    if g.get("state") not in ("confirmed", "opaque") or not g.get("print"):
+        return None  # nobody knows what graphics it was played with: it was measured, and it confirms no other
     if pw is None or fl.get("source") == "pending" or plug and "plugged" in _changed(rec, ("plugged",)):
         return None
     return [rec.get("build") if build else None, c.get("goal"), c.get("target"), fl.get("value"),

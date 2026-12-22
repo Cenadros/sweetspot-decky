@@ -92,12 +92,16 @@ the session or of the reading, and is never called one. Power Control's comes at
 | `unstable` | the median is there, but over 10 % of the readings are under 95 % of the target, or the 10th percentile of the slowest half-seconds is under 80 % | 57 · 48 |
 | `met` | median and stability, both measured | |
 | `reached` | the median is there; stability can't be told (Power Control's readings or sessions from before this block) | |
-| `unknown` | too few readings, a short session with one bad moment, or something changed while playing: target, priority, FPS limit, **power limit**, graphics, or it isn't known that they didn't | |
+| `unknown` | too few readings, a short session with one bad moment, two readers that contradict each other, or something changed while playing: target, priority, FPS limit, **power limit**, graphics, or it isn't known that they didn't | |
 
 - With fewer than ten readings, one bad moment (a loading screen) is a tenth of the session or more: it proves neither
   that the game is smooth nor that it isn't. Such a session says nothing (`unknown`, `one_dip`). Two are `unstable`.
 - A freeze counts for as long as it lasts within the reading: the half-seconds with no frame are the late frame's, also
   when it's still frozen at the end.
+- **Two readers in one session** (gamescope stops answering for a while): it's judged by gamescope's readings if they
+  cover enough by themselves, and lows are never mixed. But the others must not say otherwise: if all of them together,
+  or the other reader's five or more by themselves, disagree about the median or the share of poor readings, the session
+  says nothing (`sources_disagree`), neither held nor missed. The session's own FPS stays the median of all of them.
 - `fps`, `stable`, `poor`, `low`, `source`, `n`, `span` and what was left out and why go with the verdict, in the
   session's record (`perf`). Unknown is never read as fine.
 - A session that ends before five readings past the warm-up keeps what was read, marked `warm`: listed as history
@@ -107,8 +111,10 @@ the session or of the reading, and is never called one. Power Control's comes at
   never says so.
 - **Two sessions that agree, played the same way** (`evidence.same_config`: build, target, FPS limit, power limit,
   graphics, plugged in or not) decide the game's state: both `met`, the goal is met; both `below`, it's missed. Anything
-  else says what's missing (`stability_unknown`, `unstable`, `not_enough_sessions`, `power_unknown`).
-- **What isn't known matches nothing, not even itself.** Power Control's limit is known only if SweetSpot's panel was
+  else says what's missing (`stability_unknown`, `unstable`, `not_enough_sessions`, `power_unknown`, `graphics_unknown`).
+- **What isn't known matches nothing, not even itself.** Graphics count as known when SweetSpot reads their values, or
+  when it can't interpret the file but it's the very same one (its fingerprint). With no file, or one that went away, the
+  session keeps its own verdict and confirms no other: such a game stays "Applied · not checked". Power Control's limit is known only if SweetSpot's panel was
   opened at some point of the session; its Auto-TDP is a way of playing of its own. When SweetSpot knows of no limit
   of the game's own (none, or one the player set in Steam), the watts in force while it ran count (`watts_on`), and the
   state goes by the ones it was last played with. A session plugged in or out half way is of neither kind. So with Power Control
@@ -183,7 +189,7 @@ for the power comparison trial (U2.2 and U2.3).
 The read contracts grew without losing a field:
 
 - `get_sessions(appid, goal, fps)` echoes `appid`, `goal` and `fps`; `group` adds `n_w` (sessions with APU watts),
-  `n_cmp` (sessions whose power use can be compared), `reached` (sessions at 98 % of the target or more, counted
+  `n_cmp` (sessions whose power use can be compared), `reached` (since block 01, sessions that held the target smoothly; `states` counts each verdict; counted
   apart from a valid measurement), `reach_pct` and `n_hist` (history-only sessions, in no average); each history
   session adds `sid` (its identity, `evidence.sid`/`sids`: the time is only to the minute), `ev` (`evidence.assess`,
   fresh), `gk` and `tgt` (the priority and target it counts at), `reached` and `legacy` (recorded before U2). An older

@@ -783,17 +783,19 @@ def measure_reads_each_view_with_its_own_evidence():
             eq(ech[:3], ech[3:], f"{tag} {name}: both answers for the same view")
         eq((q["clean"]["group"]["n"], q["clean"]["rows"], q["clean"]["observed"]), (0, [], []), tag)
         r = q["readable"]
-        eq(r["group"], {"n": 3, "n_w": 3, "n_cmp": 2, "reached": 3, "reach_pct": 98, "n_hist": 1, "fps": 59.3,
+        eq(r["group"], {"n": 3, "n_w": 3, "n_cmp": 2, "reached": 0, "reach_pct": 98, "n_hist": 1, "fps": 59.3,
                         "w": 14.6}, tag)
+        eq((r["states"], r["perf"][:3]), ({"unknown": 0, "below": 0, "unstable": 0, "reached": 3, "met": 0},
+                                          ["reached"] * 3), tag + ": from before block 01: at the target, smoothness unknown")
         eq(r["observed"], [["2026-12-21 17:05", "2026-12-21 19:40", [15, 13], [15.1, 13.9], [52, 51], -1.2, -8,
                             "high"]], tag)
         eq([x[6] for x in r["rows"]], [None, None, "changed:plugged", "mixed"], tag)
         eq([x[5] for x in r["rows"]], [True, True, True, False], tag + ": valid measurement")
-        eq([x[3] for x in r["rows"]], [True, True, True, None], tag + ": reached, apart")
+        eq([x[3] for x in r["rows"]], [None] * 4, tag + ": never said to have been reached")
         eq((q["other_target"]["group"]["n"], q["other_target"]["observed"]), (0, []), tag)
         lg = q["legacy"]
         eq((lg["group"]["n"], lg["group"]["reached"], [x[3] for x in lg["rows"]], [x[4] for x in lg["rows"]]),
-           (3, 2, [True, False, True], [True, True, True]), tag + ": older sessions")
+           (3, 0, [None, False, None], [True, True, True]), tag + ": older sessions: a miss is a miss")
         eq([(x[5], x[6]) for x in lg["rows"]], [(True, "changed:unknown")] * 3,
            tag + ": an older session counts for FPS and says its context (and reading counts) weren't saved")
         eq(q["no_profile"]["observed"], [], tag)
@@ -1027,6 +1029,34 @@ def what_the_blind_review_of_block_01_found():
         eq(r[1]["new"], first, tag + ": the raise goes back")
         assert r[1]["no_raise"] == first and r[2]["new"] != first, (tag, r)
         assert r[4]["new"] is None or r[4]["new"][0] not in r[3]["no_raise"], (tag, r)
+
+
+@test
+def readers_that_contradict_each_other_prove_nothing():
+    """Owner's review of #82, 1. Two sessions, graphics and power confirmed: 5 readings of gamescope's at the target, then
+    10 of Power Control's at 32 of 60. The session's own median stays the one of everything."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        x = q["contradict"]
+        eq((x["perf"]["state"], x["perf"]["reasons"], x["verdict"], x["watts"], x["new"], x["kinds"]),
+           ("unknown", ["sources_disagree"], None, None, None, []), tag)
+        m = q["contradict_measure"]
+        eq((abs(m["fps"] - q["target"] * 32 / 60) < 0.1, m["reached"], m["perf"], m["states"]["unknown"]), (True, 0, "unknown", 2), tag + ": Measure says the same")
+        eq((q["agree"]["perf"]["state"], q["agree"]["verdict"]), ("met", "meets"), tag + ": two that agree still serve")
+
+
+@test
+def graphics_nobody_saw_confirm_no_other_session():
+    """Owner's review of #82, 2."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        for name in ("gfx_unknown", "gfx_no_print", "file_gone"):
+            eq(q[name], ["met", None, "graphics_unknown", "met"], f"{tag} {name}: measured, never verified")
+        eq(q["gfx_opaque"], ["met", "meets", None, "verified"], tag + ": a file it can't read, but the very same one")
+        eq(q["gfx_opaque_changed"], ["met", None, "met"], tag + ": another content")
+        eq(q["file_gone_midway"], ["unknown", ["changed:gfx"], None], tag)
+        eq((q["file_gone_after"], q["file_back"]), ([None, "graphics_unknown"], "meets"), tag)
+        eq(q["slider_untracked"], [[], ["steam_watts"]], tag)
 
 
 @test

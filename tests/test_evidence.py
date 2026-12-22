@@ -113,7 +113,9 @@ def comparison_is_traceable_and_abstains_on_doubt():
     c = E.compare(a, b)
     eq((c["comparable"], c["confidence"], c["delta_w"], c["delta_fps"], c["trace"]["a"], c["trace"]["b"]),
        (True, "high", -1.0, 0.5, "A", "B"))
-    eq(c["reached"], [True, True])
+    eq(c["reached"], [None, None], "at the target, and nothing says how smoothly")
+    met = {"perf": {"state": "met"}}
+    eq(E.compare({**a, **met}, {**b, "perf": {"state": "below"}})["reached"], [True, False])
     c = E.compare(a, rec(at="B", ctx_both_target=60, ctx_both_fps_limit={"value": 60, "source": "confirmed"},
                          target=60))
     assert not c["comparable"] and "differs:target" in c["why"], c
@@ -240,6 +242,12 @@ def the_same_way_of_playing_must_be_known():
         eq((k(r), k(r, plug=False) is None), (None, False), "plugged in half way: of neither kind")
     assert k(rec(build="2")) != k(rec()) and k(rec(build="2"), build=False) == k(rec(), build=False)
     eq(k({"fps": 40}), None, "from before: not known how")
+    for g in ({}, None, {"state": "unknown"}, {"state": "unknown", "print": "x"}, {"state": "confirmed"}, {"state": "opaque", "print": None}):
+        r = rec(ctx_both_gfx=g)
+        eq((k(r), E.perf_block(r)), (None, None), f"{g}: measured, comparable to nothing")
+    o = rec(ctx_both_gfx={"state": "opaque", "print": "x"})
+    assert k(o) and k(o) != k(rec(ctx_both_gfx={"state": "opaque", "print": "y"}))
+    eq([E.held(rec(perf={"state": s})) for s in ("met", "below", "unstable", "reached", "unknown")], [True, False, None, None, None])
 
 
 def run():

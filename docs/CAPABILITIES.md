@@ -103,7 +103,7 @@ Per component SweetSpot can change (graphics, power limit, FPS limit):
 - **`verdict` is decided by block 01** (`performance.goal`, docs/EVIDENCE.md, "The performance verdict"): the last two
   sessions played as the game is set up now agree that it holds its target smoothly (`meets`) or that it doesn't reach
   it (`misses`). Otherwise it's `null`, `evidence` says what's missing (`no_session_yet`, `not_enough_sessions`,
-  `unstable`, `stability_unknown`, `power_unknown`), and the state stays "Applied · not checked". One session never makes a game
+  `unstable`, `stability_unknown`, `power_unknown`, `graphics_unknown`), and the state stays "Applied · not checked". One session never makes a game
   optimized.
 - Accepted by the owner: until block 01 landed, no game showed "Optimized" or "Goal not reached"; the screens with them
   show where U1 left room for that evidence. **During U1 no text promises an automatic check** that doesn't exist

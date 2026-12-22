@@ -484,6 +484,9 @@ def fps_target_per_game_and_stops():
     main.TUNE_FILE.write_text(main.json.dumps({"8": {"equilibrado@60": {"watts": 20, "lowered": [25]}}}))
     got = main._tune_get(8, "equilibrado", 45)
     eq((got["watts"], got["spent"], got["lowered"][0] > got["watts"]), (16, "watts", True), "inherited with its way back")
+    main.TUNE_FILE.write_text(main.json.dumps({"8": {"equilibrado@60": {"watts": 13, "lowered": [17, 15]}}}))
+    got = main._tune_get(8, "equilibrado", 40)
+    eq((got["watts"], got["lowered"]), (12, [14]), "15 and 13 round to the same watts at 40: a step up all the same")
     main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado@60": {"watts": 20, "gfx": {"a": "1"}},
                                                      "equilibrado@40": {"cpu_limited": {"label": "x"}}}}))
     main._update_tune(7, "equilibrado", lambda gt: gt.update(settled=True))

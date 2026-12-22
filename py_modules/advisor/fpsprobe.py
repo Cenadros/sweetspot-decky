@@ -144,6 +144,7 @@ def measure(appid, seconds):
     except (OSError, ConnectionError, struct.error) as e:
         if not frames:
             return {"error": str(e)}
+        end = 0.0  # gamescope went away, not the game: nothing after it is a freeze
     finally:
         conn.s.close()
     # Drop whatever arrived before the first complete answer (the first value may be stale)
