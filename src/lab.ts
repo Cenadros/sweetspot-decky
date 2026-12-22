@@ -34,9 +34,18 @@ async function panelFps(seconds: number): Promise<number[]> {
   return out;
 }
 
-/** FPS every half second for `seconds`. */
-export async function fpsWindows(appid: number, seconds: number): Promise<number[]> {
+/** One FPS reading: the average and the slowest of its half-second windows, how many it had, and whose they are. The
+ * slowest half-second isn't a "1 % low", and Power Control's come at another grain: the backend only judges the
+ * smoothness of gamescope's own (py_modules/advisor/performance.py). */
+export type Reading = { avg: number; low: number; n: number; source: "gamescope" | "panel" };
+/** null with fewer than four windows: too little to stand for the moment. */
+export function toReading(windows: number[], source: Reading["source"]): Reading | null {
+  const f = windows.filter((x) => Number.isFinite(x) && x > 0);
+  if (f.length < 4) return null;
+  return { avg: f.reduce((a, b) => a + b, 0) / f.length, low: Math.min(...f), n: f.length, source };
+}
+export async function readFps(appid: number, seconds: number): Promise<Reading | null> {
   const r = await probeFps(appid, seconds);
-  if (r && !r.error) return r.windows ?? [];
-  return panelFps(seconds);
+  if (r && !r.error) return toReading(r.windows ?? [], "gamescope");
+  return toReading(await panelFps(seconds), "panel");
 }

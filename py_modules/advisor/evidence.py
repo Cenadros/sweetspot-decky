@@ -13,12 +13,12 @@ capability only loses that use (docs/EVIDENCE.md):
 A reason is always given when a use is refused; unknown is never read as fine.
 """
 
-from .learn import REACHED  # one rule for "the target was reached" (learn.py)
+from . import performance  # one rule for "the target was reached", and for how smoothly (performance.py)
 
 MIN_MIN = 5            # minutes played: shorter sessions say little
 MIN_FPS_SAMPLES = 5    # FPS readings
 MIN_APU_SAMPLES = 10   # APU power readings: below this the average isn't telemetry, it's a guess
-REACHED_PCT = round(REACHED * 100)  # shown to the player as the margin ("97 % of the target or more")
+REACHED_PCT = round(performance.MEDIAN_PCT * 100)  # shown to the player as the margin ("98 % of the target or more")
 SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx")  # what must not change for energy
 GFX_KEYS = ("goal", "target", "fps_limit", "gfx")  # what must not change to learn graphics (power, plug don't)
 
@@ -34,6 +34,8 @@ def fps_ok(rec: dict) -> tuple[bool, str | None]:
         return False, "short"
     if (rec.get("fps_n") if rec.get("fps_n") is not None else MIN_FPS_SAMPLES) < MIN_FPS_SAMPLES:
         return False, "few_samples"
+    if rec.get("warm"):
+        return False, "few_samples"  # its readings are the warm-up's: menus and loading, not the game
     if rec.get("fps") is None:
         return False, "no_fps"
     if not rec.get("target"):
@@ -212,16 +214,32 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
     out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
-               reached=[a["fps"] >= a["target"] * REACHED, b["fps"] >= b["target"] * REACHED])
+               reached=[reached(a["fps"], a["target"]), reached(b["fps"], b["target"])])
     return out
 
 
 def reached(fps, target) -> bool | None:
-    """The target reached (97 % or more, learn.REACHED), apart from whether the measurement is valid. None when
-    either is unknown."""
-    if not isinstance(fps, (int, float)) or not target:
-        return None
-    return fps >= target * REACHED
+    """The target reached (performance.MEDIAN_PCT or more), apart from whether the measurement is valid and from how
+    smooth it was. None when either is unknown."""
+    return performance.reached(fps, target)
+
+
+def perf_block(rec: dict) -> str | None:
+    """Why a session's readings can't be about one configuration, or None: what it's played at, its power limit or its
+    graphics changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither.)"""
+    if rec.get("mixed"):
+        return "mixed"
+    ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx"))
+    return "changed:" + ",".join(ch) if ch else None
+
+
+def same_config(rec: dict, plug: bool = True) -> list:
+    """What two sessions must share for their FPS to say the same thing twice, power limit and graphics included.
+    A plain list, to be kept with what was learned. plug: plugged in or not counts too."""
+    c = rec.get("ctx0") or {}
+    fl, pw, g = c.get("fps_limit") or {}, c.get("power") or {}, c.get("gfx") or {}
+    return [rec.get("build"), c.get("goal"), c.get("target"), fl.get("value"), c.get("plugged") if plug else None,
+            pw.get("source"), pw.get("limit"), g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id")]
 
 
 def sid(rec: dict) -> str:

@@ -27,6 +27,30 @@ the game's own (templates, copies, directory order) and writing several files al
 covers native games without a prefix, decoys and links, shortcuts and which bundled profile they may use (docs/design/u4). `python3 tests/test_local_names.py`
 covers settings files, copies and saved games named in other languages. Findings: docs/AUDITORIA_INSTALACION_LIMPIA.es.md, "Verificación en consola".
 
+## Automated: the performance verdict (block 01)
+
+`python3 tests/test_performance.py` checks the pure module at 30, 40, 45, 60, 90 and 120 FPS: every threshold exactly at
+its edge and just under, empty and broken readings, two readers, sleeping, changes while playing. `tests/test_learn.py`
+covers what the votes decide, and `tests/test_clean_install.py` ("block01" in `tests/clean_env.py`) the same through the
+whole plugin on a game without a profile. No game, no process and no real data.
+
+## Block 01: physical validation (pending)
+
+Nothing here has run on a device. Each row needs the owner's authorisation, the CSV template
+(docs/validacion_optimizacion.csv.example) and two sessions at least.
+
+| # | What | How | Holds if |
+|---|---|---|---|
+| P1 | The slowest half-second is comparable between runs | The same scene twice, nothing changed, gamescope's reader | both sessions' `low` within 10 % of each other |
+| P2 | A good session is `met` | A game known to hold its target, 15 min past the menus | `met` twice; the state turns "Optimized" |
+| P3 | A stutter is seen, not made up | A scene that stutters to the eye, and one that doesn't | `unstable` only in the first |
+| P4 | A loading screen or a fast travel doesn't sink a good session | 20 min with several | still `met`; note `poor` and `low` |
+| P5 | Fewer watts that don't hold come back | Accept the saving, play twice where it doesn't hold | the limit goes back, and isn't offered again |
+| P6 | Suspending mid-game | Suspend 10 min, play 10 more | the minute after waking left out; a verdict with what's left |
+| P7 | Power Control's reader | gamescope's reader unavailable | `reached` at most; nothing spent |
+| P8 | Cost of the readings | with and without the plugin | no difference beyond noise |
+| P9 | Steam Deck LCD at 30 and 40 | as P2 | its own results; none taken from the Ally X |
+
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |
 |---|---|---|---|

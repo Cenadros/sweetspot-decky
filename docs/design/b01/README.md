@@ -1,0 +1,35 @@
+# Block 01 · What the panel says about smoothness
+
+**Status: proposal. Nothing here is built.** It needs the usual round first: screens, blind review, the owner's word.
+
+Block 01 changes what SweetSpot knows. This page is what the interface could say with it, and what already changed.
+
+## Already changed (same cards, same layout)
+
+| Where | Before | Now |
+|---|---|---|
+| Game state, list, library label, launch notice | never "Optimized" nor "Goal not reached" | both, with two sessions that agree. Their screens were approved in U1 (3, 4 and 5) |
+| The note after a miss with no clear cause | "The processor limits it" | "Cause not known yet", and why it can't tell |
+| The offer to raise the limit back | the text for a power-limited game, untrue here | "With the lower limit, your last two sessions didn't hold {fps} FPS steadily…" |
+| Measure's margin | 97 % | 98 % (the number comes from the backend) |
+
+The three texts are new wording in approved places: **to be validated with the rest.**
+
+## Not shown yet
+
+`get_sessions` already gives each session's `perf` and the group's (`group.perf`). Today Measure can say "Target reached"
+in green about a session that stuttered: true about its median, and misleading.
+
+1. **Measure, summary.** One line under the target's: "Smooth in 3 of 4 sessions", "Stutters in 2 of 4: some moments fall
+   under 48 FPS", or "I can't tell how smooth it was: {why}". Green needs both lines.
+2. **Measure, a session's detail.** "Low FPS" says what it is: "Slowest half-seconds · 53". With Power Control's readings,
+   "not comparable" instead of a number. A second verdict line: smooth, stutters or not known.
+3. **"Applied · not checked" with sessions played.** Say what's missing: "two sessions so far, and one stuttered".
+4. **"Unstable" as a state of its own?** Now such a game stays "Applied · not checked". Block 02 lists it among the
+   evidence states, so the proposal is to decide it there, once.
+
+## Questions for the owner
+
+- Does "slowest half-seconds" read well, or "worst moments"?
+- Should a game that reaches its target but stutters be offered anything? Today: nothing, and nothing is spent.
+- Between 90 % and 98 % of the target nothing is offered (55 of 60). Should it be, once block 09 has real numbers?

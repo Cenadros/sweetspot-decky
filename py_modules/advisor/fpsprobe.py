@@ -89,6 +89,18 @@ def _bind(conn):
     return True
 
 
+def windows_of(frames):
+    """The FPS of each whole half-second: [(when it arrived, how long it took in ns)] → [FPS]. What's left at the end
+    (a few frames) isn't one: a single slow frame there would read as the slowest half-second of the session."""
+    out, t0 = [], frames[0][0] if frames else 0
+    while frames and t0 + WINDOW_S <= frames[-1][0]:
+        w = [ft for t, ft in frames if t0 <= t < t0 + WINDOW_S]
+        if w and sum(w):
+            out.append(round(len(w) * 1e9 / sum(w), 1))
+        t0 += WINDOW_S
+    return out
+
+
 def measure(appid, seconds):
     rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     paths = sorted(p for p in glob.glob(os.path.join(rt, "gamescope-[0-9]*")) if not p.endswith((".lock", "-ei")))
@@ -136,12 +148,7 @@ def measure(appid, seconds):
     worst = sorted((ft for _, ft in frames), reverse=True)
     k = max(1, len(worst) // 100)                       # slowest 1% of frames
     low = 1e9 / (sum(worst[:k]) / k) if worst[0] else None
-    windows, t0 = [], frames[0][0]
-    while t0 < frames[-1][0]:
-        w = [ft for t, ft in frames if t0 <= t < t0 + WINDOW_S]
-        if w and sum(w):
-            windows.append(round(len(w) * 1e9 / sum(w), 1))
-        t0 += WINDOW_S
+    windows = windows_of(frames)
     return {"fps": round(fps, 1) if fps else None, "low": round(low, 1) if low else None,
             "frames": len(frames), "windows": windows}
 

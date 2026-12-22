@@ -128,6 +128,15 @@ Fase intermedia decidida tras 00: corrige antes de U1 los defectos que afectan a
 
 **Salida** · pruebas unitarias en 30, 40, 45, 60, 90 y 120 FPS, incluidos límites exactos, nulos y ventanas vacías. Ninguna regresión se convierte en ahorro.
 
+**Estado (23-dic-2026)** · hecho en simulación: `performance.py` y su integración en aprendizaje, Medir, estado del juego y aviso durante la partida ([EVIDENCE.md](EVIDENCE.md#the-performance-verdict-block-01)). Los siete casos de la tabla pasan en los dos dispositivos simulados. **Sin validar en consola**: los casos físicos están en [TESTING.md](TESTING.md#block-01-physical-validation-pending). Diferencias y decisiones:
+
+- Los umbrales son los propuestos y siguen siendo hipótesis para 09. El margen de Medir pasa del 97 % al 98 %.
+- Los bajos son el medio segundo más lento de cada lectura de 4 s, y solo se juzgan los de gamescope. Con Panel de Control la estabilidad queda sin conocer y no se gasta margen.
+- Entre el 90 % y el 98 % no se propone bajar gráficos: se deja como estaba y queda como decisión para 09.
+- «Procesador» desaparece como diagnóstico: pasa a «causa pendiente».
+- Añadido: lo que SweetSpot gastó (vatios o gráficos) se devuelve si deja de cumplirse, y una propuesta de ahorro sin aplicar se retira.
+- Mostrar «inestable» y «verificado» en Medir necesita diseño: [propuesta](design/b01/README.md).
+
 ## 02 · Aplicar sin mensajes de éxito falsos
 
 **Dónde** · `src/index.tsx` en `doOptimize`, `doFpsCap`, `doSaveTdp`, `doFpsTarget`, `optimizedNow`, etiquetas y lista. Revisar `main.py` en `apply_graphics`, `_apply_queued`, `_learn_context`, `keeper.py`, traducciones ES/EN.

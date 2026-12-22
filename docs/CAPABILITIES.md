@@ -100,12 +100,13 @@ Per component SweetSpot can change (graphics, power limit, FPS limit):
 
 - Only sessions at the **current goal and configuration** count; changing either makes earlier evidence history, not
   proof.
-- **`verdict` is decided by block 01**, not in U1. U1 only prepares the field: while there's no rule for "enough
-  evidence", `verdict` is `null`, `evidence` says what's missing (`no_session_yet`, `not_enough_sessions`,
-  `no_fps_metric`), and the states stay honest: "Applied · not checked". One five-minute session never makes a game
+- **`verdict` is decided by block 01** (`performance.goal`, docs/EVIDENCE.md, "The performance verdict"): the last two
+  sessions played as the game is set up now agree that it holds its target smoothly (`meets`) or that it doesn't reach
+  it (`misses`). Otherwise it's `null`, `evidence` says what's missing (`no_session_yet`, `not_enough_sessions`,
+  `unstable`, `stability_unknown`), and the state stays "Applied · not checked". One session never makes a game
   optimized.
-- Accepted by the owner: until block 01 lands, no game shows "Optimized" or "Goal not reached"; the screens with them
-  show where U1 leaves room for that evidence. **During U1 no text promises an automatic check** that doesn't exist
+- Accepted by the owner: until block 01 landed, no game showed "Optimized" or "Goal not reached"; the screens with them
+  show where U1 left room for that evidence. **During U1 no text promises an automatic check** that doesn't exist
   yet ("I'll say it's optimized when…"): the performance card only says what was measured, or "no sessions measured
   with this configuration yet".
 - **Measured and estimated stay apart.** APU power (W) and battery drain (%/h) are measured, separately and never

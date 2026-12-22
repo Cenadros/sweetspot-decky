@@ -686,15 +686,15 @@ async def research_store(p):
     return out
 
 
-def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False):
-    """A session as the backend's sampler leaves it: one FPS sample a minute after the warm-up."""
+def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False, source="gamescope"):
+    """A session as the backend's sampler leaves it: one FPS reading a minute, read by gamescope."""
     now = time.monotonic()
     secs = minutes * 60
     ses = {"t0": time.time() - secs, "m0": now - secs, "boot0": time.clock_gettime(time.CLOCK_BOOTTIME) - secs,
            "preset": (m._get_last(a) or {}).get("preset") or "sin_perfil", "fps": [],
            "apu_s": 0.0, "apu_n": 0, "build": m._buildid(a), "bat0": 100, "plug0": plugged, "situ": "bateria"}
     for i in range(minutes):
-        ses["fps"].append([fps, low, 60, 60 * (i + 1)])
+        ses["fps"].append([fps, low, 8, 60 * (i + 1), source, 0])
     if apu:  # the sampler reads the GPU only together with the APU watts (_sample_power)
         ses["apu_s"], ses["apu_n"] = watts * 10, 10
         ses["gpu_s"], ses["gpu_n"] = gpu * 10, 10
@@ -711,9 +711,16 @@ async def close(p, a):
     ses = p._sessions[a]
     ses["learn"] = {} if ses.get("mixed") else p._learn_context(a)
     rec = p._close_session(a)
+    if rec and rec.get("goal") and rec.get("target"):
+        p._reconsider(a, rec)
     if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
         await p._learn_from(a, rec)
     return rec
+
+
+def kinds_of(tune):
+    """The votes learning keeps, oldest first, in one word each."""
+    return [v["kind"] for v in tune.get("votes") or []]
 
 
 async def sessions(p):
@@ -736,7 +743,7 @@ async def sessions(p):
     out["recorded"] = [bool(x) for x in recs]
     out["learned_from"] = [bool(x and x.get("opt")) for x in recs]
     tune = m._tune_get(a, goal, target)
-    out["tune_after_two"] = {k: tune.get(k) for k in ("kinds", "new", "watts", "settled")}
+    out["tune_after_two"] = {**{k: tune.get(k) for k in ("new", "watts", "settled")}, "kinds": kinds_of(tune)}
     # Same game, a session whose FPS target changed mid-game: recorded, never learned from
     fake_session(p, a, fps=target, low=target - 2, gpu=55, watts=10)
     p._sessions[a]["mixed"] = True
@@ -770,7 +777,7 @@ async def sessions(p):
             await close(p, u)
         tune = m._tune_get(u, "bateria", t60)
         out["power_after_two"] = {"target": t60, "watts": tune.get("watts"), "new": tune.get("new"),
-                                  "kinds": tune.get("kinds")}
+                                  "kinds": kinds_of(tune)}
     finally:
         m._power_now = old
     await p.restore_last(u)
@@ -1758,7 +1765,7 @@ async def evidence_scenario(p):
     out["comparable_n"] = len(evd["comparisons"])
     out["comparison"] = evd["comparisons"][0] if evd["comparisons"] else None
     tune = m._tune_get(e, "bateria", t_)
-    out["learned"] = {k: v for k, v in tune.items() if k in ("kinds", "watts", "new", "gfx", "note")} if tune else {}
+    out["learned"] = {k: v for k, v in tune.items() if k in ("votes", "watts", "new", "gfx", "note")} if tune else {}
     m._set_last(e, steam_pending={"watts": 12, "req": 99}, steam={"watts": 15})
     out["pending"] = m._power_now(e, "steamos-manager")
     m._set_last(e, steam_pending={}, steam={})
@@ -1863,7 +1870,7 @@ async def u2_review(p):
             tune = m._tune_get(a, goal, tg)
             res[name] = {"watts": tune.get("watts"), "new": tune.get("new"), "learned": bool(rec.get("opt")),
                          "power_ev": rec["ev"]["power"]["ok"], "graphics_ev": rec["ev"]["graphics"]["ok"],
-                         "kinds": tune.get("kinds") or []}
+                         "kinds": kinds_of(tune)}
         # the votes follow the sessions decide counts: one without energy evidence, then one with energy evidence but
         # too few GPU readings (no kind), then a good one: the deciding two aren't both evidence, the watts stay
         m._update_tune(a, goal, lambda g: g.clear(), tg)
@@ -1874,7 +1881,8 @@ async def u2_review(p):
             ses["apu_n"], ses["apu_s"], ses["gpu_n"], ses["gpu_s"] = apu_n, 12.0 * apu_n, gpu_n, 60.0 * gpu_n
             await close(p, a)
         tune = m._tune_get(a, goal, tg)
-        res["misaligned"] = {"watts": tune.get("watts"), "kinds": tune.get("kinds"), "pws": tune.get("pws")}
+        res["misaligned"] = {"watts": tune.get("watts"), "kinds": kinds_of(tune),
+                             "power": [v["power"] for v in tune.get("votes") or []]}
     finally:
         m._power_now = old
         m._update_tune(a, goal, lambda g: g.clear(), tg)
@@ -2072,6 +2080,112 @@ async def measure_view(p):
     return out
 
 
+async def block01(p):
+    """Plan block 01 through the plugin: what sessions that hold, stutter, almost reach or can't say do to the
+    recommendation, on a game nobody made a profile for. The power limit in force is the only thing faked besides the
+    readings; nothing is ever applied by the plugin itself."""
+    a, goal = IDS["JSON"], "bateria"
+    await p.set_game_goal(a, goal)
+    await p.apply_graphics(a, goal)
+    tg = m._game_fps(a, goal)
+    await p.set_fps_cap(a, tg)
+    await steam_answer(p, a, {"fps": tg})
+    old_pw, old_bat = m._power_now, m._battery
+    w = {"limit": 15}
+    m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
+    m._battery = lambda: {**old_bat(), "status": "Discharging"}
+    out = {"target": tg}
+
+    def clean():
+        m._update_tune(a, goal, lambda g: g.clear(), tg)
+        d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
+        d[str(a)] = []
+        m.SESSIONS.write_text(json.dumps(d))
+        w["limit"] = 15
+
+    async def play(fps=1.0, low=0.95, gpu=60, n=1, **kw):
+        for _ in range(n):
+            edit = kw.pop("edit", None)
+            if kw.get("plugged") is not None:
+                m._battery = lambda: {**old_bat(), "status": "Charging" if kw["plugged"] else "Discharging"}
+            fake_session(p, a, round(tg * fps, 1), round(tg * low, 1), gpu, 12, **kw)
+            if edit:
+                edit(p._sessions[a])
+                kw["edit"] = edit
+            rec = await close(p, a)
+        t = m._tune_get(a, goal, tg)
+        ev = (await p.game_status(a))["eval"]["perf"]
+        return {"perf": (rec or {}).get("perf"), "warm": bool((rec or {}).get("warm")), "kinds": kinds_of(t),
+                **{k: t.get(k) for k in ("watts", "new", "dir", "settled", "lowered", "floor")},
+                "note": (t.get("note") or {}).get("kind"), "verdict": ev["verdict"], "evidence": ev["evidence"]}
+    try:
+        clean()
+        out["none"] = (await p.game_status(a))["eval"]["perf"]
+        out["margin_1"] = await play()
+        out["margin_2"] = await play()
+        w["limit"] = out["margin_2"]["watts"]  # the player applies it, and it no longer holds
+        out["after_1"] = await play(fps=0.95, low=0.9, gpu=80)
+        out["after_2"] = await play(fps=0.95, low=0.9, gpu=80)
+        w["limit"] = out["after_2"]["watts"] or w["limit"]
+        out["floor"] = await play(n=3)
+        clean()
+        out["unstable"] = await play(low=28 / 60, n=4)
+        clean()
+        out["panel"] = await play(source="panel", n=4)
+        clean()
+        out["before"] = await play(source=None, n=4)
+        clean()
+        out["pending_cause"] = await play(fps=53 / 60, low=0.8, gpu=80, n=2)
+        clean()
+        out["busy_near"] = await play(fps=55 / 60, low=0.8, gpu=95, n=3)
+        clean()
+        out["settled"] = await play(gpu=80, n=3)
+        out["settled_bad_1"] = await play(fps=0.95, gpu=80)
+        out["settled_bad_2"] = await play(fps=0.95, gpu=80)
+        clean()
+        out["settled_b"] = await play(gpu=80, n=3)
+        out["settled_plugged"] = await play(gpu=80, plugged=True)
+        clean()
+        rows = [await play(plugged=x) for x in (False, True, False)]
+        out["alternate"] = [r["watts"] for r in rows]
+        clean()
+
+        def slept(ses):  # it slept with four readings done; only three are left clear of it
+            for i, x in enumerate(ses["fps"]):
+                x[5] = 0 if i < 7 else 900
+        out["slept_short"] = await play(minutes=8, edit=slept, n=2)
+        clean()
+        out["slept_long"] = await play(minutes=20, edit=slept, n=2)
+        clean()
+        out["warm"] = await play(minutes=6, n=2)
+        g = (await p.get_sessions(a, goal, tg))
+        out["warm_measure"] = {"n": g["group"]["n"], "hist": g["group"]["n_hist"], "reached": g["history"][0]["reached"],
+                               "why": g["history"][0]["ev"]["fps"]["why"], "perf": g["group"]["perf"]["state"]}
+        clean()
+
+        def moved(ses):
+            w["limit"] = 13
+        out["moved"] = await play(edit=moved, n=1)
+        clean()
+        await play()
+        out["meets"] = await play()
+        g = (await p.get_sessions(a, goal, tg))
+        out["measure"] = {"group": g["group"]["perf"], "rows": [x["perf"]["state"] for x in g["history"]]}
+        w["limit"] = 11  # another limit now: what was seen isn't about it
+        ev = (await p.game_status(a))["eval"]["perf"]
+        out["other_limit"] = [ev["verdict"], ev["evidence"]]
+        w["limit"] = 15
+        out["not_applied_other"] = await play(fps=0.8, low=0.7, gpu=95, edit=lambda s: s["fps"].clear() or s["fps"].extend(
+            [[tg * 0.8, tg * 0.7, 8, 60 * (i + 1), "gamescope", 0] for i in range(4)]))  # it can't say: the offer stands
+        out["misses_1"] = await play(fps=0.8, low=0.7, gpu=95)
+        out["misses_2"] = await play(fps=0.8, low=0.7, gpu=95)
+        clean()
+    finally:
+        m._power_now, m._battery = old_pw, old_bat
+        clean()
+    return out
+
+
 async def context_changes(p):
     """Codex review of #73 (3f56b3e): changes while playing that are back by the close. Two sessions per case on a
     game whose graphics SweetSpot confirms: what each session is evidence for, Measure, energy_evidence and the
@@ -2147,7 +2261,7 @@ async def context_changes(p):
                          "power": [r["ev"]["power"]["ok"], r["ev"]["power"]["why"], r["ev"]["power"]["confidence"]],
                          "graphics": r["ev"]["graphics"]["ok"], "fps": r["ev"]["fps"]["ok"],
                          "measure_n": grp["n"], "pairs": len(ee.get("comparisons") or []),
-                         "watts": tune.get("watts"), "kinds": tune.get("kinds") or []}
+                         "watts": tune.get("watts"), "kinds": kinds_of(tune)}
     finally:
         m._power_now, m._battery, m._apu_watts = old_pw, old_bat, old_apu
         m._update_tune(a, goal, lambda g: g.clear(), tg)
@@ -2380,6 +2494,7 @@ async def run():
     res["u2_review"] = await u2_review(p)
     res["context_changes"] = await context_changes(p)
     res["measure_view"] = await measure_view(p)
+    res["block01"] = await block01(p)
     res["trial_flow"] = await trial_flow(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res

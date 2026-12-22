@@ -137,13 +137,14 @@ def fifty_five_of_sixty_never_saves_power():
                priority="bateria")
     eq(learn.decide([k, k], ctx), None)
     eq(learn.decide([k, k, k], ctx), None, "nor settles: it never reached its target")
-    eq(learn.classify({"fps": 58.5, "gpu": 60, "w": 14.5}, 60, 15, 30), "spare", "97 % counts as reached")
+    eq(learn.classify({"fps": 58.8, "gpu": 60, "w": 14.5}, 60, 15, 30), "reached", "98 %, its stability not known")
+    eq(learn.classify({"fps": 58.7, "gpu": 60, "w": 14.5}, 60, 15, 30), "near", "just under")
 
 
 
 @test
 def reached_is_apart_from_a_valid_measurement():
-    eq(E.REACHED_PCT, 97)
+    eq(E.REACHED_PCT, 98)
     eq((E.reached(59, 60), E.reached(58, 60), E.reached(None, 60), E.reached(40, None)), (True, False, None, None))
     a = E.assess(rec(fps=36))  # a valid measurement that didn't reach its target
     eq((a["fps"]["ok"], E.reached(36, 40)), (True, False))

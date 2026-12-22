@@ -425,7 +425,7 @@ def limits_chosen_with_the_game_closed_count_as_set():
 @test
 def first_graphics_step_down_is_checked():
     """USER_JOURNEY.md, "Learning from sessions": the first graphics step down must raise the FPS 6 % at the same
-    target and power limit, or it is undone and the game marked limited by the processor (Galactic Racer)."""
+    target and power limit, or bring them to the target, or it is undone and noted as no help (Galactic Racer)."""
     main = import_main()
     ck = lambda: {"key": "sg.ShadowQuality", "also": ["Mirror"], "before": "1", "steps": -1, "base": 33.5,
                   "target": 60, "limit": 30, "label": "Shadows", "from": "Medium", "to": "Low", "after": []}
@@ -438,14 +438,20 @@ def first_graphics_step_down_is_checked():
     gt.pop("new")
     eq(main._check_session(gt, gt["check"], rec(33.4)), None, "one session: wait")
     ch = main._check_session(gt, gt["check"], rec(33.9), 45, "calidad")
-    eq(ch and ch["kind"], "cpu_limited", "no gain: processor-limited")
+    eq(ch and ch["kind"], "cause_pending", "no gain: it didn't help, and why isn't known")
     eq(gt["gfx"], {"sg.ShadowQuality": "1", "Mirror": "1"}, "the step undone, its mirror too")
     eq((gt["new"], gt["dir"], "check" in gt), (["sg.ShadowQuality"], "undo", False), "a new recommendation")
-    eq((gt["note"]["kind"], gt["note"]["via"], gt["note"]["goal"]), ("cpu_limited", "check", "calidad"), "note")
+    eq((gt["note"]["kind"], gt["note"]["via"], gt["note"]["goal"]), ("cause_pending", "check", "calidad"), "note")
     gt = {"gfx": {"sg.ShadowQuality": "0"}, "check": ck()}
     main._check_session(gt, gt["check"], rec(36.0))
     eq(main._check_session(gt, gt["check"], rec(35.8)), None, "+7 %: it helped")
     eq((gt.get("checked"), "check" in gt, gt["gfx"]), (True, False, {"sg.ShadowQuality": "0"}), "kept, checked")
+    gt = {"gfx": {"sg.ShadowQuality": "0"}, "check": {**ck(), "base": 57.5}}
+    main._check_session(gt, gt["check"], rec(60.0))
+    main._check_session(gt, gt["check"], rec(20.0, mixed=True))
+    eq(gt["check"]["after"], [60.0], "a session that says nothing doesn't count")
+    eq(main._check_session(gt, gt["check"], rec(59.8)), None, "57.5 → 60: under 6 %, but it got there")
+    eq((gt.get("checked"), gt["gfx"]), (True, {"sg.ShadowQuality": "0"}), "kept")
 
 
 
@@ -521,6 +527,10 @@ def live_fps_warning_kept_for_the_panel():
     for f in (60,) * 6:
         out = main._live_warnings(ses, 600, f, 70, bat)
     eq(out, [], "capped below the target: no FPS warning")
+    ses = {"target": 60}
+    for el in (180, 200, 210, 220, 230, 239):
+        out = main._live_warnings(ses, el, 20, 70, bat)
+    eq((out, ses.get("live_fps")), ([], None), "the warm-up is loading, not the game running badly")
 
 
 @test
