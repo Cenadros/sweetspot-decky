@@ -3881,6 +3881,9 @@ class _TrialPort:
 
 class Plugin:
     _tdp_base = None  # TDP from before our own TDP changed it
+    _base_held = False  # it couldn't be put back yet (outside what the system takes)
+    _base_range = None  # what the system took when it was held
+    _power_set = None  # what the helper last set for SweetSpot
 
     async def set_lang(self, lang: str) -> str:
         """UI language (Steam's): "es" or "en" (anything else → "en")."""
@@ -4321,23 +4324,34 @@ class Plugin:
 
     def _trial_helper_write(self, appid: int, msg: dict) -> dict:
         """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
-        any of SweetSpot's), then the value; the answer is the helper's."""
-        w, now = int(msg["watts"]), self._power_read()
-        cur = now.get("current")
-        if cur is None or cur not in (msg.get("expect") or []) \
-                or now.get("min") is None or now.get("max") is None or not now["min"] <= w <= now["max"]:
-            # changed between the read and this write (or unreadable), or not a value the system takes: not written
+        any of SweetSpot's), then the value; the answer is the helper's.
+        Nothing is written unless the system's state, whole and read last, says it can be: what is there is what was
+        expected, and it takes the value, and for the second limit also what is there now, which has to go back."""
+        w, back = int(msg["watts"]), bool(msg.get("restore"))
+
+        def fits():
+            now = self._power_read()
+            cur, lo, hi = now.get("current"), now.get("min"), now.get("max")
+            return None not in (cur, lo, hi) and cur in (msg.get("expect") or []) and lo <= w <= hi and (back or lo <= cur <= hi) \
+                and now
+        now, mine = fits(), False
+        if now and not back:  # (putting the original back, what is there is the trial's own: never a limit from before)
+            try:
+                mine = self._keep_base(now)
+            except OSError as e:
+                decky.logger.error(f"The power limit from before can't be saved, so it isn't changed: {e}")
+                now = None
+            if mine and not fits():  # changed while it was being saved
+                self._drop_base()
+                now = None
+        if not now:
             return {"tid": msg.get("tid"), "req": msg.get("req"), "voided": True}
-        if self._tdp_base is None:
-            cur = self._power_read().get("current")
-            if cur is not None:
-                self._tdp_base = cur
-                _write_atomic(POWER_BASE, json.dumps({"base": cur}))
         r = _helper(f"set {w}")
         if not r.get("ok"):
+            if mine and self._power_read().get("current") == self._tdp_base:
+                self._drop_base()  # nothing was written: nothing to put back
             return {"tid": msg.get("tid"), "req": msg.get("req"), "failed": True}
-        cur = self._power_read().get("current")
-        self._power_set = int(cur) if cur is not None else w  # not taken as a change by someone else
+        self._was_set(r, w)  # not taken as a change by someone else
         return {"tid": msg.get("tid"), "req": msg.get("req"), "watts": w}
 
     async def trial_get(self, appid: int) -> dict:
@@ -5370,6 +5384,8 @@ class Plugin:
                     if ses is not None:
                         ses.setdefault("marks", set()).update(m)
                 self._running_now = now
+                if self._base_held and not now and not getattr(self, "_sessions", {}):
+                    await asyncio.to_thread(self._native_restore)  # the system may take it again (plugged in)
                 if now:
                     await asyncio.to_thread(self._sample_power, now)
                     await asyncio.to_thread(self._trial_tick, now)
@@ -5554,38 +5570,112 @@ class Plugin:
         rng = self._power_read()
         if rng.get("min") is not None and rng.get("max") is not None:
             watts = max(rng["min"], min(rng["max"], int(watts)))
-        if self._tdp_base is None and rng.get("current") is not None:
-            # what was set before we touched anything, restored when the game closes; on disk, so a plugin
-            # restart mid-game doesn't take the game's own value for it
-            self._tdp_base = rng["current"]
+        if rng.get("current") is not None:
             try:
-                _write_atomic(POWER_BASE, json.dumps({"base": self._tdp_base}))
+                self._keep_base(rng)
             except OSError:
-                pass
+                self._tdp_base = rng["current"]
         r = _helper(f"set {int(watts)}")
         ok, err = bool(r.get("ok")), r.get("error")
         decky.logger.info(f"Power limit (helper): {watts} W ({'ok' if ok else err})")
         if ok:
-            cur = self._power_read().get("current")  # what the helper really set (it may round)
-            self._power_set = int(cur) if cur is not None else int(watts)
+            self._was_set(r, int(watts))
             try:
                 _set_last(int(appid), native_written=int(watts))  # what this game's limit was last written as
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Power limit record {appid}: {e}")
         return ok
 
+    def _was_set(self, answer: dict, watts: int):
+        """What the helper really set (it may round), by its own answer. On disk while there is a limit to put back: after a
+        restart it tells someone else's change from SweetSpot's."""
+        cur = answer.get("pl1")
+        if cur is None:
+            cur = self._power_read().get("current")
+        self._power_set = int(cur) if cur is not None else int(watts)
+        self._note_base()
+
+    def _note_base(self, now: dict | None = None):
+        if self._tdp_base is None:
+            return
+        if now:
+            self._base_range = [now.get("min"), now.get("max")]
+        d = {"base": self._tdp_base, "set": self._power_set, "boot": filesafe._owner()["boot"]}
+        try:
+            _write_atomic(POWER_BASE, json.dumps({**d, "held": True, "range": self._base_range} if self._base_held else d))
+        except OSError as e:
+            decky.logger.error(f"Noting the power limit from before: {e}")
+
+    def _someone_set(self, now: dict) -> bool:
+        """With a limit held: what is there now was set by someone else since. Not when what SweetSpot set isn't known (from
+        this reading on, it is), nor when the system itself moved it: what it takes changed, and it's at one of its ends."""
+        cur, rng, was = now.get("current"), [now.get("min"), now.get("max")], self._base_range or [None]
+        if not self._base_held or cur is None:
+            return False
+        if cur == self._power_set:
+            if None in was and None not in rng:
+                self._note_base(now)  # it couldn't be read when it was held
+            return False
+        if self._power_set is not None and (None in rng or None in was or rng == was or cur not in rng):
+            return True
+        self._power_set = cur
+        self._note_base(now)
+        return False
+
+    def _keep_base(self, now: dict) -> bool:
+        """What was set before SweetSpot touched anything, restored when the game closes; on disk, so a plugin restart
+        mid-game doesn't take the game's own value for it. One that couldn't be put back gives way to what someone set
+        since. → whether it was taken now. Raises OSError, with nothing kept, when it can't be saved."""
+        if self._tdp_base is not None and not self._someone_set(now):
+            return False
+        cur = now["current"]
+        _write_atomic(POWER_BASE, json.dumps({"base": cur}))
+        self._tdp_base, self._base_held, self._power_set = cur, False, None
+        return True
+
+    def _drop_base(self):
+        self._tdp_base, self._base_held, self._power_set, self._base_range = None, False, None, None
+        POWER_BASE.unlink(missing_ok=True)
+
     def _native_restore(self):
         """SweetSpot's helper only: back to the limit from before. (With SteamOS Manager the limit lives in the
-        game's own Steam profile, and other games keep theirs.)"""
+        game's own Steam profile, and other games keep theirs.)
+        Only one the system takes now, as it is. Otherwise (or if what it takes can't be read) nothing is sent, and it's
+        held, on disk too, until it can be put back; if someone sets another limit meanwhile, theirs stays."""
         if self._tdp_base is None or not self._native_ok() or self._power_backend() != "helper":
             return
-        base = self._tdp_base
-        ok = _helper(f"set {int(base)}").get("ok")
+        base, now = self._tdp_base, self._power_read()
+        cur, lo, hi = now.get("current"), now.get("min"), now.get("max")
+        if self._someone_set(now):
+            decky.logger.info(f"Power limit: {cur} W was set meanwhile; the one from before ({base} W) isn't put back")
+            return self._drop_base()
+        if lo is None or hi is None or not lo <= base <= hi:
+            if not self._base_held:
+                self._base_held = True
+                if cur is not None and (self._power_set is None or cur in (lo, hi)):
+                    self._power_set = cur  # what is there now, also if the system has already moved it to its end
+                decky.logger.warning(f"Power limit: {base} W can't be put back now (the system takes {lo}-{hi} W); held")
+                self._note_base(now)
+            return
+        ok = _helper(f"set {base}").get("ok")
         decky.logger.info(f"Power limit: restored to {base} W ({'ok' if ok else 'failed'})")
         if ok:
-            self._tdp_base = None
-            self._power_set = None
-            POWER_BASE.unlink(missing_ok=True)
+            self._drop_base()
+
+    def _load_base(self):
+        """The limit from before, left on disk by a restart. One that isn't a limit is never used (its file stays)."""
+        try:
+            d = json.loads(POWER_BASE.read_text())
+        except (OSError, ValueError):
+            return
+        num = lambda x: isinstance(x, int) and not isinstance(x, bool) and x > 0  # noqa: E731
+        if not isinstance(d, dict) or not num(d.get("base")):
+            decky.logger.error("power_base.json doesn't hold a power limit: not used")
+            return
+        self._tdp_base, self._base_held = d["base"], d.get("held") is True
+        self._base_range = d.get("range") if isinstance(d.get("range"), list) else None
+        if num(d.get("set")) and d.get("boot") == filesafe._owner()["boot"]:  # (starting the console may set its own)
+            self._power_set = d["set"]
 
     def _power_reconcile(self, leaving: int | None = None):
         """After a game closes or drops its own limit: another running game's own limit if there is one, else the
@@ -6742,10 +6832,7 @@ class Plugin:
                     asyncio.get_event_loop().create_task(self._apply_queued(int(a), pend))
         except Exception as e:
             decky.logger.error(f"Queued graphics at load: {e}")
-        try:
-            self._tdp_base = json.loads(POWER_BASE.read_text()).get("base")
-        except (OSError, ValueError):
-            pass
+        self._load_base()
         if self._tdp_base is not None and await asyncio.to_thread(self._power_backend) == "steamos-manager":
             # left by an older version: with SteamOS Manager the limits live in each game's Steam profile now
             self._tdp_base = None

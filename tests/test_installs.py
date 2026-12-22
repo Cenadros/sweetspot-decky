@@ -3190,6 +3190,231 @@ def a_shortcut_that_changes_after_a_session_nobody_saw():
         m._set_last(a, gfx_pending=None, gfx_waits=None)
 
 
+class Rails:
+    """SweetSpot's root helper, made up: reads(n) is the state of the nth reading (the last one stays)."""
+
+    def __init__(self, *reads):
+        self.reads, self.orders = [dict(zip(("pl1", "min", "max"), r)) for r in reads], []
+
+    def __call__(self, cmd):
+        now = self.reads[0]
+        if cmd == "get":
+            if len(self.reads) > 1:
+                self.reads.pop(0)
+            return {"ok": now["pl1"] is not None, **now}
+        w = int(cmd.split()[1])
+        self.orders.append(w)
+        if not now["min"] <= w <= now["max"]:
+            return {"ok": False, "error": "out of range"}
+        for r in self.reads:
+            r["pl1"] = w
+        return {"ok": True, **self.reads[0]}
+
+
+def base_file():
+    d = json.loads(m.POWER_BASE.read_text())
+    return {k: v for k, v in d.items() if k != "boot"} if isinstance(d, dict) else d
+
+
+@contextlib.contextmanager
+def rails(*reads, base=None):
+    was, m._helper = m._helper, Rails(*reads)
+    p = m.Plugin()
+    p._power_backend, p._native_ok = lambda: "helper", lambda: True
+    m.POWER_BASE.unlink(missing_ok=True)
+    if base is not None:
+        put(m.POWER_BASE, json.dumps(base))
+        p._load_base()
+    try:
+        yield p, m._helper
+    finally:
+        m._helper = was
+        m.POWER_BASE.unlink(missing_ok=True)
+
+
+@test
+def the_helper_is_only_asked_by_the_last_whole_reading():
+    """What is there, the least and the most it takes, all from the reading right before writing: for the second limit both it
+    and the one that has to go back. Refused, nothing is left saved."""
+    b = {"tid": "t", "req": 1, "watts": 15, "expect": [17]}
+    back = {"tid": "t", "req": 2, "watts": 17, "expect": [15], "restore": True}
+    no = lambda x: {"tid": "t", "req": x["req"], "voided": True}  # noqa: E731
+    for what, reads in (("the most goes down after the first reading (review of 0d7a7c6)", [(17, 8, 30), (17, 8, 14), (17, 8, 14)]), ("it no longer takes the original", [(17, 8, 30), (17, 8, 16)]),
+                        ("from the start", [(17, 8, 16)]), ("the least goes up", [(17, 8, 30), (17, 16, 30)]), ("someone changes it in between", [(17, 8, 30), (20, 8, 30)]),
+                        ("changed before", [(20, 8, 30)]), ("no reading", [(None, None, None)]), ("no second reading", [(17, 8, 30), (None, None, None)]),
+                        ("no most", [(17, 8, None)]), ("no least the second time", [(17, 8, 30), (17, None, 30)])):
+        with rails(*reads) as (p, h):
+            eq((p._trial_helper_write(1, b), h.orders, p._tdp_base, m.POWER_BASE.exists()), (no(b), [], None, False), what)
+    with rails((17, 8, 30)) as (p, h):
+        eq((p._trial_helper_write(1, b)["watts"], h.orders, p._tdp_base, base_file()), (15, [15], 17, {"base": 17, "set": 15}))
+        eq((p._trial_helper_write(1, back)["watts"], h.orders), (17, [15, 17]))
+        p._native_restore()
+        eq((h.orders[-1], p._tdp_base, m.POWER_BASE.exists()), (17, None, False))
+    with rails((15, 16, 30)) as (p, h):  # only the second limit no longer fits: the original still goes back
+        eq((p._trial_helper_write(1, back)["watts"], h.orders), (17, [17]))
+        eq((p._tdp_base, m.POWER_BASE.exists()), (None, False), "what was there was the trial's: never kept as the player's")
+    with rails((15, 8, 16)) as (p, h):
+        eq((p._trial_helper_write(1, back), h.orders), (no(back), []))
+    real = m._write_atomic
+    with rails((17, 8, 30)) as (p, h):
+        def full(path, text):
+            if path == m.POWER_BASE:
+                raise OSError(28, "No space left on device")
+            real(path, text)
+        m._write_atomic = full
+        try:
+            eq((p._trial_helper_write(1, b), h.orders, p._tdp_base), (no(b), [], None), "what can't be saved isn't changed")
+        finally:
+            m._write_atomic = real
+
+
+@test
+def the_limit_from_before_is_never_sent_when_it_does_not_fit():
+    """At the close, at the unload and after a restart: it's held until the system takes it, nothing in its place, and gives
+    way to what someone sets meanwhile."""
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):
+        for _ in range(3):
+            p._power_reconcile(), p._native_restore()
+        eq((h.orders, p._tdp_base, base_file()), ([], 17, {"base": 17, "held": True, "set": 15, "range": [8, 14]}))
+        q = m.Plugin()  # a restart
+        q._power_backend, q._native_ok = p._power_backend, p._native_ok
+        q._load_base()
+        h.reads = [{"pl1": 15, "min": 8, "max": 16}]
+        q._native_restore()
+        eq(h.orders, [], "one watt short")
+        h.reads = [{"pl1": 15, "min": 8, "max": 17}]
+        q._native_restore()
+        eq((h.orders, q._tdp_base, m.POWER_BASE.exists()), ([17], None, False), "exactly what it takes")
+    for unread in ((None, None, None), (15, None, 30), (15, 8, None)):
+        with rails(unread, base={"base": 17}) as (p, h):
+            p._native_restore()
+            eq((h.orders, p._tdp_base, p._base_held), ([], 17, True), unread)
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):
+        p._native_restore()
+        h.reads = [{"pl1": 12, "min": 8, "max": 30}]  # the player's own now
+        p._native_restore()
+        eq((h.orders, p._tdp_base, m.POWER_BASE.exists()), ([], None, False), "theirs stays")
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):  # and a trial that starts from theirs keeps theirs, not the old one
+        p._native_restore()
+        h.reads = [{"pl1": 20, "min": 8, "max": 30}]
+        p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": 18, "expect": [20]})
+        eq((p._tdp_base, p._base_held, json.loads(m.POWER_BASE.read_text())["base"]), (20, False, 20))
+    for bad in ("x", [17], {"base": "17"}, {"base": -5}, {"base": None}, {"base": True}, {}):
+        with rails((15, 8, 30), base=bad) as (p, h):
+            p._native_restore()
+            eq((h.orders, p._tdp_base, json.loads(m.POWER_BASE.read_text())), ([], None, bad), "not a limit: not used, and its file stays")
+
+
+@test
+def who_changed_the_limit_while_one_was_held():
+    """SweetSpot, the player or the console itself (blind review): only the player's change takes its place."""
+    boot = m.filesafe._owner()["boot"]
+
+    def again(p):
+        q = m.Plugin()
+        q._power_backend, q._native_ok = p._power_backend, p._native_ok
+        q._load_base()
+        return q
+    # a restart in the middle of the game, and a reading that fails when it closes
+    for change, want, orders in ((None, None, [17]), (20, None, [])):
+        with rails((17, 8, 30)) as (p, h):
+            p._native_write(12, 1999990)
+            q = again(p)
+            h.orders.clear()
+            h.reads = [{"pl1": None, "min": None, "max": None}]
+            q._native_restore()
+            eq((h.orders, base_file()["set"], q._base_held), ([], 12, True))
+            h.reads = [{"pl1": change or 12, "min": 8, "max": 30}]
+            q._native_restore()
+            eq((h.orders, q._tdp_base), (orders, want), change)
+    with rails((17, 8, 30)) as (p, h):  # held, and another game with its own limit opens and closes
+        p._native_write(12, 1999990)
+        h.reads = [{"pl1": 12, "min": 8, "max": 16}]
+        q = again(p)
+        q._native_restore()
+        q._native_write(10, 1999991)
+        eq((q._tdp_base, base_file()["set"]), (17, 10), "the first game's limit is never kept as the player's")
+        h.reads = [{"pl1": 10, "min": 8, "max": 30}]
+        q._native_restore()
+        eq((h.orders[-1], q._tdp_base), (17, None))
+    for ends in (30, 8):  # what it took wasn't known when it was held: at one of its ends, it's still the player's
+        with rails((12, 8, 30), base={"base": 17, "held": True, "set": 12, "boot": boot}) as (p, h):
+            h.reads = [{"pl1": ends, "min": 8, "max": 30}]
+            p._native_restore()
+            eq((h.orders, p._tdp_base), ([], None), ends)
+    # a file from before, that doesn't say what was set: the first reading does, then the player's change counts
+    with rails((12, 8, 30), base={"base": 40, "held": True, "set": None}) as (p, h):
+        p._native_restore()
+        eq((h.orders, base_file()["set"], p._tdp_base), ([], 12, 40))
+        h.reads = [{"pl1": 20, "min": 8, "max": 30}]
+        p._native_restore()
+        eq((h.orders, p._tdp_base), ([], None))
+    # the console moves it itself: unplugged it takes less, before or after it's held; and starting it may set its own
+    for first in ((15, 8, 20), (14, 8, 14)):
+        with rails((25, 8, 30)) as (p, h):
+            p._native_write(15, 1999990)
+            h.orders.clear()
+            for now in (first, (14, 8, 14), (14, 8, 14)):
+                h.reads = [dict(zip(("pl1", "min", "max"), now))]
+                p._native_restore()
+                eq((h.orders, p._tdp_base), ([], 25), (first, now))
+            p = again(p)
+            h.reads = [{"pl1": 14, "min": 8, "max": 30}]
+            p._native_restore()
+            eq((h.orders, p._tdp_base), ([25], None), first)
+    with rails((13, 8, 20), base={"base": 25, "held": True, "set": 15, "range": [8, 20], "boot": "another"}) as (p, h):
+        p._native_restore()
+        eq((h.orders, p._tdp_base, base_file()["set"]), ([], 25, 13), "another start of the console")
+        h.reads = [{"pl1": 13, "min": 8, "max": 30}]
+        p._native_restore()
+        eq(h.orders, [25])
+    # the helper rounds, and its answer says so; and when it refuses, nothing is left to put back
+    with rails((25, 8, 30)) as (p, h):
+        real = h.__class__.__call__
+        m._helper = lambda c: {**real(h, c), **({"pl1": 11} if c.startswith("set") else {})}
+        p._native_write(12, 1999990)
+        eq((p._power_set, base_file()["set"]), (11, 11))
+    for after, base in (((17, 8, 30), None), ((15, 8, 30), 17)):  # (partly written: it goes back)
+        with rails((17, 8, 30)) as (p, h):
+            real = h.__class__.__call__
+
+            def refuses(c):
+                if c.startswith("set"):
+                    h.reads = [dict(zip(("pl1", "min", "max"), after))]
+                    return {"ok": False}
+                return real(h, c)
+            m._helper = refuses
+            eq((p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": 15, "expect": [17]}).get("failed"), p._tdp_base, m.POWER_BASE.exists()), (True, base, base is not None))
+    assert boot is None or isinstance(boot, str)
+
+
+@test
+def a_held_limit_goes_back_once_no_game_runs():
+    with rails((15, 8, 14), base={"base": 17}) as (p, h):
+        p._native_restore()
+        real, m._running_appids = m._running_appids, lambda marks=None: set(RUNNING)
+
+        async def go(running):
+            RUNNING.clear()
+            RUNNING.update(running)
+            w = asyncio.create_task(p._watch())
+            await asyncio.sleep(0.3)
+            w.cancel()
+        try:
+            run(go(set()))
+            eq(h.orders, [], "it still doesn't fit")
+            h.reads = [{"pl1": 15, "min": 8, "max": 30}]
+            p._sessions = {1999990: {}}
+            run(go(set()))
+            eq(h.orders, [], "not under a session")
+            p._sessions = {}
+            run(go(set()))
+            eq((h.orders, p._tdp_base), ([17], None))
+        finally:
+            m._running_appids = real
+            RUNNING.clear()
+
+
 def _limits_now(p):
     port, now = m._TrialPort(p), {"current": 15, "min": 7, "max": 25}
     lo, hi = m.device.detect()["tdp_range"]

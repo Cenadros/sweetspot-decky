@@ -1371,6 +1371,33 @@ def nothing_outside_what_the_console_takes_is_ever_written():
                 for i in range(6):
                     relaunch(e, con, clock, f"launch:u{i}")
                 eq((len(con.sent), con.prof, e.get(A)["state"] in T.RESTORE), (n, prof, False), (dev, "it was already back"))
+            # in that same instant the original stops fitting, though the second limit still does (or it can't be read): not sent
+            for left in (prof - 1, prof - step, None):
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running, save = True, e.store.save
+
+                def less(data):
+                    save(data)
+                    con.hi, con.blind = left or con.hi, left is None
+                e.store.save = less
+                e.tick(A, 40, True)
+                eq((con.sent, con.prof), ([], prof), (dev, owner, left))
+                e.store.save, con.hi, con.blind = save, hi, False
+                clock.t += 30
+                e.tick(A, 75, True)
+                assert e.get(A)["state"] not in ("applying", "active_2") and con.prof == prof, (dev, owner, left, "nothing to put back")
+            # only the second limit no longer fits: that never keeps the original from going back
+            for queued in (False, True):
+                e, con, clock, path = go(prof)
+                e.prepare(A, offer=off, ctx=ctx), e.launch(A, ctx, "launch:2")
+                con.running = True
+                e.tick(A, 40, True)
+                steam_answer(e, con) if owner == "steam" else None
+                con.lo, con.delay = prof, queued and owner == "steam"  # the least it takes now is the original
+                e.cancel(A, "cancel:l")
+                con.deliver() if con.queued else None
+                eq((con.prof, con.sent[-1]["watts"]), (prof, prof), (dev, owner, queued))
             # it shrinks in the instant between being noted on disk and leaving: at the write, and at the restore
             for back in (False, True):
                 e, con, clock, path = go(prof)

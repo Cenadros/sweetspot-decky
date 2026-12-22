@@ -462,10 +462,10 @@ class Engine:
             rt["cut"] = "limit_b"
             self._set(rec, "ready_2", f"original {v} not above {b}")
             return
-        takes = (self._allowed(v), self._allowed(b))
-        if None in takes and False not in takes:
+        takes = self._allowed(v, b)
+        if takes is None:
             return  # what it takes can't be read now: looked at again at the next tick
-        if False in takes:
+        if not takes:
             rec["why"] = rt["cut"] = "range"  # what couldn't be put back as it is isn't changed
             self._set(rec, "ready_2", f"original {v} or {b} outside what the console takes now")
             return
@@ -480,7 +480,10 @@ class Engine:
             self._save(rec)
 
     def _send(self, rec: dict, msg: dict):
-        if not self._mine(rec) or not self._allowed(msg.get("watts"), fresh=True):  # asked again right before anything leaves
+        # asked again right before anything leaves. The second limit only if the original fits too, by the same reading: it
+        # has to go back afterwards. To put the original back, only it: the second one may no longer fit
+        need = [msg.get("watts")] + ([] if msg.get("restore") else [((rec.get("power") or {}).get("original") or {}).get("value")])
+        if not self._mine(rec) or not self._allowed(*need, fresh=True):
             self._void(rec, msg.get("req"))
             return
         out = self.port.send(int(rec["appid"]), msg)
@@ -597,8 +600,8 @@ class Engine:
                 return False
             kind, r, expect = self._current(rec, d.get("req"))
             p = rec.get("power") or {}
-            ok = self._mine(rec) and kind is not None and d.get("watts") == r.get("value") and self._allowed(d.get("watts"), fresh=True) is True \
-                and (kind == "restore" or self._allowed((p.get("original") or {}).get("value")) is True) \
+            ok = self._mine(rec) and kind is not None and d.get("watts") == r.get("value") \
+                and self._allowed(d.get("watts"), *([] if kind == "restore" else [(p.get("original") or {}).get("value")]), fresh=True) is True \
                 and self.port.owner(int(appid)) == (p.get("original") or {}).get("owner") \
                 and not (kind == "write" and p.get("player")) \
                 and self.port.read(int(appid)) in expect
@@ -858,12 +861,13 @@ class Engine:
                 return f"changed:{k}"
         return None
 
-    def _allowed(self, watts, fresh: bool = False) -> bool | None:
-        """A limit this console takes right now, exactly as it is. None: what it takes can't be read now."""
+    def _allowed(self, *watts, fresh: bool = False) -> bool | None:
+        """Limits this console takes right now, exactly as they are: all of them, by one same reading. None: what it takes
+        can't be read now."""
         lo, hi, _ = self.port.limits(fresh)
-        if not isinstance(watts, int) or isinstance(watts, bool):
+        if not all(isinstance(w, int) and not isinstance(w, bool) for w in watts):
             return False
-        return None if lo is None or hi is None else lo <= watts <= hi
+        return None if lo is None or hi is None else all(lo <= w <= hi for w in watts)
 
     def _limit_b_why(self, rec: dict) -> str | None:
         lo, hi, _ = self.port.limits()
