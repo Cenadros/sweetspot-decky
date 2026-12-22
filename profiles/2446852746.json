@@ -1,6 +1,10 @@
 {
   "appid": 2446852746,
   "name": "Diablo IV (Battle.net)",
+  "shortcut": {
+    "executable": "Diablo IV.exe",
+    "title": "Diablo IV"
+  },
   "device": "rog_ally_x",
   "proton": {
     "use": true,

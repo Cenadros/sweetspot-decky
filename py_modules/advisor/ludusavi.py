@@ -10,6 +10,8 @@ import os
 import re
 from pathlib import Path
 
+from . import installs
+
 DATA = Path(__file__).resolve().parent / "data/ludusavi.json.gz"
 # Copy refreshed monthly by the "sweetspot-ludusavi" user timer (tools/build_ludusavi.py --out …)
 FRESH = Path(os.environ.get("DECKY_PLUGIN_SETTINGS_DIR") or Path.home() / "homebrew/settings/sweetspot") / "ludusavi.json.gz"
@@ -88,9 +90,9 @@ def _placeholders(prefix: Path, install_dir) -> dict:
     }
 
 
-def _native_placeholders(install_dir) -> list:
+def _native_placeholders(install_dir, home=None) -> list:
     """Linux equivalents of the Windows folders (native games: GameMaker, Unity, Godot...)."""
-    home = Path.home()
+    home = Path(home or Path.home())
     common = {"<home>": home, "<osUserName>": home.name, "<base>": Path(install_dir) if install_dir else None,
               "<root>": home / ".local/share/Steam", "<xdgConfig>": home / ".config",
               "<xdgData>": home / ".local/share", "<storeUserId>": "*", "<winDocuments>": home / "Documents"}
@@ -114,11 +116,29 @@ def _expand_path(raw: str, ph: dict, prefix=None):
     return path
 
 
-def resolve(prefix: Path, install_dir, appid: int, name: str = "") -> dict:
-    """{"files": [existing Paths], "patterns": [resolved paths], "registry": [user.reg sections]}."""
+def _home_folder(path, appid: int, home):
+    """The game's own folder in the home folder that holds this file (see installs.own_folder), or Steam's
+    userdata/<account>/<app id>; None when it's a link to somewhere else or isn't the game's."""
+    home = Path(home)
+    try:
+        parts = Path(path).relative_to(home).parts
+    except ValueError:
+        return None
+    if parts[:3] == (".local", "share", "Steam"):
+        own = home.joinpath(*parts[:6]) \
+            if parts[3:4] == ("userdata",) and parts[5:6] == (str(appid),) and len(parts) > 6 else None
+    else:
+        own = installs.own_folder(path, home)
+    return own if own and not installs.is_link(own) else None
+
+
+def resolve(prefix: Path, install_dir, appid: int, name: str = "", native: bool = True, home=None) -> dict:
+    """{"files": [existing Paths], "patterns": [resolved paths], "registry": [user.reg sections], "homes": [the game's
+    own folders in the home folder that hold those files], "exact": {files named one by one, not by their folder}}. native False: a Windows game, whose files are never in the
+    home folder's native places."""
     ph = _placeholders(prefix, install_dir)
-    natives = _native_placeholders(install_dir)
-    files, patterns, registry = [], [], []
+    natives = _native_placeholders(install_dir, home) if native else []
+    files, patterns, registry, exact = [], [], [], set()
     for kind, raw in entries(appid, name):
         if kind == "r":
             m = re.match(r"HKEY_CURRENT_USER/(.+)", raw)
@@ -129,7 +149,7 @@ def resolve(prefix: Path, install_dir, appid: int, name: str = "") -> dict:
         if kind == "f":
             cands.append(_expand_path(raw, ph, prefix))
         cands += [_expand_path(raw, n) for n in natives]
-        if "<home>/AppData/LocalLow/" in raw:  # Unity on Linux
+        if natives and "<home>/AppData/LocalLow/" in raw:  # Unity on Linux
             cands.append(_expand_path(raw.replace("<home>/AppData/LocalLow/", "<xdgConfig>/unity3d/"), natives[0]))
         for path in dict.fromkeys(c for c in cands if c):
             patterns.append(path)
@@ -137,6 +157,7 @@ def resolve(prefix: Path, install_dir, appid: int, name: str = "") -> dict:
                 p = Path(hit)
                 if p.is_file():
                     files.append(p)
+                    exact.add(p)
                 elif p.is_dir():
                     for q in sorted(p.rglob("*")):
                         if q.is_file() and q.stat().st_size < 512 * 1024:
@@ -149,4 +170,5 @@ def resolve(prefix: Path, install_dir, appid: int, name: str = "") -> dict:
             seen.add(str(f))
             uniq.append(f)
     uniq.sort(key=lambda f: -f.stat().st_mtime)
-    return {"files": uniq[:MAX_FILES], "patterns": patterns, "registry": registry}
+    homes = [d for d in dict.fromkeys(_home_folder(f, appid, home or Path.home()) for f in uniq[:MAX_FILES]) if d]
+    return {"files": uniq[:MAX_FILES], "patterns": patterns, "registry": registry, "homes": homes, "exact": exact}

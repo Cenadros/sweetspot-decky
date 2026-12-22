@@ -128,3 +128,22 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 **Revisión de Codex sobre af8f6e8.** Corregido: guardar, descartar y borrar propuestas comparten un cerrojo desde la primera lectura hasta el último renombrado, y en el backend la limpieza y la investigación se excluyen en ambos sentidos (`cleanup_running`, `research_running`), así que un borrado ya no puede eliminar el perfil propio que otro acaba de restaurar. Una investigación cancelada o revocada antes de que su tarea empiece libera su plaza al terminar la tarea, solo la suya. Una palabra se envía solo si es una opción gráfica conocida o la lista un perfil comprobado del juego (nunca uno hecho por la IA); los números del registro (`dword`, `qword`) se validan aparte y las listas de bytes, que pueden contener texto, no se envían. Las regresiones nuevas fallan con el código anterior (escenario ejecutado contra af8f6e8 en una copia temporal).
 
 **Pendiente.** Interfaz de Ajustes avanzados y de la tarjeta del juego, tras validar el diseño (docs/design/u3). Comprobar en consola el aviso con mando. Validar el paquete real publicado (con el índice y la licencia descargados) cuando se autorice publicar.
+
+## U4 · Juegos nativos y externos (22-dic-2026)
+
+**Método.** Diseño previo en docs/design/u4, 53 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
+
+**Cobertura frente a 00** (los mismos nueve escenarios sintéticos, no una muestra de Steam; igual en Ally X y Deck LCD simuladas):
+
+| Escenario | Fase 00 | U4 |
+|---|---|---|
+| INI, JSON y Unreal con Proton; acceso directo con INI | detecta, aplica y restaura | igual |
+| INI con números sin escala | manual | igual |
+| Dos claves; binario; sin archivo | sin propuesta | igual |
+| Nativo sin prefijo, INI en su instalación | no detectado | detecta, aplica y restaura idéntico |
+
+**Casos nuevos.** Carpetas nativas del jugador por nombre exacto (`~/.config`, `~/.local/share`, Unreal, Godot, Unity); señuelos, partidas y enlaces; dos instalaciones homónimas; dos accesos directos con ID distinto y un mismo perfil, sin compartir archivo, copia ni registro; homónimos incompatibles por programa, formato, claves o tipo de valor; copia y restauración en la ruta de cada uno.
+
+**Revisión independiente a ciegas.** La primera versión pasaba sus 34 pruebas y tenía defectos reproducidos: escribía en archivos de otros juegos si el acceso directo abría un programa en una carpeta compartida, mezclaba dos accesos al mismo programa, dejaba de reconocer juegos nativos que además llevan un `.exe`, tardaba 24 s con 400 accesos directos y una captura seguía al acceso directo al cambiarlo de programa. Corregidos, con un caso por hallazgo; retirar cada una de 22 protecciones hace fallar alguna prueba.
+
+**Pendiente de hardware.** Un juego nativo real y uno añadido a mano: detección, detección de juego abierto por `SteamGameId`, persistencia al reiniciar y restauración. El perfil de Diablo IV (Battle.net) exige ahora encontrar `Diablo IV.exe` en su prefijo, sin comprobar en la consola.

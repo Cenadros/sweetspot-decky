@@ -173,8 +173,9 @@ def power_seed_is_the_device_default():
             eq(run[name]["watts"], DEFAULT_W[dev], f"{where} {name}")
 
 
-@known("U4", "with no Proton prefix, detection never looks at the game's install folder (_auto_detect)")
+@test
 def native_game_found_without_prefix():
+    """U4: with no Proton prefix, a folder whose programs are Linux ones is searched (tests/test_installs.py)."""
     for where, dev, var, run in every():
         c = run["Native"]
         assert c["native_direct_candidates"] >= 1, where  # the finder itself does see it
@@ -517,15 +518,16 @@ def an_interrupted_write_is_recovered():
 
 @test
 def editions_characterised():
-    """Diablo IV: the Steam edition's adapter isn't verified (no write), the Battle.net shortcut's is; a shortcut
-    with another id doesn't get the profile. Forza with no settings file offers its rows but can't write yet."""
+    """Diablo IV: the Steam edition's adapter isn't verified (no write), the Battle.net shortcut's is. U4: a
+    shortcut gets it by its program and settings file, whatever its id; one without the program doesn't. Forza with no settings file offers its rows but can't write yet."""
     for (dev, var), res in R.items():
         if var == "bare":
             continue
         e = res["editions"]
         eq((e["2344520"]["can_apply"], e["2344520"]["apply_ok"], e["2344520"]["rows"]), (False, False, 28), "steam")
         eq((e["2446852746"]["can_apply"], e["2446852746"]["apply_ok"]), (True, True), "battle.net")
-        eq((e["3100000098"]["profile"], e["3100000098"]["apply_ok"]), (None, False), "other shortcut id")
+        eq(e["3100000098"]["profile"], None, "a shortcut without the game's program")
+        eq((e["3100000097"]["profile"], e["3100000097"]["apply_ok"]), ("Diablo IV (Battle.net)", True), "another id")
         eq((e["2483190"]["rows"], e["2483190"]["apply_ok"]), (22, False), "forza without file")
 
 

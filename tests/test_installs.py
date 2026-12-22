@@ -1,0 +1,948 @@
+"""Native and external installs (plan block U4, docs/design/u4): where a game's settings are, and whose they are.
+
+Plain script (no pytest needed):  python3 tests/test_installs.py
+Fictional games in temporary directories, the backend with a fake Decky; no network, no processes, no real library.
+Diablo IV and Forza appear only as regressions of their bundled profiles, with made-up files.
+"""
+import asyncio
+import contextlib
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+
+def _blocked(*a, **k):
+    raise OSError("blocked in tests")
+
+
+subprocess.run = subprocess.Popen = subprocess.check_output = _blocked
+socket.socket.connect = socket.create_connection = _blocked
+OWN = Path(tempfile.mkdtemp(prefix="sweetspot-installs-"))
+os.environ.update(HOME=str(OWN / "home"), DECKY_PLUGIN_SETTINGS_DIR=str(OWN / "settings"))
+for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+    os.environ.pop(k, None)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_device as t  # noqa: E402
+
+os.environ["SWEETSPOT_SYSROOT"] = str(t.ROOTS["rog_ally_x"])
+m = t.import_main()
+HOME, STEAM = m.HOME, m.STEAM
+assert HOME.resolve().is_relative_to(t.TMP.resolve()) and STEAM.resolve().is_relative_to(t.TMP.resolve())
+os.environ["HOME"] = str(HOME)  # one home, as on the console
+RUNNING = set()
+m._game_running = lambda a: a in RUNNING
+m._situation = lambda: "bateria"
+m._http_json = lambda *a, **k: None
+m.CLOSED_QUIET_S = 0
+m.ludusavi.DATA, m.ludusavi.FRESH = OWN / "no-index", OWN / "no-index"
+SHIPPED = m.PROFILES_DIR
+m.PROFILES_DIR = OWN / "profiles"
+m.PROFILES_DIR.mkdir(parents=True)
+
+TESTS = []
+INI = "[Video]\nShadowQuality=High\nTextureQuality=High\nReflectionQuality=High\nEffectsQuality=High\nVSync=true\n"
+RICH = INI + "AntiAliasingQuality=High\nFoliageQuality=High\nPostProcessQuality=High\n"
+ELF = b"\x7fELF\x02\x01\x01" + b"\0" * 9 + struct.pack("<H", 3) + b"\0" * 100
+PE = b"MZ" + b"\0" * 200
+_id = [1888000]
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+def eq(a, b, what=""):
+    assert a == b, f"{what}: {a!r} != {b!r}"
+
+
+def put(path, data=INI, mtime=None):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data if isinstance(data, bytes) else data.encode())
+    if mtime:
+        os.utime(path, (mtime, mtime))
+    return path
+
+
+def steam(name, files=None, installdir=None, prefix=False, appid=None):
+    """A Steam game: (app id, install folder). files: {relative path: contents}."""
+    if appid is None:
+        _id[0] += 1
+        appid = _id[0]
+    d = STEAM / "steamapps/common" / (installdir or name)
+    d.mkdir(parents=True, exist_ok=True)
+    put(STEAM / f"steamapps/appmanifest_{appid}.acf",
+        f'"AppState"\n{{\n"appid" "{appid}"\n"name" "{name}"\n"installdir" "{installdir or name}"\n}}\n')
+    for rel, data in (files or {}).items():
+        put(d / rel, data)
+    if prefix:
+        user(appid).mkdir(parents=True, exist_ok=True)
+    return appid, d
+
+
+def user(appid):
+    return STEAM / f"steamapps/compatdata/{appid}/pfx/drive_c/users/steamuser"
+
+
+def shortcuts(rows, account="1"):
+    """shortcuts.vdf as Steam writes it: [(app id, name, exe)]."""
+    b = b"\0shortcuts\0"
+    for i, (a, name, exe) in enumerate(rows):
+        b += b"\0" + str(i).encode() + b"\0" + b"\x02appid\0" + struct.pack("<I", a)
+        for k, v in (("AppName", name), ("Exe", f'"{exe}"'), ("StartDir", f'"{Path(str(exe)).parent}"'), ("LaunchOptions", "")):
+            b += b"\x01" + k.encode() + b"\0" + str(v).encode() + b"\0"
+        b += b"\x02IsHidden\0" + struct.pack("<I", 0) + b"\0tags\0\x08\x08"
+    put(STEAM / f"userdata/{account}/config/shortcuts.vdf", b + b"\x08\x08")
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def look(appid):
+    d = run(m.Plugin().get_game(appid))
+    return d, ((d["profile"] or {}).get("capture") or {}).get("file")
+
+
+def round_trip(appid, real, others=()):
+    """Optimize then Restore: only `real` changes, and it comes back byte for byte."""
+    before, rest = real.read_bytes(), {p: p.read_bytes() for p in others}
+    r = run(m.Plugin().apply_graphics(appid, "equilibrado"))
+    assert r["ok"], r
+    assert real.read_bytes() != before, "nothing written"
+    eq({p: p.read_bytes() for p in others}, rest, "other files")
+    manifest = json.loads(next((m.BACKUP_DIR / str(appid)).glob("*/manifest.json")).read_text())
+    eq([e["path"] for e in manifest["files"]], [str(real)], "the copy names the right file")
+    r = run(m.Plugin().restore_last(appid))
+    assert r["ok"], r
+    eq(real.read_bytes(), before, "restored")
+    eq({p: p.read_bytes() for p in others}, rest, "other files after restoring")
+
+
+# ------------------------------------------------------------------ native games, no Proton prefix
+
+@test
+def native_settings_in_the_install_folder():
+    a, d = steam("Umbral Kart", {"umbral.x86_64": ELF, "config/settings.ini": INI})
+    _, f = look(a)
+    eq(f, "{install}/config/settings.ini")
+    round_trip(a, d / "config/settings.ini")
+
+
+@test
+def native_settings_in_the_home_folders():
+    """By the game's exact name, in each place native games use; neighbours are never read or written."""
+    for i, (name, inst, rel) in enumerate((
+            ("Vela Norte", {"vela.x86_64": ELF}, ".config/Vela Norte/settings.ini"),
+            ("Cobre Hondo", {"start": ELF}, ".local/share/cobre-hondo/settings.ini"),
+            ("Tundra Nine", {"t9": ELF}, ".tundranine/video.cfg"),
+            ("Pixel Farol", {"pf.x86_64": ELF}, ".local/share/godot/app_userdata/Pixel Farol/settings.cfg"),
+            ("Faro Austral", {"fa.x86_64": ELF, "fa_Data/app.info": "Taller Azul\nFaroAustral"},
+             ".config/unity3d/Taller Azul/FaroAustral/settings.ini"))):
+        a, _ = steam(name, inst)
+        real = put(HOME / rel)
+        near = put(real.parent.with_name(real.parent.name + " II") / real.name, RICH)
+        _, f = look(a)
+        eq(f, "{home}/" + rel, name)
+        round_trip(a, real, [near])
+
+
+@test
+def native_unreal_by_its_project():
+    a, d = steam("Un Nombre Largo", {"Duna/Binaries/Linux/Duna-Linux-Shipping": ELF})
+    real = put(HOME / ".config/Epic/Duna/Saved/Config/Linux/GameUserSettings.ini",
+               "[/Script/Engine.GameUserSettings]\nbUseVSync=True\n[ScalabilityGroups]\nsg.ShadowQuality=3\n"
+               "sg.TextureQuality=3\nsg.EffectsQuality=3\n")
+    _, f = look(a)
+    eq(f, "{home}/.config/Epic/Duna/Saved/Config/Linux/GameUserSettings.ini")
+    round_trip(a, real)
+
+
+@test
+def the_home_folder_is_never_walked():
+    """A richer file outside the game's own folders isn't found, not even in a folder that holds its name."""
+    a, _ = steam("Loma Verde", {"loma.x86_64": ELF})
+    for rel in ("Documents/settings.ini", ".config/settings.ini", ".config/Otro/Loma Verde/settings.ini",
+                ".config/Loma Verde Remake/settings.ini", "Games/Loma Verde/settings.ini"):
+        put(HOME / rel, RICH)
+    eq(look(a)[1], None)
+
+
+@test
+def generic_names_identify_nothing():
+    a, _ = steam("Game", {"launcher": ELF, "start": ELF})
+    for n in ("Game", "launcher", "start", "game"):
+        put(HOME / ".config" / n / "settings.ini", RICH)
+    eq(look(a)[1], None)
+
+
+@test
+def a_windows_game_never_opened_is_not_searched():
+    """What a Proton game's folder has before its first run are the files it ships, not the player's."""
+    a, d = steam("Sin Estrenar", {"game.exe": PE, "settings.ini": INI})
+    put(HOME / ".config/Sin Estrenar/settings.ini")
+    eq(look(a)[1], None)
+    user(a).mkdir(parents=True)  # opened once: searched as always, its prefix and its folder, never the home folder
+    eq(look(a)[1], "{install}/settings.ini")
+
+
+@test
+def a_proton_game_never_gets_a_native_folder():
+    a, _ = steam("Doble Vida", {"dv.exe": PE}, prefix=True)
+    put(HOME / ".config/Doble Vida/settings.ini", RICH)
+    eq(look(a)[1], None)
+    own = put(user(a) / "AppData/Local/Doble Vida/settings.ini")
+    eq(look(a)[1], "{user}/AppData/Local/Doble Vida/settings.ini")
+    round_trip(a, own, [HOME / ".config/Doble Vida/settings.ini"])
+
+
+@test
+def a_native_game_with_an_old_prefix_uses_the_copy_in_use():
+    a, _ = steam("Mudanza", {"mudanza.x86_64": ELF}, prefix=True)
+    old = put(user(a) / "AppData/Local/Mudanza/settings.ini", RICH, mtime=1_600_000_000)
+    new = put(HOME / ".config/Mudanza/settings.ini", INI, mtime=1_700_000_000)
+    eq(look(a)[1], "{home}/.config/Mudanza/settings.ini")
+    round_trip(a, new, [old])
+
+
+@test
+def an_unknown_platform_waits_for_a_session():
+    """A script as the only program, or builds for both systems: nothing until played; Proton would have made a
+    prefix, so a game played without one is native."""
+    for name, inst in (("Guion Solo", {"run.sh": b"#!/bin/sh\n"}), ("Ambos Mundos", {"tienda.exe": PE, "servidor.x86_64": ELF})):
+        a, _ = steam(name, inst)
+        real = put(HOME / f".config/{name}/settings.ini")
+        eq(look(a)[1], None, name)
+        p = m.Plugin()
+        run(session(p, a, lambda: put(real, INI.replace("ShadowQuality=High", "ShadowQuality=Low"))))
+        eq(look(a)[1], f"{{home}}/.config/{name}/settings.ini", name)
+        round_trip(a, real)
+
+
+async def session(p, a, play):
+    """The watcher's open and close of a game, with what the game does in between."""
+    await p._on_start(a)
+    ses = p._sessions[a]
+    ses["m0"] = ses.get("m0", 0) - 3600
+    play()
+    await p._on_exit(a)
+
+
+@test
+def the_same_file_when_looked_at_opened_and_closed():
+    a, _ = steam("Tres Miradas", {"tm.x86_64": ELF})
+    real = HOME / ".local/share/Tres Miradas/settings.ini"
+    eq(look(a)[1], None)
+    run(session(m.Plugin(), a, lambda: put(real)))  # the first session writes it
+    eq(m._load_discovered(a)["file"], "{home}/.local/share/Tres Miradas/settings.ini", "at close")
+    run(m.Plugin().forget_detection(a))
+    eq(look(a)[1], "{home}/.local/share/Tres Miradas/settings.ini", "looking")
+
+
+@test
+def learn_works_without_a_prefix():
+    a, _ = steam("Aprende Solo", {"as.x86_64": ELF})
+    real = put(HOME / ".config/Aprende Solo/data.txt", "[Video]\nShadowQuality=High\n")
+    p = m.Plugin()
+    r = run(p.learn_start(a))
+    assert r["ok"], r
+    put(real, "[Video]\nShadowQuality=Low\n")
+    r = run(p.learn_finish(a))
+    eq((r["ok"], r.get("file")), (True, "{home}/.config/Aprende Solo/data.txt"))
+
+
+# ------------------------------------------------------------------ decoys, links, ambiguity
+
+@test
+def native_decoys_are_never_written():
+    a, d = steam("Senuelo Sur", {"ss.x86_64": ELF, "DefaultSettings.ini": RICH, "Templates/settings.ini": RICH})
+    cfg = HOME / ".config/Senuelo Sur"
+    decoys = [d / "DefaultSettings.ini", d / "Templates/settings.ini", put(cfg / "saves/slot1/settings.ini", RICH),
+              put(cfg / "save_options.ini", RICH), put(cfg / "Backup_2025/settings.ini", RICH)]
+    eq(look(a)[1], None, "only decoys")
+    real = put(cfg / "settings.ini")
+    eq(look(a)[1], "{home}/.config/Senuelo Sur/settings.ini")
+    round_trip(a, real, decoys)
+
+
+@test
+def saved_games_are_decoys_under_proton_too():
+    a, _ = steam("Partida Doble", {"pd.exe": PE}, prefix=True)
+    save = put(user(a) / "AppData/Local/Partida Doble/SaveGames/settings.ini", RICH)
+    eq(look(a)[1], None)
+    real = put(user(a) / "AppData/Local/Partida Doble/settings.ini")
+    round_trip(a, real, [save]) if look(a)[1] else eq(True, False, "not found")
+    # Unreal keeps its settings under a folder called Saved: that isn't a saved game
+    b, _ = steam("Irreal", {"i.exe": PE}, prefix=True)
+    put(user(b) / "AppData/Local/Irreal/Saved/Config/Windows/GameUserSettings.ini",
+        "[ScalabilityGroups]\nsg.ShadowQuality=3\nsg.TextureQuality=3\nsg.EffectsQuality=3\n")
+    assert look(b)[1], "Unreal's Saved folder"
+
+
+@test
+def links_that_leave_the_folder_are_never_followed():
+    outside = put(OWN / "elsewhere/settings.ini", RICH)
+    a, d = steam("Enlace Roto", {"er.x86_64": ELF})
+    (d / "settings.ini").symlink_to(outside)                                    # a file
+    (HOME / ".config/Enlace Roto").symlink_to(outside.parent)                   # the game's folder
+    eq(look(a)[1], None)
+    b, _ = steam("Enlace Proton", {"ep.exe": PE}, prefix=True)
+    (user(b) / "AppData/Local/Enlace Proton").mkdir(parents=True)
+    (user(b) / "AppData/Local/Enlace Proton/settings.ini").symlink_to(outside)
+    eq(look(b)[1], None)
+    c, _ = steam("Enlace Carpeta", {"ec.exe": PE}, prefix=True)
+    (user(c) / "Documents").symlink_to(outside.parent)                          # a whole user folder
+    eq(look(c)[1], None)
+    eq(outside.read_text(), RICH)
+
+
+@test
+def a_link_placed_after_detecting_is_not_written():
+    a, d = steam("Cambio Tardio", {"ct.x86_64": ELF, "settings.ini": INI})
+    assert look(a)[1]
+    outside = put(OWN / "later/settings.ini", INI)
+    (d / "settings.ini").unlink()
+    (d / "settings.ini").symlink_to(outside)
+    r = run(m.Plugin().apply_graphics(a, "equilibrado"))
+    eq((r["ok"], r.get("code")), (False, "outside"))
+    assert (d / "settings.ini").is_symlink() and outside.read_text() == INI
+
+
+@test
+def a_library_moved_with_a_link_still_works():
+    """compatdata on another drive through a link (common on handhelds) is the prefix, not a way out of it."""
+    a, _ = steam("Otra Unidad", {"ou.exe": PE})
+    far = OWN / "sdcard/compat"
+    real = put(far / "pfx/drive_c/users/steamuser/AppData/Local/Otra Unidad/settings.ini")
+    (STEAM / "steamapps/compatdata").mkdir(parents=True, exist_ok=True)
+    (STEAM / f"steamapps/compatdata/{a}").symlink_to(far)
+    eq(look(a)[1], "{user}/AppData/Local/Otra Unidad/settings.ini")
+    before = real.read_bytes()
+    assert run(m.Plugin().apply_graphics(a, "equilibrado"))["ok"] and real.read_bytes() != before
+    assert run(m.Plugin().restore_last(a))["ok"] and real.read_bytes() == before
+
+
+@test
+def two_native_copies_nothing_tells_apart():
+    a, _ = steam("Gemelos", {"g.x86_64": ELF})
+    now = 1_700_000_000
+    x = put(HOME / ".config/Gemelos/settings.ini", INI, mtime=now)
+    y = put(HOME / ".local/share/Gemelos/settings.ini", INI, mtime=now + 5)
+    eq(look(a)[1], None)
+    os.utime(y, (now + 3600, now + 3600))  # now one is clearly the one in use
+    eq(look(a)[1], "{home}/.local/share/Gemelos/settings.ini")
+    round_trip(a, y, [x])
+
+
+# ------------------------------------------------------------------ installs never share a folder
+
+@test
+def two_installs_with_the_same_name_share_no_native_folder():
+    shared = put(HOME / ".config/Homonimo/settings.ini", RICH)
+    a, da = steam("Homonimo", {"h.x86_64": ELF}, installdir="HomonimoA")
+    eq(look(a)[1], "{home}/.config/Homonimo/settings.ini", "alone")
+    b, db = steam("Homonimo", {"h.x86_64": ELF, "settings.ini": INI}, installdir="HomonimoB")
+    r = run(m.Plugin().apply_graphics(a, "equilibrado"))
+    eq(r["ok"], False, "detected before the other one was installed")
+    eq(shared.read_text(), RICH)
+    eq(look(a)[1], None, "now it can't be told whose it is")
+    eq(look(b)[1], "{install}/settings.ini", "its own folder is still its own")
+    round_trip(b, db / "settings.ini", [shared])
+
+
+@test
+def a_windows_homonym_does_not_claim_the_native_folder():
+    real = put(HOME / ".config/Bifronte/settings.ini")
+    a, _ = steam("Bifronte", {"b.x86_64": ELF}, installdir="BifronteLinux")
+    b, _ = steam("Bifronte", {"b.exe": PE}, installdir="BifronteWin", prefix=True)
+    eq((look(a)[1], look(b)[1]), ("{home}/.config/Bifronte/settings.ini", None))
+
+
+@test
+def a_folder_whose_name_starts_like_another():
+    """`common/Saga` and `common/Saga 2`: one's path is never written as the other's."""
+    a, _ = steam("Saga", {"s.x86_64": ELF})
+    b, db = steam("Saga 2", {"s2.x86_64": ELF, "settings.ini": INI})
+    eq(m.discovery.to_token(db / "settings.ini", Path(m._find_app(a)["prefix"]), m._find_app(a)["install_dir"])[:9],
+       "{home}/.l", "not {install} of Saga")
+    eq((look(a)[1], look(b)[1]), (None, "{install}/settings.ini"))
+
+
+# ------------------------------------------------------------------ non-Steam shortcuts
+
+N1, N2, N3 = 3100001001, 3100001002, 3100001003
+
+
+@test
+def a_native_shortcut_has_an_install_folder():
+    d = HOME / "Juegos/Brisa"
+    put(d / "brisa.x86_64", ELF)
+    real = put(d / "settings.ini")
+    shortcuts([(N1, "Mi Brisa", d / "brisa.x86_64")])
+    eq(look(N1)[1], "{install}/settings.ini")
+    round_trip(N1, real)
+
+
+@test
+def a_shared_or_common_folder_is_nobodys():
+    g = HOME / "Games"
+    put(g / "uno.x86_64", ELF), put(g / "settings.ini", RICH)
+    multi = HOME / "Coleccion"
+    put(multi / "a.x86_64", ELF), put(multi / "b.x86_64", ELF), put(multi / "settings.ini", RICH)
+    _, sd = steam("Edicion Steam", {"es.x86_64": ELF, "settings.ini": RICH})
+    script = put(HOME / "Scripts/lanza/lanza.sh", b"#!/bin/sh\n")
+    put(script.parent / "settings.ini", RICH)
+    hidden = put(HOME / ".local/bin/tool", ELF)
+    put(hidden.parent / "settings.ini", RICH)
+    rows = [("Uno", g / "uno.x86_64"), ("A", multi / "a.x86_64"), ("B", multi / "b.x86_64"),
+            ("De Steam", sd / "es.x86_64"), ("Guion", script), ("Oculto", hidden),
+            ("secreto", put(HOME / ".secreto/secreto.x86_64", ELF)),
+            ("Biblioteca", put(HOME / "Disco2/steamapps/common/lejano/lejano.x86_64", ELF)),
+            ("Flatpak", "/usr/bin/flatpak"),
+            ("No existe", HOME / "Juegos/nada/x.x86_64")]
+    rows = [(3100002000 + i, n, e) for i, (n, e) in enumerate(rows)]
+    shortcuts(rows)
+    for a, n, _ in rows:
+        eq((m._find_app(a)["install_dir"], look(a)[1]), (None, None), n)
+
+
+@test
+def accounts_that_disagree_about_a_shortcut():
+    for n in ("x", "y"):
+        put(HOME / f"Juegos/{n}/{n}.x86_64", ELF), put(HOME / f"Juegos/{n}/settings.ini")
+    shortcuts([(N1, "X", HOME / "Juegos/x/x.x86_64")])
+    shortcuts([(N1, "X", HOME / "Juegos/y/y.x86_64")], account="2")
+    try:
+        eq(m._find_app(N1)["install_dir"], None)
+    finally:
+        shutil.rmtree(STEAM / "userdata/2")
+
+
+@test
+def a_broken_shortcuts_file_breaks_nothing():
+    f = STEAM / "userdata/1/config/shortcuts.vdf"
+    shortcuts([(N1, "X", HOME / "Juegos/x/x.x86_64")])
+    whole = f.read_bytes()
+    for data in (b"", b"\0", whole[:40], whole[:-7], b"\xff" * 300, b"\0a\0" * 5000):
+        put(f, data)
+        os.utime(f, ns=(1, hash(data) & 0xFFFFFFFF))
+        assert isinstance(m._find_app(N1), dict)
+    eq(m._app_name(N2), "")
+
+
+KV = "".join(f'{k} "{v}"\n' for k, v in (("ShadowQuality", 2), ("TextureQuality", 2), ("ReflectionQuality", 1),
+                                        ("FogQuality", 1), ("MusicVolume", 7)))
+
+
+def adapter(pid=2900000001, exe="Quimera.exe", title="Quimera", **extra):
+    """A fictional title's bundled profile, made for one shortcut's id."""
+    files = lambda v: [{"file": "{user}/Documents/Quimera/prefs.txt", "format": "kv", "key": k, "value": f'"{v}"',  # noqa: E731
+                        "label": k, "options": {"0": "Bajo", "1": "Medio", "2": "Alto"}}
+                       for k in ("ShadowQuality", "TextureQuality", "ReflectionQuality", "FogQuality")]
+    put(m.PROFILES_DIR / f"{pid}.json", json.dumps({
+        "appid": pid, "name": f"{title} (Tienda)", "device": "rog_ally_x", "adapter_verified": True,
+        "shortcut": {"executable": exe, "title": title},
+        "capture": {"file": "{user}/Documents/Quimera/prefs.txt", "format": "kv", "keys": [f["key"] for f in files(0)]},
+        "presets": {p: {"files": files(i % 3), "tdp_w": 15, "target_fps": 60} for i, p in enumerate(m.PRESETS)}, **extra}))
+
+
+def external(appid, folder="Quimera", exe="Quimera.exe", text=KV, data=PE):
+    e = put(HOME / f"Juegos/{appid}/{folder}/{exe}", data)
+    f = put(user(appid) / "Documents/Quimera/prefs.txt", text) if text else None
+    return e, f
+
+
+def profile_of(appid):
+    d, _ = look(appid)
+    return (d["profile"] or {}).get("name"), d["can_apply_graphics"]
+
+
+@test
+def one_profile_serves_two_compatible_shortcuts_without_sharing():
+    """Neither the shortcut's id nor its name matters: the program and the settings file do."""
+    adapter()
+    (e1, f1), (e2, f2) = external(N1), external(N2)
+    shortcuts([(N1, "Quimera", e1), (N2, "otro nombre", e2)])
+    for a in (N1, N2):
+        eq(profile_of(a), ("Quimera (Tienda)", True), a)
+        eq(m._load_profile(a)["appid"], a, "the profile answers as this install")
+    round_trip(N1, f1, [f2])
+    round_trip(N2, f2, [f1])
+    # apply to one: the other keeps no record, no copy and no changed file of it
+    assert run(m.Plugin().apply_graphics(N1, "calidad"))["ok"]
+    eq((m._get_applied(N2) or {}).get("preset"), None)
+    eq(f2.read_text(), KV)
+    assert run(m.Plugin().restore_last(N1))["ok"]
+    assert not (m.PROFILES_DIR / f"{N1}.json").exists() and not (m.USER_PROFILES_DIR / f"{N1}.json").exists()
+
+
+@test
+def a_namesake_never_gets_the_profile():
+    adapter()
+    cases = {
+        "other program": dict(exe="Otra.exe"),
+        "not a Windows program": dict(data=ELF),
+        "a key the profile writes is missing": dict(text=KV.replace('FogQuality "1"\n', "")),
+        "levels are words, not numbers": dict(text=KV.replace('"2"', '"High"').replace('"1"', '"High"')),
+        "values without quotes": dict(text=KV.replace('"', "")),
+        "another format": dict(text=json.dumps({"ShadowQuality": 2, "TextureQuality": 2})),
+        "no settings file yet": dict(text=None),
+    }
+    for i, (why, kw) in enumerate(cases.items()):
+        a = 3100003000 + i
+        e, f = external(a, **kw)
+        shortcuts([(a, "Quimera", e)])
+        eq(m._read_profile_file(a), None, why)
+        before = f and f.read_bytes()
+        run(m.Plugin().apply_graphics(a, "equilibrado")) if why != "levels are words, not numbers" else None
+        if why in ("other program", "a key the profile writes is missing"):
+            eq(f.read_bytes(), before, why)
+
+
+@test
+def the_steam_edition_run_as_a_shortcut_is_not_the_other_edition():
+    adapter()
+    _, d = steam("Quimera", {"Quimera.exe": PE})
+    put(user(N1) / "Documents/Quimera/prefs.txt", KV)
+    shortcuts([(N1, "Quimera", d / "Quimera.exe")])
+    eq(m._read_profile_file(N1), None)
+
+
+@test
+def not_even_the_profiles_own_id_is_enough():
+    adapter(pid=N3)
+    e, _ = external(N3, exe="Otra.exe")
+    shortcuts([(N3, "Quimera", e)])
+    eq(m._read_profile_file(N3), None)
+
+
+@test
+def a_store_launcher_needs_the_game_in_its_prefix_and_its_name():
+    """The shortcut opens a store: the game's program is in the shortcut's own prefix."""
+    adapter()
+    store = put(HOME / "Descargas/Tienda-Setup.exe", PE)
+    put(user(N1) / "Documents/Quimera/prefs.txt", KV)
+    shortcuts([(N1, "Quimera en la tienda", store)])
+    eq(m._read_profile_file(N1), None, "the game isn't installed in the prefix")
+    game = put(user(N1).parents[1] / "Program Files (x86)/Quimera/Quimera.exe", PE)
+    eq((m._read_profile_file(N1) or {}).get("name"), "Quimera (Tienda)")
+    shortcuts([(N1, "Tienda", store)])
+    eq(m._read_profile_file(N1), None, "the store may run other games")
+    shortcuts([(N1, "Quimera en la tienda", store), (N2, "Quimera", store)])
+    put(user(N2) / "Documents/Quimera/prefs.txt", KV)
+    eq(m._read_profile_file(N2), None, "another prefix's program proves nothing here")
+    game.unlink()
+
+
+@test
+def two_profiles_that_fit_are_no_evidence():
+    adapter()
+    adapter(pid=2900000002)
+    e, _ = external(N1)
+    shortcuts([(N1, "Quimera", e)])
+    eq(m._read_profile_file(N1), None)
+
+
+@test
+def a_shortcut_that_opens_another_game_starts_over():
+    """Steam keeps the id when the program is changed: what was detected belongs to the game before."""
+    a = 3100004001
+    for n in ("alfa", "bravo"):
+        put(HOME / f"Juegos/{n}/{n}.x86_64", ELF)
+        put(HOME / f"Juegos/{n}/settings.ini")
+    shortcuts([(a, "Atajo", HOME / "Juegos/alfa/alfa.x86_64")])
+    look(a)
+    old = m._load_discovered(a)
+    eq(old["file"], "{install}/settings.ini")
+    put(HOME / "Juegos/bravo/settings.ini", INI.replace("ShadowQuality", "SombrasQuality"))
+    shortcuts([(a, "Atajo", HOME / "Juegos/bravo/bravo.x86_64")])
+    look(a)
+    new = m._load_discovered(a)
+    assert "Video/SombrasQuality" not in old["keys"] and new["keys"] != old["keys"], new
+    assert list((m.DISCOVERED_DIR / "superseded").glob(f"{a}.other-program-*")), "kept for diagnosis"
+
+
+@test
+def captures_do_not_follow_a_shortcut_to_another_game():
+    a = 3100004002
+    for n in ("cierzo", "levante"):
+        put(HOME / f"Juegos/{n}/{n}.x86_64", ELF)
+        put(HOME / f"Juegos/{n}/settings.ini", INI.replace("High", "Ultra" if n == "cierzo" else "Low"))
+    shortcuts([(a, "Atajo", HOME / "Juegos/cierzo/cierzo.x86_64")])
+    look(a)
+    assert run(m.Plugin().capture_preset(a, "calidad"))["ok"]
+    m._set_last(a, gfx_pending="calidad")
+    shortcuts([(a, "Atajo", HOME / "Juegos/levante/levante.x86_64")])
+    run(m.Plugin().apply_graphics(a, "calidad"))  # straight away, before the panel looks at it
+    assert "Ultra" not in (HOME / "Juegos/levante/settings.ini").read_text()
+    look(a)
+    eq((m._load_captures(a), m._get_last(a).get("gfx_pending")), ({}, None))
+    # the same program in another folder is the same game: nothing is lost
+    assert run(m.Plugin().capture_preset(a, "calidad"))["ok"]
+    shutil.move(HOME / "Juegos/levante", HOME / "Mudado/levante") if (HOME / "Mudado").mkdir() is None else None
+    shortcuts([(a, "Atajo", HOME / "Mudado/levante/levante.x86_64")])
+    look(a)
+    assert m._load_captures(a)
+
+
+@test
+def a_folder_that_holds_other_games_is_not_the_shortcuts():
+    """A store's or an emulator's folder, whatever it's called and however it's shared."""
+    for i, (d, exe, inside) in enumerate((
+            ("Mis juegos", "Tienda-Setup.exe", "Otro/settings.ini"),
+            ("Disco", "Tienda-Setup.exe", "steamapps/common/Ajeno/settings.ini"),
+            ("Tienda", "Tienda.exe", "Ajeno/settings.ini"))):
+        other = put(HOME / d / inside, RICH)
+        put(other.parent / "Ajeno.exe", PE) if d == "Tienda" else None
+        shortcuts([(3100006000 + i, "Un juego", put(HOME / d / exe, PE))])
+        eq((m._find_app(3100006000 + i)["install_dir"], look(3100006000 + i)[1]), (None, None), d)
+        r = run(m.Plugin().apply_graphics(3100006000 + i, "equilibrado"))
+        eq((r["ok"], other.read_text()), (False, RICH), d)
+
+
+@test
+def two_shortcuts_to_one_program_share_nothing():
+    emu = put(HOME / "Emulador/emulador.x86_64", ELF)
+    put(emu.parent / "settings.ini")
+    shortcuts([(N1, "Rom uno", emu), (N2, "Rom dos", emu)])
+    eq([look(a)[1] for a in (N1, N2)], [None, None])
+
+
+@test
+def a_steam_library_behind_a_link_is_still_steams():
+    adapter()
+    _, d = steam("Quimera Movida", {})
+    d.rmdir()
+    far = OWN / "moved/Quimera Movida"
+    put(far / "Quimera.exe", PE)
+    d.symlink_to(far)
+    put(user(N1) / "Documents/Quimera/prefs.txt", KV)
+    shortcuts([(N1, "Quimera", d / "Quimera.exe")])
+    eq(m._read_profile_file(N1), None)
+    sd = put(OWN / "sd/steamapps/common/Lejos/Quimera.exe", PE)  # a library on another drive
+    shortcuts([(N1, "Quimera", sd)])
+    eq((m._read_profile_file(N1), m._find_app(N1)["install_dir"]), (None, None))
+
+
+@test
+def the_games_program_is_found_wherever_its_prefix_has_it():
+    """C:/<Game>, or next to a test edition; the profile's own shortcut may be called after the store."""
+    adapter(pid=N3)
+    store = put(HOME / "Descargas/Tienda-Setup.exe", PE)
+    drive = user(N3).parents[1]
+    put(user(N3) / "Documents/Quimera/prefs.txt", KV)
+    shortcuts([(N3, "Tienda", store)])
+    away = put(OWN / "linked/Quimera.exe", PE)
+    drive.mkdir(parents=True, exist_ok=True)
+    (drive / "Enlazado").symlink_to(away.parent)
+    put(drive / "steamapps/common/Quimera/Quimera.exe", PE)
+    eq(m._read_profile_file(N3), None, "a link, and a Steam library in the prefix")
+    put(drive / "Quimera/Quimera.exe", PE)
+    put(drive / "Quimera PTR/Quimera.exe", PE)
+    eq((m._read_profile_file(N3) or {}).get("name"), "Quimera (Tienda)")
+
+
+@test
+def many_shortcuts_stay_fast():
+    import time
+    a, _ = steam("Entre Muchos", {"em.x86_64": ELF})
+    put(HOME / ".config/Entre Muchos/settings.ini")
+    rows = [(3100010000 + i, f"Juego {i}", put(HOME / f"Lote/J{i}/j{i}.x86_64", ELF)) for i in range(400)]
+    shortcuts(rows)
+    look(a)
+    t0 = time.monotonic()
+    look(a)
+    took = time.monotonic() - t0
+    assert took < 2, f"{took:.1f} s with 400 shortcuts"  # (24 s when every shortcut looked at every other one)
+
+
+# ------------------------------------------------------------------ the settings index (Ludusavi), with made-up games
+
+@contextlib.contextmanager
+def index(**games):
+    """{name of a variable: (app id, [[type, path]...])} as the only index."""
+    was = m.ludusavi._index, m.ludusavi._load
+    m.ludusavi._index = {"steam": {str(a): e for a, e in games.values()}, "names": {}, "v": "t"}
+    m.ludusavi._load = lambda: m.ludusavi._index
+    try:
+        yield
+    finally:
+        m.ludusavi._index, m.ludusavi._load = was
+
+
+@test
+def the_places_the_index_names_for_a_native_game():
+    """In visible folders of the home folder, directly in it or in ~/.config, and Steam's own folder of the game."""
+    a, _ = steam("Zona Cero", {"zc.x86_64": ELF})
+    for raw, rel in (("<home>/Zona/options.ini", "Zona/options.ini"), ("<xdgConfig>/zeta.ini", ".config/zeta.ini"),
+                     ("<home>/.zeta.cfg", ".zeta.cfg"), ("<home>/Documents/Zona/options.ini", "Documents/Zona/options.ini"),
+                     (f"<root>/userdata/<storeUserId>/{a}/local/video.cfg",
+                      f".local/share/Steam/userdata/7/{a}/local/video.cfg")):
+        with index(g=(a, [["f", raw]])):
+            real = put(HOME / rel)
+            run(m.Plugin().forget_detection(a))
+            eq(look(a)[1], "{home}/" + rel, raw)
+            round_trip(a, real)
+            real.unlink()
+    with index(g=(a, [["f", "<root>/userdata/<storeUserId>/424242/local/video.cfg"]])):
+        put(STEAM / "userdata/7/424242/local/video.cfg")
+        run(m.Plugin().forget_detection(a))
+        eq(look(a)[1], None, "another game's folder in Steam's userdata")
+
+
+@test
+def a_build_with_both_kinds_of_program_keeps_its_indexed_place():
+    """.NET games ship Game.exe next to the Linux program that runs it; a folder that doesn't say its platform
+    still has what the index names, with or without a prefix left behind."""
+    a, _ = steam("Celestial", {"Celestial.exe": PE, "Celestial.bin.x86_64": ELF, "FNA.dll": b"MZ"})
+    put(HOME / ".local/share/Celestial/settings.ini")
+    eq(look(a)[1], "{home}/.local/share/Celestial/settings.ini", "recognised as native")
+    b, _ = steam("Mixto", {"tienda.exe": PE, "servidor.x86_64": ELF})
+    real = put(HOME / ".mixto/prefs.ini")
+    with index(g=(b, [["f", "<home>/.mixto/prefs.ini"]])):
+        for prefix in (False, True):
+            user(b).mkdir(parents=True) if prefix else None
+            run(m.Plugin().forget_detection(b))
+            eq(look(b)[1], "{home}/.mixto/prefs.ini", prefix)
+            round_trip(b, real)
+
+
+@test
+def a_windows_game_never_gets_the_indexs_native_place():
+    a, _ = steam("Solo Ventanas", {"sv.exe": PE}, prefix=True)
+    put(HOME / ".solov/prefs.ini", RICH)
+    b, _ = steam("Ni Abierto", {"na.exe": PE, "prefs.ini": INI})
+    with index(g=(a, [["f", "<home>/.solov/prefs.ini"]]), h=(b, [["f", "<base>/prefs.ini"]])):
+        eq((look(a)[1], look(b)[1]), (None, None))
+
+
+@test
+def the_index_never_reaches_through_links_or_into_a_shared_place():
+    a, _ = steam("Enlazado Indice", {"ei.x86_64": ELF})
+    outside = put(OWN / "idx/prefs.ini", RICH)
+    (HOME / ".enlazado").symlink_to(outside.parent)
+    (HOME / ".config/suelto.ini").symlink_to(outside)
+    put(HOME / ".enlazado2/x"), (HOME / ".enlazado2/prefs.ini").symlink_to(outside)
+    for raw in ("<home>/.enlazado/prefs.ini", "<xdgConfig>/suelto.ini", "<home>/.enlazado2/prefs.ini"):
+        with index(g=(a, [["f", raw]])):
+            eq(look(a)[1], None, raw)
+    c, _ = steam("Disputado", {"d.x86_64": ELF}, installdir="Disputado1")
+    steam("Disputado", {"d.x86_64": ELF}, installdir="Disputado2")
+    put(HOME / ".disp/prefs.ini", RICH)
+    with index(g=(c, [["f", "<home>/.disp/prefs.ini"]])):
+        eq(look(c)[1], None, "two installs answer to the name")
+
+
+@test
+def the_index_names_a_folder_not_the_saves_in_it():
+    a, _ = steam("Indice Uno", {"iu.exe": PE}, prefix=True)
+    base = user(a) / "Documents/Indice Uno"
+    save = put(base / "saves/slot1/settings.ini", RICH)
+    with index(g=(a, [["f", "<winDocuments>/Indice Uno"]])):
+        eq(look(a)[1], None)
+        real = put(base / "settings.ini")
+        eq(look(a)[1], "{user}/Documents/Indice Uno/settings.ini")
+        round_trip(a, real, [save])
+    b, _ = steam("Indice Dos", {"id.exe": PE}, prefix=True)
+    real = put(user(b) / "Documents/Indice Dos/saves/settings.ini")
+    with index(g=(b, [["f", "<winDocuments>/Indice Dos/saves/settings.ini"]])):  # that exact file
+        eq(look(b)[1], "{user}/Documents/Indice Dos/saves/settings.ini")
+        round_trip(b, real)
+
+
+# ------------------------------------------------------------------ the other ways in and out
+
+@test
+def a_save_an_earlier_version_took_is_set_aside():
+    a, _ = steam("Vieja Partida", {"vp.exe": PE}, prefix=True)
+    save = put(user(a) / "AppData/Local/Vieja Partida/saves/settings.ini", RICH)
+    put(m.DISCOVERED_DIR / f"{a}.json", json.dumps({
+        "file": "{user}/AppData/Local/Vieja Partida/saves/settings.ini", "format": "ini", "method": "auto", "rev": 2,
+        "keys": ["Video/ShadowQuality", "Video/TextureQuality", "Video/ReflectionQuality"], "engine": None}))
+    r = run(m.Plugin().apply_graphics(a, "equilibrado"))
+    eq((r["ok"], r.get("code"), save.read_text()), (False, "template", RICH), "before the panel looks")
+    eq(look(a)[1], None)
+
+
+@test
+def learn_prefers_what_isnt_a_saved_game():
+    a, _ = steam("Aprende Partida", {"ap.exe": PE}, prefix=True)
+    base = user(a) / "AppData/Local/Aprende Partida"
+    save, real = put(base / "SaveGames/settings.ini", RICH), put(base / "video.cfg", INI)
+    p = m.Plugin()
+    for only_save in (False, True):  # with nothing else changed, a file named as settings is the player's word
+        run(p.learn_start(a))
+        put(save, RICH + f"A={only_save}\n")
+        put(real, INI.replace("High", "Low")) if not only_save else None
+        r = run(p.learn_finish(a))
+        eq(r.get("file", "").rpartition("/")[2], "settings.ini" if only_save else "video.cfg", r)
+
+
+@test
+def a_bundled_tools_name_is_not_the_games():
+    a, _ = steam("Con Visor", {"cv.x86_64": ELF, "tools/visor": ELF})
+    tool = put(HOME / ".config/visor/settings.ini", RICH)
+    eq(look(a)[1], None)
+    eq(tool.read_text(), RICH)
+    c, _ = steam("Con Visor Arriba", {"cva.x86_64": ELF, "visor": ELF})  # next to the game's own program
+    eq(look(c)[1], None)
+    # the same helper shipped by two games makes neither lose its folder
+    for n in ("Nube Uno", "Nube Dos"):
+        b, _ = steam(n, {"nw": ELF, "chrome-sandbox": ELF})
+        put(HOME / f".config/{n}/settings.ini")
+        eq(look(b)[1], f"{{home}}/.config/{n}/settings.ini")
+
+
+@test
+def a_shortcut_to_a_steam_games_program_does_not_take_its_folder():
+    a, d = steam("Propio", {"propio.x86_64": ELF})
+    put(HOME / ".config/Propio/settings.ini")
+    shortcuts([(N1, "Propio", d / "propio.x86_64")])
+    eq((look(a)[1], look(N1)[1]), ("{home}/.config/Propio/settings.ini", None))
+    shortcuts([(N1, "Mi copia", put(HOME / "Copia/propio/propio-linux.x86_64", ELF))])  # a second copy: a rival
+    eq(look(a)[1], None)
+
+
+@test
+def playing_settles_the_platform_for_good():
+    a, _ = steam("Solo Guion", {"run.sh": b"#!/bin/sh\n"})
+    p = m.Plugin()
+    eq(run(p.learn_start(a))["ok"], False)
+    run(session(p, a, lambda: None))  # nothing recognised
+    eq(run(p.learn_start(a))["ok"], True)
+    put(HOME / ".config/Solo Guion/settings.ini")
+    eq(look(a)[1], "{home}/.config/Solo Guion/settings.ini")
+    run(p.forget_detection(a))
+    assert look(a)[1], "after forgetting it"
+    user(a).mkdir(parents=True)  # now through Proton: the native file isn't what it uses
+    eq(look(a)[1], None)
+
+
+@test
+def restore_never_writes_through_a_link_placed_since():
+    a, _ = steam("Vuelta", {"vuelta.x86_64": ELF})
+    d = HOME / ".config/Vuelta"
+    put(d / "settings.ini")
+    look(a)
+    assert run(m.Plugin().apply_graphics(a, "equilibrado"))["ok"]
+    other = put(OWN / "other game/settings.ini", RICH)
+    shutil.rmtree(d)
+    d.symlink_to(other.parent)
+    r = run(m.Plugin().restore_last(a))
+    eq((r["ok"], r.get("code"), other.read_text()), (False, "outside", RICH))
+    eq(look(a)[0]["can_apply_graphics"], False)
+    d.unlink()
+    d.mkdir()
+    assert run(m.Plugin().restore_last(a))["ok"], "the copy is still there"
+    eq((d / "settings.ini").read_text(), INI)
+
+
+@test
+def learning_the_games_presets_checks_whose_file_it_is():
+    text = INI.replace("[Video]\n", "[Video]\nQualityPreset=High\n")
+    a, _ = steam("Preajuste", {"pj.x86_64": ELF}, installdir="Preajuste1")
+    f = put(HOME / ".config/Preajuste/settings.ini", text)
+    look(a)
+    ok = m._learn_plan(a)
+    assert ok.get("reason") != "no_file", ok
+    steam("Preajuste", {"pj.x86_64": ELF}, installdir="Preajuste2")
+    eq(m._learn_plan(a), {"ok": False, "reason": "no_file"})
+    f.unlink()
+    f.symlink_to(put(OWN / "lw/settings.ini", text))
+    put(m.LEARN_DIR / f"{a}.orig.json", json.dumps({"hex": text.encode().hex(), "path": str(f)}))
+    try:
+        m._learn_write(a, f, {"format": "ini"}, "Video/QualityPreset", "Low", False)
+        raise AssertionError("written through a link")
+    except OSError:
+        pass
+
+
+@test
+def a_program_with_crash_in_its_name_is_a_program():
+    a, d = steam("Crashtierra", {"Crashtierra.x86_64": ELF, "CrashHandler.exe": PE, "settings.ini": INI})
+    eq(look(a)[1], "{install}/settings.ini")
+
+
+# ------------------------------------------------------------------ regressions: the bundled profiles
+
+@test
+def bundled_profiles_as_regressions():
+    was, m.PROFILES_DIR = m.PROFILES_DIR, SHIPPED
+    try:
+        d4 = json.loads((SHIPPED / "2446852746.json").read_text())
+        keys = {f["key"]: f["value"] for p in d4["presets"].values() for f in p.get("files") or []}
+        text = "".join(f"{k} {v}\n" for k, v in keys.items())
+        own, other = 2446852746, 3100005001
+        for a in (own, other, 2344520):
+            put(user(a) / "Documents/Diablo IV/LocalPrefs.txt", text)
+        for a in (own, other):
+            put(user(a).parents[1] / "Program Files (x86)/Diablo IV/Diablo IV.exe", PE)
+        setup = put(HOME / "Downloads/Battle.net-Setup.exe", PE)
+        shortcuts([(own, "Diablo IV (Battle.net)", setup), (other, "Diablo IV", setup)])
+        for a in (own, other):
+            eq(profile_of(a), ("Diablo IV (Battle.net)", True), a)
+            round_trip(a, user(a) / "Documents/Diablo IV/LocalPrefs.txt",
+                       [user(b) / "Documents/Diablo IV/LocalPrefs.txt" for b in (own, other, 2344520) if b != a])
+        eq(json.loads((SHIPPED / "2344520.json").read_text())["adapter_verified"], False, "Steam's edition")
+        eq(profile_of(2344520), ("Diablo IV", False), "still not verified")
+        r = run(m.Plugin().get_game(2483190))
+        eq((r["can_apply_graphics"], r["profile"]["name"]), (False, "Forza Horizon 6"), "no file: open it first")
+        r = run(m.Plugin().apply_graphics(2483190, "equilibrado"))
+        eq((r["ok"], r.get("code")), (False, "file_missing"))
+    finally:
+        m.PROFILES_DIR = was
+
+
+@test
+def every_shortcut_profile_says_what_it_needs():
+    """A bundled profile with a shortcut's id and no evidence declared would never be used."""
+    for f in SHIPPED.glob("*.json"):
+        if int(f.stem) >= m.STEAM_SHORTCUT_MIN:
+            d = json.loads(f.read_text())
+            assert d.get("shortcut", {}).get("executable") and d["shortcut"].get("title"), f.name
+
+
+# ------------------------------------------------------------------ whose process it is
+
+@test
+def a_shortcuts_process_is_known_by_its_64_bit_id():
+    env = lambda **k: [f"{a}={b}".encode() for a, b in k.items()]  # noqa: E731
+    gid = (N1 << 32) | 0x02000000
+    eq(m._env_appids(env(SteamGameId=gid)), {N1})
+    eq(m._env_appids(env(SteamAppId=1234, SteamGameId=1234)), {1234})
+    eq(m._env_appids(env(SteamAppId=0, SteamGameId=gid, STEAM_COMPAT_DATA_PATH=f"/x/compatdata/{N1}")), {N1})
+    eq([m._env_is(env(SteamAppId=0, SteamGameId=gid), a) for a in (N1, N2)], [True, False], "still open")
+    eq([m._env_is(env(WINEPREFIX=f"/x/compatdata/{N1}/pfx"), a) for a in (N1, N2)], [True, False])
+    eq(m._env_appids(env(STEAM_COMPAT_DATA_PATH="/x/compatdata/0", SteamGameId="abc", SteamAppId="")), set())
+
+
+if __name__ == "__main__":
+    ok = 0
+    for fn in TESTS:
+        try:
+            shutil.rmtree(m.PROFILES_DIR)
+            m.PROFILES_DIR.mkdir()
+            (STEAM / "userdata/1/config/shortcuts.vdf").unlink(missing_ok=True)
+            for n in (N1, N2, N3):  # each test's shortcuts start with nothing known and an empty prefix
+                shutil.rmtree(STEAM / f"steamapps/compatdata/{n}", True)
+                for d in (m.DISCOVERED_DIR, m.APPLIED_DIR, m.BACKUP_DIR):
+                    for f in d.glob(f"{n}*"):
+                        shutil.rmtree(f) if f.is_dir() else f.unlink()
+            m.INSTALLS.unlink(missing_ok=True)
+            fn()
+            ok += 1
+        except Exception:
+            print(f"FAIL {fn.__name__}")
+            traceback.print_exc()
+    shutil.rmtree(OWN, True)
+    shutil.rmtree(t.TMP, True)
+    print(f"\n{ok}/{len(TESTS)} passed")
+    sys.exit(ok != len(TESTS))

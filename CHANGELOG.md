@@ -55,6 +55,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   limit yourself, your value stays. When it can't be put back you see your original value, the current one, a retry
   and how to set it yourself. Games whose power is controlled by Panel de Control (or whose Steam profile SweetSpot
   doesn't keep) can be compared too: you set the limit and SweetSpot only measures.
+- Native Linux games are now recognised without a Proton prefix: SweetSpot looks for their settings in their install
+  folder and in the folders with their exact name where Linux games keep them, never in the rest of your files.
+- Games you added to Steam yourself are recognised by the program they open and their settings file, not by their ID or
+  name: a built-in profile keeps working if the shortcut changes, and a different game with the same name never gets it.
+- SweetSpot leaves alone saved games, files reached through links that lead outside the game's folders, and folders
+  that two installs of a game could share.
 
 ### Novedades
 
@@ -105,6 +111,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   cambias tú el límite, se queda tu valor. Si no puede devolverlo ves tu valor original, el actual, un reintento y
   cómo ponerlo tú. Los juegos cuya potencia controla Panel de Control (o cuyo perfil de Steam no gestiona SweetSpot)
   también se pueden comparar: tú pones el límite y SweetSpot solo mide.
+- Los juegos nativos de Linux se reconocen sin prefijo de Proton: SweetSpot busca sus ajustes en su carpeta de
+  instalación y en las carpetas con su nombre exacto donde los guardan los juegos de Linux, nunca en el resto de tus archivos.
+- Los juegos que añadiste tú a Steam se reconocen por el programa que abren y su archivo de ajustes, no por su ID ni su
+  nombre: un perfil incluido sigue sirviendo si cambia el acceso directo, y otro juego que se llame igual nunca lo recibe.
+- SweetSpot no toca partidas guardadas, archivos a los que se llega por enlaces que salen de las carpetas del juego, ni
+  carpetas que podrían compartir dos instalaciones de un juego.
 
 ## [0.1.6] - 2026-12-20
 

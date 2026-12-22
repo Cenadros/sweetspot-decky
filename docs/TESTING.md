@@ -23,7 +23,8 @@ Steam Deck LCD, without bundled profiles, with them, and with the data of an ear
 no Claude Code, no subprocess; everything in temporary directories (tests/clean_env.py). Required behaviour is marked
 `ok`; defects reproduced at 0.1.6 are reported as `KNOWN [block]` until fixed (then the run fails with `FIXED`, and the
 test becomes a requirement; any other exception is an error). `python3 tests/test_filesafe.py` covers which file is
-the game's own (templates, copies, directory order) and writing several files all or nothing. Findings: docs/AUDITORIA_INSTALACION_LIMPIA.es.md, "Verificación en consola".
+the game's own (templates, copies, directory order) and writing several files all or nothing. `python3 tests/test_installs.py`
+covers native games without a prefix, decoys and links, shortcuts and which bundled profile they may use (docs/design/u4). Findings: docs/AUDITORIA_INSTALACION_LIMPIA.es.md, "Verificación en consola".
 
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |

@@ -93,7 +93,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -141,7 +141,7 @@ def _research_request(appid: int, name: str) -> dict:
     if not values:
         return {"ok": False, "code": "unreadable", "error": tr("err.cantReadSettings")}
     try:  # the bundled file as shipped: the loaded profile also holds values learned or captured on the device
-        shipped = json.loads((PROFILES_DIR / f"{int(appid)}.json").read_text(encoding="utf-8"))
+        shipped = json.loads(f.read_text(encoding="utf-8")) if (f := _bundled_file(appid)) else None
     except (OSError, ValueError):
         shipped = None
     request, labels, removed = research.payload(name, spec.get("engine"), spec["format"], values,
@@ -556,56 +556,182 @@ def _library_paths() -> list[Path]:
     return paths
 
 
+def _steam_apps() -> dict:
+    """{app id: {"name", "install_dir", "prefix"}} of the installed Steam games."""
+    out = {}
+    for lib in _library_paths():
+        for f in sorted((lib / "steamapps").glob("appmanifest_*.acf")):
+            a = f.stem.rpartition("_")[2]
+            if a.isdigit() and int(a) not in out:
+                out[int(a)] = _manifest_app(lib, int(a), f)
+    return out
+
+
+def _manifest_app(lib: Path, appid: int, manifest: Path) -> dict:
+    try:
+        txt = manifest.read_text(errors="ignore")
+    except OSError:
+        txt = ""
+    d, n = (re.search(rf'"{k}"\s+"([^"]+)"', txt) for k in ("installdir", "name"))
+    return {"name": n.group(1) if n else "", "install_dir": str(lib / "steamapps/common" / d.group(1)) if d else None,
+            "prefix": str(lib / f"steamapps/compatdata/{appid}/pfx")}
+
+
 def _find_app(appid: int) -> dict:
-    """Locate a Steam game's install folder and Proton prefix."""
+    """Locate a game's install folder (Steam's manifest, or the folder of the program a shortcut opens when it is
+    the game's own) and its Proton prefix."""
     for lib in _library_paths():
         manifest = lib / f"steamapps/appmanifest_{appid}.acf"
         if manifest.exists():
-            txt = manifest.read_text(errors="ignore")
-            m = re.search(r'"installdir"\s+"([^"]+)"', txt)
-            install = lib / "steamapps/common" / m.group(1) if m else None
-            return {
-                "install_dir": str(install) if install else None,
-                "prefix": str(lib / f"steamapps/compatdata/{appid}/pfx"),
-            }
+            app = _manifest_app(lib, appid, manifest)
+            return {"install_dir": app["install_dir"], "prefix": app["prefix"]}
     # Non-Steam games (shortcuts): the prefix lives in the main library
-    return {"install_dir": None, "prefix": str(STEAM / f"steamapps/compatdata/{appid}/pfx")}
+    d = installs.shortcut_dir(appid, installs.shortcuts(STEAM), HOME) if int(appid) >= STEAM_SHORTCUT_MIN else None
+    return {"install_dir": d, "prefix": str(STEAM / f"steamapps/compatdata/{appid}/pfx")}
 
 
 def _app_name(appid: int) -> str:
     """Game name: appmanifest (Steam) or shortcuts.vdf (non-Steam shortcuts)."""
     for lib in _library_paths():
         f = lib / f"steamapps/appmanifest_{appid}.acf"
-        if f.exists():
-            m = re.search(r'"name"\s+"([^"]+)"', f.read_text(errors="ignore"))
-            if m:
-                return m.group(1)
-    for f in (STEAM / "userdata").glob("*/config/shortcuts.vdf"):
-        try:
-            data = f.read_bytes()
-        except OSError:
-            continue
-        for blk in data.split(b"\x00\x02appid\x00")[1:]:
-            if int.from_bytes(blk[:4], "little") == appid & 0xFFFFFFFF:
-                m = re.search(rb"\x01AppName\x00([^\x00]*)\x00", blk, re.I)
-                if m:
-                    return m.group(1).decode("utf-8", "replace")
-    return ""
+        if f.exists() and (name := _manifest_app(lib, appid, f)["name"]):
+            return name
+    return (installs.shortcuts(STEAM).get(int(appid)) or {}).get("name") or ""
 
 
-def _hints(appid: int, loc: dict) -> dict:
-    """Settings locations known to Ludusavi/PCGamingWiki."""
+_SCANS: dict = {}  # {install folder: (its and its folders' times, installs.scan())}
+
+
+def _scan(install_dir) -> dict:
+    """installs.scan(), kept while the folder's top entries don't change."""
     try:
-        return ludusavi.resolve(Path(loc["prefix"]), loc["install_dir"], appid, _app_name(appid))
+        top = Path(install_dir)
+        key = (top.stat().st_mtime_ns, tuple(sorted((e.name, e.stat(follow_symlinks=False).st_mtime_ns)
+                                                    for e in os.scandir(top) if e.is_dir(follow_symlinks=False))))
+    except (OSError, TypeError):
+        return {"platform": None, "names": set(), "unity": []}
+    if (hit := _SCANS.get(str(install_dir))) and hit[0] == key:
+        return hit[1]
+    res = installs.scan(install_dir)
+    _SCANS[str(install_dir)] = (key, res)
+    return res
+
+
+def _native_home(appid: int, loc: dict, scan: dict) -> list | None:
+    """A native game's own folders in the home folder; None when another install that may be native answers to the
+    same names: whose they are can't be told."""
+    names = {_app_name(appid), Path(loc["install_dir"]).name if loc["install_dir"] else "", *scan["names"]}
+    dirs = installs.native_dirs(HOME, names, scan["unity"])
+    # what another install may dispute: the game's own names, and its program's only if a folder was found by it
+    mine = installs.identities(names - scan["names"], scan["unity"]) \
+        | (installs.identities(names) & installs.identities({d.name for d in dirs}))
+    rows = installs.shortcuts(STEAM)
+    others = [(a, {r["name"], Path(r["install_dir"] or "").name}, r["install_dir"], None)
+              for a, r in _steam_apps().items() if a != int(appid)]
+    others += [(a, {r["name"], installs.program_name(Path(r["exe"] or "").name)}, None, r["exe"])
+               for a, r in rows.items() if a != int(appid)]
+    for a, its, folder, exe in others:
+        if exe and loc["install_dir"] and int(appid) < STEAM_SHORTCUT_MIN and installs.inside(exe, loc["install_dir"]):
+            continue  # a shortcut to this very install: the shortcut gets nothing, the Steam game keeps its folders
+        if dirs and folder:  # (its programs are only looked at when there's a folder to dispute)
+            its |= _scan(folder)["names"]
+        if installs.identities(its) & mine:
+            kind = installs.program(exe) if exe else _scan(folder)["platform"] if folder else None
+            if kind != "windows":
+                return None
+    return dirs
+
+
+INSTALLS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "installs.json"  # {app id: {"program", "native"}}
+_INSTALLS_LOCK = threading.Lock()
+
+
+def _install_note(appid: int, **kw) -> dict:
+    """What is remembered about an install: the program a shortcut opened (Steam keeps its id when the program is
+    changed) and that a game was played without Proton making a prefix. Writes only a change."""
+    with _INSTALLS_LOCK:
+        try:
+            data = json.loads(INSTALLS.read_text())
+        except (OSError, ValueError):
+            data = {}
+        mine = data.get(str(appid)) or {}
+        if any(mine.get(k) != v for k, v in kw.items()):
+            data[str(appid)] = mine = {**mine, **kw}
+            INSTALLS.parent.mkdir(parents=True, exist_ok=True)
+            _write_atomic(INSTALLS, json.dumps(data))
+        return mine
+
+
+def _same_install(appid: int):
+    """A shortcut that opens another program now is another game: what was detected, captured, edited and learned for
+    the one before is set aside (kept, not deleted) and a queued change is dropped. Its copies stay: each names the
+    file it came from. The same program moved to another folder is the same game."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return
+    now = (installs.shortcuts(STEAM).get(int(appid)) or {}).get("exe")
+    if not now:
+        return
+    was = _install_note(appid).get("program")
+    if was == now:
+        return
+    if was and not (Path(was).name == Path(now).name and installs.identities({installs.program_name(Path(now).name)})):
+        decky.logger.info(f"{appid} opens another program now: what was known about the one before is set aside")
+        _set_aside_discovery(appid, "other-program")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for d in (CAPTURES_DIR, OVERRIDES_DIR, PRESETS_SEEN_DIR, SEEN_DIR, APPLIED_DIR):
+            if (f := d / f"{appid}.json").exists():
+                (d / "superseded").mkdir(exist_ok=True)
+                os.replace(f, d / "superseded" / f"{appid}.other-program-{stamp}.json")
+        for n in ("closes", "passive.json", "last.json", "json"):
+            (LEARN_DIR / f"{appid}.{n}").unlink(missing_ok=True)
+        if _get_last(appid):
+            _set_last(appid, gfx_pending=None, preset=None, total=None, verified=None, game_sets=None, panel=None)
+    _install_note(appid, program=now, native=False)
+
+
+def _search_scope(appid: int, played: bool = False) -> dict:
+    """Where this install's settings may be: the same answer when it's looked at, opened, closed, in Learn and before
+    writing. played: it has just been open. Proton always makes a prefix, so a game played without one is native;
+    before that, a folder that doesn't say its platform isn't searched (only the places the index names), and
+    neither is a Windows game never opened (what its folder has then are the files it ships)."""
+    loc = _find_app(appid)
+    prefix = Path(loc["prefix"])
+    scan = _scan(loc["install_dir"]) if loc["install_dir"] else {"platform": None, "names": set(), "unity": []}
+    opened, kind = prefix.exists(), scan["platform"]
+    if int(appid) >= STEAM_SHORTCUT_MIN and loc["install_dir"]:  # the program it opens decides
+        kind = installs.program((installs.shortcuts(STEAM).get(int(appid)) or {}).get("exe") or "")
+    native = kind == "native" or (kind is None and not opened and bool(loc["install_dir"])
+                                  and (played or bool(_install_note(appid).get("native"))))
+    # the index's native places also serve a game whose folder doesn't say what it is, never a Windows one
+    home = _native_home(appid, loc, scan) if loc["install_dir"] and kind != "windows" else None
+    try:
+        hints = ludusavi.resolve(prefix, loc["install_dir"], appid, _app_name(appid), home is not None, HOME)
     except Exception as e:
         decky.logger.error(f"Ludusavi {appid}: {e}")
-        return {"files": [], "patterns": [], "registry": []}
+        hints = {"files": [], "patterns": [], "registry": [], "homes": []}
+    return {"loc": loc, "prefix": prefix, "install": loc["install_dir"], "native": (home or []) if native else [],
+            "is_native": native, "hints": hints,
+            "search": opened or native or (kind != "windows" and bool(hints["files"]))}
+
+
+def _discover(sc: dict) -> list:
+    return discovery.discover(sc["prefix"], sc["install"], sc["hints"], sc["native"])
+
+
+def _own_file(path: Path, sc: dict) -> bool:
+    """The file is this install's, links followed: checked before writing any."""
+    return discovery.in_scope(path, sc["prefix"], sc["install"], [*sc["native"], *(sc["hints"].get("homes") or [])])
+
+
+def _hints(appid: int) -> dict:
+    """Settings locations known to Ludusavi/PCGamingWiki."""
+    return _search_scope(appid)["hints"]
 
 
 def _known_locations(appid: int) -> dict:
     """Where the game stores its settings according to PCGamingWiki/Ludusavi, and whether they are readable."""
     loc = _find_app(appid)
-    h = _hints(appid, loc)
+    h = _hints(appid)
     prefix = Path(loc["prefix"])
     files = []
     for p in h["files"][:8]:
@@ -635,10 +761,63 @@ def _expand(path: str, appid: int) -> Path:
 
 # ------------------------------------------------------------------ profiles
 
+_ADAPTERS: dict = {"key": None, "rows": []}  # the bundled profiles that offer themselves to shortcuts
+
+
+def _shortcut_profiles() -> list:
+    """[(file, profile)] of the bundled profiles that say which program they are for (docs/design/u4, section 4)."""
+    key = [(str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(PROFILES_DIR.glob("*.json"))]
+    if key != _ADAPTERS["key"]:
+        rows = []
+        for name, _, _ in key:
+            try:
+                p = json.loads(Path(name).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            need = p.get("shortcut") if isinstance(p, dict) else None
+            if isinstance(need, dict) and need.get("executable") and need.get("title") and p.get("capture"):
+                rows.append((Path(name), p))
+        _ADAPTERS.update(key=key, rows=rows)
+    return _ADAPTERS["rows"]
+
+
+def _fits_adapter(appid: int, p: dict) -> bool:
+    """This shortcut plays the edition the profile was made for: the program and the settings file say so. Its ID
+    and its name alone never do."""
+    need, spec = p["shortcut"], p["capture"]
+    prefix = Path(_find_app(appid)["prefix"])
+    if not installs.game_program(appid, installs.shortcuts(STEAM), prefix, need["executable"], need["title"],
+                                 p.get("appid")):
+        return False
+    path = _expand(spec["file"], appid)
+    if not path.is_file() or not discovery.in_scope(path, prefix, None):
+        return False
+    try:
+        text = discovery.read_text(path)
+        now = {k: GETTERS[spec["format"]](text, k) for k in {f["key"] for pr in p["presets"].values()
+                                                           for f in pr.get("files") or []}}
+    except Exception:  # noqa: BLE001  (not the profile's format)
+        return False
+    kind = lambda v: (("number" if (x := autoprofile.Val(v)).kind in ("int", "float") else x.kind), x.wrap)  # noqa: E731
+    return bool(now) and all(now[f["key"]] is not None and kind(now[f["key"]]) == kind(f["value"])
+                             for pr in p["presets"].values() for f in pr.get("files") or [])
+
+
+def _bundled_file(appid: int) -> Path | None:
+    """The bundled profile this install uses: by Steam's ID, which names the edition; for a shortcut, whose ID says
+    nothing, the only one its program and settings file fit."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        f = PROFILES_DIR / f"{int(appid)}.json"
+        return f if f.exists() else None
+    fits = [f for f, p in _shortcut_profiles() if _fits_adapter(appid, p)]
+    return fits[0] if len(fits) == 1 else None
+
+
 def _bundled_checked(appid: int) -> bool:
     """The plugin ships a profile for this game with graphics settings checked in the game's own menu."""
     try:
-        p = json.loads((PROFILES_DIR / f"{appid}.json").read_text(encoding="utf-8"))
+        f = _bundled_file(appid)
+        p = json.loads(f.read_text(encoding="utf-8")) if f else {}
     except (OSError, json.JSONDecodeError):
         return False
     return bool(p.get("adapter_verified") and (p.get("mapping_verified") or p.get("menu_check") or p.get("checked"))
@@ -664,13 +843,14 @@ def _read_profile_file(appid: int):
     # User profiles take precedence, except one generated by the research when the plugin ships a checked one:
     # the generated values are partly guessed and cover fewer settings
     for d in (USER_PROFILES_DIR, PROFILES_DIR):
-        f = d / f"{appid}.json"
-        if f.exists():
+        f = d / f"{appid}.json" if d == USER_PROFILES_DIR else _bundled_file(appid)
+        if f and f.exists():
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
                 if d == USER_PROFILES_DIR and data.get("research") and _bundled_checked(appid):
                     continue
                 data["_source"] = "usuario" if d == USER_PROFILES_DIR else "incluido"
+                data["appid"] = int(appid)  # one profile may serve several shortcuts: each answers as itself
                 return data
             except (OSError, json.JSONDecodeError) as e:
                 decky.logger.error(f"Invalid profile {f}: {e}")
@@ -713,7 +893,7 @@ def _closes(appid: int) -> int:
         return 0
 
 
-SPEC_REV = 2  # discoveries saved with the 00B rules (templates by folder, rival copies by evidence)
+SPEC_REV = 3  # discoveries saved with the 00B rules (templates by folder, rival copies by evidence) and U4's (saves)
 
 
 def _seen_in_use(spec: dict) -> bool:
@@ -742,19 +922,26 @@ def _drop_wrong_file(appid: int):
       settings the evidence shows the game doesn't use (another copy is in use).
     What the game was seen using or the player chose, checked profiles and the player's captures are kept."""
     spec = _load_discovered(appid)
-    if not spec or not str(spec.get("method", "")).startswith("auto") or _seen_in_use(spec):
+    if not spec:
         return
-    loc = _find_app(appid)
-    if not Path(loc["prefix"]).exists() or not _expand(spec["file"], appid).exists():
-        return  # uninstalled, or its drive isn't mounted: nothing to compare with
     path = _expand(spec["file"], appid)
+    sc = _search_scope(appid)
+    if not path.exists() or (not sc["prefix"].exists() and not sc["install"]):
+        return  # uninstalled, or its drive isn't mounted: nothing to compare with
+    if not _own_file(path, sc):  # however it was found: it would never be written
+        decky.logger.info(f"Settings file of {appid} set aside (not this install's own): {spec['file']}")
+        return _set_aside_discovery(appid, "not-own")
+    if not str(spec.get("method", "")).startswith("auto") or _seen_in_use(spec):
+        return
     legacy = spec.get("rev") != SPEC_REV
     if legacy:
-        if discovery.template_at(path, Path(loc["prefix"]), loc["install_dir"]):
+        if discovery.save_at(path, sc["prefix"], sc["install"], sc["native"]) and path not in sc["hints"].get("exact", ()):
+            decky.logger.info(f"Settings file of {appid} set aside (a saved game): {spec['file']}")
+            return _set_aside_discovery(appid, "save")
+        if discovery.template_at(path, sc["prefix"], sc["install"], sc["native"]):
             decky.logger.info(f"Settings file of {appid} set aside (a template or backup copy): {spec['file']}")
             return _set_aside_discovery(appid, "template")
-        hints = _hints(appid, loc)
-        found = discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints)
+        found = _discover(sc)
         me = next((c for c in found if c.get("file") == spec["file"]), None)
         if me:
             why = {}
@@ -769,10 +956,8 @@ def _drop_wrong_file(appid: int):
         _write_atomic(DISCOVERED_DIR / f"{appid}.json", json.dumps(spec, indent=2, ensure_ascii=False))
     if _applied_file(appid).exists() or not discovery.is_weak(spec) or _load_captures(appid):
         return
-    hints = _hints(appid, loc)
-    why = {}
-    best, _ = discovery.choose(discovery.discover(Path(loc["prefix"]), loc["install_dir"], hints), hints, _closes(appid),
-                               why)
+    hints, why = sc["hints"], {}
+    best, _ = discovery.choose(_discover(sc), hints, _closes(appid), why)
     if (best or {}).get("file") == spec["file"] or not (best or hints["patterns"]) or why.get("reason"):
         return  # (nothing better: an ambiguous search or only templates keep the file it had)
     decky.logger.info(f"Settings file of {appid} dropped: {spec['file']}")
@@ -781,12 +966,10 @@ def _drop_wrong_file(appid: int):
 
 def _auto_detect(appid: int):
     """Automatic detection (only if there is no capture spec yet)."""
-    loc = _find_app(appid)
-    prefix = Path(loc["prefix"])
-    hints = _hints(appid, loc)
-    if not prefix.exists() and not hints["files"]:
+    sc = _search_scope(appid)
+    if not sc["search"]:
         return None
-    best, _ = discovery.choose(discovery.discover(prefix, loc["install_dir"], hints), hints, _closes(appid))
+    best, _ = discovery.choose(_discover(sc), sc["hints"], _closes(appid))
     if not best:
         return None
     decky.logger.info(f"Detected settings for {appid}: {best['file']} ({best['format']}, {len(best['keys'])} keys)")
@@ -1276,21 +1459,24 @@ SETTERS = {"ini": _set_ini, "kv": _set_kv, "json": _set_json, "xml_attr": _set_x
            "options": discovery.set_option}
 
 
+def _env_is(env: list, appid: int) -> bool:
+    """A process's environment says it is this game's: by Steam's id, a shortcut's 64-bit one (a native shortcut has
+    no prefix to be known by), or its Wine prefix."""
+    pfx = f"/compatdata/{appid}".encode()
+    return f"SteamAppId={appid}".encode() in env or f"SteamGameId={int(appid) << 32 | 0x02000000}".encode() in env \
+        or any(e.startswith((b"STEAM_COMPAT_DATA_PATH=", b"WINEPREFIX=")) and pfx in e for e in env)
+
+
 def _game_running(appid: int) -> bool:
     """Some process of the game or its Wine prefix is still alive."""
-    target = f"SteamAppId={appid}".encode()
-    pfx = f"/compatdata/{appid}".encode()
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
         try:
             with open(f"/proc/{pid}/environ", "rb") as f:
                 env = f.read().split(b"\0")
-            if target in env:
+            if _env_is(env, appid):
                 return True
-            for e in env:
-                if (e.startswith(b"STEAM_COMPAT_DATA_PATH=") or e.startswith(b"WINEPREFIX=")) and pfx in e:
-                    return True
         except OSError:
             continue
     return False
@@ -1577,6 +1763,25 @@ CRASH_PROCS = {
 }
 
 
+def _env_appids(env: list) -> set:
+    """The games a process belongs to, by its environment."""
+    found = set()
+    for e in env:
+        if e.startswith(b"STEAM_COMPAT_DATA_PATH="):
+            m = re.search(rb"/compatdata/(\d+)/?$", e)
+            if m and int(m.group(1)) > 0:  # compatdata/0: Steam's own setup when it starts, not a game
+                found.add(int(m.group(1)))
+        elif e.startswith(b"SteamAppId="):
+            v = e.split(b"=", 1)[1]
+            if v.isdigit() and int(v) > 0:
+                found.add(int(v))
+        elif e.startswith(b"SteamGameId="):  # a shortcut's 64-bit id: a native one has no prefix to be known by
+            v = e.split(b"=", 1)[1]
+            if v.isdigit() and int(v) & 0xFFFFFFFF == 0x02000000 and STEAM_SHORTCUT_MIN <= int(v) >> 32 < 1 << 32:
+                found.add(int(v) >> 32)
+    return found
+
+
 def _running_appids(marks: dict | None = None) -> set:
     """AppIDs of running games (Steam and non-Steam), from their processes' environment.
     If `marks` is given, records per game any open crash-reporter processes."""
@@ -1589,16 +1794,7 @@ def _running_appids(marks: dict | None = None) -> set:
                 env = f.read().split(b"\0")
         except OSError:
             continue
-        found = set()
-        for e in env:
-            if e.startswith(b"STEAM_COMPAT_DATA_PATH="):
-                m = re.search(rb"/compatdata/(\d+)/?$", e)
-                if m and int(m.group(1)) > 0:  # compatdata/0: Steam's own setup when it starts, not a game
-                    found.add(int(m.group(1)))
-            elif e.startswith(b"SteamAppId="):
-                v = e.split(b"=", 1)[1]
-                if v.isdigit() and int(v) > 0:
-                    found.add(int(v))
+        found = _env_appids(env)
         ids |= found
         if marks is not None and found:
             try:
@@ -1775,6 +1971,7 @@ def _place(appid: int, c: dict) -> str:
 def _game_t0(appid: int):
     """Start time (epoch) of the game's oldest running process, or None."""
     target = f"SteamAppId={appid}".encode()
+    gid = f"SteamGameId={int(appid) << 32 | 0x02000000}".encode()
     pfx = f"/compatdata/{appid}/".encode()
     try:
         boot = time.time() - float(open("/proc/uptime").read().split()[0])
@@ -1788,7 +1985,7 @@ def _game_t0(appid: int):
         try:
             with open(f"/proc/{pid}/environ", "rb") as f:
                 env = f.read().split(b"\0")
-            if target not in env and not any(e.startswith(b"STEAM_COMPAT_DATA_PATH=") and pfx in e + b"/"
+            if target not in env and gid not in env and not any(e.startswith(b"STEAM_COMPAT_DATA_PATH=") and pfx in e + b"/"
                                              for e in env):
                 continue
             with open(f"/proc/{pid}/stat") as f:
@@ -1952,6 +2149,8 @@ def _learn_plan(appid: int) -> dict:
     path = _expand(spec["file"], appid)
     if not path.exists():
         return {"ok": False, "reason": "no_file"}
+    if not _own_file(path, _search_scope(appid)):
+        return {"ok": False, "reason": "no_file"}  # shared with another install, or reached through a link
     if _cloud_synced(appid, path):
         return {"ok": False, "reason": "cloud"}  # Steam would upload each learning run's file
     cur = _read_values(appid, spec).get(pk)
@@ -1986,7 +2185,7 @@ def _gfx_gave_up(appid: int, profile: dict | None) -> bool:
     if (profile or {}).get("capture"):
         return False
     return _closes(appid) >= discovery.WAIT_CLOSES or any(
-        discovery.settings_like(p) for p in _hints(appid, _find_app(appid))["files"])
+        discovery.settings_like(p) for p in _hints(appid)["files"])
 
 
 def _learn_backup(appid: int, path: Path):
@@ -2014,6 +2213,8 @@ def _learn_stale_mark(appid: int, path: Path):
 
 
 def _learn_write(appid: int, path: Path, spec: dict, pk: str, word: str, quoted: bool):
+    if installs.linked_away(path, HOME):
+        raise OSError(f"{path.name}: outside the game's folder")
     orig = json.loads((LEARN_DIR / f"{appid}.orig.json").read_text())
     raw = bytes.fromhex(orig["hex"]).decode("utf-8", errors="surrogateescape")
     nl = "\r\n" if "\r\n" in raw else "\n"
@@ -2695,7 +2896,7 @@ def _note_measures(ses: dict):
 
 
 # What an Optimize left unapplied ({component: reason}): shown until that part is applied, or a Restore
-OP_ATTENTION = ("file_missing", "template", "interrupted", "prepare_failed", "unexpected")
+OP_ATTENTION = ("file_missing", "template", "outside", "interrupted", "prepare_failed", "unexpected")
 
 
 # Its own file, outside the game's records: a failed write leaves those exactly as they were (plan block 00B).
@@ -2729,7 +2930,8 @@ def _files_there(appid: int, pr: dict) -> bool:
     """Every file a goal writes exists (or the game lets SweetSpot create it): what apply_graphics checks first."""
     for c in pr.get("files") or []:
         try:
-            if not c.get("create") and not _expand(c["file"], appid).exists():
+            path = _expand(c["file"], appid)
+            if (not c.get("create") and not path.exists()) or installs.linked_away(path, HOME):
                 return False
         except Exception:
             return False
@@ -3329,6 +3531,7 @@ class Plugin:
         if fresh:
             _probes_drop(int(appid))
         try:
+            await asyncio.to_thread(_same_install, appid)
             await asyncio.to_thread(_drop_wrong_file, appid)
         except Exception as e:
             decky.logger.error(f"Settings file check {appid}: {e}")
@@ -4114,6 +4317,7 @@ class Plugin:
     async def _apply_graphics(self, appid: int, preset: str) -> dict:
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
+        await asyncio.to_thread(_same_install, appid)
         profile = _load_profile(appid)
         pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
@@ -4151,10 +4355,16 @@ class Plugin:
         # A file found by searching that looks like a default, template or backup copy is never written, unless the
         # game was seen writing it (learning) or a checked profile names it
         spec = profile.get("capture") or {}
-        loc = _find_app(appid)
+        sc = await asyncio.to_thread(_search_scope, appid)
+        if not all(_own_file(p, sc) for p in new_contents):
+            return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
+        if not profile.get("adapter_verified") and spec.get("method") not in ("aprendizaje", "manual") and any(
+                discovery.save_at(p, sc["prefix"], sc["install"], sc["native"])
+                and p not in sc["hints"].get("exact", ()) for p in new_contents):
+            return {"ok": False, "code": "template", "rolled_back": True, "error": tr("err.write.template")}
         if not profile.get("adapter_verified") and not _seen_in_use(spec) and any(
                 spec.get("template") and str(p) == str(_expand(spec["file"], appid))
-                or discovery.template_at(p, Path(loc["prefix"]), loc["install_dir"]) for p in new_contents):
+                or discovery.template_at(p, sc["prefix"], sc["install"], sc["native"]) for p in new_contents):
             return {"ok": False, "code": "template", "rolled_back": True, "error": tr("err.write.template")}
 
         # Write all or nothing, checking once more that the game didn't start meanwhile
@@ -4210,6 +4420,8 @@ class Plugin:
         src = BACKUP_DIR / str(appid) / stamp
         targets = {Path(e["path"]): (src / e["backup"] if e.get("existed") else None)
                    for e in _manifest(appid, stamp).get("files", [])}
+        if any(installs.linked_away(p, HOME) for p in targets):  # a link put there since: the copy stays
+            return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
         # pressing twice adds no duplicate: the newest copy already holds the current files
         same = await asyncio.to_thread(_same_as_copy, appid, stamps[-1], list(targets))
         try:
@@ -4283,11 +4495,10 @@ class Plugin:
 
     async def learn_start(self, appid: int) -> dict:
         """Learning mode: save a snapshot before the user changes the graphics."""
-        loc = _find_app(appid)
-        prefix = Path(loc["prefix"])
-        if not prefix.exists():
+        sc = await asyncio.to_thread(_search_scope, appid)
+        if not sc["prefix"].exists() and not sc["is_native"]:
             return {"ok": False, "error": tr("err.noPrefix")}
-        snap = await asyncio.to_thread(discovery.snapshot, prefix, loc["install_dir"])
+        snap = await asyncio.to_thread(discovery.snapshot, sc["prefix"], sc["install"], sc["native"])
         LEARN_DIR.mkdir(parents=True, exist_ok=True)
         (LEARN_DIR / f"{appid}.json").write_text(json.dumps(snap))
         return {"ok": True, "files": len(snap["files"])}
@@ -4299,8 +4510,8 @@ class Plugin:
         if await asyncio.to_thread(_game_running, appid):
             return {"ok": False, "error": tr("err.closeGameFirst")}
         before = json.loads(f.read_text())
-        loc = _find_app(appid)
-        res = await asyncio.to_thread(discovery.learn, before, Path(loc["prefix"]), loc["install_dir"])
+        sc = await asyncio.to_thread(_search_scope, appid)
+        res = await asyncio.to_thread(discovery.learn, before, sc["prefix"], sc["install"], False, sc["native"])
         f.unlink()
         if not res:
             return {"ok": False, "error": tr("err.learnNothing")}
@@ -5544,10 +5755,9 @@ class Plugin:
             vals = await asyncio.to_thread(_read_values, appid, spec)
             (LEARN_DIR / f"{appid}.last.json").write_text(json.dumps(vals))
             return
-        loc = _find_app(appid)
-        prefix = Path(loc["prefix"])
-        snap = await asyncio.to_thread(discovery.snapshot, prefix, loc["install_dir"]) if prefix.exists() \
-            else {"files": {}, "reg": {}}
+        # without a prefix it may be native: the folders looked at when it closes are recorded now too
+        sc = await asyncio.to_thread(_search_scope, appid, True)
+        snap = await asyncio.to_thread(discovery.snapshot, sc["prefix"], sc["install"], sc["native"])
         (LEARN_DIR / f"{appid}.passive.json").write_text(json.dumps(snap))
 
     async def _on_exit(self, appid: int):
@@ -5619,21 +5829,23 @@ class Plugin:
         if passive.exists():
             before = json.loads(passive.read_text())
             passive.unlink()
-            loc = _find_app(appid)
-            prefix = Path(loc["prefix"])
-            if not prefix.exists():
-                return
+            sc = await asyncio.to_thread(_search_scope, appid, True)
+            if not sc["prefix"].exists():
+                if not sc["is_native"]:
+                    return
+                if played >= SHORT_S:
+                    _install_note(appid, native=True)
             if played >= SHORT_S:
                 (LEARN_DIR / f"{appid}.closes").write_text(str(_closes(appid) + 1))
-            res = await asyncio.to_thread(discovery.learn, before, prefix, loc["install_dir"], True)
+            res = await asyncio.to_thread(discovery.learn, before, sc["prefix"], sc["install"], True,
+                                          sc["native"])
             # a file the game changed while playing is its own, if it really holds graphics settings
             # (a copy the game refreshes on its own, a template or backup, isn't its settings: only Learn, where the
             # player changes the graphics on purpose, may show that such a file is the one in use)
             best = discovery.passive_pick(res)
             if not best:
-                hints = await asyncio.to_thread(_hints, appid, loc)
-                found = await asyncio.to_thread(discovery.discover, prefix, loc["install_dir"], hints)
-                best, _ = discovery.choose(found, hints, _closes(appid))
+                found = await asyncio.to_thread(_discover, sc)
+                best, _ = discovery.choose(found, sc["hints"], _closes(appid))
             if best:
                 (LEARN_DIR / f"{appid}.closes").unlink(missing_ok=True)
                 spec = _save_discovered(appid, best, "automático")
