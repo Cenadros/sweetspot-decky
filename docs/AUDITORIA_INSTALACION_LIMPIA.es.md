@@ -131,7 +131,7 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 
 ## U4 · Juegos nativos y externos (22-dic-2026)
 
-**Método.** Diseño previo en docs/design/u4, 85 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
+**Método.** Diseño previo en docs/design/u4, 97 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
 
 **Cobertura frente a 00** (los mismos nueve escenarios sintéticos, no una muestra de Steam; igual en Ally X y Deck LCD simuladas):
 
@@ -151,5 +151,7 @@ La versión siguiente (c1c802d) también falló, en la revisión del propietario
 Solución: cada copia registra a qué carpeta llevaba y un único control la comprueba antes de cualquier escritura; los datos de un acceso directo pertenecen al programa que abre y se guardan aparte, enteros, cuando cambia.
 
 La revisión de esa solución (a06ae47) encontró dos inferencias sin prueba: bastaba con que la carpeta enlazada se llamara igual, y con que el programa nuevo estuviera en el prefijo del acceso directo. Ahora la continuidad se demuestra con los mismos inodos o con un contenido que SweetSpot conoce, y el prefijo no prueba nada: lo que dejó en él el programa anterior sigue siendo suyo hasta que algo lo reescribe. Una tercera revisión independiente de ese cambio, antes de subirlo, reprodujo doce casos más, corregidos con su prueba: un juego de Windows con el prefijo en duda pasaba por nativo, un AppImage suelto bloqueaba las bibliotecas enlazadas, mover un juego a otra biblioteca desde Steam lo dejaba en espera, un archivo detectado al cerrar cruzaba de programa y el disco lleno impedía abrir el panel. Diecinueve pruebas fallan sobre a06ae47.
+
+La revisión de c609a29 encontró tres cambios de juego que no se notaban: un ejecutable enlazado que pasa a otro archivo, dos cuentas de Steam que no coinciden y un lanzador con la opción del juego separada de su valor. La identidad es ahora el destino real del programa y una huella de lo que sus opciones le piden abrir (nunca el texto), y un desacuerdo entre cuentas aparta los datos y no deja escribir hasta resolverse. Una cuarta revisión independiente, antes de subirlo, encontró además que se ignoraban los argumentos del campo «Destino», que una partida abierta durante el cambio pasaba al juego nuevo si se abría el panel, que los datos de versiones anteriores no tenían dueño hasta mirarlos y que opciones corrientes (`/dx11`, `-config x.cfg`) apartaban datos sin motivo. Doce pruebas fallan sobre c609a29; una recorre veintitrés formas de cambiar de juego con el mismo ID y título, con y sin abrir antes el panel, y otra dieciocho opciones corrientes que no deben cambiar nada.
 
 **Pendiente de hardware.** Un juego nativo real y uno añadido a mano: detección, detección de juego abierto por `SteamGameId`, persistencia al reiniciar y restauración. El perfil de Diablo IV (Battle.net) exige ahora encontrar `Diablo IV.exe` en su prefijo, sin comprobar en la consola.

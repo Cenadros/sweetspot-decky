@@ -100,9 +100,22 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
 - It happens before anything else, in every method the panel calls about a game, when a game opens or closes, at start
   and before the list of games: a copy can't be listed or restored for the new game, not even by its stamp.
 - It is recorded in steps, and finished on the next call if cut short. Until then nothing is written.
-- A session open while the shortcut was changed is not kept for either game. An AI research in progress is stopped.
-- A store that is told to open another game (an address or `--exec="launch X"` in the launch options) counts as another
-  program. Other launch options say nothing.
+- A session open while the shortcut was changed is not kept for either game, and what that game saves on closing is
+  still its own. An AI research in progress is stopped.
+- What the shortcut stands for is **where its program's path really leads** and **what its target's own arguments and
+  its launch options tell it to open**. A link sent to another program, or a launcher told to open another game, changes
+  hands like a new program. What counts: an option that names a game (`--game-id x`, `--exec "launch X"`), an address, a
+  file that isn't a settings one (a ROM, a `.jar`), or a plain word right after the program.
+- Anything else that may name a game but isn't known to (`-p Fen`, a variable, a script before `%command%`, another
+  start folder) hides nothing. But an earlier copy is then restored only over a file that holds what SweetSpot knows,
+  and a change queued before is dropped.
+- Options without a value (`-novid`), numbers, settings files, known wrappers and tuning variables say nothing. Only
+  digests are kept, never the text.
+- Two Steam accounts that give the ID different programs or games: whose it is isn't known. What it had is put away
+  like in any change, nothing is detected, offered or written, and it all comes back once they agree.
+- Data from earlier versions, which noted no owner, is tied to what the shortcut opens when the plugin starts.
+- A program that isn't there and was never seen (a card taken out), a link leading nowhere, or a shortcut that is gone: nothing is written or offered until it's known,
+  and nothing changes hands.
 - The same install, whose data stays: the same program, also by another path, or the very same file moved within its drive (the old path is
   gone, and inode, size and date are the same). The same name, size and date aren't enough (two games may ship one
   engine), and neither is being in the shortcut's own prefix: it's the shortcut's, whatever it opens.
@@ -118,8 +131,11 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
 - A store's installer and the store it installs are two programs: what was applied before the shortcut was pointed at
   the store waits with the installer. So does a shortcut's game moved to another drive.
 - A folder replaced by another real one at the same path (no link), as when Steam reinstalls a game, is the game's.
+- A launcher told to open another game in a way SweetSpot isn't sure of keeps the captures, edits and history of the
+  one before. Its copies are only restored over contents SweetSpot knows.
+- Another program put at the same path (a script edited, a file replaced) is taken for an update.
 - An updated program with another file name (`Game-1.0.AppImage`, `Game-1.1.AppImage`) counts as another program: its
-  data waits in the box of the old one.
+  data waits in the box of the old one. So does one updated by sending a link (`current`) to a new file.
 - After moving a shortcut's game to another folder, its copies refuse to go back to the old one.
 - A shortcut that opens a script never gets a place in the home folder, even one the index names: only its name would
   say it's its own.

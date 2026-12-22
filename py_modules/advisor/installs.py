@@ -1,6 +1,8 @@
 """What an install is: its programs' platform, the folders a native game keeps its settings in, and the program a
 non-Steam shortcut opens (docs/design/u4). Reads names and a few header bytes; never writes.
 """
+import hashlib
+import json
 import os
 import re
 import shlex
@@ -188,14 +190,15 @@ def native_dirs(home, names, unity=()) -> list:
 # ------------------------------------------------------------------ non-Steam shortcuts
 
 def _vdf(data: bytes) -> dict:
-    """Steam's binary VDF as nested dicts with lower-case keys. A broken file gives what could be read before."""
+    """Steam's binary VDF as nested dicts with lower-case keys. A broken file gives what could be read before, and "" set
+    on the top: it can't be relied on."""
     i, root = 0, {}
     stack = [root]
 
     def text():
         nonlocal i
         j = data.index(b"\0", i)
-        s, i = data[i:j].decode("utf-8", "replace"), j + 1
+        s, i = data[i:j].decode("utf-8", "surrogateescape"), j + 1
         return s
     try:
         while i < len(data) and stack:
@@ -207,6 +210,7 @@ def _vdf(data: bytes) -> dict:
             key = text().lower()
             if kind == 0:
                 if len(stack) > 8:
+                    root[""] = True
                     break
                 node = {}
                 stack[-1][key] = node
@@ -217,32 +221,130 @@ def _vdf(data: bytes) -> dict:
                 stack[-1][key] = struct.unpack("<I", data[i:i + 4])[0]
                 i += 4
             else:
+                root[""] = True
                 break
     except (ValueError, struct.error):
-        pass
+        root[""] = True
     return root
 
 
-def _exe(raw: str) -> str:
+def _exe(raw: str) -> tuple:
+    """(program, its own arguments) of a shortcut's target."""
     raw = (raw or "").strip()
-    return raw[1:].partition('"')[0] if raw.startswith('"') else raw
+    if raw.startswith('"'):
+        exe, _, rest = raw[1:].partition('"')
+        return exe, rest.strip()
+    if " " in raw and not os.path.exists(raw):  # not quoted: the program is the shortest start that is a file
+        for m in re.finditer(" ", raw):
+            if os.path.isfile(raw[:m.start()]):
+                return raw[:m.start()], raw[m.end():].strip()
+    return raw, ""
 
 
-def picks(options: str) -> str:
-    """The part of a shortcut's launch options that tells a store which game to open (an address, --exec="launch X"):
-    with another one it opens another game. Any other option (wrappers, variables, -novid) says nothing."""
-    try:
-        words = shlex.split(options)
-    except ValueError:
-        words = options.split()
-    return " ".join(w for w in words if "://" in w or re.match(r"-{0,2}(exec|launch|launch-game|game-?id|app-?id|run)\b[= ]?", w, re.I))
+# Options that tell a launcher which game to open, compared without dashes or separators (--game-id, -gameid, --game_id)
+_SELECTS = {"exec", "launch", "launchgame", "launchid", "launchproduct", "applaunch", "game", "gameid", "gamename", "gid",
+            "app", "appid", "appname", "applicationid", "run", "rungame", "rungameid", "runid", "play", "playgame", "start", "startgame",
+            "open", "opengame", "title", "titleid", "product", "productid", "productcode", "command", "gamepath", "rom", "uplayid",
+            "id", "slug"}
+
+
+# Programs that run another one, and variables that set how: they never say which game it is
+_WRAPPERS = {"mangohud", "gamemoderun", "gamescope", "switcherooctl", "env", "bash", "sh", "nice", "taskset", "prime-run", "obs-gamecapture",
+             "lsfg", "fgmod", "fgmod-uninstaller.sh", "strangle", "proton", "wine", "steam-run", "game-performance", "systemd-run"}
+_TUNING = re.compile(r"(PROTON|DXVK|VKD3D|WINE|MANGOHUD|RADV|SDL|STEAM|LD_|MESA|AMD|__|ENABLE_|DISABLE_|GAMESCOPE|OBS_|LSFG|FSR|PULSE|"
+                     r"VK_|GALLIUM|LANG|LC_|TZ|DRI_PRIME|HOST_|UMU_|XDG|QT_|GDK_|GTK_)", re.I)
+_CONFIG_EXT = {"cfg", "ini", "conf", "config", "json", "xml", "log", "txt", "yml", "yaml", "toml", "vdf", "so", "dll"}
+_NUMBER = re.compile(r"[\d.,:x%-]+$", re.I)
+
+
+def _names_file(w: str) -> bool:
+    """A path, or a file name with an extension, that isn't a settings or log file: what's opened (a ROM, a .jar)."""
+    ext = re.search(r"\.([A-Za-z][A-Za-z0-9]{1,4}|7z)$", w)
+    if ext:
+        return ext.group(1).lower() not in _CONFIG_EXT
+    return ("/" in w.strip("/") or "\\" in w) and not w.startswith("/dev/")
+
+
+def picks(options: str, target: str = "") -> tuple:
+    """(says, unsure): digests of what a shortcut's own arguments (`target`) and its launch options say about the game
+    its program opens; "" when nothing.
+    - says: the value of an option of _SELECTS (--game-id x, --game-id=x, --exec "launch X"), an address
+      (store://...), a file that isn't a settings one, or a plain word right after the program. Another one is another
+      game.
+    - unsure: any other value that may name one (-p Fen, a variable, a script before %command%). Another one proves
+      nothing, so nothing is hidden for it, but an earlier copy isn't trusted blindly.
+    Options without a value (-novid), numbers, known wrappers and tuning variables say nothing. The text is never
+    returned or kept: it may hold the player's own data."""
+    if len(options) + len(target) > 8192:
+        return _digest([["whole", target, options]]), ""
+
+    def split(t):
+        try:
+            return shlex.split(t)
+        except ValueError:
+            return t.split()
+    words = split(re.sub(r"%command%(?=[;&|])", "%command% ", options))
+    cut = words.index("%command%") if "%command%" in words else 0
+    before, args = words[:cut], split(target) + words[cut + ("%command%" in words):]
+    says, unsure = [], []
+    for w in before:
+        v = re.match(r"([A-Za-z_]\w*)=(.*)$", w, re.S)
+        if v:
+            if not _TUNING.match(v.group(1)) and not _NUMBER.match(v.group(2) or "0"):
+                unsure.append(["variable", w])
+        elif "://" in w:
+            unsure.append(["address", w])
+        elif "/" in w and not w.startswith("-") and Path(w).name.lower() not in _WRAPPERS:
+            unsure.append(["wrapper", w])
+    i, first = 0, True
+    while i < len(args):
+        w, i = args[i], i + 1
+        if w in (";", "&&", "||", "|", "&") or re.match(r"\d?>", w):
+            break  # the shell's: not the program's
+        ends = w.endswith(";") and len(w) > 1
+        w = w[:-1] if ends else w
+        opt = re.match(r"(--?|/|\+)([A-Za-z][\w.-]*)(?:[=:](.*))?$", w, re.S)
+        var = re.match(r"([A-Za-z_]\w*)=(.*)$", w, re.S)
+        if opt and not (opt.group(1) == "/" and _names_file(w)):
+            name, value = re.sub(r"[^a-z0-9]", "", opt.group(2).lower()), opt.group(3)
+            if value is None and not ends and i < len(args) and not re.match(r"[-+;&|>]", args[i]) and "://" not in args[i]:
+                value, i = args[i], i + 1
+            if not value:
+                pass
+            elif opt.group(1) != "+" and name in _SELECTS:
+                says.append([name, value])
+            elif "://" in value or re.search(r"game_?id", value, re.I) or (_names_file(value) and opt.group(1) != "+"):
+                says.append(["opens", value])
+            elif not _NUMBER.match(value) and not re.search(r"\.(%s)$" % "|".join(_CONFIG_EXT), value, re.I):
+                unsure.append([name, value])
+        elif var:
+            if not _TUNING.match(var.group(1)) and not _NUMBER.match(var.group(2) or "0"):
+                unsure.append(["variable", w])
+        elif "://" in w or _names_file(w):
+            says.append(["opens", w])
+        elif norm(w) in _SELECTS and not ends and i < len(args) and not re.match(r"[-+/;&|>]", args[i]):
+            says.append([norm(w), args[i]])  # "run Fen", "launch Fen"
+            i, first = i + 1, False
+        elif Path(w).name.lower() in _WRAPPERS or _NUMBER.match(w) or w.startswith(("-", "+")):
+            pass
+        else:
+            (says if first else unsure).append(["word", w])
+            first = False
+        if ends:
+            break
+    return _digest(says), _digest(unsure)
+
+
+def _digest(found: list) -> str:
+    return hashlib.sha256(json.dumps(found).encode("utf-8", "surrogatepass")).hexdigest()[:24] if found else ""
 
 
 _cache = {"key": None, "rows": {}}
 
 
 def shortcuts(steam) -> dict:
-    """{app id: {"name", "exe"}} from every account's shortcuts.vdf. exe is None when two accounts disagree."""
+    """{app id: {"name", "exe"}} from every account's shortcuts.vdf. exe is None, and conflict set, when two accounts disagree
+    on the program or on the game it is told to open."""
     files = sorted((Path(steam) / "userdata").glob("*/config/shortcuts.vdf"))
     key = []
     for f in files:
@@ -253,21 +355,31 @@ def shortcuts(steam) -> dict:
             pass
     if key == _cache["key"]:
         return _cache["rows"]
-    rows = {}
+    rows, broken = {}, False
     for f in files:
         try:
-            top = _vdf(f.read_bytes()).get("shortcuts")
+            whole = _vdf(f.read_bytes())
         except OSError:
+            broken = True
             continue
+        broken = broken or "" in whole
+        top = whole.get("shortcuts")
         for s in (top.values() if isinstance(top, dict) else ()):
             if not isinstance(s, dict) or not isinstance(s.get("appid"), int):
                 continue
-            row = {"name": str(s.get("appname") or ""), "exe": _exe(str(s.get("exe") or "")) or None,
-                   "picks": picks(str(s.get("launchoptions") or ""))}
+            exe, own = _exe(str(s.get("exe") or ""))
+            says, unsure = picks(str(s.get("launchoptions") or ""), own)
+            start = _digest([str(s.get("startdir") or "").strip().strip('"').rstrip("/")])
+            row = {"name": str(s.get("appname") or "").encode("utf-8", "replace").decode(), "exe": exe or None, "picks": says,
+                   "unsure": f"{unsure}.{start}"}
             old = rows.get(s["appid"])
-            if old and (old["exe"], old["picks"]) != (row["exe"], row["picks"]):
-                row = {"name": old["name"] or row["name"], "exe": None, "picks": ""}
+            if old and (old.get("conflict") or (old["exe"], old["picks"]) != (row["exe"], row["picks"])):
+                row = {"name": old["name"] or row["name"], "exe": None, "picks": "", "unsure": "", "conflict": True}
+            elif old and old["unsure"] != row["unsure"]:
+                row["unsure"] = "accounts differ"
             rows[s["appid"]] = row
+    if broken and _cache["rows"] and [k[0] for k in _cache["key"] or []] == [k[0] for k in key]:
+        return _cache["rows"]  # cut short, or being written: as it was until it reads whole again
     _cache.update(key=key, rows=rows)
     return rows
 
@@ -277,22 +389,22 @@ def in_steam_library(path) -> bool:
     return any(re.search(r"/steamapps/common/", str(p), re.I) for p in (path, Path(path).resolve()))
 
 
-_folders = {"rows": None, "count": {}}
+_folders = {"rows": None, "links": [], "count": {}}
 
 
 def _program_count(rows: dict) -> dict:
-    """{folder: how many shortcuts open a program in it, at any depth}, worked out once per shortcuts file."""
-    if _folders["rows"] is not rows:
-        count = {}
+    """{folder: how many shortcuts open a program in it, at any depth}, worked out once per shortcuts file and again
+    when a program reached through a link leads elsewhere."""
+    if _folders["rows"] is not rows or any(os.path.realpath(p) != real for p, real in _folders["links"]):
+        count, links = {}, []
         for r in rows.values():
             if r.get("exe"):
-                try:
-                    where = Path(r["exe"]).resolve().parents
-                except (OSError, RuntimeError):
-                    continue
-                for d in where:
+                real = os.path.realpath(r["exe"])
+                if real != r["exe"]:
+                    links.append((r["exe"], real))
+                for d in Path(real).parents:
                     count[d] = count.get(d, 0) + 1
-        _folders.update(rows=rows, count=count)
+        _folders.update(rows=rows, links=links, count=count)
     return _folders["count"]
 
 

@@ -675,62 +675,103 @@ def _program(appid: int) -> str | None:
 def _program_stat(exe: str) -> list | None:
     try:
         st = os.stat(exe)
-        return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+        return [st.st_ino, st.st_size, st.st_mtime_ns]  # (a drive's own number may change at each start)
     except OSError:
         return None
 
 
-def _picks(appid: int) -> str:
-    return (installs.shortcuts(STEAM).get(int(appid)) or {}).get("picks") or ""
+NOBODY = {"program": None, "real": None, "picks": "", "conflict": True}  # two accounts disagree: whose it is isn't known
 
 
-def _tenant(program: str, picks: str | None) -> str:
-    return program + (f"\n{picks}" if picks else "")
+def _who(appid: int) -> dict | None:
+    """What a shortcut opens now: {"program": as written, "real": where that leads, "picks": digest of what its options
+    say about the game, "unsure": digest of what in them may say it}; NOBODY when two accounts disagree; None for a Steam game or a shortcut that isn't there."""
+    row = installs.shortcuts(STEAM).get(int(appid)) if int(appid) >= STEAM_SHORTCUT_MIN else None
+    if row and row.get("conflict"):
+        return dict(NOBODY)
+    if not row or not row.get("exe"):
+        return None
+    return {"program": row["exe"], "real": os.path.realpath(row["exe"]), "picks": row["picks"], "unsure": row["unsure"]}
+
+
+def _tenant(who: dict | None) -> str:
+    """One name for each game a shortcut's id has stood for."""
+    if not who:
+        return ""
+    return "\n(accounts disagree)" if who.get("conflict") else f"{who['real']}\n{who['picks']}"
 
 
 def _owner(appid: int) -> dict:
-    """The program a shortcut's data belongs to: {"program", "picks", "stat"}. If that note is lost, its newest copy
-    says it."""
+    """Whose a shortcut's data is: what it opened then (_who) and the program's "stat". If that note is lost, its
+    newest copy says it."""
     note = _install_note(appid)
-    if not note.get("program"):
+    if not note.get("program") and not note.get("conflict"):
         for stamp in reversed(_stamps(appid)):
             who = _manifest(appid, stamp).get("owner")
-            if isinstance(who, dict) and who.get("program"):
+            if isinstance(who, dict) and who.get("real"):
                 return {**note, **who}
     return note
 
 
+def _unknown_owner(appid: int) -> bool:
+    """Which game the shortcut stands for can't be told now: two accounts disagree, the shortcut is gone, or its
+    program is a link that leads nowhere. Nothing is written or offered, and nothing changes hands for the last two."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return False
+    who, was = _who(appid), _owner(appid)
+    if who is None:
+        return bool(was.get("real") or was.get("conflict"))
+    # its program isn't there: known only if its data is already tied to that very file (a card taken out)
+    return bool(who.get("conflict")) or (not os.path.exists(who["real"]) and was.get("real") != who["real"]
+                                         and was.get("program") in (None, who["program"]))
+
+
 def _other_program(appid: int) -> bool:
-    """The shortcut opens another program than the one its data belongs to, or tells its store to open another game
-    (or a change of hands was cut short). Only the very same file, by another path or moved within its drive, is
-    still the same install: not one of the same name, size or date (two games may ship one engine), nor one in the
-    shortcut's own prefix (it's the shortcut's, whatever it opens)."""
-    now = _program(appid)
+    """The shortcut stands for another game than the one its data belongs to (or a change of hands was cut short):
+    its program leads to another file, its launcher is told to open another game, or two accounts now disagree. Only
+    the very same file, by another path or moved within its drive, is still the same install: not one of the same
+    name, size or date (two games may ship one engine), nor one in the shortcut's own prefix (it's the shortcut's,
+    whatever it opens)."""
+    now = _who(appid)
     if not now:
         return False
-    note = _owner(appid)
-    was, picks = note.get("program"), _picks(appid)
-    if note.get("moving"):
+    was = _owner(appid)
+    if was.get("moving"):
         return True
-    if was and note.get("picks") is not None and note["picks"] != picks:
-        return True
-    st = _program_stat(now)
-    if not was or was == now or (os.path.lexists(was) and os.path.realpath(was) == os.path.realpath(now)) \
-            or (not os.path.lexists(was) and note.get("stat") and note["stat"] == st):
-        if note.get("program") != now or note.get("picks") != picks or (st and note.get("stat") != st):
-            _install_note(appid, program=now, picks=picks, stat=st or note.get("stat"))
+    known = bool(was.get("real") or was.get("conflict"))
+    if now.get("conflict") or was.get("conflict"):
+        return known and _tenant(now) != _tenant(was)
+    if _unknown_owner(appid):
         return False
-    return True
+    st = _program_stat(now["real"])
+    if known and (was.get("picks") or "") != now["picks"]:
+        return True
+    if known and was["real"] != now["real"] and (os.path.lexists(was["real"]) or not was.get("stat") or was["stat"] != st):
+        return True
+    if any(was.get(k) != v for k, v in now.items()) or (st and was.get("stat") != st):
+        _install_note(appid, **now, stat=st or was.get("stat"))
+    return False
 
 
 def _claims(appid: int, note: dict) -> dict:
     """{file: its fingerprint now} of the settings files the program that is leaving is known to use: those its copies
     name and the one last detected for it, by looking, at close or in Learn."""
+    if note.get("conflict"):
+        return {}
     paths = {e["path"] for stamp in _stamps(appid) for e in _manifest(appid, stamp).get("files") or []}
     paths |= {note["file"]} if note.get("file") else set()
     spec = (_load_discovered(appid) or {}).get("file") or "{install}"
     paths |= {str(_expand(spec, appid))} if "{install}" not in spec else set()  # ({install} is the new program's now)
-    return {x: sha for x in paths if (sha := _sha(Path(x)))}
+    return {x: sha for x in paths if not _left_by_another(appid, x) and (sha := _sha(Path(x)))}
+
+
+def _claims_again(appid: int, tenant: str):
+    """The game a shortcut stood for has just closed, after the change: what it saved on closing is its own too."""
+    f = custody.box_of(OTHER_PROGRAMS, appid, tenant) / "claims.json"
+    try:
+        custody.write(f, {x: _sha(Path(x)) or sha for x, sha in json.loads(f.read_text()).items()})
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def _left_by_another(appid: int, path) -> bool:
@@ -752,14 +793,14 @@ def _change_hands(appid: int):
     opens now had, if it was opened before, comes back. Nothing crosses: copies, records, queued changes, captures,
     edits, learned values, history and AI proposals. Finished on the next call if cut short."""
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK:
-        now, note = _program(appid), _owner(appid)
+        now, note = _who(appid), _owner(appid)
         dirs = {"captures": CAPTURES_DIR, "overrides": OVERRIDES_DIR, "presets_seen": PRESETS_SEEN_DIR, "seen": SEEN_DIR,
                 "applied": APPLIED_DIR, "discovered": DISCOVERED_DIR, "learn": LEARN_DIR, "profiles": USER_PROFILES_DIR}
         shared = [SESSIONS, TUNE_FILE, LAB_FILE, CRASHES, POWER_LOG, PDC_PENDING, NATIVE_TDP]
         copies = BACKUP_DIR / str(appid)
         moving = note.get("moving")
         if not moving:
-            moving = {"from": _tenant(note["program"], note.get("picks")), "to": now, "picks": _picks(appid), "in": False}
+            moving = {"from": _tenant(note), "to": now, "in": False}
             custody.write(custody.box_of(OTHER_PROGRAMS, appid, moving["from"]) / "claims.json", _claims(appid, note))
             _install_note(appid, moving=moving)
         if not moving["in"]:
@@ -767,10 +808,10 @@ def _change_hands(appid: int):
             custody.put_away(appid, custody.box_of(OTHER_PROGRAMS, appid, moving["from"]), dirs, shared, copies)
             moving = {**moving, "in": True}
             _install_note(appid, moving=moving)
-        box = custody.box_of(OTHER_PROGRAMS, appid, _tenant(moving["to"], moving["picks"]))
+        box = custody.box_of(OTHER_PROGRAMS, appid, _tenant(moving["to"]))
         custody.bring_back(appid, box, dirs, shared, copies)
         (box / "claims.json").unlink(missing_ok=True)  # its own again
-        _install_note(appid, program=moving["to"], picks=moving["picks"], stat=_program_stat(moving["to"]), native=False, moving=None, file=None,
+        _install_note(appid, **{"conflict": None, **moving["to"]}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None,
                       roots=None)
 
 
@@ -890,6 +931,8 @@ def _target_ok(appid: int, path, was: dict | None = None) -> bool:
     then; when the folder leads elsewhere now, the file itself must be shown to be the same one: by the inodes down to
     its folder, or by holding what SweetSpot knows. A name, or the same program, isn't enough to put a copy back."""
     path = Path(path)
+    if _unknown_owner(appid):
+        return False
     now = _whereabouts(appid, path)
     if was and was.get("kind") == "install" and (now or {}).get("kind") != "install" and _program(appid) \
             and installs.inside(_program(appid), was["root"]):
@@ -907,6 +950,8 @@ def _target_ok(appid: int, path, was: dict | None = None) -> bool:
         return False
     if now["kind"] == "home" and _disputed_name(appid, root) and _sha(path) not in (was.get("sha") or []):
         return False  # two installs answer to the folder's name, and the file isn't as SweetSpot left it
+    if "unsure" in was and was["unsure"] != (_who(appid) or {}).get("unsure") and _sha(path) not in (was.get("sha") or []):
+        return False  # its options may open another game now, and the file isn't as SweetSpot left it
     return was["real"] == now["real"] or _sha(path) in (was.get("sha") or []) \
         or installs.same_marks(was.get("marks"), installs.marks(real, path.resolve().parent))
 
@@ -1231,6 +1276,8 @@ def _drop_wrong_file(appid: int):
 
 def _auto_detect(appid: int):
     """Automatic detection (only if there is no capture spec yet)."""
+    if _unknown_owner(appid):
+        return None
     sc = _search_scope(appid)
     if not sc["search"]:
         return None
@@ -2651,9 +2698,11 @@ def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
         w = _whereabouts(appid, p) or {}
         if w:
             w["marks"] = installs.marks(w["real"], Path(p).resolve().parent)
+            if who := _who(appid):
+                w["unsure"] = who.get("unsure")
         where[str(p)] = {**w, "sha": [x for x in (wrote, _sha(p)) if x]}
     filesafe.backup(root / stamp, list(paths), {"preset": preset, "kind": kind, "where": where,
-                                             "owner": {"program": _program(appid), "picks": _picks(appid)}})  # Failed: nothing left
+                                             "owner": _who(appid)})  # Failed: nothing left
     return stamp
 
 
@@ -2751,7 +2800,7 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
-    if not all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets) or (_program(appid) and _other_program(appid)):
+    if not all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets) or _other_program(appid):
         raise filesafe.Failed("outside", "not this install's file")
     filesafe.preflight(targets)
     before = _records(appid)
@@ -2844,7 +2893,9 @@ def _never_raises(fn):
 
 
 def _backup_list(appid: int) -> list:
-    """The copies for the panel, newest first."""
+    """The copies for the panel, newest first; none while whose they are can't be told."""
+    if _unknown_owner(appid):
+        return []
     stamps = _stamps(appid)
     out = []
     for stamp in reversed(stamps):
@@ -4560,7 +4611,7 @@ class Plugin:
             _op_set(int(appid), "graphics", "queue_failed")
             return False
         try:
-            _set_last(appid, gfx_pending=preset)
+            _set_last(appid, gfx_pending=preset, gfx_unsure=(_who(appid) or {}).get("unsure") if preset else None)
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
             _op_set(int(appid), "graphics", "queue_failed")
@@ -4570,8 +4621,13 @@ class Plugin:
     @_settled
     async def _apply_queued(self, appid: int, preset: str):
         """Graphics left for the close by Optimize with the game open: written once the game has fully closed."""
-        if (_get_last(appid) or {}).get("gfx_pending") != preset:
+        last = _get_last(appid) or {}
+        if last.get("gfx_pending") != preset:
             return  # cancelled, or it was for the program the shortcut opened before
+        if last.get("gfx_unsure") is not None and last["gfx_unsure"] != (_who(appid) or {}).get("unsure"):
+            _set_last(appid, gfx_pending=None, gfx_unsure=None)  # its options may open another game now
+            _op_set(int(appid), "graphics", "queue_failed")
+            return
         try:
             r = await self.apply_graphics(appid, preset)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
@@ -4613,6 +4669,11 @@ class Plugin:
         appid = int(appid)
         if appid < STEAM_SHORTCUT_MIN or not _other_program(appid):
             return
+        self._settle_once(appid)
+        if _other_program(appid):  # one cut short before has just been finished, and it opens a third one now
+            self._settle_once(appid)
+
+    def _settle_once(self, appid: int):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
         _change_hands(appid)
         for kept in (getattr(self, "_power_log", None), getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
@@ -4623,11 +4684,18 @@ class Plugin:
         _obs_stale(appid)
 
     def _settle_installs(self):
-        """Every shortcut known: at start, before anything queued runs, and for the list of games."""
+        """Every shortcut with something kept under its id: at start, before anything queued runs, and for the list of
+        games. The first time, whose it is gets noted."""
         try:
-            known = [int(a) for a in json.loads(INSTALLS.read_text()) if str(a).isdigit()]
+            known = {int(a) for a in json.loads(INSTALLS.read_text()) if str(a).isdigit()}
         except (OSError, ValueError, TypeError):
-            return
+            known = set()
+        for d in (BACKUP_DIR, APPLIED_DIR, DISCOVERED_DIR, CAPTURES_DIR, OVERRIDES_DIR, USER_PROFILES_DIR):
+            known |= {int(n) for n in ({f.name.split(".")[0] for f in d.iterdir()} if d.exists() else ()) if n.isdigit()}
+        try:
+            known |= {int(a) for a in json.loads(SESSIONS.read_text()) if str(a).isdigit()}
+        except (OSError, ValueError, TypeError):
+            pass
         for a in known:
             lock = self.__dict__.setdefault("_file_locks", {}).get(a)
             if a < STEAM_SHORTCUT_MIN or (lock and lock.locked()):
@@ -6062,7 +6130,7 @@ class Plugin:
             self._sessions = {}
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
-        self._sessions[appid] = {"program": _program(appid), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        self._sessions[appid] = {"who": _tenant(_who(appid)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         try:  # the priority and FPS target at launch: a session whose context is missing still knows them
@@ -6135,12 +6203,13 @@ class Plugin:
         if self._tdp_base is not None:
             await asyncio.to_thread(self._power_reconcile, appid)
         ses = getattr(self, "_sessions", {}).get(appid)
-        if ses and ses.get("program") != _program(appid) and _other_program(appid):
+        if ses and ses.get("who") != _tenant(_who(appid)):
             # the shortcut was changed while the game was open: this session is neither program's to judge
             decky.logger.info(f"{appid} opens another program since it was started: the session isn't kept")
             self._sessions.pop(appid, None)
             async with self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()):
                 self._settle_install(appid)
+                _claims_again(appid, ses["who"])
             return
         if ses and ses.get("m0") and time.monotonic() - ses["m0"] >= SHORT_S:
             await asyncio.to_thread(_search_scope, appid, True, True)
@@ -6195,6 +6264,8 @@ class Plugin:
         except Exception as e:
             decky.logger.error(f"Close notice {appid}: {e}")
         passive = LEARN_DIR / f"{appid}.passive.json"
+        if _unknown_owner(appid):
+            passive.unlink(missing_ok=True)  # whose settings changed can't be told
         if passive.exists():
             before = json.loads(passive.read_text())
             passive.unlink()

@@ -811,6 +811,363 @@ def a_store_told_to_open_another_game():
     assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
 
 
+def owner_changes():
+    """{name: (set up as Alfa, change to Bravo, back to Alfa)} for a shortcut whose id and title never change."""
+    def link(a):
+        exes = [put(HOME / f"Juegos/enlace{a}/{n}.exe", PE + n.encode()) for n in ("Alfa", "Bravo")]
+        cur = exes[0].parent / "current.exe"
+
+        def to(e):
+            cur.unlink(missing_ok=True)
+            cur.symlink_to(e)
+        return (lambda: (to(exes[0]), shortcuts([(a, "Atajo", cur)])), lambda: to(exes[1]), lambda: to(exes[0]))
+
+    def folder(a):
+        exes = [put(HOME / f"Juegos/carpeta{a}/{n}/juego.exe", PE + n.encode()) for n in ("v1", "v2")]
+        cur = exes[0].parents[1] / "actual"
+
+        def to(e):
+            cur.unlink(missing_ok=True)
+            cur.symlink_to(e.parent)
+        return (lambda: (to(exes[0]), shortcuts([(a, "Atajo", cur / "juego.exe")])), lambda: to(exes[1]), lambda: to(exes[0]))
+
+    def accounts(a, same_exe=False):
+        exes = [put(HOME / f"Juegos/cuentas{a}/{n}.exe", PE + n.encode()) for n in ("Alfa", "Bravo")]
+        second = (a, "Atajo", exes[0], "--game-id bravo") if same_exe else (a, "Atajo", exes[1])
+        return (lambda: shortcuts([(a, "Atajo", exes[0]) + (("--game-id alfa",) if same_exe else ())]),
+                lambda: shortcuts([second], account="2"), lambda: shutil.rmtree(STEAM / "userdata/2"))
+
+    def options(one, two):
+        def make(a):
+            exe = put(HOME / f"Juegos/lanzador{a}/Launcher.exe", PE)
+            point = lambda o: lambda: shortcuts([(a, "Atajo", exe, o)])  # noqa: E731
+            return point(one), point(two), point(one)
+        return make
+    def target(quoted):
+        def make(a):
+            exe = put(HOME / f"Juegos/destino{a}/emu.sh", b"#!/bin/sh\n")
+
+            def point(rom):
+                shortcuts([(a, "Atajo", exe)])
+                f = STEAM / "userdata/1/config/shortcuts.vdf"
+                new = f'"{exe}" "{rom}"' if quoted else f"{exe} {rom}"
+                put(f, f.read_bytes().replace(f'\x01Exe\0"{exe}"\0'.encode(), f"\x01Exe\0{new}\0".encode()))
+            return lambda: point("/roms/alfa.zip"), lambda: point("/roms/bravo.zip"), lambda: point("/roms/alfa.zip")
+        return make
+    out = {"target": target(True), "target without quotes": target(False), "link": link, "folder link": folder, "accounts": accounts, "accounts, same program": lambda a: accounts(a, True)}
+    for one, two in (("--game-id alfa", "--game-id bravo"), ('--exec "launch Alfa"', '--exec "launch Bravo"'),
+                     ("--exec 'launch Alfa'", "--exec 'launch Bravo'"), ("--launch alfa", "--launch bravo"),
+                     ("--launch=alfa", "--launch=bravo"), ("-applaunch 10", "-applaunch 20"), ("--appid 1", "--appid 2"),
+                     ("run alfa", "run bravo"), ("tienda://run/1", "tienda://run/2"), ("alfa", "bravo"),
+                     ("MANGOHUD=1 %command% -f --game alfa", "MANGOHUD=1 %command% -f --game bravo"),
+                     ("--fullscreen /juegos/alfa.rom", "--fullscreen /juegos/bravo.rom"), ("--game-id alfa", ""),
+                     ("-L nucleo.so /roms/a.sfc", "-L nucleo.so /roms/b.sfc"), ("-jar alfa.jar", "-jar bravo.jar"),
+                     ("--file=/roms/a.iso", "--file=/roms/b.iso"), ('--no-gui "%RPCS3_GAMEID%:A1"', '--no-gui "%RPCS3_GAMEID%:B1"')):
+        out[f"{one} -> {two}"] = options(one, two)
+    return out
+
+
+@test
+def one_id_and_title_two_games():
+    """What tells them apart is where the program's path leads, the account, or what its launcher is told to open.
+    With and without looking first: no copy, queue, capture or history crosses, and Alfa's are all back afterwards."""
+    a = 3100014567
+    for name, make in owner_changes().items():
+        for looks in (True, False):
+            a, p, what = a + 1, m.Plugin(), (name, looks)
+            alfa, bravo, back = make(a)
+            alfa()
+            f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+            look(a)
+            assert run(p.capture_preset(a, "calidad"))["ok"], what
+            r = run(p.apply_graphics(a, "equilibrado"))
+            assert r["ok"], (what, r)
+            put(m.SESSIONS, json.dumps({str(a): [{"fps": 60}]}))
+            m._set_last(a, gfx_pending="calidad", fps_target=45)
+            bravo()
+            put(f, RICH)
+            if looks:
+                d, found = look(a)
+                eq((d["backups"], found, d["can_apply_graphics"]), ([], None, False), what)
+            for call in (lambda: p.restore_last(a), lambda: p.restore_backup(a, r["backup"]),
+                         lambda: p._apply_queued(a, "calidad"), lambda: p.apply_graphics(a, "calidad")):
+                got = run(call()) or {}
+                eq((got.get("ok", False), f.read_text()), (False, RICH), what)
+            eq((look(a)[0]["backups"], m._load_captures(a), (m._get_last(a) or {}).get("fps_target"),
+                m._sessions_all().get(str(a))), ([], {}, None, None), what)
+            run(session(p, a, lambda: None))  # a session meanwhile isn't Alfa's either
+            if name.startswith("accounts"):  # and whose a file written since is can't be told
+                put(f, RICH + "Later=1\n")
+                eq((look(a)[1], run(p.apply_graphics(a, "calidad"))["ok"], m._who(a)["conflict"]), (None, False, True), what)
+            back()
+            eq(([c["stamp"] for c in look(a)[0]["backups"]], m._get_last(a)["fps_target"], bool(m._load_captures(a)),
+                m._sessions_all().get(str(a))), ([r["backup"]], 45, True, [{"fps": 60}]), what)
+            assert run(p.restore_backup(a, r["backup"]))["ok"], what
+            eq(f.read_text(), INI, what)
+
+
+@test
+def options_that_may_name_a_game():
+    """Not known to name one: nothing is hidden, but a copy or a queued change from before isn't applied to a file
+    SweetSpot doesn't recognise. Nor when the folder it starts in changes."""
+    a = 3100015000
+    for one, two in (("-p Alfa -b Juegos", "-p Bravo -b Juegos"), ("JUEGO=alfa %command%", "JUEGO=bravo %command%"),
+                     ("/g/alfa.sh %command%", "/g/bravo.sh %command%"), ("--fullscreen alfa", "--fullscreen bravo"), ("", None)):
+        a, p = a + 1, m.Plugin()
+        exe = put(HOME / f"Juegos/quiza{a}/Launcher.exe", PE)
+
+        def point(o):
+            shortcuts([(a, "Atajo", exe, o or "")])
+            if o is None:
+                f = STEAM / "userdata/1/config/shortcuts.vdf"
+                put(f, f.read_bytes().replace(f'StartDir\0"{exe.parent}"'.encode(), b'StartDir\0"/otra/carpeta"'))
+        point(one)
+        f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+        look(a)
+        stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+        applied = f.read_text()
+        assert run(p.queue_graphics(a, "calidad"))
+        point(two)
+        assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI, "the file is as SweetSpot left it"
+        m._set_last(a, gfx_pending="calidad", gfx_unsure="before")
+        put(f, RICH)
+        run(p._apply_queued(a, "calidad"))
+        eq((run(p.restore_backup(a, stamp)).get("code"), f.read_text(), m._get_last(a)["gfx_pending"]), ("outside", RICH, None), one)
+        eq([c["stamp"] for c in look(a)[0]["backups"]][-1], stamp, "still listed")
+        point(one)
+        put(f, applied + "Later=1\n")
+        assert run(p.restore_backup(a, stamp))["ok"], one
+
+
+@test
+def everyday_options_change_nothing():
+    a, p = 3100015100, m.Plugin()
+    exe = put(HOME / "Juegos/diario/diario.exe", PE)
+    f = put(user(a) / "AppData/Local/Diario/settings.ini")
+    shortcuts([(a, "Diario", exe)])
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    for o in ("-resolution 1280 800", "%command% -res 1280 800", "/windowed", "%command% /dx11", "%command% -config /home/deck/x.cfg",
+              "%command% > /tmp/log 2>&1", "%command%; killall x", "-start", "gamescope --title x -W 1280 -- %command%", "mangohud",
+              "gamemoderun mangohud", "PROTON_USE_WINED3D=1 WINEDLLOVERRIDES=\"dxgi=n,b\" %command%", "~/lsfg %command%",
+              "~/fgmod/fgmod %command%", "switcherooctl launch %command%", "%command% -windowed -w 1280 -h 720", "+exec autoexec.cfg",
+              "DXVK_ASYNC=1 mangohud gamemoderun %command% -novid -high"):
+        shortcuts([(a, "Diario", exe, o)])
+        put(f, RICH)  # rewritten by the game since
+        eq([c["stamp"] for c in look(a)[0]["backups"]][-1:], [stamp], o)
+        r = run(p.restore_backup(a, stamp))
+        eq((r["ok"], f.read_text()), (True, INI), (o, r))
+
+
+@test
+def the_panel_opened_after_changing_a_shortcut_in_play():
+    """Alfa is open, the shortcut is changed, the panel looks, and then Alfa closes and saves its settings."""
+    a, p = 3100015200, m.Plugin()
+    first = put(HOME / "Juegos/enjuego/alfa.exe", PE)
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    shortcuts([(a, "Atajo", first)])
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+
+    async def go():
+        await p._on_start(a)
+        for k in ("m0", "boot0", "t0"):
+            p._sessions[a][k] -= 3600
+        for _ in range(50):
+            await p.add_fps(a, 60.0, 55.0, 30)
+        shortcuts([(a, "Atajo", put(HOME / "Juegos/enjuego2/bravo.exe", PE))])
+        await p.get_game(a)
+        await p.list_games()
+        put(f, RICH)
+        await p._on_exit(a)
+    run(go())
+    eq((m._sessions_all().get(str(a)), look(a)[1], run(p.apply_graphics(a, "calidad"))["ok"], f.read_text()), (None, None, False, RICH))
+    shortcuts([(a, "Atajo", first)])
+    look(a)
+    eq(m._sessions_all().get(str(a)), None)
+    assert run(p.restore_backup(a, stamp))["ok"]
+
+
+@test
+def data_from_before_is_tied_to_its_program_at_start():
+    """An earlier version noted no owner, and the panel isn't opened before the shortcut changes."""
+    a, p = 3100015300, m.Plugin()
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    exe = put(HOME / "Juegos/antes/alfa.exe", PE)
+    shortcuts([(a, "Atajo", exe)])
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    man = m.BACKUP_DIR / str(a) / stamp / "manifest.json"
+    put(man, json.dumps({k: v for k, v in json.loads(man.read_text()).items() if k not in ("owner", "where")}))
+    m.INSTALLS.unlink()
+    p._settle_installs()  # at start
+    run(p.list_games())
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/antes2/bravo.exe", PE))])
+    put(f, RICH)
+    eq((run(p.restore_backup(a, stamp))["ok"], look(a)[0]["backups"], f.read_text()), (False, [], RICH))
+
+
+@test
+def a_card_that_is_out_the_first_time():
+    a, p = 3100015400, m.Plugin()
+    card, mount = HOME / "tarjeta-real", HOME / "tarjeta"
+    put(card / "Juegos/fuera/fuera.exe", PE)
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    mount.symlink_to(card)
+    shortcuts([(a, "Atajo", mount / "Juegos/fuera/fuera.exe")])
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    man = m.BACKUP_DIR / str(a) / stamp / "manifest.json"
+    put(man, json.dumps({k: v for k, v in json.loads(man.read_text()).items() if k != "owner"}))
+    m.INSTALLS.unlink()
+    for is_in in (False, True, False, True):
+        mount.symlink_to(card) if is_in and not mount.is_symlink() else None
+        mount.unlink() if not is_in else None
+        eq(len(look(a)[0]["backups"]), int(is_in))
+        assert (m.BACKUP_DIR / str(a) / stamp).exists()
+    assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+
+
+@test
+def a_third_program_after_a_change_cut_short():
+    a, p = 3100015500, m.Plugin()
+    exe = {n: put(HOME / f"Juegos/tres{n}/{n}.exe", PE) for n in "abc"}
+    put(user(a) / "AppData/Local/Atajo/settings.ini")
+    point = lambda n: shortcuts([(a, "Atajo", exe[n])])  # noqa: E731
+    for n, fps in (("a", 41), ("b", 52)):
+        point(n)
+        look(a)
+        run(p.set_fps_target(a, fps))
+    point("a")
+    look(a)
+    point("b")
+    real, m.custody.bring_back = m.custody.bring_back, _blocked
+    try:
+        run(p.game_status(a))
+        put(m.SESSIONS, json.dumps({str(a): ["gap"]}))
+        m._set_last(a, fps_target=99)  # something written meanwhile
+    finally:
+        m.custody.bring_back = real
+    point("c")
+    run(p.set_fps_target(a, 33))
+    for n, fps in (("c", 33), ("b", 52), ("a", 41)):
+        point(n)
+        look(a)
+        eq((m._get_last(a) or {}).get("fps_target"), fps, n)
+    # a damaged file in a box doesn't hold the shortcut back
+    point("b")
+    put(m.SESSIONS, json.dumps({str(a): [1]}))
+    look(a)
+    point("a")
+    look(a)
+    for f in (m.OTHER_PROGRAMS / str(a)).glob("*/shared/sessions.json"):
+        put(f, "")
+    point("b")
+    look(a)
+    eq((m._get_last(a)["fps_target"], m._install_note(a).get("moving")), (52, None))
+    # written while what the first one had was only half put away
+    put(m.SESSIONS, json.dumps({str(a): [2]}))
+    real_write, m.custody.write = m.custody.write, lambda path, data: (
+        _blocked() if "shared" in str(path) else real_write(path, data))
+    point("c")
+    try:
+        run(p.game_status(a))
+        m._set_last(a, fps_target=99)
+    finally:
+        m.custody.write = real_write
+    point("b")
+    look(a)
+    eq((m._get_last(a)["fps_target"], m._sessions_all().get(str(a))), (52, [2]))
+
+
+@test
+def a_shortcuts_file_being_written():
+    """Cut in the middle: as it was, until it reads whole again."""
+    exe = put(HOME / "Juegos/cortado/cortado.exe", PE)
+    shortcuts([(N1, "Cortado", exe, '--exec "launch Fen"')])
+    f, who = STEAM / "userdata/1/config/shortcuts.vdf", m._who(N1)
+    whole = f.read_bytes()
+    for n in (len(whole) - 30, len(whole) - 60, whole.index(b"launch Fen") + 4):
+        put(f, whole[:n])
+        eq(m._who(N1), who, n)
+    put(f, whole)
+    eq(m._who(N1), who)
+
+
+@test
+def accounts_that_disagree_while_nothing_is_known():
+    """The disagreement was there before SweetSpot saw the shortcut: nothing is detected or written."""
+    a, p = 3100005900, m.Plugin()
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/uno9/uno9.exe", PE))])
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/dos9/dos9.exe", PE))], account="2")
+    try:
+        d, found = look(a)
+        eq((found, d["can_apply_graphics"], run(p.apply_graphics(a, "equilibrado"))["ok"], f.read_text()), (None, False, False, INI))
+        run(session(p, a, lambda: put(f, RICH)))
+        eq(look(a)[1], None)
+        shortcuts([(a, "Atajo", "")], account="3")
+        assert m._who(a)["conflict"], "a third one without a program settles nothing"
+    finally:
+        shutil.rmtree(STEAM / "userdata/2"), shutil.rmtree(STEAM / "userdata/3", True)
+    eq(look(a)[1], "{user}/AppData/Local/Atajo/settings.ini", "once they agree")
+    # the same program and game in both, with other options that say nothing: no disagreement
+    exe = HOME / "Juegos/uno9/uno9.exe"
+    shortcuts([(a, "Atajo", exe, "-novid")])
+    shortcuts([(a, "Atajo", exe, "MANGOHUD=1 %command% -dx11")], account="2")
+    try:
+        round_trip(a, f)
+    finally:
+        shutil.rmtree(STEAM / "userdata/2")
+
+
+@test
+def a_program_whose_link_leads_nowhere():
+    """Not known which game it is for now: nothing is written or offered, and nothing changes hands."""
+    a, p = 3100005910, m.Plugin()
+    exe = put(HOME / "Juegos/nada9/Alfa.exe", PE)
+    cur = exe.parent / "current.exe"
+    cur.symlink_to(exe)
+    shortcuts([(a, "Atajo", cur)])
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    look(a)
+    r = run(p.apply_graphics(a, "equilibrado"))
+    put(f, RICH)
+    cur.unlink()
+    cur.symlink_to(exe.parent / "missing.exe")
+    eq((run(p.restore_backup(a, r["backup"]))["ok"], look(a)[0]["backups"], f.read_text()), (False, [], RICH))
+    assert (m.BACKUP_DIR / str(a) / r["backup"]).exists(), "still in its place"
+    cur.unlink()
+    cur.symlink_to(exe)
+    eq([c["stamp"] for c in look(a)[0]["backups"]], [r["backup"]])
+    assert run(p.restore_backup(a, r["backup"]))["ok"]
+
+
+@test
+def what_a_launcher_is_told_to_open():
+    pick = m.installs.picks
+    same = [("--game-id alfa", "--game-id=alfa", "-gameid alfa", "MANGOHUD=1 %command% --game-id 'alfa' -novid", "-dx11 --game_id alfa"),
+            ('--exec="launch Fen"', "--exec 'launch Fen'", '--exec "launch Fen" -novid'),
+            ("", "-novid", "PROTON_LOG=1 mangohud %command%", "gamemoderun %command% -w 1280 -h 720", "-w 1280", "DXVK_HUD=1 -dx11",
+             "%command% +fps_max 60", "gamescope -w 1280 -- %command%")]
+    keys = [{pick(o) for o in group} for group in same]
+    eq({k[1] for g in keys for k in g}, {""}, "nothing left unsure")
+    eq([len(k) for k in keys], [1, 1, 1], [sorted((pick(o), o) for o in g) for g in same])
+    eq(len(set.union(*keys)), 3)
+    # nothing of the options is kept: only a digest of what says which game
+    a, secret = 3100005920, "S3CR3T-token"
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    exe = put(HOME / "Juegos/privado/privado.exe", PE)
+    for o in (f"tienda://run/7?auth={secret}", f"--password {secret} --game-id 9"):
+        shortcuts([(a, "Atajo", exe, o)])
+        look(a)
+        run(m.Plugin().apply_graphics(a, "equilibrado"))
+        put(f, INI)
+    for base in (m.INSTALLS.parent, m.BACKUP_DIR.parent):
+        for x in base.rglob("*"):
+            assert not x.is_file() or secret.encode() not in x.read_bytes(), x
+
+
 @test
 def the_same_program_by_another_path_or_a_lost_note():
     a, p = 3100005680, m.Plugin()
@@ -946,6 +1303,20 @@ def a_folder_that_holds_other_games_is_not_the_shortcuts():
         eq((m._find_app(3100006000 + i)["install_dir"], look(3100006000 + i)[1]), (None, None), d)
         r = run(m.Plugin().apply_graphics(3100006000 + i, "equilibrado"))
         eq((r["ok"], other.read_text()), (False, RICH), d)
+
+
+@test
+def a_link_that_now_leads_into_another_shortcuts_folder():
+    """The shortcuts file hasn't changed: the folder holds a second shortcut's program all the same."""
+    d = HOME / "Juegos/compartida"
+    put(d / "settings.ini")
+    away, cur = put(HOME / "Juegos/aparte/aparte.x86_64", ELF), HOME / "Juegos/enlace.x86_64"
+    cur.symlink_to(away)
+    shortcuts([(N1, "compartida", put(d / "compartida.x86_64", ELF)), (N2, "Otro", cur)])
+    assert look(N1)[1]
+    cur.unlink()
+    cur.symlink_to(d / "compartida.x86_64")
+    eq(m._find_app(N1)["install_dir"], None)
 
 
 @test
