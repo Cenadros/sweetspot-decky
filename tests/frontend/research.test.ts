@@ -5,15 +5,10 @@ import { readFileSync } from "node:fs";
 import * as RS from "../../src/research.ts";
 
 let passed = 0, failed = 0;
-function test(name: string, f: () => void) {
-  try {
-    f();
-    passed++;
-    console.log(`ok    ${name}`);
-  } catch (e) {
-    failed++;
-    console.log(`FAIL  ${name}\n${(e as Error).stack}`);
-  }
+// a test may return a promise: the run waits for it (in order) before counting
+const queue: [string, () => unknown][] = [];
+function test(name: string, f: () => unknown) {
+  queue.push([name, f]);
 }
 function eq(a: unknown, b: unknown, msg = "") {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -376,5 +371,41 @@ test("U3 dialogs carry their own styles and guard their handlers (static check o
   for (const k of ["rs.consent.readAll", "rs.consent.readAllRo", "rs.pv.more"]) ok(ES.has(k) && EN.has(k), k);
 });
 
+test("advanced settings (V5): a waiting row while loading, the card only from this opening, Retry on error", async () => {
+  const src = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
+  const adv = src.slice(src.indexOf("export function AdvancedSettings("), src.indexOf("export const RS_CSS"));
+  ok(/open && phase === "ready" && c && <CardView/.test(adv), "the card only once this opening's state is in");
+  ok(/open && phase === "loading" && \(\s*<Focusable className="aa-rs-wait"/.test(adv), "a focusable row holds the place while loading");
+  ok(/phase === "failed"[\s\S]*aa-rs-first" onClick=\{retry\}/.test(adv), "an error ends in Retry");
+  ok(/if \(fresh\) \{ setS\(null\); setPhase\("loading"\); \}/.test(adv) && /if \(open\) load\(true\)/.test(adv) && /else seq\.current\.begin\(\)/.test(adv), "opening never shows a state from before; closing drops what is on its way");
+  ok(/RS\.withTimeout\(getSettings\(\), RS\.LOAD_TIMEOUT_MS\)/.test(adv), "a backend that never answers ends in Retry");
+  ok(/if \(onLeaving\(\)\) handOver\.current = true/.test(adv) && !/handOver\.current = true;\s*load/.test(adv) && /\.aa-rs-wait, \.aa-rs-fail, \.aa-rs-leaves/.test(adv), "the focus is handed over only if the pad was on a row that goes away");
+  ok(/if \(!fresh && shown\.current\) return;/.test(adv), "a refresh that fails keeps the card");
+  ok(/if \(!open\) \{ setS\(null\); setPhase\("loading"\); \}\s*setOpen\(!open\)/.test(adv), "opening starts empty in the same press");
+  ok(/!m\.getClientRects\(\)\.length\) return false/.test(adv), "no hand-over while the panel is hidden");
+  ok(/PLAYER_INPUT\.forEach\(\(e\) => d\.addEventListener\(e, act, true\)\)/.test(adv) && /!acted && first\.isConnected/.test(adv), "kept for a moment, never against a press");
+  ok(/closeNotice\(\)\s*\.then\(\(r\) => \{ if \(!seq\.current\.fresh\(k\)\) return;/.test(adv), "closing the notice never overwrites a newer state");
+  ok(RS.LOAD_TIMEOUT_MS >= 3000 && RS.LOAD_TIMEOUT_MS <= 15000, "bounded wait");
+  for (const k of ["rs.loading", "rs.loadFailed", "rs.loadRetry"]) ok(ES.has(k) && EN.has(k), k);
+});
+test("withTimeout: rejects a promise that never settles, passes one that does", async () => {
+  let r = "";
+  await RS.withTimeout(new Promise(() => {}), 20).catch((e) => (r = (e as Error).message));
+  eq(r, "timeout");
+  eq(await RS.withTimeout(Promise.resolve(7), 1000), 7);
+  await RS.withTimeout(Promise.reject(new Error("x")), 1000).catch((e) => (r = (e as Error).message));
+  eq(r, "x");
+});
+
+for (const [name, f] of queue) {
+  try {
+    await f();
+    passed++;
+    console.log(`ok    ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n${(e as Error).stack}`);
+  }
+}
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

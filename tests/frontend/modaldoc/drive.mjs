@@ -176,7 +176,9 @@ function unlockedOnlyWhenSettled(samples) {
   return { ok: samples[i - 1]?.end === true, unlocked: true };
 }
 
-for (const mode of ["steam", "native"]) {
+// MODALDOC_ONLY=advanced runs only the Advanced settings block (a local shortcut; CI runs everything)
+const ONLY = process.env.MODALDOC_ONLY || "";
+for (const mode of ONLY === "advanced" ? [] : ["steam", "native"]) {
   const steam = mode === "steam" ? "&steam=1" : "";
   for (const lang of ["es", "en"]) {
     const L = T[lang];
@@ -352,6 +354,104 @@ for (const mode of ["steam", "native"]) {
       }
     }
   }
+}
+// ---- Advanced settings (V5 on the Ally, EN): pressing DOWN at once after opening the section went past its options to
+// the next control, because the section drew nothing until the backend answered and the card then appeared above the
+// focus. The research state is answered fast, slowly, with an error, never, or late after closing and opening again;
+// with and without the old test setting's notice. The player's first DOWN must reach the section's first option, a
+// player who moved on keeps the focus, nothing from an earlier answer can be pressed, and an error ends in Retry.
+const ADV_T = { es: { next: "Check now", close: "Cerrar este aviso", on: "Activar…", del: "Borrar las propuestas de IA…", retry: "Reintentar", wait: "Leyendo" },
+  en: { next: "Check now", close: "Close this notice", on: "Turn on…", del: "Delete AI proposals…", retry: "Retry", wait: "Reading" } };
+const advState = () => ev(`(()=>{const d=__doc, a=d.activeElement, f=d.querySelector('.gpfocus'), x=(e)=>e&&e!==d.body?e.textContent.trim().slice(0,30):null;
+  return {active:x(a), pad:x(f), same:a===f, buttons:[...d.querySelectorAll('.aa-rs button')].map(b=>b.textContent.trim()), wait:!!d.querySelector('.aa-rs-wait'),
+    retry:!!d.querySelector('.aa-rs-fail button'), open:d.querySelector('.aa-rs-fold span').textContent}})()`);
+// A on the fold, then DOWN on the next event-loop turn (a real press arrives as its own event, after React drew)
+const openThenDown = (k = 1) => ev(`(async()=>{__padA(); await new Promise(r=>setTimeout(r,0)); const s=[]; for(let i=0;i<${k};i++) s.push(__padDown()); return s})()`);
+const downTrace = (n) => ev(`(()=>{const s=[]; for(let i=0;i<${n};i++) s.push(__padDown()); return s})()`);
+// The page holds the system's focus here, as Steam's panel does, so focus events fire and the pad's mark follows the
+// document's focus (the dialogs above run without it, as they were validated)
+if (!ONLY || ONLY === "advanced") await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+for (const lang of ONLY && ONLY !== "advanced" ? [] : ["es", "en"]) {
+  const A = ADV_T[lang];
+  for (const legacy of [true, false]) {
+    const tag = `advanced ${lang}${legacy ? " notice" : ""}`;
+    const first = legacy ? A.close : A.on;
+    const order = legacy ? [A.close, A.on, A.del, A.next] : [A.on, A.del, A.next];
+    for (const [adv, ms] of [["fast", 200], ["slow", 2000]]) {
+      await open("advanced", lang, 1280, 800, `&steam=1&adv=${adv}&legacy=${legacy ? 1 : 0}`);
+      const s0 = await advState();
+      check(`${tag} ${adv}: closed, the focus starts on the section's header`, /^Ajustes|^Advanced/.test(s0.active) && s0.same, JSON.stringify(s0));
+      const d1 = await openThenDown(); await sleep(ms);
+      const s1 = await advState();
+      check(`${tag} ${adv}: open + DOWN at once — the first option holds the focus once drawn (pad and document)`, s1.active === first && s1.same, JSON.stringify({ d1, s1 }));
+      const tr = await downTrace(order.length - 1);
+      check(`${tag} ${adv}: DOWN goes on through every option before the next control`, JSON.stringify(tr) === JSON.stringify(order.slice(1)), JSON.stringify(tr));
+      // the player who opens and waits: the focus stays on the header, nothing is focused for them
+      await open("advanced", lang, 1280, 800, `&steam=1&adv=${adv}&legacy=${legacy ? 1 : 0}`);
+      await ev("__padA()"); await sleep(ms);
+      const s2 = await advState();
+      check(`${tag} ${adv}: open and wait — the focus stays on the header, no option taken`, /^Ajustes|^Advanced/.test(s2.active) && s2.same && s2.buttons[0] === first, JSON.stringify(s2));
+      const tr2 = await downTrace(1);
+      check(`${tag} ${adv}: then DOWN reaches the first option`, tr2[0] === first, JSON.stringify(tr2));
+    }
+    // a player who moved on while it loads keeps the focus: past the section (DOWN twice), or back up to the header
+    for (const [k, up, want] of [[2, false, A.next], [1, true, "header"]]) {
+      await open("advanced", lang, 1280, 800, `&steam=1&adv=slow&legacy=${legacy ? 1 : 0}`);
+      await openThenDown(k); if (up) await ev("__padUp()");
+      await sleep(2000);
+      const s = await advState();
+      const ok = want === "header" ? /^Ajustes|^Advanced/.test(s.active) : s.active === want;
+      check(`${tag}: a player who moved on during the load keeps the focus (${want})`, ok && s.same && s.buttons[0] === first, JSON.stringify(s));
+    }
+  }
+  // an error: Retry, reached by the waiting pad; Retry loads again (then answers) and hands the focus to the first option
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=failonce&legacy=1");
+  await openThenDown(); await sleep(800);
+  let s = await advState();
+  check(`advanced ${lang} error: Retry shown and focused, no option from no state`, s.retry && s.active === A.retry && s.same && s.buttons.length === 0 && !s.wait, JSON.stringify(s));
+  await ev("__padA()"); await sleep(400);
+  s = await advState();
+  check(`advanced ${lang} error: Retry loads again and the first option takes the focus`, s.active === A.close && s.same && !s.retry, JSON.stringify(s));
+  // always failing: Retry again, never a card
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=fail&legacy=1");
+  await openThenDown(); await sleep(800); await ev("__padA()"); await sleep(800);
+  s = await advState();
+  check(`advanced ${lang} error twice: still Retry, focused, nothing else`, s.retry && s.active === A.retry && s.buttons.length === 0, JSON.stringify(s));
+  // a backend that never answers: the wait ends in Retry (LOAD_TIMEOUT_MS), not an endless wait
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=hang&legacy=1");
+  await openThenDown(); await sleep(1000);
+  const sh = await advState();
+  await sleep(6000);
+  s = await advState();
+  check(`advanced ${lang} no answer: waiting row first, then Retry with the focus`, sh.wait && sh.active?.startsWith(A.wait) && s.retry && !s.wait && s.active === A.retry, JSON.stringify({ sh, s }));
+  // closed and opened again before the first (slow) answer: that answer, with the notice, is dropped
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=late");
+  await ev("__padA()"); await sleep(200); await ev("__padA()"); await sleep(200);
+  await openThenDown(); await sleep(3200);
+  s = await advState();
+  check(`advanced ${lang} close and reopen: the late answer from the first opening is dropped (no notice)`, s.buttons[0] === A.on && !s.buttons.includes(A.close) && s.active === A.on, JSON.stringify(s));
+  // the notice is gone after the next opening's answer: while that answer is on its way, nothing from before can be pressed
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=stale");
+  await ev("__padA()"); await sleep(300);
+  const s3 = await advState();
+  await ev("__padA()"); await sleep(200);
+  // the very first drawing of the new opening, before any effect ran
+  const s4a = await ev(`(async()=>{__padA(); await new Promise(r=>setTimeout(r,0)); return [...__doc.querySelectorAll('.aa-rs button')].map(b=>b.textContent.trim())})()`);
+  await sleep(300);
+  const s4 = await advState(), pressed = await ev(`__press(${JSON.stringify(A.close)})`);
+  await sleep(1800);
+  const s5 = await advState();
+  check(`advanced ${lang} reopened: the earlier notice is not drawn nor pressable until the new state arrives`, s3.buttons[0] === A.close && s4a.length === 0 && s4.wait && s4.buttons.length === 0 && pressed === "missing" && !(await ev("__calls")).includes("close_research_notice") && s5.buttons[0] === A.on, JSON.stringify({ s3: s3.buttons, s4a, s4, pressed, s5: s5.buttons }));
+  // "Close this notice" goes away under the pad: the focus goes on to the section's first option, not past it
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=fast&legacy=1");
+  await openThenDown(); await sleep(300); await ev("__padA()"); await sleep(600);
+  s = await advState();
+  check(`advanced ${lang} close the notice: the focus goes to the first option left`, s.active === A.on && s.same && !s.buttons.includes(A.close), JSON.stringify(s));
+  // closing it fails and the reload fails too: the card it had stays, with the player's focus, no Retry
+  await open("advanced", lang, 1280, 800, "&steam=1&adv=closefail&legacy=1");
+  await openThenDown(); await sleep(300); await ev("__padA()"); await sleep(900);
+  s = await advState();
+  check(`advanced ${lang} a refresh that fails keeps the card and the focus`, s.buttons[0] === A.close && !s.retry && s.active === A.close && s.same, JSON.stringify(s));
 }
 writeFileSync(`${out}/results.txt`, results.join("\n") + `\n\n${results.length - fails}/${results.length} passed\n`);
 console.log(results.join("\n") + `\n\n${results.length - fails}/${results.length} passed`);

@@ -95,8 +95,8 @@ function CardView({ c, on, busy }: { c: RS.Card; on: (id: string) => void; busy?
         <div key={i} className="aa-note">{rt(l)}</div>
       ))}
       {c.box && <div className={`aa-rs-box aa-rs-box-${c.box.tone}`}>{rt(c.box.t)}</div>}
-      {c.buttons.map((b) => (
-        <DialogButton key={b.id} className={b.focus ? "aa-secondary aa-rs-main" : "aa-secondary"}
+      {c.buttons.map((b, i) => (
+        <DialogButton key={b.id} className={(b.focus ? "aa-secondary aa-rs-main" : "aa-secondary") + (i === c.buttons.findIndex((x) => !x.disabled) ? " aa-rs-first" : "") + (b.id === "closeNotice" ? " aa-rs-leaves" : "")}
           disabled={busy || b.disabled} onClick={() => on(b.id)}>
           {rt(b.t)}
         </DialogButton>
@@ -630,45 +630,122 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
 export function AdvancedSettings() {
   const [open, setOpen] = useState(false);
   const [s, setS] = useState<RS.Settings | null>(null);
+  const [phase, setPhase] = useState<RS.AdvPhase>("loading");
   const [lu, setLu] = useState<{ present: boolean; entries: number; licence: boolean } | null>(null);
   const seq = useRef(RS.latest());
-  const load = () => {
+  const root = useRef<HTMLDivElement>(null);
+  const waitRow = useRef<HTMLDivElement>(null);
+  const shown = useRef<RS.Settings | null>(null); // the state the card shows now (a failed refresh keeps it)
+  shown.current = phase === "ready" ? s : null;
+  const handOver = useRef(false); // the pad is on a row that is about to go: give it the first option once drawn
+  // V5: opening used to render nothing until the backend answered, so an immediate DOWN left the section and the
+  // card then appeared above the focus. Now a focusable row holds the place; the card comes only from this opening's
+  // own answer (never one from before, never a late one), and an error or a backend that never answers ends in Retry.
+  // Whether the pad is on a row the answer removes (the waiting row, Retry, "Close this notice"): then nobody moved
+  // since, and the hand-over is decided now. Steam's mark or the document's focus, which follow each other.
+  const onLeaving = () => {
+    const m = root.current, d = m?.ownerDocument, a = d?.activeElement;
+    if (!m || !d || !m.getClientRects().length) return false; // the panel is hidden: nothing is handed over
+    const at = (m.querySelector(".gpfocus") as HTMLElement | null) ?? (a && m.contains(a) ? (a as HTMLElement) : null);
+    return !!at?.closest(".aa-rs-wait, .aa-rs-fail, .aa-rs-leaves");
+  };
+  const load = (fresh: boolean) => {
     const k = seq.current.begin(); // a slower, older answer never overwrites a newer one
-    getSettings().then((r) => seq.current.fresh(k) && setS(r)).catch(() => seq.current.fresh(k) && setS(null));
+    if (fresh) { setS(null); setPhase("loading"); }
+    RS.withTimeout(getSettings(), RS.LOAD_TIMEOUT_MS)
+      .then((r) => { if (!seq.current.fresh(k)) return; if (onLeaving()) handOver.current = true; setS(r); setPhase("ready"); })
+      .catch(() => {
+        if (!seq.current.fresh(k)) return;
+        if (!fresh && shown.current) return; // a refresh that fails keeps the card it had (and the player's focus)
+        if (onLeaving()) handOver.current = true;
+        setS(null);
+        setPhase("failed");
+      });
     getInstall().then((r) => seq.current.fresh(k) && setLu(r.ludusavi)).catch(() => {});
   };
+  // opening starts empty in the same press, so no card from an earlier opening is ever drawn, not even once
+  const toggle = () => {
+    if (!open) { setS(null); setPhase("loading"); }
+    setOpen(!open);
+  };
   useEffect(() => {
-    if (open) load(); // every time it opens: never a running count or proposals from before
+    if (open) load(true); // every time it opens: never a running count, proposals or a notice from before
+    else seq.current.begin(); // closed: whatever is still on its way is dropped
   }, [open]);
   useResearchChanges(() => {
-    if (open) load();
+    if (open) load(false); // a change while open: the card stays until the new state replaces it
   }, [open]);
+  // the hand-over: decided when the answer arrived; once the card (or Retry) replaces that row, its first option takes
+  // the focus, and keeps it for a moment if Steam re-picks a neighbour of the row that went away, unless the player
+  // pressed something meanwhile. Otherwise nothing is focused for the player.
+  const toWait = useRef(false);
+  useEffect(() => {
+    const m = root.current, d = m?.ownerDocument;
+    if (phase === "loading") {
+      // Retry was pressed: the waiting row takes its place, and the focus with it (the player asked, nothing moved)
+      if (toWait.current) { toWait.current = false; waitRow.current?.focus(); }
+      return;
+    }
+    if (!handOver.current || !m || !d) return;
+    handOver.current = false;
+    const first = (m.querySelector(".aa-rs-first") ?? m.querySelector(".aa-rs-fold")) as HTMLElement | null;
+    if (!first) return;
+    first.focus();
+    let acted = false;
+    const act = () => { acted = true; };
+    PLAYER_INPUT.forEach((e) => d.addEventListener(e, act, true));
+    const again = () => { if (!acted && first.isConnected && d.activeElement !== first) first.focus(); };
+    const ids = [0, 60, 200].map((ms) => setTimeout(again, ms));
+    const end = setTimeout(() => PLAYER_INPUT.forEach((e) => d.removeEventListener(e, act, true)), 260);
+    return () => { ids.forEach(clearTimeout); clearTimeout(end); PLAYER_INPUT.forEach((e) => d.removeEventListener(e, act, true)); };
+  }, [phase, s]);
+  const retry = () => {
+    toWait.current = true;
+    load(true);
+  };
   const date = (secs: number) => new Date(secs * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const c = RS.settingsCard(s, date);
   const idx = RS.indexRow(lu);
   const on = async (id: string) => {
     if (!s) return;
     if (id === "about") return showModal(<ConsentModal version={s.consent_version} readOnly />);
-    if (id === "turnOn") return showModal(<ConsentModal version={s.consent_version} onDone={load} />);
-    if (id === "turnOff") return showModal(<RevokeModal proposals={s.proposals} onDone={load} />);
-    if (id === "closeNotice") return closeNotice().then(setS).catch(() => {});
+    if (id === "turnOn") return showModal(<ConsentModal version={s.consent_version} onDone={() => load(false)} />);
+    if (id === "turnOff") return showModal(<RevokeModal proposals={s.proposals} onDone={() => load(false)} />);
+    if (id === "closeNotice") {
+      // its answer is the state only for this opening: a newer load or a closed section drops it
+      const k = seq.current.begin();
+      return closeNotice()
+        .then((r) => { if (!seq.current.fresh(k)) return; if (onLeaving()) handOver.current = true; setS(r); setPhase("ready"); })
+        .catch(() => load(false));
+    }
     if (id === "delete") {
       return showModal(
         <ConfirmDelete title={t("rs.delete.title" as any)} body={t("rs.delete.body" as any, { n: s.proposals })}
           onOK={async () => {
             await doDelete();
-            load();
+            load(false);
           }} />
       );
     }
   };
   return (
-    <div className="aa-card aa-pane">
-      <Focusable className="aa-rs-fold" onActivate={() => setOpen(!open)} onClick={() => setOpen(!open)}>
+    <div className="aa-card aa-pane" ref={root}>
+      <Focusable className="aa-rs-fold" onActivate={toggle} onClick={toggle}>
         <b>{t("rs.advanced" as any)}</b>
         <span>{open ? "⌃" : "⌄"}</span>
       </Focusable>
-      {open && c && <CardView c={c} on={on} />}
+      {open && phase === "ready" && c && <CardView c={c} on={on} />}
+      {open && phase === "loading" && (
+        <Focusable className="aa-rs-wait" ref={waitRow as any} onActivate={() => {}}>
+          <span className="aa-rs-small">{t("rs.loading" as any)}</span>
+        </Focusable>
+      )}
+      {open && phase === "failed" && (
+        <div className="aa-rs-fail">
+          <div className="aa-rs-small">{t("rs.loadFailed" as any)}</div>
+          <DialogButton className="aa-secondary aa-rs-first" onClick={retry}>{t("rs.loadRetry" as any)}</DialogButton>
+        </div>
+      )}
       {open && idx && (
         <>
           <div className="aa-rs-idx">
@@ -705,6 +782,9 @@ export const RS_CSS = `
 .aa-rs-small{font-size:11.5px;line-height:1.4;color:#8b929a}
 .aa-rs-fold{display:flex;justify-content:space-between;align-items:center;padding:6px 4px;border-radius:6px;font-size:13px}
 .aa-rs-fold.gpfocus{background:rgba(255,255,255,.12)}
+.aa-rs-wait{padding:6px 4px;border-radius:6px}
+.aa-rs-wait.gpfocus{background:rgba(255,255,255,.08)}
+.aa-rs-fail{display:flex;flex-direction:column;gap:6px}
 .aa-rs-idx{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;padding-top:6px;border-top:1px solid rgba(255,255,255,.06)}
 .aa-rs-ai{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:#2d2440;color:#c9b3ff;margin-left:6px}
 `;

@@ -38,6 +38,11 @@ components rendered with simulated backend answers (fictional game, ES and EN). 
   after it: the dialog hands its first focus to Cancel itself, after a touch the pad continues from the part on
   screen, and in 27 "Back" comes before "Research". The panel's DOWN towards "Turn on…" with the old notice is
   recorded, cause not found.
+- V5 on the ROG Ally X ([V5.md](V5.md)): 06 and 23 open on Cancel (pad and document) and keep a player's moves; 04 and
+  27 go from touch to pad without a jump or a focus on the spending action, "Back" first in 27. The panel's DOWN
+  skip was reproduced in EN: opening Advanced settings drew nothing until the backend answered. Fixed after it: a
+  waiting row holds the pad, the first option takes it when the state arrives (never from a player who moved on),
+  the card comes only from this opening's answer, and an error or no answer ends in Retry.
 - Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
   newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
   never brings back a previous state, and a load of another game never invalidates it. A research event makes one

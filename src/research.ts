@@ -194,6 +194,18 @@ export const reloadOn = (viewAppid: number, g: GameResearch | null | undefined, 
   eventAppid === viewAppid || g?.busy_other === eventAppid || !!g?.running || g?.busy_other != null;
 
 /** Answers that arrive after a newer request was made are dropped: begin() before asking, fresh(n) on arrival. */
+/** Advanced settings: how long its state may take before the section offers Retry instead of waiting forever */
+export const LOAD_TIMEOUT_MS = 6000;
+/** A promise that rejects after `ms` (a backend that never answers) */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((ok, no) => {
+    const id = setTimeout(() => no(new Error("timeout")), ms);
+    p.then((v) => { clearTimeout(id); ok(v); }, (e) => { clearTimeout(id); no(e); });
+  });
+}
+/** What Advanced settings shows while open: its card only from this opening's own answer */
+export type AdvPhase = "loading" | "ready" | "failed";
+
 export function latest() {
   let n = 0;
   return { begin: () => ++n, fresh: (k: number) => k === n };

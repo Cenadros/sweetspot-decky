@@ -2,7 +2,8 @@
 // the dialog is rendered into an iframe's own document with no panel stylesheet, like Steam's showModal in the main
 // window. The iframe has the viewport size under test.
 import { createElement as h, __begin, __effects } from "./stubs/react.js";
-import { ConsentModal, RevokeModal, PreviewModal, ConfirmDelete, RS_CSS } from "./out/researchui.js";
+import { ConsentModal, RevokeModal, PreviewModal, ConfirmDelete, AdvancedSettings, RS_CSS } from "./out/researchui.js";
+import { DialogButton } from "./stubs/decky-ui.js";
 import { t } from "./out/i18n/index.js";
 import { CSS } from "./out/index.js";
 
@@ -32,8 +33,32 @@ window.__doc = doc;
 
 const calls = (window.__calls = []);
 const PV = JSON.parse(Q.get("pv") || "null");
+// Advanced settings (V5): the research state answers fast, slowly, fails, never, or in a sequence (&adv=…); the
+// notice about the old test setting with &legacy=1
+const ADV = Q.get("adv") || "fast", LEGACY = Q.get("legacy") === "1";
+let nSettings = 0;
+const settings = (legacy) => ({ enabled: false, stale_consent: false, consent_version: 1, provider: "claude",
+  provider_name: "Claude Code", provider_available: true, granted_at: null, runs: 0, running: 0, legacy_marker: legacy,
+  legacy_notice: legacy, proposals: 2 });
+const later = (ms, v, fail) => new Promise((ok, no) => setTimeout(() => (fail ? no(new Error("bench")) : ok(v)), ms));
 window.__api = (name, args) => {
   calls.push(name);
+  if (name === "get_install_info") return Promise.resolve({ ludusavi: { present: true, entries: 10, licence: true } });
+  // closing the notice answers the new state after a moment, or fails (&adv=closefail, then the reload fails too)
+  if (name === "close_research_notice") return ADV === "closefail" ? later(200, null, true) : later(200, settings(false));
+  if (name === "get_research_settings") {
+    const n = ++nSettings;
+    if (ADV === "closefail") return n === 1 ? later(0, settings(true)) : later(200, null, true);
+    if (ADV === "fast") return later(0, settings(LEGACY));
+    if (ADV === "slow") return later(1500, settings(LEGACY));
+    if (ADV === "fail") return later(300, null, true);
+    if (ADV === "hang") return new Promise(() => {});
+    if (ADV === "failonce") return n === 1 ? later(300, null, true) : later(0, settings(LEGACY));
+    // stale: the first opening shows the notice; the next answer (slow) no longer has it
+    if (ADV === "stale") return n === 1 ? later(0, settings(true)) : later(1500, settings(false));
+    // late: the first answer arrives after the section was closed and opened again
+    if (ADV === "late") return n === 1 ? later(2500, settings(true)) : later(0, settings(false));
+  }
   if (name === "set_research") return Promise.resolve({ ok: true, enabled: true });
   if (name === "research_game") return Promise.resolve({ ok: true, keys: 12 });
   return Promise.resolve({ ok: true });
@@ -64,6 +89,7 @@ const root = doc.getElementById("root");
 const modal = () => kind === "consent" ? h(ConsentModal, { version: 1, readOnly: Q.get("ro") === "1" })
   : kind === "revoke" ? h(RevokeModal, { proposals: Q.has("props") ? +Q.get("props") : 2 })
   : kind === "delete" ? h(ConfirmDelete, { title: t("rs.delete.title"), body: t("rs.delete.body", { n: 2 }), onOK: async () => { calls.push("delete_research_results"); } })
+  : kind === "advanced" ? h("div", {}, h(AdvancedSettings, {}), h(DialogButton, { className: "aa-secondary bench-next" }, "Check now"))
   : h(PreviewModal, { appid: 1999907, game: "Lumen Drift", device: "ROG Ally X", p: PV });
 const navs = () => [...doc.querySelectorAll("[data-nav]")];
 const enabled = () => [...doc.querySelectorAll("button")].map((b) => !(b.hasAttribute("disabled") || b.classList.contains("Disabled")));
@@ -74,12 +100,23 @@ window.__render = () => {
   const box0 = doc.querySelector(".aa-rs-scroll"), keep = box0 ? box0.scrollTop : 0;
   const focusIdx = navs().findIndex((e) => e.classList.contains("gpfocus"));
   const activeIdx = navs().indexOf(doc.activeElement);
+  // React keeps a node that stays and drops one that goes: in the panel (whose content changes) the focus follows the
+  // same node by what it is, and is lost when it is gone
+  // (the section's header keeps its node when only its arrow turns)
+  const ident = (e) => e && e !== doc.body ? e.className.replace(/\s*gpfocus\s*/g, " ").trim() + "|" + e.textContent.replace(/[⌃⌄]/g, "").trim() : null;
+  const keyActive = ident(doc.activeElement);
   const was = enabled();
   root.replaceChildren(dom(modal()));
   const box = doc.querySelector(".aa-rs-scroll");
   if (box) box.scrollTop = keep; // a real React keeps the node and its scroll
-  if (focusIdx >= 0) navs()[focusIdx]?.classList.add("gpfocus");
-  if (activeIdx >= 0) navs()[activeIdx]?.focus({ preventScroll: true }); // and the document's focus
+  if (kind === "advanced") {
+    const same = keyActive && navs().find((e) => ident(e) === keyActive);
+    if (same) { same.focus({ preventScroll: true }); if (focusIdx >= 0) same.classList.add("gpfocus"); }
+    else { doc.activeElement?.blur?.(); doc.querySelectorAll(".gpfocus").forEach((e) => e.classList.remove("gpfocus")); }
+  } else {
+    if (focusIdx >= 0) navs()[focusIdx]?.classList.add("gpfocus");
+    if (activeIdx >= 0) navs()[activeIdx]?.focus({ preventScroll: true }); // and the document's focus
+  }
   __effects();
   // Steam (V3): when a button becomes enabled, its nav tree changes and Steam scrolls the element that holds the
   // document's focus back into view. After a touch read that is the first part: the box jumps to the start.
@@ -119,7 +156,9 @@ window.__press = (text) => {
 const padMove = (d) => {
   // Steam's pad buttons as a document event (a model: V3/V4 did not see it on the device); &noev=1 leaves it out
   if (Q.get("noev") !== "1") doc.dispatchEvent(new Event("vgp_onbuttondown"));
-  const all = [...doc.querySelectorAll("[data-stop], button, .bm-toggle")];
+  // every leaf the pad can stop on, in document order (a row is not one, its buttons are)
+  const all = kind === "advanced" ? [...doc.querySelectorAll("[data-nav]")].filter((e) => !e.querySelector("[data-nav]"))
+    : [...doc.querySelectorAll("[data-stop], button, .bm-toggle")];
   let i = all.findIndex((e) => e.classList.contains("gpfocus"));
   if (i < 0) i = all.findIndex((e) => e === doc.activeElement || e.contains(doc.activeElement));
   const next = all[Math.max(0, Math.min(i + d, all.length - 1))];
@@ -131,6 +170,8 @@ const padMove = (d) => {
   return next.textContent.trim().slice(0, 40);
 };
 window.__padDown = () => padMove(1);
+// A on whatever holds the focus (the bench calls its handler, like Steam's activation)
+window.__padA = () => { const a = doc.activeElement; if (a && a.dataset.h != null) handlers[+a.dataset.h](); return a && a.textContent.trim().slice(0, 30); };
 window.__padUp = () => padMove(-1);
 window.__render();
 // the first focus, by Steam's rule (measured in V3) in both button modes

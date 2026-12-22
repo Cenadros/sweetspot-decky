@@ -7,7 +7,7 @@ const none = () => null;
 export const DialogButton = (p) => { const steam = !!window.__steamDisabled && !!p.disabled;
   return h("button", { className: "DialogButton " + (window.__steamDisabled ? "steamx " : "") + (p.className || "") + (steam ? " Disabled" : ""), onClick: p.onClick, "data-pf": p.preferredFocus ? "1" : null, "data-nav": "1", tabindex: "-1", disabled: steam ? null : p.disabled }, p.children); };
 export const Focusable = (p) => { const gf = p.onGamepadFocus ? String((window.__gfh = window.__gfh || []).push(p.onGamepadFocus) - 1) : null;
-  return h("div", { className: p.className, style: p.style, onClick: p.onActivate || p.onClick, "data-pf": p.preferredFocus ? "1" : null, "data-cancel": p.onCancelButton ? "1" : null, "data-gf": gf, "data-stop": /aa-rs-stop/.test(p.className || "") ? "1" : null, "data-nav": "1", tabindex: "-1" }, p.children); };
+  return h("div", { ref: p.ref, className: p.className, style: p.style, onClick: p.onActivate || p.onClick, "data-pf": p.preferredFocus ? "1" : null, "data-cancel": p.onCancelButton ? "1" : null, "data-gf": gf, "data-stop": /aa-rs-stop/.test(p.className || "") ? "1" : null, "data-nav": "1", tabindex: "-1" }, p.children); };
 export const Spinner = () => h("div", { className: "spin" }, "⟳");
 export const PanelSection = (p) => h("div", {}, p.children);
 export const PanelSectionRow = (p) => h("div", {}, p.children);
