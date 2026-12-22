@@ -480,6 +480,12 @@ def fps_target_per_game_and_stops():
     got = main._tune_get(7, "equilibrado")
     eq((got.get("gfx"), got.get("watts"), bool(got.get("cpu_limited"))), ({"a": "1"}, 16, True),
        "45 inherits 60's graphics, scaled watts, and the mark found at 40")
+    eq(got.get("lowered"), None, "nothing was lowered there")
+    main.TUNE_FILE.write_text(main.json.dumps({"8": {"equilibrado@60": {"watts": 20, "lowered": [25]}}}))
+    got = main._tune_get(8, "equilibrado", 45)
+    eq((got["watts"], got["spent"], got["lowered"][0] > got["watts"]), (16, "watts", True), "inherited with its way back")
+    main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado@60": {"watts": 20, "gfx": {"a": "1"}},
+                                                     "equilibrado@40": {"cpu_limited": {"label": "x"}}}}))
     main._update_tune(7, "equilibrado", lambda gt: gt.update(settled=True))
     eq(main._load_tune()["7"]["equilibrado@45"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
     main._set_last(7, fps_target=None, targets={"calidad": 50}, goal_key="calidad")

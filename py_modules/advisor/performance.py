@@ -101,11 +101,10 @@ def judge(raw: list, target, start: float = WARMUP_S, blocked: str | None = None
     """The verdict on one session.
     blocked: why its readings can't be about one configuration (its limit or settings changed while playing...): what was
     measured is kept, nothing is concluded. cap: the FPS limit it ran with, if known.
-    → state    "unknown"   nothing can be said (reasons)
+    → state    "unknown"   nothing can be said (reasons): also a short session, there but for one bad moment
                "below"     the median misses the target, whatever else is known
                "unstable"  the median is there, the smoothness isn't
-               "reached"   the median is there; the smoothness can't be told (another reader, or a short session with
-                           one bad moment)
+               "reached"   the median is there; the smoothness can't be told (another reader)
                "met"       both, measured
       reasons  what decided it, most telling first
       fps, low (10th percentile of the readings' lowest half-second; only from a comparable source), poor (share of
@@ -158,7 +157,7 @@ def judge(raw: list, target, start: float = WARMUP_S, blocked: str | None = None
     if lows is None:
         why.append("lows_unknown")
     out["reasons"] = why
-    out["state"] = "below" if miss else {False: "unstable", None: "reached", True: "met"}[out["stable"]]
+    out["state"] = "below" if miss else "unknown" if one else {False: "unstable", None: "reached", True: "met"}[out["stable"]]
     return out
 
 

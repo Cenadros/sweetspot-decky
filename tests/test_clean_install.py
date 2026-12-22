@@ -1016,6 +1016,11 @@ def what_the_blind_review_of_block_01_found():
         eq((x["perf"]["state"], x["verdict"], x["evidence"], x["watts"]), ("met", None, "power_unknown", None), tag)
         eq(q["panel_seen"], {"perf": ["met", "met"], "verdict": "meets"}, tag + ": looked at while playing")
         eq(q["panel_closed_again"], [None, "power_unknown"], tag + ": not known now: not claimed")
+        for name in ("own_in_steam", "helper_no_limit"):
+            eq(q[name], {"perf": ["met"] * 4, "verdict": [None, "meets", None, "meets"], "now": "meets"},
+               f"{tag} {name}: judged at the watts in force while it ran, whatever is on now")
+        eq((q["old_raise"], q["old_raise_after"]), ({"gfx": {}, "raised": [], "new": None}, None), tag)
+        eq([x is not None for x in q["dips"]], [False, False, True], tag + ": a dip between two good ones is no vote")
         r = q["raises"]
         eq([x["dir"] for x in r[:2]], ["up", "back"], tag)
         first = r[0]["new"]

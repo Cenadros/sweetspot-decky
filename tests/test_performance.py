@@ -92,7 +92,7 @@ def one_bad_moment_in_a_short_session_tells_neither_way():
     for n in range(5, 10):
         for f, lo in (([20] + [60] * (n - 1), None), (60, [20] + [60] * (n - 1)), ([20] + [60] * (n - 1), [5] + [60] * (n - 1))):
             v = J(f, lo, n=n)
-            eq((v["state"], v["stable"], v["reasons"]), ("reached", None, ["one_dip"]), f"{n} readings")
+            eq((v["state"], v["stable"], v["reasons"]), ("unknown", None, ["one_dip"]), f"{n} readings")
         eq(J([20, 20] + [60] * (n - 2))["state"], "unstable", f"{n}: two aren't a moment")
         eq(J([60] * n, [20, 60] + [20] + [60] * (n - 3))["state"], "unstable", f"{n}: two lows")
     eq(J([20] + [60] * 9)["state"], "met", "ten: the percentages can tell")
@@ -257,6 +257,10 @@ def the_reader_s_half_seconds():
         cut = [x for x in even if not 1 < x[0] <= 1 + s] + [(1 + s, s * 1e9)]
         w = fpsprobe.windows_of(sorted(cut))
         eq((len(w), min(w) < 5, sum(1 for x in w if x < 48) >= 2 * s - 1), (8, True, True), f"a {s} s freeze is all there: {w}")
+    for at in (1.5, 2.0, 3.0):  # and one that's still on when it stops looking
+        w = fpsprobe.windows_of([x for x in even if x[0] < at], 4.02)
+        eq((len(w), sum(1 for x in w if x < 48) >= 2 * (4 - at) - 1), (8, True), f"frozen from {at} s: {w}")
+    eq(len(fpsprobe.windows_of(even, 4.3)), 8, "the wait for the last answer isn't a freeze")
     eq((fpsprobe.windows_of([]), fpsprobe.windows_of(even[:5])), ([], []))
 
 

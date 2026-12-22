@@ -228,8 +228,12 @@ def the_same_way_of_playing_must_be_known():
     for p in (dict(source="steam", limit=None, pending=True), dict(source="steam", limit=None, pending=False),
               dict(source="helper", limit=None, pending=False)):
         eq(k(rec(ctx_both_power=p)), None, str(p))
-    a, b = (k(rec(**pw(source="steam", limit=None, pending=False, shared=w))) for w in (15, 20))
-    assert a and b and a != b, "without its own limit, the console's: two of them aren't the same"
+    def on(w):
+        r = rec(**pw(source="steam", limit=None, pending=False))
+        return {**r, "ctx0": {**r["ctx0"], "watts_on": w}}
+    a, b = k(on(15)), k(on(20))
+    assert a and b and a != b, "without its own limit, the one in force: two of them aren't the same"
+    eq(E.perf_block(on(15)), None, "it's gone at the close, which isn't a change")
     assert k(rec(**pw(source="none", limit=None, pending=False))), "nothing sets a limit there: known"
     eq(k(rec(ctx_both_fps_limit={"value": 40, "source": "pending"})), None)
     for r in (rec(ctx_end_plugged=True), rec(varied=["plugged"])):

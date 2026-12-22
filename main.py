@@ -3227,10 +3227,10 @@ def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal
 SPENDS = ("watts", "gfx", "raised", "lowered", "spent", "dir")  # what a proposal to spend margin changes in its entry
 
 
-def _withdraw_spend(gt: dict, rec: dict) -> bool:
+def _withdraw_spend(gt: dict, rec: dict, mirrors=None) -> bool:
     """A proposal to spend spare room (fewer watts, better graphics) that hasn't been applied yet is taken back as soon as
     a session played just as the ones that led to it doesn't hold: it says there was no such room. One is enough, it only
-    cancels an offer. rec: any recorded session of the goal at this target."""
+    cancels an offer. rec: any recorded session of the goal at this target. mirrors(key): the keys written along with it."""
     un, new = gt.get("unspent"), gt.get("new")
     if not new or performance.verdict(rec)["state"] not in ("below", "unstable"):
         return False
@@ -3239,7 +3239,9 @@ def _withdraw_spend(gt: dict, rec: dict) -> bool:
         if gt.get("dir") == "down" and new == ["watts"] and isinstance(limit, (int, float)) and limit > (gt.get("watts") or 0):
             gt["watts"] = limit  # as it's played now: nothing to change
         elif gt.get("dir") == "up" and new != ["watts"]:
-            gt["gfx"] = {k: v for k, v in (gt.get("gfx") or {}).items() if k not in new}
+            off = set(new) | {m for k in new for m in (mirrors(k) if mirrors else [])}
+            gt["gfx"] = {k: v for k, v in (gt.get("gfx") or {}).items() if k not in off}
+            gt["raised"] = [k for k in gt.get("raised") or [] if k not in off]  # it never was: nothing to undo later
         else:
             return False
         for k in ("new", "dir"):
@@ -3357,6 +3359,9 @@ def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
                 out["gfx"] = dict(v["gfx"])
             if v.get("watts"):
                 out["watts"] = _scale_watts(v["watts"], s, stop)
+                back = [w for w in (_scale_watts(x, s, stop) for x in v.get("lowered") or []) if w > out["watts"]]
+                if back:  # what it was lowered from, in the same proportion: the way back if it doesn't hold here
+                    out["lowered"], out["spent"] = back, "watts"
             if v.get("build"):
                 out["build"] = v["build"]
             break
@@ -3631,15 +3636,6 @@ def _power_now(appid: int, backend: str | None) -> dict:
     return {"source": "none", "limit": None, "pending": False}
 
 
-def _power_played(appid: int, backend: str | None) -> dict:
-    """_power_now(), and, when Steam holds no limit of the game's own, the console's shared one, which is then what it's
-    played with ("shared"): two sessions at two of them aren't the same way of playing. Read, never written."""
-    pw = _power_now(appid, backend)
-    if pw["source"] == "steam" and pw["limit"] is None and not pw["pending"] and (w := _som_get()) is not None:
-        pw["shared"] = w
-    return pw
-
-
 def _sessions_all() -> dict:
     try:
         return json.loads(SESSIONS.read_text())
@@ -3848,12 +3844,16 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
     try:
         if sum(1 for r in rows if performance.verdict(r)["state"] != "unknown") < 2:
             return performance.goal([performance.verdict(r) for r in rows])  # nothing to decide: no need to look closer
-        now = evidence.same_config({"build": _buildid(appid), "ctx0": {
-            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_played(appid, backend),
+        judged = [r for r in rows if performance.verdict(r)["state"] != "unknown"]
+        # with no limit of its own that SweetSpot knows of, the watts it was last played with: read while it ran, and not
+        # to be asked of the console now, that may have another game on
+        last_w = (judged[-1].get("ctx0") or {}).get("watts_on")
+        now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": last_w,
+            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_now(appid, backend),
             "gfx": _gfx_now(appid, goal)}}, plug=False)
         if now is None:
             return None, "power_unknown"  # Power Control's limit, not looked at since the game was last closed
-        same = [r for r in rows if performance.verdict(r)["state"] != "unknown" and evidence.same_config(r)
+        same = [r for r in judged if evidence.same_config(r)
                 and evidence.same_config(r, plug=False) == now]
         if same:  # on battery and plugged in don't confirm each other: the way it was last played
             same = [r for r in same if evidence.same_config(r) == evidence.same_config(same[-1])]
@@ -5524,7 +5524,7 @@ class Plugin:
             if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S:
                 # the session's context once Steam has written the game's profile and the game left its menus
                 try:
-                    ses["ctx0"] = self._session_ctx(next(iter(running)))
+                    ses["ctx0"] = self._played_ctx(next(iter(running)))
                 except Exception as e:  # noqa: BLE001  (tried again at the next sample)
                     decky.logger.error(f"Session context {next(iter(running))}: {e}")
         if b["status"] != "Discharging" or not b["power_w"] or len(running) != 1:
@@ -6129,8 +6129,21 @@ class Plugin:
         plugged in, and the graphics' state and fingerprint."""
         goal = _game_goal(appid)
         return {"goal": goal, "target": _game_fps(appid, goal), "fps_limit": _fps_limit_now(appid),
-                "plugged": _battery()["status"] != "Discharging", "power": _power_played(appid, self._power_backend()),
+                "plugged": _battery()["status"] != "Discharging", "power": _power_now(appid, self._power_backend()),
                 "gfx": _gfx_now(appid, goal)}
+
+    def _played_ctx(self, appid: int) -> dict:
+        """_session_ctx() with the game on screen. When SweetSpot knows of no power limit of the game's own (none, or one
+        the player set in Steam), the one in force is noted apart ("watts_on"): it's what it's played with, and it can't
+        be read once it's closed. A change made meanwhile is noted as any other ("varied")."""
+        c = self._session_ctx(appid)
+        pw = c["power"]
+        if pw.get("limit") is None and not pw.get("pending") and pw.get("source") in ("steam", "helper"):
+            try:
+                c["watts_on"] = self._power_read().get("current")
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Power in force {appid}: {e}")
+        return c
 
     def _learn_context(self, appid: int) -> dict:
         """What a session was played with, when it counts for learning the graphics: the game's own facts, not the
@@ -6158,8 +6171,11 @@ class Plugin:
 
     @staticmethod
     def _reconsider(appid: int, rec: dict):
+        def mirrors(key):
+            rows = _optimal_table(appid, rec["goal"], False).get("rows") or []
+            return next((r.get("also") or [] for r in rows if r["key"] == key), [])
         if _tune_get(appid, rec["goal"], rec["target"]).get("new") and \
-                _update_tune(appid, rec["goal"], lambda gt: _withdraw_spend(gt, rec), rec["target"]):
+                _update_tune(appid, rec["goal"], lambda gt: _withdraw_spend(gt, rec, mirrors), rec["target"]):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
     async def _learn_from(self, appid: int, rec: dict, gone=None):

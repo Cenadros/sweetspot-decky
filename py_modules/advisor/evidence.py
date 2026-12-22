@@ -227,8 +227,8 @@ def reached(fps, target) -> bool | None:
 def _power_seen(rec: dict):
     """The power a session was played with, as [source, limit] or [source, "auto"] (an Auto-TDP is a way of playing of
     its own); None when nobody knows. Power Control's limit is only known once the panel has looked: a look during the
-    session counts, whichever end it's at. With no limit of the game's own it's the console's ("shared"). A device where
-    nothing sets a limit is a known case: ["none", None]."""
+    session counts, whichever end it's at. With no limit of the game's own that SweetSpot knows of, the one in force as it was
+    played ("watts_on", read while it ran). A device where nothing sets a limit is a known case: ["none", None]."""
     ends = [(rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1")]
     if any(p.get("pending") for p in ends) or not rec.get("ctx0"):
         return None
@@ -238,7 +238,7 @@ def _power_seen(rec: dict):
     if src == "panel":
         known = [p.get("limit") for p in ends if p.get("limit") is not None and p.get("auto") is False]
         return [src, known[-1]] if known else None
-    limit = ends[0].get("limit") if ends[0].get("limit") is not None else ends[0].get("shared")
+    limit = ends[0].get("limit") if ends[0].get("limit") is not None else rec["ctx0"].get("watts_on")
     return None if limit is None and src in ("steam", "helper") else [src, limit]
 
 

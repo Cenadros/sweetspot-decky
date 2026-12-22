@@ -703,7 +703,7 @@ def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False
     g0 = m._game_goal(a)
     ses.update(goal0=g0, target0=m._game_fps(a, g0))  # as _on_start notes them
     p._note_ctx(a, plugged=plugged, **p._ctx_now(a))
-    ses["ctx0"] = p._session_ctx(a)  # as the sampler takes it once past the warm-up
+    ses["ctx0"] = p._played_ctx(a)  # as the sampler takes it once past the warm-up
 
 
 async def close(p, a):
@@ -2230,6 +2230,39 @@ async def block01(p):
         ev = (await p.game_status(a))["eval"]["perf"]
         out["panel_closed_again"] = [ev["verdict"], ev["evidence"]]
         m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
+        clean()
+
+        # Steam manages the power and the game's limit is the player's own: in force while it runs, gone when it closes
+        old_read, on = m._som_get, {"w": 15}
+        m._som_get = lambda prop="TdpLimit": on["w"] if prop == "TdpLimit" else {"TdpLimitMin": 3, "TdpLimitMax": 30}[prop]
+        try:
+            for name, src in (("own_in_steam", "steam"), ("helper_no_limit", "helper")):
+                m._power_now = lambda appid, backend, s=src: {"source": s, "limit": None, "pending": False}
+                old_read2, p._power_read = p._power_read, lambda: {"current": on["w"]}
+                rows = []
+                for w_on in (12, 12, 20, 20):
+                    on["w"] = w_on
+                    rows.append(await play(gpu=80, edit=lambda s: on.update(w=15)))
+                on["w"] = 25  # another game on screen, at its own
+                ev = (await p.game_status(a))["eval"]["perf"]
+                out[name] = {"perf": [r["perf"]["state"] for r in rows], "verdict": [r["verdict"] for r in rows],
+                             "now": ev["verdict"]}
+                p._power_read = old_read2
+                clean()
+        finally:
+            m._som_get = old_read
+        m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
+
+        # A graphics raise offered by an earlier version, never applied: withdrawn, it leaves nothing to undo
+        rows = [r for r in m._optimal_table(a, goal, False)["rows"]]
+        key = rows[-1]["key"]
+        m._update_tune(a, goal, lambda g: g.update(gfx={key: "9"}, new=[key], dir="up", raised=[key]), tg)
+        await play(fps=0.8, low=0.7, gpu=80)
+        t = m._tune_get(a, goal, tg)
+        out["old_raise"] = {"gfx": t.get("gfx"), "raised": t.get("raised"), "new": t.get("new")}
+        out["old_raise_after"] = (await play(fps=0.8, low=0.7, gpu=80, n=2))["new"]
+        clean()
+        out["dips"] = [(await play(edit=loading if x else None))["watts"] for x in (0, 1, 0)]
         clean()
 
         # Image: a raise that didn't hold isn't offered again
