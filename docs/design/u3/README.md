@@ -1,11 +1,52 @@
-# U3 screens: optional AI research (revision 5, pending the owner's validation)
+# U3 screens: optional AI research (revision 5; implemented, see ui/)
 
 Design for the owner's decision of 21-Dec-2026 (docs/PLAN_OPTIMIZACION.es.md, U3): AI research is optional,
 experimental, off by default, turned on in Advanced settings after an informed and revocable consent, run only on
 demand per game, and its result goes through the same checks and the same explicit "Optimize" as any other proposal.
-Static mockups in the panel's style with fictional games. **Not implemented in the panel yet**: the backend
-(`py_modules/advisor/aiprovider.py`, `get_research_settings`, `set_research`, `research_preview`, `research_game` (needs the preview's digest),
-`cancel_research`, `discard_research`, `delete_research_results`, `close_research_notice`, `get_install_info`) is.
+Static mockups in the panel's style with fictional games. Codex's technical review of rev. 5 cleared the panel; it is
+implemented in `src/research.ts` (what each screen shows, tested in `tests/frontend/research.test.ts`) and
+`src/researchui.tsx`, on the backend (`py_modules/advisor/aiprovider.py`, `get_research_settings`, `set_research`,
+`research_preview`, `research_game` (needs the preview's digest), `cancel_research`, `discard_research`,
+`delete_research_results`, `close_research_notice`, `get_install_info`). `ui/` holds screenshots of the real
+components rendered with simulated backend answers (fictional game, ES and EN). Differences from the mockups:
+- 04 and 27 scroll inside the dialog. Each part is a stop for the pad, the first one takes the focus, so the start is
+  what shows on an 800-pixel-high screen (`04-consent-start-800`, `27-preview-start-800`). A fixed line under the list
+  says the rest and the button are below until the end is reached (`04b`, `27b`). "Turn on" is enabled only once the
+  last part was reached; "Not now" is first in its row.
+- 27's research button is only after the last value and the note; "Back" is the last button.
+- Codex review of 82c9a37: a game whose checked bundled profile wins offers no research (`22c`) and the backend
+  refuses its preview and start (`not_used`); a stored proposal is always shown and discardable, as unused (`12u`),
+  kept with the research off (`12k`), or with the last failed or cancelled attempt apart from it (`12c`, `12q`,
+  `11p`); Advanced settings counts and deletes proposals without consent or Claude Code (`02k`, `03k`); the table
+  marks the AI's values and the game's header names the proposal with the research off too (`24`). The game reloads
+  when another game's research ends, the running time moves, Advanced settings reloads on every change and drops
+  late answers.
+- V1 on the ROG Ally X ([V1.md](V1.md)): Steam mounts these dialogs in the main window's document, without the
+  panel's stylesheet. Every U3 dialog now carries its own styles and inline sizes; "Turn on" and "Research" enable,
+  and their handlers act, only once the last part was really on screen inside a styled box that fits the screen
+  (pad, touch or wheel). Regression in a separate document at 800 px, Ally size and the window V1 measured, ES/EN:
+  `tests/frontend/modaldoc/run.sh` (CI), screenshots `ui/sepdoc-*`.
+- V2 on the ROG Ally X ([V2.md](V2.md)): Steam disables its buttons with a class, not the attribute, and draws its
+  bottom bar over the window. "Turn on" and "Research" now have their own locked look (also focused), the dialogs end
+  above the bar, 06 opens on Cancel, and the end only counts once the scrolling stood still (a fling that passes it
+  and bounces back unlocks nothing).
+- V3 on the ROG Ally X ([V3.md](V3.md)): locked look, hint above the bar and the settled-end gate held on the device.
+  Fixed after it: the lock is drawn inside the button (Steam hides `::before`), the box keeps the reader's position
+  when a touch read unlocks (Steam scrolled back to the first part), and 06 opens on Cancel through the buttons' row.
+- V4 on the ROG Ally X ([V4.md](V4.md)): the padlock, the settled-end gate, the hold and a kept finger held on the
+  device; 06 still opened on its toggle, and after a touch read the first pad press went back near the start. Fixed
+  after it: the dialog hands its first focus to Cancel itself, after a touch the pad continues from the part on
+  screen, and in 27 "Back" comes before "Research". The panel's DOWN towards "Turn on…" with the old notice is
+  recorded, cause not found.
+- V5 on the ROG Ally X ([V5.md](V5.md)): 06 and 23 open on Cancel (pad and document) and keep a player's moves; 04 and
+  27 go from touch to pad without a jump or a focus on the spending action, "Back" first in 27. The panel's DOWN
+  skip was reproduced in EN: opening Advanced settings drew nothing until the backend answered. Fixed after it: a
+  waiting row holds the pad, the first option takes it when the state arrives (never from a player who moved on),
+  the card comes only from this opening's answer, and an error or no answer ends in Retry.
+- Codex review of 8328fdd: the panel loads a game through `src/loads.ts` (`perGame`/`loadGame`): per game, only the
+  newest load shows, so an older answer arriving late (a research that ended, a discard, switching games and back)
+  never brings back a previous state, and a load of another game never invalidates it. A research event makes one
+  reload, from the panel; the card only redraws (`tests/frontend/loads.test.ts`, answers resolved in reverse order).
 
 A white button is the one with gamepad focus. Dialogs default to the safe choice and B cancels. A button that spends
 the player's quota is never where focus lands.

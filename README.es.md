@@ -48,10 +48,9 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   «Optimizar» los escribe en el archivo de configuración del propio juego, tras guardar una copia; «Restaurar mis
   ajustes» devuelve los tuyos. Los juegos sin perfil incluido se aprenden en la consola. Si el juego está abierto, los
   gráficos se escriben al cerrarlo.
-- **Investigación con IA (experimental, desactivada de serie; aún no está en el panel)**: cuando llegue su control en
-  Ajustes avanzados (su diseño espera aprobación), podrás activar una investigación opcional que pregunta a tu propio
-  [Claude Code](https://claude.com/claude-code) qué significan los ajustes gráficos de un juego. Hasta entonces sigue
-  desactivada. Solo se ejecuta cuando la pides en un juego, y su propuesta pasa por las mismas comprobaciones y el
+- **Investigación con IA (experimental, desactivada de serie)**: en Ajustes avanzados, al final de «Tus juegos», puedes
+  activar una investigación opcional que pregunta a tu propio [Claude Code](https://claude.com/claude-code) qué
+  significan los ajustes gráficos de un juego. Solo se ejecuta cuando la pides en un juego, y su propuesta pasa por las mismas comprobaciones y el
   mismo «Optimizar» que cualquier otra. SweetSpot funciona igual sin ella, sin Claude y sin internet. Ver
   [Privacidad](#privacidad).
 - **Prioridad y objetivo de FPS, por juego**: Batería (mínimos vatios), Equilibrado (buena imagen, gasto moderado) o
@@ -164,8 +163,8 @@ Dónde guarda cada juego sus ajustes sale de un índice del [manifiesto de Ludus
 (licencia MIT) que se incluye en el paquete al crearlo: SweetSpot no lo descarga. Sin él SweetSpot sigue funcionando
 y encuentra el archivo de ajustes de menos juegos.
 
-La **investigación con IA** es experimental y está desactivada. Su control en Ajustes avanzados aún no está en el
-panel; cuando llegue, la activarás tras un aviso de lo que envía. Activarla no envía nada. Solo se ejecuta cuando la
+La **investigación con IA** es experimental y está desactivada. La activas en Ajustes avanzados, al final de «Tus
+juegos», tras un aviso de lo que envía. Activarla no envía nada. Solo se ejecuta cuando la
 pides en un juego, de uno en uno, después de recorrer la lista completa de lo que se enviará, valor por valor; si los ajustes del juego cambian entre
 tanto, no se envía nada. Tu propio Claude Code (instalado y con la sesión iniciada en la consola, en un modo seguro
 limitado a buscar en la web, en una carpeta vacía) recibe el nombre y el motor del juego, el modelo de consola y solo

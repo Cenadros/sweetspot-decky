@@ -47,6 +47,10 @@ import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
+// The AI proposal in force is named on the game and its values marked, even with the research turned off (design 24)
+import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, researchEvent } from "./researchui";
+import { reloadOn } from "./research";
+import { loadGame, perGame } from "./loads";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
   FaCheck,
@@ -135,13 +139,7 @@ interface GameInfo {
   gfx_manual?: boolean;
   gfx_gave_up?: boolean;
   can_capture: boolean;
-  research?: {
-    available: boolean;
-    running: boolean;
-    done: { at: string; by: string; notes?: string } | null;
-    confidence: string | null;
-    sources: string[] | null;
-  };
+  research?: import("./research").GameResearch;
   capture_info: { file: string; format: string; engine: string | null; method: string; count: number } | null;
   learning: boolean;
   running: boolean;
@@ -149,7 +147,8 @@ interface GameInfo {
   last_applied?: { preset: string; at: string; total: number; verified: number | null; confidence?: string } | null;
   diffs?: Record<
     string,
-    { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean; tuned?: boolean }[]
+    { label: string; now: string; new: string; changed: boolean; manual?: boolean; game?: boolean; tuned?: boolean;
+      ai?: boolean }[]
   >;
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
   tune?: Record<string, { dir?: "up" | "down" | "undo"; note?: { kind: "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
@@ -247,9 +246,6 @@ type Crashes = {
   history: CrashRec[];
 };
 const setSessionTool = callable<[appid: number, tool: string, launch: string], boolean>("set_session_tool");
-const researchGame = callable<[appid: number, name: string], { ok: boolean; error?: string; keys?: number }>(
-  "research_game"
-);
 const researchListeners = new Set<(appid: number) => void>();
 
 // ----- The Optimal column and "Learn this game" (the game writes its own presets; see main.py _learn_plan)
@@ -505,14 +501,14 @@ function Content() {
     setCrashes(cr);
   };
 
-  const reload = async (id: number, fresh = false) => {
-    const [g, d, tools, saved] = await Promise.all([
-      getGame(id, fresh), // fresh ("Check again"): no look reused
-      getAppDetails(id),
-      listCustomTools(),
-      hasLaunchOriginal(id),
-    ]);
-    if (currentAppId() !== id) return; // arrived late: you are already on another game
+  // Only the newest load of the game on screen is shown: an older answer arriving late (a research that ended, a
+  // proposal discarded, switching games and back) never brings back what was there before
+  const loads = useRef(perGame()).current;
+  const reload = (id: number, fresh = false) =>
+    loadGame(loads, { game: getGame, details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
+      currentAppId, id, fresh, // fresh ("Check again"): no look reused
+      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved));
+  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
     setDynamic(g.i18n);
     setInfo(g);
     setEv(g.eval ?? null);
@@ -527,6 +523,8 @@ function Content() {
     setLaunchSaved(saved);
     reloadPdc(id);
   };
+  const infoRef = useRef(info);
+  infoRef.current = info;
 
   const qamVisible = useQuickAccessVisible();
   // the controlled trial (block U2.3): its header chip, the Measure card and a refused restore's notice
@@ -544,8 +542,10 @@ function Content() {
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
+    // The only reload for a research event (the research card only redraws): its own game, or the one that was
+    // blocked by it (busy) or showing one running
     const f = (id: number) => {
-      if (id === appid) reload(id);
+      if (appid != null && reloadOn(appid, infoRef.current?.research, id)) reload(appid);
     };
     researchListeners.add(f);
     return () => {
@@ -1033,15 +1033,6 @@ function Content() {
       ].filter((t): t is string => t != null && t !== "")
     )
   ).filter((t) => t !== details.compat && toolOk(t) && !crashes?.bad_tools?.[t]);
-  const doResearch = async () => {
-    const r = await researchGame(appid, appName(appid));
-    if (!r.ok) {
-      toaster.toast({ title: "SweetSpot", body: r.error ?? t("toast.research.failed") });
-      return;
-    }
-    toaster.toast({ title: "SweetSpot", body: t("toast.research.started", { game: appName(appid), n: r.keys }) });
-    await reload(appid);
-  };
   const doTryTool = async (tool: string) => {
     SteamClient.Apps.SpecifyCompatTool(appid, tool);
     toaster.toast({
@@ -1077,7 +1068,7 @@ function Content() {
 
   return (
     <div className="aa-root">
-      <style>{CSS + CAPS_CSS + TRIAL_CSS}</style>
+      <style>{CSS + CAPS_CSS + TRIAL_CSS + RS_CSS}</style>
 
       <div className="aa-head">
         <div className="aa-title">{appName(appid)}</div>
@@ -1089,6 +1080,7 @@ function Content() {
           ) : (
             <Chip tone={stateChip[1]}>{stateChip[0]}</Chip>
           )}
+          <ProposalChip research={info.research} applied={!!info.last_applied} />
         </div>
         {tab === "medir" && tr.m?.line ? (
           <div className="aa-state-line">{tt(tr.m.line, appName(appid))}</div>
@@ -1266,7 +1258,7 @@ function Content() {
             </div>
           )}
 
-          <div className="aa-card aa-pane">
+          <div className="aa-card aa-pane" id="aa-gfx-card">
             <div className="aa-goal-h">
               <span className="aa-sub">{t("v8.gfx.title")}</span>
               <span className="aa-goal-hint">
@@ -1299,6 +1291,7 @@ function Content() {
                         <span className="aa-diff-k">
                           <span className="aa-ico aa-ico-bad" />
                           {tx(r.label)}
+                          {r.ai && <AiMark />}
                         </span>
                         <span className="aa-diff-now">{tx(r.now)}</span>
                         <span className="aa-diff-new">
@@ -1315,12 +1308,16 @@ function Content() {
                     title={t(gOk.length === 1 ? "v8.okCount.one" : "v8.okCount.other", { n: gOk.length })} ok>
                     {gOk.map((r) => (
                       <div key={r.label} className="aa-row">
-                        <span className="aa-row-k">{tx(r.label)}</span>
+                        <span className="aa-row-k">
+                          {tx(r.label)}
+                          {r.ai && <AiMark />}
+                        </span>
                         <span className="aa-row-v">{r.game ? t("diff.gameSets") : tx(r.new)}</span>
                       </div>
                     ))}
                   </Fold>
                 )}
+                {gRows.some((r) => r.ai) && <AiLegend />}
                 <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
                   onUnknown={setNUnknown} rev={rev} open={open} setOpen={setOpen} />
                 {gManual.length > 0 && (
@@ -1654,34 +1651,10 @@ function Content() {
         </DialogButton>
       )}
 
-      {tab === "perfil" && info.research?.available && (
-        <div className="aa-card aa-pane">
-          <div className="aa-sub">{t("research.title")}</div>
-          {info.research.running ? (
-            <div className="aa-note aa-pad">
-              {t("research.running")}
-            </div>
-          ) : (
-            <>
-              <div className="aa-note aa-pad">
-                {info.research.done
-                  ? t("research.done", { date: shortDate(info.research.done.at), confidence: tx(info.research.confidence) }) +
-                    (info.research.sources?.length
-                      ? ` · ${t("research.sources", {
-                          list: info.research.sources
-                            .map((u) => u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0])
-                            .filter((v, i, a) => a.indexOf(v) === i)
-                            .join(", "),
-                        })}`
-                      : "")
-                  : t("research.intro", { device: deviceName() })}
-              </div>
-              <DialogButton className="aa-secondary" disabled={busy} onClick={doResearch}>
-                {info.research.done ? t("research.again") : t("research.start")}
-              </DialogButton>
-            </>
-          )}
-        </div>
+      {tab === "perfil" && (
+        <ResearchCard appid={appid} game={appName(appid)} device={deviceName()} research={info.research}
+          applied={!!info.last_applied} busyName={info.research?.busy_other ? appName(info.research.busy_other) : ""}
+          reload={() => reload(appid)} />
       )}
 
       {tab === "perfil" && info.can_capture && (
@@ -1971,7 +1944,7 @@ function GameList() {
   };
   return (
     <div className="aa-root">
-      <style>{CSS}</style>
+      <style>{CSS + RS_CSS}</style>
       <div className="aa-head">
         <div className="aa-title">{t("list.title")}</div>
       </div>
@@ -2004,6 +1977,7 @@ function GameList() {
         </>
       )}
       <UpdateCard />
+      <AdvancedSettings />
       <UpdateFooter />
       <UpdateToggle />
     </div>
@@ -2970,6 +2944,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     try {
       d = JSON.parse(detail);
     } catch {}
+    researchEvent(appid, detail);
     researchListeners.forEach((f) => f(appid));
     toaster.toast({
       title: d.ok ? t("event.research.ok", { game: name }) : t("event.research.fail", { game: name }),

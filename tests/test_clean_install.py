@@ -323,6 +323,9 @@ def research_needs_consent_not_the_old_marker():
         eq(r["marker_with_claude"]["legacy_marker"], True, f"{w}: the marker is noted for the notice")
         eq((r["marker_run"], r["no_consent_run"]), ("no_consent", "no_consent"), f"{w}: refused by the backend")
         eq(r["stale_grant"], "stale_consent", f"{w}: a consent for an older dialog doesn't count")
+        # The panel's card: nothing about AI without consent; with it, whether Claude Code is there now
+        eq(r["claude_no_consent"]["card"], {"enabled": False, "provider": None, "file": True}, f"{w}: off")
+        eq(r["granted"]["card"], {"enabled": True, "provider": True, "file": True}, f"{w}: on")
 
 
 @test
@@ -338,6 +341,26 @@ def research_with_consent_sends_nothing_until_asked():
            f"{w}: what is sent is the preview, no paths in the prompt")
         eq(r["changed_after_preview"], {"code": "changed", "asked": 0}, f"{w}: a file changed since: nothing sent")
         eq(r["runs_counted"], 1, w)
+
+
+@test
+def research_panel_is_told_what_is_used():
+    """#79: a game whose checked bundled profile wins spends nothing; kept proposals stay named, marked and deletable
+    without consent or Claude Code; a cancelled second research leaves the proposal in force."""
+    for (dev, var), res in R.items():
+        r, w = res["research_panel"], f"{dev}/{var}"
+        eq(r["checked_card"], {"available": False, "checked": True, "enabled": True, "done": None}, w)
+        eq((r["checked_preview"], r["checked_start"]), ("not_used", "not_used"), f"{w}: refused by the backend")
+        eq((r["checked_calls"], r["checked_profile_same"], r["checked_slot_free"]), (0, True, True),
+           f"{w}: zero provider calls, the player's profile untouched")
+        eq(r["checked_stored"], {"done": True, "used": False}, f"{w}: an unused proposal is shown as such")
+        eq(r["checked_discard"], True, f"{w}: and can be discarded")
+        eq(r["made"], True, w)
+        eq(r["second_cancelled"], {"same": True, "done": True, "used": True}, f"{w}: the proposal in force stays")
+        eq(r["kept_off"], {"enabled": False, "provider": False, "proposals": 1, "done": True, "used": True,
+                           "available": False, "ai_rows": True}, f"{w}: kept after turning off, marked in the table")
+        eq(r["delete_off"], {"ok": True, "games": 1, "left": 0, "file": False}, f"{w}: deletable without consent")
+        eq(r["after_delete"], {"done": None, "ai_rows": False}, w)
 
 
 @test

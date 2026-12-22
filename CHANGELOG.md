@@ -8,7 +8,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ### What's new
 
-- AI research is now an experimental option, off by default (its control in Advanced settings is still to come). It
+- AI research is now an experimental option, off by default, in Advanced settings at the end of "Your games". It
   never turns on by itself (not even with the hidden switch of development builds): you turn it on after a notice of
   what is sent, to whom and what it costs, and you can turn it off at any time, which stops a research in progress.
   It runs only when you ask on one game, one at a time, with exactly what you saw would be sent: recognised graphics
@@ -58,8 +58,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ### Novedades
 
-- La investigación con IA es ahora una opción experimental, desactivada de serie (su control en Ajustes avanzados
-  llegará después). Nunca se activa sola (tampoco con el interruptor oculto de las versiones de desarrollo): la
+- La investigación con IA es ahora una opción experimental, desactivada de serie, en Ajustes avanzados al final de
+  «Tus juegos». Nunca se activa sola (tampoco con el interruptor oculto de las versiones de desarrollo): la
   activas tras un aviso de qué se envía, a quién y qué cuesta, y puedes desactivarla cuando quieras, lo que detiene una
   investigación en curso. Solo se ejecuta cuando la pides en un juego, de una en una, con exactamente lo que viste que
   se enviaría: ajustes gráficos reconocidos con números, sí/no u opciones gráficas conocidas, nunca nombres, cuentas,
