@@ -3,6 +3,7 @@ non-Steam shortcut opens (docs/design/u4). Reads names and a few header bytes; n
 """
 import os
 import re
+import shlex
 import struct
 from pathlib import Path
 
@@ -227,6 +228,16 @@ def _exe(raw: str) -> str:
     return raw[1:].partition('"')[0] if raw.startswith('"') else raw
 
 
+def picks(options: str) -> str:
+    """The part of a shortcut's launch options that tells a store which game to open (an address, --exec="launch X"):
+    with another one it opens another game. Any other option (wrappers, variables, -novid) says nothing."""
+    try:
+        words = shlex.split(options)
+    except ValueError:
+        words = options.split()
+    return " ".join(w for w in words if "://" in w or re.match(r"-{0,2}(exec|launch|launch-game|game-?id|app-?id|run)\b[= ]?", w, re.I))
+
+
 _cache = {"key": None, "rows": {}}
 
 
@@ -251,10 +262,11 @@ def shortcuts(steam) -> dict:
         for s in (top.values() if isinstance(top, dict) else ()):
             if not isinstance(s, dict) or not isinstance(s.get("appid"), int):
                 continue
-            row = {"name": str(s.get("appname") or ""), "exe": _exe(str(s.get("exe") or "")) or None}
+            row = {"name": str(s.get("appname") or ""), "exe": _exe(str(s.get("exe") or "")) or None,
+                   "picks": picks(str(s.get("launchoptions") or ""))}
             old = rows.get(s["appid"])
-            if old and old["exe"] != row["exe"]:
-                row = {"name": old["name"] or row["name"], "exe": None}
+            if old and (old["exe"], old["picks"]) != (row["exe"], row["picks"]):
+                row = {"name": old["name"] or row["name"], "exe": None, "picks": ""}
             rows[s["appid"]] = row
     _cache.update(key=key, rows=rows)
     return rows
@@ -322,6 +334,52 @@ def _same_game(folder: str, name: str) -> bool:
     a, b = norm(folder), norm(name)
     return bool(_names(name)) and (a == b or (len(b) >= 4 and a.startswith(b)) or (len(a) >= 4 and a not in GENERIC
                                                                                    and b.startswith(a)))
+
+
+def marks(root, folder=None) -> dict:
+    """What says a folder is the same one after being renamed or moved within its drive: the inodes from root down to
+    `folder`, and those of what root holds. A copy of it, or another folder with its name, has others."""
+    root, folder = Path(root), Path(folder or root)
+    try:
+        chain, d = [], root
+        dev = root.stat().st_dev
+        for part in ("", *folder.relative_to(root).parts):
+            d = d / part
+            chain.append(d.stat().st_ino)
+        held = {e.name: e.inode() for e in sorted(os.scandir(root), key=lambda e: e.name)[:16]}
+    except (OSError, ValueError):
+        return {}
+    return {"dev": dev, "chain": chain, "held": held}
+
+
+def same_marks(was: dict | None, now: dict | None) -> bool:
+    if not was or not now or was.get("dev") != now.get("dev") or not was.get("chain") or was["chain"] != now.get("chain"):
+        return False
+    held = was.get("held") or {}  # (the game's updates change some; an inode used again for another folder, all)
+    return bool(held) and 2 * sum(now["held"].get(n) == i for n, i in held.items()) >= len(held)
+
+
+def system_link(p: Path, st) -> bool:
+    """A link the system makes again at every mount (SteamOS's old card paths in /run/media): never the player's."""
+    return st.st_uid == 0 and str(p).startswith("/run/media/")
+
+
+def link_times(path, depth: int = 8) -> list:
+    """When each link on the way to a path was made, the links it leads through included (its change time: renaming
+    or replacing a link renews it)."""
+    if depth == 0:
+        return [float("inf")]
+    out, p = [], Path(path)
+    for d in (p, *p.parents):
+        try:
+            if d.is_symlink():
+                st = d.lstat()
+                if not system_link(d, st):
+                    out.append(st.st_ctime)
+                out += link_times(d.parent / os.readlink(d), depth - 1)
+        except OSError:
+            out.append(float("inf"))
+    return out
 
 
 def shortcut_dir(appid: int, rows: dict, home) -> str | None:

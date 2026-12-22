@@ -25,7 +25,7 @@ def _move(src: Path, dst: Path):
         shutil.move(str(src), str(dst))  # another drive
 
 
-def _write(path: Path, data):
+def write(path: Path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False))
@@ -33,16 +33,21 @@ def _write(path: Path, data):
 
 
 def _load(path: Path) -> dict:
-    """A shared file's contents. Raises when it's there and can't be read: whose its rows are must be known."""
+    """A shared file's contents; damaged, it holds nothing of anyone's. Raises when it can't be read now."""
     if not path.exists():
         return {}
-    d = json.loads(path.read_text())
+    try:
+        d = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return {}
     return d if isinstance(d, dict) else {}
 
 
 def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     """dirs: {name: folder with "<app id>.*" files}; shared: JSON files keyed by app id; copies: the folder of its
     copies. Can be run again after being cut short."""
+    for f in shared:
+        _load(f)  # nothing is moved if one can't be read
     for name, d in dirs.items():
         for f in sorted(d.glob(f"{int(appid)}.*")) if d.exists() else []:
             if f.is_file():
@@ -53,9 +58,9 @@ def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     for f in shared:
         d = _load(f)
         if str(int(appid)) in d:
-            _write(box / "shared" / f.name, d[str(int(appid))])
+            write(box / "shared" / f.name, d[str(int(appid))])
             del d[str(int(appid))]
-            _write(f, d)
+            write(f, d)
 
 
 def bring_back(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
@@ -73,5 +78,5 @@ def bring_back(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
             d = _load(f)
             if str(int(appid)) not in d:
                 d[str(int(appid))] = json.loads(kept.read_text())
-                _write(f, d)
+                write(f, d)
             kept.unlink()

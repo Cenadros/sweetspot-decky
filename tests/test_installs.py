@@ -100,11 +100,11 @@ def user(appid):
 
 
 def shortcuts(rows, account="1"):
-    """shortcuts.vdf as Steam writes it: [(app id, name, exe)]."""
+    """shortcuts.vdf as Steam writes it: [(app id, name, exe[, launch options])]."""
     b = b"\0shortcuts\0"
-    for i, (a, name, exe) in enumerate(rows):
+    for i, (a, name, exe, *options) in enumerate(rows):
         b += b"\0" + str(i).encode() + b"\0" + b"\x02appid\0" + struct.pack("<I", a)
-        for k, v in (("AppName", name), ("Exe", f'"{exe}"'), ("StartDir", f'"{Path(str(exe)).parent}"'), ("LaunchOptions", "")):
+        for k, v in (("AppName", name), ("Exe", f'"{exe}"'), ("StartDir", f'"{Path(str(exe)).parent}"'), ("LaunchOptions", "".join(options))):
             b += b"\x01" + k.encode() + b"\0" + str(v).encode() + b"\0"
         b += b"\x02IsHidden\0" + struct.pack("<I", 0) + b"\0tags\0\x08\x08"
     put(STEAM / f"userdata/{account}/config/shortcuts.vdf", b + b"\x08\x08")
@@ -236,11 +236,11 @@ def an_unknown_platform_waits_for_a_session():
         round_trip(a, real)
 
 
-async def session(p, a, play):
+async def session(p, a, play, secs=3600):
     """The watcher's open and close of a game, with what the game does in between."""
     await p._on_start(a)
     ses = p._sessions[a]
-    ses["m0"] = ses.get("m0", 0) - 3600
+    ses["m0"] = ses.get("m0", 0) - secs
     play()
     await p._on_exit(a)
 
@@ -699,8 +699,7 @@ def a_session_is_not_kept_for_another_program():
 
 @test
 def the_same_install_keeps_its_data():
-    """Moved to another folder (the old one is gone and it is the same file), updated in place, or a store its
-    installer has just put in the shortcut's own prefix."""
+    """Moved to another folder (the old one is gone and it is the same file, not one like it), or updated in place."""
     a, p = 3100004800, m.Plugin()
     point, ini = two_programs(a, "levante", "poniente")
     look(a)
@@ -723,15 +722,207 @@ def the_same_install_keeps_its_data():
     shortcuts([(a, "Atajo", HOME / "Tercero/levante/levante.x86_64")])
     look(a)
     eq(m._load_captures(a), {}, "another program with that name")
-    b = 3100004801
-    f = put(user(b) / "AppData/Local/Tienda/settings.ini")
-    shortcuts([(b, "Mi tienda", put(HOME / "Downloads/Tienda-Setup.exe", PE))])
-    look(b)
-    assert run(p.capture_preset(b, "calidad"))["ok"]
-    stamp = run(p.apply_graphics(b, "equilibrado"))["backup"]
-    shortcuts([(b, "Mi tienda", put(user(b).parents[1] / "Program Files/Tienda/Tienda.exe", PE))])
-    assert run(p.restore_backup(b, stamp))["ok"] and f.read_text() == INI
-    assert m._load_captures(b)
+
+
+@test
+def programs_that_share_a_prefix_share_nothing_else():
+    """The new program is in the shortcut's own prefix, as after an installer: the prefix is the shortcut's, whatever
+    it opens, so it proves nothing. What the first one left there is still its file until something rewrites it."""
+    p = m.Plugin()
+    for k, (alfa_stays, rewritten) in enumerate(((True, True), (True, False), (False, True))):
+        a = 3100005600 + k
+        first = put(HOME / f"Juegos/alfa{k}/alfa{k}.exe", PE)
+        f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+        shortcuts([(a, "Atajo", first)])
+        look(a)
+        assert run(p.capture_preset(a, "calidad"))["ok"]
+        stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+        put(m.SESSIONS, json.dumps({str(a): [{"fps": 60}]}))
+        m._set_last(a, gfx_pending="calidad")
+        first.unlink() if not alfa_stays else None
+        second = put(user(a).parents[1] / "Bravo/Bravo.exe", PE)
+        shortcuts([(a, "Atajo", second)])
+        text = put(f, RICH).read_text() if rewritten else f.read_text()
+        for call in (lambda: p.restore_backup(a, stamp), lambda: p.restore_last(a), lambda: p._apply_queued(a, "calidad"),
+                     lambda: p.apply_graphics(a, "calidad")):
+            r = run(call())
+            eq(((r or {}).get("ok", False), f.read_text()), (False, text), (k, r))
+        d, found = look(a)
+        eq((found, d["can_apply_graphics"]), (None, False), "what the first one left isn't the second one's")
+        eq((d["backups"], m._load_captures(a), m._get_applied(a), json.loads(m.SESSIONS.read_text())), ([], {}, None, {}))
+        eq((run(p.apply_graphics(a, "calidad"))["ok"], f.read_text()), (False, text), "whose file it is isn't known")
+        run(session(p, a, lambda: put(f, RICH + "Bravo=1\n")))  # the new program is seen writing it: its own now
+        eq(look(a)[1], "{user}/AppData/Local/Atajo/settings.ini")
+        round_trip(a, f)
+        shortcuts([(a, "Atajo", put(first, PE))])  # back to the first: the file there is the second one's
+        eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp])
+        eq((run(p.restore_backup(a, stamp)).get("code"), f.read_text()), ("outside", RICH + "Bravo=1\n"))
+        run(session(p, a, lambda: put(f, INI + "Alfa=1\n")))
+        assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+
+
+@test
+def what_was_only_detected_stays_with_its_program():
+    """Nothing was ever applied, so no copy names the file. And a second name for the same file is a second program
+    while the first one is there."""
+    a = 3100005650
+    first = put(HOME / "Juegos/solodet/solodet.exe", PE)
+    put(user(a) / "AppData/Local/SD/settings.ini")
+    shortcuts([(a, "Atajo", first)])
+    assert look(a)[1]
+    second = user(a).parents[1] / "Bravo/solodet.exe"
+    second.parent.mkdir(parents=True)
+    os.link(first, second)
+    shortcuts([(a, "Atajo", second)])
+    eq(look(a)[1], None)
+
+
+@test
+def what_was_detected_at_close_stays_with_its_program():
+    """Played without ever opening its panel."""
+    a, p = 3100005660, m.Plugin()
+    first = put(HOME / "Juegos/alcierre/alcierre.exe", PE)
+    user(a).mkdir(parents=True)
+    f = user(a) / "AppData/Local/AC/settings.ini"
+    shortcuts([(a, "Atajo", first)])
+    run(session(p, a, lambda: put(f)))
+    assert m._load_discovered(a)
+    shortcuts([(a, "Atajo", put(user(a).parents[1] / "Bravo/bravo.exe", PE))])
+    eq((look(a)[1], run(p.apply_graphics(a, "equilibrado"))["ok"], f.read_text()), (None, False, INI))
+
+
+@test
+def a_store_told_to_open_another_game():
+    """The same program and prefix: the launch options say which game. Other options say nothing."""
+    a, p = 3100005670, m.Plugin()
+    store = put(HOME / "Juegos/latienda/latienda.exe", PE)
+    f = put(user(a) / "AppData/Local/Fen/settings.ini")
+    point = lambda o: shortcuts([(a, "Atajo", store, o)])  # noqa: E731
+    point('--exec="launch Fen"')
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    text = f.read_text()
+    point('MANGOHUD=1 %command% --exec="launch Fen" -novid')
+    eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp], "the same game with other options")
+    for other in ('--exec="launch Bruma"', "tienda://launch/77", ""):
+        point(other)
+        eq((run(p.restore_backup(a, stamp))["ok"], look(a)[0]["backups"], look(a)[1], f.read_text()), (False, [], None, text), other)
+    point('--exec="launch Fen"')
+    assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+
+
+@test
+def the_same_program_by_another_path_or_a_lost_note():
+    a, p = 3100005680, m.Plugin()
+    point, ini = two_programs(a, "ruta", "senda")
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    (HOME / "Acceso").symlink_to(HOME / "Juegos/ruta")
+    shortcuts([(a, "Atajo", HOME / "Acceso/ruta.x86_64")])
+    eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp])
+    put(m.INSTALLS, '{"cut')  # damaged: the copies say whose they are
+    point("senda")
+    eq((run(p.restore_backup(a, stamp))["ok"], look(a)[0]["backups"], ini["senda"].read_text()), (False, [], INI + "Owner=senda\n"))
+
+
+@test
+def restore_after_the_folder_stops_saying_whose_it_is():
+    """Renamed, another shortcut to the folder, or an update with one more program: the file hasn't moved."""
+    p = m.Plugin()
+    for i, change in enumerate(("rename", "second", "update")):
+        a = 3100005690 + i
+        exe = put(HOME / f"Juegos/mihojuego{i}/game.x86_64", ELF)
+        f = put(exe.parent / "settings.ini")
+        shortcuts([(a, f"mihojuego{i}", exe)])
+        look(a)
+        assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+        rows = [(a, "Otro nombre" if change == "rename" else f"mihojuego{i}", exe)]
+        extra = put(exe.parent / "tools/editor.x86_64", ELF) if change != "rename" else None
+        shortcuts(rows + ([(3100005699, "Editor", extra)] if change == "second" else []))
+        eq(m._find_app(a)["install_dir"], None, change)
+        r = run(p.restore_last(a))
+        eq((r["ok"], f.read_text()), (True, INI), (change, r))
+
+
+@test
+def a_damaged_shared_file_does_not_block_a_change():
+    a, p = 3100005710, m.Plugin()
+    point, ini = two_programs(a, "tizon", "umbria")
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    put(m.CRASHES, "{broken")
+    point("umbria")
+    try:
+        eq(look(a)[0]["backups"], [])
+        round_trip(a, ini["umbria"], [ini["tizon"]])
+        # one that can't be read for now: nothing is moved, and pointing back finds everything
+        m.CRASHES.chmod(0)
+        point("tizon")
+        eq(run(p.restore_backup(a, stamp))["ok"], False)
+        point("umbria")
+        assert look(a)[0]["backups"]
+    finally:
+        m.CRASHES.chmod(0o644)
+        m.CRASHES.unlink()
+
+
+@test
+def a_stale_learn_original_is_never_written_elsewhere():
+    a, _ = steam("Aprendiz", {"ap.x86_64": ELF})
+    f = put(HOME / ".config/Aprendiz/settings.ini", RICH)
+    look(a)
+    elsewhere = put(OWN / "gone/settings.ini", INI)
+    put(m.LEARN_DIR / f"{a}.orig.json", json.dumps({"path": str(elsewhere), "hex": INI.encode().hex(), "mtime": 1,
+                                                    "at": time.time()}))
+    for call in (lambda: m._learn_stale_mark(a, f), lambda: m._learn_backup(a, f)):
+        try:
+            call()
+            raise AssertionError("went on")
+        except OSError:
+            pass
+    eq((f.read_text(), elsewhere.read_text()), (RICH, INI))
+
+
+@test
+def inodes_used_again_are_not_the_same_folder():
+    was = {"dev": 1, "chain": [10, 11], "held": {"a": 1, "b": 2, "c": 3}}
+    same = m.installs.same_marks
+    for now, ok in (({**was, "held": {"a": 1, "b": 2, "c": 9}}, True), ({**was, "held": {"a": 7, "b": 8, "c": 9}}, False),
+                    ({**was, "chain": [10, 12]}, False), ({**was, "dev": 2}, False), ({}, False)):
+        eq(same(was, now), ok, now)
+    eq((same({}, was), same(None, was), same({**was, "held": {}}, {**was, "held": {}})), (False, False, False))
+
+
+@test
+def a_profile_does_not_take_what_another_program_left():
+    a = 3100005700
+    adapter()
+    e, f = external(a)
+    shortcuts([(a, "Quimera", e)])
+    eq(profile_of(a)[0], "Quimera (Tienda)")
+    assert run(m.Plugin().apply_graphics(a, "calidad"))["ok"]
+    text = f.read_text()
+    shortcuts([(a, "Quimera", put(user(a).parents[1] / "Otra/Quimera.exe", PE))])
+    eq((profile_of(a), run(m.Plugin().apply_graphics(a, "bateria"))["ok"], f.read_text()), ((None, False), False, text))
+    put(f, KV)  # written again since
+    eq(profile_of(a)[0], "Quimera (Tienda)")
+
+
+@test
+def an_identical_program_elsewhere_is_not_a_move():
+    """Two games made with one engine ship the same file, name, size and date included: the first one uninstalled
+    isn't the second one."""
+    a, p = 3100005800, m.Plugin()
+    point, ini = two_programs(a, "norte", "sur", exe="motor.x86_64", title=None)
+    exes = [HOME / f"Juegos/{n}/motor.x86_64" for n in ("norte", "sur")]
+    for e in exes:
+        os.utime(e, ns=(5 * 10**18 // 4, 5 * 10**18 // 4))
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    exes[0].unlink()
+    point_text = ini["sur"].read_text()
+    shortcuts([(a, "sur", exes[1])])
+    eq((run(p.restore_backup(a, stamp))["ok"], look(a)[0]["backups"], ini["sur"].read_text()), (False, [], point_text))
 
 
 @test
@@ -1094,35 +1285,272 @@ def a_save_written_while_playing_is_not_detected():
 
 
 @test
-def a_folder_moved_behind_a_link_is_still_the_game():
-    """After Optimize, the game's folder, its prefix or the whole library goes to another drive, with a link left in
-    its place (also one named otherwise, while the file is the one SweetSpot wrote)."""
+def a_namesake_folder_is_not_the_same_game():
+    """The game's folder, or its prefix, now leads to one of the same name that no install is known for: neither
+    Restore (new copies, and ones from before copies recorded their folder) nor Optimize touches it. The copy stays."""
     p = m.Plugin()
-    for i, (where, name) in enumerate((("install", None), ("install", "otro-nombre"), ("prefix", None), ("prefix", "compat"))):
+    n = 0
+    for where in ("install", "prefix"):
+        for legacy in (False, True):
+            for same_program in (False, True):
+                n += 1
+                name, native = f"Umbra Doble {n}", where == "install"
+                a, d = steam(name, {"umbra.x86_64" if native else "umbra.exe": ELF if native else PE}, prefix=not native)
+                root = d if native else user(a).parents[2].parent
+                rel = "settings.ini" if native else "pfx/drive_c/users/steamuser/AppData/Local/U/settings.ini"
+                mine = put(root / rel)
+                look(a)
+                r = run(p.apply_graphics(a, "equilibrado"))
+                assert r["ok"], (where, r)
+                if legacy:
+                    man = m.BACKUP_DIR / str(a) / r["backup"] / "manifest.json"
+                    put(man, json.dumps({k: v for k, v in json.loads(man.read_text()).items() if k != "where"}))
+                far = OWN / f"namesake{n}" / root.name
+                other = put(far / rel, RICH)
+                if native:
+                    put(far / ("umbra.x86_64" if same_program else "Orion.exe"), ELF if same_program else PE)
+                away = root.with_name(root.name + "-old")
+                root.rename(away)
+                root.symlink_to(far)
+                look(a)
+                for call in (lambda: p.restore_last(a), lambda: p.restore_backup(a, r["backup"])):
+                    got = run(call())
+                    eq((got["ok"], got.get("code"), other.read_text()), (False, "outside", RICH), (where, legacy, same_program))
+                assert m._load_discovered(a), "what was known isn't forgotten"
+                eq((run(p.apply_graphics(a, "calidad"))["ok"], look(a)[0]["can_apply_graphics"], other.read_text()),
+                   (False, False, RICH), (where, legacy, same_program))
+                root.unlink()
+                away.rename(root)
+                assert run(p.restore_backup(a, r["backup"]))["ok"] and mine.read_text() == INI, "the copy still works"
+
+
+@test
+def a_move_that_can_be_shown():
+    """A link left in place of the game's folder or its prefix. The same folder, by its inodes, even if the game
+    rewrote the file; or on another drive (a copy, then deleted) while the file is the one SweetSpot knows."""
+    p = m.Plugin()
+    for i, (where, copied, legacy) in enumerate((w, c, l) for w in ("install", "prefix") for c in (False, True)
+                                                for l in (False, True)):
         native = where == "install"
         a, d = steam(f"Viajero {i}", {"v.x86_64" if native else "v.exe": ELF if native else PE}, prefix=not native)
         root = d if native else user(a).parents[2].parent
         f = put(d / "settings.ini" if native else user(a) / "AppData/Local/V/settings.ini")
         look(a)
-        assert run(p.apply_graphics(a, "equilibrado"))["ok"]
-        far = OWN / f"drive{i}" / (name or root.name)
+        r = run(p.apply_graphics(a, "equilibrado"))
+        assert r["ok"], r
+        if legacy:
+            man = m.BACKUP_DIR / str(a) / r["backup"] / "manifest.json"
+            put(man, json.dumps({k: v for k, v in json.loads(man.read_text()).items() if k != "where"}))
+        far = OWN / f"moved{i}/any-name"
+        if copied:
+            shutil.copytree(root, far, symlinks=True)
+            shutil.rmtree(root)
+        else:
+            far.parent.mkdir()
+            root.rename(far)
+        root.symlink_to(far)
+        if not copied:
+            put(f, f.read_text() + "Played=1\n")
+        r = run(p.restore_last(a))
+        eq(r["ok"], not legacy, (where, copied, legacy, r))  # (an old copy recorded nothing to show it by)
+        if not legacy:
+            eq(f.read_text(), INI)
+            assert look(a)[0]["can_apply_graphics"], (where, copied)
+            round_trip(a, f)
+
+
+@test
+def copies_from_before_for_folders_already_behind_a_link():
+    """A library or a prefix that was linked before the copy was taken keeps its earlier copies."""
+    for i, where in enumerate(("install", "prefix")):
+        native = where == "install"
+        a, d = steam(f"Desde Antes {i}", {"da.x86_64" if native else "da.exe": ELF if native else PE}, prefix=not native)
+        root = d if native else user(a).parents[2].parent
+        far = OWN / f"before{i}/x"
         far.parent.mkdir()
         shutil.move(root, far)
         root.symlink_to(far)
-        if not name:  # rewritten by the game since: its folder's name is what says it's the same
-            put(f, f.read_text() + "Played=1\n")
-        r = run(p.restore_last(a))
-        assert r["ok"], (where, name, r)
-        eq(f.read_text(), INI)
-        round_trip(a, f)
-    # a copy made before copies recorded where their files were
-    a, d = steam("Copia Antigua", {"ca.x86_64": ELF, "settings.ini": INI})
+        time.sleep(1.1)  # (a copy's time is in its name, to the second)
+        f = put(d / "settings.ini" if native else user(a) / "AppData/Local/DA/settings.ini")
+        look(a)
+        man = m.BACKUP_DIR / str(a) / run(m.Plugin().apply_graphics(a, "equilibrado"))["backup"] / "manifest.json"
+        put(man, json.dumps({k: v for k, v in json.loads(man.read_text()).items() if k != "where"}))
+        r = run(m.Plugin().restore_last(a))
+        eq((r["ok"], f.read_text()), (True, INI), (where, r))
+
+
+@test
+def playing_shows_where_a_game_is_now():
+    """Its folder leads somewhere nothing says is the same: Optimize waits until Steam has opened the game there. The
+    copies from before still need their own proof."""
+    p = m.Plugin()
+    a, d = steam("Reinstalado", {"re.exe": PE}, prefix=True)
+    f = put(user(a) / "AppData/Local/R/settings.ini")
     look(a)
-    man = m.BACKUP_DIR / str(a) / run(p.apply_graphics(a, "equilibrado"))["backup"] / "manifest.json"
-    old = json.loads(man.read_text())
-    del old["where"]
-    put(man, json.dumps(old))
-    assert run(p.restore_last(a))["ok"] and (d / "settings.ini").read_text() == INI
+    assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+    root = user(a).parents[2].parent
+    shutil.rmtree(root)
+    far = OWN / "reinstalled/pfx-new"
+    put(far / f.relative_to(root), RICH)
+    root.symlink_to(far)
+    eq(run(p.apply_graphics(a, "equilibrado"))["ok"], False)
+    run(session(p, a, lambda: None))
+    eq(run(p.restore_last(a)).get("code"), "outside")
+    r = run(p.apply_graphics(a, "calidad"))
+    assert r["ok"], r
+
+
+def linked(root, far):
+    """Move a folder and leave a link to it in its place."""
+    far.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(root, far)
+    root.symlink_to(far)
+
+
+@test
+def a_prefix_that_is_not_trusted_does_not_make_a_game_native():
+    p = m.Plugin()
+    a, d = steam("Ventana", {"ventana.exe": PE}, prefix=True)
+    put(user(a) / "AppData/Local/V/settings.ini")
+    home = put(HOME / ".config/Ventana/settings.ini", RICH)
+    look(a)
+    root = user(a).parents[2].parent
+    shutil.rmtree(root)
+    put(OWN / "vent/x/pfx/drive_c/users/steamuser/AppData/Local/V/settings.ini", RICH)
+    root.symlink_to(OWN / "vent/x")
+    for _ in range(2):
+        run(p.forget_detection(a))
+        run(session(p, a, lambda: None, secs=5))
+        eq((m._install_note(a).get("native"), look(a)[1], look(a)[0]["can_apply_graphics"]), (None, None, False))
+        run(p.apply_graphics(a, "equilibrado"))
+        eq(home.read_text(), RICH)
+
+
+@test
+def programs_of_other_shortcuts_do_not_block_linked_games():
+    """In the home folder, at a card's root, or a tool inside the game's own folder; only another game's own folder."""
+    p = m.Plugin()
+    for i, where in enumerate(("install", "prefix")):
+        native = where == "install"
+        a, d = steam(f"Con Vecinos {i}", {"cv.x86_64" if native else "cv.exe": ELF if native else PE}, prefix=not native)
+        root = d if native else user(a).parents[2].parent
+        card = HOME / f"tarjeta{i}"
+        linked(root, card / "x")
+        f = put(d / "settings.ini" if native else user(a) / "AppData/Local/CV/settings.ini")
+        shortcuts([(3100007000, "Emu", put(HOME / "Emu.AppImage", ELF)), (3100007001, "Otra", put(card / "Otra.AppImage", ELF)),
+                   (3100007002, "Mod", put(d / "tools/mod.x86_64", ELF)), (3100007004, "Cargador", put(d / "carga.x86_64", ELF))])
+        assert look(a)[1], where
+        round_trip(a, f)
+    # another shortcut's own folder is another's
+    b, d = steam("Vecino Malo", {"vm.x86_64": ELF})
+    put(d / "settings.ini")
+    other = put(HOME / "Juegos/vecino/settings.ini", RICH)
+    shortcuts([(3100007003, "vecino", put(other.parent / "vecino.x86_64", ELF))])
+    shutil.rmtree(d)
+    d.symlink_to(other.parent)
+    eq((look(b)[1], run(p.apply_graphics(b, "equilibrado"))["ok"], other.read_text()), (None, False, RICH))
+
+
+@test
+def an_earlier_copy_on_a_card_whose_link_is_made_at_each_mount():
+    """SteamOS makes the card's old path again, as a link, at every start: newer than any copy, and the system's."""
+    a, d = steam("En Tarjeta Vieja", {"etv.x86_64": ELF})
+    f = put(d / "settings.ini")
+    linked(d, OWN / "mount/etv")
+    look(a)
+    man = m.BACKUP_DIR / str(a) / run(m.Plugin().apply_graphics(a, "equilibrado"))["backup"] / "manifest.json"
+    put(man, json.dumps({k: v for k, v in json.loads(man.read_text()).items() if k != "where"}))
+    time.sleep(1.1)
+    d.unlink()
+    d.symlink_to(OWN / "mount/etv")
+    eq(run(m.Plugin().restore_last(a)).get("code"), "outside", "a link of the player's")
+    real = m.installs.system_link
+    st = lambda uid: type("S", (), {"st_uid": uid})  # noqa: E731
+    eq([real(Path(x), st(u)) for x, u in (("/run/media/old", 0), ("/run/media/old", 1000), ("/home/deck/x", 0))],
+       [True, False, False])
+    m.installs.system_link = lambda path, stat: path == d
+    try:
+        assert run(m.Plugin().restore_last(a))["ok"] and f.read_text() == INI
+    finally:
+        m.installs.system_link = real
+
+
+@test
+def steam_moves_a_game_to_another_library():
+    """No link: Steam's own manifest says where it is now."""
+    for i, native in enumerate((True, False)):
+        a, d = steam(f"Mudado Por Steam {i}", {"bin/m.x86_64" if native else "m.exe": ELF if native else PE}, prefix=not native)
+        put(d / "settings.ini" if native else user(a) / "AppData/Local/M/settings.ini")
+        look(a)
+        lib = OWN / f"lib{i}"
+        (lib / "steamapps/common").mkdir(parents=True), (lib / "steamapps/compatdata").mkdir()
+        shutil.copytree(d, lib / "steamapps/common" / d.name)
+        shutil.rmtree(d)
+        if not native:
+            shutil.copytree(user(a).parents[2].parent, lib / f"steamapps/compatdata/{a}")
+            shutil.rmtree(user(a).parents[2].parent)
+        shutil.move(STEAM / f"steamapps/appmanifest_{a}.acf", lib / f"steamapps/appmanifest_{a}.acf")
+        put(STEAM / "steamapps/libraryfolders.vdf", f'"libraryfolders" {{ "1" {{ "path" "{lib}" }} }}')
+        try:
+            assert look(a)[0]["can_apply_graphics"]
+            loc = m._find_app(a)
+            f = Path(loc["install_dir"]) / "settings.ini" if native else \
+                Path(loc["prefix"]) / "drive_c/users/steamuser/AppData/Local/M/settings.ini"
+            round_trip(a, f)
+        finally:
+            (STEAM / "steamapps/libraryfolders.vdf").unlink()
+
+
+@test
+def a_full_drive_does_not_stop_the_panel():
+    a, _ = steam("Disco Lleno", {"dl.x86_64": ELF, "settings.ini": INI})
+    b = 3100007100
+    shortcuts([(b, "lleno", put(HOME / "Juegos/lleno/lleno.x86_64", ELF))])
+    real = m._write_atomic
+
+    def full(path, text):
+        if path == m.INSTALLS:
+            raise OSError(28, "No space left on device")
+        real(path, text)
+    m._write_atomic = full
+    try:
+        assert look(a)[1] == "{install}/settings.ini" and look(b)
+    finally:
+        m._write_atomic = real
+
+
+@test
+def an_interrupted_write_waits_for_its_card():
+    a, d = steam("Sin Montar", {"sm.x86_64": ELF})
+    f = put(d / "settings.ini")
+    look(a)
+    r = run(m.Plugin().apply_graphics(a, "equilibrado"))
+    written = f.read_bytes()
+    copy = m.BACKUP_DIR / str(a) / r["backup"]
+    put(m._journal(a), json.dumps({"files": [str(f)], "copy": str(copy), "own_copy": True, "state": "replacing",
+                                   "written": {str(f): m.filesafe._digest(written)}}))
+    man = STEAM / f"steamapps/appmanifest_{a}.acf"
+    kept, away = man.read_bytes(), d.with_name("unmounted")
+    man.unlink(), d.rename(away)
+    m._recover(a)
+    eq(len(list(copy.parent.glob("journal.waiting-*"))), 1)
+    put(man, kept), away.rename(d)
+    m._recover(a)
+    eq(f.read_text(), INI, "undone once it's back")
+
+
+@test
+def restoring_after_another_install_took_the_name():
+    """The Steam edition is uninstalled; a shortcut's edition now uses the same folder in the home folder."""
+    p = m.Plugin()
+    a, d = steam("Gemela Doble", {"gd.x86_64": ELF})
+    f = put(HOME / ".config/Gemela Doble/settings.ini")
+    look(a)
+    r = run(p.apply_graphics(a, "equilibrado"))
+    shutil.rmtree(d), (STEAM / f"steamapps/appmanifest_{a}.acf").unlink()
+    shortcuts([(3100007200, "Gemela Doble", put(HOME / "Juegos/Gemela Doble/gemeladoble.x86_64", ELF))])
+    put(f, RICH)
+    eq((run(p.restore_backup(a, r["backup"])).get("code"), f.read_text()), ("outside", RICH))
 
 
 @test

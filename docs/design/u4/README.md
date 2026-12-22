@@ -57,11 +57,24 @@ Every write (Optimize, Restore, an interrupted write's recovery, learning the ga
 `_target_ok`: the file is in this install's prefix, install folder or own folder in the home folder, and no link takes
 it out of there or into another install's folder.
 
-Each copy records, for every file, the folder it was in, where that folder really led, and the file's path inside it.
-Restore needs the same three. A folder that leads elsewhere since (a game, a prefix or a library moved to another drive,
-with a link in its place) is accepted when it isn't another install's and it still has the game's name (or the prefix's
-app id), or the file there is the one SweetSpot wrote or copied. Copies from earlier versions have no record: their
-files must be where their paths say, with no link inside the game's folder. A refused copy stays.
+**Where a copy goes back.** Each copy records, for every file, the folder it was in, where that folder really led, the
+file's path inside it, the inodes on the way and the digests of what the copy holds and what was written. If the folder
+leads elsewhere now (a link in its place), a name shows nothing, and neither does the same program: the file must be on
+the same inodes (moved within its drive) or hold what SweetSpot knows (copied to another drive). Otherwise Restore
+refuses and the copy stays. A file in the home folder whose folder name another install now answers to must also hold
+what SweetSpot knows. Copies from earlier versions recorded nothing: they go back where their path says, and through a
+link only if the link is older than the copy or the system's own (SteamOS makes a card's old path again at each start).
+
+**Where Optimize writes.** The first time a game is looked at, where its install folder and its prefix lead is
+remembered. If a link takes one elsewhere later, it isn't searched or written until something shows it's still the
+game's: the same inodes, a settings file SweetSpot knows, or a session of a minute there, since Steam opens the game in
+those folders. The same programs aren't enough: two games may ship one engine. What was known isn't forgotten
+meanwhile, and the game still counts as one with a prefix. A folder Steam's own manifest names, with no link, needs no
+proof (a game moved to another library).
+
+A linked folder is another install's when it is, holds or is inside a Steam game's folder or any prefix, or is the own
+folder of another shortcut's program. A program in the home folder, at a card's root or inside this game's folder (a
+mod's tool) says nothing.
 
 ## 4. A bundled profile on a shortcut
 
@@ -88,15 +101,23 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   and before the list of games: a copy can't be listed or restored for the new game, not even by its stamp.
 - It is recorded in steps, and finished on the next call if cut short. Until then nothing is written.
 - A session open while the shortcut was changed is not kept for either game. An AI research in progress is stopped.
-- The same install, whose data stays: the same path; the program moved (the old path is gone and the file has the same
-  name, size and date); a store that its installer has just put in the shortcut's own prefix. The same file name in
-  another folder is not enough.
+- A store that is told to open another game (an address or `--exec="launch X"` in the launch options) counts as another
+  program. Other launch options say nothing.
+- The same install, whose data stays: the same program, also by another path, or the very same file moved within its drive (the old path is
+  gone, and inode, size and date are the same). The same name, size and date aren't enough (two games may ship one
+  engine), and neither is being in the shortcut's own prefix: it's the shortcut's, whatever it opens.
+- Programs that share the prefix also share its folders. A settings file as the program before left it is still that
+  program's: not detected, offered to a profile or written for the new one until something rewrites it. The same holds
+  on the way back.
 - Kept with the shortcut whatever it opens: its original launch options.
 
 ## 5. Limits
 
 - Unity's native `prefs` file (a format of its own) and games inside Heroic, Lutris or Flatpak, whose prefix Steam
   doesn't manage. Numeric levels without a known scale stay manual.
+- A store's installer and the store it installs are two programs: what was applied before the shortcut was pointed at
+  the store waits with the installer. So does a shortcut's game moved to another drive.
+- A folder replaced by another real one at the same path (no link), as when Steam reinstalls a game, is the game's.
 - An updated program with another file name (`Game-1.0.AppImage`, `Game-1.1.AppImage`) counts as another program: its
   data waits in the box of the old one.
 - After moving a shortcut's game to another folder, its copies refuse to go back to the old one.

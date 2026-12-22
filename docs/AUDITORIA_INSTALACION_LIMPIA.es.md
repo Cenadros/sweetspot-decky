@@ -131,7 +131,7 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 
 ## U4 · Juegos nativos y externos (22-dic-2026)
 
-**Método.** Diseño previo en docs/design/u4, 64 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
+**Método.** Diseño previo en docs/design/u4, 85 pruebas nuevas con títulos ficticios (`tests/test_installs.py`) y simulación completa de instalación limpia. Diablo IV y Forza aparecen solo como regresiones, con archivos inventados. No se instaló nada ni se leyeron ni tocaron juegos o datos reales. Ninguna medición física.
 
 **Cobertura frente a 00** (los mismos nueve escenarios sintéticos, no una muestra de Steam; igual en Ally X y Deck LCD simuladas):
 
@@ -148,6 +148,8 @@ Limitaciones: la detección de plantillas es por palabras del nombre del archivo
 
 La versión siguiente (c1c802d) también falló, en la revisión del propietario y en una segunda independiente: si la carpeta de un juego se sustituía por un enlace a la de otro, Restaurar sobrescribía el otro; si un acceso directo pasaba a abrir otro programa, sus copias antiguas seguían disponibles y modificaban el juego anterior, y la cola y la propuesta de IA pasaban al nuevo; el nombre de un motor (`love`, `dosbox`) llevaba a su carpeta compartida. Además, una prueba tomaba una copia cualquiera y fallaba según el orden del directorio (CI con Python 3.14).
 
-Solución: cada copia registra a qué carpeta llevaba y un único control la comprueba antes de cualquier escritura; los datos de un acceso directo pertenecen al programa que abre y se guardan aparte, enteros, cuando cambia. Once pruebas fallan sobre c1c802d. Se comprobó quitando las protecciones una a una: todas menos una hacen fallar alguna prueba, y esa está cubierta por otra comprobación posterior.
+Solución: cada copia registra a qué carpeta llevaba y un único control la comprueba antes de cualquier escritura; los datos de un acceso directo pertenecen al programa que abre y se guardan aparte, enteros, cuando cambia.
+
+La revisión de esa solución (a06ae47) encontró dos inferencias sin prueba: bastaba con que la carpeta enlazada se llamara igual, y con que el programa nuevo estuviera en el prefijo del acceso directo. Ahora la continuidad se demuestra con los mismos inodos o con un contenido que SweetSpot conoce, y el prefijo no prueba nada: lo que dejó en él el programa anterior sigue siendo suyo hasta que algo lo reescribe. Una tercera revisión independiente de ese cambio, antes de subirlo, reprodujo doce casos más, corregidos con su prueba: un juego de Windows con el prefijo en duda pasaba por nativo, un AppImage suelto bloqueaba las bibliotecas enlazadas, mover un juego a otra biblioteca desde Steam lo dejaba en espera, un archivo detectado al cerrar cruzaba de programa y el disco lleno impedía abrir el panel. Diecinueve pruebas fallan sobre a06ae47.
 
 **Pendiente de hardware.** Un juego nativo real y uno añadido a mano: detección, detección de juego abierto por `SteamGameId`, persistencia al reiniciar y restauración. El perfil de Diablo IV (Battle.net) exige ahora encontrar `Diablo IV.exe` en su prefijo, sin comprobar en la consola.
