@@ -9,7 +9,7 @@
       "GE-Proton10-34",
       "proton_experimental"
     ],
-    "reason": "Verificado en tu Ally X (14-dic-2026): con Proton 11 el juego se cerraba al cargar tras elegir personaje; con Proton Hotfix funciona.",
+    "reason": "Comprobado en una ROG Ally X de pruebas (14-dic-2026): con Proton 11 el juego se cerraba al cargar tras elegir personaje; con Proton Hotfix funciona.",
     "known_issues": [
       "Requiere conexión y cuenta Battle.net vinculada",
       "Tirones al cargar zonas nuevas por memoria de vídeo; Ultra no recomendado",
@@ -1549,7 +1549,7 @@
   "config_location": {
     "path": "{user}/Documents/Diablo IV/LocalPrefs.txt",
     "format": "kv",
-    "notes": "Formato Clave \"valor\". Verificado en este equipo."
+    "notes": "Formato Clave \"valor\". Comprobado en una ROG Ally X de pruebas."
   },
   "adapter_verified": true,
   "confidence": "alta",
@@ -1630,12 +1630,10 @@
   "mapping_verified": "Escalas comprobadas en el menú del juego el 14-dic-2026 (v3.3.0).",
   "i18n": {
     "en": {
-      "Verificado en tu Ally X (14-dic-2026): con Proton 11 el juego se cerraba al cargar tras elegir personaje; con Proton Hotfix funciona.": "Verified on your Ally X (14-Dec-2026): with Proton 11 the game crashed while loading after choosing a character; with Proton Hotfix it works.",
       "Requiere conexión y cuenta Battle.net vinculada": "Requires a connection and a linked Battle.net account",
       "Tirones al cargar zonas nuevas por memoria de vídeo; Ultra no recomendado": "Stutter when loading new zones due to video memory; Ultra not recommended",
       "FSR 4.1 (Temporada 15) no está soportado oficialmente en APUs RDNA3; usar FSR 2/3": "FSR 4.1 (Season 15) is not officially supported on RDNA3 APUs; use FSR 2/3",
       "No se requieren opciones con Proton Hotfix.": "No options required with Proton Hotfix.",
-      "Formato Clave \"valor\". Verificado en este equipo.": "Key \"value\" format. Verified on this device.",
       "Escalas comprobadas en el menú del juego el 14-dic-2026 (v3.3.0).": "Scales checked in the game menu on 14-Dec-2026 (v3.3.0).",
       "alta": "high",
       "Preajuste Bajo con FSR Rendimiento y 40 fps; extrapolado de la guía ASUS (Ally Z1E en modo Performance ~60 fps con FSR Equilibrado).": "Low preset with FSR Performance and 40 fps; extrapolated from the ASUS guide (Ally Z1E in Performance mode ~60 fps with FSR Balanced).",
@@ -1686,7 +1684,20 @@
       "FSR Equilibrado": "FSR Balanced",
       "Preajuste Bajo con FSR Rendimiento sin límite y VRR; ~80-90 fps en mazmorras estimados, ciudades limitadas por CPU.": "Low preset with FSR Performance, unlimited, with VRR; ~80-90 fps estimated in dungeons, towns CPU-limited.",
       "Preajuste Alto (nunca Ultra) con FSR Calidad, limitado a 45 fps; extrapolado del Ally Z1E.": "High preset (never Ultra) with FSR Quality, capped to 45 fps; extrapolated from the Ally Z1E.",
-      "FSR Calidad": "FSR Quality"
+      "FSR Calidad": "FSR Quality",
+      "Comprobado en una ROG Ally X de pruebas (14-dic-2026): con Proton 11 el juego se cerraba al cargar tras elegir personaje; con Proton Hotfix funciona.": "Checked on a test ROG Ally X (14-Dec-2026): with Proton 11 the game crashed while loading after picking a character; with Proton Hotfix it works.",
+      "Formato Clave \"valor\". Comprobado en una ROG Ally X de pruebas.": "Key \"value\" format. Checked on a test ROG Ally X."
     }
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware",
+      "edition",
+      "adapter_test"
+    ],
+    "adapter_checked": true,
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }

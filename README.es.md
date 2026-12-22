@@ -46,9 +46,14 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
 
 - **Gráficos óptimos para cada juego**: una tabla con cada ajuste como lo tienes y su valor óptimo para tu consola.
   «Optimizar» los escribe en el archivo de configuración del propio juego, tras guardar una copia; «Restaurar mis
-  ajustes» devuelve los tuyos. Los juegos sin perfil incluido se aprenden en la consola, y «Investigar este juego»
-  puede preparar uno con Claude (opcional; necesita [Claude Code](https://claude.com/claude-code) instalado y con la
-  sesión iniciada en la consola). Si el juego está abierto, los gráficos se escriben al cerrarlo.
+  ajustes» devuelve los tuyos. Los juegos sin perfil incluido se aprenden en la consola. Si el juego está abierto, los
+  gráficos se escriben al cerrarlo.
+- **Investigación con IA (experimental, desactivada de serie; aún no está en el panel)**: cuando llegue su control en
+  Ajustes avanzados (su diseño espera aprobación), podrás activar una investigación opcional que pregunta a tu propio
+  [Claude Code](https://claude.com/claude-code) qué significan los ajustes gráficos de un juego. Hasta entonces sigue
+  desactivada. Solo se ejecuta cuando la pides en un juego, y su propuesta pasa por las mismas comprobaciones y el
+  mismo «Optimizar» que cualquier otra. SweetSpot funciona igual sin ella, sin Claude y sin internet. Ver
+  [Privacidad](#privacidad).
 - **Prioridad y objetivo de FPS, por juego**: Batería (mínimos vatios), Equilibrado (buena imagen, gasto moderado) o
   Calidad (máxima imagen), con FPS automáticos (40 en Batería, 60 en las demás) o cualquier objetivo de 20 a la frecuencia de la pantalla.
 - **Límites de potencia y de FPS** guardados en los ajustes de rendimiento por juego de Steam. En la Steam Deck la
@@ -152,13 +157,26 @@ Al arrancar como root, SweetSpot:
 SweetSpot no envía datos tuyos a ningún sitio. Solo consulta:
 
 - **ProtonDB** (`protondb.com`), para la valoración de compatibilidad de cada juego;
-- el **manifiesto de Ludusavi** (GitHub), para saber dónde guarda cada juego su configuración;
 - las **versiones de GitHub**, al arrancar SweetSpot o cuando lo compruebas, para avisarte de versiones nuevas de SweetSpot. Solo
   lee la lista de versiones; puedes apagarlo con «Avisar de versiones nuevas» en «Tus juegos».
 
-«Investigar este juego» es opcional y solo se ejecuta cuando lo pulsas: usa tu propio Claude Code (instalado en la
-consola) en un modo seguro limitado a buscar en la web, y solo envía el nombre del juego, su motor y los nombres de
-sus ajustes gráficos, nunca tus archivos ni rutas.
+Dónde guarda cada juego sus ajustes sale de un índice del [manifiesto de Ludusavi](https://github.com/mtkennerly/ludusavi-manifest)
+(licencia MIT) que se incluye en el paquete al crearlo: SweetSpot no lo descarga. Sin él SweetSpot sigue funcionando
+y encuentra el archivo de ajustes de menos juegos.
+
+La **investigación con IA** es experimental y está desactivada. Su control en Ajustes avanzados aún no está en el
+panel; cuando llegue, la activarás tras un aviso de lo que envía. Activarla no envía nada. Solo se ejecuta cuando la
+pides en un juego, de uno en uno, después de recorrer la lista completa de lo que se enviará, valor por valor; si los ajustes del juego cambian entre
+tanto, no se envía nada. Tu propio Claude Code (instalado y con la sesión iniciada en la consola, en un modo seguro
+limitado a buscar en la web, en una carpeta vacía) recibe el nombre y el motor del juego, el modelo de consola y solo
+los ajustes gráficos que SweetSpot reconoce, por su nombre corto y con valores simples: números, sí/no, números del registro, o una palabra solo si es una opción
+gráfica conocida (como «High») o una que lista un perfil comprobado del juego. Se
+dejan fuera los que parecen nombres, cuentas, correos, direcciones IP, rutas o identificadores, y el texto libre;
+SweetSpot no envía tu cuenta de Steam, tus partidas guardadas, el historial ni las mediciones. Claude Code puede añadir
+datos propios. Lo recibe Anthropic con tu cuenta de Claude y sus condiciones, y gasta cuota de tu plan (o se cobra a
+tu clave de API). Desactivarla detiene una investigación en curso y descarta su respuesta; puedes borrar las
+propuestas que guardó, y vuelve el perfil tuyo que una hubiera sustituido. El archivo oculto `ia_local` de versiones
+de desarrollo ya no la activa.
 
 ## Desarrollo
 

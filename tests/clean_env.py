@@ -211,25 +211,377 @@ async def one(p, name, files, decoys):
     return out
 
 
+class FakeProvider:
+    """Stands in for Claude Code: records each request it started, answers a fixed proposal. Never a process or the
+    network. `hold`: an Event the answer waits for; `stubborn`: seconds it keeps going after being stopped."""
+    id, name = "claude_code", "Claude Code"
+
+    def __init__(self, installed=True, hold=None, stubborn=0.0):
+        self.installed, self.hold, self.stubborn, self.requests = installed, hold, stubborn, []
+
+    def available(self, home):
+        return self.installed
+
+    def run(self, request, home, gate):
+        gate.unless_stopped(lambda: self.requests.append(request))
+        while self.hold is not None and not self.hold.wait(0.02):
+            if gate.stopped:
+                time.sleep(self.stubborn)
+                raise RuntimeError("stopped")
+        label = request["settings"][0]["label"]
+        return {"confidence": "media", "sources": ["https://example.invalid/guide"],
+                "presets": {g: {"changes": [{"key": label, "value": "Low", "label": "Sombras", "text": "Bajo"},
+                                            {"key": "NotSent", "value": "1"}],
+                                "summary": "s", "tdp_w": 12, "target_fps": 60}
+                            for g in ("bateria", "equilibrado", "calidad")}}
+
+
 async def research_gate(p):
-    """The INI game with Claude Code present: without and with the hidden ia_local marker."""
-    a = IDS["INI"]
-    m.RESEARCH_LOCAL.parent.mkdir(parents=True, exist_ok=True)
-    m.RESEARCH_LOCAL.touch()
-    no_claude = (await p.get_game(a))["research"]["available"]
-    m.RESEARCH_LOCAL.unlink()
-    m.research.claude_bin = lambda home: "/mock/claude"
+    """The optional AI research (U3): consent, the request, every race between starting, cancelling and revoking, and
+    the proposals on disk. A fake provider, temporary files, no network."""
+    import threading
+    a, other = IDS["INI"], IDS["JSON"]
+    ai = m.aiprovider
+    real, real_read, real_emit = dict(ai.PROVIDERS), m._read_values, m.decky.emit
+    f = FILES["INI"]
+    out, events = {}, []
+
+    async def emit(*args):
+        events.append(args)
+
+    def last_event():
+        return json.loads(events[-1][3]) if events else {}
+
+    async def look(tag):
+        g = await p.get_game(a)
+        st = await p.get_research_settings()
+        out[tag] = {"available": g["research"]["available"], "enabled": st["enabled"],
+                    "provider_available": st["provider_available"], "legacy_marker": st["legacy_marker"],
+                    "can_apply_graphics": g["can_apply_graphics"],
+                    "graphics": ((g.get("eval") or {}).get("caps") or {}).get("graphics", {}).get("status")}
+
+    async def until(cond, secs=5.0):
+        t0 = time.monotonic()
+        while not cond():
+            if time.monotonic() - t0 > secs:
+                raise TimeoutError("condition not reached")
+            await asyncio.sleep(0.01)
+
+    async def settle():  # every research task has ended
+        tasks = [j["task"] for j in p._jobs().values() if j.get("task")]
+        if tasks:
+            await asyncio.wait(tasks, timeout=10)
+
+    def blocking_read():
+        entered, release = threading.Event(), threading.Event()
+
+        def read(appid, spec):
+            entered.set()
+            release.wait(10)
+            return real_read(appid, spec)
+        m._read_values = read
+        return entered, release
+
+    async def preview():
+        pv = await p.research_preview(a, "INI")
+        return pv["digest"]
+
+    profiles = m.USER_PROFILES_DIR
+    m.decky.emit = emit
     try:
-        without = (await p.get_game(a))["research"]["available"]
+        ai.PROVIDERS["claude_code"] = FakeProvider(installed=False)
+        await look("absent")
+        out["absent_run"] = (await p.research_game(a, "INI", "x")).get("code")
+
+        # The development builds' hidden file: noted, never consent (with or without Claude Code)
         m.RESEARCH_LOCAL.parent.mkdir(parents=True, exist_ok=True)
         m.RESEARCH_LOCAL.touch()
-        try:
-            marker = (await p.get_game(a))["research"]["available"]
-        finally:
-            m.RESEARCH_LOCAL.unlink()
+        await look("marker_no_claude")
+        fake = FakeProvider()
+        ai.PROVIDERS["claude_code"] = fake
+        await look("marker_with_claude")
+        out["marker_run"] = (await p.research_game(a, "INI", "x")).get("code")
+        m.RESEARCH_LOCAL.unlink()
+        await look("claude_no_consent")
+        out["no_consent_run"] = (await p.research_game(a, "INI", "x")).get("code")
+        out["stale_grant"] = (await p.set_research(True, ai.CONSENT_VERSION - 1)).get("code")
+        await look("after_stale_grant")
+
+        # Granted: nothing is sent until a game is researched
+        blocked0, file0 = len(BLOCKED), sha(f)
+        out["grant"] = (await p.set_research(True, ai.CONSENT_VERSION))["enabled"]
+        out["grant_sent_nothing"] = not fake.requests and len(BLOCKED) == blocked0
+        await look("granted")
+
+        # The preview is the request: same data, nothing asked
+        pv = await p.research_preview(a, "INI")
+        out["preview"] = {"ok": pv["ok"], "sent": pv["sent"], "removed": pv["removed"], "asked": len(fake.requests),
+                          "keys": sorted(pv["request"])}
+        out["without_preview"] = (await p.research_game(a, "INI")).get("code")
+        r = await p.research_game(a, "INI", pv["digest"])
+        await settle()
+        req = fake.requests[-1]
+        prompt = m.research.prompt_for(req)
+        out["granted_run"] = r.get("ok")
+        out["request_is_preview"] = req == pv["request"]
+        out["prompt_private"] = any(x in prompt for x in (str(t.TMP), "/home/", "steamuser", "compatdata"))
+        out["granted_result"] = {k: last_event().get(k) for k in ("ok", "presets", "dropped")}
+        prof = json.loads((profiles / f"{a}.json").read_text())
+        out["proposal"] = {"adapter_verified": prof["adapter_verified"], "provenance": prof.get("provenance"),
+                           "research": bool(prof.get("research"))}
+        out["proposal_applied_nothing"] = sha(f) == file0 and not (m._get_last(a) or {}).get("preset")
+        await look("with_proposal")
+        out["runs_counted"] = (await p.get_research_settings())["runs"]
+        (profiles / f"{a}.json").unlink()
+
+        # The file changed after the preview: refused, nothing sent
+        digest = await preview()
+        f.write_text(f.read_text().replace("ShadowQuality=High", "ShadowQuality=Low"))
+        n0 = len(fake.requests)
+        out["changed_after_preview"] = {"code": (await p.research_game(a, "INI", digest)).get("code"),
+                                        "asked": len(fake.requests) - n0}
+        f.write_text(f.read_text().replace("ShadowQuality=Low", "ShadowQuality=High"))
+
+        async def race(name, act):
+            """Start a research held while reading the file, act, then let the read finish."""
+            digest = await preview()
+            n0 = len(fake.requests)
+            entered, release = blocking_read()
+            try:
+                task = asyncio.ensure_future(p.research_game(a, "INI", digest))
+                await until(entered.is_set)
+                extra = await act()
+            finally:
+                release.set()
+                m._read_values = real_read
+            r = await task
+            await settle()
+            out[name] = {"code": r.get("code"), "ok": r.get("ok"), "asked": len(fake.requests) - n0,
+                         "slots": len(p._jobs()), "saved": (profiles / f"{a}.json").exists(), **(extra or {})}
+
+        async def second():  # two requests in the same window: only one slot
+            return {"same_game": (await p.research_game(a, "INI", "x")).get("code"),
+                    "other_game": (await p.research_game(other, "JSON", "x")).get("code")}
+        await race("double_request", second)
+        await settle()
+        (profiles / f"{a}.json").unlink(missing_ok=True)
+
+        async def revoke():
+            off = await p.set_research(False)
+            return {"enabled_after": off["enabled"]}
+        await race("revoked_while_preparing", revoke)
+
+        async def revoke_regrant():  # turned off and on again: the old request stays invalid
+            await p.set_research(False)
+            await p.set_research(True, ai.CONSENT_VERSION)
+            return {}
+        await p.set_research(True, ai.CONSENT_VERSION)
+        await race("regranted_while_preparing", revoke_regrant)
+
+        async def cancel():
+            return {"cancel": (await p.cancel_research(a))["ok"]}
+        await race("cancelled_while_preparing", cancel)
+
+        async def running(name, act, provider):
+            ai.PROVIDERS["claude_code"] = provider
+            await p.set_research(True, ai.CONSENT_VERSION)
+            r = await p.research_game(a, "INI", await preview())
+            await until(lambda: provider.requests)
+            extra = await act()
+            provider.hold.set()
+            await settle()
+            out[name] = {"start": r.get("ok"), "event": last_event().get("code"), "slots": len(p._jobs()),
+                         "saved": (profiles / f"{a}.json").exists(), **(extra or {})}
+
+        async def cancel_running():
+            return {"cancel": (await p.cancel_research(a))["ok"], "slots_after_cancel": len(p._jobs())}
+        await running("cancelled_while_running", cancel_running, FakeProvider(hold=threading.Event()))
+
+        async def revoke_running():
+            off = await p.set_research(False)
+            return {"enabled_after": off["enabled"], "running_after": off["running"]}
+        await running("revoked_while_running", revoke_running, FakeProvider(hold=threading.Event()))
+
+        async def regrant_elsewhere():  # the consent file changed under it (revoked and given again): not saved
+            await asyncio.to_thread(ai.revoke, m.RESEARCH_CONSENT)
+            await asyncio.to_thread(ai.grant, m.RESEARCH_CONSENT, ai.CONSENT_VERSION)
+            return {}
+        await running("regranted_while_running", regrant_elsewhere, FakeProvider(hold=threading.Event()))
+
+        # A provider slow to stop keeps the slot until its thread ends: no second research meanwhile
+        stubborn = FakeProvider(hold=threading.Event(), stubborn=0.5)
+        ai.PROVIDERS["claude_code"] = stubborn
+        await p.set_research(True, ai.CONSENT_VERSION)
+        await p.research_game(a, "INI", await preview())
+        await until(lambda: stubborn.requests)
+        cancel_task = asyncio.ensure_future(p.cancel_research(a))
+        await asyncio.sleep(0.1)
+        during = (await p.research_game(other, "JSON", "x")).get("code")
+        await cancel_task
+        out["slow_provider"] = {"busy_while_stopping": during, "slots_after": len(p._jobs()),
+                                "event": last_event().get("code")}
+        stubborn.hold.set()
+
+        # Cancelled or revoked right after starting, with no pause: the task never ran its body, the slot is freed
+        immediate = FakeProvider(hold=threading.Event())
+        ai.PROVIDERS["claude_code"] = immediate
+        for name, stop in (("cancelled_at_once", lambda: p.cancel_research(a)),
+                           ("revoked_at_once", lambda: p.set_research(False))):
+            await p.set_research(True, ai.CONSENT_VERSION)
+            start = await p.research_game(a, "INI", await preview())
+            await stop()
+            out[name] = {"start": start.get("ok"), "slots": len(p._jobs()), "asked": len(immediate.requests),
+                         "next_game": (await p.research_game(other, "JSON", "x")).get("code"),
+                         "event": last_event().get("code")}
+            await settle()
+        immediate.hold.set()
+        await p.set_research(True, ai.CONSENT_VERSION)
+
+        # Deleting and discarding refuse while a research runs
+        held = FakeProvider(hold=threading.Event())
+        ai.PROVIDERS["claude_code"] = held
+        await p.research_game(a, "INI", await preview())
+        await until(lambda: held.requests)
+        out["while_running"] = {"delete": (await p.delete_research_results()).get("code"),
+                                "discard": (await p.discard_research(a)).get("code")}
+        await p.cancel_research(a)
+        held.hold.set()
+
+        await p.set_research(False)
+        await look("revoked")
+        out["revoked_run"] = (await p.research_game(a, "INI", "x")).get("code")
     finally:
-        m.research.claude_bin = lambda home: None
-    return {"marker_no_claude": no_claude, "claude_no_marker": without, "claude_with_marker": marker}
+        m.decky.emit = real_emit
+        m._read_values = real_read
+        ai.PROVIDERS.clear()
+        ai.PROVIDERS.update(real)
+        m.RESEARCH_LOCAL.unlink(missing_ok=True)
+        m.RESEARCH_CONSENT.unlink(missing_ok=True)
+    out["store"] = await research_store(p)
+    return out
+
+
+async def research_store(p):
+    """AI proposals on disk: saving keeps the player's own profile, deleting and discarding put it back."""
+    d = m.USER_PROFILES_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    for x in d.iterdir():
+        x.unlink()
+    out = {}
+    ai_prof = lambda a: json.dumps({"appid": a, "research": {"at": "x"}, "presets": {}})  # noqa: E731
+    own = lambda a, tag: json.dumps({"appid": a, "presets": {}, "mine": tag})  # noqa: E731
+
+    # Saving twice in the same second over the player's own profile: two copies, none overwritten
+    (d / "71.json").write_text(own(71, "first"))
+    m._research_store(71, {"appid": 71, "research": {"at": "1"}})
+    m._research_store(71, {"appid": 71, "research": {"at": "2"}})
+    baks = sorted(x.name for x in d.glob("71.*.bak"))
+    out["same_second"] = {"copies": len(baks), "own_kept": any(json.loads((d / b).read_text()).get("mine") == "first"
+                                                                for b in baks)}
+    # A failed write leaves the previous profile as it was
+    real_dumps = m.json.dumps
+    m.json.dumps = lambda *a, **k: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+    try:
+        m._research_store(71, {"appid": 71, "research": {"at": "3"}})
+        out["failed_write"] = "no error"
+    except OSError:
+        out["failed_write"] = json.loads((d / "71.json").read_text())["research"]["at"]
+    finally:
+        m.json.dumps = real_dumps
+    out["no_temp_left"] = not list(d.glob(".*.tmp"))
+    # Discard brings back the newest of the player's own
+    r = await p.discard_research(71)
+    out["discard"] = {"ok": r["ok"], "restored_own": r["restored_own"],
+                      "now": json.loads((d / "71.json").read_text()).get("mine"),
+                      "ai_copies_left": sum(1 for x in d.glob("71.*.bak") if m._is_ai(x)),
+                      "again": (await p.discard_research(71)).get("code")}
+    for x in d.iterdir():
+        x.unlink()
+
+    # Delete and discard at the same time (Codex review of af8f6e8): delete paused right after reading that the profile
+    # is the AI's. The panel's calls exclude each other, and research too ...
+    import threading
+    real_backups = m._profile_backups
+
+    def paused(entered, release):
+        first = []
+
+        def backups(appid):
+            if not first:
+                first.append(1)
+                entered.set()
+                release.wait(10)
+            return real_backups(appid)
+        return backups
+
+    def setup():
+        for x in d.iterdir():
+            x.unlink()
+        (d / "1.json").write_text(own(1, "mine"))
+        m._research_store(1, {"appid": 1, "research": {"at": "x"}, "presets": {}})
+
+    setup()
+    entered, release = threading.Event(), threading.Event()
+    m._profile_backups = paused(entered, release)
+    try:
+        task = asyncio.ensure_future(p.delete_research_results())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        during = {"discard": (await p.discard_research(1)).get("code"),
+                  "delete": (await p.delete_research_results()).get("code"),
+                  "research": (await p.research_game(1, "x", "x")).get("code")}
+    finally:
+        release.set()
+        m._profile_backups = real_backups
+    r = await task
+    out["concurrent_calls"] = {**during, "delete_ok": r["ok"], "restored": r["restored"],
+                               "profile": json.loads((d / "1.json").read_text()).get("mine")}
+    # ... and underneath, the two cleanups themselves are serialised: the second decides on what the first left
+    setup()
+    entered, release = threading.Event(), threading.Event()
+    m._profile_backups = paused(entered, release)
+    results = {}
+    try:
+        t1 = threading.Thread(target=lambda: results.setdefault("delete", m._research_cleanup(1, False)))
+        t2 = threading.Thread(target=lambda: results.setdefault("discard", m._research_cleanup(1, True)))
+        t1.start()
+        entered.wait(10)
+        t2.start()
+        t2.join(0.3)
+        waited = t2.is_alive()
+    finally:
+        release.set()
+        m._profile_backups = real_backups
+    t1.join(10)
+    t2.join(10)
+    out["concurrent_cleanups"] = {"second_waited": waited, "delete": results["delete"], "discard": results["discard"],
+                                  "profile": json.loads((d / "1.json").read_text()).get("mine")
+                                  if (d / "1.json").exists() else None}
+    for x in d.iterdir():
+        x.unlink()
+
+    # The mix: an AI proposal over an own copy, an AI copy alone, an own profile, an AI proposal alone, an unreadable copy
+    (d / "1.json").write_text(ai_prof(1))
+    (d / "1.20261221-090000.bak").write_text(own(1, "one"))
+    (d / "2.20261221-090000.bak").write_text(ai_prof(2))
+    (d / "3.json").write_text(own(3, "three"))
+    (d / "4.json").write_text(ai_prof(4))
+    (d / "5.20261221-090000.bak").write_text("{broken")
+    st = await p.get_research_settings()
+    r = await p.delete_research_results()
+    out["delete"] = {**r, "counted_before": st["proposals"], "files": sorted(x.name for x in d.iterdir()),
+                     "one_is_own": json.loads((d / "1.json").read_text()).get("mine") if (d / "1.json").exists() else None}
+    # A folder it can't write: reported, nothing lost
+    (d / "6.json").write_text(ai_prof(6))
+    d.chmod(0o555)
+    try:
+        r = await p.delete_research_results()
+        out["delete_unwritable"] = {"ok": r["ok"], "failed": r["failed"], "kept": (d / "6.json").exists()}
+    finally:
+        d.chmod(0o755)
+    for x in d.iterdir():
+        x.unlink()
+    return out
 
 
 def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False):
@@ -1888,6 +2240,7 @@ async def run():
     for _ in range(2 if VARIANT == "history" else 1):
         res["runs"].append({name: await one(p, name, FILES, decoys if name == "Decoy" else {}) for name in CASES})
     res["research"] = await research_gate(p)
+    res["install_info"] = await p.get_install_info()
     res["sessions"] = await sessions(p)
     res["partial"] = await partial(p)
     res["legacy_template"] = await legacy_template(p)

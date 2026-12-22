@@ -49,7 +49,7 @@ Each capability is evaluated on its own; one missing never hides or blocks the o
 | **Temperature** | — | measured |
 | **GPU use** | — | measured |
 | **Compatibility** | — | ProtonDB and crash history |
-| **Research** | — | optional, off by default (U3); never needed by the others |
+| **Research** | — | optional, experimental, off by default; only with the player's consent and a provider installed (U3, `advisor/aiprovider.py`); never needed by the others |
 
 The six measurements are independent: "measuring is available" means at least one of them is, and the panel shows
 only the metrics that are valid for this game and device. Which metric counts for which decision is U2 and block 01.

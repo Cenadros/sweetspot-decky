@@ -123,5 +123,14 @@
       "El motor está limitado a 60 fps; este preset asegura 60 fps sin caídas. Para 120 fps haría falta ZPatch (no oficial).": "The engine is capped at 60 fps; this preset ensures 60 fps without drops. 120 fps would require ZPatch (unofficial).",
       "Máxima calidad (Ultra) a 1080p; debería mantener 60 fps en el Ally X, así que no hace falta bajar a 45.": "Maximum quality (Ultra) at 1080p; it should hold 60 fps on the Ally X, so there's no need to drop to 45."
     }
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware"
+    ],
+    "adapter_checked": false,
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }

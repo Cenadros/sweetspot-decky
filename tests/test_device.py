@@ -13,7 +13,9 @@ import types
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "py_modules"))
+# SWEETSPOT_PLUGIN_DIR: run an unpacked package instead of the clone (tests/test_package.py: the zip as installed)
+PLUGIN = Path(os.environ.get("SWEETSPOT_PLUGIN_DIR") or REPO)
+sys.path.insert(0, str(PLUGIN / "py_modules"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fixtures  # noqa: E402
@@ -309,7 +311,8 @@ def import_main():
         def __getattr__(self, _):
             return lambda *a, **k: None
     stub.logger = Log()
-    stub.DECKY_PLUGIN_DIR = str(REPO)
+    plugin = PLUGIN
+    stub.DECKY_PLUGIN_DIR = str(plugin)
     for k in ("SETTINGS", "RUNTIME", "LOG"):
         d = TMP / "decky" / k.lower()
         d.mkdir(parents=True, exist_ok=True)
@@ -322,8 +325,11 @@ def import_main():
         pass
     stub.emit = emit
     sys.modules["decky"] = stub
-    sys.path.insert(0, str(REPO))
+    sys.path.insert(0, str(plugin))
     import main
+    import advisor
+    for mod in (main, advisor):  # the backend and every module it imports come from the same place
+        assert Path(mod.__file__).resolve().is_relative_to(plugin.resolve()), mod.__file__
     return main
 
 

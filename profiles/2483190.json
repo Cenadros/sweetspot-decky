@@ -1452,5 +1452,15 @@
       "45 (ponlo en el menú de rendimiento de Steam)": "45 (set it in Steam's performance menu)",
       "Calidad de las sombras: Alta": "Shadow quality: High"
     }
+  },
+  "provenance": {
+    "source": "bundled",
+    "device": "rog_ally_x",
+    "scope": [
+      "hardware",
+      "adapter_test"
+    ],
+    "adapter_checked": true,
+    "note": "Made and checked by the plugin's maintainers on their test devices; not a measurement of yours."
   }
 }
