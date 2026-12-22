@@ -7,6 +7,9 @@
 export type Use = { ok: boolean; why: string | null; confidence?: string | null; attributed?: boolean };
 export type Ev = { observation: boolean; fps: Use; power: Use; graphics: Use };
 
+/** performance.py's verdict on a session. */
+export type PerfState = "met" | "reached" | "unstable" | "below" | "unknown";
+
 /** A history item from get_sessions (a recorded session or an unexpected close). */
 export type MeasureItem = {
   kind: "ses" | "crash";
@@ -20,7 +23,8 @@ export type MeasureItem = {
   fps_n?: number;
   apu_n?: number;
   tgt?: number | null;
-  reached?: boolean | null;
+  reached?: boolean | null; // held, smoothness included; null: can't be said
+  perf?: { state: PerfState; reasons?: string[] } | null;
   legacy?: boolean;
   mixed?: boolean;
   ev?: Ev;
@@ -96,6 +100,7 @@ export function rowWarn(h: MeasureItem): RowWarn {
   if (!ev) return null;
   if (!ev.fps.ok) return { key: "m3.row.history", vars: { why: reasonKey(ev.fps.why, h.legacy) ?? "" } };
   if (h.reached === false && h.tgt) return { key: "m3.row.miss", vars: { fps: h.fps ?? 0, tgt: h.tgt } }; // the reading, unrounded: the margin is exact
+  if (h.perf?.state === "unstable" && h.tgt) return { key: "m3.row.unstable", vars: { fps: h.fps ?? 0, tgt: h.tgt } };
   const pw = ev.power.why;
   if (!ev.power.ok && h.w != null && pw && !GAME_WIDE.has(pw) && !(pw === "changed:unknown" && h.legacy))
     return { key: "m3.row.power", vars: { why: reasonKey(pw, h.legacy) ?? "" } };
@@ -120,10 +125,36 @@ export function useLines(h: MeasureItem): UseLine[] {
   ];
 }
 
-/** The summary's verdict on the target: every session, some of them, or none reached it. */
-export function reachTone(reached: number, n: number): "ok" | "some" | "none" {
-  if (n > 0 && reached >= n) return "ok";
-  return reached > 0 ? "some" : "none";
+export type Tone = "ok" | "warn" | "no";
+
+/** A session's verdict on the target, for its detail. "Reached" is only said of one that held it smoothly; a median at
+ * the target with drops, or with nothing to tell how smooth it was, says that. */
+export function heldLine(h: MeasureItem): { tone: Tone; key: string } | null {
+  if (!h.tgt || h.fps == null) return null;
+  switch (h.perf?.state) {
+    case "met": return { tone: "ok", key: "m3.v.reached" };
+    case "below": return { tone: "warn", key: "m3.v.missed" };
+    case "unstable": return { tone: "warn", key: "m3.v.unstable" };
+    case "reached": return { tone: "no", key: "m3.v.median" };
+    default: return { tone: "no", key: "m3.v.unsure" };
+  }
+}
+
+export type Held = { tone: Tone; key: string; parts: { key: string; k: number }[] };
+/** The summary's verdict: all of them held it, none reached it, or how many of each. Sessions nothing can be said of are
+ * counted as such, never as reached nor as missed. */
+export function heldSummary(states: Partial<Record<PerfState, number>> | null | undefined, n: number): Held {
+  const c = (s: PerfState) => states?.[s] ?? 0;
+  if (n > 0 && c("met") >= n) return { tone: "ok", key: "m3.reach.ok", parts: [] };
+  if (n > 0 && c("below") >= n) return { tone: "warn", key: "m3.reach.none", parts: [] };
+  const known = c("met") + c("below") + c("unstable");
+  const parts = [
+    { key: "m3.reach.p.met", k: c("met") },
+    { key: "m3.reach.p.below", k: c("below") },
+    { key: "m3.reach.p.unstable", k: c("unstable") },
+    { key: "m3.reach.p.unsure", k: Math.max(0, n - known) },
+  ].filter((p) => p.k > 0);
+  return { tone: c("below") + c("unstable") > 0 ? "warn" : "no", key: "m3.reach.mix", parts };
 }
 
 /** Why there is no comparison to show, from the sessions of the group (history items at this target): no watts,

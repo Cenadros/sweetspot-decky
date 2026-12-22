@@ -40,7 +40,7 @@ import {
   pdcWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
-import { LabResult, fpsWindows } from "./lab";
+import { LabResult, readFps } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
@@ -152,7 +152,7 @@ interface GameInfo {
       ai?: boolean }[]
   >;
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
-  tune?: Record<string, { dir?: "up" | "down" | "undo"; note?: { kind: "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
+  tune?: Record<string, { dir?: "up" | "down" | "undo" | "back"; note?: { kind: "cause_pending" | "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
   /** The in-game FPS warning of the session still open (main.py, _live_warnings) */
   live?: { kind: "fps"; avg: number; target: number; fps: number | null; near?: number | null; nolimit: boolean } | null;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
@@ -276,7 +276,7 @@ const learnedListeners = new Set<(appid: number) => void>();
 const getCrashes = callable<[appid: number], Crashes>("get_crashes");
 type LiveWarn = { kind: string; title: string; body: string };
 const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("live_check");
-const addFps = callable<[appid: number, avg: number, low: number, n: number], boolean>("add_fps");
+const addFps = callable<[appid: number, avg: number, low: number, n: number, source: string], boolean>("add_fps");
 
 
 function fmtHours(h: number): string {
@@ -958,6 +958,8 @@ function Content() {
   const improve =
     !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
   const note = info.tune?.[preset]?.note;
+  // it missed its target and why isn't known ("cpu_limited": the same note as kept by earlier versions)
+  const pendingCause = note?.kind === "cause_pending" || note?.kind === "cpu_limited";
   const tuneDir = info.tune?.[preset]?.dir;
   const live = info.live?.kind === "fps" ? info.live : null;
   const stateChip: [string, Tone] = live && optimizedNow
@@ -991,9 +993,9 @@ function Content() {
   // The target missed: what it does reach (the learning note's average, else the last sessions')
   const reachAvg = live
     ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
-    : (note?.kind === "cpu_limited" || note?.kind === "cant_reach") && note.avg
+    : note && (pendingCause || note.kind === "cant_reach") && note.avg
       ? note.avg
-      : sesNow && recFps && sesNow.fps < recFps * 0.95
+      : sesNow && recFps && sesNow.fps < recFps * 0.98 // performance.MEDIAN_PCT: what "Goal not reached" goes by
       ? sesNow.fps
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
@@ -1173,17 +1175,21 @@ function Content() {
                   ? t("v8.improve.powerTitle")
                   : tuneDir === "undo"
                   ? t("v8.improve.titleUndo")
-                  : tuneDir === "down"
+                  : tuneDir === "down" || tuneDir === "back"
                   ? t("v8.improve.titleDown", { fps: recFps })
                   : t("v8.improve.title")}
               </span>
               <div className="aa-note">
                 {tdpTodo && !gTodo.length
-                  ? (recTdp ?? 0) > (curW ?? 0)
+                  ? tuneDir === "back"
+                    ? t("v8.improve.powerBack", { fps: recFps })
+                    : (recTdp ?? 0) > (curW ?? 0)
                     ? t("v8.improve.powerUp", { fps: recFps })
                     : t("v8.improve.powerDown")
                   : tuneDir === "undo"
                   ? t("v8.improve.undo", { setting: note?.label ?? "", base: dec(note?.base), after: dec(note?.after) })
+                  : tuneDir === "back"
+                  ? t("v8.improve.gfxBack", { fps: recFps })
                   : tuneDir === "down"
                   ? t("v8.improve.gfxDown", { fps: recFps })
                   : t("v8.improve.gfx", { fps: recFps })}
@@ -1225,7 +1231,7 @@ function Content() {
               <div className="aa-note">{t("v10.live.leaveHint", { fps: live.target })}</div>
             </div>
           )}
-          {!live && optimizedNow && note?.kind === "cpu_limited" && (
+          {!live && optimizedNow && note && pendingCause && (
             <div className="aa-card aa-pane">
               <span className="aa-sub">{t("v8.note.cpu.title")}</span>
               <div className="aa-note">
@@ -2073,7 +2079,7 @@ type MeasureSessions = Omit<Sessions, "history" | "group" | "live" | "regress"> 
   history?: M.MeasureItem[];
   sids?: string[];
   regress?: (Regress & { goal?: string; target?: number }) | null;
-  group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number }) | null;
+  group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number; states?: Partial<Record<M.PerfState, number>> }) | null;
   live: (NonNullable<Sessions["live"]> & { warmup_min?: number; save_min?: number }) | null;
 };
 type MeasureEvidence = { appid?: number; goal?: string | null; fps?: number | null; observed?: M.Observed[] };
@@ -2273,6 +2279,7 @@ function MeasureTab({
       const ev = h.ev;
       const lines = M.useLines(h);
       const tgt = h.tgt ?? null;
+      const held = M.heldLine(h);
       return (
         <Focusable className="aa-m3" onCancelButton={goBack} onCancelActionDescription={t("m3.backHist")}>
           <DialogButton className="aa-secondary" preferredFocus onClick={goBack}>{t("m3.backHist")}</DialogButton>
@@ -2290,11 +2297,7 @@ function MeasureTab({
             {ev && (ev.fps.ok ? (
               <>
                 <Verdict tone="ok">{t("m3.v.valid")}</Verdict>
-                {h.reached != null && tgt ? (
-                  <Verdict tone={h.reached ? "ok" : "warn"}>
-                    {t(h.reached ? "m3.v.reached" : "m3.v.missed", { fps: dec(h.fps), tgt, pct })}
-                  </Verdict>
-                ) : null}
+                {held ? <Verdict tone={held.tone}>{t(held.key as any, { fps: dec(h.fps), tgt: tgt ?? 0, pct })}</Verdict> : null}
               </>
             ) : (
               <Verdict tone="no">{t("m3.v.invalid")}</Verdict>
@@ -2371,17 +2374,9 @@ function MeasureTab({
           <div className="aa-sub">{t("m3.sum.title")}</div>
           <div className="aa-note">{t("m3.sum.goal", { fps, min: grp.min })}</div>
           {(() => {
-            const r = grp.reached ?? 0;
-            const tone = M.reachTone(r, grp.n);
-            return (
-              <Verdict tone={tone === "ok" ? "ok" : "warn"}>
-                {tone === "ok"
-                  ? t("m3.reach.ok", { r, n: grp.n, pct })
-                  : tone === "some"
-                    ? t("m3.reach.some", { r, n: grp.n, m: grp.n - r })
-                    : t("m3.reach.none", { n: grp.n, pct })}
-              </Verdict>
-            );
+            const v = M.heldSummary(grp.states, grp.n);
+            const parts = v.parts.map((p) => t(p.key as any, { k: p.k })).join(" · ");
+            return <Verdict tone={v.tone}>{t(v.key as any, { r: grp.n, n: grp.n, pct, parts })}</Verdict>;
           })()}
           <div className="aa-m3-sum">
             <span>{t("m3.k.fps")}</span>
@@ -2809,13 +2804,10 @@ async function sampleSession(appid: number) {
     while ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid)) {
       if (Number((Router as any).MainRunningApp?.appid) === appid) {
         // 4 s of FPS with our own reader (Panel as fallback)
-        const f = await fpsWindows(appid, 4);
-        let avg: number | null = null;
-        if (f.length >= 4) {
-          f.sort((a, b) => a - b);
-          avg = f.reduce((a, b) => a + b, 0) / f.length;
-          await addFps(appid, avg, f[0], f.length).catch(() => {});
-        }
+        const f = await readFps(appid, 4);
+        // the player may have left the game while it was being read: that reading isn't the game's
+        const avg = f && Number((Router as any).MainRunningApp?.appid) === appid ? f.avg : null;
+        if (f && avg != null) await addFps(appid, avg, f.low, f.n, f.source).catch(() => {});
         // In-game warnings: suggestions only, tapping opens SweetSpot on the game
         const warns = await liveCheck(appid, avg).catch(() => [] as LiveWarn[]);
         for (const w of warns) {
@@ -2883,8 +2875,8 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     else if (d.kind === "improve") {
       const c = d.change ?? {};
       const body =
-        c.kind === "cpu_limited"
-          ? t("notice.cpuLimited", { game: name })
+        c.kind === "cause_pending"
+          ? t("notice.causePending", { game: name })
           : c.kind === "cant_reach"
           ? t("notice.cantReach", { game: name, fps: c.target })
           : t("notice.improve", { game: name });

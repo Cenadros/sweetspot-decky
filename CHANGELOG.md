@@ -72,6 +72,17 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Settings files named in the game's language (`ajustes.ini`, `Einstellungen.ini`, `設定.ini`) are found too. Copies,
   templates and saved games named in those languages are left alone.
 - If a secondary piece of data can't be read, the panel shows the rest instead of waiting forever.
+- A game now counts as holding its FPS target only if it's also smooth: SweetSpot looks at how many readings fall short
+  and at the slowest half-seconds, not just the middle value. "Optimized" and "Goal not reached" now appear, after two
+  sessions that agree, played with the settings and limits you have now.
+- Fewer watts or better graphics are only suggested when the target held smoothly in two such sessions. If it stops
+  holding afterwards, SweetSpot suggests going back, and doesn't offer that same change again until the game is updated. A
+  suggestion you haven't applied yet is withdrawn if the game stops holding its target.
+- Measure says "Target reached" only of sessions that held it smoothly. It counts apart the ones that weren't steady, and
+  the ones it can't tell, as those from before this version.
+- SweetSpot no longer blames the processor for a missed target: when it can't tell the cause, it says so.
+- The first minutes of a session (menus and loading), the moment after waking the console and sessions where a limit
+  changed no longer count when judging how a game runs. A session that ends too soon stays in the history only.
 
 ### Novedades
 
@@ -139,6 +150,18 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - También se encuentran los archivos de ajustes con nombre en el idioma del juego (`ajustes.ini`, `Einstellungen.ini`,
   `設定.ini`). Las copias, plantillas y partidas guardadas con nombre en esos idiomas no se tocan.
 - Si un dato secundario no se puede leer, el panel muestra el resto en vez de quedarse esperando.
+- Ahora un juego cumple su objetivo de FPS solo si además va fluido: SweetSpot mira cuántas lecturas se quedan cortas y
+  los medios segundos más lentos, no solo el valor central. «Optimizado» y «Objetivo no alcanzado» aparecen ya, tras
+  dos partidas que coinciden, jugadas con los ajustes y límites que tienes ahora.
+- Bajar vatios o subir gráficos solo se propone si el objetivo se mantuvo con fluidez en dos partidas así. Si después
+  deja de cumplirse, SweetSpot propone volver atrás y no ofrece ese mismo cambio hasta que el juego se actualice. Una
+  propuesta que aún no aplicaste se retira si el juego deja de cumplir su objetivo.
+- Medir dice «Objetivo alcanzado» solo de las partidas que lo mantuvieron con fluidez. Cuenta aparte las que no fueron
+  estables y las que no se pueden saber, como las anteriores a esta versión.
+- SweetSpot ya no culpa al procesador cuando no se alcanza el objetivo: si no puede saber la causa, lo dice.
+- Los primeros minutos de una partida (menús y carga), el momento tras despertar la consola y las partidas en que
+  cambió un límite ya no cuentan para juzgar cómo va un juego. Una partida que acaba demasiado pronto queda solo en el
+  historial.
 
 ## [0.1.6] - 2026-12-20
 

@@ -113,7 +113,9 @@ def comparison_is_traceable_and_abstains_on_doubt():
     c = E.compare(a, b)
     eq((c["comparable"], c["confidence"], c["delta_w"], c["delta_fps"], c["trace"]["a"], c["trace"]["b"]),
        (True, "high", -1.0, 0.5, "A", "B"))
-    eq(c["reached"], [True, True])
+    eq(c["reached"], [None, None], "at the target, and nothing says how smoothly")
+    met = {"perf": {"state": "met"}}
+    eq(E.compare({**a, **met}, {**b, "perf": {"state": "below"}})["reached"], [True, False])
     c = E.compare(a, rec(at="B", ctx_both_target=60, ctx_both_fps_limit={"value": 60, "source": "confirmed"},
                          target=60))
     assert not c["comparable"] and "differs:target" in c["why"], c
@@ -137,13 +139,14 @@ def fifty_five_of_sixty_never_saves_power():
                priority="bateria")
     eq(learn.decide([k, k], ctx), None)
     eq(learn.decide([k, k, k], ctx), None, "nor settles: it never reached its target")
-    eq(learn.classify({"fps": 58.5, "gpu": 60, "w": 14.5}, 60, 15, 30), "spare", "97 % counts as reached")
+    eq(learn.classify({"fps": 58.8, "gpu": 60, "w": 14.5}, 60, 15, 30), "reached", "98 %, its stability not known")
+    eq(learn.classify({"fps": 58.7, "gpu": 60, "w": 14.5}, 60, 15, 30), "near", "just under")
 
 
 
 @test
 def reached_is_apart_from_a_valid_measurement():
-    eq(E.REACHED_PCT, 97)
+    eq(E.REACHED_PCT, 98)
     eq((E.reached(59, 60), E.reached(58, 60), E.reached(None, 60), E.reached(40, None)), (True, False, None, None))
     a = E.assess(rec(fps=36))  # a valid measurement that didn't reach its target
     eq((a["fps"]["ok"], E.reached(36, 40)), (True, False))
@@ -208,6 +211,44 @@ def regression_key_only_for_steady_known_contexts():
         eq(E.regression_key(r), None, name)
     assert E.regression_key(rec(ctx_both_fps_limit={"value": 30, "source": "confirmed"})) != k, "another FPS limit"
     assert E.regression_key(rec(ctx_both_gfx={"state": "confirmed", "print": "zz", "at_goal": True})) != k
+
+@test
+def the_same_way_of_playing_must_be_known():
+    pw = lambda **k: {"ctx_both_power": k}
+    k = E.same_config
+    assert k(rec()) == k(rec(at="x", fps=1)), "the same"
+    panel = {"source": "panel", "limit": None, "auto": None, "pending": False}
+    seen = {"source": "panel", "limit": 15, "auto": False, "pending": False}
+    eq(k(rec(ctx_both_power=panel)), None, "Power Control never looked at: it matches nothing, not even itself")
+    late = {**rec(ctx_both_power=panel), "ctx1": {**CTX, "power": seen}}
+    eq((k(late), E.perf_block(late)), (k(rec(ctx_both_power=seen)), None), "looked at while playing: known, and no change")
+    eq(E.perf_block({**late, "varied": ["panel"]}), "changed:power", "moved while it was watched")
+    eq(E.perf_block({**rec(ctx_both_power=seen), "ctx1": {**CTX, "power": {**seen, "limit": 20}}}), "changed:power")
+    auto = k(rec(**pw(source="panel", limit=15, auto=True, pending=False)))
+    eq(auto, k(rec(**pw(source="panel", limit=19, auto=True, pending=False))), "an Auto-TDP is one way of playing")
+    assert auto != k(rec(ctx_both_power=seen)), "of its own"
+    for p in (dict(source="steam", limit=None, pending=True), dict(source="steam", limit=None, pending=False),
+              dict(source="helper", limit=None, pending=False)):
+        eq(k(rec(ctx_both_power=p)), None, str(p))
+    def on(w):
+        r = rec(**pw(source="steam", limit=None, pending=False))
+        return {**r, "ctx0": {**r["ctx0"], "watts_on": w}}
+    a, b = k(on(15)), k(on(20))
+    assert a and b and a != b, "without its own limit, the one in force: two of them aren't the same"
+    eq(E.perf_block(on(15)), None, "it's gone at the close, which isn't a change")
+    assert k(rec(**pw(source="none", limit=None, pending=False))), "nothing sets a limit there: known"
+    eq(k(rec(ctx_both_fps_limit={"value": 40, "source": "pending"})), None)
+    for r in (rec(ctx_end_plugged=True), rec(varied=["plugged"])):
+        eq((k(r), k(r, plug=False) is None), (None, False), "plugged in half way: of neither kind")
+    assert k(rec(build="2")) != k(rec()) and k(rec(build="2"), build=False) == k(rec(), build=False)
+    eq(k({"fps": 40}), None, "from before: not known how")
+    for g in ({}, None, {"state": "unknown"}, {"state": "unknown", "print": "x"}, {"state": "confirmed"}, {"state": "opaque", "print": None}):
+        r = rec(ctx_both_gfx=g)
+        eq((k(r), E.perf_block(r)), (None, None), f"{g}: measured, comparable to nothing")
+    o = rec(ctx_both_gfx={"state": "opaque", "print": "x"})
+    assert k(o) and k(o) != k(rec(ctx_both_gfx={"state": "opaque", "print": "y"}))
+    eq([E.held(rec(perf={"state": s})) for s in ("met", "below", "unstable", "reached", "unknown")], [True, False, None, None, None])
+
 
 def run():
     failed = 0

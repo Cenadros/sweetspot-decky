@@ -13,12 +13,12 @@ capability only loses that use (docs/EVIDENCE.md):
 A reason is always given when a use is refused; unknown is never read as fine.
 """
 
-from .learn import REACHED  # one rule for "the target was reached" (learn.py)
+from . import performance  # one rule for "the target was reached", and for how smoothly (performance.py)
 
 MIN_MIN = 5            # minutes played: shorter sessions say little
 MIN_FPS_SAMPLES = 5    # FPS readings
 MIN_APU_SAMPLES = 10   # APU power readings: below this the average isn't telemetry, it's a guess
-REACHED_PCT = round(REACHED * 100)  # shown to the player as the margin ("97 % of the target or more")
+REACHED_PCT = round(performance.MEDIAN_PCT * 100)  # shown to the player as the margin ("98 % of the target or more")
 SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx")  # what must not change for energy
 GFX_KEYS = ("goal", "target", "fps_limit", "gfx")  # what must not change to learn graphics (power, plug don't)
 
@@ -34,6 +34,8 @@ def fps_ok(rec: dict) -> tuple[bool, str | None]:
         return False, "short"
     if (rec.get("fps_n") if rec.get("fps_n") is not None else MIN_FPS_SAMPLES) < MIN_FPS_SAMPLES:
         return False, "few_samples"
+    if rec.get("warm"):
+        return False, "few_samples"  # its readings are the warm-up's: menus and loading, not the game
     if rec.get("fps") is None:
         return False, "no_fps"
     if not rec.get("target"):
@@ -212,16 +214,66 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
     out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
-               reached=[a["fps"] >= a["target"] * REACHED, b["fps"] >= b["target"] * REACHED])
+               reached=[held(a), held(b)])
     return out
 
 
 def reached(fps, target) -> bool | None:
-    """The target reached (97 % or more, learn.REACHED), apart from whether the measurement is valid. None when
-    either is unknown."""
-    if not isinstance(fps, (int, float)) or not target:
+    """The target reached (performance.MEDIAN_PCT or more), apart from whether the measurement is valid and from how
+    smooth it was. None when either is unknown."""
+    return performance.reached(fps, target)
+
+
+def _power_seen(rec: dict):
+    """The power a session was played with, as [source, limit] or [source, "auto"] (an Auto-TDP is a way of playing of
+    its own); None when nobody knows. Power Control's limit is only known once the panel has looked: a look during the
+    session counts, whichever end it's at. With no limit of the game's own that SweetSpot knows of, the one in force as it was
+    played ("watts_on", read while it ran). A device where nothing sets a limit is a known case: ["none", None]."""
+    ends = [(rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1")]
+    if any(p.get("pending") for p in ends) or not rec.get("ctx0"):
         return None
-    return fps >= target * REACHED
+    src = ends[0].get("source")
+    if any(p.get("auto") for p in ends):
+        return [src, "auto"]
+    if src == "panel":
+        known = [p.get("limit") for p in ends if p.get("limit") is not None and p.get("auto") is False]
+        return [src, known[-1]] if known else None
+    limit = ends[0].get("limit") if ends[0].get("limit") is not None else rec["ctx0"].get("watts_on")
+    return None if limit is None and src in ("steam", "helper") else [src, limit]
+
+
+def held(rec: dict, target=None) -> bool | None:
+    """The session held its target, smoothness included (True), missed it (False), or neither can be said (None): what
+    Measure calls "reached"."""
+    return {"met": True, "below": False}.get(performance.verdict(rec, target)["state"])
+
+
+def perf_block(rec: dict) -> str | None:
+    """Why a session's readings can't be about one configuration, or None: what it's played at, its power limit or its
+    graphics changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither, and
+    Power Control's limit seen for the first time isn't a change.)"""
+    if rec.get("mixed"):
+        return "mixed"
+    ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx"))
+    if "power" in ch and not {"watts", "steam_watts", "panel"} & set(rec.get("varied") or []):
+        a, b = ((rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1"))
+        if a.get("source") == b.get("source") == "panel" and None in (a.get("limit"), b.get("limit")):
+            ch.remove("power")
+    return "changed:" + ",".join(ch) if ch else None
+
+
+def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None:
+    """What two sessions must share for their FPS to say the same thing twice, power limit and graphics included; None
+    when part of it isn't known or changed, so it matches no other. A plain list, to be kept with what was learned.
+    plug, build: plugged in or not, and the game's version, count too."""
+    c = rec.get("ctx0") or {}
+    fl, g, pw = c.get("fps_limit") or {}, c.get("gfx") or {}, _power_seen(rec)
+    if g.get("state") not in ("confirmed", "opaque") or not g.get("print"):
+        return None  # nobody knows what graphics it was played with: it was measured, and it confirms no other
+    if pw is None or fl.get("source") == "pending" or plug and "plugged" in _changed(rec, ("plugged",)):
+        return None
+    return [rec.get("build") if build else None, c.get("goal"), c.get("target"), fl.get("value"),
+            c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id")]
 
 
 def sid(rec: dict) -> str:

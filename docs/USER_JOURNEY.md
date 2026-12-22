@@ -234,10 +234,18 @@ busy time and the watts used against the limit.
 |---|---|
 | The target was missed (average below 90 %) and the processor used the whole power limit, with the device's highest still above | Power limit up one step (Ally X: 2 W; Deck: 1 W) |
 | The target was missed and the GPU was busy | The most expensive setting not yet at its lowest (cost table, top first) one step down; two steps if far below target (under 75 %) |
-| The target was missed but the GPU was not busy (the game is limited by the processor) | Graphics unchanged; the panel says "this game is limited by the processor, graphics settings won't help" |
-| The first graphics step down didn't raise the FPS by 6 % (see below) | That setting back to where it was; the game is limited by the processor, with the same note |
-| Frames used under 70 % of their budget | Power limit down one step; if already at the device's lowest, the cheapest visible setting (bottom of the cost table) one step up |
+| The target was missed, and neither the GPU nor the power limit explains it | Nothing changes; the panel says "cause not known yet". It could be the processor, the game's own limit or that scene: nothing SweetSpot reads tells them apart (block 01) |
+| The first graphics step down neither raised the FPS by 6 % nor brought them to the target (see below) | That setting back to where it was, with the same note: lowering the graphics didn't help |
+| The target held, smoothly and measured, with the GPU busy under 70 % of the time | Power limit down one step; if already at the device's lowest, the cheapest visible setting (bottom of the cost table) one step up |
+| It stopped holding after one of those | That goes back first, whatever the cause; watts that didn't hold aren't offered again until the game is updated |
+| It nearly reached it (90 % to 98 %), it stutters, or its smoothness can't be told | Nothing is spent and it isn't settled |
 | Anything in between | Nothing: settled |
+
+**Smoothness first (block 01).** Whether a session held its target, and how smoothly, has one answer for the whole
+plugin: [the performance verdict](EVIDENCE.md#the-performance-verdict-block-01). Two sessions agree only if they were
+played the same way (target, limits, graphics, build, plugged in or not). A settled recommendation is looked at again
+when two sessions no longer hold, or when it's played another way. "Limited by the processor", below, reads "cause not
+known yet" since block 01.
 
 **A busy GPU doesn't prove the graphics are what's short.** On the Ally X the GPU reads busy 99 % of the time in
 Star Wars Galactic Racer with the player's settings and with every setting at its lowest, and the FPS are the same

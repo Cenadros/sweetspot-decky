@@ -74,6 +74,58 @@ once) is an observation only: `changed:unknown`.
 Battery drain counts as measured only when the console was never plugged in during the session (`plugged_any`,
 noted by the sampler), not only at its start and end.
 
+## The performance verdict (block 01)
+
+`py_modules/advisor/performance.py` is the only place that says whether a session held its FPS target. Measure, the
+learning between sessions, the game's state (docs/CAPABILITIES.md) and the in-game warning read it from there. Pure and
+with every number in one place: **they're hypotheses, to be calibrated with real sessions in block 09**.
+
+**What is read.** While the game is on screen, 4 s of FPS every 30 s or so. A *reading* is: the average, the slowest
+half-second of those 4 s, how many half-seconds it had, when, who read it (`gamescope`, or `panel`: Power Control, when
+gamescope doesn't answer) and how long the console had slept by then. The slowest half-second is **not a "1 % low"**, of
+the session or of the reading, and is never called one. Power Control's comes at another grain, so it isn't judged.
+
+| | Rule | At 60 FPS |
+|---|---|---|
+| Counts | after 240 s played, and not within 60 s of waking up; at least 5 readings over 120 s or more, by one reader | |
+| `below` | the median reading is under 98 % of the target, whatever else is known | 58.8 |
+| `unstable` | the median is there, but over 10 % of the readings are under 95 % of the target, or the 10th percentile of the slowest half-seconds is under 80 % | 57 · 48 |
+| `met` | median and stability, both measured | |
+| `reached` | the median is there; stability can't be told (Power Control's readings or sessions from before this block) | |
+| `unknown` | too few readings, a short session with one bad moment, two readers that contradict each other, or something changed while playing: target, priority, FPS limit, **power limit**, graphics, or it isn't known that they didn't | |
+
+- With fewer than ten readings, one bad moment (a loading screen) is a tenth of the session or more: it proves neither
+  that the game is smooth nor that it isn't. Such a session says nothing (`unknown`, `one_dip`). Two are `unstable`.
+- A freeze counts for as long as it lasts within the reading: the half-seconds with no frame are the late frame's, also
+  when it's still frozen at the end.
+- **Two readers in one session** (gamescope stops answering for a while): it's judged by gamescope's readings if they
+  cover enough by themselves, and lows are never mixed. But the others must not say otherwise: if all of them together,
+  or the other reader's five or more by themselves, disagree about the median or the share of poor readings, the session
+  says nothing (`sources_disagree`), neither held nor missed. The session's own FPS stays the median of all of them.
+- `fps`, `stable`, `poor`, `low`, `source`, `n`, `span` and what was left out and why go with the verdict, in the
+  session's record (`perf`). Unknown is never read as fine.
+- A session that ends before five readings past the warm-up keeps what was read, marked `warm`: listed as history
+  ("few readings"), in no average. Before, its menus and loading stood for the game.
+- **The probable cause is another question** (`cause`): the whole power limit used (and not at 94 °C on average), the GPU
+  busy, or *pending*. A GPU with room doesn't prove the processor is what's short, and nothing SweetSpot reads can: it
+  never says so.
+- **Two sessions that agree, played the same way** (`evidence.same_config`: build, target, FPS limit, power limit,
+  graphics, plugged in or not) decide the game's state: both `met`, the goal is met; both `below`, it's missed. Anything
+  else says what's missing (`stability_unknown`, `unstable`, `not_enough_sessions`, `power_unknown`, `graphics_unknown`).
+- **What isn't known matches nothing, not even itself.** Graphics count as known when SweetSpot reads their values, or
+  when it can't interpret the file but it's the very same one (its fingerprint). With no file, or one that went away, the
+  session keeps its own verdict and confirms no other: such a game stays "Applied · not checked". Power Control's limit is known only if SweetSpot's panel was
+  opened at some point of the session; its Auto-TDP is a way of playing of its own. When SweetSpot knows of no limit
+  of the game's own (none, or one the player set in Steam), the watts in force while it ran count (`watts_on`), and the
+  state goes by the ones it was last played with. A session plugged in or out half way is of neither kind. So with Power Control
+  the state can be claimed only after SweetSpot's panel has been opened since the last session.
+- The warning while playing (`live_dip`: 4 of the last 6 readings, and their average, under 90 %) is about right now. It
+  is never the session's verdict, and starts after the same warm-up.
+
+What can't be seen: a graphics setting changed in the game's menu and back; a cutscene or a menu with its own frame rate
+(readings of it count); a game whose settings file changes by itself all the time and can't be interpreted never gets a
+verdict (its graphics aren't known to have stayed the same).
+
 ## Comparing energy
 
 `evidence.compare(a, b)` compares two sessions that may both be compared and share everything but the power limit:
@@ -99,9 +151,21 @@ compared yet. **Observation only**: nothing is learned, proposed or applied from
   from a session whose graphics weren't confirmed. An improvement counts as in place (no longer "new") only when such
   a session is learned from. Non-Steam shortcuts (FPS limit saved) and games with an older version's FPS limit
   (unverified) keep learning as before; a limit pending in Steam doesn't.
-- `learn.classify`: a session between 90 % and 97 % of its target (55 of 60) is `near`: nothing changes, nothing is
-  saved, and it never counts towards "settled". Saving power needs the target reached (97 % or more). The rest of
-  the performance rules (lows, CPU-limited from GPU readings, the check step) are block 01's.
+- `learn.classify` (block 01) starts from the performance verdict: only a `met` session is `spare` or `ok`; `near` (90 %
+  to 98 % of the target), `unstable`, `reached` (stability unknown) and a miss save nothing, raise nothing and never
+  count towards "settled".
+- Each vote is one entry with its FPS, its energy evidence and what it was played with (`votes`), so nothing gets out of
+  step; only votes from sessions played the same way are read together. A session that can't say isn't a vote. The
+  votes of earlier versions (`kinds`, `fpss`, `pws`) are dropped: they don't say how smooth it was.
+- **What was spent goes back first.** When two sessions no longer hold after SweetSpot lowered the watts or raised a
+  setting, the latest of the two is undone, whatever the cause is; watts that didn't hold aren't offered again until the
+  game is updated. A proposal to spend that hasn't been applied is withdrawn by one session, played the same way, that
+  doesn't hold, also after an update of the game, and also if an earlier version made it. A setting raised that didn't
+  hold isn't raised again until an update. An update keeps the way back: what was spent is still in place.
+- "Settled" is looked at again: two sessions in a row that don't hold, or another way of playing, reopen it.
+- The first graphics step down is kept if it gains 6 % or brings both sessions to the target. (Today a step is only tried
+  under 90 % of the target, so reaching it is always over 6 %: the rule matters if 09 tries steps from closer.) Whether
+  they were smooth is said apart; heavier graphics wouldn't make them smoother.
 
 ## Measure
 
@@ -125,7 +189,7 @@ for the power comparison trial (U2.2 and U2.3).
 The read contracts grew without losing a field:
 
 - `get_sessions(appid, goal, fps)` echoes `appid`, `goal` and `fps`; `group` adds `n_w` (sessions with APU watts),
-  `n_cmp` (sessions whose power use can be compared), `reached` (sessions at 97 % of the target or more, counted
+  `n_cmp` (sessions whose power use can be compared), `reached` (since block 01, sessions that held the target smoothly; `states` counts each verdict; counted
   apart from a valid measurement), `reach_pct` and `n_hist` (history-only sessions, in no average); each history
   session adds `sid` (its identity, `evidence.sid`/`sids`: the time is only to the minute), `ev` (`evidence.assess`,
   fresh), `gk` and `tgt` (the priority and target it counts at), `reached` and `legacy` (recorded before U2). An older

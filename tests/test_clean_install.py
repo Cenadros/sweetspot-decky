@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "py_modules"))
-from advisor import learn  # noqa: E402
+from advisor import learn, performance  # noqa: E402
 
 DEVICES = ("rog_ally_x", "steam_deck_lcd")
 VARIANTS = ("bare", "dist", "history")
@@ -715,11 +715,12 @@ def graphics_evidence_never_authorises_a_power_change():
             x = q[name]
             eq((x["power_ev"], x["watts"], x["new"]), (False, None, None), f"{tag} {name}")
             assert x["graphics_ev"] and x["learned"], (tag, name, x)
-        eq(q["one_reading"]["kinds"], [None, None], tag + ": one GPU reading isn't a GPU reading")
-        for name in ("changed", "pending", "unknown", "auto_tdp"):
+        eq(q["one_reading"]["kinds"], [], tag + ": one GPU reading isn't a GPU reading: no vote")
+        eq(q["changed"]["kinds"], [], tag + ": played at two power limits, its FPS say nothing of either (block 01)")
+        for name in ("pending", "unknown", "auto_tdp"):
             eq(q[name]["kinds"], ["spare", "spare"], f"{tag} {name}: graphics votes kept")
-        eq(q["misaligned"], {"watts": None, "kinds": ["spare", None, "spare"], "pws": [False, True, True]},
-           tag + ": the two sessions decide counts, not the last two")
+        eq(q["misaligned"], {"watts": None, "kinds": ["spare", "spare"], "power": [False, True]},
+           tag + ": the two sessions decide counts, each with its own evidence; the one that can't say isn't one")
 
 
 @test
@@ -743,7 +744,7 @@ def changes_while_playing_are_kept_even_if_undone():
                (varied, True, [False, "mixed"], False, 0, 0, None), f"{tag} {name}: two FPS limits, observation only")
         x = q["player_watts_back"]
         eq((x["varied"], x["power"][:2], x["graphics"], x["measure_n"], x["watts"], x["kinds"]),
-           (["steam_watts"], [False, "changed:power"], True, 2, None, ["spare", "spare"]), tag)
+           (["steam_watts"], [False, "changed:power"], True, 2, None, []), tag + ": two power limits, no vote (block 01)")
         for name in ("plugged_in_then_out", "unplugged_then_back"):
             x = q[name]
             eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["fps"], x["measure_n"], x["pairs"],
@@ -782,17 +783,19 @@ def measure_reads_each_view_with_its_own_evidence():
             eq(ech[:3], ech[3:], f"{tag} {name}: both answers for the same view")
         eq((q["clean"]["group"]["n"], q["clean"]["rows"], q["clean"]["observed"]), (0, [], []), tag)
         r = q["readable"]
-        eq(r["group"], {"n": 3, "n_w": 3, "n_cmp": 2, "reached": 3, "reach_pct": 97, "n_hist": 1, "fps": 59.3,
+        eq(r["group"], {"n": 3, "n_w": 3, "n_cmp": 2, "reached": 0, "reach_pct": 98, "n_hist": 1, "fps": 59.3,
                         "w": 14.6}, tag)
+        eq((r["states"], r["perf"][:3]), ({"unknown": 0, "below": 0, "unstable": 0, "reached": 3, "met": 0},
+                                          ["reached"] * 3), tag + ": from before block 01: at the target, smoothness unknown")
         eq(r["observed"], [["2026-12-21 17:05", "2026-12-21 19:40", [15, 13], [15.1, 13.9], [52, 51], -1.2, -8,
                             "high"]], tag)
         eq([x[6] for x in r["rows"]], [None, None, "changed:plugged", "mixed"], tag)
         eq([x[5] for x in r["rows"]], [True, True, True, False], tag + ": valid measurement")
-        eq([x[3] for x in r["rows"]], [True, True, True, None], tag + ": reached, apart")
+        eq([x[3] for x in r["rows"]], [None] * 4, tag + ": never said to have been reached")
         eq((q["other_target"]["group"]["n"], q["other_target"]["observed"]), (0, []), tag)
         lg = q["legacy"]
         eq((lg["group"]["n"], lg["group"]["reached"], [x[3] for x in lg["rows"]], [x[4] for x in lg["rows"]]),
-           (3, 2, [True, False, True], [True, True, True]), tag + ": older sessions")
+           (3, 0, [None, False, None], [True, True, True]), tag + ": older sessions: a miss is a miss")
         eq([(x[5], x[6]) for x in lg["rows"]], [(True, "changed:unknown")] * 3,
            tag + ": an older session counts for FPS and says its context (and reading counts) weren't saved")
         eq(q["no_profile"]["observed"], [], tag)
@@ -915,7 +918,8 @@ CTX = dict(limit=15, min_w=8, max_w=30, step_w=1, rows=[{"key": "shadows", "cate
 
 
 def kinds(fps, gpu, n, low=None):
-    return [learn.classify({"fps": fps, "gpu": gpu, "w": 10, "low": low}, 60, 15, 30)] * n
+    perf = performance.judge([[fps, fps if low is None else low, 8, 240 + 30 * i, "gamescope", 0] for i in range(10)], 60)
+    return [learn.classify({"fps": fps, "gpu": gpu, "w": 10, "perf": perf}, 60, 15, 30)] * n
 
 
 @test
@@ -935,31 +939,158 @@ def one_session_decides_nothing():
     eq(learn.decide(kinds(53, 80, 1), {**CTX, "priority": "equilibrado"}), None, "53 FPS, GPU 80 %, one session")
 
 
-@known("01", "two sessions at 53 FPS with the GPU at 80 % are called CPU-limited from the GPU reading alone")
+@test
 def gpu_under_85_is_not_proof_of_cpu():
     d = learn.decide(kinds(53, 80, 2), {**CTX, "priority": "equilibrado"})
-    assert not (d and d["kind"] == "cpu_limited"), d
+    eq(d, {"kind": "cause_pending"}, "said as it is: not known")
 
 
-@known("01", "lows are ignored: 60 FPS with repeated 28 FPS lows counts as room to spare and raises graphics")
+@test
 def unstable_lows_never_spend_margin():
     d = learn.decide(kinds(60, 60, 2, low=28), {**CTX, "priority": "equilibrado"})
     assert not (d and (d["kind"] == "gfx" and d["steps"] > 0 or d["kind"] == "power" and d["watts"] < 15)), d
 
 
-@known("01", "check_step judges reaching the target by the 6 % gain alone. Not reachable today (a step is only tried "
-            "below 90 % of the target); it becomes real if block 01 raises MISS")
+@test
 def reaching_the_target_is_a_pass():
-    eq(learn.check_step(58, [60, 60]), "pass", "58 -> 60")
+    eq(learn.check_step(58, [60, 60], 60), "pass", "58 -> 60")
+    eq(learn.check_step(58, [60, 58.7], 60), "fail", "both must be there")
+    eq(learn.check_step(59, [60, 60], 60), "fail", "it already was: only the gain says it helped")
 
 
 @test
 def stable_sessions_settle_after_three():
-    """59.9 FPS with 53.3 lows (docs/PLAN.md, Forza at 17 W): today 'settled' needs three sessions; there is no
-    'verified' state yet (block 01 proposes one after two comparable sessions)."""
+    """59.9 FPS with 53.3 lows (docs/PLAN.md, Forza at 17 W): the recommendation stops changing after three; that it
+    meets the goal is said after two (performance.goal)."""
     k = kinds(59.9, 80, 3, low=53.3)
     eq(learn.decide(k[:2], {**CTX, "priority": "bateria"}), None, "two")
     eq(learn.decide(k, {**CTX, "priority": "bateria"}), {"kind": "settled"}, "three")
+
+
+@test
+def spare_room_is_only_spent_while_the_target_holds():
+    """Block 01 end to end: two stable sessions with room offer fewer watts; applied, two that don't quite hold bring the
+    limit back, and that saving isn't offered again; not applied yet, one that doesn't hold withdraws it."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        low = 13 if dev == "rog_ally_x" else 14
+        eq((q["margin_1"]["watts"], q["margin_1"]["perf"]["state"]), (None, "met"), tag + ": one session decides nothing")
+        eq([q["margin_2"][k] for k in ("watts", "dir", "lowered")], [low, "down", [15]], tag)
+        eq([q["after_1"][k] for k in ("watts", "kinds")], [low, ["near"]], tag + ": 38 of 40 once")
+        eq([q["after_2"][k] for k in ("watts", "new", "dir", "floor")], [15, ["watts"], "back", 15], tag + ": twice")
+        eq([q["floor"][k] for k in ("watts", "new")], [15, None], tag + ": room again, but not under what failed")
+        eq([q["not_applied_other"][k] for k in ("watts", "new")], [low, ["watts"]], tag + ": a session that can't say")
+        eq([q["misses_1"][k] for k in ("watts", "new", "dir")], [None, None, None], tag + ": the unapplied offer is off")
+
+
+@test
+def nothing_is_spent_without_a_known_stability():
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        for name, state in (("unstable", "unstable"), ("panel", "reached"), ("before", "reached")):
+            x = q[name]
+            eq((x["perf"]["state"], x["watts"], x["new"], x["settled"], x["kinds"], x["verdict"]),
+               (state, None, None, None, [state] * 4, None), f"{tag} {name}: four sessions with the GPU at 60 %")
+        for name, why in (("slept_short", "few_readings"), ("warm", "few_readings"), ("moved", "changed:power")):
+            x = q[name]
+            eq((x["perf"]["state"], x["perf"]["reasons"], x["watts"], x["kinds"], x["verdict"]),
+               ("unknown", [why], None, [], None), f"{tag} {name}")
+        eq((q["slept_long"]["perf"]["state"], q["slept_long"]["watts"] is not None), ("met", True),
+           tag + ": a pause with enough played around it is still a session")
+        eq(q["warm_measure"], {"n": 0, "hist": 2, "reached": None, "why": "few_samples", "perf": "unknown"},
+           tag + ": one that ends in its warm-up is history, in no average")
+
+
+@test
+def what_the_blind_review_of_block_01_found():
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        eq([q["update_back"][k] for k in ("watts", "dir")], [15, "back"], tag + ": an update keeps the way back")
+        for name in ("update_withdrawn", "old_offer_off"):
+            eq(q[name]["new"], None, f"{tag} {name}: a saving that isn't there is off")
+        eq((q["update_withdrawn"]["watts"], q["old_offer_off"]["watts"]), (None, 15), tag)
+        eq(q["old_offer_holds"]["new"], ["watts"], tag + ": it stands while the game holds")
+        eq([q["loading"][k] for k in ("watts", "floor")] + [q["loading"]["perf"]["reasons"]], [q["margin_2"]["watts"],
+           None, ["one_dip"]], tag + ": a loading screen in a short session takes nothing back")
+        eq(q["then_nothing"]["verdict"], "meets", tag + ": a session that can't say changes nothing")
+        eq(q["plugged_midway"], [None, None], tag + ": on battery and half plugged in aren't two alike")
+        x = q["panel_unseen"]
+        eq((x["perf"]["state"], x["verdict"], x["evidence"], x["watts"]), ("met", None, "power_unknown", None), tag)
+        eq(q["panel_seen"], {"perf": ["met", "met"], "verdict": "meets"}, tag + ": looked at while playing")
+        eq(q["panel_closed_again"], [None, "power_unknown"], tag + ": not known now: not claimed")
+        for name in ("own_in_steam", "helper_no_limit"):
+            eq(q[name], {"perf": ["met"] * 4, "verdict": [None, "meets", None, "meets"], "now": "meets"},
+               f"{tag} {name}: judged at the watts in force while it ran, whatever is on now")
+        eq((q["old_raise"], q["old_raise_after"]), ({"gfx": {}, "raised": [], "new": None}, None), tag)
+        eq([x is not None for x in q["dips"]], [False, False, True], tag + ": a dip between two good ones is no vote")
+        r = q["raises"]
+        eq([x["dir"] for x in r[:2]], ["up", "back"], tag)
+        first = r[0]["new"]
+        eq(r[1]["new"], first, tag + ": the raise goes back")
+        assert r[1]["no_raise"] == first and r[2]["new"] != first, (tag, r)
+        assert r[4]["new"] is None or r[4]["new"][0] not in r[3]["no_raise"], (tag, r)
+
+
+@test
+def readers_that_contradict_each_other_prove_nothing():
+    """Owner's review of #82, 1. Two sessions, graphics and power confirmed: 5 readings of gamescope's at the target, then
+    10 of Power Control's at 32 of 60. The session's own median stays the one of everything."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        x = q["contradict"]
+        eq((x["perf"]["state"], x["perf"]["reasons"], x["verdict"], x["watts"], x["new"], x["kinds"]),
+           ("unknown", ["sources_disagree"], None, None, None, []), tag)
+        m = q["contradict_measure"]
+        eq((abs(m["fps"] - q["target"] * 32 / 60) < 0.1, m["reached"], m["perf"], m["states"]["unknown"]), (True, 0, "unknown", 2), tag + ": Measure says the same")
+        eq((q["agree"]["perf"]["state"], q["agree"]["verdict"]), ("met", "meets"), tag + ": two that agree still serve")
+
+
+@test
+def graphics_nobody_saw_confirm_no_other_session():
+    """Owner's review of #82, 2."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        for name in ("gfx_unknown", "gfx_no_print", "file_gone"):
+            eq(q[name], ["met", None, "graphics_unknown", "met"], f"{tag} {name}: measured, never verified")
+        eq(q["gfx_opaque"], ["met", "meets", None, "verified"], tag + ": a file it can't read, but the very same one")
+        eq(q["gfx_opaque_changed"], ["met", None, "met"], tag + ": another content")
+        eq(q["file_gone_midway"], ["unknown", ["changed:gfx"], None], tag)
+        eq((q["file_gone_after"], q["file_back"]), ([None, "graphics_unknown"], "meets"), tag)
+        eq(q["slider_untracked"], [[], ["steam_watts"]], tag)
+
+
+@test
+def the_cause_is_never_made_up():
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        eq((q["pending_cause"]["note"], q["pending_cause"]["watts"]), ("cause_pending", None), tag)
+        eq((q["busy_near"]["settled"], q["busy_near"]["verdict"], q["busy_near"]["kinds"]), (None, "misses", ["near"] * 3),
+           tag + ": 55 of 60 with the GPU at 95 %: never settled nor verified")
+
+
+@test
+def settled_is_looked_at_again():
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        eq([q[k]["settled"] for k in ("settled", "settled_bad_1", "settled_bad_2")], [True, True, None], tag)
+        eq([q[k]["settled"] for k in ("settled_b", "settled_plugged")], [True, None], tag + ": another way of playing")
+        eq([x is not None for x in q["alternate"]], [False, False, True],
+           tag + ": on battery, plugged in, on battery: the two on battery agree, never one of each")
+
+
+@test
+def the_goal_is_met_or_missed_by_two_sessions_as_it_is_set_up_now():
+    """docs/CAPABILITIES.md: the field U1 left for this block."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        eq((q["none"]["verdict"], q["none"]["evidence"]), (None, "no_session_yet"), tag)
+        eq([(q[k]["verdict"], q[k]["evidence"]) for k in ("margin_1", "meets", "misses_1", "misses_2")],
+           [(None, "not_enough_sessions"), ("meets", None), (None, "not_enough_sessions"), ("misses", None)], tag)
+        eq((q["unstable"]["evidence"], q["panel"]["evidence"]), ("unstable", "stability_unknown"), tag)
+        eq(q["other_limit"], [None, "no_session_yet"], tag + ": another power limit: history, not proof")
+        eq(q["measure"], {"group": {"state": "verified", "n": 2, "met": 2, "unstable": 0, "below": 0},
+                          "rows": ["met", "met"]}, tag + ": Measure says the same")
+
 
 @test
 def trial_compares_two_limits_and_puts_the_first_back():

@@ -103,8 +103,28 @@ test("each use of a session gives its reason and next step, or why it serves", (
   }
 });
 
-test("the summary's verdict: all, some or none", () => {
-  eq([M.reachTone(3, 3), M.reachTone(2, 3), M.reachTone(0, 3), M.reachTone(0, 0)], ["ok", "some", "none", "none"]);
+test("reached is only said of a session that held its target smoothly", () => {
+  const of = (state?: M.PerfState, o = {}) => M.heldLine(ses({ perf: state ? { state } : undefined, ...o }));
+  eq(of("met"), { tone: "ok", key: "m3.v.reached" });
+  eq(of("below"), { tone: "warn", key: "m3.v.missed" });
+  eq(of("unstable"), { tone: "warn", key: "m3.v.unstable" });
+  eq(of("reached"), { tone: "no", key: "m3.v.median" }, "an older session: its smoothness wasn't measured");
+  for (const s of ["unknown", undefined] as const) eq(of(s), { tone: "no", key: "m3.v.unsure" });
+  eq([of("met", { tgt: null }), of("met", { fps: null })], [null, null]);
+  for (const s of ["met", "below", "unstable", "reached", "unknown"] as const) known(of(s)!.key);
+  eq(M.rowWarn(ses({ reached: null, perf: { state: "unstable" } }))?.key, "m3.row.unstable");
+  known("m3.row.unstable");
+});
+
+test("the summary counts what can't be said apart from what was reached or missed", () => {
+  eq(M.heldSummary({ met: 3 }, 3), { tone: "ok", key: "m3.reach.ok", parts: [] });
+  eq(M.heldSummary({ below: 2 }, 2), { tone: "warn", key: "m3.reach.none", parts: [] });
+  const P = (o: any, n: number) => { const v = M.heldSummary(o, n); return [v.tone, v.key, v.parts.map((p) => [p.key.slice(11), p.k])]; };
+  eq(P({ met: 2, unstable: 1 }, 3), ["warn", "m3.reach.mix", [["met", 2], ["unstable", 1]]]);
+  eq(P({ reached: 3 }, 3), ["no", "m3.reach.mix", [["unsure", 3]]], "all from before: never green, never a miss");
+  eq(P({ met: 1, below: 1, unstable: 1, reached: 1, unknown: 1 }, 5), ["warn", "m3.reach.mix", [["met", 1], ["below", 1], ["unstable", 1], ["unsure", 2]]]);
+  eq([P(undefined, 2), P({}, 0)], [["no", "m3.reach.mix", [["unsure", 2]]], ["no", "m3.reach.mix", []]]);
+  for (const k of ["m3.reach.ok", "m3.reach.none", "m3.reach.mix", "m3.reach.p.met", "m3.reach.p.below", "m3.reach.p.unstable", "m3.reach.p.unsure"]) known(k);
 });
 
 test("why there's no comparison", () => {
