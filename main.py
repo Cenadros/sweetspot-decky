@@ -608,8 +608,10 @@ def _scan(install_dir) -> dict:
     """installs.scan(), kept while the folder's top entries don't change."""
     try:
         top = Path(install_dir)
-        key = (top.stat().st_mtime_ns, tuple(sorted((e.name, e.stat(follow_symlinks=False).st_mtime_ns)
-                                                    for e in os.scandir(top) if e.is_dir(follow_symlinks=False))))
+        def stamp(st):
+            return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns
+        key = (stamp(top.stat()), tuple(sorted((e.name, stamp(e.stat(follow_symlinks=False)))
+                                               for e in os.scandir(top) if e.is_dir(follow_symlinks=False))))
     except (OSError, TypeError):
         return {"platform": None, "names": set(), "unity": []}
     if (hit := _SCANS.get(str(install_dir))) and hit[0] == key:
@@ -777,6 +779,23 @@ def _not_its_turn(appid: int) -> dict | None:
     return None
 
 
+def _standing(appid: int) -> str:
+    """One name for the game that what's kept under this id belongs to now ("" for a Steam game, or nobody yet): it changes only when
+    the data changes hands."""
+    who = _owner(appid) if int(appid) >= STEAM_SHORTCUT_MIN else {}
+    return _tenant(who) if who.get("real") or who.get("conflict") else ""
+
+
+def _changed_since(appid: int, owner: str | None = None) -> dict | None:
+    """_not_its_turn, asked again after waiting for something: the shortcut may have become another game's meanwhile,
+    and with owner (_standing, from before the wait) its data may already have changed hands."""
+    if (no := _not_its_turn(appid)):
+        return no
+    if _other_program(appid) or (owner is not None and owner != _standing(appid)):
+        return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
+    return None
+
+
 def _stores() -> tuple:
     """Everything kept under an app id: ({name: folder with "<app id>.*" files}, [JSON files keyed by app id])."""
     return ({"captures": CAPTURES_DIR, "overrides": OVERRIDES_DIR, "presets_seen": PRESETS_SEEN_DIR, "seen": SEEN_DIR,
@@ -902,6 +921,8 @@ def _change_hands(appid: int, fresh: bool = False):
             _install_note(appid, moving=moving)
         if not moving["in"]:
             decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
+            if (last := _get_last(appid) or {}).get("gfx_pending"):  # goes on when its game is back
+                _write_atomic(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
             custody.put_away(appid, _box(appid, moving["from"]), dirs, shared, copies)
             moving = {**moving, "in": True}
             _install_note(appid, moving=moving)
@@ -1033,7 +1054,7 @@ def _target_ok(appid: int, path, was: dict | None = None) -> bool:
     then; when the folder leads elsewhere now, the file itself must be shown to be the same one: by the inodes down to
     its folder, or by holding what SweetSpot knows. A name, or the same program, isn't enough to put a copy back."""
     path = Path(path)
-    if _unknown_owner(appid):
+    if _unknown_owner(appid) or _other_program(appid):
         return False
     now = _whereabouts(appid, path)
     if was and was.get("kind") == "install" and (now or {}).get("kind") != "install" and _program(appid) \
@@ -1334,6 +1355,11 @@ def _drop_wrong_file(appid: int):
     spec = _load_discovered(appid)
     if not spec:
         return
+    owner = _standing(appid)
+
+    def aside(why):
+        if not _changed_since(appid, owner):  # (the search took a while: it may be another game's by now)
+            _set_aside_discovery(appid, why)
     path = _expand(spec["file"], appid)
     sc = _search_scope(appid)
     if sc["untrusted"] or not installs.shortcuts(STEAM).sure:
@@ -1342,17 +1368,17 @@ def _drop_wrong_file(appid: int):
         return  # uninstalled, or its drive isn't mounted: nothing to compare with
     if not _own_file(path, sc):  # however it was found: it would never be written
         decky.logger.info(f"Settings file of {appid} set aside (not this install's own): {spec['file']}")
-        return _set_aside_discovery(appid, "not-own")
+        return aside("not-own")
     if not str(spec.get("method", "")).startswith("auto") or _seen_in_use(spec):
         return
     legacy = spec.get("rev") != SPEC_REV
     if legacy:
         if discovery.save_at(path, sc["prefix"], sc["install"], sc["native"]) and path not in sc["hints"].get("exact", ()):
             decky.logger.info(f"Settings file of {appid} set aside (a saved game): {spec['file']}")
-            return _set_aside_discovery(appid, "save")
+            return aside("save")
         if discovery.template_at(path, sc["prefix"], sc["install"], sc["native"]):
             decky.logger.info(f"Settings file of {appid} set aside (a template or backup copy): {spec['file']}")
-            return _set_aside_discovery(appid, "template")
+            return aside("template")
         found = _discover(sc)
         me = next((c for c in found if c.get("file") == spec["file"]), None)
         if me:
@@ -1360,10 +1386,12 @@ def _drop_wrong_file(appid: int):
             pick = discovery.in_use(me, found, why)
             if pick is not None and pick is not me and discovery.rivals(me, pick):
                 decky.logger.info(f"Settings file of {appid} set aside (another copy is in use): {spec['file']}")
-                return _set_aside_discovery(appid, "unused-copy")
+                return aside("unused-copy")
             if why.get("reason"):
                 decky.logger.info(f"Settings file of {appid} set aside (copies nothing tells apart): {spec['file']}")
-                return _set_aside_discovery(appid, "ambiguous")
+                return aside("ambiguous")
+        if _changed_since(appid, owner):
+            return
         spec["rev"] = SPEC_REV
         _write_atomic(DISCOVERED_DIR / f"{appid}.json", json.dumps(spec, indent=2, ensure_ascii=False))
     if _applied_file(appid).exists() or not discovery.is_weak(spec) or _load_captures(appid):
@@ -1373,18 +1401,20 @@ def _drop_wrong_file(appid: int):
     if (best or {}).get("file") == spec["file"] or not (best or hints["patterns"]) or why.get("reason"):
         return  # (nothing better: an ambiguous search or only templates keep the file it had)
     decky.logger.info(f"Settings file of {appid} dropped: {spec['file']}")
-    _set_aside_discovery(appid, "weak")
+    aside("weak")
 
 
 def _auto_detect(appid: int):
     """Automatic detection (only if there is no capture spec yet)."""
     if _not_its_turn(appid):
         return None
+    _other_program(appid)  # (notes whose it is, if nothing did)
+    owner = _standing(appid)
     sc = _search_scope(appid)
     if not sc["search"]:
         return None
     best, _ = discovery.choose(_discover(sc), sc["hints"], _closes(appid))
-    if not best:
+    if not best or _changed_since(appid, owner):
         return None
     decky.logger.info(f"Detected settings for {appid}: {best['file']} ({best['format']}, {len(best['keys'])} keys)")
     return _save_discovered(appid, best, "auto")
@@ -2859,7 +2889,7 @@ def _recover(appid: int) -> dict | None:
                 continue
         except (OSError, ValueError, KeyError, TypeError):
             continue  # nothing there, or not as written: filesafe's own verdict
-        if _not_its_turn(appid):  # it waits, as it is, until it's known which game this is
+        if _changed_since(appid):  # it waits, as it is, for its own game and until it's known that this is it
             return {"rolled_back": False, "waiting": True, "clean": False, "own_copy": False, "copy": None}
         decky.logger.error(f"Interrupted write of {appid} left as it is: its folder isn't this install's now")
         filesafe.set_aside(j, "outside")
@@ -2904,7 +2934,9 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
-    if not all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets) or _other_program(appid):
+    def ours():
+        return all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets)
+    if not ours():
         raise filesafe.Failed("outside", "not this install's file")
     filesafe.preflight(targets)
     before = _records(appid)
@@ -2912,6 +2944,10 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     stamp = _snapshot(appid, targets, kind, preset) if own else copy
     bdir = BACKUP_DIR / str(appid) / stamp
     journal = _journal(appid)
+    if not ours():  # the copy took a while, and the shortcut became another game's
+        if own:
+            shutil.rmtree(bdir, ignore_errors=True)
+        raise filesafe.Failed("outside", "not this install's file any more")
     try:
         filesafe.commit(targets, bdir, journal, own_copy=own, meta={str(k): v for k, v in before.items()},
                         finish=False)
@@ -2956,6 +2992,7 @@ def _failed(f: "filesafe.Failed") -> dict:
 
 
 _IN_OPERATION = contextvars.ContextVar("sweetspot_operation", default=False)  # inside a game's file operation
+_MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started
 
 
 def _settled(fn):
@@ -2985,6 +3022,8 @@ def _never_raises(fn):
         try:
             async with locks.setdefault(int(appid), asyncio.Lock()):
                 self._settle_install(appid)  # (raises if it can't: nothing is written for the wrong program)
+                if _MEANT_FOR.get() not in (None, _standing(appid)):  # its turn came when it was another game's
+                    return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
                 token = _IN_OPERATION.set(True)
                 try:
                     return await fn(self, appid, *a, **k)
@@ -3854,7 +3893,8 @@ class Plugin:
             return {"ok": False, "error": "game_running"}
         # Taken before the first await, so two calls can't both start
         self._learn = {"appid": appid, "active": True, "steps": [], "step": 0, "phase": "starting", "result": None,
-                       "started": asyncio.Event(), "closed": asyncio.Event(), "cancel": False}
+                       "started": asyncio.Event(), "closed": asyncio.Event(), "cancel": False,
+                       "owner": _standing(appid)}
         try:
             plan = await asyncio.to_thread(_learn_plan, appid)
             if plan["ok"] and plan["words"]:
@@ -3909,8 +3949,13 @@ class Plugin:
     async def _learn_run(self, appid: int, plan: dict):
         lr = self._learn
         spec, pk, path = plan["spec"], plan["pk"], Path(plan["path"])
-        learned, sent_run = 0, False
+        learned, sent_run, owner = 0, False, lr["owner"]
+
+        def same_game():
+            if _changed_since(appid, owner):
+                raise OSError("the shortcut stands for another game now")
         try:
+            same_game()
             await asyncio.to_thread(_learn_backup, appid, path)
             before = await asyncio.to_thread(_read_values, appid, spec)
             for i, step in enumerate(lr["steps"]):
@@ -3918,6 +3963,7 @@ class Plugin:
                 for settle in LEARN_SETTLE_S:
                     if lr["cancel"]:
                         break
+                    same_game()
                     step["state"] = "running"
                     await asyncio.to_thread(_learn_write, appid, path, spec, pk, step["word"], plan["quoted"])
                     lr["started"].clear()
@@ -3941,6 +3987,7 @@ class Plugin:
                     if lr["cancel"]:
                         break
                     after = await asyncio.to_thread(_read_values, appid, spec)
+                    same_game()
                     if await asyncio.to_thread(_learn_keep, appid, spec, pk, step["word"], before, after):
                         step["state"] = "learned"
                         learned += 1
@@ -3975,7 +4022,7 @@ class Plugin:
                         # Steam was asked to open it and may still do so: close it if it shows up in the next minutes
                         await decky.emit("ally_event", "learn_cmd", appid, "stop")
                         self._learn_owner = {"appid": appid, "until": time.monotonic() + 300}
-                    restored = await asyncio.to_thread(_learn_restore, appid)
+                    restored = await asyncio.to_thread(_learn_restore, appid) and owner == _standing(appid)
             except Exception as e:
                 decky.logger.error(f"Learning {appid}, restoring: {e}")
             try:
@@ -4742,7 +4789,24 @@ class Plugin:
         if last.get("gfx_waits"):
             _set_last(appid, gfx_waits=None)
         try:
-            r = await self.apply_graphics(appid, preset)
+            owner = _standing(appid)
+            for again in (True, False):
+                token = _MEANT_FOR.set(owner)
+                try:
+                    r = await self.apply_graphics(appid, preset)
+                finally:
+                    _MEANT_FOR.reset(token)
+                if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
+                    break
+                # refused: for good, or because the shortcut changed meanwhile?
+                if owner != _standing(appid):
+                    return  # it went away with the game it was queued for (_change_hands: it waits)
+                if _changed_since(appid):
+                    _set_last(appid, gfx_waits=True)
+                    _op_set(appid, "graphics", None)  # nothing failed: it waits
+                    return
+                if not again:
+                    break  # (once more, in case Steam was just writing its file)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
                 # a game opened again before it could be written keeps it for its next close
                 if (_get_last(appid) or {}).get("gfx_pending") == preset:
@@ -5009,12 +5073,15 @@ class Plugin:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         if (no := _not_its_turn(appid)):
             return no
+        owner = _standing(appid)
         profile = _load_profile(appid)
         spec = (profile or {}).get("capture")
         if not spec:
             return {"ok": False, "error": tr("err.captureUnsupported")}
         if await asyncio.to_thread(_game_running, appid):
             return {"ok": False, "error": tr("err.closeGameFirst")}
+        if (no := _changed_since(appid, owner)):
+            return no
         path = _expand(spec["file"], appid)
         if not path.exists():
             return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
@@ -5043,10 +5110,13 @@ class Plugin:
         """Learning mode: save a snapshot before the user changes the graphics."""
         if (no := _not_its_turn(appid)):
             return no
+        owner = _standing(appid)
         sc = await asyncio.to_thread(_search_scope, appid)
         if not sc["prefix"].exists() and not sc["is_native"]:
             return {"ok": False, "error": tr("err.noPrefix")}
         snap = await asyncio.to_thread(discovery.snapshot, sc["prefix"], sc["install"], sc["native"])
+        if (no := _changed_since(appid, owner)):
+            return no
         LEARN_DIR.mkdir(parents=True, exist_ok=True)
         (LEARN_DIR / f"{appid}.json").write_text(json.dumps(snap))
         return {"ok": True, "files": len(snap["files"])}
@@ -5057,11 +5127,16 @@ class Plugin:
             return {"ok": False, "error": tr("err.learnNotStarted")}
         if (no := _not_its_turn(appid)):
             return no
+        owner = _standing(appid)
         if await asyncio.to_thread(_game_running, appid):
             return {"ok": False, "error": tr("err.closeGameFirst")}
+        if (no := _changed_since(appid, owner)):
+            return no
         before = json.loads(f.read_text())
         sc = await asyncio.to_thread(_search_scope, appid)
         res = await asyncio.to_thread(discovery.learn, before, sc["prefix"], sc["install"], False, sc["native"])
+        if (no := _changed_since(appid, owner)):
+            return no
         f.unlink()
         if not res:
             return {"ok": False, "error": tr("err.learnNothing")}
@@ -5791,7 +5866,7 @@ class Plugin:
             limit = None  # Panel de Control sets the power (maybe by FPS target): learn graphics only
         return {"opt": goal, "target": target, "limit": limit, "build": _buildid(appid)}
 
-    async def _learn_from(self, appid: int, rec: dict):
+    async def _learn_from(self, appid: int, rec: dict, gone=None):
         """A session played optimized: two in a row that agree change the goal's recommendation one step
         (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it."""
         goal = optimal.GOAL_OF_PRESET.get(rec["opt"], rec["opt"])
@@ -5909,7 +5984,9 @@ class Plugin:
             gt["note"] = note
             return None if same else note
 
-        change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"))
+        if gone and await gone():
+            return
+        change = _update_tune(appid, goal, step, rec.get("target"))  # (no await since: it can't change hands between)
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
         if change:
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
@@ -6184,6 +6261,7 @@ class Plugin:
         g = getattr(self, "_gfx", {}).get(appid)
         if g and _not_its_turn(appid):
             return  # what's played may be another game
+        owner = _standing(appid)
         rec = _get_applied(appid) if g else None
         if not g or not rec:
             return
@@ -6192,8 +6270,10 @@ class Plugin:
         if not touched:
             return
         g["times"] = now_t
-        _mark_confirmed(appid, touched)
         rows = _compare_applied(appid, rec)
+        if _changed_since(appid, owner):
+            return
+        _mark_confirmed(appid, touched)
         by_key = {c["key"]: _place(appid, c) for c in rec.get("changes") or []}
         for r in rows:
             if not r["kept"] and r["key"] not in g["first"]:
@@ -6205,7 +6285,7 @@ class Plugin:
         if keeper.remember_seen(seen, {r["key"]: r["now"] for r in rows}):
             _save_seen(appid, seen)
 
-    async def _check_graphics(self, appid: int) -> bool:
+    async def _check_graphics(self, appid: int, gone=None) -> bool:
         """At every close: does the file still hold what SweetSpot wrote? Emits the result. False if nothing was
         applied, or it was applied during this session (the game hasn't used it yet)."""
         rec = _get_applied(appid)
@@ -6219,6 +6299,8 @@ class Plugin:
             finally:
                 self._gfx.pop(appid, None)
         rows = await asyncio.to_thread(_compare_applied, appid, rec)
+        if gone and await gone():
+            return False
         known = rec.get("known") or {}
         # Differences already reported (same value as last time) are not reported again
         new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]
@@ -6335,7 +6417,44 @@ class Plugin:
         snap = await asyncio.to_thread(discovery.snapshot, sc["prefix"], sc["install"], sc["native"])
         (LEARN_DIR / f"{appid}.passive.json").write_text(json.dumps(snap))
 
+    async def _session_lost(self, appid: int, who: str) -> str:
+        """The shortcut stands for another game than the one that was open, or it can't be told: nothing more of the
+        session is kept. What was queued waits for its game."""
+        decky.logger.info(f"{appid} opens another program since it was started: the session isn't kept")
+        getattr(self, "_sessions", {}).pop(appid, None)
+        try:
+            if self._tr().session(appid) is not None:  # its trial's session ends too, not valid
+                (getattr(self, "_trial_out", None) or {}).pop(appid, None)
+                await asyncio.to_thread(self._tr().close, appid, {"ok": False, "why": "short"})
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Trial at close {appid}: {e}")
+        lock = self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock())
+
+        async def settle():
+            async with lock:
+                self._settle_install(appid)
+                _claims_again(appid, who)
+        if lock.locked():  # an Optimize pressed meanwhile may be waiting for this very close to end
+            asyncio.get_event_loop().create_task(settle())
+        else:
+            await settle()
+        if _not_its_turn(appid) and (_get_last(appid) or {}).get("gfx_pending"):
+            _set_last(appid, gfx_waits=True)
+        return "lost"
+
     async def _on_exit(self, appid: int):
+        done = None
+        try:
+            done = await self._look_at_close(appid)
+        finally:
+            pend = (_get_last(appid) or {}).get("gfx_pending") if done not in ("lost", "learning") else None
+            if pend:
+                # In its own task, and only now: apply_graphics keeps the game's files to itself while it waits until the
+                # watcher has finished this close
+                asyncio.get_event_loop().create_task(self._apply_queued(appid, pend))
+
+    async def _look_at_close(self, appid: int) -> str | None:
+        """What a session leaves. → "learning" (a preset learning run's), "lost" (_session_lost) or None."""
         decky.logger.info(f"Game closed: {appid}")
         if self._learning_app() == appid:
             lr = getattr(self, "_learn", None)
@@ -6347,7 +6466,7 @@ class Plugin:
                     await asyncio.to_thread(_learn_restore, appid)
                 except Exception as e:
                     decky.logger.error(f"Learning {appid}, restoring after exit: {e}")
-            return
+            return "learning"
         if self._tdp_base is not None:
             await asyncio.to_thread(self._power_reconcile, appid)
         await self._shortcuts_whole(appid)
@@ -6355,12 +6474,16 @@ class Plugin:
         if ses and (ses.get("who") != _tenant(_who(appid)) or _not_its_turn(appid)):
             # the shortcut was changed while the game was open, or it isn't known which game it opened: this session is
             # nobody's to judge
-            decky.logger.info(f"{appid} opens another program since it was started: the session isn't kept")
-            self._sessions.pop(appid, None)
-            async with self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()):
-                self._settle_install(appid)
-                _claims_again(appid, ses["who"])
-            return
+            return await self._session_lost(appid, ses["who"])
+        _other_program(appid)  # (notes whose it is, if nothing did)
+        who, owner, patience = _tenant(_who(appid)), _standing(appid), True
+
+        async def gone():  # it changed while this close was being looked at: the rest isn't this game's
+            nonlocal patience
+            if patience:
+                await self._shortcuts_whole(appid)
+                patience = not _unknown_owner(appid)  # (still cut after a wait: the rest of the close doesn't wait again)
+            return bool(_changed_since(appid, owner))
         if ses and ses.get("m0") and time.monotonic() - ses["m0"] >= SHORT_S:
             await asyncio.to_thread(_search_scope, appid, True, True)
         if getattr(self, "_power_dirty", 0):
@@ -6383,6 +6506,8 @@ class Plugin:
                     else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
+        if await gone():
+            return await self._session_lost(appid, who)
         try:
             rec = self._close_session(appid)
         except Exception as e:
@@ -6398,21 +6523,21 @@ class Plugin:
             decky.logger.error(f"Trial at close {appid}: {e}")
         if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
             try:
-                await self._learn_from(appid, rec)
+                await self._learn_from(appid, rec, gone)
             except Exception as e:
                 decky.logger.error(f"Learning from the session {appid}: {e}")
-        pend = (_get_last(appid) or {}).get("gfx_pending")
-        if pend:
-            # In its own task: apply_graphics waits until the watcher has finished this close
-            asyncio.get_event_loop().create_task(self._apply_queued(appid, pend))
+        if await gone():
+            return await self._session_lost(appid, who)
         try:
-            await self._check_graphics(appid)
+            await self._check_graphics(appid, gone)
         except Exception as e:
             decky.logger.error(f"Verification {appid}: {e}")
         try:
             await self._close_notice(appid)
         except Exception as e:
             decky.logger.error(f"Close notice {appid}: {e}")
+        if await gone() and not _unknown_owner(appid):
+            return await self._session_lost(appid, who)
         passive = LEARN_DIR / f"{appid}.passive.json"
         if _unknown_owner(appid):
             passive.unlink(missing_ok=True)  # whose settings changed can't be told
@@ -6420,6 +6545,8 @@ class Plugin:
             before = json.loads(passive.read_text())
             passive.unlink()
             sc = await asyncio.to_thread(_search_scope, appid, True)
+            if await gone():
+                return await self._session_lost(appid, who)
             if not sc["prefix"].exists():
                 if not sc["is_native"]:
                     return
@@ -6436,6 +6563,8 @@ class Plugin:
             if not best:
                 found = await asyncio.to_thread(_discover, sc)
                 best, _ = discovery.choose(found, sc["hints"], _closes(appid))
+            if await gone():
+                return await self._session_lost(appid, who)
             if best:
                 (LEARN_DIR / f"{appid}.closes").unlink(missing_ok=True)
                 spec = _save_discovered(appid, best, "automático")
@@ -6446,6 +6575,8 @@ class Plugin:
         if spec and last.exists():
             before = json.loads(last.read_text())
             after = await asyncio.to_thread(_read_values, appid, spec)
+            if await gone():
+                return await self._session_lost(appid, who)
             last.unlink()
             try:
                 pk = _preset_key(spec)

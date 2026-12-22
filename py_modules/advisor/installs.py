@@ -417,7 +417,13 @@ class Rows(dict):
     sure = True
 
 
-_cache = {"key": None, "rows": Rows()}
+_parsed = (None, [], Rows())  # (stamps, bytes, rows) last worked out; replaced whole, as threads share it
+
+
+def _stamp(f: Path) -> tuple:
+    """What changes when a file does. Its change time can't be set back by whoever writes it, unlike its date."""
+    st = f.stat()
+    return str(f), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
 def _shortcut_files(steam) -> tuple:
@@ -445,25 +451,26 @@ def shortcuts(steam) -> Rows:
     """{app id: {"name", "exe", "picks", "unsure"}} from every account's shortcuts.vdf. exe is None, and conflict set, when
     two accounts disagree on the program or on the game it is told to open.
     When a file can't be read, or isn't whole (cut short, being written), the rows are only good for names (sure False),
-    and nothing remembered from before stands in for them. Read again as soon as a file changes."""
+    and nothing remembered from before stands in for them. The files are read at every call, since what they say
+    authorises writes; only working them out again (most of the cost) is spared, while stamps and bytes are the same."""
+    global _parsed
     files, sure = _shortcut_files(steam)
-
-    def stamp(f):
-        st = f.stat()
-        return str(f), st.st_mtime_ns, st.st_size, st.st_ino
     try:
-        key = [stamp(f) for f in files] if sure else None
+        key = [_stamp(f) for f in files] if sure else None
     except OSError:
         key = None
-    if key is not None and key == _cache["key"]:
-        return _cache["rows"]
-    rows, failed = Rows(), False
+    raw, failed = [], False
     for f in files:
         try:
-            top, whole = _vdf(f.read_bytes())
+            raw.append(f.read_bytes())
         except OSError:
             failed = True
-            continue
+    known = _parsed
+    if key is not None and not failed and (key, raw) == known[:2]:
+        return known[2]
+    rows = Rows()
+    for data in raw:
+        top, whole = _vdf(data)
         sure = sure and whole
         top = top.get("shortcuts")
         for s in (top.values() if isinstance(top, dict) else ()):
@@ -482,13 +489,13 @@ def shortcuts(steam) -> Rows:
                 row.update(mixed=both, unsure="accounts " + _digest(both))
             rows[s["appid"]] = row
     try:
-        steady = key is not None and not failed and key == [stamp(f) for f in files]  # not written while it was read
+        steady = key is not None and not failed and key == [_stamp(f) for f in files]  # not written while it was read
     except OSError:
         steady = False
     rows.sure = sure and steady
     if not steady:
         return rows
-    _cache.update(key=key, rows=rows)
+    _parsed = (key, raw, rows)
     return rows
 
 

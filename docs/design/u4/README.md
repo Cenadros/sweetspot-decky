@@ -122,6 +122,15 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   nothing after them, and not changed while it was read. Otherwise no shortcut's identity is known, whatever was read
   before: nothing is written, offered or moved, and native folders another shortcut could claim wait too. When a game
   opens or closes just then, Steam gets five seconds to finish writing it.
+- What was read before never authorises anything by itself. The files are read again each time an identity is asked
+  for, and compared by drive, inode, size, date, change time and content. Only working them out is spared while all of
+  it is the same, which keeps the panel fast. The identity is asked again right before writing, once the copy is
+  taken, and after waiting to see whether the game is open.
+- What was started for one game never ends up in another's, even if the panel hands the data over meanwhile. A queued
+  Optimize, a capture, Learn, preset learning and the end of a session note whose data it is when they start, and stop
+  if it has changed. A queued Optimize refused for this stays queued with its game, and is tried once more in case
+  Steam was just writing its file. An interrupted write and an original that preset learning still has to put back wait
+  for their own game.
 - Two accounts with the same program and options that only may name another game: it waits, also the first time, and
   "Search now" says it's one game.
 - Two Steam accounts that give the ID different programs or games: whose it is isn't known. What it had is put away
@@ -151,6 +160,8 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
 - An unknown but harmless option (`-modern`) makes a shortcut wait once, and "Search now" leaves its earlier copies put
   away until the option is removed.
 - Another program put at the same path (a script edited, a file replaced) is taken for an update.
+- If a shortcut changes during preset learning, the original stays with its game. It's put back when the plugin starts
+  or learning runs again with the shortcut as it was, not by just looking at the game.
 - An updated program with another file name (`Game-1.0.AppImage`, `Game-1.1.AppImage`) counts as another program: its
   data waits in the box of the old one. So does one updated by sending a link (`current`) to a new file.
 - After moving a shortcut's game to another folder, its copies refuse to go back to the old one.

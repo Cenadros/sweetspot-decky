@@ -1225,7 +1225,7 @@ def a_shortcuts_file_that_is_not_whole():
         assert (m.BACKUP_DIR / str(a) / stamp).exists() and m._load_captures(a), what
 
     def forget():
-        m.installs._cache.update(key=None, rows=m.installs.Rows())
+        m.installs._parsed = (None, [], m.installs.Rows())
     for cached in (True, False):
         for name, data in (("6 bytes", bravo[:-6]), ("1 byte", bravo[:-1]), ("the end", bravo[:-2]), ("between records", bravo[:between]),
                            ("in the options", bravo[:bravo.index(b"bravo") + 2]), ("empty", b""), ("more after it", bravo + b"\0x"),
@@ -1241,7 +1241,6 @@ def a_shortcuts_file_that_is_not_whole():
             mode = hidden.stat().st_mode
             hidden.chmod(0)
             try:
-                m.installs._cache.update(key=None)  # (its date hasn't changed: as if read again)
                 forget() if not cached else None
                 refused((hidden.name, cached))
             finally:
@@ -1258,7 +1257,6 @@ def a_shortcuts_file_that_is_not_whole():
     for hidden in (second, second.parent, vdf.parents[2]):
         mode = hidden.stat().st_mode
         hidden.chmod(0)
-        m.installs._cache.update(key=None)
         try:
             refused(("another account's", hidden.name))
             assert m._unknown_owner(3100015899), "nor of a shortcut never seen"
@@ -1270,6 +1268,600 @@ def a_shortcuts_file_that_is_not_whole():
     put(vdf, alfa)
     eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp])
     assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+
+
+def calm_look(a):
+    """A look that only notes which queued Optimize it would let go on: (its data, [presets])."""
+    real, resumed = m.Plugin._apply_queued, []
+
+    async def noted(self, appid, preset):
+        resumed.append(preset)
+    m.Plugin._apply_queued = noted
+    try:
+        return look(a)[0], resumed
+    finally:
+        m.Plugin._apply_queued = real
+
+
+def swap_unseen(vdf, data):
+    """Write a file in place so that its inode, size and date say nothing changed."""
+    st = vdf.stat()
+    assert len(data) == st.st_size, "the test needs both files to be as long"
+    with open(vdf, "r+b") as h:
+        h.write(data)
+    os.utime(vdf, ns=(st.st_atime_ns, st.st_mtime_ns))
+    now = vdf.stat()
+    eq((now.st_ino, now.st_size, now.st_mtime_ns), (st.st_ino, st.st_size, st.st_mtime_ns))
+
+
+@contextlib.contextmanager
+def blind_stamps(on):
+    """on: not even the change time or the drive tell (a clock too coarse, another filesystem)."""
+    real = m.installs._stamp
+    m.installs._stamp = (lambda f: (str(f),)) if on else real
+    try:
+        yield
+    finally:
+        m.installs._stamp = real
+
+
+@test
+def a_shortcut_changed_without_its_date_changing():
+    """What was read before is still in memory and the file's date, size and inode are the same. Each action is the
+    first thing asked after the change, or comes after a look. The cache is never emptied by the test."""
+    p, vdf, a = m.Plugin(), STEAM / "userdata/1/config/shortcuts.vdf", 3100018000
+    for one, two, code in (("GAME_ID=123 %command%", "GAME_ID=456 %command%", None), ("-p 1", "-p 2", "identity")):
+        for blind in (False, True):
+            for account in ("1", "2"):
+                a += 1
+                with blind_stamps(blind):
+                    exe = put(HOME / f"Juegos/sinfecha{a}/Launcher.exe", PE)
+                    shortcuts([(a, "Atajo", exe, one)])
+                    alfa = vdf.read_bytes()
+                    shortcuts([(a, "Atajo", exe, two)])
+                    bravo = vdf.read_bytes()
+                    put(vdf, alfa)
+                    his = put(STEAM / f"userdata/{account}/config/shortcuts.vdf", alfa)
+                    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+                    look(a)
+                    assert run(p.capture_preset(a, "calidad"))["ok"]
+                    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+                    caps = m._load_captures(a)
+                    put(f, RICH)
+                    calls = {"restore_last": lambda: p.restore_last(a), "restore_backup": lambda: p.restore_backup(a, stamp),
+                             "apply": lambda: p.apply_graphics(a, "calidad"), "capture": lambda: p.capture_preset(a, "bateria"),
+                             "queued": lambda: p._apply_queued(a, "calidad"), "at close": lambda: session(p, a, lambda: None)}
+                    for name, call in calls.items():
+                        for looks in (False, True):
+                            what = (one, blind, account, name, looks)
+                            m._set_last(a, gfx_pending="calidad")
+                            assert m._who(a) and not m._not_its_turn(a), what  # in memory, and Alfa's
+                            swap_unseen(his, bravo)
+                            if looks:
+                                eq(look(a)[0]["can_apply_graphics"], False, what)
+                            got = run(call()) or {}
+                            eq((got.get("ok", False), f.read_text()), (False, RICH), (what, got))
+                            if code and account == "1" and name in ("restore_last", "restore_backup", "apply", "capture"):
+                                eq(got.get("code"), code, what)
+                            swap_unseen(his, alfa)
+                            d, resumed = calm_look(a)
+                            if name == "queued" or not code and (account == "1" or looks):
+                                eq(resumed, ["calidad"], (what, "goes on"))
+                            eq(([c["stamp"] for c in d["backups"]], m._load_captures(a), m._get_last(a)["gfx_pending"],
+                                f.read_text()), ([stamp], caps, "calidad", RICH), what)
+                    assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+                    if account == "2":
+                        shutil.rmtree(his.parents[1])
+
+
+@test
+def a_shortcuts_file_that_stops_being_readable():
+    """With what it said still in memory, and nothing about the file that shows the change until it's read."""
+    p, vdf, a = m.Plugin(), STEAM / "userdata/1/config/shortcuts.vdf", 3100018100
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/ilegible/Launcher.exe", PE), "--game-id alfa")])
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    m._set_last(a, gfx_pending="calidad")
+    put(f, RICH)
+    real = Path.read_bytes
+
+    def fails(self):
+        if self == vdf:
+            raise OSError(5, "Input/output error")
+        return real(self)
+    for looks in (False, True):
+        for call in (lambda: p.restore_last(a), lambda: p.restore_backup(a, stamp), lambda: p.apply_graphics(a, "calidad"),
+                     lambda: p.capture_preset(a, "bateria"), lambda: p._apply_queued(a, "calidad"), lambda: session(p, a, lambda: None)):
+            assert m._who(a)
+            Path.read_bytes = fails
+            try:
+                if looks:
+                    eq((look(a)[0]["backups"], look(a)[0]["can_apply_graphics"]), ([], False))
+                eq(((run(call()) or {}).get("ok", False), f.read_text()), (False, RICH))
+            finally:
+                Path.read_bytes = real
+            d, _ = calm_look(a)
+            eq((m._get_last(a)["gfx_pending"], [c["stamp"] for c in d["backups"]]), ("calidad", [stamp]))
+    assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+
+
+@test
+def a_shortcut_changed_in_the_middle_of_an_action():
+    """After the first check, while its files are copied or while it's seen whether the game is open."""
+    p, vdf, a = m.Plugin(), STEAM / "userdata/1/config/shortcuts.vdf", 3100018200
+    exe = put(HOME / "Juegos/enmedio/Launcher.exe", PE)
+    shortcuts([(a, "Atajo", exe, "--game-id bravo")])
+    bravo = vdf.read_bytes()
+    shortcuts([(a, "Atajo", exe, "--game-id alfas")])
+    alfa = vdf.read_bytes()
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    look(a)
+    stamp = run(p.apply_graphics(a, "equilibrado"))["backup"]
+    put(f, RICH)
+    backup, running = m.filesafe.backup, m._game_running
+
+    def late(real):
+        def fn(*args, **kw):
+            out = real(*args, **kw)
+            if vdf.read_bytes() == alfa:
+                swap_unseen(vdf, bravo)
+            return out
+        return fn
+    for call in (lambda: p.restore_backup(a, stamp), lambda: p.apply_graphics(a, "calidad")):
+        m.filesafe.backup = late(backup)
+        try:
+            eq((run(call()).get("code"), f.read_text()), ("outside", RICH))
+        finally:
+            m.filesafe.backup = backup
+        swap_unseen(vdf, alfa)
+        look(a)
+        eq([x.name for x in (m.BACKUP_DIR / str(a)).iterdir() if x.is_dir()], [stamp], "no copy left behind")
+    assert run(p.learn_start(a))["ok"]
+    for call in (lambda: p.capture_preset(a, "bateria"), lambda: p.learn_finish(a)):
+        m._game_running = late(running)
+        try:
+            eq(run(call()).get("code"), "outside")
+        finally:
+            m._game_running = running
+        eq(m._load_captures(a), {})
+        swap_unseen(vdf, alfa)
+        look(a)
+    assert run(p.restore_backup(a, stamp))["ok"] and f.read_text() == INI
+
+
+def alfa_bravo(a, name):
+    """(settings file, vdf with Alfa, vdf with Bravo), both files as long, Alfa's in place and looked at."""
+    vdf, exe = STEAM / "userdata/1/config/shortcuts.vdf", put(HOME / f"Juegos/{name}/Launcher.exe", PE)
+    shortcuts([(a, "Atajo", exe, "--game-id bravo")])
+    bravo = vdf.read_bytes()
+    shortcuts([(a, "Atajo", exe, "--game-id alfas")])
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    look(a)
+    return f, vdf.read_bytes(), bravo
+
+
+@contextlib.contextmanager
+def once_during(holder, name, act):
+    """The next call of holder.name does act() before it returns."""
+    real, left = getattr(holder, name), [act]
+
+    def fn(*args, **kw):
+        out = real(*args, **kw)
+        if left:
+            left.pop()()
+        return out
+    setattr(holder, name, fn)
+    try:
+        yield
+    finally:
+        setattr(holder, name, real)
+    assert not left, f"{name} wasn't called"
+
+
+def with_look(p, a, change, coro):
+    """Run coro() with change() and a look at the game from the panel available to once_during: act()."""
+    async def go():
+        loop = asyncio.get_running_loop()
+
+        def act():
+            change()
+            asyncio.run_coroutine_threadsafe(p.get_game(a), loop).result(20)
+        r = await coro(act)
+        await asyncio.sleep(0.2)
+        return r
+    return run(go())
+
+
+@test
+def learning_the_presets_of_a_shortcut_that_changes():
+    """Its original waits to be put back, and the file is another game's by then: at the game's exit, writing a preset,
+    or at the end of a run, also when the panel was opened meanwhile."""
+    p, a, vdf = m.Plugin(), 3100018400, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "aprende")
+    m._learn_backup(a, f)
+    put(f, RICH)
+    swap_unseen(vdf, bravo)
+    p._learn_owner = {"appid": a, "until": None}
+    run(p._on_exit(a))
+    eq(f.read_text(), RICH, "at exit")
+    try:
+        m._learn_write(a, f, {"format": "ini"}, "Video/ShadowQuality", "Low", False)
+        raise AssertionError("written")
+    except OSError:
+        eq(f.read_text(), RICH)
+    look(a)
+    assert not (m.LEARN_DIR / f"{a}.orig.json").exists(), "it went away with Alfa"
+    swap_unseen(vdf, alfa)
+    look(a)
+    assert m._learn_restore(a) and f.read_text() == INI
+    # a run: the second step finds another game
+    plan = {"spec": m._load_discovered(a), "pk": "Video/ShadowQuality", "path": str(f), "quoted": False}
+    for looks in (False, True):
+        async def learn(act):
+            p._learn = {"appid": a, "active": True, "steps": [{"word": w} for w in ("Low", "High")], "step": 0, "result": None,
+                        "started": asyncio.Event(), "closed": asyncio.Event(), "cancel": False, "owner": m._standing(a)}
+            emit = m.decky.emit
+
+            async def opens(kind, what, *rest):
+                if rest[-1:] == ("run",):
+                    p._learn["started"].set(), p._learn["closed"].set()
+                    put(f, RICH)
+                    swap_unseen(vdf, bravo)
+                    if looks:
+                        await p.get_game(a)
+            m.decky.emit = opens
+            try:
+                await p._learn_run(a, plan)
+            finally:
+                m.decky.emit = emit
+        with_look(p, a, lambda: None, learn)
+        eq((f.read_text(), p._learn["result"], p._learn["restored"], p._learn["learned"], m._load_preset_snapshots(a)),
+           (RICH, "error", False, 0, {}), looks)
+        swap_unseen(vdf, alfa)
+        look(a)
+        assert m._learn_restore(a) and f.read_text() == INI, looks
+
+
+@test
+def a_queued_optimize_stays_with_its_game():
+    """The shortcut changes while it waits for its turn, or while its copy is taken; or Steam is just writing its file."""
+    p, a, vdf = m.Plugin(), 3100018500, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "cola")
+    swap_unseen(vdf, bravo)  # Bravo has settings of its own to write to
+    look(a)
+    put(f, RICH)
+    assert look(a)[1]
+    swap_unseen(vdf, alfa)
+    look(a)
+    m._set_last(a, gfx_pending="calidad")
+
+    async def waits_its_turn():
+        lock = p.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock())
+        await lock.acquire()
+        t = asyncio.create_task(p._apply_queued(a, "calidad"))
+        await asyncio.sleep(0.1)
+        swap_unseen(vdf, bravo)
+        lock.release()
+        await t
+    run(waits_its_turn())
+    eq((f.read_text(), (m._get_last(a) or {}).get("gfx_pending"), m._stamps(a)), (RICH, None, []), "Bravo's")
+    swap_unseen(vdf, alfa)
+    eq((calm_look(a)[1], m._get_last(a)["gfx_pending"]), (["calidad"], "calidad"), "Alfa's, and it goes on")
+    mine = RICH + "Alfa=1\n"  # (as Bravo left it, it's Bravo's)
+    put(f, mine)
+    calm_look(a)
+    for looks in (False, True):
+        with once_during(m.filesafe, "backup", lambda: swap_unseen(vdf, bravo)):
+            run(p._apply_queued(a, "calidad"))
+        eq((f.read_text(), m._op_get(a)), (mine, {}), "while copying")
+        if looks:
+            look(a)
+        swap_unseen(vdf, alfa)
+        eq((calm_look(a)[1], m._get_last(a)["gfx_pending"], m._op_get(a)), (["calidad"], "calidad", {}), ("goes on", looks))
+    with once_during(m.filesafe, "backup", lambda: put(vdf, alfa[:-3])):  # it stays cut
+        run(p._apply_queued(a, "calidad"))
+    last = m._get_last(a)
+    eq((f.read_text(), last["gfx_pending"], last["gfx_waits"], m._op_get(a)), (mine, "calidad", True, {}), "cut")
+    put(vdf, alfa)
+    m._set_last(a, gfx_waits=None)
+    real = m._target_ok
+    calls = []
+
+    def for_a_moment(*args):
+        calls.append(1)
+        return real(*args) if len(calls) != at else False
+    for at in (1, 2):  # refused once, for something that's gone when it's looked at again
+        calls.clear()
+        put(f, mine)
+        m._set_last(a, gfx_pending="calidad")
+        m._target_ok = for_a_moment
+        try:
+            run(p._apply_queued(a, "calidad"))
+        finally:
+            m._target_ok = real
+        assert f.read_text() != mine and not m._get_last(a).get("gfx_pending"), at
+
+
+@test
+def the_panel_opened_in_the_middle_of_an_action():
+    """The shortcut changes while an action waits, and a look hands its data over before the action goes on: what was
+    started for Alfa isn't kept as Bravo's."""
+    p, a, vdf = m.Plugin(), 3100018600, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "panel")
+    change = lambda: swap_unseen(vdf, bravo)  # noqa: E731
+
+    async def capture(act):
+        with once_during(m, "_game_running", act):
+            return await p.capture_preset(a, "calidad")
+
+    async def finish(act):
+        with once_during(m, "_game_running", act):
+            return await p.learn_finish(a)
+
+    async def start(act):
+        with once_during(m.discovery, "snapshot", act):
+            return await p.learn_start(a)
+    async def finish_late(act):
+        with once_during(m.discovery, "learn", act):
+            return await p.learn_finish(a)
+    for name, coro in (("capture", capture), ("learn_finish", finish), ("learn_finish", finish_late), ("learn_start", start)):
+        if name == "learn_finish":
+            assert run(p.learn_start(a))["ok"]
+        eq(with_look(p, a, change, coro).get("code"), "outside", name)
+        eq((m._load_captures(a), (m.LEARN_DIR / f"{a}.json").exists()), ({}, False), name)
+        swap_unseen(vdf, alfa)
+        look(a)
+        (m.LEARN_DIR / f"{a}.json").unlink(missing_ok=True)
+    # at close: before anything is kept, and while what changed is looked for
+    for step in ("between", "_learn_context", "learn"):
+        for looks in (False, True):
+            shutil.rmtree(m.APPLIED_DIR, True)
+            m.SESSIONS.unlink(missing_ok=True)
+            (m.DISCOVERED_DIR / f"{a}.json").unlink(missing_ok=True)
+            f.unlink(missing_ok=True)
+
+            async def play(act):
+                holder = m.discovery if step == "learn" else p
+                act = act if looks else change
+                if step == "between":
+                    return await session(p, a, lambda: (put(f, RICH), change()))
+                with once_during(holder, step, act):
+                    await session(p, a, lambda: put(f, RICH))
+            with_look(p, a, change, play)
+            eq((m._load_discovered(a), f.read_text()), (None, RICH), (step, looks))
+            if step != "learn":  # (there, the session was already Alfa's and recorded)
+                eq(m._sessions_all().get(str(a)), None, (step, looks))
+            swap_unseen(vdf, alfa)
+            look(a)
+
+
+@test
+def the_checks_at_close_of_a_shortcut_that_changes():
+    """With settings applied: it changes, and the panel hands its data over, while the close compares or reads the file.
+    No record, seen value or learned value of Alfa's session is kept as Bravo's."""
+    p, a, vdf = m.Plugin(), 3100018650, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "comprueba")
+    assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+    applied = m._get_applied(a)
+    applied["at"] -= 7200
+    m._save_applied(a, applied)
+    for name in ("_compare_applied", "_read_values"):
+        async def close(act):
+            await p._on_start(a)
+            for k in ("m0", "boot0", "t0"):
+                p._sessions[a][k] -= 3600
+            put(f, RICH + f"By={name}\n")
+            if name == "_read_values":  # the last look at the file, once the rest of the close is done
+                real = p._close_notice
+
+                async def notice(*args):
+                    await real(*args)
+                    inner.append(once_during(m, name, act))
+                    inner[0].__enter__()
+                inner, p._close_notice = [], notice
+                try:
+                    await p._on_exit(a)
+                finally:
+                    p._close_notice = real
+                    inner[0].__exit__(None, None, None)
+            else:
+                with once_during(m, name, act):
+                    await p._on_exit(a)
+        with_look(p, a, lambda: swap_unseen(vdf, bravo), close)
+        eq((m._get_applied(a), m._load_seen(a), {k for k in (m._get_last(a) or {}) if k != "obs_epoch"} - {"panel", "obs"}),
+           (None, {}, set()), name)
+        swap_unseen(vdf, alfa)
+        look(a)
+        assert m._get_applied(a), name
+    rec = {"opt": "equilibrado", "target": 60, "fps": 40, "limit": 15, "w": 14}
+    was = m._load_tune().get(str(a))
+
+    async def gone():
+        return True
+    run(p._learn_from(a, rec, gone))
+    eq(m._load_tune().get(str(a)), was)
+    run(p._learn_from(a, rec))
+    assert m._load_tune().get(str(a)) != was
+
+
+@test
+def steam_writes_its_file_while_a_game_closes():
+    """For a moment it isn't whole, and it's the same game afterwards: the session, its trial and its queue go on. If it
+    stays cut, the session isn't kept, but its trial ends and its queue waits."""
+    a, vdf = 3100018670, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, _ = alfa_bravo(a, "momento")
+    p = m.Plugin()
+    run(p.apply_graphics(a, "equilibrado"))
+    ended = []
+    engine = type("T", (), {"session": lambda self, appid: {"n": 1}, "close": lambda self, appid, out: ended.append(out["why"]),
+                            "launch": lambda self, *args: None, "get": lambda self, appid: None, "want": lambda self, *args: None})()
+    p._tr = lambda: engine
+    for stays in (False, True):
+        ended.clear()
+        put(f, RICH)
+        m.SESSIONS.unlink(missing_ok=True)
+        m._set_last(a, gfx_pending="calidad", gfx_waits=None)
+        sleep, waited = asyncio.sleep, []
+
+        async def nap(secs, *args):
+            if secs == 1:
+                waited.append(1)
+                if not stays:
+                    put(vdf, alfa)
+            await sleep(0)
+        m.SHORTCUTS_WAIT = 2
+        asyncio.sleep = nap
+        try:
+            with once_during(p, "_learn_context", lambda: put(vdf, alfa[:-3])):
+                run(session(p, a, lambda: None))
+        finally:
+            asyncio.sleep, m.SHORTCUTS_WAIT = sleep, 0
+        last = m._get_last(a)
+        eq((bool(waited), len(m._sessions_all().get(str(a)) or []), len(ended), last["gfx_pending"], bool(last.get("gfx_waits"))),
+           (True, 0 if stays else 1, 1, "calidad", stays), stays)
+        put(vdf, alfa)
+    eq(calm_look(a)[1], ["calidad"])
+
+
+@test
+def a_shortcut_that_changes_late_in_the_close_holds_nobody_up():
+    """Something is queued, or Optimize is pressed during the close: neither waits for the other. A file that stays cut
+    is waited for once."""
+    p, a, vdf = m.Plugin(), 3100018680, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "tarde")
+    run(p.apply_graphics(a, "equilibrado"))
+    applied = m._get_applied(a)
+    m._save_applied(a, {**applied, "at": applied["at"] - 7200})
+    m._set_last(a, gfx_pending="calidad")
+    was, m.CLOSED_WAIT_S = m.CLOSED_WAIT_S, 5
+
+    async def close(pressed):
+        await p._on_start(a)
+        p._watch_active = {a}
+        with once_during(m, "_compare_applied", lambda: (time.sleep(0.3), swap_unseen(vdf, bravo))):
+            t0 = time.monotonic()
+            t = asyncio.create_task(p.apply_graphics(a, "calidad")) if pressed else None
+            await asyncio.sleep(0.1)
+            await p._on_exit(a)
+            took = time.monotonic() - t0
+        p._watch_active = set()
+        if t:
+            eq(((await t)["ok"], f.read_text()), (False, before))
+            await asyncio.sleep(0.2)
+            eq(m._standing(a), m._tenant(m._who(a)), "its data went away")
+        return took
+    try:
+        for pressed in (False, True):
+            before = f.read_text()
+            took = run(close(pressed))
+            assert took < 3, (pressed, took)
+            swap_unseen(vdf, alfa)
+            calm_look(a)
+    finally:
+        m.CLOSED_WAIT_S = was
+    naps, sleep = [], asyncio.sleep
+
+    async def nap(secs, *args):
+        naps.append(secs)
+        await sleep(0)
+    m.SHORTCUTS_WAIT, asyncio.sleep = 5, nap
+    try:
+        with once_during(m, "_compare_applied", lambda: put(vdf, alfa[:-3])):
+            run(session(p, a, lambda: None))
+    finally:
+        m.SHORTCUTS_WAIT, asyncio.sleep = 0, sleep
+    eq(naps.count(1), 5)
+
+
+@test
+def a_search_that_ends_when_it_is_another_game():
+    p, a, vdf = m.Plugin(), 3100018690, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "busca")
+    (m.DISCOVERED_DIR / f"{a}.json").unlink()
+
+    async def detect(act):
+        with once_during(m, "_discover", act):
+            await p.get_game(a)
+    with_look(p, a, lambda: (swap_unseen(vdf, bravo), f.unlink()), detect)
+    eq((m._load_discovered(a), m._install_note(a).get("file")), (None, None))
+    # nothing noted about whose it is (its record was lost while it was open): the session is still its own
+    swap_unseen(vdf, alfa)
+    look(a)
+    run(session(p, a, m.INSTALLS.unlink))
+    eq(len(m._sessions_all()[str(a)]), 1)
+
+
+@test
+def a_shortcut_steam_has_not_written_yet():
+    """Just added: Steam knows it, its file doesn't. It's looked at like before, and noting where its folders are isn't a
+    change of game."""
+    a, p = 3100018695, m.Plugin()
+    f = put(user(a) / "AppData/Local/Atajo/settings.ini")
+    assert look(a)[1]
+    round_trip(a, f)
+    (m.DISCOVERED_DIR / f"{a}.json").unlink()
+    m.INSTALLS.unlink(missing_ok=True)
+    run(session(p, a, lambda: put(f, RICH)))
+    assert m._load_discovered(a) and len(m._sessions_all()[str(a)]) == 1
+
+
+@test
+def an_interrupted_write_of_a_shortcut_that_changes_while_it_waits():
+    p, a, vdf = m.Plugin(), 3100018700, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "cortado")
+    copy = m.BACKUP_DIR / str(a) / run(p.apply_graphics(a, "equilibrado"))["backup"]
+    written = f.read_bytes()
+    put(m._journal(a), json.dumps({"files": [str(f)], "copy": str(copy), "own_copy": True, "state": "replacing",
+                                   "written": {str(f): m.filesafe._digest(written)}}))
+    with once_during(m, "_game_running", lambda: swap_unseen(vdf, bravo)):
+        eq(run(p.apply_graphics(a, "calidad")).get("code"), "outside")
+    eq((f.read_bytes(), copy.exists(), m._journal(a).exists()), (written, True, True), "it waits for its game")
+    swap_unseen(vdf, alfa)
+    look(a)
+    m._recover(a)
+    eq((f.read_text(), m._journal(a).exists()), (INI, False))
+
+
+@test
+def what_was_read_while_it_was_being_written():
+    """The file changes between two of its reads: that read isn't relied on, and the next one is."""
+    a, vdf = 3100018800, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "escribiendo")
+    swap_unseen(vdf, alfa)  # (another stamp: it has to be worked out again)
+    with once_during(m.installs, "_vdf", lambda: swap_unseen(vdf, bravo)):
+        assert not m.installs.shortcuts(STEAM).sure
+    assert m.installs.shortcuts(STEAM).sure and m._other_program(a)
+    # a game's folder that changed with its date put back is looked at again too
+    d = put(HOME / "Juegos/fecha/uno.x86_64", ELF).parent
+    was, st = m._scan(d)["platform"], d.stat()
+    (d / "uno.x86_64").unlink()
+    put(d / "dos.exe", PE)
+    os.utime(d, ns=(st.st_atime_ns, st.st_mtime_ns))
+    eq((was, m._scan(d)["platform"]), ("native", "windows"))
+
+
+@test
+def the_shortcuts_are_worked_out_once():
+    """The panel reads the file each time, but only parses it when it changes. The stamp tells the drive and the change
+    time too."""
+    a, vdf = 3100018300, STEAM / "userdata/1/config/shortcuts.vdf"
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/unavez/Launcher.exe", PE), "-p 1")])
+    look(a)
+    times, real = [], m.installs._vdf
+    m.installs._vdf = lambda data: times.append(1) or real(data)
+    try:
+        look(a), look(a)
+        eq(len(times), 0)
+        swap_unseen(vdf, vdf.read_bytes().replace(b"-p 1", b"-p 2"))
+        look(a), look(a)
+        eq(len(times), 1)
+    finally:
+        m.installs._vdf = real
+    same = dict(st_dev=1, st_ino=2, st_size=3, st_mtime_ns=4, st_ctime_ns=5)
+    stamps = [m.installs._stamp(type("F", (), {"stat": lambda self, v=v: type("S", (), v)(), "__str__": lambda self: "f"})())
+              for v in (same, {**same, "st_dev": 9}, {**same, "st_ctime_ns": 9})]
+    eq(len(set(stamps)), 3)
 
 
 @test
