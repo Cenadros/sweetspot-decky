@@ -5,6 +5,8 @@ sets for that session only and puts back afterwards. This module is the trial's 
 and the temporary limit's recovery. What it reads and writes on the console goes through a port (main.py's
 _TrialPort; tests use a fake one):
 
+  whose(appid)          which game the id stands for now ("steam:<id>", or a digest for a shortcut); None while that
+                        isn't known: nothing is read, written or decided for it
   owner(appid)          "steam" (the game's Steam profile, SteamOS Manager), "helper" (SweetSpot's own helper),
                         "panel" (Panel de Control: SweetSpot never writes) or None
   read(appid)           the effective power limit now, read from the system (never from what SweetSpot sent); None
@@ -20,7 +22,9 @@ _TrialPort; tests use a fake one):
 
 Every transition that leads to a write is saved to disk (fsync) before the write is sent. A request is answered
 only by an answer carrying the same trial id and request number, once; anything older, repeated or of another game
-changes nothing. A write sent but never confirmed may have been applied: recovery always reads the effective value
+changes nothing. A trial belongs to one game, not to an app id (Steam keeps a shortcut's id when it opens another
+game): it's kept by its game, and for any other it doesn't exist. What was sent before the change can still be
+answered (it's noted in its own record), but nothing more is sent until its game is back. A write sent but never confirmed may have been applied: recovery always reads the effective value
 first and decides from it. Observation only: nothing here changes a recommendation or what is learned.
 """
 import json
@@ -123,15 +127,40 @@ class Engine:
 
     # ----- the record
     def _all(self) -> dict:
-        return self.store.load()
+        """The records that can be told whose they are: sound, and kept where their game's is. Any other (a shortcut's
+        from before games were noted, one under another game's id) stays in the file as it is and never acts."""
+        return {k: v for k, v in self.store.load().items() if isinstance(v, dict) and v.get("state") in STATES
+                and v.get("id") and str(v.get("appid")).isdigit() and k == self._key(v["appid"], v.get("who"))
+                and (v.get("who") or int(v["appid"]) < 2**31)}
+
+    @staticmethod
+    def _key(appid: int, who: str | None) -> str:
+        """Where a game's record is: a Steam game's by its app id, as always; a shortcut's by its game too."""
+        return str(int(appid)) if not who or who.startswith("steam:") else f"{int(appid)}@{who}"
+
+    def _mine(self, rec: dict) -> bool:
+        """The id stands for this record's game now. A record from before games were noted is a Steam game's own (its
+        id is always the same game); a shortcut's can't be told, and stays as it is."""
+        appid = int(rec["appid"])
+        now = self.port.whose(appid)
+        return now is not None and (rec.get("who") or f"steam:{appid}") == now
+
+    def _of(self, appid: int, tid) -> dict | None:
+        """The record of a trial by its own id, whatever game the app id stands for now."""
+        return next((r for r in self._all().values() if r["id"] == tid and int(r["appid"]) == int(appid)), None) if tid else None
+
+    def _emit(self, rec: dict, data: dict):
+        """A notice for the panel: only of the game it's about."""
+        if self._mine(rec):
+            self.port.emit(int(rec["appid"]), data)
 
     def _save(self, rec: dict, note: str | None = None):
-        d = self._all()
+        d = self.store.load()
         if note:
             log = rec.setdefault("log", [])
             log.append([int(self.now()), rec["state"], note])
             del log[:-LOG_MAX]
-        d[str(rec["appid"])] = rec
+        d[self._key(rec["appid"], rec.get("who"))] = rec
         self.store.save(d)
 
     def _set(self, rec: dict, state: str, note: str | None = None):
@@ -139,9 +168,11 @@ class Engine:
         self._save(rec, note or state)
 
     def get(self, appid: int) -> dict | None:
-        """The game's trial, any state (expiry applied)."""
+        """The trial of the game the id stands for now, any state (expiry applied)."""
         with self.lock:
-            rec = self._all().get(str(int(appid)))
+            rec = self._all().get(self._key(appid, self.port.whose(int(appid))))
+            if rec and not self._mine(rec):
+                return None
             if rec and rec["state"] in IDLE and self.now() > (rec.get("expires") or 0):
                 rec["why"] = "expired"
                 try:
@@ -162,9 +193,12 @@ class Engine:
         now (session 2 must still be compatible with session 1)."""
         appid = int(appid)
         with self.lock:
+            who = self.port.whose(appid)
             rec = self.get(appid)
             if self.store.broken:
                 return {"ok": False, "why": "store"}
+            if who is None:
+                return {"ok": False, "why": "identity"}
             if rec and rec["state"] not in FINAL:
                 if rec["state"] in ARMED:
                     return {"ok": True, "trial": rec}
@@ -188,7 +222,7 @@ class Engine:
             if limit_b is not None and not (lo <= int(limit_b) <= hi):
                 return {"ok": False, "why": "limit_b"}
             now = int(self.now())
-            rec = {"id": secrets.token_hex(8), "appid": appid, "state": "armed_1", "created": now,
+            rec = {"id": secrets.token_hex(8), "appid": appid, "who": who, "state": "armed_1", "created": now,
                    "expires": now + VALID_S, "mode": offer.get("mode"), "owner": offer.get("owner"),
                    "graphics": offer.get("graphics"), "confirmed": bool(confirmed),
                    "scene": (str(scene)[:80] if scene else None),
@@ -380,10 +414,13 @@ class Engine:
             self._save(rec)
 
     def _send(self, rec: dict, msg: dict):
+        if not self._mine(rec):  # asked again right before anything leaves
+            self._void(rec, msg.get("req"))
+            return
         out = self.port.send(int(rec["appid"]), msg)
         if isinstance(out, dict):
             self.answer(int(rec["appid"]), out)
-            fresh = self._all().get(str(int(rec["appid"])))
+            fresh = self._of(rec["appid"], rec["id"])
             if fresh:  # the answer saved its own copy: carry on from it
                 rec.clear()
                 rec.update(fresh)
@@ -421,8 +458,8 @@ class Engine:
         """The system's answer to a request: counted only for this game's trial, its id and the request's number,
         once. → whether it was taken."""
         with self.lock:
-            rec = self.get(appid)
-            if not rec or not isinstance(d, dict) or d.get("tid") != rec["id"] or d.get("req") is None:
+            rec = self._of(appid, d.get("tid")) if isinstance(d, dict) else None
+            if not rec or d.get("req") is None:
                 return False
             p, rs = rec.get("power") or {}, rec.get("restore") or {}
             req = d["req"]
@@ -434,7 +471,7 @@ class Engine:
                     p["failed"] = int(self.now())
                     rec["why"] = "refused"
                     rt = self.rt.get(int(appid))
-                    if rt:
+                    if rt and rt["id"] == rec["id"]:
                         rt["cut"] = "refused"
                     rec["next"] = self._next_after_b(rec, False)
                     # refused, but it may have been partly applied: recovery reads before deciding
@@ -462,7 +499,7 @@ class Engine:
                 if d.get("failed") or d.get("watts") != q.get("value"):
                     rs["refused"] = int(rs.get("refused") or 0) + 1
                     self._set(rec, "restore_failed", "restore refused")
-                    self.port.emit(int(appid), {"kind": "restore_failed", "id": rec["id"]})
+                    self._emit(rec, {"kind": "restore_failed", "id": rec["id"]})
                     return True
                 q["confirmed_at"] = int(self.now())
                 self._save(rec, "restore confirmed")
@@ -487,14 +524,14 @@ class Engine:
         this request number and value, nothing answered since), the power owner is still the one the original was
         read from, no change by the player was noted since, and the system holds what is expected before it (the
         original before the second limit; SweetSpot's own value, or the original while the write may still be
-        queued, before a restore). Otherwise it is voided: never written."""
+        queued, before a restore), and the id still stands for this trial's game. Otherwise it is voided: never written."""
         with self.lock:
-            rec = self.get(appid)
-            if not rec or not isinstance(d, dict) or d.get("tid") != rec["id"]:
+            rec = self._of(appid, d.get("tid")) if isinstance(d, dict) else None
+            if not rec:
                 return False
             kind, r, expect = self._current(rec, d.get("req"))
             p = rec.get("power") or {}
-            ok = kind is not None and d.get("watts") == r.get("value") \
+            ok = self._mine(rec) and kind is not None and d.get("watts") == r.get("value") \
                 and self.port.owner(int(appid)) == (p.get("original") or {}).get("owner") \
                 and not (kind == "write" and p.get("player")) \
                 and self.port.read(int(appid)) in expect
@@ -513,7 +550,7 @@ class Engine:
             p["failed"] = int(self.now())  # proven not written
             rec["why"] = rec.get("why") or "voided"
             rt = self.rt.get(int(rec["appid"]))
-            if rt:
+            if rt and rt["id"] == rec["id"]:  # (another game's session may be running under the same id)
                 rt["cut"] = rt.get("cut") or "voided"
             rec["next"] = self._next_after_b(rec, False)
             self._set(rec, "restore_pending", "write voided before writing")
@@ -545,7 +582,9 @@ class Engine:
         appid = int(appid)
         with self.lock:
             rt = self.rt.pop(appid, None)
-            rec = self.get(appid)
+            rec = self._of(appid, rt["id"]) if rt else self.get(appid)  # (the session's own, whatever the id is now)
+            if rt and rec and not self._mine(rec):
+                ses = {**(ses or {}), "ok": False, "why": "changed:game"}
             if not rec or not rt or rt["id"] != rec["id"]:
                 return rec
             st, n = rec["state"], rt["n"]
@@ -602,8 +641,11 @@ class Engine:
     def _recover(self, rec: dict, trigger: str):
         """Read the effective value first: the original → done; the second limit → send the original (once per
         trigger, at most MAX_REFUSED refused automatic attempts); anything else → a later change, kept; unreadable
-        → when the game next opens. Never by timeout; never over Panel de Control."""
+        → when the game next opens. Never by timeout; never over Panel de Control; never for another game: with the id
+        standing for one, the limit read and the profile are that one's, so it waits for its own."""
         appid = int(rec["appid"])
+        if not self._mine(rec):
+            return
         rs = rec.setdefault("restore", {"refused": 0})
         p = rec.get("power") or {}
         orig = (p.get("original") or {}).get("value")
@@ -620,14 +662,14 @@ class Engine:
             if rs.get("why") != why or rec["state"] != "restore_pending":
                 rs["why"] = why
                 self._set(rec, "restore_pending", f"owner now {now_owner}")
-                self.port.emit(appid, {"kind": "restore_" + why, "id": rec["id"], "owner": now_owner})
+                self._emit(rec, {"kind": "restore_" + why, "id": rec["id"], "owner": now_owner})
             return
         v = self.port.read(appid)
         if v is None:
             if rec["state"] != "restore_on_launch" or rs.get("why") != "launch":
                 rs["why"] = "launch"
                 self._set(rec, "restore_on_launch", f"unreadable ({trigger})")
-                self.port.emit(appid, {"kind": "restore_on_launch", "id": rec["id"]})
+                self._emit(rec, {"kind": "restore_on_launch", "id": rec["id"]})
             return
         rs["value"] = v
         rs.pop("why", None)
@@ -639,7 +681,7 @@ class Engine:
             and not q.get("confirmed_at")
         if v == orig and (not unsure or int(rs.get("orig_reads") or 0) >= MAX_REFUSED):
             rs.update(result="restored", at=int(self.now()), verified=v)
-            self.port.emit(appid, {"kind": "restored", "id": rec["id"], "value": v})
+            self._emit(rec, {"kind": "restored", "id": rec["id"], "value": v})
             return self._finish(rec, f"read {v}: original")
         ours = {req_b, p.get("applied_as")} - {None}  # what SweetSpot's own write was read back as
         if p.get("player") and v == p["player"].get("value"):
@@ -647,7 +689,7 @@ class Engine:
         if v != orig and v not in ours:
             rs.update(result="changed", skipped="changed", at=int(self.now()))
             self.port.drop(appid, rec["id"])  # whatever of SweetSpot's is still queued no longer stands
-            self.port.emit(appid, {"kind": "kept", "id": rec["id"], "value": v})
+            self._emit(rec, {"kind": "kept", "id": rec["id"], "value": v})
             return self._finish(rec, f"read {v}: changed by someone else, kept")
         if q and not q.get("answered") and q.get("launch") == rec.get("launches"):
             return  # an attempt is on its way in this launch (whatever the trigger): one at a time
@@ -656,14 +698,14 @@ class Engine:
                 rs["refused"] = int(rs.get("refused") or 0) + 1
                 q["stale"] = True
                 self._set(rec, "restore_failed", f"read {v} after the restore was confirmed")
-                self.port.emit(appid, {"kind": "restore_failed", "id": rec["id"]})
+                self._emit(rec, {"kind": "restore_failed", "id": rec["id"]})
             return  # this trigger's attempt is on its way (or already refused): once per trigger
         manual = trigger.startswith("manual:")
         if not manual and int(rs.get("refused") or 0) >= MAX_REFUSED:
             if not rs.get("auto_stopped") or rec["state"] != "restore_failed":
                 rs["auto_stopped"] = True
                 self._set(rec, "restore_failed", "automatic retries stopped")
-                self.port.emit(appid, {"kind": "restore_failed", "id": rec["id"], "auto_stopped": True})
+                self._emit(rec, {"kind": "restore_failed", "id": rec["id"], "auto_stopped": True})
             return
         req = secrets.randbelow(1 << 30) + 1
         # the verified original, never Steam's values cached at the write (they may say otherwise)
@@ -696,7 +738,7 @@ class Engine:
                                        **{k: rec.get("restore", {}).get(k) for k in ("result", "value", "verified")}}
             rec["power"], rec["restore"] = {}, {"refused": 0}  # repeat only session 2, from a clean slate
         self._set(rec, nxt, note)
-        self.port.emit(int(rec["appid"]), {"kind": "state", "id": rec["id"], "state": nxt})
+        self._emit(rec, {"kind": "state", "id": rec["id"], "state": nxt})
 
     def _a_expired(self, rec: dict) -> bool:
         return not rec.get("session_a") or self.now() > (rec.get("expires") or 0)

@@ -51,6 +51,7 @@ import * as M from "./measure";
 import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, researchEvent } from "./researchui";
 import { reloadOn } from "./research";
 import { loadGame, perGame } from "./loads";
+import { steamGameId } from "./gameid";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
   FaCheck,
@@ -2903,10 +2904,11 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     return;
   }
   if (kind === "learn_cmd") {
-    // "Learn this game": the backend asks Steam to open or close the game (closing through Steam lets it save)
+    // "Learn this game": the backend asks Steam to open or close the game. Closing through Steam is the last resort,
+    // after Alt+F4: Steam ends a Windows game's processes and it may not save (its file is put back anyway)
     try {
-      if (detail === "run") SteamClient.Apps.RunGame(String(appid), "", -1, 100);
-      else SteamClient.Apps.TerminateApp(String(appid), false);
+      if (detail === "run") SteamClient.Apps.RunGame(steamGameId(appid), "", -1, 100);
+      else SteamClient.Apps.TerminateApp(steamGameId(appid), false);
     } catch (e) {
       console.error("SweetSpot learn_cmd", e);
     }

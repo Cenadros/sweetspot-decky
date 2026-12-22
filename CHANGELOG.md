@@ -65,6 +65,13 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   them back or press "Search now" in the game's file details, which starts over with the current ones.
 - SweetSpot leaves alone saved games, files reached through links that lead outside the game's folders, and folders
   that two installs of a game could share.
+- "Learn this game" now opens and closes games you added to Steam yourself. Before, Steam ignored the request.
+- Graphics left for when the game closes are also written if the game was open only a moment.
+- A comparison of two power limits belongs to its game: if a shortcut opens another one, the comparison waits, and
+  neither its result nor its limit reaches the other.
+- Settings files named in the game's language (`ajustes.ini`, `Einstellungen.ini`, `設定.ini`) are found too. Copies,
+  templates and saved games named in those languages are left alone.
+- If a secondary piece of data can't be read, the panel shows the rest instead of waiting forever.
 
 ### Novedades
 
@@ -125,6 +132,13 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   modifica nada hasta que las devuelvas o pulses «Buscar ahora» en los detalles de su archivo, que empieza de nuevo con las actuales.
 - SweetSpot no toca partidas guardadas, archivos a los que se llega por enlaces que salen de las carpetas del juego, ni
   carpetas que podrían compartir dos instalaciones de un juego.
+- «Aprender este juego» ya abre y cierra los juegos que añadiste tú a Steam. Antes, Steam ignoraba la petición.
+- Los gráficos que quedaban para el cierre del juego se escriben también si el juego estuvo abierto solo un momento.
+- Una comparación de dos límites de potencia pertenece a su juego: si un acceso directo abre otro, la comparación
+  espera, y ni su resultado ni su límite llegan al otro.
+- También se encuentran los archivos de ajustes con nombre en el idioma del juego (`ajustes.ini`, `Einstellungen.ini`,
+  `設定.ini`). Las copias, plantillas y partidas guardadas con nombre en esos idiomas no se tocan.
+- Si un dato secundario no se puede leer, el panel muestra el resto en vez de quedarse esperando.
 
 ## [0.1.6] - 2026-12-20
 

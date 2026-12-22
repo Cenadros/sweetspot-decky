@@ -2924,6 +2924,307 @@ def a_program_with_crash_in_its_name_is_a_program():
     eq(look(a)[1], "{install}/settings.ini")
 
 
+# ------------------------------------------------------------------ after F2: short sessions, and trials by game
+
+class followed:
+    """A queue followed in a made-up time: step(n) lets n of the watch's looks go by."""
+
+    def __enter__(self):
+        self.was = {k: getattr(m, k, None) for k in ("QUEUE_POLL_S", "QUEUE_QUIET_S")}
+        m.QUEUE_POLL_S, m.QUEUE_QUIET_S = 0.01, 0.05
+        return self
+
+    def __exit__(self, *_):
+        for k, v in self.was.items():
+            setattr(m, k, v)
+        RUNNING.clear()
+
+    @staticmethod
+    async def step(n=20):
+        await asyncio.sleep(0.02 * n)
+
+
+@test
+def a_queue_made_in_a_session_the_watcher_never_saw():
+    """Open for 1-3 s: closed before the watcher's next look, so no close would write it. It's written once the game is
+    confirmed closed, once; never while it runs."""
+    native, _ = steam("Visto Y No Visto", {"v.x86_64": ELF, "settings.ini": INI})
+    a = 3100018900
+    shortcuts([(a, "Atajo", put(HOME / "Juegos/fugaz/Launcher.exe", PE), "--game-id alfa")])
+    f = {native: STEAM / "steamapps/common/Visto Y No Visto/settings.ini", a: put(user(a) / "AppData/Local/Atajo/settings.ini")}
+    for g in (native, a):
+        look(g)
+
+        async def go(p):
+            RUNNING.add(g)
+            assert await p.queue_graphics(g, "equilibrado")
+            await t.step()
+            eq((f[g].read_text(), m._get_last(g)["gfx_pending"]), (INI, "equilibrado"), "not while it runs")
+            assert await p.queue_graphics(g, "calidad")  # asked again: the last one counts, and it's followed once
+            eq(len(p._following), 1)
+            RUNNING.clear()
+            await t.step(1)
+            RUNNING.add(g)  # opened again at once: it waits
+            await t.step()
+            eq(f[g].read_text(), INI)
+            RUNNING.clear()
+            await t.step(30)
+        with followed() as t:
+            run(go(m.Plugin()))
+        eq((f[g].read_text() != INI, m._get_last(g).get("gfx_pending"), m._get_last(g)["preset"], len(m._stamps(g))), (True, None, "calidad", 1), "once, the last one")
+        assert run(m.Plugin().restore_last(g))["ok"] and f[g].read_text() == INI
+
+
+@test
+def a_queue_the_watcher_has_is_the_watchers():
+    """It saw the game: its close writes it, and only it. Cancelled: nobody does."""
+    a, d = steam("Sesion Normal", {"n.x86_64": ELF, "settings.ini": INI})
+    look(a)
+    f = d / "settings.ini"
+
+    async def go(p, act):
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        await act(p)
+        RUNNING.clear()
+        await t.step(30)
+        eq((f.read_text(), p._following), (INI, {}), "left to it")
+    with followed() as t:
+        async def opens(p):
+            await p._on_start(a)
+            await t.step(3)
+        p = m.Plugin()
+        run(go(p, opens))
+        eq(m._get_last(a)["gfx_pending"], "calidad")
+
+        async def closes():
+            await p._on_exit(a)
+            await asyncio.gather(p._apply_queued(a, "calidad"), p._apply_queued(a, "calidad"))  # asked by others meanwhile
+            await t.step(10)
+        run(closes())
+        eq((f.read_text() != INI, len(m._stamps(a)), m._get_last(a).get("gfx_pending")), (True, 1, None), "written once")
+        assert run(m.Plugin().restore_last(a))["ok"]
+        run(go(m.Plugin(), lambda p: p.queue_graphics(a, None)))
+        eq(m._get_last(a).get("gfx_pending"), None)
+
+
+@test
+def what_is_queued_while_another_write_waits():
+    """The game is opened again while its close is being written: what's asked for then isn't lost, and what is written is
+    what's queued at that moment, not what was."""
+    for i, (second, wrote) in enumerate((("equilibrado", "equilibrado"), ("calidad", "calidad"), (None, None))):
+        a, d = steam(f"Reabierto {i}", {"r.x86_64": ELF, "settings.ini": INI})
+        look(a)
+        p, was = m.Plugin(), m.CLOSED_WAIT_S
+        m.CLOSED_WAIT_S = 1
+
+        async def go():
+            RUNNING.add(a)
+            m._set_last(a, gfx_pending="equilibrado")
+            first = asyncio.create_task(p._apply_queued(a, "equilibrado"))
+            await asyncio.sleep(0.2)
+            m._set_last(a, gfx_pending=second)
+            if i == 0:
+                await asyncio.sleep(1.4)  # the first one is about to give up waiting
+                RUNNING.clear()
+                await p._apply_queued(a, second)
+            else:
+                RUNNING.clear()
+                await asyncio.sleep(0.1)
+                if second:
+                    await p._apply_queued(a, second)
+            await first
+        try:
+            run(go())
+        finally:
+            m.CLOSED_WAIT_S = was
+            RUNNING.clear()
+        last = m._get_last(a) or {}
+        eq((last.get("preset"), last.get("gfx_pending"), len(m._stamps(a)), (d / "settings.ini").read_text() != INI, p._queue_busy),
+           (wrote, None, 1 if wrote else 0, bool(wrote), {}), second)
+
+
+@test
+def a_goal_queued_when_the_game_has_just_gone():
+    """The earlier one is about to be written: the panel still showed the game open. The new one is what's written, though
+    nobody asks for it again; cancelled then, nothing is."""
+    for i, second in enumerate(("calidad", None)):
+        a, d = steam(f"Recien Cerrado {i}", {"r.x86_64": ELF, "settings.ini": INI})
+        look(a)
+        p, was = m.Plugin(), m.CLOSED_QUIET_S
+        m.CLOSED_QUIET_S = 1
+
+        async def go():
+            m._set_last(a, gfx_pending="equilibrado")
+            p._last_seen = {a: time.monotonic()}
+            first = asyncio.create_task(p._apply_queued(a, "equilibrado"))
+            await asyncio.sleep(0.2)
+            assert await p.queue_graphics(a, second)
+            await first
+        try:
+            run(go())
+        finally:
+            m.CLOSED_QUIET_S = was
+        last = m._get_last(a)
+        eq((last.get("preset"), last.get("gfx_pending"), len(m._stamps(a))), (second, None, 1 if second else 0), second)
+
+
+@test
+def the_plugin_unloaded_in_the_middle_of_a_queued_write():
+    """It's written, and noted as such, in one step: the next start doesn't write it again over the player's copy."""
+    a, d = steam("Descarga", {"d.x86_64": ELF, "settings.ini": INI})
+    look(a)
+    real = m._commit
+
+    async def go(p):
+        loop, started = asyncio.get_running_loop(), asyncio.Event()
+
+        def slow(*args, **kw):
+            loop.call_soon_threadsafe(started.set)
+            time.sleep(0.3)
+            return real(*args, **kw)
+        m._commit = slow
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        RUNNING.clear()
+        await asyncio.wait_for(started.wait(), 10)
+        await p._unload()
+        for x in asyncio.all_tasks() - {asyncio.current_task()}:  # and the process goes, whatever was waiting
+            x.cancel()
+        await asyncio.sleep(0.6)
+    with followed():
+        try:
+            run(go(m.Plugin()))
+        finally:
+            m._commit = real
+    eq((m._get_last(a).get("gfx_pending"), m._get_last(a)["preset"], len(m._stamps(a))), (None, "calidad", 1))
+    assert run(m.Plugin().restore_last(a))["ok"] and (d / "settings.ini").read_text() == INI
+
+
+@test
+def the_watchers_old_list_does_not_count_as_seeing_a_game():
+    """With two games closing in one pass, the first may be opened again for a moment meanwhile: it isn't in the watcher's
+    latest look. And an unloaded plugin writes nothing: the next start does."""
+    a, d = steam("Dos A La Vez", {"d.x86_64": ELF, "settings.ini": INI})
+    look(a)
+
+    async def go(p, end):
+        p._watch_active, p._running_now = {a}, set()  # from the pass before, and now
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        await t.step(2)
+        await end(p)
+        RUNNING.clear()
+        p._watch_active = set()
+        await t.step(30)
+
+    async def nothing(p):
+        pass
+    with followed() as t:
+        run(go(m.Plugin(), lambda p: p._unload()))
+        eq(((d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"]), (INI, "calidad"), "unloaded")
+        run(go(m.Plugin(), nothing))
+    assert (d / "settings.ini").read_text() != INI and len(m._stamps(a)) == 1
+
+
+@test
+def a_queue_whose_close_cannot_be_confirmed_stays():
+    """The game isn't seen running when it's queued (its processes can't be read, or it had just gone)."""
+    a, d = steam("Invisible", {"i.x86_64": ELF, "settings.ini": INI})
+    look(a)
+
+    async def go(p):
+        assert await p.queue_graphics(a, "calidad")
+        await t.step(30)
+        await p.get_game(a)
+        await t.step(10)
+    with followed() as t:
+        run(go(m.Plugin()))
+    eq(((d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"], m._stamps(a)), (INI, "calidad", []), "kept, not written")
+    run(session(m.Plugin(), a, lambda: None))
+
+    async def close():
+        await m.Plugin()._apply_queued(a, m._get_last(a)["gfx_pending"])
+    run(close()) if m._get_last(a).get("gfx_pending") else None
+    assert (d / "settings.ini").read_text() != INI, "written at its next close"
+
+
+@test
+def a_shortcut_that_changes_after_a_session_nobody_saw():
+    a = 3100018910
+    f, alfa, bravo = alfa_bravo(a, "fugaz2")
+    vdf = STEAM / "userdata/1/config/shortcuts.vdf"
+
+    async def go(p, looks):
+        RUNNING.add(a)
+        await p.queue_graphics(a, "calidad")
+        swap_unseen(vdf, bravo)
+        if looks:
+            await p.get_game(a)
+        RUNNING.clear()
+        await t.step(30)
+    for looks in (False, True):
+        with followed() as t:
+            run(go(m.Plugin(), looks))
+        eq((f.read_text(), m._stamps(a)), (INI, []), looks)
+        swap_unseen(vdf, alfa)
+        eq((calm_look(a)[1], m._get_last(a)["gfx_pending"]), (["calidad"], "calidad"), (looks, "it goes on with its game"))
+        m._set_last(a, gfx_pending=None, gfx_waits=None)
+
+
+@test
+def whose_trial_it_is():
+    """What the trial's engine is told about an id: which game, never how it's known, and nothing while it isn't sure."""
+    a, vdf = 3100018920, STEAM / "userdata/1/config/shortcuts.vdf"
+    f, alfa, bravo = alfa_bravo(a, "ensayo")
+    whose = m._TrialPort(m.Plugin()).whose
+    g, _ = steam("De Steam", {"s.x86_64": ELF})
+    eq(whose(g), f"steam:{g}")
+    one = whose(a)
+    assert one and len(one) == 24 and set(one) <= set("0123456789abcdef"), one
+    exe = HOME / "Juegos/ensayo/Launcher.exe"  # renamed in its place: the same game, whose data stays, and the same name
+    exe.rename(exe.with_name("Lanzador.exe"))
+    shortcuts([(a, "Atajo", exe.with_name("Lanzador.exe"), "--game-id alfas")])
+    look(a)
+    eq(whose(a), one, "renamed")
+    exe.with_name("Lanzador.exe").rename(exe)
+    put(vdf, alfa), look(a)
+    eq(whose(a), one)
+    swap_unseen(vdf, bravo)
+    eq(whose(a), None, "its data hasn't changed hands yet")
+    look(a)
+    two = whose(a)
+    assert two and two != one
+    put(vdf, alfa[:-3])
+    eq(whose(a), None, "can't be read whole")
+    put(vdf, alfa)
+    look(a)
+    eq(whose(a), one, "the same one again")
+    shortcuts([(a, "Atajo", HOME / "Juegos/ensayo/Launcher.exe", "--game-id alfas -rara 1")])
+    m._set_last(a, fps_target=40)
+    eq(whose(a), None, "an option nobody knows")
+    # and the real engine through it: the limit of one never acts with the other
+    p = m.Plugin()
+    e, sent = p._tr(), []
+    e.port.send = lambda appid, msg: sent.append(msg)
+    e.port.read = lambda appid: 15
+    e.port.owner = lambda appid: "helper"
+    swap_unseen(vdf, vdf.read_bytes()), put(vdf, alfa), look(a)
+    rec = {"id": "t1", "appid": a, "who": one, "state": "restore_on_launch", "mode": "auto", "owner": "helper", "launches": 1, "restore": {"refused": 0},
+           "power": {"original": {"value": 20, "owner": "helper"}, "request": {"value": 15, "req": 5}, "confirmed_at": 1}}
+    e._save(rec)
+    put(vdf, bravo)
+    for looks in (False, True):
+        look(a) if looks else None
+        e.start("start:x", {a}), e.launch(a, {}, "l"), e.tick(a, 60, True), e.retry(a)
+        eq((sent, e.get(a)), ([], None), looks)
+    put(vdf, alfa)
+    look(a)
+    e.launch(a, {}, "l2"), e.tick(a, 60, True)
+    eq([(x["watts"], x.get("restore")) for x in sent], [(20, True)])
+    m.TRIALS.unlink(missing_ok=True)
+
+
 # ------------------------------------------------------------------ regressions: the bundled profiles
 
 @test

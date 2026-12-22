@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import ssl
@@ -111,6 +112,8 @@ APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
 PRESETS_SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "presets_seen"  # what the game writes for each of its presets
 SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
 CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
+QUEUE_POLL_S = 1     # how often a game with something queued is looked for until the watcher (every 5 s) takes it over
+QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace for Wine to save and exit)
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
 PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
@@ -811,6 +814,9 @@ _BY_ITSELF = {("discovered", "json"), ("discovered", "baseline.json"), ("learn",
 def _anything_kept(appid: int) -> bool:
     """Something the player did, asked for or taught is kept under this id (not just what a search or a look leaves)."""
     dirs, shared = _stores()
+    game = _install_note(appid).get("game")
+    if game and any(k == f"{int(appid)}@{game}" for k in trial.Store(TRIALS).load()):
+        return True
     if _stamps(appid) or set(_get_last(appid) or {}) - {"panel", "obs_epoch", "obs"}:
         return True
     if any((name, f.name.partition(".")[2]) not in _BY_ITSELF for name, d in dirs.items() for f in d.glob(f"{int(appid)}.*")):
@@ -917,7 +923,7 @@ def _change_hands(appid: int, fresh: bool = False):
             moving = {"from": _tenant(note), "to": now if fresh else _box_like(appid, now), "in": False}
             box = _box(appid, moving["from"])
             custody.write(box / "claims.json", _claims(appid, note, fresh))
-            custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict")})
+            custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict", "game")})
             _install_note(appid, moving=moving)
         if not moving["in"]:
             decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
@@ -928,9 +934,16 @@ def _change_hands(appid: int, fresh: bool = False):
             _install_note(appid, moving=moving)
         box = _box(appid, _tenant(moving["to"]))
         custody.bring_back(appid, box, dirs, shared, copies)
+        try:
+            game = json.loads((box / "who.json").read_text()).get("game")
+        except (OSError, ValueError, AttributeError):
+            game = moving.get("game")
+        if game and moving.get("game") != game:  # noted before the box forgets it, in case this is cut short
+            moving = {**moving, "game": game}
+            _install_note(appid, moving=moving)
         for f in ("claims.json", "who.json"):
             (box / f).unlink(missing_ok=True)  # its own again
-        _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None,
+        _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None, game=game,
                       roots=None)
 
 
@@ -2992,6 +3005,7 @@ def _failed(f: "filesafe.Failed") -> dict:
 
 
 _IN_OPERATION = contextvars.ContextVar("sweetspot_operation", default=False)  # inside a game's file operation
+_QUEUED = contextvars.ContextVar("sweetspot_queued", default=None)  # the goal a queued operation writes
 _MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started
 
 
@@ -3785,6 +3799,20 @@ class _TrialPort:
         if _panel_active():
             return "panel"
         return {"steamos-manager": "steam", "helper": "helper"}.get(self.p._power_backend())
+
+    def whose(self, appid: int) -> str | None:
+        """The game the id stands for now: a Steam game's own id; for a shortcut, a name of its own that goes with its
+        data when it changes hands (its program may be renamed or moved and still be the same game). None while which
+        game it is isn't known or confirmed, or its data hasn't changed hands yet."""
+        if int(appid) < STEAM_SHORTCUT_MIN:
+            return f"steam:{int(appid)}"
+        if _changed_since(appid) or not _standing(appid):
+            return None
+        try:
+            with _INSTALLS_LOCK:
+                return _install_note(appid).get("game") or _install_note(appid, game=secrets.token_hex(12))["game"]
+        except OSError:
+            return None
 
     def alone(self, appid: int) -> bool:
         ses = getattr(self.p, "_sessions", {})
@@ -4775,11 +4803,58 @@ class Plugin:
             decky.logger.error(f"Queue graphics {appid}: {e}")
             _op_set(int(appid), "graphics", "queue_failed")
             return False
+        if preset:
+            follow = self.__dict__.setdefault("_following", {})
+            if int(appid) not in follow and await asyncio.to_thread(_game_running, int(appid)) and int(appid) not in follow:
+                task = follow[int(appid)] = asyncio.get_running_loop().create_task(self._follow_queue(int(appid)))
+                task.add_done_callback(lambda t: follow.pop(int(appid)) if follow.get(int(appid)) is t else None)
         return True
 
-    @_settled
+    async def _follow_queue(self, appid: int):
+        """The watcher looks for games every few seconds: one closed before its next look (open for 1-3 s) has no close
+        that writes what was queued in it. So it's followed from here until the watcher has it. Only for a game seen
+        running when it was queued: when it isn't (its processes can't be read, or it was just gone), its close can't be
+        confirmed, and what was queued stays for its next close or the plugin's start."""
+        try:
+            quiet = 0.0
+            while quiet < QUEUE_QUIET_S:
+                await asyncio.sleep(QUEUE_POLL_S)
+                # (_running_now: the watcher's latest look; what it holds as active may be from before)
+                if appid in getattr(self, "_sessions", {}) or appid in getattr(self, "_running_now", set()) \
+                        or self._learning_app() == appid or not (_get_last(appid) or {}).get("gfx_pending"):
+                    return  # its close is the watcher's now, or it was cancelled or went away with its game
+                quiet = 0.0 if await asyncio.to_thread(_game_running, appid) else quiet + QUEUE_POLL_S
+            pend = (_get_last(appid) or {}).get("gfx_pending")
+            if pend:
+                self._following.pop(appid, None)  # from here it's a write: never cancelled halfway
+                decky.logger.info(f"{appid} was closed before the watcher saw it: what was queued is written now")
+                await self._apply_queued(appid, pend)
+        except Exception as e:  # noqa: BLE001  (it stays queued)
+            decky.logger.error(f"Following what's queued for {appid}: {e}")
+
     async def _apply_queued(self, appid: int, preset: str):
-        """Graphics left for the close by Optimize with the game open: written once the game has fully closed."""
+        """_write_queued, once at a time for each game: its close, a look at it and _follow_queue may all ask. One asked
+        for while another waits (the game was opened again) isn't lost: what's queued then is written after it."""
+        busy = self.__dict__.setdefault("_queue_busy", {})  # {app id: asked again meanwhile}
+        appid = int(appid)
+        if appid in busy:
+            busy[appid] = True
+            return
+        busy[appid] = False
+        try:
+            while preset:
+                again = await self._write_queued(appid, preset)
+                if not busy[appid] and not again:
+                    return
+                busy[appid] = False
+                preset = (_get_last(appid) or {}).get("gfx_pending")
+        finally:
+            del busy[appid]
+
+    @_settled
+    async def _write_queued(self, appid: int, preset: str) -> bool:
+        """Graphics left for the close by Optimize with the game open: written once the game has fully closed. → True when
+        it was cancelled, or another goal queued, while it waited: what's queued now is still to be written."""
         last = _get_last(appid) or {}
         if last.get("gfx_pending") != preset:
             return  # cancelled, or it was for the program the shortcut opened before
@@ -4791,11 +4866,14 @@ class Plugin:
         try:
             owner = _standing(appid)
             for again in (True, False):
-                token = _MEANT_FOR.set(owner)
+                token, queued = _MEANT_FOR.set(owner), _QUEUED.set(preset)
                 try:
                     r = await self.apply_graphics(appid, preset)
                 finally:
                     _MEANT_FOR.reset(token)
+                    _QUEUED.reset(queued)
+                if r.get("code") == "superseded":
+                    return True
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
@@ -4974,6 +5052,8 @@ class Plugin:
         # Write all or nothing, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
             return {"ok": False, "error": tr("err.closeGameToApply")}
+        if _QUEUED.get() and (_get_last(appid) or {}).get("gfx_pending") != _QUEUED.get():
+            return {"ok": False, "code": "superseded"}
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
 
         situ = _situation()
@@ -4982,6 +5062,10 @@ class Plugin:
             last = _get_last(appid) or {}
             prefs = dict(last.get("situ") or {})
             prefs[situ] = preset  # what you pick in each situation is your preference for it
+            if _QUEUED.get() and last.get("gfx_pending") == _QUEUED.get():
+                # no longer queued in the same step as it's written: cut short right after, it isn't written twice (the
+                # second copy would hold what the first one wrote)
+                last = {**last, "gfx_pending": None}
             return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
                                            "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                                         "label": c.get("setting") or c.get("label") or c["key"]}
@@ -6661,12 +6745,15 @@ class Plugin:
             if newer:
                 if getattr(self, "watch_task", None):
                     self.watch_task.cancel()
+                for task in list(getattr(self, "_following", {}).values()):
+                    task.cancel()
                 self._sessions = {}
                 decky.logger.warning(f"A newer SweetSpot backend runs next to this one (pid {newer[0]}): this one is idle")
                 return
 
     async def _unload(self):
-        for task in (getattr(self, "watch_task", None), getattr(self, "older_task", None)):
+        for task in (getattr(self, "watch_task", None), getattr(self, "older_task", None),
+                     *getattr(self, "_following", {}).values()):  # (still queued: the next start writes it)
             if task is not None:
                 task.cancel()
         await asyncio.to_thread(self._native_restore)
