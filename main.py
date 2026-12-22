@@ -112,6 +112,7 @@ APPLIED_DIR = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "applied"
 PRESETS_SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "presets_seen"  # what the game writes for each of its presets
 SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
 CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
+LIMITS_TTL_S = 1     # what the system takes as a power limit is read again after this long
 QUEUE_POLL_S = 1     # how often a game with something queued is looked for until the watcher (every 5 s) takes it over
 QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace for Wine to save and exit)
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
@@ -3837,9 +3838,9 @@ class _TrialPort:
         """A read-back path exists on this console (else no automatic trial: what can't be checked isn't written)."""
         o = self.owner(0)
         if o == "steam":
-            return _som_get() is not None
+            return _som_get() is not None and self.limits()[0] is not None
         if o == "helper":
-            return bool(_helper("get").get("ok"))
+            return bool(_helper("get").get("ok")) and self.limits()[0] is not None
         return o == "panel"
 
     def settled(self, appid: int) -> bool:
@@ -3862,9 +3863,20 @@ class _TrialPort:
     def emit(self, appid: int, data: dict):
         self.p._emit_threadsafe("trial", appid, data)
 
-    def limits(self):
-        lo, hi = device.detect()["tdp_range"]
-        return int(lo), int(hi), _tdp_step()
+    def limits(self, fresh: bool = False):
+        """What the system takes now (on battery it may be less): its own word, not the model's range, which is only what
+        profiles may ask for (a player may set more). None, None when it doesn't say. With Panel de Control SweetSpot
+        writes nothing: the model's."""
+        lo, hi = map(int, device.detect()["tdp_range"])
+        if self.p._power_backend() not in ("steamos-manager", "helper") or _panel_active():
+            return lo, hi, _tdp_step()
+        at, rng = getattr(self.p, "_limits_read", (-1e9, None))
+        if fresh or time.monotonic() - at > LIMITS_TTL_S:  # (asked several times in one operation: read once)
+            rng = self.p._power_range()
+            self.p._limits_read = (time.monotonic(), rng)
+        if rng is None:
+            return None, None, _tdp_step()
+        return max(lo, rng[0]), rng[1], _tdp_step()
 
 
 class Plugin:
@@ -4290,25 +4302,31 @@ class Plugin:
         goal = _game_goal(appid)
         g = _gfx_now(appid, goal) or {}
         lo, hi, step = port.limits()
+        if lo is None:
+            return {"ok": False, "why": "no_read_back"}
         mode, note = ("manual", "panel") if owner == "panel" else ("auto", None)
+        cur = port.read(appid)
         last = _get_last(appid) or {}
         if owner == "steam" and (not last.get("steam") or (last.get("steam_pending") or {}).get("off")):
             # SweetSpot doesn't keep this game's Steam profile: writing would turn the game's own profile on, and
             # whether it was on before can't be read, so it couldn't be put back as it was. The player sets both
             # limits in Steam instead (SweetSpot measures and reminds them to put theirs back)
             mode, note = "manual", "profile_not_ours"
+        if mode == "auto" and cur is not None and not lo <= cur <= hi:
+            return {"ok": False, "why": "range"}  # it couldn't be put back afterwards
         return {"ok": True, "why": None, "note": note, "owner": owner, "mode": mode,
                 "graphics": "readable" if g.get("state") == "confirmed" and g.get("print") else "opaque",
                 "range": [lo, hi], "step": step,
-                "current": port.read(appid)}  # read only: the panel's suggestion for the second limit
+                "current": cur}  # read only: the panel's suggestion for the second limit
 
     def _trial_helper_write(self, appid: int, msg: dict) -> dict:
         """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
         any of SweetSpot's), then the value; the answer is the helper's."""
-        w = int(msg["watts"])
-        cur = self._power_read().get("current")
-        if cur is None or cur not in (msg.get("expect") or []):
-            # changed between the read and this write (or unreadable): not written
+        w, now = int(msg["watts"]), self._power_read()
+        cur = now.get("current")
+        if cur is None or cur not in (msg.get("expect") or []) \
+                or now.get("min") is None or now.get("max") is None or not now["min"] <= w <= now["max"]:
+            # changed between the read and this write (or unreadable), or not a value the system takes: not written
             return {"tid": msg.get("tid"), "req": msg.get("req"), "voided": True}
         if self._tdp_base is None:
             cur = self._power_read().get("current")
@@ -5512,6 +5530,15 @@ class Plugin:
             return {"current": _som_get(), "min": _som_get("TdpLimitMin"), "max": _som_get("TdpLimitMax")}
         st = _helper("get")
         return {"current": st.get("pl1"), "min": st.get("min"), "max": st.get("max")} if st.get("ok") else {}
+
+    def _power_range(self) -> tuple | None:
+        """(lowest, highest) limit the system takes now; None when it doesn't say."""
+        if self._power_backend() == "steamos-manager":
+            lo, hi = _som_get("TdpLimitMin"), _som_get("TdpLimitMax")
+        else:
+            st = _helper("get")
+            lo, hi = (st.get("min"), st.get("max")) if st.get("ok") else (None, None)
+        return (int(lo), int(hi)) if lo is not None and hi is not None and int(lo) <= int(hi) else None
 
     def _steam_emit(self, appid: int, data: dict):
         """Ask the frontend to write a game's limits into Steam's own settings (src/steamperf.ts). Any thread."""

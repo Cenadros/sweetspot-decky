@@ -103,7 +103,10 @@ CLEAR = ["Copias/ajustes.ini", "Copia/ajustes.ini", "Partidas guardadas/ajustes_
          "Αποθηκεύσεις/ρυθμίσεις.ini", "保存/设置.ini", "保存/設定.ini", "حفظ/إعدادات.ini", "Partidas guardadas 1/ajustes.ini", "Partida guardada 3/ajustes.ini",
          "Mis partidas guardadas/ajustes.ini", "Ranura 1/ajustes.ini", "Slot 2/ajustes.ini", "Copia1/ajustes.ini", "Copia de seguridad 2023-12-01/ajustes.ini",
          "Copia de config.ini", "Kopie von config.ini", "config_copia1.ini", "copia de ajustes.ini", "config_partida_007.ini", "config_partida20.ini",
-         "config_guardado_1.ini", "Autoguardado/config.ini", "autoguardado_video.ini", "Guardado 1/ajustes.ini", "保存1_config.ini"]
+         "config_guardado_1.ini", "Autoguardado/config.ini", "autoguardado_video.ini", "Guardado 1/ajustes.ini", "保存1_config.ini",
+         "Ranura 21/ajustes.ini", "Slot 100/ajustes.ini", "configuración_partida21.ini", "config_partida_60.ini", "partita90_config.ini", "ajustes_ranura100.ini", "config_slot33.ini",
+         "Partida 250/ajustes_video.ini", "Emplacement 1000/config.ini", "config_partida_0001.ini", "partida2147_video.ini", "スロット21/設定.ini", "セーブ120_config.ini",
+         "Ranura 1 - Ana/ajustes.ini", "Slot 1 auto/ajustes.ini", "Ranura n21/ajustes.ini", "Ranura nº 21/ajustes.ini", "21 Ranura/ajustes.ini", "ajustes_slot_A.ini"]
 
 
 @test
@@ -169,14 +172,37 @@ def a_games_title_is_not_a_kind_of_file():
     for title in ("Partida Doble", "Copia Perfecta", "Ejemplo", "Guardado del Rey", "Modelo 3000", "Partie", "存档之王"):
         for n in ("settings.ini", "ajustes.ini", "video.cfg"):
             eq(game({f"{title}/{n}": INI})[0], f"{title}/{n}", title)
-    pfx = TMP / "sequel/pfx"  # the game's own folder, right under the user's: a sequel
-    f = pfx / "drive_c/users/steamuser/AppData/Local/Partida 3/config.ini"
+    # a title with a number is told from a slot by the game's own folder, not by how high the number is
+    for i, (where, n, inst) in enumerate((("Partida 3", "config.ini", None), ("Partida3000", "Partida3000_config.ini", None), ("Partida 3000", "ajustes partida 3000.ini", None),
+                                          ("Slot 21", "slot21_config.ini", None), ("Partida Doble", "ajustes partida doble.ini", None), ("Estudio", "Partida3000_config.ini", "Partida 3000"))):
+        pfx = TMP / f"title{i}/pfx"
+        f = pfx / f"drive_c/users/steamuser/AppData/Local/{where}/{n}"
+        f.parent.mkdir(parents=True)
+        f.write_text(INI)
+        inst = TMP / f"title{i}/{inst}" if inst else None
+        if inst:
+            inst.mkdir()
+        eq((D.choose(D.discover(pfx, inst), None)[0] or {}).get("path"), str(f), (where, n))
+        for its in ("config_partida21.ini", "ajustes_guardados.ini", "opciones_partida.ini"):  # and its slots and saves are still that
+            slot = f.with_name(its)
+            slot.write_text(INI)
+            os.utime(slot, (4_000_000_000, 4_000_000_000))
+            eq((D.choose(D.discover(pfx, inst), None)[0] or {}).get("path"), str(f), (where, its))
+    for i, where in enumerate(("Saved Games/Partida 3000", "Documents/My Games/Partida 3000")):
+        pfx = TMP / f"saved{i}/pfx"
+        f = pfx / f"drive_c/users/steamuser/{where}/config.ini"
+        f.parent.mkdir(parents=True)
+        f.write_text(INI)
+        eq((D.choose(D.discover(pfx, None), None)[0] or {}).get("path"), str(f), where)
+    pfx = TMP / "native/pfx"  # its install folder, or a native game's own one
+    f = TMP / "native/Partida 3000/Partida3000_config.ini"
     f.parent.mkdir(parents=True)
     f.write_text(INI)
-    eq(D.choose(D.discover(pfx, None), None)[0]["path"], str(f))
-    for n in ("PartidaDobleSettings.ini", "CopiaPerfecta_config.ini", "GuardadoGraphics.ini", "partida_doble_video.ini", "Partida3000_config.ini",
+    eq(D.choose(D.discover(pfx, f.parent), None)[0]["path"], str(f))
+    eq(D.choose(D.discover(pfx, None, None, [f.parent]), None)[0]["path"], str(f))
+    for n in ("PartidaDobleSettings.ini", "CopiaPerfecta_config.ini", "GuardadoGraphics.ini", "partida_doble_video.ini",
               "Partida Doble 2/config.ini", "La Copia/video.cfg", "Copia Perfecta 2/ajustes.ini", "Slot1Racing_config.ini", "config_1.ini",
-              "config_partida_60.ini", "partita90_config.ini", "partida4k_video.ini", "partida2v2_config.ini", "config_partida_1vs1.ini", "video_partita_3d.ini",
+              "partida4k_video.ini", "partida12k_video.ini", "config_partida_16x9.ini", "config_partida21v21.ini", "partida2v2_config.ini", "config_partida_1vs1.ini", "video_partita_3d.ini",
               "partida 2D config.ini", "Mentes 2/config.ini", "mentes3_config.ini", "存档之王_config.ini"):
         eq(game({n: INI})[0], n)
 

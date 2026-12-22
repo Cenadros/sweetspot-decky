@@ -94,18 +94,23 @@ def looks_template(path, root=None, skip: int = 0) -> bool:
     return any(_template_dir(x) for x in parts)
 
 
-def looks_save(path, root=None) -> bool:
-    """A saved game's file, by its name or by a folder between the search root and it."""
+def looks_save(path, root=None, install_dir=None) -> bool:
+    """A saved game's file, by its name or by a folder between the search root and it. The game's own folders (its install
+    folder, and the first one in the user's) tell a title with a number from a slot."""
     p = Path(path)
-    english = bool(NAME_HINT.search(p.name))
-    if _words(p.stem) & SAVE_WORDS or names.save_file(p.stem, english):
-        return True
     try:
         parts = p.relative_to(root).parts[:-1] if root is not None else ()
     except ValueError:
-        return False
-    own = Path(root).name in ("Documents", "Local", "LocalLow", "Roaming") if parts else False
-    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS or names.save_dir(x, english, own and i == 0) for i, x in enumerate(parts))
+        parts = ()
+    users = root is not None and Path(root).name in ("Documents", "Local", "LocalLow", "Roaming", "Saved Games")
+    own = 1 if users and parts and parts[0].lower() == "my games" else 0  # (Windows' own folder for them)
+    titles = [Path(install_dir).name] if install_dir else []
+    titles += (list(parts[own:own + 1]) if users else [Path(root).name]) if root is not None else []
+    english = bool(NAME_HINT.search(p.name))
+    if _words(p.stem) & SAVE_WORDS or names.save_file(p.stem, english, titles):
+        return True
+    return any(re.sub(r"[^a-z]", "", x.lower()) in SAVE_DIRS or names.save_dir(x, english, users and i <= own, titles)
+               for i, x in enumerate(parts))
 
 
 def template_at(path, prefix: Path, install_dir, native=()) -> bool:
@@ -117,7 +122,7 @@ def template_at(path, prefix: Path, install_dir, native=()) -> bool:
 
 def save_at(path, prefix: Path, install_dir, native=()) -> bool:
     """looks_save() with the folders between the game's search root and the file."""
-    return looks_save(path, _root_of(Path(path), Path(prefix), install_dir, native)[0])
+    return looks_save(path, _root_of(Path(path), Path(prefix), install_dir, native)[0], install_dir)
 
 
 def in_scope(path, prefix: Path, install_dir, native=()) -> bool:
@@ -567,7 +572,7 @@ def _candidate(p: Path, prefix: Path, install_dir, hinted: bool, native=()):
     return {"file": to_token(p, prefix, install_dir), "format": fmt,
             "engine": "Unreal Engine" if unreal else None, "keys": sel, "score": score,
             "path": rel, "source": "ludusavi" if hinted else "búsqueda",
-            "template": looks_template(p, root, skip), "save": looks_save(p, root), "where": where, "mtime": mtime}
+            "template": looks_template(p, root, skip), "save": looks_save(p, root, install_dir), "where": where, "mtime": mtime}
 
 
 def discover(prefix: Path, install_dir, hints=None, native=()) -> list:
@@ -677,7 +682,7 @@ def learn(before: dict, prefix: Path, install_dir, strict: bool = False, native=
             results.append({"file": to_token(p, prefix, install_dir), "format": fmt, "engine": None,
                             "local": hinted(p.name) and not NAME_HINT.search(p.name),
                             "keys": sel, "score": len(sel) + (50 if hinted(p.name) else 0) - (40 if tpl else 0),
-                            "path": path, "template": tpl, "save": looks_save(p, root), "where": where, "observed": True, "mtime": mtime})
+                            "path": path, "template": tpl, "save": looks_save(p, root, install_dir), "where": where, "observed": True, "mtime": mtime})
     for sec, vals in after["reg"].items():
         old = before["reg"].get(sec, {})
         changed = [n for n, v in vals.items() if old.get(n) != v]

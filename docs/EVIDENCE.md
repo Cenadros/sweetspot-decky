@@ -317,7 +317,8 @@ reads and writes on the console. No screen yet (U2.3); the contract the screens 
   frontend is late or lost). A later retry reads the player's value and keeps it.
 - A session that starts with a restoration pending and doesn't see it settled before the warm-up ends is played at
   an unknown limit: noted as a power change (never energy evidence) and not learned from. The second limit must be
-  within the device's range and below the first. Triggers: close, cancel, the game's launch, plugin start (also after a
+  within the device's range and below the first. Nothing outside what the console takes at that moment (its model's range
+  and what its system says) is written, the original included, nor brought into range (docs/design/u4/F2.md). Triggers: close, cancel, the game's launch, plugin start (also after a
   power-off: a session cut short never counts), another game opening (cuts the session).
 - Learning: trial sessions get no learning context (`opt`), are not counted in the panel's session count, and never
   touch the learned power or graphics.

@@ -128,7 +128,7 @@ export function whyKey(why: string | null | undefined): string {
 }
 export const TRIAL_WHY = new Set([
   "cut", "cancelled", "other_game", "refused", "not_applied", "changed", "voided", "window_short", "window_coverage",
-  "no_window", "short", "invalid", "limit_b", "not_lower", "session_1_missing", "expired", "pending", "context",
+  "no_window", "short", "invalid", "limit_b", "range", "not_lower", "session_1_missing", "expired", "pending", "context",
   "no_session_1", "owner",
 ]);
 const CTX = ["build", "goal", "target", "fps_limit", "source"]; // trial.CTX_KEYS
@@ -136,7 +136,7 @@ export const DIFFERS = ["plugged", "build", "goal", "target", "fps_limit", "sour
 
 /** Why the trial can't be offered (screen 22). */
 export function offerKey(why: string | null | undefined): string {
-  return `tr.off.${why && ["no_telemetry", "shortcut", "no_power_control", "no_read_back", "store"].includes(why) ? why : "other"}`;
+  return `tr.off.${why && ["no_telemetry", "shortcut", "no_power_control", "no_read_back", "store", "range"].includes(why) ? why : "other"}`;
 }
 
 /** What the card shows. tv: the game's trial (null: none); offer: whether one can be started; acked: the player
@@ -288,8 +288,10 @@ export function model(tv: TrialView | null, offer: Offer | null, acked = false, 
       return base({ id: "18", tone: "bad", icon: "warn", chip: { ...T("tr.chip.failed"), tone: "bad" },
         line: s2line, title: T("tr.fail.title", { a }),
         rows: [[T("tr.k.orig"), T("tr.v.w", { w: a })], [T("tr.k.nowRead"), now != null ? T("tr.v.w", { w: now }) : T("tr.v.unknown")]],
-        body: [T(tv.restore.auto_stopped ? "tr.fail.stopped" : "tr.fail.body", { n: tv.restore.refused })],
-        small: [T("tr.fail.manual", { a })],
+        // nothing was sent when the limit can't be put back safely: nobody refused it
+        body: [tv.restore.why === "range" ? T("tr.fail.range", { a }) : tv.restore.why === "value" ? T("tr.fail.value")
+          : T(tv.restore.auto_stopped ? "tr.fail.stopped" : "tr.fail.body", { n: tv.restore.refused })],
+        small: tv.restore.why === "range" || tv.restore.why === "value" ? [] : [T("tr.fail.manual", { a })],
         actions: [{ id: "retry", label: T("tr.retry"), primary: true }, { id: "keep", label: T("tr.keepNow") }] });
     }
     default:

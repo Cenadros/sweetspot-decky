@@ -124,16 +124,34 @@ def _parts(name: str) -> list:
     return [x.lower() for x in re.findall(r"\d+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+", fold(name))]
 
 
+_SEP = r"[\s_\-.()#]*"
+
+
 def _numbered(name: str, nouns: set) -> bool:
-    """One of the nouns and a slot's number right after it: 1 to 20, or written with zeros (007). Not "60", "4k", "2v2" or
-    "3D", which say something else."""
-    for a, n in re.findall(r"([^\W\d_]+)[\s_\-.()#]*(\d+)(?![^\W\d_])", fold(name)):
-        if not (len(n) <= 3 and (n[0] == "0" or 1 <= int(n) <= 20)):
-            continue
+    """One of the nouns with a number right after it, whatever the number. Not one that goes on in letters ("4k", "2v2",
+    "3D", "1vs1"): it says something else."""
+    for a in re.findall(rf"([^\W\d_]+){_SEP}\d+(?![^\W_])", fold(name)):
         a = (_parts(a) or [""])[-1]
         if a in nouns or not a.isascii() and any(a.endswith(x) for x in nouns if not x.isascii()):
             return True
     return False
+
+
+def _slot(name: str) -> bool:
+    """An explicit slot however it's written: "Slot 21", "Ranura nº 21", "21 ranura", "slot_A"."""
+    low = " ".join(_parts(name))
+    return _numbered(name, _SLOT) or any(re.search(rf"\b{w} (?:no?|num) \d+\b|\b{w} [a-z]$|\b\d+ {w}\b", low) for w in _SLOT if w.isascii())
+
+
+def _untitled(name: str, titles) -> str:
+    """The name without the game's title, whole: a title with a number or such a word ("Partida 3000") says nothing of the
+    file. What tells it from a slot is the game's own folder; never how high the number is."""
+    s = fold(name)
+    for t in titles:
+        w = _parts(t)
+        if w:
+            s = re.sub(_SEP.join(map(re.escape, w)) + r"(?!\d)", " ", s, flags=re.I)
+    return s
 
 
 def _whole(name: str) -> str:
@@ -153,21 +171,23 @@ def template_dir(name: str) -> bool:
     return " ".join(w for w in _parts(name) if not w.isdigit()) in _COPY_DIRS
 
 
-def save_file(stem: str, english: bool = False) -> bool:
+def save_file(stem: str, english: bool = False, titles=()) -> bool:
     """A saved game's, by a name in another language. Clear in any name: a numbered slot, "partida guardada", or a word
     that means nothing else. english: the name was already known as settings by its English words; then a lone word
-    ("ConfiguracionPartida") may be a match's settings or the game's title, and isn't enough."""
+    ("ConfiguracionPartida") may be a match's settings or the game's title, and isn't enough. titles: the names of the
+    game's own folders."""
+    local, stem = settings(stem), _untitled(stem, titles)
     said = _parts(stem)
-    if _numbered(stem, _SAVE_NOUN) or any(w.startswith(_ONLY_SAVES) or w in _ONLY_SAVES_WHOLE for w in said) or _PHRASE.search(" ".join(said)):
+    if _numbered(stem, _SAVE_NOUN) or _slot(stem) or any(w.startswith(_ONLY_SAVES) or w in _ONLY_SAVES_WHOLE for w in said) or _PHRASE.search(" ".join(said)):
         return True
-    return settings(stem) and (_numbered(stem, _SLOT) or not english and saved_game(stem))
+    return local and not english and saved_game(stem)
 
 
-def save_dir(name: str, english: bool = False, top: bool = False) -> bool:
+def save_dir(name: str, english: bool = False, top: bool = False, titles=()) -> bool:
     """A folder kept for saved games: its whole name says so ("Partidas guardadas", "Partida 1"), whatever its files are
     called. top: the first one in the user's folders is the game's or the studio's own, and a number there may be a
     sequel's."""
     n, said = _whole(name), _parts(name)
     return n in _SAVE_DIRS or (not english and n in _SAVED_DIRS) or (len(said) == 1 and n.startswith(_ONLY_SAVES)) \
         or bool(_PHRASE.search(" ".join(said))) \
-        or (not top and len(said) == 2 and _numbered(name, _SAVE_NOUN | _SLOT))
+        or (not top and (_slot(name) or len(said) == 2 and _numbered(_untitled(name, titles), _SAVE_NOUN)))

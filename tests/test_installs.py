@@ -2447,7 +2447,8 @@ def a_save_an_earlier_version_took_is_set_aside():
 def a_copy_or_a_save_named_in_another_language_is_never_written():
     """One an earlier version, or a search with other rules, had taken: refused when writing, and then let go."""
     p = m.Plugin()
-    for i, rel in enumerate(("Copias/ajustes.ini", "Copia/ajustes.ini", "Partidas guardadas/ajustes_video.ini", "configuración_partida1.ini", "ajustes_partida1_video.ini")):
+    for i, rel in enumerate(("Copias/ajustes.ini", "Copia/ajustes.ini", "Partidas guardadas/ajustes_video.ini", "configuración_partida1.ini", "ajustes_partida1_video.ini",
+                             "Ranura 21/ajustes.ini", "Slot 100/ajustes.ini", "configuración_partida21.ini", "config_slot33.ini")):
         a, _ = steam(f"Protegido {i}", {"p.exe": PE}, prefix=True)
         base = user(a) / f"AppData/Local/Protegido {i}"
         bad = put(base / rel, RICH)
@@ -3187,6 +3188,70 @@ def a_shortcut_that_changes_after_a_session_nobody_saw():
         swap_unseen(vdf, alfa)
         eq((calm_look(a)[1], m._get_last(a)["gfx_pending"]), (["calidad"], "calidad"), (looks, "it goes on with its game"))
         m._set_last(a, gfx_pending=None, gfx_waits=None)
+
+
+def _limits_now(p):
+    port, now = m._TrialPort(p), {"current": 15, "min": 7, "max": 25}
+    lo, hi = m.device.detect()["tdp_range"]
+    p._power_read = lambda: dict(now)
+    som, helper = m._som_get, m._helper
+    m._som_get = lambda prop="TdpLimit": now[{"TdpLimit": "current", "TdpLimitMin": "min", "TdpLimitMax": "max"}[prop]]
+    m._helper = lambda c: {"ok": now["min"] is not None, "min": now["min"], "max": now["max"], "pl1": now["current"]}
+    for backend in ("steamos-manager", "helper"):
+        p._power_backend = lambda b=backend: b
+        for sys_lo, sys_hi, want in ((7, 25, (max(lo, 7), 25)), (1, 45, (lo, 45)), (None, None, (None, None)), (7, None, (None, None)), (lo + 2, hi - 2, (lo + 2, hi - 2))):
+            if (sys_lo, sys_hi) == (7, None) and backend == "helper":
+                continue
+            now.update(min=sys_lo, max=sys_hi)
+            p._limits_read = (-1e9, None)
+            eq(port.limits()[:2], want, (backend, sys_lo, sys_hi))
+            offer = p._trial_offer(1999990)
+            if want[0] is None:
+                eq((offer["ok"], offer["why"]), (False, "no_read_back"), "not offered")
+    p._power_backend = lambda: "helper"  # read once for all that one operation asks
+    p._limits_read, reads = (-1e9, None), []
+    p._power_range = lambda: reads.append(1) or (7, 25)
+    for _ in range(5):
+        port.limits(), m._TrialPort(p).limits()
+    eq(len(reads), 1)
+    p._power_range = lambda: (7, 18)  # it has just gone down: what lets a write out never uses the one from before
+    eq((port.limits()[1], port.limits(True)[1]), (25, 18))
+    e, out = m.trial.Engine(OWN / "range.json", port, warmup_s=240), []
+    rec = {"id": "t", "appid": 1999990, "state": "restore_pending", "mode": "auto", "owner": "helper", "restore": {"refused": 0, "request": {"value": 20, "req": 2}},
+           "power": {"original": {"value": 20, "owner": "helper"}, "request": {"value": 15, "req": 1}, "confirmed_at": 1}}
+    port.send, port.owner, port.read = lambda a, msg: out.append(msg), lambda a: "helper", lambda a: 15
+    e._save(rec)
+    p._limits_read = (time.monotonic(), (7, 25))
+    e._send(e.get(1999990), {"watts": 20, "req": 2})
+    eq(out, [], "sent on an old reading")
+    e._save(rec)
+    p._limits_read = (time.monotonic(), (7, 25))
+    eq(e.check(1999990, {"tid": "t", "req": 2, "watts": 20}), False, "let through on an old reading")
+    m._som_get, m._helper = som, helper
+    now.update(min=7, max=25)
+    asked, real = [], m._helper
+    m._helper = lambda c: asked.append(c) or {"ok": True}
+    try:
+        for w in (26, 50, 6):
+            eq(p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": w, "expect": [15]}), {"tid": "t", "req": 1, "voided": True}, w)
+        now.update(max=None)
+        eq(p._trial_helper_write(1, {"tid": "t", "req": 1, "watts": 15, "expect": [15]}).get("voided"), True, "not known now")
+        eq(asked, [], "never sent, nor brought into range")
+    finally:
+        m._helper = real
+        m.POWER_BASE.unlink(missing_ok=True)
+
+
+@test
+def the_limits_a_trial_may_write_are_the_consoles_now():
+    """What its system takes at that moment, not the model's range (which is only what profiles ask for): a player may have
+    set more. When it doesn't say, nothing is allowed; and the helper isn't asked for more."""
+    som, helper = m._som_get, m._helper
+    try:
+        _limits_now(m.Plugin())
+    finally:
+        m._som_get, m._helper = som, helper
+        m.POWER_BASE.unlink(missing_ok=True)
 
 
 @test

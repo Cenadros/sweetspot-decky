@@ -18,7 +18,9 @@ _TrialPort; tests use a fake one):
   check(...)            (none: the engine's check() is what the writer asks right before writing)
   drop(appid, tid)      the writer forgets a queued request of that trial that no longer stands
   emit(appid, data)     a notice for the panel
-  limits()              (lowest, highest, step) of the device's power limit
+  limits(fresh)         (lowest, highest, step) of the power limit this console takes now: it may change (plugged in or
+                        not), and lowest and highest are None when it can't be read (nothing is written then). fresh: read at this very
+                        moment, never one from just before: what lets a write out asks for that. Nothing outside it is ever written, nor brought into it: another value isn't the player's
 
 Every transition that leads to a write is saved to disk (fsync) before the write is sent. A request is answered
 only by an answer carrying the same trial id and request number, once; anything older, repeated or of another game
@@ -262,6 +264,8 @@ class Engine:
             if offer.get("graphics") == "opaque" and not confirmed:
                 return {"ok": False, "why": "confirm"}  # unreadable graphics: only the player can vouch for them
             lo, hi, step = self.port.limits()
+            if limit_b is not None and (lo is None or hi is None):
+                return {"ok": False, "why": "context"}
             if limit_b is not None and not (lo <= int(limit_b) <= hi):
                 return {"ok": False, "why": "limit_b"}
             now = int(self.now())
@@ -283,6 +287,8 @@ class Engine:
                 return {"ok": False, "why": "state"}
             lo, hi, step = self.port.limits()
             w = int(watts)
+            if lo is None or hi is None:
+                return {"ok": False, "why": "context"}
             if not (lo <= w <= hi) or (rec.get("limit_a") is not None and w >= rec["limit_a"]):
                 return {"ok": False, "why": "limit_b"}  # within the device's range and below the first
             rec["limit_b_choice"] = w
@@ -456,6 +462,13 @@ class Engine:
             rt["cut"] = "limit_b"
             self._set(rec, "ready_2", f"original {v} not above {b}")
             return
+        takes = (self._allowed(v), self._allowed(b))
+        if None in takes and False not in takes:
+            return  # what it takes can't be read now: looked at again at the next tick
+        if False in takes:
+            rec["why"] = rt["cut"] = "range"  # what couldn't be put back as it is isn't changed
+            self._set(rec, "ready_2", f"original {v} or {b} outside what the console takes now")
+            return
         req = secrets.randbelow(1 << 30) + 1
         rec["power"] = {"original": {"value": v, "owner": owner, "appid": appid, "read_at": int(self.now())},
                         "request": {"value": b, "req": req, "appid": appid, "tid": rec["id"]},
@@ -467,7 +480,7 @@ class Engine:
             self._save(rec)
 
     def _send(self, rec: dict, msg: dict):
-        if not self._mine(rec):  # asked again right before anything leaves
+        if not self._mine(rec) or not self._allowed(msg.get("watts"), fresh=True):  # asked again right before anything leaves
             self._void(rec, msg.get("req"))
             return
         out = self.port.send(int(rec["appid"]), msg)
@@ -577,14 +590,15 @@ class Engine:
         this request number and value, nothing answered since), the power owner is still the one the original was
         read from, no change by the player was noted since, and the system holds what is expected before it (the
         original before the second limit; SweetSpot's own value, or the original while the write may still be
-        queued, before a restore), and the id still stands for this trial's game. Otherwise it is voided: never written."""
+        queued, before a restore), the console takes it (and the original, before the second limit), and the id still stands for this trial's game. Otherwise it is voided: never written."""
         with self.lock:
             rec = self._of(appid, d.get("tid")) if isinstance(d, dict) else None
             if not rec:
                 return False
             kind, r, expect = self._current(rec, d.get("req"))
             p = rec.get("power") or {}
-            ok = self._mine(rec) and kind is not None and d.get("watts") == r.get("value") \
+            ok = self._mine(rec) and kind is not None and d.get("watts") == r.get("value") and self._allowed(d.get("watts"), fresh=True) is True \
+                and (kind == "restore" or self._allowed((p.get("original") or {}).get("value")) is True) \
                 and self.port.owner(int(appid)) == (p.get("original") or {}).get("owner") \
                 and not (kind == "write" and p.get("player")) \
                 and self.port.read(int(appid)) in expect
@@ -648,8 +662,9 @@ class Engine:
                     rec["expires"] = int(self.now()) + VALID_S
                     lo, _, step = self.port.limits()
                     ch = rec.get("limit_b_choice")
-                    rec["limit_b"] = ch if ch is not None and ch < rec["limit_a"] else max(lo, rec["limit_a"] - step)
-                    rec["why"] = None if rec["limit_b"] < rec["limit_a"] else "limit_b"
+                    rec["limit_b"] = ch if ch is not None and ch < rec["limit_a"] else max(lo or 0, rec["limit_a"] - step)
+                    rec["why"] = "range" if rec.get("mode") == "auto" and self._allowed(rec["limit_a"]) is False \
+                        else None if rec["limit_b"] < rec["limit_a"] else "limit_b"
                     self._set(rec, "ready_2", "session 1 valid")
                 else:
                     rec["why"] = (ses or {}).get("why") or rt.get("cut") or "invalid"
@@ -707,15 +722,9 @@ class Engine:
             # nothing was written (manual variant, or no request saved before a cut): nothing to put back
             rs.update(result="nothing_written", at=int(self.now()))
             return self._finish(rec, "nothing to restore")
-        lo, hi, _ = self.port.limits()
-        if not (isinstance(orig, int) and isinstance(req_b, int) and lo <= req_b < orig <= 2 * hi):
-            # not values a trial leaves (the first is always above the second): never sent. The player is told, with the
-            # way to set theirs in Steam
-            if rec["state"] != "restore_failed":
-                rs["auto_stopped"] = True
-                self._set(rec, "restore_failed", "the limit to put back makes no sense")
-                self._emit(rec, {"kind": "restore_failed", "id": rec["id"], "auto_stopped": True})
-            return
+        said = rs.get("why") if rec["state"] == "restore_failed" else None
+        if not (isinstance(orig, int) and isinstance(req_b, int) and req_b < orig):
+            return self._cannot(rec, "value", said)  # not what a trial leaves: the first is always above the second
         now_owner = self.port.owner(appid)
         if now_owner != (p.get("original") or {}).get("owner"):
             # another controller now (Panel de Control, or the helper instead of Steam, or the reverse): its values
@@ -727,6 +736,8 @@ class Engine:
                 self._emit(rec, {"kind": "restore_" + why, "id": rec["id"], "owner": now_owner})
             return
         v = self.port.read(appid)
+        if v is None and rec["state"] == "restore_failed" and rs.get("why") in ("range", "value"):
+            return  # the player already knows, and it's looked at again when it can be read
         if v is None:
             if rec["state"] != "restore_on_launch" or rs.get("why") != "launch":
                 rs["why"] = "launch"
@@ -769,6 +780,16 @@ class Engine:
                 self._set(rec, "restore_failed", "automatic retries stopped")
                 self._emit(rec, {"kind": "restore_failed", "id": rec["id"], "auto_stopped": True})
             return
+        takes = self._allowed(orig)
+        if takes is None:
+            rs.update({"why": said} if said else {})
+            return  # what it takes can't be read now: nothing is written nor decided, and it's looked at again
+        if not takes:
+            if v == orig and rs.get("orig_launch") != rec.get("launches"):
+                # it's already there: seen in enough launches with nothing landing, it's settled (above)
+                rs.update(orig_launch=rec.get("launches"), orig_reads=int(rs.get("orig_reads") or 0) + 1)
+                self._save(rec)
+            return self._cannot(rec, "range", said)  # looked at again each time: the console may take it later
         req = secrets.randbelow(1 << 30) + 1
         # the verified original, never Steam's values cached at the write (they may say otherwise)
         expect = sorted(ours | ({orig} if unsure else set()))
@@ -787,6 +808,14 @@ class Engine:
         if rec["state"] in RESTORE and q and q.get("sent_at") is None and not q.get("answered"):
             q["sent_at"] = int(self.now())
             self._save(rec)
+
+    def _cannot(self, rec: dict, why: str, said: str | None):
+        """The limit can't be put back safely: nothing is written, what's known of it stays, and the player is told once
+        (they can try again, or keep the limit there is)."""
+        rec["restore"]["why"] = why
+        if said != why:
+            self._set(rec, "restore_failed", f"nothing written: {why}")
+            self._emit(rec, {"kind": "restore_failed", "id": rec["id"]})
 
     def _finish(self, rec: dict, note: str):
         self.port.drop(int(rec["appid"]), rec["id"])  # nothing of this trial stays queued in the writer
@@ -829,11 +858,22 @@ class Engine:
                 return f"changed:{k}"
         return None
 
+    def _allowed(self, watts, fresh: bool = False) -> bool | None:
+        """A limit this console takes right now, exactly as it is. None: what it takes can't be read now."""
+        lo, hi, _ = self.port.limits(fresh)
+        if not isinstance(watts, int) or isinstance(watts, bool):
+            return False
+        return None if lo is None or hi is None else lo <= watts <= hi
+
     def _limit_b_why(self, rec: dict) -> str | None:
         lo, hi, _ = self.port.limits()
         a, b = rec.get("limit_a"), rec.get("limit_b")
         if rec.get("mode") == "manual":
             return None
+        if lo is None or hi is None:
+            return "context"  # a passing state: it can't be read now
+        if a is not None and not self._allowed(a):
+            return "range"  # it couldn't be put back
         if a is None or b is None or not (lo <= b < a) or b > hi:
             return "limit_b"
         return None
