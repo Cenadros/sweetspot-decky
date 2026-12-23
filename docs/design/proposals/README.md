@@ -57,7 +57,7 @@ Power Control, an Auto-TDP or no known steps.
   What was tried closes only that very step, to where it went.
 - It never goes to graphics and a limit already played there, but to get back what held (with the same charger), or to a limit block 07 asks to
   see again, that asks a few times at most. Those are only closed by turning them down.
-- If today's step of a setting was already seen not to be enough, a smaller one of the same isn't tested instead.
+- If today's step of a setting was already seen not to be enough, or can't be told how it'd be left, a smaller one of the same isn't tested instead.
 - `asked` skips all this, and nothing else: not what the player set, a test going on, nor two sessions to compare with. It's theirs to ask: also
   for more image while it falls short, and the notice that it does still comes. It opens that and no more: with a search or a test going on,
   what was turned down stays so.
@@ -138,6 +138,8 @@ it out. A file that can't be interpreted (`opaque`) has no print there'd be. `ex
   known to help. Here it's block 07's answer: nothing.
 - A pair with one key set by the player: a test isn't offered for half of it, and today's learning does move the other one, as it does now, and `steps`
   gives its print.
+- One setting in two rows, with only one of them naming its mirror: `gains.propose` looks at each row by itself. With real prints that half has none and
+  isn't offered; in made-up games, without them, it would be.
 - **Seen on the way, in the plugin as it is**: with a priority that writes one file by two paths, one of them through a linked folder,
   `_apply_graphics` works out each path's text apart, and what the first one wrote is undone by the second. No two paths of the bundled profiles end in one file name.
 - And `_apply_tune` moves Unreal's second place by its label, also when it's that one the player set. `after` abstains there (`mirror_left_out`).
