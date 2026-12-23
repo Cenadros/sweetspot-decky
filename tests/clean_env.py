@@ -4737,6 +4737,55 @@ async def graphics_flow(p, a, f, spec, files, profile):
                     f.write_text(now.replace(line, "") + body)
                     F[name][f"then_{then}"] = m._game_eval(a, "steamos-manager", False)["perf"]["verdict"]
                     f.write_text(now)
+        # a file under what the profile says in what nobody can answer for: textures, and frame generation by its switch or an option
+        async def raised(body, ups=("1", "2"), extra=()):
+            d = json.loads(kept)
+            for goal, texture, up in ((g, "3", ups[0]), ("equilibrado", "2", ups[1])):
+                fs = files("2" if goal == g else "1", "2", texture, up)
+                fs[3]["options"] = {"0": "No", "1": "Calidad", "2": "Equilibrado", "3": "Rendimiento", "4": "FSR 3 + Frame Generation"}
+                d["presets"][goal]["files"] = fs + [{"file": spec["file"], "format": "ini", "key": k, "value": v, "label": k, "options": {"0": "No", "1": "Sí"}} for k, v in extra]
+            profile.write_text(json.dumps(d))
+            reset(body, fps_target=60)
+            ev = m._game_eval(a, "steamos-manager", False)
+            pr, x = m._load_profile(a)["presets"][g], ev["proposal"][g]["parts"]
+            table = {r_["key"]: str(r_["optimal"]) for r_ in (await p.get_optimal(a, g))["rows"]}
+            lines = [[y["from"], y["why"]] for y in ev["state"]["lines"] if y["code"] == "lighter"]
+            r_ = await p.apply_graphics(a, g, x["graphics"]["value"], {"goal": g, "target": 60})
+            wrote = {k: m.GETTERS["ini"](f.read_text(), k) for k in spec["keys"]}
+            asked = {c["key"]: str(c["value"]) for c in pr["files"]}
+            return {"asked": would(), "keys": sorted(k for k in asked if "Frame" in k), "text": (pr.get("settings") or {}).get("TextureQuality"), "power": [x["power"]["value"], x["power"]["confidence"]], "why": lines, "ok": r_.get("ok"),
+                    "same": all(str(wrote[k]) == v for k, v in asked.items() if k in wrote) and (not lines or all(asked.get(k, v) == v for k, v in table.items())),
+                    "file": has() + [m._fg_now(a)], "after": m._game_eval(a, "steamos-manager", False)["config"]["graphics"]["matches"]}
+        low = base.replace("TextureQuality=2", "TextureQuality=0")
+        X = out["raises"] = {"textures": await raised(low)}
+        X["switch"] = await raised(low + "FrameGeneration=0\n", extra=(("Video/FrameGeneration", "1"),))
+        X["option"] = await raised(base, ups=("1", "4"))
+        X["both_options"] = await raised(base, ups=("4", "4"))
+        X["switched_on_by_player"] = await raised(base + "FrameGeneration=1\n")
+        # the player's own value for it, set here, is theirs
+        profile.write_text(json.dumps({**json.loads(kept), "presets": {**json.loads(kept)["presets"], g: {**json.loads(kept)["presets"][g], "files": files("2", "2", "2", "1") + [
+            {"file": spec["file"], "format": "ini", "key": "Video/FrameGeneration", "value": "0", "label": "FG", "options": {"0": "No", "1": "Sí"}}]}}}))
+        reset(base + "FrameGeneration=0\n", fps_target=45)
+        await p.set_override(a, g, "Video/FrameGeneration", "1")
+        X["edited"] = [str(c["value"]) for c in m._load_profile(a)["presets"][g]["files"] if "Frame" in c["key"]]
+        profile.write_text(kept)
+        # the same setting twice, in either order and in two sections: played, and nothing concluded
+        D = out["twice"] = {}
+        for name, more in (("0_1", "FrameGeneration=0\nFrameGeneration=1\n"), ("1_0", "FrameGeneration=1\nFrameGeneration=0\n"), ("sections", "FrameGeneration=0\n[Render]\nFrameGeneration=1\n"),
+                           ("same", "FrameGeneration=0\nFrameGeneration=0\n"), ("compact", "framegenerationenabled=true\n"), ("compact_off", "framegenerationenabled=false\n")):
+            reset(base + more)
+            await p.apply_graphics(a, g)
+            m._set_last(a, fps_target=45)
+            w = m._power_part(a, g, "steamos-manager")["value"]
+            m._set_last(a, steam={"watts": w, "fps": 45}, fps_cap=45)
+            m.NATIVE_TDP.write_text(json.dumps({str(a): w}))
+            p._power_read = lambda w=w: {"current": w, "min": 5, "max": 35}
+            for _ in range(2):
+                fake_session(p, a, 45, 44, 50, 14)
+                rec = await close(p, a)
+            t_ = m._tune_get(a, g)
+            D[name] = [m._fg_now(a), rec["fps"], (await p.game_status(a))["eval"]["perf"]["verdict"], bool(t_.get("gfx") or t_.get("watts") or t_.get("votes")), len(m._proofs().get(str(a)) or {}),
+                       f.read_text().endswith(more), m._load_profile(a)["capture"]["file"] == spec["file"]]
         # looked for once each time the file is written, in all of it, whatever its size
         reset(base + "".join(f"Other{i}={i}\n" for i in range(3000)) + "[FrameGeneration]\nEnabled=true\n")
         reads, real = [0], m._read_raw

@@ -1518,7 +1518,7 @@ def _load_profile(appid: int):
         return None
     if not data:
         data = {"appid": appid, "presets": {}, "_source": "auto"}
-    refs = {g: firstguess.reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
+    refs = {g: _reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
     said = {g for g in optimal.GOALS if ((data.get("presets") or {}).get(g) or {}).get("files")}
     if disc and not data.get("capture"):
         data["capture"] = disc
@@ -1599,6 +1599,7 @@ def _load_profile(appid: int):
         if pr.get("tdp_w") or refs[goal]:
             first = firstguess.watts(dev, *about, fps)
             pr["tdp_w"], pr["tdp_first"], pr["tdp_before"] = first.pop("watts"), first, firstguess.before(dev, *about, fps)
+    _leave_generated(appid, data)
     _start_lighter(appid, data, refs, said)
     for preset, cap in _load_captures(appid).items():
         pr = data.setdefault("presets", {}).setdefault(preset, {})
@@ -4076,6 +4077,30 @@ def _hold_gfx(appid: int, goal: str):
         _set_last(appid, gfx_from=_gfx_noted(appid, _get_last(appid) or {}, goal, pr.get("like"), fps))
 
 
+def _generates(f: dict) -> bool:
+    """A profile's entry that leaves frame generation on, or not known to be off: by its switch, or by an option that comes with it."""
+    found = rendering.frames([{"key": f["key"], "name": _setting_path(f.get("format"), f["key"]), "value": f.get("value"),
+                               "text": {optimal._norm(o): x for o, x in (f.get("options") or {}).items()}.get(optimal._norm(f.get("value")))}])
+    return bool(found) and found["state"] != "off"
+
+
+def _reference(data: dict | None, goal: str) -> dict | None:
+    """firstguess.reference; its FPS aren't a measurement of what the game draws if its own set comes with frame generation."""
+    ref = firstguess.reference(data, goal)
+    if ref and ref["measured"] and any(_generates(f) for f in (((data or {}).get("presets") or {}).get(goal) or {}).get("files") or []):
+        ref["measured"] = False
+    return ref
+
+
+def _leave_generated(appid: int, data: dict):
+    """No priority turns frame generation on, by its switch or by an option that comes with it, whoever wrote the profile. What the
+    player set for it here, or captured, is theirs."""
+    for goal, pr in (data.get("presets") or {}).items():
+        mine = _load_overrides(appid).get(goal) or {}
+        if pr.get("files"):
+            pr["files"] = [f for f in pr["files"] if f["key"] in mine or not _generates(f)]
+
+
 def _start_lighter(appid: int, data: dict, refs: dict, said: set):
     """Asked for more FPS than a priority's graphics are known to give, and a lighter one of this same game was measured at that very
     target on this very console: it starts from that one's graphics, and its watts. The priority and the target stay as they are.
@@ -4097,7 +4122,7 @@ def _start_lighter(appid: int, data: dict, refs: dict, said: set):
             if not mark and ((t := _tune_get(appid, goal, fps, _tune_ctx(appid, goal, data))).get("gfx") or t.get("watts")):
                 continue
             parts = _graphics_parts(appid, data.get("capture"), data)
-            c = candidates.lighter_set(goal, g, parts.pop("sets"), **{k: v for k, v in parts.items() if k != "texts"}) if parts else None
+            c = candidates.lighter_set(goal, g, parts.pop("sets"), **parts) if parts else None
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Graphics to start with for {appid}: {e}")
             continue
@@ -4106,8 +4131,12 @@ def _start_lighter(appid: int, data: dict, refs: dict, said: set):
         other = data["presets"][g]
         entries = {f["key"]: f for f in [*(pr.get("files") or []), *(other.get("files") or [])]}
         files = [{**entries[k], "value": v} for k, v in c["values"].items()]
-        own = {f.get("setting") or f.get("label") for f in files if not any(x["key"] == f["key"] and _same_value(x["value"], f["value"]) for x in other["files"])}
-        settings = {**(other.get("settings") or {}), **{k: v for k, v in (pr.get("settings") or {}).items() if k in own}}
+        # each one said as what's written: the lighter one's words, the priority's own, or the value that stays as the file has it
+        settings = dict(other.get("settings") or {})
+        for f in files:
+            lab = f.get("setting") or f.get("label") or f["key"]
+            src = next((x for x in (other, pr) if any(y["key"] == f["key"] and _same_value(y["value"], f["value"]) for y in x.get("files") or [])), None)
+            settings[lab] = ((src or {}).get("settings") or {}).get(lab) or _value_text(f, f["value"])
         there = refs.get(g) or {}
         why = "adapted" if not c["whole"] or _load_overrides(appid).get(goal) else "fg" if evidence.generated({"ctx0": {"fg": _fg_now(appid, data)}}) \
             else None if there.get("measured") and there["fps"] == fps else "unmeasured"
@@ -4132,7 +4161,7 @@ def _graphics_start(appid: int, goal: str, fps: int | None = None) -> dict | Non
     parts = _graphics_parts(appid, spec, base)
     if not parts:
         return None
-    names, options = parts["names"], parts.pop("texts")
+    names, options = parts["names"], parts["texts"]
     made = candidates.build(goal, **parts)
     for c in made:  # what the player or learning changed isn't the reference's any more
         g = c["id"].removeprefix("lighter:") if ":" in c["id"] else goal
@@ -4147,7 +4176,7 @@ def _graphics_start(appid: int, goal: str, fps: int | None = None) -> dict | Non
         except Exception:  # noqa: BLE001
             size = None
         c["drawn"] = rendering.describe([{"key": k, "name": names[k], "value": v, "text": text(k, v)} for k, v in {**parts["now"], **c["values"]}.items()], size)
-    refs = _here_refs({g: firstguess.reference(raw, g) for g in optimal.GOALS})
+    refs = _here_refs({g: _reference(raw, g) for g in optimal.GOALS})
     return {"goal": goal, "fps": fps, "made": made, "start": candidates.choose(goal, fps, refs, made, _graphics_used(appid, goal, fps), _fg_now(appid, data))}
 
 
@@ -4386,6 +4415,14 @@ def _obs_stale(appid: int):
     _set_last(appid, obs_epoch=int(last.get("obs_epoch") or 0) + 1)
 
 
+def _setting_path(fmt: str | None, key: str) -> str:
+    """A setting's key as "Section/Name", to be read by its words ([FrameGeneration] Enabled=true)."""
+    if fmt == "json":
+        return key.replace(".", "/")
+    n = "/".join(re.split(r"[/@|]", key.replace("[id=", "/").replace("]", "")))
+    return n.removesuffix("/value").removesuffix("/dynamicValue") if fmt == "xml_attr" else n
+
+
 _FG_SEEN: dict = {}  # {path: (its date and size, format, [(key, name, value)] that may say something of it)}
 
 
@@ -4397,12 +4434,13 @@ def _fg_now(appid: int, profile: dict | None = None) -> str | None:
     if not spec or spec.get("format") not in GETTERS:
         return None
     fmt = spec["format"]
+    menu = {f["key"]: f["options"] for pr in (profile.get("presets") or {}).values() for f in pr.get("files") or [] if f.get("options")}
     try:
         path = _expand(spec["file"], appid)
         st = path.stat()
     except Exception:  # noqa: BLE001  (not there, or where it is isn't known)
         return None
-    seen, at = _FG_SEEN.get(str(path)), (st.st_mtime_ns, st.st_size, fmt, tuple(spec.get("keys") or ()) if fmt == "reg" else None)
+    seen, at = _FG_SEEN.get(str(path)), (st.st_mtime_ns, st.st_size, fmt, tuple(spec.get("keys") or ()) if fmt == "reg" else None, tuple(sorted(menu)))
     if not seen or seen[0] != at:
         try:
             text = _read_raw(path).replace("\r\n", "\n")
@@ -4410,25 +4448,15 @@ def _fg_now(appid: int, profile: dict | None = None) -> str | None:
             decky.logger.info(f"Frame generation of {appid}: {e}")
             return "ambiguous"
         try:
-            every = {k: GETTERS[fmt](text, k) for k in spec.get("keys") or []} if fmt == "reg" else discovery.parse_keys(fmt, text)
-            if fmt == "json":  # a list of settings: [{"name": "FrameGeneration", "value": true}]
-                todo = [json.loads(text.lstrip("\ufeff"))]
-                while todo:
-                    x = todo.pop()
-                    if isinstance(x, dict) and "value" in x and (n := next((x[k] for k in ("name", "id", "key") if isinstance(x.get(k), str)), None)):
-                        every.setdefault(n, x["value"])
-                    todo += [v for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()) if isinstance(v, (dict, list))]
+            every = [(k, GETTERS[fmt](text, k)) for k in spec.get("keys") or []] if fmt == "reg" else discovery.every_pair(fmt, text)
         except Exception as e:  # noqa: BLE001  (not in the shape it should be: only what it names is known)
             decky.logger.info(f"Frame generation of {appid}: {e}")
-            every = {w: "?" for w in re.findall(r"[A-Za-z_][\w.]{1,80}", text) if rendering.generates(rendering.words(w))}
-        # (with the section it's in: [FrameGeneration] Enabled=true)
-        named = [(k, "/".join(re.split(r"[/@]", k.replace("[id=", "/").replace("]", ""))) if fmt != "json" else k.replace(".", "/"), v) for k, v in every.items() if v is not None]
-        seen = _FG_SEEN[str(path)] = (at, [(k, n.removesuffix("/value").removesuffix("/dynamicValue") if fmt == "xml_attr" else n, v) for k, n, v in named])
-        # what an option's text says is the profile's: any setting that picks an upscaler is kept, the rest only if it names it
-        seen = _FG_SEEN[str(path)] = (at, [x for x in seen[1] if rendering.hint(x[1], x[2]) or rendering.is_upscaler(x[1])])
+            every = [(w, "?") for w in dict.fromkeys(re.findall(r"[A-Za-z_][\w.]{1,80}", text)) if rendering.generates(rendering.words(w))]
+        named = [(k, _setting_path(fmt, k), v) for k, v in every if v is not None]
+        # what an option's text says is the profile's: any setting it has a menu for is kept, the rest only if it names it
+        seen = _FG_SEEN[str(path)] = (at, [x for x in named if rendering.hint(x[1], x[2]) or x[0] in menu])
     if not seen[1]:
         return None
-    menu = {f["key"]: f["options"] for pr in (profile.get("presets") or {}).values() for f in pr.get("files") or [] if f.get("options")}
     found = rendering.frames([{"key": k, "name": n, "value": v,
                                "text": {optimal._norm(o): x for o, x in (menu.get(k) or {}).items()}.get(optimal._norm(v))} for k, n, v in seen[1]])
     return found["state"] if found else None

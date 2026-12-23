@@ -26,6 +26,10 @@ state, and more reasons in Measure and in the comparison. **Simulation only.**
 - **The whole set or none**: a value the file doesn't take, a setting that isn't there or that its menu hides, and it isn't that set.
 - **Nothing goes up**: a value of the lighter set that costs more than the priority's own is held back, and then it's an estimate.
   So it is with an edit of the player's, with something learned on top, or with frame generation on.
+- **Nor over what the file has, in what nobody can answer for**: textures and the memory they take never go above what's there now,
+  and frame generation stays as the file has it, by its switch or by an option that comes with it ("FSR 3 + Frame Generation"). Then
+  it's an estimate too. No priority writes it on, whoever made the profile; only what the player sets for it.
+- **A set that comes with frame generation wasn't measured**: its FPS aren't the ones the game drew, so nothing starts from it.
 - **In use, it doesn't move.** What a priority was applied or played with at each target is noted as it's written (`gfx_from`, with
   its console); what waits says it itself. It stays though the profile says another thing later. A failed write or a queue called
   off notes nothing, and a Restore forgets it. What an earlier version applied is noted before anything that says it changes: at the
@@ -42,11 +46,14 @@ Among the shipped profiles this changes one case today: Forza's Quality at 60 FP
 | No hint | nothing in the file names it | as always. It isn't said to be off: it may be set elsewhere |
 | Off | its switch, in its own words or 0 | as always, apart from sessions of which it isn't known |
 | On | | shown; no verdict, vote, proof, comparison nor average with the others |
-| Ambiguous | "Auto", a number that isn't 0 or 1, only "supported" or how many frames, a file that can't be read, or the two ends of a session don't agree | the same as on |
+| Ambiguous | "Auto", a number that isn't 0 or 1, only "supported" or how many frames, the same setting twice and not the same, a file that can't be read, or the two ends of a session don't agree | the same as on |
 
 A setting's own name says it; its section only when the name says nothing by itself (`[FrameGeneration] Enabled`). Physics and the
 network interpolate frames too: that alone is no hint. A switch off covers its own mode, and the general one all that don't say
-otherwise; one of them on is on. A mode says which one, never whether, but for 0. The file is read once each time it's written.
+otherwise; one of them on is on. A mode says which one, never whether, but for 0. Names written all together
+(`framegenerationenabled`) count when they're made of known words and nothing else. Every place the file says it in is looked at:
+which one the game goes by when there are two isn't known, and no other switch settles it. Which file is the game's doesn't change.
+The file is read once each time it's written.
 
 Verified with it off and with no hint are two different ways of playing: neither proves the other. Nothing reads rendered frames
 today; `rendered()` has a place for it.

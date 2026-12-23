@@ -3,6 +3,8 @@
 Each candidate is a whole set of values the file takes, never a number worked out: what's there now, the priority's own, a lighter
 priority's (a set already chosen to go together, with its own reference), and one step up of a single setting. Which one is a place to
 start is said with its reason, and what nobody measured is told as an estimate."""
+import re
+
 from . import optimal, rendering
 
 LIGHTER = {"calidad": ("equilibrado", "bateria"), "equilibrado": ("bateria",), "bateria": ()}
@@ -32,6 +34,21 @@ def legal(value, now, scale: dict | None, options=None) -> bool:
     return False  # an upscaler's other modes: nothing says this game has them
 
 
+_MEMORY = re.compile(r"vram|video_?mem|memory|pool|streaming|virtual_?tex", re.I)
+
+
+def held(name: str, v, now, scale, text=None, text_now=None) -> bool:
+    """A value a candidate never takes over the file's: anything that says of frame generation (its own switch, or an option that
+    comes with it), and textures above what's there, or that can't be told not to be: nobody knows how much memory is left."""
+    if rendering.about(name)[1] or rendering.picks(text, v) is not None or rendering.picks(text_now, now) is not None:
+        return True
+    own = name.rpartition("/")[2]
+    if _same(v, now) or optimal.category(own) != "textures" and not _MEMORY.search(own):
+        return False
+    a, b = _rank(scale, v, own), _rank(scale, now, own)
+    return a is None or b is None or a > b
+
+
 def _rank(scale, v, name=""):
     """How much a value costs next to the others of its setting. An upscaler's mode by how much is drawn: its numbers go either way."""
     if not scale:
@@ -51,11 +68,16 @@ def _rank(scale, v, name=""):
     return None
 
 
-def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: dict | None = None, hidden=(), mirrors: dict | None = None) -> list:
+def _text(texts, k, v):
+    return {optimal._norm(o): t for o, t in ((texts or {}).get(k) or {}).items()}.get(optimal._norm(v))
+
+
+def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: dict | None = None, hidden=(), mirrors: dict | None = None,
+          texts: dict | None = None) -> list:
     """→ [{"id": "now" | "own" | "lighter:<goal>" | "richer", "values": {key: value}, "left": [[key, why]],
     "whole": it's a priority's set as it is, nothing kept back nor left out, "also": the names of others that come out the same}].
     sets: {goal: {key: value}}, what each priority writes. names: {key: the setting's name}. options: {key: [values its menu has]}.
-    hidden: keys its menu doesn't show: never touched. mirrors: {key: [the keys that say the same thing]}: they move together."""
+    texts: {key: {value: what its menu calls it}}. hidden: keys its menu doesn't show: never touched. mirrors: {key: [the keys that say the same thing]}: they move together."""
     options, mirrors, out = options or {}, mirrors or {}, []
     pairs = [[k, *v] for k, v in mirrors.items()]
     pair_of, scales = {x: g for g in pairs for x in g}, dict(scales)
@@ -99,7 +121,11 @@ def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: 
             was = own.get(k, now.get(k))
             a, b = _rank(scales.get(k), v, names.get(k, k)), _rank(scales.get(k), was, names.get(k, k))
             want[k] = v if was is None or _same(v, was) or a is not None and b is not None and a <= b else was
-        add(f"lighter:{g}", {**own, **want}, sets[g])
+        # nor, over what the file has, textures nor anything of frame generation: not from the lighter set nor from the priority's own
+        want = {**own, **want}
+        want.update({k: now[k] for k, v in want.items() if now.get(k) is not None and held(
+            names.get(k, k), v, now[k], scales.get(k), _text(texts, k, v), _text(texts, k, now[k]))})
+        add(f"lighter:{g}", want, sets[g])
     base = {**now, **own}
     ordered = sorted((k for k in base if optimal.category(names.get(k, k)) not in (None, *NEVER_UP)),
                      key=lambda k: -optimal.COST_ORDER.index(optimal.category(names.get(k, k))))
@@ -125,11 +151,11 @@ def measured_lighter(goal: str, fps: int, refs: dict) -> str | None:
     return next((g for g in LIGHTER[goal] if (r := refs.get(g)) and r["measured"] and r["fps"] == fps), None)
 
 
-def lighter_set(goal: str, g: str, sets: dict, now: dict, scales: dict, names: dict, options=None, hidden=(), mirrors=None) -> dict | None:
+def lighter_set(goal: str, g: str, sets: dict, now: dict, scales: dict, names: dict, options=None, hidden=(), mirrors=None, texts=None) -> dict | None:
     """The lighter priority's set as it would be written: {"values", "whole"}. None: part of it can't be, so it isn't that set."""
     if not sets.get(g):
         return None
-    alone = build(goal, {goal: sets.get(goal) or {}, g: sets[g]}, now, scales, names, options, hidden, mirrors)
+    alone = build(goal, {goal: sets.get(goal) or {}, g: sets[g]}, now, scales, names, options, hidden, mirrors, texts)
     c = next((c for c in alone if f"lighter:{g}" in (c["id"], *c["also"])), None)
     pair = {x: [k, *v] for k, v in (mirrors or {}).items() for x in [k, *v]}
     if c is None or c["left"] or not all(k in now and now[k] is not None and k not in hidden and legal(

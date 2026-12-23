@@ -7,7 +7,9 @@ often taken for one another.
   frame generation      frames shown that nobody drew: they never count as rendered FPS
 
 Names are read by whole words ("LightsRange" has no TSR in it). What the settings don't say isn't assumed: None, and why."""
+import functools
 import re
+import unicodedata
 
 from . import optimal
 
@@ -34,17 +36,42 @@ _CAN = {"support", "supported", "supports", "available", "availability", "capabl
 _ASIDE = re.compile(r"^(sharp|version|warn|shown|seen|notif|tooltip|popup|exposure)")
 
 
+# What a name written all together may be made of. All of it has to be: "physicsframeinterpolation" stays one word nobody knows
+_PARTS = ("enable", "enabled", "use", "is", "b", "on", "active", "toggle", "state", "mode", "quality", "type", "level", "preset", "setting", "option", "multiplier",
+          "count", "supported", "available", "frame", "frames", "gen", "generation", "generator", "interpolation", "multi", "fluid", "motion", "fg", "mfg", "afmf", "lsfg",
+          "dlssg", "xefg", "dlss", "fsr", "xess", "tsr", "upscaler", "upscaling", "upscale", "super", "render", "resolution", "screen", "scale", "scaling", "percentage",
+          "percent", "internal", "dynamic", "graphics", "video", "fidelityfx", "ffx")
+_LAST = {"on", "is", "b"}  # too short to be found in the middle: only where they go ("b" and "is" first, "on" last)
+
+
+@functools.lru_cache(maxsize=4096)
+def _apart(w: str) -> list:
+    """The known words a name written all together is made of, or itself."""
+    if w in _GENERIC or w in _PARTS and w not in ("dlssg", "xefg"):
+        return [w]
+
+    def cut(rest, first):
+        if not rest:
+            return []
+        for part in sorted(_PARTS, key=len, reverse=True):
+            if rest.startswith(part) and (part not in _LAST or (part == rest if part == "on" else first)):
+                tail = cut(rest[len(part):], False)
+                if tail is not None:
+                    return [part, *tail]
+        return None
+    got = cut(w, True)
+    whole = {"dlssg": ("dlss", "fg"), "xefg": ("xess", "fg")}
+    return [x for p in got for x in whole.get(p, (p,))] if got and (len(got) > 1 or w in whole) else [w]
+
+
 def words(name) -> list:
     """A setting's name in whole words, lower case, numbers aside: XeSSFGMode → xess fg mode; r.Streamline.DLSSG.Enable → r
     streamline dlss fg enable."""
-    s = re.sub(r"XeSS|Xe(?=M?FG)", "Xess", str(name))
+    s = "".join(c for c in unicodedata.normalize("NFD", str(name)) if not unicodedata.combining(c))
+    s = re.sub(r"XeSS|Xe(?=M?FG)", "Xess", s)
     s = re.sub(r"(?i:(dlss|fsr\d*|xess))_?(M?FG|G|m?fg|g)(?![a-z])", r"\1_FG_", s)
     out = [w.lower() for w in re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+", s)]
-    flat = []
-    for w in out:  # written all together: enabledlss, framegeneration
-        m = re.fullmatch(r"(enable|use|b)?(frame|dlss|fsr|xess|upscal\w*?|render|resolution|screen)(gen|generation|interpolation|quality|mode|scale|scaling|percentage|enabled)?", w)
-        flat += [x for x in m.groups() if x] if m and w not in _GENERIC and any((m[1], m[3])) else [w]
-    return flat
+    return [x for w in out for x in _apart(w)]
 
 
 def mode(text) -> str | None:
@@ -89,6 +116,8 @@ def generates(ws: list) -> bool:
         return bool(family(ws) or set(ws) & {"graphics", "video", "render", "rendering", "display", "ffx", "fidelityfx", "fidelity", "generated"})
     if "fg" in ws and family(ws):
         return True
+    if "generacion" in ws and {"fotogramas", "frames", "cuadros"} & set(ws):
+        return True
     if "fluid" in ws and ("motion" in ws or "frames" in ws):
         return True
     rest = set(ws) - _PLAIN - _CAN
@@ -110,10 +139,20 @@ def about(name) -> tuple:
     return ws, False
 
 
+def picks(*said) -> bool | None:
+    """What a setting's value, or its name in the menu, says of frame generation: True, it comes with it ("FSR 3 + Frame
+    Generation"); False, it says it doesn't ("without"); None, nothing."""
+    for x in said:
+        ws = words(x) if x is not None else []
+        if generates(ws):
+            return not {"no", "without", "off", "disabled", "sin", "desactivada"} & set(ws)
+    return None
+
+
 def hint(name, *said) -> bool:
     """A setting frames() may have something to read in."""
     ws, named = about(name)
-    return named or bool((family(ws) or _GENERIC & set(ws)) and any(generates(words(x)) for x in said if x is not None))
+    return named or bool(family(ws) or _GENERIC & set(ws)) and picks(*said) is not None
 
 
 def frames(rows: list) -> dict | None:
@@ -125,9 +164,10 @@ def frames(rows: list) -> dict | None:
         if value is None or any(_ASIDE.match(w) for w in ws):
             continue
         if not named:
-            # another setting whose value names it: it's what's picked ("FSR 3 + Frame Generation")
-            if (family(ws) or _GENERIC & set(ws)) and any(generates(words(x)) for x in (text, value) if x is not None):
-                said.append((r["key"], True, None, False, False))
+            # another setting whose value names it: it's what's picked
+            # (as the profile's menu calls it; the value alone, only an upscaler's: any other may just be a text that mentions it)
+            if (s := picks(text, value if family(ws) or _GENERIC & set(ws) else None)) is not None:
+                said.append((r["key"], s, " ".join(ws), False, False, " ".join(ws)))
             continue
         s, n = _switch(value, text), optimal._num(value)
         which = bool(_WHICH & set(ws)) and not {"enable", "enabled", "use", "active", "toggle"} & set(ws)
@@ -138,15 +178,21 @@ def frames(rows: list) -> dict | None:
                 can.append(r["key"])  # the game has it: not that it's on
             continue
         s = not s if s is not None and optimal.is_reversed(str(r["name"]).rpartition("/")[2]) else s
-        said.append((r["key"], s, family(ws), not which, "mode" in ws))
+        said.append((r["key"], s, family(ws), not which, "mode" in ws, " ".join(ws)))
     if not said and not can:
         return None
+    # the same setting said twice, and not the same: which one the game goes by isn't known, and no other switch settles it
+    twice = {}
+    for x in said:
+        twice.setdefault(x[5], set()).add(x[1])
+    if any(len(s) > 1 for s in twice.values()):
+        return {"state": "ambiguous", "keys": list(dict.fromkeys(x[0] for x in said))}
     # its switch off says it for its mode too; one with no family, for all that don't say otherwise themselves. (One of them on is
     # on, though the general one says off: taking it for off would verify what may not be so)
-    off = {f for _, s, f, switch, _m in said if switch and s is False}
-    none = {f for _, s, f, _w, by_mode in said if by_mode and s is False}  # its mode at none says it for how it would be, of its own only
-    states = {False if s is None and (f in off or None in off or f in none and not by_mode) else s for _, s, f, _w, by_mode in said}
-    return {"state": "on" if True in states else "off" if states == {False} else "ambiguous", "keys": [x[0] for x in said] or can}
+    off = {f for _, s, f, switch, _m, _n in said if switch and s is False}
+    none = {f for _, s, f, _w, by_mode, _n in said if by_mode and s is False}  # its mode at none says it for how it would be, of its own only
+    states = {False if s is None and (f in off or None in off or f in none and not by_mode) else s for _, s, f, _w, by_mode, _n in said}
+    return {"state": "on" if True in states else "off" if states == {False} else "ambiguous", "keys": list(dict.fromkeys(x[0] for x in said)) or can}
 
 
 def _upscaler(rows: list) -> dict | None:

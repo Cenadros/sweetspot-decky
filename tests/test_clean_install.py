@@ -1217,6 +1217,39 @@ def more_fps_start_from_the_priority_measured_at_them():
 
 
 @test
+def no_set_raises_textures_nor_turns_frame_generation_on():
+    """Shown, asked for and written are the same, and the file's own stays where nobody can answer for more."""
+    for (dev, var), res in R.items():
+        x, tag = res["graphics_start"]["flow"]["raises"], f"{dev}/{var} "
+        for n, v in x.items():
+            if n != "edited":
+                eq([v["ok"], v["same"], v["after"], v["keys"]], [True, True, True, []], tag + n + ": the same everywhere, and frame generation isn't written")
+        eq(x["edited"], ["1"], tag + "what the player set for it is theirs")
+        eq([x["switch"]["file"][4], x["option"]["file"][4], x["both_options"]["file"][4], x["switched_on_by_player"]["file"][4]], ["off", None, None, "on"], tag + "as it was")
+        if dev != "rog_ally_x":
+            continue
+        t = x["textures"]
+        eq([t["asked"], t["file"][:4], t["text"], t["power"], t["why"]], [["1", "2", "0", "2"]] * 2 + ["Bajo", [25, "estimated"], [["equilibrado", "adapted"]]], tag + "Balanced's, with the file's textures, and no longer the measured one")
+        # Balanced's 60 came with frames nobody drew: they aren't a measurement to start from, and Battery's are
+        eq([x["switch"]["why"], x["switch"]["asked"][2], x["switch"]["power"]], [[["bateria", "adapted"]], "0", [17, "estimated"]], tag + "by its switch")
+        eq([x["option"]["why"], x["option"]["power"]], [[["bateria", None]], [17, "measured"]], tag + "by an option")
+        assert "4" not in [x[n][w][3] for n in ("option", "both_options") for w in ("asked", "file")], tag + "the option that comes with it isn't written"
+        eq([x["switched_on_by_player"]["why"], x["switched_on_by_player"]["power"]], [[["equilibrado", "fg"]], [25, "estimated"]], tag + "on already: the player's, and an estimate")
+
+
+@test
+def a_setting_said_twice_verifies_nothing():
+    """[state, FPS shown, verdict, learned or voted, proofs, the file as it was, the same file]"""
+    for (dev, var), res in R.items():
+        d, tag = res["graphics_start"]["flow"]["twice"], f"{dev}/{var} "
+        for n in ("0_1", "1_0", "sections"):
+            eq(d[n], ["ambiguous", 45, None, False, 0, True, True], tag + n)
+        eq(d["compact"], ["on", 45, None, False, 0, True, True], tag)
+        for n in ("same", "compact_off"):
+            eq(d[n], ["off", 45, "meets", True, 1, True, True], tag + n)
+
+
+@test
 def what_was_in_use_stays_with_its_own_graphics():
     for (dev, var), res in R.items():
         s, tag, moved = res["graphics_start"]["flow"]["stays"], f"{dev}/{var} ", BALANCED if dev == "rog_ally_x" else OWN

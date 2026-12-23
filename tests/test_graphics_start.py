@@ -82,11 +82,24 @@ def generated_frames_are_not_rendered_ones():
         return (drawn(*rows)["framegen"] or {}).get("state")
     for n in FG:
         eq([state((n, v)) for v in ("true", "false", "0", "3", "Auto")], ["on", "off", "off", "ambiguous", "ambiguous"], n)
+        if "/" not in n and "." not in n:
+            for low in (n.lower(), n.upper()):  # (written all together, it's made of the same words)
+                eq([state((low, v)) for v in ("true", "false")], ["on", "off"], low)
         eq(state((n, "1")), "ambiguous" if "Mode" in n else "on", f"{n}: 1 is a switch's, or one of its modes")
         eq(drawn((n, "true"))["upscaler"], None, f"{n}: nor an upscaler")
     for n in ("MultiFrameAA", "MultiFrameSampledAA", "FGColor", "FrameRateLimit", "MaxFrames", "FrameBuffer", "DLSSMode", "ShadowQuality", "Config",
-              "Physics/FrameInterpolation", "Net/bFrameInterpolation", "FrameInterpolation", "Fluid/MotionQuality", "FGColor/Enabled", "Frame/Generation2D"):
+              "Physics/FrameInterpolation", "Net/bFrameInterpolation", "FrameInterpolation", "Fluid/MotionQuality", "FGColor/Enabled", "Frame/Generation2D",
+              "physicsframeinterpolation", "frameinterpolationenabled", "uiframegenerationhint", "gameframegenre", "fgcolor", "animationframes", "framerate", "multiframeaa"):
         eq(state((n, "1")), None, f"{n}: no hint")
+    for n in ("framegenerationenabled", "bframegenerationenabled", "enableframegeneration", "dlssgenabled", "enabledlssg", "fsr3framegenenabled"):
+        eq([state((n, v)) for v in ("true", "0")], ["on", "off"], n)
+    # said twice, and not the same: which one counts isn't known, whatever the order and whatever else says off
+    for a, b in (("0", "1"), ("1", "0"), ("0", "2"), ("2", "0"), ("false", "Auto")):
+        eq([state(("Graphics/FrameGeneration", a), ("Graphics/FrameGeneration", b)), state(("Graphics/FrameGeneration", a), ("Render/FrameGeneration", b))], ["ambiguous"] * 2, f"{a}, {b}")
+        eq(state(("EnableFrameGeneration", "false"), ("FrameGeneration", a), ("FrameGeneration", b)), "ambiguous", f"{a}, {b}: its switch doesn't settle it")
+    eq([state(("FrameGeneration", v), ("FrameGeneration", v)) for v in ("0", "1")], ["off", "on"], "the same twice")
+    eq([state(("Upscaler", "3", x)) for x in ("FSR 3 con generación de fotogramas", "FSR 3 sin generación de fotogramas", "FSR 3 without frame generation", "FSR 3")], ["on", "off", "off", None])
+    eq([state(("LastMenu", "FrameGeneration")), state(("Upscaler", "FSR3_FrameGeneration"))], [None, "on"], "a text that mentions it isn't it")
     eq(state(("FrameGenerationSupported", "true")), "ambiguous", "the game has it: not that it's on")
     eq(state(("FrameGenerationSupported", "false")), None)
     eq(state(("FrameGenerationSupported", "true"), ("FrameGeneration", "false")), "off")
@@ -250,6 +263,27 @@ def a_set_is_only_that_one_if_all_of_it_can_be_written():
     eq(of({**whole, "equilibrado": {**whole["equilibrado"], "Gone": "1"}}), None, "a setting that isn't there")
     eq(of(whole, hidden=["sg.ShadowQuality"]), None, "one its menu doesn't show")
     eq(of({"calidad": SETS["calidad"]}), None)
+
+
+@test
+def nothing_goes_over_what_the_file_has_that_nobody_can_answer_for():
+    four = {"kind": "scale", "order": ["0", "1", "2", "3"], "labels": {}, "source": "profile"}
+
+    def of(k, now, own, lighter, scale=four, name=None, texts=None):
+        x = C.lighter_set("calidad", "equilibrado", {"calidad": {k: own, "Shadows": "3"}, "equilibrado": {k: lighter, "Shadows": "2"}}, {k: now, "Shadows": "3"},
+                          {k: scale, "Shadows": four}, {k: name or k, "Shadows": "ShadowQuality"}, {k: ["0", "1", "2", "3"]}, texts=texts and {k: texts})
+        return x and [x["values"][k], x["values"]["Shadows"], x["whole"]]
+    eq(of("sg.TextureQuality", "0", "3", "2"), ["0", "2", False], "textures, over what's there")
+    eq(of("sg.TextureQuality", "3", "3", "2"), ["2", "2", True], "down is fine")
+    eq(of("sg.TextureQuality", "2", "3", "2"), ["2", "2", True], "and as it is")
+    eq(of("TextureQuality", "0", "3", "2", None), ["0", "2", False], "nobody knows which is more")
+    eq(of("StreamingPoolSize", "0", "3", "2"), ["0", "2", False], "the memory they take, by another name")
+    for k in ("FrameGeneration", "framegenerationenabled", "DLSSGMode"):
+        eq([of(k, "0", "3", "2"), of(k, "0", "1", "1"), of(k, "1", "0", "0")], [["0", "2", False], ["0", "2", False], ["1", "2", False]], f"{k}: neither on nor off")
+    menu = {"0": "No", "1": "FSR 3", "2": "FSR 3 + Frame Generation", "3": "FSR 3 + generación de fotogramas"}
+    eq([of("Upscaler", "1", "1", v, texts=menu) for v in ("2", "3")], [["1", "2", False]] * 2, "nor by an option that comes with it")
+    eq(of("Upscaler", "2", "1", "1", texts=menu), ["2", "2", False], "the player's, on")
+    eq(of("Upscaler", "0", "2", "1", texts=menu)[0], "0", "nobody can say which of them draws more: the file's")
 
 
 @test

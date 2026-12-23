@@ -306,6 +306,55 @@ def parse_keys(fmt: str, text: str) -> dict:
     return out
 
 
+def every_pair(fmt: str, text: str) -> list:
+    """[(key, value)] of a file as parse_keys names them, each time they're there: which one the game goes by when it's written
+    twice isn't known. Only to look at what a file hints: what's read and written goes on being parse_keys' and the getters'."""
+    if fmt in ("json", "options"):
+        out = []
+
+        def walk(node, prefix):
+            if isinstance(node, tuple):  # an object, with its repeated names
+                named, says = dict(node[0]), None
+                if "value" in named and (n := next((named[k] for k in ("name", "id", "key") if isinstance(named.get(k), str)), None)):
+                    says = ("name", "id", "key", "value")  # a setting that says its own name: that name is no other's value
+                    out.extend((n, v) for k, v in node[0] if k == "value" and not isinstance(v, (tuple, list)))
+                for k, v in node[0]:
+                    if says and k in says and not isinstance(v, (tuple, list)):
+                        continue
+                    walk(v, f"{prefix}.{k}" if prefix else str(k))
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v, prefix)
+            elif prefix:
+                out.append((prefix, node))
+        walk(json.loads(text.lstrip("\ufeff"), object_pairs_hook=lambda pairs: (pairs,)), "")
+        return out
+    out, sec = [], ""
+    if fmt == "ini":
+        for line in text.splitlines():
+            st = line.strip()
+            if st.startswith("[") and st.endswith("]"):
+                sec = st[1:-1]
+            elif st and st[0] not in ";#" and "=" in st:
+                k, _, v = st.partition("=")
+                out.append((f"{sec}/{k.strip()}", v.strip()))
+    elif fmt == "kv":
+        for line in text.splitlines():
+            m = re.match(r"^\s*([A-Za-z_][\w.\-]*)(?:\s*=\s*|\s+)(.*)$", line)
+            if m and not line.lstrip().startswith(("#", ";", "//")):
+                out.append((m.group(1), m.group(2).strip()))
+    elif fmt == "vdf":
+        out = [(m.group(2), m.group(3)) for m in _VDF_LINE.finditer(text)]
+    elif fmt == "xml_elem":
+        out = [(m.group(1), m.group(2)) for m in re.finditer(r"<(\w+)>([^<>\n]{0,64})</\1>", text)]
+    elif fmt == "xml_attr":
+        for m in re.finditer(r"<(\w+)\b([^<>]*?)/?>", text):
+            attrs = dict(re.findall(r'(\w+)\s*=\s*"([^"]*)"', m.group(2)))
+            base = f'{m.group(1)}[id={attrs["id"]}]' if "id" in attrs else m.group(1)
+            out += [(f"{base}@{a}", attrs[a]) for a in ("value", "dynamicValue") if a in attrs and (a == "value" or attrs.get("isDynamic") == "1")]
+    return out
+
+
 def key_name(fmt: str, key: str) -> str:
     """Readable key name (no section or syntax) for classifying it."""
     if fmt == "ini":
