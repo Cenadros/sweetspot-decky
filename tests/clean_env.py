@@ -2113,6 +2113,8 @@ async def block03(p, FILES):
     now = {"limit": 15, "source": "steam", "build": "1", "plug": False, "device": None, "screen": "own", "size": [1920, 1080]}
     m._power_now = lambda appid, backend: {"source": now["source"], "limit": now["limit"], "pending": False}
     m._battery = lambda: {**olds[1](), "status": {True: "Charging", False: "Discharging", None: "Unknown"}[now["plug"]]}
+    real_plugged = m.sensors.plugged
+    m.sensors.plugged = lambda s, root=None: None if s == "Unknown" else real_plugged(s, root)  # (nor does its charger say)
     m._buildid = lambda appid: now["build"]
     m.device.detect = lambda *x: {**olds[3](*x), **({"id": now["device"]} if now["device"] else {})}
     m._screen_now = lambda: now["screen"]
@@ -2521,8 +2523,111 @@ async def block03(p, FILES):
             fu.write_text(ue(*lines))
             G[name] = m._tune_ctx(u, goal, {"capture": spec, "presets": {goal: {"files": files}}})[1]
         fu.write_text(raw)
+        # every format: what's read before is what's read after a goal is written, and what the goal was planned to be
+        P_ = out["parity"] = {}
+        sf = FILES["JSON"]
+        kept_ = sf.read_bytes()
+        for name, fmt, text, kx, ky in (
+                ("json", "json", '{"ScreenWidth": 1920, "ScreenHeight": 1080}', "ScreenWidth", "ScreenHeight"),
+                ("json_branch", "json", '{"video": {"ScreenWidth": 1920, "ScreenHeight": 1080, "x": [1, {"y": null}]}}', "video.ScreenWidth", "video.ScreenHeight"),
+                ("xml_elem", "xml_elem", "<s><ScreenWidth>1920</ScreenWidth>\n<ScreenHeight>1080</ScreenHeight><!-- <ScreenWidth>1</ScreenWidth> --></s>", "ScreenWidth", "ScreenHeight"),
+                ("xml_value", "xml_attr", '<s><ResolutionWidth value="1920" />\n<ResolutionHeight value="1080"/></s>', "ResolutionWidth@value", "ResolutionHeight@value"),
+                ("xml_option", "xml_attr", '<s><option id="ScreenWidth" value="1920"/><option id="ScreenHeight" value="1080"/></s>',
+                 "option[id=ScreenWidth]@value", "option[id=ScreenHeight]@value"),
+                ("kv", "kv", "; ScreenWidth 1\nScreenWidth 1920\nScreenHeight = 1080\n", "ScreenWidth", "ScreenHeight"),
+                ("ini", "ini", "[a]\nResolutionWidth=1920\nResolutionHeight=1080\n", "a/ResolutionWidth", "a/ResolutionHeight"),
+                ("vdf", "vdf", '"s"\n{\n\t"ScreenWidth"\t\t"1920"\n\t"ScreenHeight"\t\t"1080"\n}\n', "ScreenWidth", "ScreenHeight")):
+            spec = {"file": str(sf), "format": fmt}
+            files = [{"key": kx, "value": 1280}, {"key": ky, "value": 720}]
+            sf.write_text(text)
+            now_, plan_ = REAL_SIZE(a, spec), REAL_SIZE(a, spec, files)
+            for x in files:
+                text = m.SETTERS[fmt](text, x["key"], x["value"])
+            sf.write_text(text)
+            P_[name] = [now_, plan_, REAL_SIZE(a, spec), REAL_SIZE(a, spec, files)]
+        sf.write_bytes(kept_)
+        # the battery isn't read just when something accepted is to be written: neither written nor lost
+        m._size_set = lambda *x, **k: now["size"]
+        wipe()
+        there(A[0])
+        now["limit"] = 15
+        H = out["held"] = {}
+        k1 = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"])
+        start = json.dumps({**json.loads(f.read_bytes()), k1: "Medium"}).encode()
+        raw_, real_wait, old_note, notes = f.read_bytes(), m.CONTEXT_WAIT, p._notice, []
+        m._update_tune(a, goal, lambda g: g.update(watts=13, lowered=[15], gfx={k1: "Ultra"}, raised=[k1]), tg, A[0])
+
+        async def noted(x, d):
+            notes.append(d["kind"])
+        p._notice, m.CONTEXT_WAIT = noted, 1
+        dark = [*A[0][:2], None]
+        try:
+            f.write_bytes(start)
+            p._sessions = {a: {"fps": []}}
+            await p.queue_graphics(a, goal)
+            p._sessions = {}
+            there(dark)
+            await p._apply_queued(a, goal)
+            H["graphics"] = [f.read_bytes() == start, m._get_last(a).get("gfx_pending"), list(notes)]
+            there(A[0])
+            await p._apply_queued(a, goal)
+            H["graphics"] += [json.loads(f.read_bytes())[k1], m._get_last(a).get("gfx_pending"), list(notes)]
+            # Power Control's list, and Steam's profile
+            await p.set_tdp_pending(a, "k", 13)
+            there(dark)
+            p._drop_obsolete(a)
+            H["panel"] = [(await p.get_tdp_pending())[str(a)].get("undecided"), (await p.tdp_pending_entry(a))["watts"]]
+            there(A[0])
+            H["panel"].append((await p.get_tdp_pending())[str(a)].get("undecided"))
+            there(A[1])
+            H["panel"].append(str(a) in await p.get_tdp_pending())
+            there(A[0])
+            await p.set_tdp_pending(a, None, None)
+            real_emit, sent, real_back, real_ok = p._steam_emit, [], p._power_backend, p._native_ok
+            p._power_backend, p._native_ok = (lambda: "steamos-manager"), (lambda: True)
+            p._steam_emit = lambda appid, d: sent.append(dict(d))
+            try:
+                for name, then in (("steam", A[0]), ("steam_docked", A[1])):
+                    there(A[0])
+                    await p.set_native_tdp(a, None)
+                    await p.set_native_tdp(a, 13)
+                    ask = json.dumps(m._get_last(a)["steam_pending"])
+                    p._sessions = {a: {"fps": [], "ctx0": {}, "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME)}}
+                    there(dark)
+                    H[name] = [await p.steam_perf_check(a, ask), m._native_get().get(str(a))]
+                    sent.clear()
+                    there(then)
+                    p._sample_power({a})
+                    H[name] += [[x["watts"] for x in sent if x.get("watts")], await p.steam_perf_check(a, ask), m._native_get().get(str(a))]
+                p._power_backend, real_write, wrote = (lambda: "helper"), p._native_write, []
+                p._native_write = lambda w, x: (wrote.append(w), m._set_last(x, native_written=w, native_asked=w))
+                try:
+                    for name, then in (("helper", A[0]), ("helper_docked", A[1])):
+                        there(A[0])
+                        p._sessions = {}
+                        await p.set_native_tdp(a, None)
+                        await p.set_native_tdp(a, 13)
+                        m._set_last(a, native_written=None, native_asked=None)
+                        wrote.clear()
+                        there(dark)
+                        await p._on_start(a)
+                        H[name] = [list(wrote), m._native_get().get(str(a))]
+                        there(then)
+                        p._sample_power({a})
+                        H[name] += [list(wrote), m._native_get().get(str(a))]
+                finally:
+                    p._native_write = real_write
+            finally:
+                p._steam_emit, p._power_backend, p._native_ok = real_emit, real_back, real_ok
+                p._sessions = {}
+                await p.set_native_tdp(a, None)
+        finally:
+            p._notice, m.CONTEXT_WAIT = old_note, real_wait
+            there(A[0])
+            f.write_bytes(raw_)
     finally:
         time.strftime = real_time
+        m.sensors.plugged = real_plugged
         m._power_now, m._battery, m._buildid, m.device.detect, m._screen_now, m._size_set = olds
         wipe()
     return out

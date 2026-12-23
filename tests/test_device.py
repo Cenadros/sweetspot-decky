@@ -177,6 +177,30 @@ def no_battery():
     eq(sensors.apu_temp(empty), None)
 
 
+@test
+def plugged_in_or_not_or_not_known():
+    def at(name, **supplies):
+        root = TMP / f"plug-{name}"
+        for n, files in supplies.items():
+            d = root / "sys/class/power_supply" / n
+            d.mkdir(parents=True)
+            for k, v in files.items():
+                if v is None:
+                    (d / k).mkdir()  # there, and can't be read
+                else:
+                    (d / k).write_text(v + "\n")
+        (root / "sys/class/power_supply").mkdir(parents=True, exist_ok=True)
+        return [sensors.plugged(s, root) for s in ("Discharging", "Charging", "Full", "Not charging", "Unknown", "", "odd")]
+    said, bat = [False, True, True, True], {"type": "Battery", "status": "x"}
+    for name, sup, rest in (("bat", {"BAT0": bat}, None), ("ac_on", {"BAT0": bat, "AC": {"type": "Mains", "online": "1"}}, True),
+                            ("ac_off", {"BAT0": bat, "AC": {"type": "Mains", "online": "0"}}, False),
+                            ("ac_unread", {"BAT0": bat, "AC": {"type": "Mains", "online": None}}, None),
+                            ("bat_unread", {"BAT0": {"type": None}}, None), ("desktop", {}, True), ("desktop_ac", {"AC": {"type": "Mains", "online": "1"}}, True),
+                            ("mouse", {"hid": {"type": "Battery", "scope": "Device"}}, True)):
+        eq(at(name, **sup), said + [rest] * 3, name)
+    eq(sensors.plugged("Unknown", TMP / "nowhere"), None, "no list of supplies at all")
+
+
 # ------------------------------------------------------------------ resolutions, FPS, texts
 
 OLD_UNREAL_ES = {

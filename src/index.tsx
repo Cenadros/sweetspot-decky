@@ -291,7 +291,7 @@ function fmtHours(h: number): string {
   return hh ? `${hh} h${mm ? ` ${mm} min` : ""}` : `${mm} min`;
 }
 
-type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean };
+type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean; undecided?: boolean };
 const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending");
 const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
@@ -2800,7 +2800,11 @@ const CSS = UPDATE_CSS + `
 async function pushPendingTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const r = await O.pushWaiting({
-    waiting: async (id) => (await getTdpPending())[String(id)] ?? null, // (one accepted for another priority isn't there)
+    waiting: async (id) => { // (one accepted for another priority isn't there)
+      const w = (await getTdpPending())[String(id)] ?? null;
+      if (w?.undecided) throw new Error("the screen or the charger can't be read"); // asked again: not nothing, nor to be written
+      return w;
+    },
     here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
     write: (w, live) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts, live) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts, live)),

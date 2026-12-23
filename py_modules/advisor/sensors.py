@@ -46,6 +46,37 @@ def battery_dir(root=None):
     return None
 
 
+PLUG_STATES = ("Discharging", "Charging", "Full", "Not charging")  # battery states that say plugged in or not
+
+
+def plugged(status: str, root=None) -> bool | None:
+    """Plugged in, on battery, or None: it can't be told. status: the battery's. When that doesn't say, the charger's own
+    supply does; and a machine with no battery at all is always plugged in."""
+    if status in PLUG_STATES:
+        return status != "Discharging"
+    base = Path(root or sysroot()) / "sys/class/power_supply"
+    on = []
+    try:
+        for ps in sorted(base.iterdir()):
+            kind = _txt(ps / "type")  # (one that can't be read may be the battery: not known)
+            if kind == "Mains":
+                on.append(_txt(ps / "online"))
+            elif kind == "Battery":
+                try:
+                    if _txt(ps / "scope") == "Device":
+                        continue  # a pad's or a mouse's
+                except FileNotFoundError:
+                    pass
+                on.append(None)
+    except OSError:
+        return None
+    if "1" in on:
+        return True
+    if None in on:
+        return False if "0" in on else None
+    return True
+
+
 def battery(root=None) -> dict:
     """Real battery: current capacity (not design capacity), charge and instantaneous draw, in Wh / W / %."""
     bat = battery_dir(root)

@@ -1065,6 +1065,24 @@ def a_resolution_is_a_whole_number_in_a_window_that_uses_it():
 
 
 @test
+def the_resolution_planned_is_the_one_read_afterwards():
+    for (dev, var), res in R.items():
+        for k, v in res["block03"]["parity"].items():
+            eq(v, [[1920, 1080], [1280, 720], [1280, 720], [1280, 720]], f"{dev}/{var} {k}: read, planned, read once written, planned again")
+        eq(len(res["block03"]["parity"]), 8, dev)
+
+
+@test
+def what_was_accepted_waits_while_it_is_not_known_where_it_is_played():
+    for (dev, var), res in R.items():
+        h, tag = res["block03"]["held"], f"{dev}/{var} "
+        eq(h["graphics"], [True, "bateria", [], "Ultra", None, ["gfx_applied"]], tag + "neither written, lost nor said to fail; written once it's known")
+        eq(h["panel"], [True, 13, None, False], tag + "Power Control's: waits, stands on battery, doesn't docked")
+        eq((h["steam"], h["steam_docked"]), ([False, 13, [13], True, 13], [False, 13, [], False, None]), tag + "Steam's")
+        eq((h["helper"], h["helper_docked"]), ([[], 13, [13], 13], [[], 13, [], None]), tag + "the helper's")
+
+
+@test
 def a_battery_that_is_not_read_is_neither_side():
     for (dev, var), res in R.items():
         b, tag = res["block03"]["battery"], f"{dev}/{var} "

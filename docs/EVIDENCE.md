@@ -139,7 +139,7 @@ that way; going back finds what was measured.
 | Console | the device's model | always known (`generic` for any unknown one) |
 | Screen | whether one is connected outside | no proof |
 | Resolution | the game's settings, when they say it by a known name and once | no proof, no margin spent: see below |
-| Charger | the battery's state, from start to end | no proof: a battery that couldn't be read, even for a moment, is neither plugged in nor on battery |
+| Charger | the battery's state, from start to end | no proof: when the battery doesn't say, its charger is asked; if neither can be read, even for a moment, it's neither plugged in nor on battery. A machine with no battery is plugged in |
 | Graphics, limits | as before | no proof |
 
 - **The screen isn't the resolution.** The screen is where it's shown (the console's own, or an external one); the
@@ -154,7 +154,7 @@ that way; going back finds what was measured.
 - Sessions go in the order they were played, whatever the clock said.
 - **Learning and what's recommended are kept apart for each screen, resolution and charger** (docs/USER_JOURNEY.md). Changing
   any of them applies nothing by itself. What waits to be written is written only while it's still today's proposal; going
-  back before then, it stands.
+  back before then, it stands. If the screen or the charger can't be read just then, it's neither written nor forgotten: it waits.
 
 ### Limits of this
 

@@ -399,7 +399,6 @@ def _fps_now(appid: int) -> int | None:
     return last.get("fps_cap")
 
 
-PLUG_STATES = ("Discharging", "Charging", "Full", "Not charging")  # battery states that say plugged in or not
 
 
 def _steam_meant(appid: int, k: str):
@@ -2241,25 +2240,52 @@ def _resolution(pairs: list) -> list | None:
     return [*got["x"], *got["y"]] if all(len(v) == 1 and None not in v for v in got.values()) else None
 
 
+def _said(fmt: str, text: str) -> list:
+    """[(name, value)] of every setting a file has, as text, whatever section or branch it's in."""
+    if fmt == "json":
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if data is not None:
+            out, todo = [], [data]
+            while todo:
+                x = todo.pop()
+                for k, v in x.items() if isinstance(x, dict) else [("", v) for v in x] if isinstance(x, list) else []:
+                    todo.append(v) if isinstance(v, (dict, list)) else out.append((k, json.dumps(v) if not isinstance(v, str) else v))
+            return out
+    if fmt in ("xml_elem", "xml_attr"):
+        text = re.sub(r"(?s)<!--.*?-->", "", text)
+        out = re.findall(r"<([A-Za-z_][\w.\-]*)[^<>]*>([^<>]*)</\1\s*>", text)
+        for tag, attrs in re.findall(r"<([A-Za-z_][\w.\-]*)((?:\s+[\w:.\-]+\s*=\s*\"[^\"]*\")+)\s*/?>", text):
+            at = dict(re.findall(r'([\w:.\-]+)\s*=\s*"([^"]*)"', attrs))
+            out += list(at.items())
+            if "value" in at:  # <option id="ScreenWidth" value="1920"/>, <ScreenWidth value="1920"/>
+                out.append((at.get("id") or at.get("name") or at.get("key") or tag, at["value"]))
+        return out
+    if fmt == "vdf":
+        return re.findall(r'(?m)^\s*"([^"]+)"\s+"([^"]*)"', text)
+    rows = re.findall(r'(?m)^[ \t]*"?([A-Za-z_][\w.\- ]*?)"?[ \t]*[=:][ \t]*(.*?)[ \t]*$', text)
+    if fmt == "kv":
+        rows += re.findall(r"(?m)^[ \t]*([A-Za-z_][\w.\-]*)[ \t]+([^=:\s].*?)[ \t]*$", text)
+    return [(k, v.removesuffix(",").rstrip().removeprefix('"').removesuffix('"')) for k, v in rows]
+
+
 def _size_set(appid: int, spec: dict | None = None, files: list | None = None) -> list | None:
-    """The resolution the game's own settings ask for. files: a goal's entries, as they'd be once Optimize writes them. Never
-    worked out from the screen. None: not known (_resolution, or the file doesn't say it by a known name)."""
-    file = (spec or (_read_profile_file(appid) or {}).get("capture") or _load_discovered(appid) or {}).get("file")
-    if not file:
+    """The resolution the game's own settings ask for. files: a goal's entries, as they'd be once Optimize writes them: they're
+    written on a copy of the text as Optimize does, and read as the file is. Never worked out from the screen. None: not known
+    (_resolution, or the file doesn't say it by a known name)."""
+    spec = spec or (_read_profile_file(appid) or {}).get("capture") or _load_discovered(appid) or {}
+    if not spec.get("file"):
         return None
-    path = _expand(file, appid)
+    path, fmt = _expand(spec["file"], appid), spec.get("format")
     text = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
-    pairs = [(k, v.removesuffix(",").rstrip().removeprefix('"').removesuffix('"'))
-             for k, v in re.findall(r'(?m)^[ \t]*"?([A-Za-z_][\w.\- ]*?)"?[ \t]*[=:][ \t]*(.*?)[ \t]*$', text)]
-    plain = lambda k: re.sub(r"[^a-z0-9]", "", str(k).rpartition("/")[2].lower())  # noqa: E731
     for f in files or []:
-        name = plain(f.get("key"))
-        if name in _SIZE_NAMES or name in _WINDOW_NAMES or name.startswith("borderless"):
-            old = [p for p in pairs if plain(p[0]) == name]
-            if len(old) == 1:
-                pairs.remove(old[0])  # (written over; with the same name twice, the other one stays)
-            pairs.append((name, f.get("value")))
-    return _resolution(pairs)
+        names = [re.sub(r"[^a-z0-9]", "", x.lower()) for x in re.split(r"[/.@=\[\]]", str(f.get("key")))]
+        if any(n in _SIZE_NAMES or n in _WINDOW_NAMES or n.startswith("borderless") for n in names) and \
+                (f.get("file") in (None, spec["file"]) or _expand(f["file"], appid) == path):
+            text = SETTERS[f.get("format") or fmt](text, f["key"], f.get("value"))
+    return _resolution(_said(fmt, text))
 
 
 def _version_now(appid: int) -> str | None:
@@ -3491,10 +3517,17 @@ def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
     return int(max(lo, min(hi, round(v / step) * step)))
 
 
-def _plugged_now() -> bool | None:
-    """None: the battery doesn't say (it couldn't be read). That's neither plugged in nor on battery."""
-    s = _battery()["status"]
-    return s != "Discharging" if s in PLUG_STATES else None
+def _plugged_now(b: dict | None = None) -> bool | None:
+    """None: it can't be told (the battery couldn't be read). That's neither plugged in nor on battery. b: _battery(), read."""
+    return sensors.plugged((b or _battery())["status"])
+
+
+CONTEXT_WAIT = 20  # seconds a queued write waits for the screen and the charger to be readable
+
+
+def _context_known() -> bool:
+    """The screen and the charger can be told now. If not, what's recommended here is only a guess of where "here" is."""
+    return _screen_now() is not None and _plugged_now() is not None
 
 
 def _tune_ctx(appid: int, goal: str, data: dict | None = None) -> list:
@@ -3837,6 +3870,13 @@ def _limit_obsolete(appid: int, part: str, asked: dict | None, value, fps=None) 
     if part == "fps":
         return int(value) != target
     return int(value) not in (_power_wanted(appid), _learned_watts(appid, _game_goal(appid))) or fps is not None and int(fps) != target
+
+
+def _undecided(appid: int, asked: dict | None, value, fps=None) -> bool:
+    """A power limit that waits isn't what's recommended here, but the screen or the charger can't be read, so "here" isn't
+    known: neither written nor forgotten until it is. (Another priority or FPS target is the player's word, known all along.)"""
+    return bool(value) and "w" in (asked or {}) and not _context_known() and _limit_obsolete(appid, "watts", asked, value, fps) \
+        and not _obsolete(appid, {k: v for k, v in asked.items() if k != "w"})
 
 
 def _files_there(appid: int, pr: dict) -> bool:
@@ -5418,6 +5458,10 @@ class Plugin:
             return
         if last.get("gfx_waits"):
             _set_last(appid, gfx_waits=None)
+        for _ in range(CONTEXT_WAIT):
+            if _context_known() or last.get("gfx_want") in (None, _proposal(_load_profile(appid), preset)):
+                break
+            await asyncio.sleep(1)  # the battery or the screen can't be read for a moment: what's right here isn't known
         try:
             owner = _standing(appid)
             for again in (True, False):
@@ -5434,6 +5478,9 @@ class Plugin:
                     _queue_end(appid, qid)
                     decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, accepted for something else")
                     return another()
+                if r.get("code") == "proposal_changed" and not _context_known():
+                    _set_last(appid, gfx_waits=True)  # it can't be told whether it's still right: kept, to be looked at again
+                    return
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
@@ -5866,8 +5913,14 @@ class Plugin:
         with _PDC_LOCK:
             d = self._pdc_read()  # (raises when it can't be read: the panel keeps going without it)
         try:
-            return {a: v for a, v in d.items()
-                    if not (a.isdigit() and (_not_its_turn(int(a)) or _limit_obsolete(int(a), "watts", (v or {}).get("for"), (v or {}).get("watts"), (v or {}).get("fps"))))}
+            out = {}
+            for a, v in d.items():
+                e = v if isinstance(v, dict) else {}
+                if a.isdigit() and _undecided(int(a), e.get("for"), e.get("watts"), e.get("fps")):
+                    out[a] = {**e, "undecided": True}  # it goes on waiting, and isn't to be written yet
+                elif not (a.isdigit() and (_not_its_turn(int(a)) or _limit_obsolete(int(a), "watts", e.get("for"), e.get("watts"), e.get("fps")))):
+                    out[a] = v
+            return out
         except Exception:
             return {}
 
@@ -6098,16 +6151,21 @@ class Plugin:
                     ses["t_n"] = ses.get("t_n", 0) + 1
                     ses["t_max"] = max(ses.get("t_max", 0.0), t)
         b = _battery()
+        plug = _plugged_now(b)
+        for a in running:
+            if a in self.__dict__.get("_undecided", ()) and plug is not None and _screen_now() is not None:
+                self._undecided.discard(a)
+                self._hand_over(a)  # what waited to know where it's being played
         for a in running:  # plugged in at any moment: the session's battery drain isn't a measurement
             s_ = getattr(self, "_sessions", {}).get(a)
             if s_ is not None and b["status"] != "Discharging":
                 s_["plugged_any"] = True
-            if s_ is not None and b["status"] in PLUG_STATES:
-                self._note_ctx(a, plugged=b["status"] != "Discharging")  # plugged in or out mid-game
+            if s_ is not None:
+                self._note_ctx(a, plugged=plug)  # plugged in or out mid-game
             if s_ is not None:
                 self._note_ctx(a, screen=(at := _screen_now()))  # docked or undocked: another resolution
                 if "ctx0" in s_:  # not read for a moment while playing: it may have changed meanwhile, and nobody saw it
-                    s_["lost"] = sorted({*s_.get("lost", []), *(["plugged"] if b["status"] not in PLUG_STATES else []),
+                    s_["lost"] = sorted({*s_.get("lost", []), *(["plugged"] if plug is None else []),
                                          *(["screen"] if at is None else [])})
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
@@ -6541,7 +6599,8 @@ class Plugin:
         # (with Power Control there, the power is its: a limit of SweetSpot's own from before would land on top of what was
         # accepted for it since. A removal isn't one)
         out = [k for k in ("watts", "fps") if self._limit_waits(appid, k) and (
-            _limit_obsolete(appid, k, notes.get(k), value[k]) or k == "watts" and value[k] and _panel_active())]
+            _limit_obsolete(appid, k, notes.get(k), value[k]) and not (k == "watts" and _undecided(appid, notes.get(k), value[k]))
+            or k == "watts" and value[k] and _panel_active())]
         if out:
             pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in out}
             if "fps" in out:
@@ -6566,7 +6625,8 @@ class Plugin:
             with _PDC_LOCK:
                 d = self._pdc_read()
                 e = d.get(str(appid))
-                if isinstance(e, dict) and _limit_obsolete(appid, "watts", e.get("for"), e.get("watts"), e.get("fps")):
+                if isinstance(e, dict) and _limit_obsolete(appid, "watts", e.get("for"), e.get("watts"), e.get("fps")) \
+                        and not _undecided(appid, e.get("for"), e.get("watts"), e.get("fps")):
                     d.pop(str(appid))
                     self._pdc_write(d)
                     gone = True
@@ -6605,6 +6665,22 @@ class Plugin:
         _set_last(appid, steam_pending=pend)
         self._steam_sync(appid)
 
+    def _watts_undecided(self, appid: int) -> bool:
+        return self._limit_waits(appid, "watts") and _undecided(appid, ((_get_last(appid) or {}).get("limits_for") or {}).get("watts"),
+                                                                _native_get().get(str(appid)))
+
+    def _hand_over(self, appid: int):
+        """The limits that waited, now that it's known where the game is being played: written if they're still right."""
+        try:
+            self._drop_obsolete(appid)
+            self._steam_sync(appid)
+            w = _native_get().get(str(appid))
+            if w and self._power_backend() == "helper" and self._limit_waits(appid, "watts"):
+                self._sessions[appid]["power_w"] = int(w)
+                self._native_write(w, appid)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Limits waiting for {appid}: {e}")
+
     def _steam_sync(self, appid: int):
         """Now if the game is on screen, else the frontend waits until it is."""
         last = _get_last(appid) or {}
@@ -6629,6 +6705,10 @@ class Plugin:
         if _not_its_turn(appid):
             return False
         await asyncio.to_thread(self._drop_obsolete, appid)
+        if d.get("watts") and self._watts_undecided(appid):
+            self.__dict__.setdefault("_undecided", set()).add(appid)
+            decky.logger.info(f"Steam profile {appid}: {d} waits until the screen and the charger can be read")
+            return False
         pend = (_get_last(appid) or {}).get("steam_pending") or {}
         ok = bool(pend) and d.get("req") == pend.get("req") and all(d.get(k) == pend.get(k) for k in ("watts", "fps", "refresh"))
         if not ok:
@@ -7446,13 +7526,16 @@ class Plugin:
         try:  # what it starts with: the profile SweetSpot is handing to Steam now, not an older one
             st = _get_last(appid) or {}
             self._note_ctx(appid, screen=_screen_now(),
-                           plugged=(b0["status"] != "Discharging") if b0["status"] in PLUG_STATES else None,
+                           plugged=_plugged_now(b0),
                            steam_watts=(st.get("steam") or {}).get("watts"), **self._ctx_now(appid))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session context {appid}: {e}")
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded
         w = _native_get().get(str(appid)) if not _not_its_turn(appid) else None
+        if w and self._power_backend() == "helper" and self._watts_undecided(appid):
+            self.__dict__.setdefault("_undecided", set()).add(appid)
+            w = None
         if w and await asyncio.to_thread(self._native_ok):
             self._sessions[appid]["power_w"] = int(w)
             if self._power_backend() == "helper":  # with SteamOS Manager, Steam applies the game's profile itself
