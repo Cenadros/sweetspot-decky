@@ -1,5 +1,5 @@
 // The real Power Control adapter (src/pdc.ts) on a made-up DeckyBackend: node --experimental-strip-types tests/frontend/pdc.test.ts
-import { nativeWriteTdp, pdcWriteAuto, pdcWriteTdp } from "../../src/pdc.ts";
+import { nativeWriteTdp, pdcTdp, pdcWriteAuto, pdcWriteTdp } from "../../src/pdc.ts";
 
 let passed = 0, failed = 0;
 const eq = (a: unknown, b: unknown, m = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -62,6 +62,17 @@ await test("without Panel, or gone halfway: never SweetSpot's own limit instead"
   let there = true;
   c = backend({ ...good, [AUTO]: () => { there = false; return { auto_tdp: false }; } }, () => there);
   eq([await pdcWriteTdp("7", 10), c], [false, [STATE, AUTO]]);
+});
+
+await test("read: a game's own profile equal to the global one isn't listed, and is still its own", async () => {
+  const st = { supported: true, appid: "7", has_game_profile: true, follows_global: false, global_watts: 15, auto_tdp: false, auto_config: { target_fps: 40 } };
+  const read = async (s: any, rows: any[] = []) => { backend({ [STATE]: s, list_game_profiles: rows }); const r = await pdcTdp(7); return r && [r.own, r.watts, r.auto, r.targetFps]; };
+  eq(await read(st), [true, 15, false, 40]);
+  eq(await read({ ...st, auto_tdp: true }), [true, 15, true, 40]);
+  eq((await read({ ...st, follows_global: true }))![0], false, "it follows the global one");
+  eq((await read({ ...st, has_game_profile: false }))![0], false);
+  eq((await read({ ...st, appid: "8" }))![0], false, "that's said of another game");
+  eq(await read(st, [{ appid: "7", tdp: { pl1: 10, auto: false, target_fps: 60, follows_global: false } }]), [true, 10, false, 60]);
 });
 
 await test("SweetSpot's own limit: only a plain yes counts", async () => {

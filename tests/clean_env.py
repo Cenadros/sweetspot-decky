@@ -2228,6 +2228,44 @@ async def block02(p, FILES):
         direct = lambda: p.apply_graphics(a, low)
         for name, during in (("goal", lambda: goal(high)), ("target", new_target), ("back", there_and_back), ("values", ultra)):
             W["direct_" + name] = await waiting(during, direct)
+        # while the copy is being made (in a thread): the last moment before the write
+        real_snap, here = m._snapshot, asyncio.get_running_loop()
+        for name, during, order in (("goal", lambda: goal(high), None), ("target", new_target, None), ("values", ultra, None),
+                                    ("cancel", lambda: p.queue_graphics(a, None), None), ("other", other, None), ("back", there_and_back, None),
+                                    ("direct_goal", lambda: goal(high), direct), ("direct_target", new_target, direct)):
+            def snap(*x, during=during):
+                m._snapshot = real_snap
+                stamp = real_snap(*x)
+                asyncio.run_coroutine_threadsafe(during(), here).result(5)
+                return stamp
+
+            async def armed():
+                m._snapshot = snap
+            folder = lambda: sorted(x.name for x in (m.BACKUP_DIR / str(a)).glob("*"))
+            copies = folder()
+            try:
+                W["copy_" + name] = await waiting(armed, order)
+            finally:
+                m._snapshot = real_snap
+            W["copy_" + name] = [W["copy_" + name][0], W["copy_" + name][1], folder() != copies]
+        # and with the check passed, a choice waits for the files to be written
+        real_commit, order_ = m.filesafe.commit, []
+
+        def slow_commit(*x, **k):
+            fut = asyncio.run_coroutine_threadsafe(asyncio.to_thread(lambda: (m._set_last(a, goal_key=high), order_.append("choice"))), here)
+            time.sleep(0.2)
+            order_.append("written")
+            r = real_commit(*x, **k)
+            order_.append(fut)
+            return r
+        await fresh()
+        m.filesafe.commit = slow_commit
+        try:
+            await direct()
+        finally:
+            m.filesafe.commit = real_commit
+        await asyncio.wrap_future(next(x for x in order_ if not isinstance(x, str)))
+        W["order"] = [x for x in order_ if isinstance(x, str)] + [m._get_last(a).get("goal_key"), m._get_last(a).get("preset")]
         # the game closes and the plugin starts again, with the FPS target changed in between
         before = await fresh()
         await p.queue_graphics(a, low)
@@ -2263,6 +2301,22 @@ async def block02(p, FILES):
         await p.set_tdp_pending(a, "k", 10)
         e2 = await p.tdp_pending_entry(a)
         r = [shown, e1 != e2, await p.tdp_pending_done(a, e1), await p.tdp_pending_entry(a) == e2, await p.tdp_pending_done(a, None)]
+        panel_was, m._panel_active = m._panel_active, lambda: True
+        try:
+            await p.game_state(a, {"power": {"backend": "panel", "writable": True, "recommended": 10, "current": 7, "own": True}})
+            tried = []
+            for step in ("waits", "tried"):
+                for ses in ({}, {a: {"fps": []}}):
+                    p._sessions = ses
+                    ev = (await p.game_status(a))["eval"]
+                    tried.append([ev["config"]["power"].get("wait"), "power" in next((x["parts"] for x in ev["state"]["actions"] if x["id"] == "optimize"), [])])
+                if step == "waits":
+                    tried.append([await p.tdp_pending_tried(a, e1), await p.tdp_pending_tried(a, e2)])
+                    e2 = await p.tdp_pending_entry(a)
+        finally:
+            m._panel_active = panel_was
+            p._sessions = {}
+        out["tried"] = tried
         out["pending_done"] = r + [await p.tdp_pending_done(a, e2), await p.tdp_pending_entry(a)]
 
         # The blind review of block 02

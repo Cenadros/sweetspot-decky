@@ -179,7 +179,7 @@ export function once() {
 }
 
 /** What waits for Power Control, as the backend keeps it. Compared whole: two orders for the same watts are two. */
-export type Waiting = { key: string; watts: number; fps?: number | null; req?: string; for?: unknown };
+export type Waiting = { key: string; watts: number; fps?: number | null; req?: string; for?: unknown; tried?: boolean };
 export type PushDeps = {
   waiting: (appid: number) => Promise<Waiting | null>;
   /** Power Control is there. Gone, what waits for it stays as it is: it's never anyone else's to write. */
@@ -189,6 +189,9 @@ export type PushDeps = {
   read: (appid: number) => Promise<Held>;
   /** Over, only if it's still that very one (the backend compares and removes it in one go). */
   done: (appid: number, w: Waiting) => Promise<boolean>;
+  /** Handed over and not seen in force, only if it's still that very one: it stays for the next launch, but no longer
+   * counts as on its way while the game is open. */
+  tried: (appid: number, w: Waiting) => Promise<unknown>;
   sleep: (ms: number) => Promise<void>;
 };
 const same = (a: Waiting | null, b: Waiting | null) => {
@@ -235,7 +238,10 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
       if (gone()) return { w, result: { part: "power", state: "pending", when: "confirm" } };
       continue; // another one took its place while this was being confirmed: that's the one that counts
     }
-    if (result.state !== "applied") return { w, result };
+    if (result.state !== "applied") {
+      await d.tried(appid, w).catch(() => {});
+      return { w, result };
+    }
     last = { w, result };
     if (await d.done(appid, w).catch(() => false)) return last;
     if (same(w, await now())) return last; // it couldn't be removed: written again at the next launch, with the same value

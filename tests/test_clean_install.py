@@ -1003,6 +1003,14 @@ def graphics_belong_to_the_very_request_until_they_are_written():
             eq(w[k], want, tag + k)
         eq((w["direct_goal"], w["direct_target"]), ([False, False, "moved_on", {}],) * 2, tag + "direct")
         eq((w["direct_back"], w["direct_values"]), ([True, True, None, {}], [False, False, "proposal_changed", {}]), tag + "direct")
+        # the same while the copy is made, in its thread: refused, and that copy isn't left behind
+        for k, want in (("goal", []), ("target", []), ("cancel", []), ("values", ["gfx_failed"]), ("direct_goal", False), ("direct_target", False)):
+            eq(w["copy_" + k], [False, want, False], tag + "copy_" + k)
+        for k in ("other", "back"):
+            eq(w["copy_" + k], [True, ["gfx_applied"], True], tag + "copy_" + k)
+        eq(w["order"], ["written", "choice", "calidad", "bateria"], tag + "a choice made during the write comes after it")
+        eq(res["block02"]["tried"], [["open", False], ["open", False], [False, True], ["open", False], [None, True]],
+           tag + "not confirmed: with the game open it's offered again, closed it waits")
         eq(w["restart_target"], [False, None], tag + "restart")
         eq(w["queueing"], ["changed", "calidad", None], tag + "the priority chosen while it's queued stays")
         eq(res["block02"]["queue_end"], [True, False, True, True, None], tag + "the end of one isn't the end of another")

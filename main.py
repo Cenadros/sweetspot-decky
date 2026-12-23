@@ -6,6 +6,7 @@ with a backup) and FPS/TDP limits.
 """
 import asyncio
 import concurrent.futures
+import contextlib
 import contextvars
 import hashlib
 import inspect
@@ -2966,10 +2967,13 @@ def _records(appid: int) -> dict:
 
 
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
-            record=None, where: dict | None = None) -> str:
+            record=None, where: dict | None = None, lapsed=None) -> str:
     """One operation on the game's files, all or nothing: a copy of them (or with copy, an existing one that already
     holds them), the write, its records (record() → {path: new content (a dict) or None to remove}, journaled before
     they're written), then the copy confirmed and the journal gone.
+    lapsed(quick): what was accepted no longer stands (raises Failed "lapsed", nothing written). Asked once the copy is
+    made and, quick (the player's choices only: no other lock taken), with the records' lock held until the files are
+    written: a choice changes either before, and it's seen, or once they're written.
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
@@ -2988,8 +2992,13 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
             shutil.rmtree(bdir, ignore_errors=True)
         raise filesafe.Failed("outside", "not this install's file any more")
     try:
-        filesafe.commit(targets, bdir, journal, own_copy=own, meta={str(k): v for k, v in before.items()},
-                        finish=False)
+        if lapsed and lapsed(False):
+            raise filesafe.Failed("lapsed", "no longer what was accepted")
+        with _LAST_LOCK if lapsed else contextlib.nullcontext():
+            if lapsed and lapsed(True):
+                raise filesafe.Failed("lapsed", "no longer what was accepted")
+            filesafe.commit(targets, bdir, journal, own_copy=own, meta={str(k): v for k, v in before.items()},
+                            finish=False)
     except (filesafe.Failed, OSError) as f:
         if not isinstance(f, filesafe.Failed):  # not filesafe's own verdict: the files may have changed
             f = filesafe.Failed("partial", str(f), rolled_back=False)
@@ -3808,7 +3817,8 @@ def _power_config(appid: int, pobs: dict, backend: str | None, running: bool) ->
             pend = None
         if pend:
             if pend.get("watts") is not None and int(pend["watts"]) == int(rec):
-                out["wait"] = "open"  # Panel de Control saves it when the game starts
+                if not (running and pend.get("tried")):  # tried in this session and not in force: it can be asked for again
+                    out["wait"] = "open"  # Panel de Control saves it when the game starts
             return {**out, "matches": False, "applied": False}
         cur = pobs.get("current")
         out["current"] = cur
@@ -5260,15 +5270,16 @@ class Plugin:
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
                                or pr_data.get("engine_auto")):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
-        accepted, want = asked or _accepted_for(appid), seen or _proposal(profile, preset)
+        accepted, want = _accepted_for(appid), seen or _proposal(profile, preset)
 
-        def lapsed() -> dict | None:
-            """What's about to be written is no longer what was accepted: asked before waiting, after, and at the write."""
+        def lapsed(quick: bool = False) -> dict | None:
+            """What's about to be written is no longer what was accepted: asked before waiting, after, and at the write
+            (_commit). quick: only what the player chose, not the values."""
             if _QUEUED.get() and _queue_id(_get_last(appid)) != _QUEUED.get():
                 return {"ok": False, "code": "superseded"}
-            if _moved_on(appid, asked) if asked else _accepted_for(appid) != accepted:
+            if _moved_on(appid, asked) or _accepted_for(appid) != accepted:
                 return {"ok": False, "code": "moved_on", "error": tr("err.proposalChanged")}
-            if _proposal(_load_profile(appid), preset) != want:
+            if not quick and _proposal(_load_profile(appid), preset) != want:
                 return {"ok": False, "code": "proposal_changed", "error": tr("err.proposalChanged")}
             return None
         if (no := lapsed()):
@@ -5323,11 +5334,14 @@ class Plugin:
         # Write all or nothing, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
             return {"ok": False, "code": "running", "error": tr("err.closeGameToApply")}
-        if (no := lapsed()):  # (nothing's awaited from here to the write)
-            return no
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
 
-        situ = _situation()
+        situ, why = _situation(), []
+
+        def stops(quick):
+            if (no := lapsed(quick)):
+                why.append(no)
+            return bool(no)
 
         def record():  # (called with the records' lock held)
             last = _get_last(appid) or {}
@@ -5344,9 +5358,9 @@ class Plugin:
                     _last_file(appid): {**last, "preset": preset, "at": time.strftime("%d/%m %H:%M"),
                                         "total": len(changes), "verified": None, "situation": situ, "situ": prefs}}
         try:
-            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record)
+            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops)
         except filesafe.Failed as f:
-            return _failed(f)
+            return why[-1] if f.code == "lapsed" else _failed(f)
         try:
             _prune_backups(appid)  # only once the new copy, the write and its record are in place
         except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
@@ -5584,6 +5598,17 @@ class Plugin:
                 return False
             _obs_stale(int(appid))  # written to Panel de Control: the limit seen before is old
             d.pop(str(appid))
+            self._pdc_write(d)
+            return True
+
+    async def tdp_pending_tried(self, appid: int, entry: dict) -> bool:
+        """That very request was handed over and isn't seen in force: it stays for the next launch, and with the game open
+        the power limit is offered again."""
+        with _PDC_LOCK:
+            d = self._pdc_read()
+            if not entry or d.get(str(appid)) != entry:
+                return False
+            d[str(appid)] = {**entry, "tried": True}
             self._pdc_write(d)
             return True
 

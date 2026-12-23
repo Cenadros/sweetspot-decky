@@ -83,13 +83,15 @@ export async function pdcTdp(appid: number): Promise<PdcTdp | null> {
     if (!st?.supported) return null;
     const row = rows?.find((r) => r.appid === key) ?? rows?.find((r) => r.appid === String(appid));
     const t = row?.tdp;
-    const own = !!t && !t.follows_global;
+    // not listed: Panel leaves out a game's own profile when it's equal to the global one. For its active game it says so
+    const same = !t && st.appid === key && !!st.has_game_profile && st.follows_global === false;
+    const own = same || (!!t && !t.follows_global);
     return {
       key,
       own,
-      watts: own ? t.pl1 : st.global_watts,
-      auto: own ? !!t.auto : !!st.auto_tdp,
-      targetFps: own ? t.target_fps ?? null : null,
+      watts: own && t ? t.pl1 : st.global_watts,
+      auto: own && t ? !!t.auto : !!st.auto_tdp,
+      targetFps: !own ? null : t ? t.target_fps ?? null : st.auto_config?.target_fps ?? null,
       globalWatts: st.global_watts,
       min: st.limits?.min ?? 5,
       max: st.limits?.max ?? 25,

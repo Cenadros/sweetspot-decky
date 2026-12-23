@@ -291,13 +291,14 @@ function fmtHours(h: number): string {
   return hh ? `${hh} h${mm ? ` ${mm} min` : ""}` : `${mm} min`;
 }
 
-type TdpPending = { key: string; watts: number; fps?: number | null };
+type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean };
 const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending");
 const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
 );
 /** What waits for Power Control for a game, whatever it was accepted for; and its end, only if it's still that very one. */
 const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
+const tdpPendingTried = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_tried");
 const tdpPendingDone = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_done");
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
 const listCustomTools = callable<[], string[]>("list_custom_tools");
@@ -655,7 +656,7 @@ function Content() {
   const tdpOk =
     !pdc ||
     !recTdp ||
-    (pdcPending
+    (pdcPending && !(pdcPending.tried && pdc.running) // tried with the game open: what's in force counts
       ? pdcPending.watts === recTdp && (useAuto ? pdcPending.fps === recFps : !pdcPending.fps)
       : pdc.own && (useAuto ? pdc.auto && pdc.targetFps === recFps : !pdc.auto && pdc.watts === recTdp));
   const tdpTodo = !!pdc && pdc.writable && !!recTdp && !tdpOk && (!useAuto || !!recFps);
@@ -728,13 +729,15 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
-    const asked: O.Asked = { goal: preset, target: recFps };
+    // (without the device's data, Automatic FPS here is a guess: the backend goes by its own)
+    const target = dev || fpsUser != null ? recFps : null;
+    const asked: O.Asked = { goal: preset, target };
     try {
       const rs = await O.runOptimize({
         setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked), still: still(preset, recFps),
         limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
       }, {
-        appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
+        appid, goal: preset, target, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
         graphics: !!info.can_apply_graphics && nChanged > 0,
         power: tdpTodo && recTdp ? { watts: recTdp, fps: useAuto ? recFps : null } : null,
         fps: capOk ? recFps : null,
@@ -2795,10 +2798,13 @@ async function pushPendingTdp(appid: number) {
       return !now || now.native ? null : now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
     },
     done: tdpPendingDone,
+    tried: tdpPendingTried,
     sleep: pause,
   }, appid);
   if (!r) return;
-  const { w, result } = r, game = appName(appid), parts = partList(["power"]);
+  const { w, result } = r;
+  if (result.state !== "applied" && w.tried) return; // said the first time; the panel shows it
+  const game = appName(appid), parts = partList(["power"]);
   toaster.toast({
     title: "SweetSpot",
     body: result.state === "applied"

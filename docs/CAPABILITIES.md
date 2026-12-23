@@ -134,7 +134,7 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
     the same (what an Unreal goal takes from
     the game's own window and resolution doesn't count: the game may rewrite it as it closes). Once they aren't, they no
     longer count as waiting and today's are offered. It's looked at before waiting for the game to be fully closed, after,
-    and right before the write; writing with the game closed does the same. Each request has its own identity
+    and once its copy is made, with the player's choices held still until the files are written; writing with the game closed does the same. Each request has its own identity
     (`gfx_req`): one that ends never removes another queued since, not even for the same priority.
   - *Limits for the launch* (Steam's, the helper's or Power Control's): only if the priority and FPS target are still
     theirs, or if the value is the one recommended now anyway. The panel keeps what it was handed until the game is on
@@ -143,7 +143,7 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
     accepted, that Restore. A removal never goes out of date. Orders from before this block carry no note, and are
     written as before.
 - **What waited for Power Control ends when it's read holding it**, not when it took the order. Unconfirmed or not taken, it
-  stays for the next launch and it says so. It's removed only if it's still that very request (`tdp_pending_done`, compared
+  stays for the next launch and it says so, once; with the game open the power limit is offered again (`tried`). It's removed only if it's still that very request (`tdp_pending_done`, compared
   whole). Without Power Control it stays too: it's never written as SweetSpot's own limit instead.
 - **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
   otherwise. Power writes go one after another, so an older one can't land on top of a newer one.

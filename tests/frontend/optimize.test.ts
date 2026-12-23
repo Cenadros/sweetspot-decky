@@ -211,6 +211,7 @@ function pushed(o: { q: O.Waiting | null; held?: O.Held; take?: boolean; during?
     write: async (x) => { w.wrote.push(x.fps ?? x.watts); if (o.take !== false) w.held = { watts: x.watts, fps: x.fps ?? null }; o.during?.(w, x); w.n++; return true; },
     read: async () => w.held,
     done: async (_a, x) => { const it = JSON.stringify(x) === JSON.stringify(w.q); if (it) w.q = null; return it; },
+    tried: async (_a, x) => { if (JSON.stringify(x) === JSON.stringify(w.q)) w.q = { ...w.q, tried: true }; },
     sleep: async () => { w.slept++; },
   };
   return { w, go: (n = 5) => O.pushWaiting(deps, 7, n), deps };
@@ -223,9 +224,9 @@ await test("power saved for the launch: over only once Power Control is read hol
     let c = pushed({ q });
     eq([end(await c.go()), c.w.q], [[q.watts, "applied", null], null]);
     c = pushed({ q, take: false });
-    eq([end(await c.go()), c.w.q], [[q.watts, "failed", "not_taken"], q], "it said yes and holds 15: it stays");
+    eq([end(await c.go()), c.w.q], [[q.watts, "failed", "not_taken"], { ...q, tried: true }], "it said yes and holds 15: it stays");
     c = pushed({ q, during: (w) => { w.held = null; } });
-    eq([end(await c.go()), c.w.q], [[q.watts, "pending", "confirm"], q], "it can't be read: neither applied nor failed");
+    eq([end(await c.go()), c.w.q], [[q.watts, "pending", "confirm"], { ...q, tried: true }], "it can't be read: neither applied nor failed");
   }
   const c = pushed({ q: Q(12, 40), during: (w) => { w.held = { watts: 12, fps: 60 }; } });
   eq(end(await c.go()), [12, "failed", "not_taken"], "Auto for another target");
@@ -233,7 +234,7 @@ await test("power saved for the launch: over only once Power Control is read hol
 
 await test("replaced while it's written: the new one isn't removed, and it's the one that ends up written", async () => {
   let c = pushed({ q: Q(10), take: false, during: (w) => { if (!w.n) w.q = Q(18, null, "b"); } });
-  eq([end(await c.go()), c.w.q, c.w.wrote], [[18, "failed", "not_taken"], Q(18, null, "b"), [10, 18]]);
+  eq([end(await c.go()), c.w.q, c.w.wrote], [[18, "failed", "not_taken"], { ...Q(18, null, "b"), tried: true }, [10, 18]]);
   c = pushed({ q: Q(10), during: (w) => { if (!w.n) w.q = Q(18, null, "b"); } });
   eq([end(await c.go()), c.w.q, c.w.wrote], [[18, "applied", null], null, [10, 18]]);
   c = pushed({ q: Q(10), during: (w) => { if (!w.n) w.q = Q(10, null, "b"); } });
