@@ -168,9 +168,10 @@ def _conclude(res: dict, levels: dict, steps: list, now: dict, unsure: str | Non
     def ask(limit, why):
         res["next"] = {"limit": limit, "why": why}
     here = now.get("limit")
-    if here in those("holds"):
-        # it holds where it's played: something above that fell short only once says nothing against it
-        levels = {k: v for k, v in levels.items() if k <= here or v["state"] not in ("failed_once", "mixed")}
+    sure = min(those("holds"), default=None)
+    if sure is not None:
+        # one is known to hold: another above it that fell short only once says nothing against it, unless it's where it's played now
+        levels = {k: v for k, v in levels.items() if k <= sure or k == here or v["state"] not in ("failed_once", "mixed")}
     good, bad = those(*GOOD), those(*BAD, "mixed", "unclear")
     odd = bool(good and bad) and min(good) < max(bad)
     if odd and not any(k > max(bad) for k in those("holds")):

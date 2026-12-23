@@ -113,6 +113,21 @@ def an_odd_session_now_and_then_errs_towards_the_target():
 
 
 @test
+def an_odd_one_above_doesnt_come_back_later():
+    """Doing what comes next, session after session, from where it held with one above that fell short once."""
+    for before in ([], at(21, n=2)):
+        for need in (7, 11, 13, 15, 17):
+            rows, limit, went = at(17, n=6) + before + at(19, False), 17, []
+            for _ in range(20):
+                x = find(rows, limit=limit)
+                limit = (x["next"] or {}).get("limit") or x["recommend"] or limit
+                rows += at(limit, limit >= need)
+                went.append(limit)
+            assert max(went) <= 17 and went[-6:] == [need] * 6, (need, bool(before), went)
+            assert all(abs(TWO.index(a) - TWO.index(b)) <= 1 for a, b in zip(went, went[1:])), went
+
+
+@test
 def lowest_measured_isnt_lowest_stable():
     x = find(at(17, n=2), limit=17)
     eq(says(x), ["measured", 17, None, 17, {"limit": 15, "why": "lower"}, None], "nobody has played under it")
@@ -354,7 +369,7 @@ def nothing_is_ever_said_without_reason():
             near = went[low][-5:]
             assert near[-1] and (near[-2:] == [True, True] or 2 * sum(near) - len(near) >= 2), (went, x)
             over = [went[s] for s in steps if s > low and went[s][-1:] == [False]]
-            assert not over or went[limit][-1] and limit >= low and not any(o[-2:] == [False, False] for o in over), (went, x)
+            assert not any(o[-2:] == [False, False] for o in over) and (not over or went[limit][-1:] != [False] or limit <= low), (went, x)
         if stable is not None:
             assert stable == low and went[steps[steps.index(stable) - 1]][-1] is False and went[steps[steps.index(stable) - 1]].count(False) >= 2, (went, x)
         eq(x["recommend"], low)
