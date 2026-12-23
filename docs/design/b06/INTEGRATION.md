@@ -99,8 +99,8 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 | same or worse | offers the last valid state | "it doesn't seem to": play it again, and going back is there if the player wants it |
 | unclear | said, with why, after two tries | the same |
 
-- Before that, `gains.after`, `gains.propose` and `gains.conclude` have to look at how sure a conclusion is, which they don't yet: a weak
-  one is no reason to keep, to go back, to put a setting before another, nor to take that set for seen: it has to be playable again.
+- Before that, `gains.after`, `gains.propose` and `gains.conclude` look at how sure a conclusion is: a weak one is no reason to keep,
+  to go back, to put a setting before another, nor to take that set for seen: it has to be playable again. It's kept apart, and told.
 - **Going back** is a button, for the keys of the experiment and no others. The keys that move together are one setting: if one was
   edited since, or has another value, all of them stay as they are, it's said, and there's nothing to go back to nor to keep. Half of a
   pair is nobody's choice. The last valid state is the reference's, as noted, never worked out again.
