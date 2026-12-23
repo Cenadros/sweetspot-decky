@@ -45,7 +45,7 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
     when they're the ones proposed, or there are none. seen: the limit in force is known; if not, nobody can say it differs.
     span: the watts this device takes: a source that says others isn't its, and the next one speaks ("dropped" tells). What was
     learned here may go as far as it was played ("played", in tune). nameless: a source that doesn't say on what device it was
-    measured still counts; on one nobody knows it doesn't.
+    measured still counts; on one nobody knows it doesn't. (A limit kept from before was looked at by who says it's kept.)
     → "value" and "auto"/"fps" are what's shown and what's written, or "blocked" says why nothing is."""
     tune, limit = tune or {}, limit or {}
     has = limit.get("watts") not in (None, 0) or bool(limit.get("auto"))  # (one that makes no sense is one, all the same)
@@ -63,7 +63,7 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
     learned = keep("local", learned, tune.get("played"))
     said = [("estimate" if tune.get("inherited") else "local", learned, tune.get("inherited") or "sessions"),
             ("estimate", keep("lab", _w(lab.get("best")), named=bool(lab.get("device"))) if lab.get("target") == fps else None, "lab"),
-            ("profile", keep("profile", _w(profile)), "profile")]
+            ("profile", _w(profile) if (basis or {}).get("why") == "kept" else keep("profile", _w(profile)), "profile")]
     said.sort(key=lambda s: SOURCES.index(s[0]))
     best, others = _pick(said)
     if (s := _w(suggest)) is not None and best and s < best[1]:

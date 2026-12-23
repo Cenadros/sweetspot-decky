@@ -3355,8 +3355,9 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         ctx = ctx or _tune_ctx(appid, goal)
         key = _tune_key(goal, exact, ctx)
         ours = _ours(game)
+        ours = _sound(appid, ours)  # its own too: what's learned now isn't put on top of watts that can't be, nor vouches for them
         kept = ours.get(key)
-        gt = _with_estimate(_sound(appid, ours), kept, goal, exact, ctx)
+        gt = _with_estimate(ours, kept, goal, exact, ctx)
         est = json.loads(json.dumps(gt))
         out = fn(gt)
         if json.loads(json.dumps(gt)) == est:
@@ -3724,14 +3725,18 @@ def _sound(appid: int, d: dict) -> dict:
         lost = bool(e.get("watts")) and not (good(e["watts"]) and (not named or bool(e.get("place"))))
         out = {**e, "lowered": [w for w in e.get("lowered") or [] if good(w)]} if e.get("lowered") else dict(e)
         if lost:
-            for k in ("watts", "lowered", "floor", "unspent"):
+            for k in ("watts", "lowered"):
                 out.pop(k, None)
+            if out.get("new") == ["watts"]:
+                out.pop("unspent", None)  # what it was spent on is gone
             if "watts" in (out.get("new") or []):
                 out["new"] = [k for k in out["new"] if k != "watts"]
                 out.pop("dir", None)
             if out.get("spent") == "watts":
                 out.pop("spent")
-        elif isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and not good(was["watts"]):
+        if out.get("floor") is not None and (named and not e.get("place") or not good(out["floor"])):
+            out.pop("floor")
+        if isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and (lost or not good(was["watts"])):
             out["unspent"] = {**un, "was": {k: v for k, v in was.items() if k not in ("watts", "lowered", "spent")}}
         return {k: v for k, v in out.items() if v != [] or e.get(k) == []}
     return {k: strip(v) if isinstance(v, dict) else v for k, v in d.items()}
@@ -4034,7 +4039,9 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
     # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it, whatever it came from
     raw = None if known or tune else _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile), raw=True).get("watts")
     for old in dict.fromkeys((pr.get("tdp_before"), None if known or lab.get("target") != fps else lab.get("best"), raw)):
-        if not old or old == pr.get("tdp_profile", pr.get("tdp_w")) or not recommendation.within(old, span):
+        # (a profile the plugin ships for this very console may say less than the least it's asked for otherwise)
+        less = why.get("why") == "ref_low" and old == why["at"]["watts"]
+        if not old or old == pr.get("tdp_profile", pr.get("tdp_w")) or not (less or recommendation.within(old, span)):
             continue
         here, mark = {"goal": goal, "target": fps}, (last.get("watts_for") or {}).get(str(old))
 

@@ -1180,6 +1180,10 @@ def watts_that_cant_be_this_console_s_are_never_proposed():
     eq(d["elsewhere_margin"], [11, "estimate", [], True], "Deck: what it was lowered from can't be, what's left can")
     eq(d["own_then_lab"], [11, "estimate", [], True], "Deck: the next one that can be")
     eq(d["learned_over"], {"value": 10, "kept": 28}, "Deck: nor written down as learned here; what there was stays in its file")
+    eq([d["vouched"], a["vouched"]], [[10, None], [28, 28]], "a vote doesn't vouch for watts that can't be")
+    eq([d["never_accepted"], a["never_accepted"]], [[{"A/B": "Low"}, None, None], [{"A/B": "Low"}, None, 28]], "graphics nobody accepted don't come along")
+    for x, least in ((a, 8), (d, 3)):
+        eq([x["least_on"], x["least_waits"], x["least_gone"]], [[True, "kept", False, True]] * 2 + [least], "a shipped profile under the range: kept while it's there")
     eq(d["not_new"], None, "nor is it an improvement on offer")
     eq(d["graphics_stay"], [*seed, {"A/B": "1"}], "Deck: the graphics learned with it stay")
     eq([a[k][:2] for k in ("lab", "own", "elsewhere", "older")], [[28, "estimate"], [28, "local"], [28, "estimate"], [28, "estimate"]], "the Ally X takes them")
@@ -1188,7 +1192,7 @@ def watts_that_cant_be_this_console_s_are_never_proposed():
         eq(x["played"], [33, "local", [], True], f"{name}: past the model's range, and played here")
         eq(x["theirs"], [29, "player_limit", 29], f"{name}: the player's limit is theirs")
         eq([x["order_good_lab"], x["order_good_tune"]], [11, 11], name)
-        eq({k: v for k, v in x.items() if isinstance(v, list) and k not in ("theirs", "graphics_stay", "not_new") and v[3:] != [True]}, {}, f"{name}: shown, asked for and handed over")
+        eq({k: v for k, v in x.items() if isinstance(v, list) and k not in ("theirs", "graphics_stay", "not_new", "vouched", "never_accepted", "least_on", "least_waits") and v[3:] != [True]}, {}, f"{name}: shown, asked for and handed over")
     eq(a["played_elsewhere"][:2], [12, "profile"], "on another console: it says nothing of this one")
     eq([d["order_lab"], d["order_tune"], a["order_lab"], a["order_tune"]], [None, None, 28, 28], "an order this console can't take isn't handed over; the good ones are")
 
@@ -1201,6 +1205,7 @@ def a_console_nobody_knows_trusts_only_what_is_its_own():
             for k in ("none", "lab", "lab_good", "older", "older_good", "older_higher", "nameless"):
                 eq([u[k][:2], u[k][3:]], [[None, None], [True]], tag + k + ": nobody says where it was measured")
             eq(u["lab_good"][2], [["lab", 11, "nameless"]], tag)
+            eq(u["vouched"], [None, None], tag + "a session at other watts doesn't vouch for them")
             eq(u["own_good"], [11, "local", [], True], tag + "learned here")
             eq(u["played"][:2], [33, "local"], tag + "and played here")
             eq(u["theirs"], [29, "player_limit", 29], tag)

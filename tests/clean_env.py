@@ -4446,6 +4446,28 @@ async def block05(p, FILES):
                 m.TUNE_FILE.write_text(json.dumps({**m._load_tune(), str(a): {key(60): {"watts": 28, **here_}}}))
                 m._update_tune(a, b, lambda x: x.update(gfx={"A/B": "1"}, place=here_["place"]), t30, at)
                 S["learned_over"] = {"value": m._power_part(a, b, "steamos-manager")["value"], "kept": m._load_tune()[str(a)][key(60)]["watts"]}
+                # a vote on top of watts nobody can answer for: it doesn't vouch for them, nor does a floor that can't be stay
+                clean(a, goal_key=b, fps_target=t30)
+                m.TUNE_FILE.write_text(json.dumps({**m._load_tune(), str(a): {key(t30): {"watts": 28, "floor": 28, "lowered": [30], "at": 1}}}))
+                m._update_tune(a, b, lambda x: x.update(votes=[{"kind": "ok"}], place=here_["place"]), t30, at)
+                S["vouched"] = [m._power_part(a, b, "steamos-manager")["value"], m._load_tune()[str(a)][key(t30)].get("floor")]
+                # graphics offered at another target and never accepted, with watts that may not be: what there was before them
+                clean(a, goal_key=b, fps_target=50)
+                m.TUNE_FILE.write_text(json.dumps({**m._load_tune(), str(a): {f"{b}@60": {"watts": 28, "gfx": {"A/B": "High"}, "new": ["A/B"], "raised": ["A/B"], "dir": "up",
+                                                                                            "unspent": {"as": ["1", b, 60], "was": {"gfx": {"A/B": "Low"}, "watts": 28}}}}}))
+                x = m._tune_get(a, b)
+                S["never_accepted"] = [x.get("gfx"), x.get("new"), x.get("watts")]
+                # a profile the plugin ships here, under the least of the range: left in force, or waiting
+                lo = m.device.detect()["tdp_range"][0] - 1
+                ship(half, {"bateria": {"target_fps": 60, "tdp_w": lo}}, device=me)
+                for name, last in (("least_on", {"preset": b, "steam": {"watts": lo}}), ("least_waits", {"steam_pending": {"watts": lo}, "limits_for": {"watts": {"goal": b, "target": m._goal_fps(b), "w": lo}}})):
+                    clean(half, goal_key=b, **last)
+                    has(half, lo)
+                    x = m._power_part(half, b, "steamos-manager")
+                    p._drop_obsolete(half)
+                    S[name] = [x["value"] == lo, (x.get("basis") or {}).get("why"), x["differs"], m._native_get().get(str(half)) == lo]
+                clean(half, goal_key=b)
+                S["least_gone"] = m._power_part(half, b, "steamos-manager")["value"]
                 rows = [{"at": "2026-12-20 10:00", "min": 20, "fps": 30, "goal": b, "target": 30, "limit": w, "ctx0": {"where": {"device": me, "screen": "own"}}} for w in (28, 35)]
                 await try_("played", tune={key(t30): {"watts": 33, **here_}}, rows=rows)
                 await try_("played_elsewhere", tune={key(t30): {"watts": 33, **here_}}, rows=[{**r_, "ctx0": {"where": {"device": "another", "screen": "own"}}} for r_ in rows])

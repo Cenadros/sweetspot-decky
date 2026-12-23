@@ -33,7 +33,9 @@ their watts can be this device's; otherwise the next one does, or none (`_sound`
   would look like a good 15. What was learned here may go as far as the limits it was really played at here.
 - **On a device nobody knows, with nothing saying where it was measured**: the old lab, and what was learned before block 03.
 
-The files stay as they are, and so do the graphics learned with those watts. The player's limit isn't judged. An order or a limit
+Reading changes no file; the next thing learned for that same way of playing is written without them. The graphics learned with those
+watts stay. A profile the plugin ships for this console may say less than its range starts at (7 W, and 8 is the least): a limit
+left or waiting at that number is kept. The player's limit isn't judged. An order or a limit
 accepted from one of these goes on if the device can take it.
 
 Every device nobody knows has the same name (`generic`), so data brought from one to another can't be told from its own.
