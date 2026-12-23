@@ -519,7 +519,7 @@ def the_selector_over_real_prints():
 
 
 @test
-def it_opens_nothing_and_nobody_calls_it():
+def it_opens_nothing_and_only_the_whole_print_is_used():
     src = (ROOT / "py_modules" / "advisor" / "prints.py").read_text()
     names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     eq(names, {"evidence", "gains", "identity", "optimal"})
@@ -527,7 +527,10 @@ def it_opens_nothing_and_nobody_calls_it():
     assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time"}, calls
     for p in [ROOT / "main.py", *(ROOT / "py_modules").rglob("*.py")]:
         brought = [n for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, (ast.Import, ast.ImportFrom))]
-        assert not any("prints" in f"{getattr(n, 'module', None)}.{a.name}".split(".") for n in brought for a in n.names), p.name
+        if p.name != "main.py":
+            assert not any("prints" in f"{getattr(n, 'module', None)}.{a.name}".split(".") for n in brought for a in n.names), p.name
+    used = {n.attr for n in ast.walk(ast.parse((ROOT / "main.py").read_text())) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "prints"}
+    eq(used, {"whole"}, "it's noted (docs/design/b06/IDENTITY.md), and nothing is chosen by them")
 
 
 def main():

@@ -1,6 +1,6 @@
 # Block 06 · Connecting what each setting is worth: design
 
-**Status: a design. Nothing here is built.** It says how `gains.py` (pure, in main) would live with sessions and today's learning. What
+**Status: a design. Only step 1 is built ([IDENTITY](IDENTITY.md)): it's noted, and nothing uses it.** It says how `gains.py` (pure, in main) would live with sessions and today's learning. What
 the player sees needs its own design, validated before any code.
 
 ## Provisional design decisions (Dec 23)

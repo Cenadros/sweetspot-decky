@@ -1,5 +1,5 @@
 """Which session it is, and which graphics it was played with (plan block 06, docs/design/b06/INTEGRATION.md). Pure: it
-reads and writes nothing, and only gains.py uses it, that nothing calls yet.
+reads and writes nothing. main.py notes both in each new session (docs/design/b06/IDENTITY.md), and nothing decides by them yet.
 
 A session has a random name of its own. When the plugin is reloaded with the game open, it's still that session if the launch can be
 told; if it can't, nobody says it's another one. An older record goes by when it ended, on which console and its figures.
@@ -202,6 +202,36 @@ def brief(rec: dict) -> dict:
     for k in {"ctx0", "ctx1"} & set(out):
         out[k] = {"of": hashlib.sha256(_text_of(rec[k]).encode()).hexdigest()[:16], **({"where": {"device": _where(rec)}} if k == "ctx0" else {})}
     return out
+
+
+def noted(rec: dict, id_: dict | None, start: dict | None, end: dict | None) -> dict:
+    """A session's record as it's kept: another one, with its identity and its whole print at both ends next to what it already said. Those of a
+    controlled trial's aren't there: its context starts at its window, and these weren't read then."""
+    out = {**rec, **({"id": dict(id_)} if id_ else {})}
+    for k, whole_ in (("ctx0", start), ("ctx1", end)) if not (rec.get("trial") or {}).get("id") else ():
+        if whole_ and isinstance(out.get(k), dict):
+            out[k] = {**out[k], "whole": whole_}
+    return out
+
+
+def bare(rec: dict) -> dict:
+    """A record without them: what it said before there were any."""
+    out = {k: v for k, v in rec.items() if k != "id"}
+    for k in ("ctx0", "ctx1"):
+        if isinstance(out.get(k), dict) and "whole" in out[k]:
+            out[k] = {x: v for x, v in out[k].items() if x != "whole"}
+    return out
+
+
+def short(rec: dict) -> dict | None:
+    """Its whole print for evidence.json's sample, without each setting's mark: the start's, if it was the same at the end. None: it has none. "why":
+    it can't be told, or it "moved"."""
+    a, b = ((rec.get(k) or {}).get("whole") for k in ("ctx0", "ctx1"))
+    if not isinstance(a, dict):
+        return None
+    state = compared(a, b if isinstance(b, dict) else None)[0]
+    return {"v": a.get("v"), "print": a.get("print") if state == "same" else None, "loose": a.get("loose") if state == "same" else None,
+            "why": None if state == "same" else "moved" if state == "other" else a.get("why") or (b or {}).get("why") or "not_comparable"}
 
 
 def proving(rows: list) -> list:

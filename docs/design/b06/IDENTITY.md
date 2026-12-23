@@ -1,0 +1,45 @@
+# Block 06 · Each session's identity and whole print, noted
+
+**Status: step 1 of [INTEGRATION](INTEGRATION.md), connected in `main.py`. It's noted and nothing else: nothing decides by it, learns from it nor
+shows it.** Tested with made-up games. Not tried on a console.
+
+## What's added
+
+| Where | What | From |
+|---|---|---|
+| `sessions.json`, a new session's row | `id`: `{"sid", "launch", "part", "doubt"}` | `identity.opened`, as the game opens |
+| the same row | `ctx0.whole` and `ctx1.whole`: every setting that matters, in short marks | `identity.graphics`, next to `ctx0` and `ctx1` |
+| `evidence.json`, its sample | the same `id`, and `whole`: `{"v", "print", "loose", "why"}` | `identity.short`: only if it was the same at both ends |
+| `open_sessions.json`, with the plugin's working files | `{game: {"sid", "launch", "part"}}` while it's open | so that a reload knows which it was |
+
+**What there was is as it was**: `evidence.sid`, `gfx.print`, the verdicts, the proofs and their ways. They're added as the row is kept, after everything's been
+judged: who learns gets the record it always got, and the panel is told it without them (`identity.bare`). Older rows aren't touched nor given one;
+older versions of SweetSpot ignore them.
+
+## When it isn't sure
+
+- **A reload with the game open**: the same launch (the console's boot and when its oldest process started, only as a hash) is the same session, as another part,
+  `resumed`. If it can't be told, or it's another, `unseen`.
+- **Already open when the plugin came**, with nothing noted: `unseen`. A damaged note isn't "nothing was open": `unseen` too.
+- **Gone and back within the watcher's ten seconds**: it's still one session, as today; if it isn't known to be the same launch there may be two in it: `unseen`.
+- **The console was turned off with it open**: another boot, seen from its start: no doubt.
+- Any doubt, and `identity.proving` counts it for nothing. It stays in the history, and today's learning goes on as it does with it.
+- **`generic`**: the row says it, and nothing says which console of all those it was. No mark of this installation is made up here: it'd be something new that
+  tells an installation from another, and has to be decided first. Till then, whoever uses these can't take one for this console's.
+- **A controlled trial's session** has `id` and no whole print: its context starts at its window, and the print wasn't read then.
+- **The whole print can't be told** (`why`): a file that can't be read or is over 512 KB, a setting said in two ways, or more than 200 that matter ("many":
+  it'd take too much room in the history). The session is recorded all the same.
+
+## What it says of the player
+
+Nothing: `sid` is random; the launch is a hash that no other console nor boot repeats; the marks are ten figures of a hash, with no name, path nor value. The log
+goes on without them.
+
+## What it costs
+
+Measured on an Ally X, made-up files: 5 ms with 40 settings, 8 ms with 150 and 50 ms with 1500, twice a session (reading today's print takes 3.5); 3 ms to tell the launch, once.
+A row goes from 1.3 to 1.8 KB with 4 settings that matter, and some 1.5 KB more at each end with 50.
+
+## What's next, and isn't here
+
+Watching with real rows (step 2), showing it, experiments. `gains.names_of` still has to use `identity`'s before they're connected.
