@@ -1099,6 +1099,19 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
 
 
 @test
+def nothing_of_one_scenario_happens_in_the_next():
+    for (dev, var), res in [*R.items(), (("rog_ally_x", "no boottime"), NO_BOOT)]:
+        eq(res["stray"], [], f"{dev}/{var}: left running, or failed on its own")
+
+
+@test
+def a_launch_says_how_the_game_is_once():
+    for (dev, var), res in R.items():
+        got = {k: [n, [x[1] for x in v]] for k, (n, v) in res["launches"].items()}
+        eq(got, {"once": [1, ["status"]], "closed": [1, []], "again": [2, ["status"]], "both": [2, ["status"]]}, f"{dev}/{var}")
+
+
+@test
 def one_look_for_what_is_evaluated_and_written():
     for (dev, var), res in R.items():
         k, tag = res["block04"]["look"], f"{dev}/{var} "

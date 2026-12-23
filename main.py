@@ -6631,10 +6631,11 @@ class Plugin:
     async def _launch_notice(self, appid: int):
         """A few seconds after a game opens: the first time, that SweetSpot is getting to know it; later, its goal and
         whether it is optimized (docs/USER_JOURNEY.md, "What the player sees where")."""
+        opened = getattr(self, "_sessions", {}).get(appid)
         await asyncio.sleep(LAUNCH_NOTICE_S)
         ses = getattr(self, "_sessions", {}).get(appid)
-        if ses is None:
-            return
+        if ses is None or ses is not opened:
+            return  # closed; or closed and opened again meanwhile, and that one has its own notice
         try:
             if ses.get("late"):  # already running when the plugin loaded: it was told at its launch
                 return

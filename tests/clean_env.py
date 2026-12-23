@@ -4163,6 +4163,53 @@ async def trial_flow(p):
     out["prof"], out["b"] = prof, prof - step
     return out
 
+STRAY = []  # what a scenario left running when it ended, by name
+
+
+async def between(name):
+    """Nothing one scenario started may happen in the next: whatever it left is waited for, and what never ends is told. A launch's
+    notice comes seconds later by design (LAUNCH_NOTICE_S): the made-up launches are over, so theirs are called off."""
+    me = asyncio.current_task()
+    for x in asyncio.all_tasks():
+        if x is not me and getattr(x.get_coro(), "__name__", "") == "_launch_notice":
+            x.cancel()
+    left = [x for x in asyncio.all_tasks() if x is not me]
+    if left:
+        done, late = await asyncio.wait(left, timeout=30)
+        STRAY.extend([name, repr(x.exception())] for x in done if not x.cancelled() and x.exception())
+        for x in late:
+            STRAY.append([name, getattr(x.get_coro(), "__qualname__", "?")])
+            x.cancel()
+
+
+async def launches(p):
+    """A launch says how the game is once, a few seconds later: not if it's closed by then, nor twice if it was opened again."""
+    a, got, was, wait = IDS["JSON"], [], p._notice, m.LAUNCH_NOTICE_S
+
+    async def keep(appid, d):
+        got.append([appid, d["kind"]])
+    out = {}
+    p._notice, m.LAUNCH_NOTICE_S = keep, 0.2
+    m._set_last(a, preset="bateria", goal_key="bateria")
+    try:
+        for name, steps in (("once", "o"), ("closed", "oc"), ("again", "oco"), ("both", "oo")):
+            got.clear()
+            p._sessions = {}
+            for s in steps:
+                if s == "o":
+                    await p._on_start(a)
+                    p._sessions[a].pop("late", None)
+                else:
+                    p._sessions.pop(a)
+            notices = [x for x in asyncio.all_tasks() if getattr(x.get_coro(), "__name__", "") == "_launch_notice"]
+            await asyncio.gather(*notices)
+            out[name] = [len(notices), [list(x) for x in got if x[0] == a]]
+    finally:
+        p._notice, m.LAUNCH_NOTICE_S = was, wait
+        p._sessions = {}
+    return out
+
+
 async def run():
     p = m.Plugin()
     res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
@@ -4173,31 +4220,57 @@ async def run():
     for _ in range(2 if VARIANT == "history" else 1):
         res["runs"].append({name: await one(p, name, FILES, decoys if name == "Decoy" else {}) for name in CASES})
     res["research"] = await research_gate(p)
+    await between("research")
     res["research_panel"] = await research_panel(p)
+    await between("research_panel")
     res["install_info"] = await p.get_install_info()
+    await between("install_info")
     res["sessions"] = await sessions(p)
+    await between("sessions")
     res["partial"] = await partial(p)
+    await between("partial")
     res["legacy_template"] = await legacy_template(p)
+    await between("legacy_template")
     res["upgrade"] = await upgrade(p)
+    await between("upgrade")
     res["ambiguity"] = await ambiguity(p)
+    await between("ambiguity")
     res["lifecycle"] = await lifecycle(p)
+    await between("lifecycle")
     res["after_write"] = await after_write(p)
+    await between("after_write")
     res["transaction"] = await transaction(p)
+    await between("transaction")
     res["later_choices"] = await later_choices(p)
+    await between("later_choices")
     if VARIANT != "bare":
         res["editions"] = await editions(p)
+        await between("editions")
     res["capabilities"] = await capabilities_scenario(p)
+    await between("capabilities")
     res["sequences"] = await sequences(p)
+    await between("sequences")
     res["evidence"] = await evidence_scenario(p)
+    await between("evidence")
     res["u2_review"] = await u2_review(p)
+    await between("u2_review")
     res["context_changes"] = await context_changes(p)
+    await between("context_changes")
     res["measure_view"] = await measure_view(p)
+    await between("measure_view")
     res["block01"] = await block01(p, FILES)
+    await between("block01")
     res["block02"] = await block02(p, FILES)
+    await between("block02")
+    res["launches"] = await launches(p)
+    await between("launches")
     res["block03"] = await block03(p, FILES)
+    await between("block03")
     res["block04"] = await block04(p, FILES)
+    await between("block04")
     res["trial_flow"] = await trial_flow(p)
-    res["blocked"] = sorted(set(BLOCKED))
+    await between("trial_flow")
+    res["blocked"], res["stray"] = sorted(set(BLOCKED)), STRAY
     return res
 
 
