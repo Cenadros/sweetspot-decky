@@ -499,6 +499,7 @@ function Content() {
   }, [appid]);
 
   const reloadPdc = async (id: number) => {
+    setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
     const [t, pend, toks] = await Promise.all([pdcTdp(id), getTdpPending().catch(() => ({})), pdcLaunchTokens(id)]);
     const [m, b, se, cr] = await Promise.all([
       t ? pdcMeasured(id, t.min) : Promise.resolve(null),

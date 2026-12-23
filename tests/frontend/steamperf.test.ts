@@ -126,11 +126,28 @@ await test("the game's own profile turned off with it on screen: said, once", as
   await c.loaded();
   state(7); state(0); state(0);
   await tick();
-  eq(c.told, [{ player: true, own: false, profile: true }]);
+  eq(c.told, [], "not at once: it may be on its way to something else");
+  await c.loaded();
+  eq(c.told, [{ player: true, off: true, own: false, profile: true }]);
+  state(7); state(0); state(7);
+  await c.loaded();
+  eq(c.told.length, 1, "off and on again: nothing happened");
   c.screen(8, 0);
   await tick();
   eq(c.told.length, 1, "another game coming on screen isn't that");
   c.done();
+});
+
+await test("what's in a profile SweetSpot has just turned on is Steam's copy; in one that was on, it isn't", async () => {
+  for (const own of [0, 7]) {
+    const c = await con(() => true);
+    c.m.steamPerfWant(7, { fps: 40, req: 1, enable: true });
+    c.screen(7, own);
+    await c.loaded();
+    await c.loaded();
+    eq(c.told.map((x) => x.made), [own === 0], `own ${own}`);
+    c.done();
+  }
 });
 
 await test("going back to the shared profile (a Restore) isn't asked", async () => {

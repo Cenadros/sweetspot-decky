@@ -2250,6 +2250,18 @@ async def block04(p, FILES):
         F_["done"] = await p.tdp_pending_done(a, await p.tdp_pending_entry(a))
         F_["list_after"] = said(await p._eval_safe(a))[3]
         F_["seen"] = said(await see())
+        # "Lower to N FPS" on the player's own Auto-TDP with the game closed: it's that one before, while and after it's written
+        await p.set_tdp_pending(a, None, None)
+        m._set_last(a, panel_left=None)
+        pc.update(own=True, current=17, auto=True, fps=tg + 20)
+        await see()
+        await p.set_tdp_pending(a, "k", 17, tg, {"goal": goal, "target": tg, "over": dict(pc)})
+        F_["over"] = [(await now_(dict(pc)))[:2]]
+        pc.update(fps=tg)
+        F_["over"].append((await now_(dict(pc)))[:2])
+        F_["over"].append((await now_({**pc, "fps": 33}))[:2])  # moved again by the player: theirs
+        await p.set_tdp_pending(a, None, None)
+        pc.update(auto=False, fps=None, current=22)
         # Power Control turned on with only a look at Steam's limit kept
         m._set_last(a, obs={"power": {"backend": "steamos-manager", "writable": True, "own": True, "current": 15}}, panel_left=None)
         F_["other_look"] = said(await p._eval_safe(a))[3]
@@ -2326,11 +2338,18 @@ async def block04(p, FILES):
             # the game's own profile turned off: it has no limit of its own any more; nor does everybody's slider make one
             m._set_last(a, **clean_)
             await p.steam_written(a, json.dumps({"watts": 9, "player": True, "own": True}))
-            await p.steam_written(a, json.dumps({"player": True, "own": False, "profile": True}))
+            await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
             S_["profile_off"] = [said(await p.game_state(a, {}))[3]]
             m._set_last(a, **{**clean_, "steam": {"fps": tg}})
             await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
             S_["profile_off"].append(said(await p.game_state(a, {}))[3])
+            m._set_last(a, **{**clean_, "steam": {"watts": 9, "fps": tg}, "steam_player": {"watts": True}, "fps_cap": tg})
+            m.NATIVE_TDP.write_text(json.dumps({str(a): base}))  # SweetSpot's, moved by the player, and then the whole profile off
+            await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+            await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
+            ev = await p.game_state(a, {})
+            S_["all_off"] = [said(ev), m._get_last(a).get("fps_cap"), await p.set_native_tdp(a, base, ask), m._get_last(a)["steam_pending"].get("enable")]
+            m.NATIVE_TDP.write_text("{}")
             m._set_last(a, **{**clean_, "steam": {"watts": 9}, "steam_player": {"watts": True}})
             await p.set_fps_cap(a, tg)  # an FPS limit doesn't take the player's watts away
             S_["fps_after"] = {k: v for k, v in m._get_last(a)["steam_pending"].items() if k in ("watts", "fps")}

@@ -1078,6 +1078,8 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
         eq((f["list"], f["done"], f["list_after"], f["other_look"]), (None, True, None, None), tag + "and nobody calls it the player's meanwhile")
         eq(f["seen"], [22, None, "estimate", None, True, False], tag)
         eq((s["old_order"], s["fps_first"], s["fps_made"], s["profile_off"]), ([False, None], [True, None, "player_limit"], [True, 9, None], [None, None]), tag + "Steam's")
+        eq(f["over"], [[17, None], [17, None], [None, "theirs"]], tag + "the player's Auto-TDP, moved by them")
+        eq(s["all_off"], [[w, None, "profile", None, False, True], None, True, True], tag + "the game's own profile turned off: nothing in it is in force, and SweetSpot's goes in a new one")
         eq(s["trial"], [True, None, w], tag + "what a comparison left there is its own")
         for k in ("before", "while_away", "from_main", "taken_off"):
             eq(s[k], [False, "player_limit", None], tag + k + ": found there, and not written over")

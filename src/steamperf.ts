@@ -65,6 +65,8 @@ const settings = new Map<number, number>();
 const wanted = new Map<number, Want>();
 let stands: Want | null = null; // the request the backend has just said still stands, with this game on screen
 let asking: Want | null = null;
+let turnedOn = 0; // the game whose own profile was off until SweetSpot turned it on in this session
+let offTimer: ReturnType<typeof setTimeout> | undefined;
 let ownProfile = 0; // the game whose own performance profile is in use (0: everybody's)
 let current = 0; // the game whose profile Steam has loaded (0: none)
 let loading = false; // Steam said which game is on screen but hasn't sent its settings yet
@@ -142,6 +144,7 @@ function flush() {
   if (w.off) {
     wanted.delete(appid);
     perGameProfile(appid, false);
+    ownProfile = 0; // by SweetSpot: not something the player did
     ours = new Map();
     steamWritten(appid, JSON.stringify({ off: true })).catch(() => {});
     flushTrial();
@@ -157,6 +160,7 @@ function flush() {
     // written before that, our values would land in the shared one. Wait for those settings.
     perGameProfile(appid, true);
     enabled = appid;
+    if (ownProfile !== appid) turnedOn = appid;
     stands = null; // asked again after the wait
     wait(5000);
     return;
@@ -230,7 +234,7 @@ function write(appid: number, w: Want) {
     setSetting(F_FPS, w.fps || w.refresh || settings.get(F_REFRESH) || 60);
     done.fps = w.fps;
   }
-  done.made = enabled === appid; // it was turned on just now: what SweetSpot doesn't write in it is a copy of everybody's
+  done.made = turnedOn === appid; // it was turned on just now: what SweetSpot doesn't write in it is a copy of everybody's
   done.there = settings.get(F_TDP_ON) === 1 ? settings.get(F_TDP) ?? 0 : 0; // the power limit the profile is left with, whoever's
   if (w.req != null) done.req = w.req; // which request this answers: an older answer never confirms a newer one
   steamWritten(appid, JSON.stringify(done)).catch(() => {});
@@ -287,14 +291,20 @@ function onPerfState(buf: ArrayBuffer) {
   ownProfile = ints.get(4) ?? 0; // active_profile_game_id
   const game = g > 0 && g !== STEAM_UI ? g : 0;
   if (game === current) {
-    // "Use per-game profile" turned off with the game on screen: a limit of its own is no longer in force
-    if (game && was === game && ownProfile !== game) steamWritten(game, JSON.stringify({ player: true, own: false, profile: true })).catch(() => {});
+    // "Use per-game profile" turned off with the game on screen, and still off a moment later: nothing in it is in force any more
+    if (game && was === game && ownProfile !== game) {
+      clearTimeout(offTimer);
+      offTimer = setTimeout(() => {
+        if (current === game && ownProfile !== game) steamWritten(game, JSON.stringify({ player: true, off: true, own: false, profile: true })).catch(() => {});
+      }, 3000);
+    }
     return;
   }
   current = game;
   stands = null;
   ours = new Map();
   enabled = 0;
+  turnedOn = 0;
   trialEnabled = 0;
   // Steam sends the game's settings right after this; written before them, ours would land in the previous ones
   wait(3000);
@@ -331,6 +341,7 @@ export function steamPerfStart() {
 
 export function steamPerfStop() {
   clearTimeout(loadTimer);
+  clearTimeout(offTimer);
   for (const h of handles.splice(0)) {
     try {
       h.unregister();
