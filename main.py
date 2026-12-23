@@ -3295,7 +3295,8 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         out = fn(gt)
         if json.loads(json.dumps(gt)) == est:
             return out  # nothing learned: an estimate isn't written down as if it were
-        if gt.get("inherited") and not gt.get("settled") and all(gt.get(k) == est.get(k) for k in LEARNED):
+        own = kept is not None and not kept.get("estimated")
+        if not own and not gt.get("settled") and all(gt.get(k) == est.get(k) for k in LEARNED):
             # played here, and nothing learned yet: what was noted is kept, and the estimate goes on being worked out
             gt = {k: v for k, v in gt.items() if k not in LEARNED and k != "inherited"}
             gt["estimated"] = True

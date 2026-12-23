@@ -2306,6 +2306,17 @@ async def block03(p, FILES):
         await play(2)
         ev_ = (await p.game_status(a))["eval"]
         C["proven"] = [ev_["perf"]["verdict"], [x for x in ev_["state"]["lines"] if x["code"] == "estimate"], tune(A[1], "watts")]
+        # the first session of a new game teaches nothing yet: that screen still gets what's learned later on the other
+        wipe()
+        there(A[1])
+        await play(gpu=80)
+        there(A[0])
+        await play(2, fps=0.8)
+        C["first"] = [*[x is not None for x in tune(A[0], "gfx", "inherited")], *tune(A[1], "inherited"), tune(A[1], "gfx") == tune(A[0], "gfx"),
+                      len(tune(A[1], "votes")[0] or [])]
+        there(A[1])
+        await play(gpu=80)
+        C["first"].append(len(tune(A[1], "votes")[0] or []))
         # half way through a session: nobody's lesson
         wipe()
         there(A[0])

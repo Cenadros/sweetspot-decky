@@ -1049,6 +1049,7 @@ def each_screen_resolution_and_charger_learns_its_own():
         eq((c["back"], c["shown"]), ([w, None, 11], [w, None]), tag + "back: as it was left")
         eq(c["line"], [{"code": "estimate", "from": "context"}], tag + "and it's said")
         eq(c["proven"], ["meets", [], [17]], tag + "verified there: no longer said to be an estimate")
+        eq(c["first"], [True, False, "context", True, 1, 2], tag + "played there first with nothing to learn: it still starts from it, and its votes add up")
         eq(c["half_way"], None, tag + "changed half way: nobody's lesson")
 
 
