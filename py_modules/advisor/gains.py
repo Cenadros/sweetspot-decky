@@ -177,7 +177,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     prints: the two they should be, when they're known.
     → {"state": "need_more" ("reference", "candidate": how many of each), "incomparable", "better", "worse", "same" or "unclear";
     "why"; "left_out": sessions that say nothing, or said it already; "ids": the ones it's concluded from; "confidence": "strong" (all in one same scene, told by the player, and its resolution
-    known) | "weak"; "held": how each side held its target (HOLDS); "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
+    known) | "weak"; "held": how each side held its target, at least (HOLDS); "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
     where it was, "noise", "way": 1 up, -1 down, 0 nothing to tell from noise}}.
     Better: more FPS, better lows, or fewer watts, nothing worse, and the target held as it was: if every session of the candidate holds
     it less than every one of the reference, whatever else it gives is no improvement ("target_lost"; or "smoothness_unknown", if nobody could see how smooth it was); if only some, it asks again. Worse: it loses FPS or lows, or takes more watts for nothing.
@@ -207,7 +207,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     out = {"confidence": "strong" if len(scenes) == 1 and None not in scenes and evidence.certain(evidence.same_config(every[0])) else "weak",
            "capped": _capped(ref) and _capped(cand), "sessions": [len(ref), len(cand)], "ids": [[id_of(r) for r in s] for s in (ref, cand)], **left}
     level = [[HOLDS[performance.verdict(r)["state"]] for r in s] for s in (ref, cand)]
-    out["held"] = [_median(x) for x in level]
+    out["held"] = [min(x) for x in level]  # what all of its sessions do: one that doesn't hold it is enough not to say it does
     lost = max(level[1]) < min(level[0])
     split = {}
     for m in MEASURES:
@@ -261,40 +261,76 @@ def _step(dir: str, a, b) -> str:
     return f"{dir}:{optimal._norm(a)}>{optimal._norm(b)}"
 
 
+def _held(res: dict) -> tuple:
+    """How each side held its target (HOLDS), or (None, None): it can't be told."""
+    held = res.get("held")
+    return tuple(held) if isinstance(held, (list, tuple)) and len(held) == 2 and all(type(x) is int and x in HOLDS.values() for x in held) else (None, None)
+
+
+def sure(res: dict | None) -> bool:
+    """A result that may decide something: strong, said so by whoever compared. Weak, or with nothing said of it, it's only a hint."""
+    return bool(res) and res.get("confidence") == "strong"
+
+
+def _hint_of(here: dict, ctx: list, key: str, step: str) -> dict | None:
+    """What a weak try seemed to say of this very step, in this version of the game."""
+    hints = here.get("hints") or {}
+    return ((hints.get("keys") or {}).get(key) or {}).get(step) if hints.get("build") == build_of(ctx) else None
+
+
 def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
     """notes with an experiment's conclusion in its context: {context: {"build", "keys": {setting: {step: {...}}}, "seen": {config:
     state}}}. Each step of a setting, each way, has its own: one doesn't write over another. From another version of the game, what was
-    known there is only kept as something to see again ("before"). A new dict."""
+    known there is only kept as something to see again ("before"). A new dict.
+    A weak one is told apart ("hints": {"build", "keys": {setting: {step: {...}}}}): it's no try, takes no set of values for seen, and
+    changes nothing of what's known, of this version or another. A strong one of the same step takes its place."""
     out = json.loads(json.dumps(notes or {}))
     k = key_of(ctx)
     if k is None or res["state"] not in ("better", "worse", "same", "unclear"):
         return out
-    here = out.setdefault(k, {"build": build_of(ctx), "keys": {}, "seen": {}})
+    here, s = out.setdefault(k, {"build": build_of(ctx), "keys": {}, "seen": {}}), _step(exp["dir"], exp["from"], exp["to"])
+    if not sure(res):
+        if (here.get("hints") or {}).get("build") != build_of(ctx):
+            here["hints"] = {"build": build_of(ctx), "keys": {}}
+        here["hints"]["keys"].setdefault(exp["key"], {})[s] = {"state": res["state"], "why": res["why"], "confidence": "weak", "sessions": res.get("sessions"), "held": _held(res)[1]}
+        return out
     if here["build"] != build_of(ctx):
-        here = out[k] = {"build": build_of(ctx), "keys": {}, "seen": {}, "before": here["keys"]}
+        here = out[k] = {"build": build_of(ctx), "keys": {}, "seen": {}, "before": here["keys"], **({"hints": here["hints"]} if here.get("hints") else {})}
+    if _hint_of(here, ctx, exp["key"], s):
+        del here["hints"]["keys"][exp["key"]][s]
     here["seen"].setdefault(exp["reference"], "reference")
     if res["state"] != "unclear":
         here["seen"][exp["config"]] = res["state"]
-    steps, s = here["keys"].setdefault(exp["key"], {}), _step(exp["dir"], exp["from"], exp["to"])
+    steps = here["keys"].setdefault(exp["key"], {})
     was, ids = steps.get(s) or {}, sorted(sum(res.get("ids") or [], []))
     # (the same sessions looked at again are the same try)
     steps[s] = {"tries": was.get("tries", 0) + (0 if ids and ids == was.get("ids") else 1), **({"ids": ids} if ids else {}),
-        "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "sessions": res.get("sessions"),
+        "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "sessions": res.get("sessions"), "held": _held(res)[1],
         **{m: {n: res[m][n] for n in ("delta", "rel", "way")} for m in MEASURES if m in res}}
     return out
 
 
+def _unproved(step: str, x: dict) -> bool:
+    """More image that got no worse, without its target held, or with nobody knowing."""
+    return step.split(":")[0] == "up" and x["state"] in ("better", "same") and x.get("held") != HOLDS["met"]
+
+
 def _worth(known: dict | None, step: str) -> tuple:
     """How soon to try a step, from what's known of its setting: one that gave something first, the most first; then what nobody has
-    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice."""
-    known = known or {}
+    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice.
+    More image that only lacked the target may be worth it with something else lowered: it goes behind, and isn't ruled out. What it gave
+    then is no reason to raise it, nor any other of its steps, before the rest."""
+    known = {s: x for s, x in (known or {}).items() if sure(x)}
     me, way = known.get(step), step.split(":")[0]
+    if me and _unproved(step, me):
+        return (2, 0)
     if me and (me["state"] in ("same", "worse") or me["state"] == "unclear" and me.get("tries", 1) >= TRIES):
         return (3, 0)
     said = [x for s, x in known.items() if s.split(":")[0] == way]
+    held = [x for s, x in known.items() if s.split(":")[0] == way and not _unproved(s, x)]
     # (each as a share of where it was: watts and FPS aren't added up nor compared as they are)
     gains = [max((x.get(m) or {}).get("rel", 0) * w for m, w in (("fps", 1), ("low", 1), ("w", -1)) if ((x.get(m) or {}).get("way") or 0) * w > 0)
-             for x in said if x["state"] == "better" and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
+             for x in held if x["state"] == "better" and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
     return (0, -max(gains)) if gains else (2, 0) if said else (1, 0)
 
 
@@ -315,7 +351,8 @@ def _may(r: dict, keys: list, values: dict, to, dir: str) -> bool:
 
 def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down", fixed=(), limit=None, hidden=()) -> dict | None:
     """The one change to try next → an experiment: {"key", "keys": [every key that moves with it], "from", "to", "dir", "steps",
-    "category", "values": the whole candidate, "reference", "config", "limit", "hypothesis": "gave" | "gave_before" | "cost"}, or None.
+    "category", "values": the whole candidate, "reference", "config", "limit", "hypothesis": "gave" | "gave_before" | "cost", "hint": what a weak try of
+    this very step seemed to say, or None: only to be told, it doesn't change which one comes}, or None.
     rows: [{"key", "category", "scale", "also": the keys its engine keeps with it, "scales": {key: its own, if it has one}, "cap": it's at
     its most}]. fixed: what the player set, hidden: what the game's menu doesn't show: never moved, by any of its keys. limit: the power
     limit, that stays. It never goes to a set of values already seen here (A → B → A), nor up in what nobody can answer for, nor
@@ -333,26 +370,36 @@ def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down",
             continue
         new, step = {**values, **{x: to for x in keys}}, _step(dir, values[r["key"]], to)
         w, old = _worth(known.get(r["key"]), step), _worth(before.get(r["key"]), step)
+        if dir == "up" and any(sure(x) and _unproved(s, x) for s, x in (known.get(r["key"]) or {}).items()):
+            old = (1, 0)  # it fell short in this version: what it gave in another is no reason any more
         if fingerprint(new) in seen or w[0] == 3:
             continue
         out.append(((*w, old[0], old[1], -i if dir == "up" else i),
                     {"key": r["key"], "keys": keys, "from": values[r["key"]], "to": to, "dir": dir, "steps": 1, "category": r["category"], "values": new, "reference": ref,
-                     "config": fingerprint(new), "limit": limit, "hypothesis": "gave" if w[0] == 0 else "gave_before" if old[0] == 0 else "cost"}))
+                     "config": fingerprint(new), "limit": limit, "hypothesis": "gave" if w[0] == 0 else "gave_before" if old[0] == 0 else "cost", "hint": _hint_of(here, ctx, r["key"], step)}))
     return min(out, key=lambda x: x[0])[1] if out else None
 
 
 def after(exp: dict, res: dict, reference: dict) -> dict:
     """What to say when an experiment ends: "keep" it, "back" to the reference (the last that's known to be good: it got worse, or gave
-    nothing for what it costs to see), or "wait". Offered, never done by itself."""
-    if res["state"] == "better":
-        return {"do": "keep", "values": exp["values"], "why": res["why"]}
+    nothing for what it costs to see), or "wait". More image is
+    kept only if every session with it held the target, and smoothly, whatever else it gave: if not, "back", with what it did give
+    ("measured"). Less image that gives FPS is kept though the target is still out of reach. Offered, never done by itself. A weak result decides neither: "wait", with what it seems
+    to say ("hint"), to play it again."""
     if res["state"] in ("need_more", "incomparable"):
         return {"do": "wait", "values": exp["values"], "why": res["why"]}
-    a, b = res.get("held") or (0, 0)
-    if exp["dir"] == "up" and res["state"] == "same" and b < a:
-        return {"do": "back", "values": reference, "why": _less(a, b)}  # nothing to tell from noise, and it held its target before
-    if exp["dir"] == "up" and res["state"] == "same":
-        return {"do": "keep", "values": exp["values"], "why": "no_cost"}  # more image, and nothing measured against it
+    if not sure(res):
+        return {"do": "wait", "values": exp["values"], "why": "weak", "hint": {"state": res["state"], "why": res["why"], "held": _held(res)[1]}}
+    a, b = _held(res)
+    if exp["dir"] == "up" and res["state"] in ("better", "same"):
+        gave = {"measured": res["why"]} if res["state"] == "better" else {}  # (what it measured is told, and it isn't room to spend)
+        if a is not None and b < a:
+            return {"do": "back", "values": reference, "why": _less(a, b), **gave}  # it held its target before
+        if b != HOLDS["met"]:
+            return {"do": "back", "values": reference, "why": {None: "target_unknown", HOLDS["reached"]: "smoothness_unknown"}.get(b, "target_not_held"), **gave}
+        return {"do": "keep", "values": exp["values"], "why": res["why"] if gave else "no_cost"}
+    if res["state"] == "better":
+        return {"do": "keep", "values": exp["values"], "why": res["why"]}
     return {"do": "back", "values": reference, "why": res["why"]}
 
 
