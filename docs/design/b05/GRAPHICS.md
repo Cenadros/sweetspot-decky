@@ -28,7 +28,9 @@ state, and more reasons in Measure and in the comparison. **Simulation only.**
   So it is with an edit of the player's, with something learned on top, or with frame generation on.
 - **Nor over what the file has, in what nobody can answer for**: textures and the memory they take never go above what's there now,
   and frame generation stays as the file has it, by its switch or by an option that comes with it ("FSR 3 + Frame Generation"). Then
-  it's an estimate too. No priority writes it on, whoever made the profile; only what the player sets for it.
+  it's an estimate too. No priority writes it on, whoever made the profile, nor does anything learned, here or elsewhere, in any of
+  the places a setting is kept: it's looked at where it's kept and again once everything is put together. Only what the player sets
+  or captures. What an option is called (`menus`) is kept apart from what's written, so a file that has it on is read as such.
 - **A set that comes with frame generation wasn't measured**: its FPS aren't the ones the game drew, so nothing starts from it.
 - **In use, it doesn't move.** What a priority was applied or played with at each target is noted as it's written (`gfx_from`, with
   its console); what waits says it itself. It stays though the profile says another thing later. A failed write or a queue called

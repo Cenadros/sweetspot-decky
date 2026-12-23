@@ -4814,7 +4814,11 @@ async def graphics_flow(p, a, f, spec, files, profile):
         for name, tune, extra in (
                 ("own", {m._tune_key(g, 45, ctx): learned}, ()), ("elsewhere", {m._tune_key(g, 45, ["external", *ctx[1:]]): learned}, ()), ("higher", {m._tune_key(g, 60, ctx): learned}, ()),
                 ("older", {f"{g}@45": {"gfx": {K: 4}}}, ()), ("mirrors", {m._tune_key(g, 45, ctx): {**learned, "gfx": {K: 4, twin: 4, "Video/ShadowQuality": "1"}, "mirrors": {K: [twin]}}}, (copy,)),
-                ("only_the_copy", {m._tune_key(g, 45, ctx): {**learned, "gfx": {twin: 4, "Video/ShadowQuality": "1"}, "new": [twin]}}, ({**copy, "options": menu},))):
+                ("only_the_copy", {m._tune_key(g, 45, ctx): {**learned, "gfx": {twin: 4, "Video/ShadowQuality": "1"}, "new": [twin]}}, (copy,)),
+                ("last_check", {m._tune_key(g, 45, ctx): {**learned, "gfx": {K: 4, "Video/ShadowQuality": "1"}}}, (copy,))):
+            clean_ = m._no_generated
+            if name == "last_check":  # what's put together is looked at again, whatever was let through before
+                m._no_generated = lambda i, e: e
             option("1", extra)
             opened("1", "UpscalerCopy=1\n")
             m._set_last(a, fps_target=45)
@@ -4826,6 +4830,7 @@ async def graphics_flow(p, a, f, spec, files, profile):
             got = f.read_text()
             O[name] = {"asked": {c["key"]: str(c["value"]) for c in prof["presets"][g]["files"]}, "on": any(m._generates(c, prof["menus"]) for c in prof["presets"][g]["files"]), "offered": m._tune_get(a, g).get("new"),
                        "wrote": [r_.get("ok"), *(m.GETTERS["ini"](got, k) for k in (K, twin, "Video/ShadowQuality"))], "fg": m._fg_now(a), "kept": m.TUNE_FILE.read_bytes() == raw}
+            m._no_generated = clean_
         # the player's own are theirs: set here, or captured, and learned besides
         for name in ("edited", "captured"):
             option("1")

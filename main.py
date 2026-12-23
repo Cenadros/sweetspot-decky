@@ -4109,6 +4109,12 @@ def _menus(data: dict | None) -> dict:
         for f in pr.get("files") or []:
             if f.get("options"):
                 out[f["key"]] = {**f["options"], **(out.get(f["key"]) or {})}
+    # a setting kept in two places has one menu, though only one of them brings it
+    entries = [f for pr in ((data or {}).get("presets") or {}).values() for f in pr.get("files") or [] if f.get("label")]
+    named = {f["label"]: out[f["key"]] for f in entries if f["key"] in out}
+    for f in entries:
+        if f["key"] not in out and f["label"] in named:
+            out[f["key"]] = named[f["label"]]
     return out
 
 
