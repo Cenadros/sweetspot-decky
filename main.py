@@ -1642,7 +1642,21 @@ def _is_res_label(label: str) -> bool:
 def _is_render_scale(f: dict, label: str) -> bool:
     """A resolution entry that's a share of it (Unreal's sg.ResolutionQuality, a render scale), not a width, a height nor a flag."""
     name = re.sub(r"[\s_\-.]", "", autoprofile._base_name(f.get("format") or "", str(f["key"])) or str(f["key"])).lower()
-    return "interna" in label or bool(autoprofile.SCALE_KEY.search(name) or "resolutionquality" in name) and autoprofile.Val(f.get("value")).numeric
+    n = autoprofile.Val(f.get("value")).num
+    return (n is None or n < 360) and ("interna" in label or n is not None and bool(autoprofile.SCALE_KEY.search(name) or "resolutionquality" in name))
+
+
+def _share_text(f: dict, v, among: list) -> str:
+    """How much is drawn, as a percentage: said as one, or as a fraction (0.67, when any of its row's is). A small whole number may be
+    a menu's position: as it is."""
+    n = autoprofile.Val(v).num
+    if n is None or str(v).strip('"') in (f.get("options") or {}):
+        return _value_text(f, v)
+    if n <= 1 and any((x := autoprofile.Val(w).num) is not None and 0 < x < 1 for w in among):
+        n *= 100
+    elif n < 10:
+        return f"{n:g}"
+    return f"{round(n, 1):g} %"
 
 
 def _opposite(f: dict, v, g: dict, w) -> bool:
@@ -1674,6 +1688,8 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
             # how much of it is drawn is another setting, with its own row: a percentage is no width nor height
             label = "Resolución interna" if _is_render_scale(f, label) else "Resolución"
             f = {**f, "label": label}
+            if str(f["key"]).endswith("sg.ResolutionQuality") and (n := autoprofile.Val(now).num if now is not None else None) is not None and n <= 10:
+                now = 100  # Unreal's "not set": all of it (engines.fit_current)
         groups.setdefault(label, []).append((f, now))
     rows = []
     for label, items in groups.items():
@@ -1684,7 +1700,7 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
             def wh(vals):
                 nums = [autoprofile.Val(v).num for v in vals]
                 nums = [int(n) for n in nums if n is not None and n >= 360]
-                return f"{max(nums)}×{min(nums)}" if len(nums) >= 2 else None
+                return f"{max(nums)}×{min(nums)}" if len(nums) >= 2 else str(nums[0]) if nums else None  # (one of them may be the game's)
             now_t, new_t = wh([n for _, n in items]), wh([f["value"] for f, _ in items])
             changed = now_t != new_t
         else:
@@ -1692,9 +1708,14 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
                 """One text for a row of several keys: the value they share, or each one in turn when they aren't the same."""
                 out = []
                 for f, v in vals:
-                    if not any(v is None and w is None or None not in (v, w) and (_same_value(v, w) or _opposite(f, v, h, w)) for h, w in out):
+                    twin = next((i for i, (h, w) in enumerate(out) if None not in (v, w) and _opposite(f, v, h, w)), None)
+                    if twin is not None:  # said by the one that means what it says
+                        if optimal.is_reversed(str(out[twin][0]["key"]).rpartition("/")[2]):
+                            out[twin] = (f, v)
+                    elif not any(v is None and w is None or None not in (v, w) and _same_value(v, w) for _, w in out):
                         out.append((f, v))
-                texts = list(dict.fromkeys("—" if v is None else _value_text(f, v) for f, v in out))
+                among = [x for f, n in items for x in (n, f["value"]) if x is not None]
+                texts = list(dict.fromkeys("—" if v is None else _share_text(f, v, among) if label == "Resolución interna" else _value_text(f, v) for f, v in out))
                 return " / ".join(texts) if texts != ["—"] else None
             now_t, new_t = said([(f, n) for f, n in items]), said([(f, f["value"]) for f, _ in items])
             changed = any(n is None or not _same(n, f["value"]) for f, n in items)

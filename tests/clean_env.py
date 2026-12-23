@@ -4657,6 +4657,19 @@ async def effective_column(p, FILES):
         yes = {"0": "No", "1": "Sí"}
         ship([{**entry("Video/MotionBlur", "0", "Desenfoque"), "options": yes}, {**entry("Video/DisableBlur", "1", "Desenfoque"), "options": yes}])
         await look("opposite_switches")
+        reset(text=body + "DisableBlur=0\nMotionBlur=1\n")
+        ship([{**entry("Video/DisableBlur", "1", "Desenfoque"), "options": yes}, {**entry("Video/MotionBlur", "0", "Desenfoque"), "options": yes}])
+        await look("opposite_switches_turned")
+        # how much is drawn as a fraction, a width with that label, and a size the game sets half of
+        for name, k, label, start, v in (("fraction", "ResolutionScale", "Resolución (escala)", "1.0", "0.67"), ("a_width", "ResolutionWidth", "Resolución interna", "1280", "1920")):
+            reset(text=body + f"{k}={start}\n")
+            ship([{**entry(f"Video/{k}", v, label), "options": {}}])
+            await look(name)
+        reset(text=body + "ResolutionWidth=1280\nResolutionHeight=720\n")
+        size = [{**entry(f"Video/Resolution{k}", v, "Resolución"), "options": {}} for k, v in (("Width", "1920"), ("Height", "1080"))]
+        ship(size)
+        m._set_last(a, game_sets=[m._gkey(size[1])])
+        await look("half_a_size")
         # automatic: no profile, words in an INI and a JSON's, and Unreal's groups said twice
         (dir_ / f"{a}.json").unlink()
         reset(text=TEXT)
@@ -4673,6 +4686,9 @@ async def effective_column(p, FILES):
         out["unreal_before"].append(m._optimized_preset(u, g)[0])  # everything as proposed but how much is drawn
         await look("unreal_share", u)
         out["unreal_before"].append(m._optimized_preset(u, g)[0])
+        text = FILES["Unreal"].read_text()
+        FILES["Unreal"].write_text(re.sub(r"sg\.ResolutionQuality=\d+", "sg.ResolutionQuality=0", text))
+        out["unreal_before"].append(m._optimized_preset(u, g)[0])  # Unreal's "not set" is all of it
     finally:
         m.PROFILES_DIR, m._game_running, m._screen_now, m._plugged_now = olds
         shutil.rmtree(dir_)

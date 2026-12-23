@@ -1295,10 +1295,10 @@ def the_optimal_column_is_what_optimize_writes():
     S_, F_, R_, T_ = (f"Video/{k}Quality" for k in ("Shadow", "Foliage", "Reflection", "Texture"))
     for (dev, var), res in R.items():
         c, tag = dict(res["effective_column"]), f"{dev}/{var} "
-        eq(c.pop("unreal_before"), [None, None, "calidad"], tag + "Unreal: not Quality's while how much is drawn isn't")
+        eq(c.pop("unreal_before"), [None, None, "calidad", "calidad"], tag + "Unreal: not Quality's while how much is drawn isn't")
         said = {"100": "100 %", "1920": "1920×1080", "1080": "1920×1080", "false": "No", "False": "No"}
         for n, x in c.items():
-            if n not in ("not_checked", "opposite_switches"):  # what's read back from the file, in the menu's words
+            if n not in ("not_checked", "opposite_switches", "opposite_switches_turned", "fraction", "a_width", "half_a_size"):  # what's read back from the file, in the menu's words
                 eq({k: list(dict.fromkeys(said.get(str(v), str(v)) for v in got)) for k, (_, got) in x["promised"].items()},
                    {k: told.split(" / ") for k, (told, _) in x["promised"].items()}, tag + n + ": what the row promised is what the file has")
             eq(x["same"], [True, True, True], tag + n + ": the column is the preview, and the values that are written; looking changes nothing")
@@ -1319,6 +1319,8 @@ def the_optimal_column_is_what_optimize_writes():
             eq(c[n]["reference"], {S_: "1", F_: "1"}, tag + n + ": learning's reference is as it was")
         eq([[r[1:] for r in c[n]["rows"]] for n in ("the_game_sets_one_of_two", "two_files", "opposite_switches")],
            [[["Ultra", "Medio", False]], [["Ultra / Bajo", "Medio / Alto", False]], [["Sí", "No", False]]], tag + "only what's written; each file's; two switches that say one thing")
+        eq([c[n]["rows"][0][1:] for n in ("opposite_switches_turned", "fraction", "a_width", "half_a_size")],
+           [["Sí", "No", False], ["100 %", "67 %", False], ["1280", "1920", False], ["1280", "1920", False]], tag + "whichever comes first; a fraction; no width is a percentage; the half that's written")
         eq([r[1:] for r in c["unreal_share"]["rows"] if "ResolutionQuality" in r[0]], [["25 %", "100 %", False]], tag + "how much is drawn has its own row")
         eq(len(c["unreal"]["rows"]), 14, tag + "Unreal's")
         eq(c["unreal"]["reference"]["ScalabilityGroups/sg.ReflectionQuality"], "1", tag)
