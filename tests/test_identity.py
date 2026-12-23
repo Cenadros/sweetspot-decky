@@ -79,6 +79,7 @@ def only_whole_sessions_are_whole():
     t = tokens()
     a = I.opened(I.launch_of(BOOT, 1), token=t)
     eq([I.whole(row(id=a)), I.whole(row(id=I.opened(a["launch"], a, True, t))), I.whole(row(id=I.opened(None, None, True, t))), I.whole(row())], [True, False, False, True])
+    eq([I.whole(row(id={"sid": "x", "part": n, "doubt": None})) for n in (1, 2)], [True, False], "a part is a part, though its doubt was lost")
 
 
 @test
@@ -164,6 +165,11 @@ def what_isnt_known_is_never_the_same():
     g = ("Video/ReflectionQuality",)
     eq(I.compared(of(game=g), of({"Video/ReflectionQuality": "0"}, game=g))[0], "same")
     eq(I.compared(of(), of(game=g))[0], None)
+    eq(I.compared(of(drop=g), of(game=g))[0], None, "nor if the other doesn't have it")
+    # a setting that matters brings its mirror, though nobody's trying it and its name says nothing
+    m = {"Video/ShadowQuality": ["Other/Copy"]}
+    twin = lambda v: [{"file": "a.ini", "key": "Other/Copy", "name": "Other/Copy", "value": v}]
+    eq([len(of(more=twin("3"), mirrors=m)["marks"]) - len(ref["marks"]), of(more=twin("1"), mirrors=m)["why"]], [1, "split"])
 
 
 @test
