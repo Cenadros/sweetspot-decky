@@ -130,15 +130,23 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
 - **An order belongs to a game, a priority, an FPS target and a proposal.** The panel sends back the fingerprint of the
   graphics it showed (`proposals`); if they'd be others now, nothing is written, limits included, and it says so.
 - **What waits is checked again when it's written**, also after the plugin starts again:
-  - *Graphics for the close*: only if the priority is still theirs and the values the same (what an Unreal goal takes from
+  - *Graphics for the close*: only if the priority, the FPS target and the values are still
+    the same (what an Unreal goal takes from
     the game's own window and resolution doesn't count: the game may rewrite it as it closes). Once they aren't, they no
-    longer count as waiting and today's are offered.
+    longer count as waiting and today's are offered. It's looked at before waiting for the game to be fully closed, after,
+    and right before the write; writing with the game closed does the same. Each request has its own identity
+    (`gfx_req`): one that ends never removes another queued since, not even for the same priority.
   - *Limits for the launch* (Steam's, the helper's or Power Control's): only if the priority and FPS target are still
     theirs, or if the value is the one recommended now anyway. The panel keeps what it was handed until the game is on
     screen, so it asks (`steam_perf_check`) right before writing in Steam's profile.
   - Going back before then, they stand. Otherwise the game keeps what it had; if a Restore was waiting when they were
     accepted, that Restore. A removal never goes out of date. Orders from before this block carry no note, and are
     written as before.
+- **What waited for Power Control ends when it's read holding it**, not when it took the order. Unconfirmed or not taken, it
+  stays for the next launch and it says so. It's removed only if it's still that very request (`tdp_pending_done`, compared
+  whole). Without Power Control it stays too: it's never written as SweetSpot's own limit instead.
+- **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
+  otherwise. Power writes go one after another, so an older one can't land on top of a newer one.
 - **Each order says what it's for**, and is refused if the player has moved on by the time it arrives: confirming one part
   can take seconds.
 - A limit the console doesn't take whole (25 of 30 W, unplugged) isn't waiting: it's in force as written, and not applied

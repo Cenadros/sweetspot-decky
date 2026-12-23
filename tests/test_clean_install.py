@@ -992,6 +992,22 @@ def what_waits_is_written_only_if_it_is_still_what_was_accepted():
 
 
 @test
+def graphics_belong_to_the_very_request_until_they_are_written():
+    no, ok = [False, [], None, {}, False], [True, ["gfx_applied"], None, {}, False]
+    for (dev, var), res in R.items():
+        w, tag = res["block02"]["while_waiting"], f"{dev}/{var} "
+        eq(w["queue_target"], {"written": False, "left": None, "notices": [], "op": {}}, tag + "another FPS target before the close")
+        for k, want in (("goal", no), ("target", no), ("cancelled", no), ("back", ok), ("values", [False, ["gfx_failed"], None, {}, False]),
+                        ("again", [True, ["gfx_applied"], None, {}, True]), ("other", ok)):
+            eq(w[k], want, tag + k)
+        eq((w["direct_goal"], w["direct_target"]), ([False, False, "moved_on", {}],) * 2, tag + "direct")
+        eq((w["direct_back"], w["direct_values"]), ([True, True, None, {}], [False, False, "proposal_changed", {}]), tag + "direct")
+        eq(w["restart_target"], [False, None], tag + "restart")
+        eq(w["queueing"], ["changed", "calidad", None], tag + "the priority chosen while it's queued stays")
+        eq(res["block02"]["pending_done"], [True, True, False, True, False, True, None], tag + "Power Control's")
+
+
+@test
 def what_the_blind_review_of_block_02_found():
     for (dev, var), res in R.items():
         q, tag = res["block02"], f"{dev}/{var}"

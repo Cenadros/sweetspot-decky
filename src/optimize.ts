@@ -21,6 +21,7 @@ export type Result = { part: Part; state: State; when?: "open" | "close" | "conf
 export type Plan = {
   appid: number;
   goal: string;
+  target: number | null; // the FPS target it's for
   seen: string | null;
   running: boolean;
   parts: Part[]; // what the backend says can be applied now
@@ -43,8 +44,8 @@ export type Deps = {
   /** Still on screen as it was accepted. A part can take seconds to be confirmed, and the player may move on meanwhile. */
   still: () => boolean;
   setGoal: (appid: number, goal: string) => Promise<boolean>;
-  applyGraphics: (appid: number, goal: string, seen: string | null) => Promise<{ ok: boolean; code?: string; error?: string }>;
-  queueGraphics: (appid: number, goal: string, seen: string | null) => Promise<boolean | "changed">;
+  applyGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<{ ok: boolean; code?: string; error?: string }>;
+  queueGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<boolean | "changed">;
   power: PowerDeps;
   /** The FPS limit's own flow (src/fpscap.ts, applyFpsCap): confirmed, waiting or failed. power: how that part went. */
   limit: (appid: number, fps: number, running: boolean, power: Result | undefined) => Promise<FpsOutcome>;
@@ -64,11 +65,18 @@ export async function savePower(d: PowerDeps, appid: number, watts: number, fps:
   }
   if (took === "later") return { part, state: "pending", when: "open" };
   if (took !== true) return { part, state: "failed", reason: "rejected" };
+  return (await confirmPower(d, appid, watts, fps))!;
+}
+
+/** Reads until the limit asked is there, up to CONFIRM_WAIT_MS. still: whether it's worth going on (null when it isn't). */
+async function confirmPower(d: Pick<PowerDeps, "read" | "sleep">, appid: number, watts: number, fps: number | null,
+  still?: () => Promise<boolean>): Promise<Result | null> {
+  const part = "power" as const;
   for (let t = 0; ; t += CONFIRM_STEP_MS) {
     const h = await d.read(appid).catch(() => null);
-    if (h && !h.waiting && h.watts === watts && (h.fps ?? null) === (fps ?? null)) return { part, state: "applied" };
+    if (still && !(await still())) return null;
     // with an Auto-TDP the watts move by themselves: its target is what was asked
-    if (h && !h.waiting && fps != null && h.fps === fps) return { part, state: "applied" };
+    if (h && !h.waiting && (h.fps ?? null) === (fps ?? null) && (fps != null || h.watts === watts)) return { part, state: "applied" };
     // it can be read, nothing is on its way, and it's another value: not taken (or only in part)
     if (t >= CONFIRM_WAIT_MS) return h && !h.waiting ? { part, state: "failed", reason: "not_taken" } : { part, state: "pending", when: "confirm" };
     await d.sleep(CONFIRM_STEP_MS);
@@ -76,16 +84,17 @@ export async function savePower(d: PowerDeps, appid: number, watts: number, fps:
 }
 
 async function graphics(d: Deps, p: Plan): Promise<Result> {
-  const part = "graphics" as const;
+  const part = "graphics" as const, asked: Asked = { goal: p.goal, target: p.target };
   const queue = async (): Promise<Result> => {
-    const q = await d.queueGraphics(p.appid, p.goal, p.seen);
+    const q = await d.queueGraphics(p.appid, p.goal, p.seen, asked);
     return q === true ? { part, state: "pending", when: "close" } : { part, state: "failed", reason: q === "changed" ? CHANGED : "queue_failed" };
   };
   try {
     if (p.running) return await queue();
-    const r = await d.applyGraphics(p.appid, p.goal, p.seen);
+    const r = await d.applyGraphics(p.appid, p.goal, p.seen, asked);
     if (r?.ok) return { part, state: "applied" };
     if (r?.code === "running") return await queue(); // opened since the panel looked
+    if (r?.code === "moved_on") return { part, state: "failed", reason: CHANGED };
     return { part, state: "failed", reason: r?.code ?? "write_failed", error: r?.error };
   } catch (e) {
     return { part, state: "failed", reason: p.running ? "queue_failed" : "error", error: String(e) };
@@ -169,26 +178,68 @@ export function once() {
   return Object.assign(run, { busy: (appid: number) => on.has(appid) });
 }
 
-export type Waiting = { key: string; watts: number; fps?: number | null };
-/** Power saved for the launch, handed to Power Control once it knows the game (a few seconds after it opens). Looked at
- * again before each try: changed or dropped meanwhile, the old one is never written. → what was written, or null. */
-export async function pushWaiting(
-  d: { waiting: (appid: number) => Promise<Waiting | null>; write: (w: Waiting) => Promise<boolean>; done: (appid: number) => Promise<unknown>;
-    running: (appid: number) => boolean; sleep: (ms: number) => Promise<void> },
-  appid: number, tries = 20,
-): Promise<Waiting | null> {
+/** What waits for Power Control, as the backend keeps it. Compared whole: two orders for the same watts are two. */
+export type Waiting = { key: string; watts: number; fps?: number | null; req?: string; for?: unknown };
+export type PushDeps = {
+  waiting: (appid: number) => Promise<Waiting | null>;
+  /** Power Control is there. Gone, what waits for it stays as it is: it's never anyone else's to write. */
+  here: () => boolean;
+  running: (appid: number) => boolean;
+  write: (w: Waiting) => Promise<boolean>;
+  read: (appid: number) => Promise<Held>;
+  /** Over, only if it's still that very one (the backend compares and removes it in one go). */
+  done: (appid: number, w: Waiting) => Promise<boolean>;
+  sleep: (ms: number) => Promise<void>;
+};
+const same = (a: Waiting | null, b: Waiting | null) => {
+  const flat = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
+  return flat(a) === flat(b);
+};
+let turn: Promise<unknown> = Promise.resolve();
+export const TURN_MS = 15000;
+/** Power writes one after another: an older one under way can't land on top of a newer one. One that never answers (its
+ * plugin was reloaded) holds the rest up to TURN_MS, not for ever. */
+function inTurn<T>(f: () => Promise<T>): Promise<T> {
+  const before = turn;
+  let over = () => {};
+  turn = new Promise<void>((r) => { over = r; });
+  return before.then(() => {
+    const limit = setTimeout(over, TURN_MS);
+    return f().finally(() => { clearTimeout(limit); over(); });
+  });
+}
+/** A limit written at once, instead of the one that waited until now. One accepted while it's written isn't touched. */
+export const writeNow = (d: { entry: (appid: number) => Promise<Waiting | null>; done: PushDeps["done"] }, appid: number, write: () => Promise<boolean>) =>
+  inTurn(async () => {
+    const old = await d.entry(appid).catch(() => null);
+    if (!(await write())) return false;
+    if (old) await d.done(appid, old).catch(() => false);
+    return true;
+  });
+/** Power saved for the launch, handed to Power Control once it knows the game (a few seconds after it opens). It's over
+ * only when Power Control is read holding it; taken and not seen, it stays for the next launch. Looked at again all along:
+ * changed or dropped meanwhile, the old one is neither written nor said to be, and the new one isn't touched by it.
+ * → how the last one written ended, or null (nothing was). */
+export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promise<{ w: Waiting; result: Result } | null> {
+  const now = () => d.waiting(appid).catch(() => null);
+  const gone = () => !d.here() || !d.running(appid);
+  let last: { w: Waiting; result: Result } | null = null;
   for (let i = 0; i < tries; i++) {
-    const w = await d.waiting(appid).catch(() => null);
-    if (!w) return null;
+    const w = await now();
+    if (!w) return last;
     await d.sleep(2000);
-    if (!d.running(appid)) return null; // closed: it waits for the next launch
-    const now = await d.waiting(appid).catch(() => null);
-    if (!now) return null;
-    if (now.watts !== w.watts || (now.fps ?? null) !== (w.fps ?? null)) continue;
-    if (await d.write(now).catch(() => false)) {
-      await d.done(appid).catch(() => {});
-      return now;
+    if (gone()) return last;
+    if (!(await inTurn(async () => !gone() && same(w, await now()) && (await d.write(w))).catch(() => false))) continue;
+    const result = await confirmPower({ read: d.read, sleep: d.sleep }, appid, w.watts, w.fps ?? null, async () => !gone() && same(w, await now()));
+    if (result === null) {
+      if (gone()) return { w, result: { part: "power", state: "pending", when: "confirm" } };
+      continue; // another one took its place while this was being confirmed: that's the one that counts
     }
+    if (result.state !== "applied") return { w, result };
+    last = { w, result };
+    if (await d.done(appid, w).catch(() => false)) return last;
+    if (same(w, await now())) return last; // it couldn't be removed: written again at the next launch, with the same value
+    last = null; // replaced at the very last moment
   }
-  return null;
+  return last;
 }

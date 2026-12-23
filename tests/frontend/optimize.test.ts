@@ -203,24 +203,95 @@ await test("two quick presses are one; another game isn't held; an error lets go
   eq(await run(7, async () => "again"), "again");
 });
 
-await test("power saved for the launch: looked at again before each try", async () => {
-  const W = (watts: number, fps: number | null = null) => ({ key: "k", watts, fps });
-  const go = async (waiting: (O.Waiting | null)[], o: { write?: boolean[]; closes?: number } = {}) => {
-    let i = 0, tries = 0, ran = 0;
-    const wrote: number[] = [], done: number[] = [];
-    const r = await O.pushWaiting({
-      waiting: async () => waiting[Math.min(i++, waiting.length - 1)], done: async (a) => done.push(a), sleep: async () => {},
-      running: () => ran++ < (o.closes ?? 99), write: async (w) => { const ok = o.write ? o.write[tries] ?? false : true; tries++; if (ok) wrote.push(w.watts); return ok; },
-    }, 7, 5);
-    return [r?.watts ?? null, wrote, done, tries];
+/** Power Control with something waiting for it. w.q: what waits; w.held: what it's read holding. */
+function pushed(o: { q: O.Waiting | null; held?: O.Held; take?: boolean; during?: (w: any, x: O.Waiting) => void; here?: (w: any) => boolean; closes?: number }) {
+  const w: any = { q: o.q, held: o.held ?? { watts: 15, fps: null }, wrote: [], n: 0, slept: 0 };
+  const deps: O.PushDeps = {
+    waiting: async () => w.q && structuredClone(w.q), here: () => o.here?.(w) ?? true, running: () => w.slept < (o.closes ?? 999),
+    write: async (x) => { w.wrote.push(x.fps ?? x.watts); if (o.take !== false) w.held = { watts: x.watts, fps: x.fps ?? null }; o.during?.(w, x); w.n++; return true; },
+    read: async () => w.held,
+    done: async (_a, x) => { const it = JSON.stringify(x) === JSON.stringify(w.q); if (it) w.q = null; return it; },
+    sleep: async () => { w.slept++; },
   };
-  eq(await go([W(10)]), [10, [10], [7], 1]);
-  eq(await go([W(10)], { write: [false, false, true] }), [10, [10], [7], 3], "Power Control takes a while to know the game");
-  eq(await go([W(10), W(15), W(15)]), [15, [15], [7], 1], "changed while waiting: the old one is never written");
-  eq(await go([W(10), null]), [null, [], [], 0], "dropped while waiting");
-  eq(await go([null]), [null, [], [], 0]);
-  eq(await go([W(10)], { closes: 0 }), [null, [], [], 0], "closed: it stays for the next launch");
-  eq(await go([W(10)], { write: [] }), [null, [], [], 5], "never taken: it stays, not forever");
+  return { w, go: (n = 5) => O.pushWaiting(deps, 7, n), deps };
+}
+const Q = (watts: number, fps: number | null = null, req = "a"): O.Waiting => ({ key: "k", watts, fps, req, for: { goal: "g", target: 40 } });
+const end = (r: any) => r && [r.w.watts, r.result.state, r.result.reason ?? r.result.when ?? null];
+
+await test("power saved for the launch: over only once Power Control is read holding it, fixed or Auto", async () => {
+  for (const q of [Q(10), Q(12, 40)]) {
+    let c = pushed({ q });
+    eq([end(await c.go()), c.w.q], [[q.watts, "applied", null], null]);
+    c = pushed({ q, take: false });
+    eq([end(await c.go()), c.w.q], [[q.watts, "failed", "not_taken"], q], "it said yes and holds 15: it stays");
+    c = pushed({ q, during: (w) => { w.held = null; } });
+    eq([end(await c.go()), c.w.q], [[q.watts, "pending", "confirm"], q], "it can't be read: neither applied nor failed");
+  }
+  const c = pushed({ q: Q(12, 40), during: (w) => { w.held = { watts: 12, fps: 60 }; } });
+  eq(end(await c.go()), [12, "failed", "not_taken"], "Auto for another target");
+});
+
+await test("replaced while it's written: the new one isn't removed, and it's the one that ends up written", async () => {
+  let c = pushed({ q: Q(10), take: false, during: (w) => { if (!w.n) w.q = Q(18, null, "b"); } });
+  eq([end(await c.go()), c.w.q, c.w.wrote], [[18, "failed", "not_taken"], Q(18, null, "b"), [10, 18]]);
+  c = pushed({ q: Q(10), during: (w) => { if (!w.n) w.q = Q(18, null, "b"); } });
+  eq([end(await c.go()), c.w.q, c.w.wrote], [[18, "applied", null], null, [10, 18]]);
+  c = pushed({ q: Q(10), during: (w) => { if (!w.n) w.q = Q(10, null, "b"); } });
+  eq([end(await c.go()), c.w.wrote], [[10, "applied", null], [10, 10]], "the same watts, another order");
+  c = pushed({ q: Q(10) });
+  const done = c.deps.done;
+  c.deps.done = async (a, x) => { if (x.watts === 10) c.w.q = Q(18, null, "b"); return done(a, x); };
+  eq([end(await c.go()), c.w.q], [[18, "applied", null], null], "at the very last moment");
+});
+
+await test("changed, dropped, closed or without Power Control before it's written: it isn't", async () => {
+  let c = pushed({ q: Q(10) });
+  c.deps.sleep = async () => { if (c.w.slept++ === 0) c.w.q = Q(15, null, "b"); };
+  eq([end(await c.go()), c.w.wrote], [[15, "applied", null], [15]]);
+  c = pushed({ q: Q(10) });
+  c.deps.sleep = async () => { c.w.q = null; };
+  eq([await c.go(), c.w.wrote], [null, []]);
+  c = pushed({ q: Q(10), closes: 1 });
+  eq([await c.go(), c.w.wrote, c.w.q], [null, [], Q(10)], "it stays for the next launch");
+  c = pushed({ q: Q(10), here: (w) => w.slept < 1 });
+  eq([await c.go(), c.w.wrote, c.w.q], [null, [], Q(10)], "Power Control went away: it stays, and nobody else gets it");
+  c = pushed({ q: Q(10) });
+  let n = 0;
+  const write = c.deps.write;
+  c.deps.write = async (x) => (++n < 3 ? false : write(x));
+  eq([end(await c.go()), n], [[10, "applied", null], 3], "it takes a while to know the game");
+  c.deps.write = async () => { throw new Error("away"); };
+  c.w.q = Q(10);
+  eq([await c.go(), c.w.q], [null, Q(10)], "never taken: it stays, not forever");
+});
+
+await test("written at once: only the one that waited until then goes, and an older write can't land on top", async () => {
+  const c = pushed({ q: Q(10) }), D = { entry: c.deps.waiting, done: c.deps.done };
+  eq([await O.writeNow(D, 7, async () => { c.w.q = Q(18, null, "b"); return true; }), c.w.q], [true, Q(18, null, "b")], "accepted while it was written");
+  eq([await O.writeNow(D, 7, async () => false), c.w.q], [false, Q(18, null, "b")], "refused: what waited stays");
+  eq([await O.writeNow(D, 7, async () => true), c.w.q], [true, null]);
+  // the old one is under way (slowly) when a new one is written at once
+  c.w.q = Q(10);
+  const order: number[] = [];
+  let free = () => {};
+  c.deps.write = async () => { await new Promise<void>((r) => { free = r; }); order.push(10); return true; };
+  const old = c.go();
+  while (free.toString() === "() => {}") await new Promise((r) => setImmediate(r));
+  const now = O.writeNow(D, 7, async () => { order.push(20); return true; });
+  free();
+  await Promise.all([now, old]);
+  eq([order, c.w.q], [[10, 20], null]);
+  // one that never answers doesn't hold the rest for ever
+  const real = globalThis.setTimeout, waits: [() => void, number][] = [];
+  (globalThis as any).setTimeout = (f: () => void, ms: number) => { waits.push([f, ms]); return 0; };
+  try {
+    void O.writeNow(D, 7, () => new Promise(() => {}));
+    const next = O.writeNow(D, 7, async () => true);
+    await new Promise((r) => setImmediate(r));
+    eq(waits.map((x) => x[1]), [O.TURN_MS]);
+    waits[0][0]();
+    eq(await next, true);
+  } finally { globalThis.setTimeout = real; }
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

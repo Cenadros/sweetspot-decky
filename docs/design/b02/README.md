@@ -10,6 +10,7 @@
 | Restore's notice | adds "Not applied: FPS limit." when that part couldn't be asked |
 | Optimize's notice, not confirmed | "Not confirmed yet: {parts}.", where it said Steam had to confirm it (it may be Power Control) |
 | "Lower to N FPS" and Restore | also off while something is being applied |
+| Notice when a waiting power limit is handed over | "saved" only once Power Control is read holding it; otherwise "Not confirmed yet: power." or "Not applied: power." (existing texts) |
 | Optimize's button | also off for the moment a new FPS target takes to save |
 | Choosing another priority | graphics waiting for the close stay until then: they're written only if you go back to theirs |
 

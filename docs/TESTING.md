@@ -55,7 +55,8 @@ Nothing here has run on a device. Each row needs the owner's authorisation, the 
 
 `node --experimental-strip-types tests/frontend/optimize.test.ts` drives what Optimize does with fakes: each part failing,
 sent and never confirmed, exceptions, two quick presses, another game, out of date, trying only what's left.
-`tests/frontend/steamperf.test.ts` checks what reaches Steam's profile, with a made-up SteamClient. "block02" in
+`tests/frontend/steamperf.test.ts` checks what reaches Steam's profile, with a made-up SteamClient. `tests/frontend/pdc.test.ts`
+drives the real Power Control adapter on a made-up DeckyBackend. "block02" in
 `tests/clean_env.py` does the same for what waits in the backend, with the plugin started again.
 
 ### Block 02: physical validation (pending)

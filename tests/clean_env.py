@@ -2181,6 +2181,81 @@ async def block02(p, FILES):
         await p.set_native_tdp(a, 12)
         out["state_native_waits"] = {k: (await p.native_tdp_state(a)).get(k) for k in ("held", "waiting")}
 
+        # The owner's review of #83, 1: what changes while it waits for the game to be fully closed
+        real_wait = p._wait_closed
+
+        async def waiting(during, order=None):
+            """during() runs inside the wait. → was it written, the notices, what's left queued"""
+            async def hook(appid):
+                p._wait_closed = real_wait  # once: a second wait is an ordinary one
+                await during()
+                return True
+            p._wait_closed = hook
+            try:
+                if order is None:
+                    r = await queued(nothing)
+                    return [r["written"], r["notices"], r["left"], r["op"]]
+                before = await fresh()
+                r = await order()
+                return [f.read_bytes() != before, r.get("ok"), r.get("code"), m._op_get(a)]
+            finally:
+                p._wait_closed = real_wait
+
+        async def there_and_back():
+            await goal(high)
+            await p.set_fps_target(a, 50)
+            await p.set_fps_target(a, None)
+            await goal(low)
+        ultra = lambda: p.set_override(a, low, key, "Ultra")
+        new_target = lambda: p.set_fps_target(a, 60)
+
+        async def again():  # the same priority queued again, for what it is by then
+            await ultra()
+            await p.queue_graphics(a, low)
+
+        async def other():
+            await goal(high)
+            await p.queue_graphics(a, high)
+        W = out["while_waiting"] = {}
+        W["queue_target"] = {k: v for k, v in (await queued(new_target)).items() if k != "took"}
+        for name, during in (("goal", lambda: goal(high)), ("target", new_target), ("back", there_and_back), ("values", ultra),
+                             ("again", again), ("other", other), ("cancelled", lambda: p.queue_graphics(a, None))):
+            W[name] = await waiting(during)
+            W[name].append(b"Ultra" in f.read_bytes())
+        direct = lambda: p.apply_graphics(a, low)
+        for name, during in (("goal", lambda: goal(high)), ("target", new_target), ("back", there_and_back), ("values", ultra)):
+            W["direct_" + name] = await waiting(during, direct)
+        # the game closes and the plugin starts again, with the FPS target changed in between
+        before = await fresh()
+        await p.queue_graphics(a, low)
+        await new_target()
+        await m.Plugin()._apply_queued(a, low)
+        W["restart_target"] = [f.read_bytes() != before, m._get_last(a).get("gfx_pending")]
+        # queueing takes a moment (it reads the profile): the priority chosen meanwhile stays
+        await fresh()
+        real_load = m._load_profile
+        loop = asyncio.get_running_loop()
+
+        def slow(appid):
+            asyncio.run_coroutine_threadsafe(goal(high), loop).result(5)
+            return real_load(appid)
+        m._load_profile = slow
+        try:
+            r = await p.queue_graphics(a, low)
+        finally:
+            m._load_profile = real_load
+        W["queueing"] = [r, m._get_last(a).get("goal_key"), m._get_last(a).get("gfx_pending")]
+        await fresh()
+
+        # 2: what waits for Power Control ends by itself only if it's still that very request
+        await p.set_tdp_pending(a, "k", 10)
+        e1 = await p.tdp_pending_entry(a)
+        shown = (await p.get_tdp_pending())[str(a)] == e1
+        await p.set_tdp_pending(a, "k", 10)
+        e2 = await p.tdp_pending_entry(a)
+        r = [shown, e1 != e2, await p.tdp_pending_done(a, e1), await p.tdp_pending_entry(a) == e2, await p.tdp_pending_done(a, None)]
+        out["pending_done"] = r + [await p.tdp_pending_done(a, e2), await p.tdp_pending_entry(a)]
+
         # The blind review of block 02
         async def check(d):
             return await p.steam_perf_check(a, json.dumps(d))

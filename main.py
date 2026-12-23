@@ -117,6 +117,7 @@ QUEUE_POLL_S = 1     # how often a game with something queued is looked for unti
 QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace for Wine to save and exit)
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
+_PDC_LOCK = threading.RLock()  # the event loop and the watcher's threads both change it
 PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
 POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # real battery drain per game and profile
 # "Research this game" uses this console's Claude Code: only enabled if this file exists
@@ -3545,6 +3546,26 @@ def _accepted_for(appid: int) -> dict:
     return {"goal": goal, "target": _game_fps(appid, goal) if goal else last.get("fps_target")}
 
 
+def _queue_id(last: dict | None):
+    """The very request that waits for the close (two for the same priority are two). One from an earlier version: its
+    priority."""
+    last = last or {}
+    return last.get("gfx_req") or last.get("gfx_pending")
+
+
+NO_QUEUE = {"gfx_pending": None, "gfx_want": None, "gfx_for": None, "gfx_req": None}
+
+
+def _queue_end(appid: int, qid) -> bool:
+    """That request is over; one queued since stays. → whether it was still the one waiting."""
+    with _LAST_LOCK:
+        data = _get_last(appid) or {}
+        if not data.get("gfx_pending") or _queue_id(data) != qid:
+            return False
+        _write_atomic(_last_file(appid), json.dumps({**data, **NO_QUEUE}))
+        return True
+
+
 def _moved_on(appid: int, asked: dict | None) -> bool:
     """The player chose another priority or FPS target after pressing, before this part's turn came."""
     now = _accepted_for(appid)
@@ -3876,7 +3897,8 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
         rows = [r for r in _diff_rows(appid, pr) if not r.get("manual")]
         todo = sum(1 for r in rows if r.get("changed"))
         # (one that isn't what would be written any more waits for nothing: today's is to be accepted)
-        queued = bool(running and last.get("gfx_pending") == goal and last.get("gfx_want") in (None, _proposal(profile, goal)))
+        queued = bool(running and last.get("gfx_pending") == goal and last.get("gfx_want") in (None, _proposal(profile, goal))
+                      and not _obsolete(appid, last.get("gfx_for")))
         cfg["graphics"] = {"matches": (todo == 0) if rows else None, "todo": todo, "known": len(rows),
                            "no_recommendation": not rows,
                            "applied": last.get("preset") == goal and not todo,
@@ -4332,7 +4354,8 @@ class Plugin:
             "goal": (_get_last(appid) or {}).get("goal_key") or (_get_last(appid) or {}).get("preset") or
                     ("bateria" if _situation() == "bateria" else "calidad"),
             "gfx_pending": (_get_last(appid) or {}).get("gfx_pending"),
-            "gfx_stale": bool((q := _get_last(appid) or {}).get("gfx_want") and q["gfx_want"] != _proposal(profile, q.get("gfx_pending"))),
+            "gfx_stale": bool((q := _get_last(appid) or {}).get("gfx_want") and (
+                q["gfx_want"] != _proposal(profile, q.get("gfx_pending")) or _obsolete(appid, q.get("gfx_for")))),
             # what Optimize would write for each goal, by fingerprint: sent back with the order (block 02)
             "proposals": {g: x for g in PRESETS if (x := _proposal(profile, g))},
             "situation": _suggest(appid, profile),
@@ -4989,11 +5012,14 @@ class Plugin:
         _set_last(appid, goal_key=goal)
         return True
 
-    async def queue_graphics(self, appid: int, preset, seen: str | None = None):
+    async def queue_graphics(self, appid: int, preset, seen: str | None = None, asked: dict | None = None):
         """Optimize with the game running: its graphics are written as soon as it has fully closed (games read their
-        settings only at startup), if they're still what was accepted: the same priority and the same values. None
-        cancels. seen: the fingerprint of what the player saw (get_game's "proposals"); "changed", and nothing queued, if
-        that's no longer what would be written."""
+        settings only at startup), if they're still what was accepted: the same priority, FPS target and
+        values. None cancels. seen: the fingerprint of what the player saw (get_game's "proposals"); asked: the priority
+        and FPS target it was accepted for. "changed", and nothing queued, if any of them is another by now."""
+        appid = int(appid)
+        turns = self.__dict__.setdefault("_queue_turn", {})
+        mine = turns[appid] = turns.get(appid, 0) + 1
         if preset is not None and preset not in PRESETS:
             _op_set(int(appid), "graphics", "queue_failed")
             return False
@@ -5001,10 +5027,20 @@ class Plugin:
             if preset and _not_its_turn(appid):
                 _op_set(int(appid), "graphics", "queue_failed")
                 return False
-            now = _proposal(await asyncio.to_thread(_load_profile, appid), preset) if preset else None
-            if seen and now != seen:
+            if not preset:
+                _set_last(appid, **NO_QUEUE)
+                return True
+            if asked:
+                if asked.get("goal") != preset or _moved_on(appid, asked):
+                    return "changed"
+            elif _accepted_for(appid)["goal"] != preset:
+                _set_last(appid, goal_key=preset)  # asked for by itself: it's this priority's, said before anything's awaited
+            accepted = _accepted_for(appid)
+            now = _proposal(await asyncio.to_thread(_load_profile, appid), preset)
+            # reading the profile took a moment: the player's latest choice stands, never put back
+            if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
-            _set_last(appid, gfx_pending=preset, gfx_want=now, **({"goal_key": preset} if preset else {}))
+            _set_last(appid, gfx_pending=preset, gfx_want=now, gfx_for=accepted, gfx_req=secrets.token_hex(8))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
             _op_set(int(appid), "graphics", "queue_failed")
@@ -5064,27 +5100,32 @@ class Plugin:
         last = _get_last(appid) or {}
         if last.get("gfx_pending") != preset:
             return  # cancelled, or it was for the program the shortcut opened before
+        qid = _queue_id(last)
+
+        def another() -> bool:  # one queued since: it's still to be written, and this one has nothing to say about it
+            x = _get_last(appid) or {}
+            return bool(x.get("gfx_pending")) and _queue_id(x) != qid
         if _not_its_turn(appid):
             _set_last(appid, gfx_waits=True)  # written when it's known that this is the game it was queued for
             return
         if last.get("gfx_waits"):
             _set_last(appid, gfx_waits=None)
-        if last.get("gfx_want") and _game_goal(appid) != preset:
-            # the player chose another priority since and didn't go back: this isn't wanted any more, and nothing failed
-            _set_last(appid, gfx_pending=None, gfx_want=None)
-            decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, the priority is another one now")
-            return
         try:
             owner = _standing(appid)
             for again in (True, False):
-                token, queued = _MEANT_FOR.set(owner), _QUEUED.set(preset)
+                token, queued = _MEANT_FOR.set(owner), _QUEUED.set(qid)
                 try:
-                    r = await self.apply_graphics(appid, preset, last.get("gfx_want"))
+                    r = await self.apply_graphics(appid, preset, last.get("gfx_want"), last.get("gfx_for"))
                 finally:
                     _MEANT_FOR.reset(token)
                     _QUEUED.reset(queued)
                 if r.get("code") == "superseded":
                     return True
+                if r.get("code") == "moved_on":
+                    # the player chose another priority or FPS target and didn't go back: not wanted, and nothing failed
+                    _queue_end(appid, qid)
+                    decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, accepted for something else")
+                    return another()
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
@@ -5098,8 +5139,7 @@ class Plugin:
                     break  # (once more, in case Steam was just writing its file)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
                 # a game opened again before it could be written keeps it for its next close
-                if (_get_last(appid) or {}).get("gfx_pending") == preset:
-                    _set_last(appid, gfx_pending=None, gfx_want=None)
+                _queue_end(appid, qid)
             elif int(appid) in getattr(self, "_sessions", {}):
                 return
             panel = (_get_last(appid) or {}).get("panel") or {}
@@ -5109,6 +5149,7 @@ class Plugin:
             decky.logger.info(f"Graphics queued for {appid} ({preset}): {r}")
             await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": preset,
                                        "error": r.get("error")})
+            return another()
         except Exception as e:
             decky.logger.error(f"Queued graphics {appid}: {e}")
 
@@ -5193,12 +5234,14 @@ class Plugin:
         return done
 
     @_never_raises
-    async def apply_graphics(self, appid: int, preset: str, seen: str | None = None) -> dict:
+    async def apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
         """Apply a preset's graphics settings. Makes a backup first. A failure that needs the player's attention is
         kept as the game's incomplete application until the graphics are applied or restored. seen: what the player
-        accepted (get_game's "proposals"): anything else is refused with "proposal_changed", and nothing is written."""
+        accepted (get_game's "proposals"); asked: the priority and FPS target it was accepted for. Anything else, also if it
+        changes while this waits for the game to be fully closed, is refused ("proposal_changed", "moved_on") and nothing
+        is written. Without them, what there is as it's asked for."""
         try:
-            r = await self._apply_graphics(appid, preset, seen)
+            r = await self._apply_graphics(appid, preset, seen, asked)
         except Exception:
             await asyncio.to_thread(_op_set, int(appid), "graphics", "unexpected")
             raise
@@ -5207,7 +5250,7 @@ class Plugin:
             await asyncio.to_thread(_op_set, int(appid), "graphics", code or "write_failed")
         return r
 
-    async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None) -> dict:
+    async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         if (no := _not_its_turn(appid)):
@@ -5217,10 +5260,24 @@ class Plugin:
         if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
                                or pr_data.get("engine_auto")):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
-        if seen and _proposal(profile, preset) != seen:
-            return {"ok": False, "code": "proposal_changed", "error": tr("err.proposalChanged")}
+        accepted, want = asked or _accepted_for(appid), seen or _proposal(profile, preset)
+
+        def lapsed() -> dict | None:
+            """What's about to be written is no longer what was accepted: asked before waiting, after, and at the write."""
+            if _QUEUED.get() and _queue_id(_get_last(appid)) != _QUEUED.get():
+                return {"ok": False, "code": "superseded"}
+            if _moved_on(appid, asked) if asked else _accepted_for(appid) != accepted:
+                return {"ok": False, "code": "moved_on", "error": tr("err.proposalChanged")}
+            if _proposal(_load_profile(appid), preset) != want:
+                return {"ok": False, "code": "proposal_changed", "error": tr("err.proposalChanged")}
+            return None
+        if (no := lapsed()):
+            return no
         if not await self._wait_closed(appid):
             return {"ok": False, "code": "running", "error": tr("err.closeGameToApply")}
+        if (no := lapsed()):
+            return no
+        profile = _load_profile(appid)  # as it is now: closing, the game may have written its window or resolution
         r = await asyncio.to_thread(_recover, appid)
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
@@ -5266,8 +5323,8 @@ class Plugin:
         # Write all or nothing, checking once more that the game didn't start meanwhile
         if await asyncio.to_thread(_game_running, appid) or appid in getattr(self, "_watch_active", set()):
             return {"ok": False, "code": "running", "error": tr("err.closeGameToApply")}
-        if _QUEUED.get() and (_get_last(appid) or {}).get("gfx_pending") != _QUEUED.get():
-            return {"ok": False, "code": "superseded"}
+        if (no := lapsed()):  # (nothing's awaited from here to the write)
+            return no
         targets = {path: text.encode("utf-8", errors="surrogateescape") for path, text in new_contents.items()}
 
         situ = _situation()
@@ -5276,10 +5333,10 @@ class Plugin:
             last = _get_last(appid) or {}
             prefs = dict(last.get("situ") or {})
             prefs[situ] = preset  # what you pick in each situation is your preference for it
-            if _QUEUED.get() and last.get("gfx_pending") == _QUEUED.get():
+            if _QUEUED.get() and _queue_id(last) == _QUEUED.get():
                 # no longer queued in the same step as it's written: cut short right after, it isn't written twice (the
                 # second copy would hold what the first one wrote)
-                last = {**last, "gfx_pending": None, "gfx_want": None}
+                last = {**last, **NO_QUEUE}
             return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
                                            "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                                         "label": c.get("setting") or c.get("label") or c["key"]}
@@ -5304,7 +5361,7 @@ class Plugin:
         Called with the records' lock held."""
         last = _get_last(appid) or {}
         keep = {k: v for k, v in last.items() if k not in
-            ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", "gfx_pending", "gfx_want",
+            ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", *NO_QUEUE,
              "panel")}
         return {_last_file(appid): keep, _applied_file(appid): None}
 
@@ -5498,19 +5555,48 @@ class Plugin:
         """fps != None → Auto-TDP with that target (watts = initial TDP); otherwise fixed TDP. asked: as set_fps_cap."""
         if watts is not None and _moved_on(int(appid), asked):
             return False
+        with _PDC_LOCK:
+            return self._set_tdp_pending(appid, key, watts, fps)
+
+    @staticmethod
+    def _pdc_read() -> dict:
         try:
             d = json.loads(PDC_PENDING.read_text())
         except (OSError, ValueError):
-            d = {}
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    @staticmethod
+    def _pdc_write(d: dict):
+        PDC_PENDING.parent.mkdir(parents=True, exist_ok=True)
+        _write_atomic(PDC_PENDING, json.dumps(d, indent=2))
+
+    async def tdp_pending_entry(self, appid: int) -> dict | None:
+        """What waits for Power Control for this game, whatever it was accepted for, to be named in tdp_pending_done."""
+        return self._pdc_read().get(str(appid))
+
+    async def tdp_pending_done(self, appid: int, entry: dict) -> bool:
+        """That very request is over (written and read back, or replaced by one written at once). One accepted since isn't
+        touched. → whether it was still the one waiting."""
+        with _PDC_LOCK:
+            d = self._pdc_read()
+            if not entry or d.get(str(appid)) != entry:
+                return False
+            _obs_stale(int(appid))  # written to Panel de Control: the limit seen before is old
+            d.pop(str(appid))
+            self._pdc_write(d)
+            return True
+
+    def _set_tdp_pending(self, appid: int, key, watts, fps) -> dict:
+        d = self._pdc_read()
         if watts is None:
             if str(appid) in d:
                 _obs_stale(int(appid))  # written to Panel de Control (or dropped): the limit seen before is old
             d.pop(str(appid), None)
         else:
             d[str(appid)] = {"key": key or str(appid), "watts": int(watts), "fps": int(fps) if fps else None,
-                              "for": _accepted_for(int(appid))}
-        PDC_PENDING.parent.mkdir(parents=True, exist_ok=True)
-        PDC_PENDING.write_text(json.dumps(d, indent=2))
+                              "for": _accepted_for(int(appid)), "req": secrets.token_hex(8)}
+        self._pdc_write(d)
         return d
 
     async def save_launch_original(self, appid: int, original: str) -> bool:
@@ -6072,14 +6158,14 @@ class Plugin:
                 back = {k for k in out if notes[k].get("off")}
                 self._steam_want(appid, **({"watts": 0} if "watts" in back else {}), **(self._fps_want(appid, None) if "fps" in back else {}))
             decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target")
-        try:
-            d = json.loads(PDC_PENDING.read_text())
-        except (OSError, ValueError):
-            d = {}
-        if isinstance(d, dict) and isinstance(d.get(str(appid)), dict) \
-                and _limit_obsolete(appid, "watts", (e := d[str(appid)]).get("for"), e.get("watts"), e.get("fps")):
-            d.pop(str(appid))
-            PDC_PENDING.write_text(json.dumps(d, indent=2))
+        with _PDC_LOCK:
+            d = self._pdc_read()
+            e = d.get(str(appid))
+            gone = isinstance(e, dict) and _limit_obsolete(appid, "watts", e.get("for"), e.get("watts"), e.get("fps"))
+            if gone:
+                d.pop(str(appid))
+                self._pdc_write(d)
+        if gone:
             decky.logger.info(f"Power waiting for {appid} in Power Control: dropped, accepted for another priority or FPS target")
 
     def _steam_want(self, appid: int, **want):

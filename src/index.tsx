@@ -38,6 +38,7 @@ import {
   pdcTdp,
   pdcWriteAuto,
   pdcWriteTdp,
+  nativeWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { LabResult, readFps } from "./lab";
@@ -183,7 +184,7 @@ const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_g
 const setFpsTarget = callable<[appid: number, fps: number | null], boolean>("set_fps_target");
 const dismissLive = callable<[appid: number], boolean>("dismiss_live");
 // Optimize with the game open: graphics are written by the backend as soon as it has fully closed
-const queueGraphics = callable<[appid: number, preset: string | null, seen?: string | null], boolean | "changed">("queue_graphics");
+const queueGraphics = callable<[appid: number, preset: string | null, seen?: string | null, asked?: O.Asked], boolean | "changed">("queue_graphics");
 // Decimals in the UI locale
 const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 1 }));
 // Number as-is, with a decimal comma in Spanish
@@ -194,7 +195,7 @@ const GOALS: PresetKey[] = ["bateria", "equilibrado", "calidad"];
 /** Each priority's Automatic FPS, from one ladder for every device: under 90 Hz 30 · 40 · 40, faster screens 40 · 60 · 60. */
 const goalFps = (k: PresetKey, dev: Device | null) =>
   (dev?.max_hz ?? 60) < 90 ? (k === "bateria" ? 30 : 40) : k === "bateria" ? 40 : 60;
-const applyGraphics = callable<[appid: number, preset: string, seen?: string | null], { ok: boolean; code?: string; error?: string; files?: number }>(
+const applyGraphics = callable<[appid: number, preset: string, seen?: string | null, asked?: O.Asked], { ok: boolean; code?: string; error?: string; files?: number }>(
   "apply_graphics"
 );
 const restoreLast = callable<[appid: number], { ok: boolean; error?: string }>("restore_last");
@@ -295,6 +296,9 @@ const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending"
 const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
 );
+/** What waits for Power Control for a game, whatever it was accepted for; and its end, only if it's still that very one. */
+const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
+const tdpPendingDone = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_done");
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
 const listCustomTools = callable<[], string[]>("list_custom_tools");
 const capturePreset = callable<[appid: number, preset: string], { ok: boolean; error?: string; count?: number }>(
@@ -685,25 +689,30 @@ function Content() {
   // still: the game's page may have changed (the order is still for its own game), but not its priority or FPS target
   const still = (goal: PresetKey, fps: number | null) => () =>
     onScreen.appid !== appid || (onScreen.preset === goal && onScreen.fps === fps && !onScreen.draft);
-  const powerDeps = (asked: O.Asked): O.PowerDeps => ({
+  const powerDeps = (asked: O.Asked): O.PowerDeps => {
+    let native = false; // whose it was written to: read back from the same, never from whoever is there afterwards
+    return {
     write: async (id, w, fps) => {
       const now = await pdcTdp(id); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
+      native = !!now.native;
       if (!now.running && !now.native) {
         return (await setTdpPending(id, now.key, w, fps, asked)) === false ? false : "later";
       }
-      if (!(fps ? await pdcWriteAuto(now.key, fps, w) : await pdcWriteTdp(now.key, w, asked))) return false;
-      await setTdpPending(id, null, null).catch(() => {}); // an older one that waited: this is what's wanted
+      const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async () =>
+        native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w) : await pdcWriteTdp(now.key, w));
+      if (!took) return false;
       return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
     },
     read: async (id) => {
       const now = await pdcTdp(id);
-      if (!now) return null;
+      if (!now || !!now.native !== native) return null;
       if (now.native) return { watts: now.held ?? null, fps: null, waiting: !!now.waiting };
       return now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
     },
     sleep: pause,
-  });
+    };
+  };
   const sayResult = (rs: O.Result[], game: string) => {
     const said = O.say(rs).map((s) =>
       t(s.key as any, { game, parts: partList(s.parts), why: s.why === "result.changed" ? t("result.changed") : s.why || partList(s.parts) }) +
@@ -725,7 +734,7 @@ function Content() {
         setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked), still: still(preset, recFps),
         limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
       }, {
-        appid, goal: preset, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
+        appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
         graphics: !!info.can_apply_graphics && nChanged > 0,
         power: tdpTodo && recTdp ? { watts: recTdp, fps: useAuto ? recFps : null } : null,
         fps: capOk ? recFps : null,
@@ -2776,17 +2785,25 @@ const CSS = UPDATE_CSS + `
 
 async function pushPendingTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
-  const e = await O.pushWaiting({
+  const r = await O.pushWaiting({
     waiting: async (id) => (await getTdpPending())[String(id)] ?? null, // (one accepted for another priority isn't there)
-    write: (w) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts)),
-    done: (id) => setTdpPending(id, null, null),
+    here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
+    write: (w) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts)),
+    read: async (id) => {
+      const now = await pdcTdp(id);
+      return !now || now.native ? null : now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
+    },
+    done: tdpPendingDone,
     sleep: pause,
   }, appid);
-  if (!e) return;
+  if (!r) return;
+  const { w, result } = r, game = appName(appid), parts = partList(["power"]);
   toaster.toast({
     title: "SweetSpot",
-    body: t("toast.tdp.pushed", { game: appName(appid), what: e.fps ? t("tdp.what.auto", { fps: e.fps }) : `${e.watts} W` }),
+    body: result.state === "applied"
+      ? t("toast.tdp.pushed", { game, what: w.fps ? t("tdp.what.auto", { fps: w.fps }) : `${w.watts} W` })
+      : `${game}: ${t(result.state === "failed" ? "caps.line.notApplied" : "result.unconfirmed", { parts })}`,
     icon: <AllyIcon size={28} />,
   } as any);
 }
