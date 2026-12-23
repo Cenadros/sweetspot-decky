@@ -4772,6 +4772,74 @@ async def graphics_flow(p, a, f, spec, files, profile):
         await p.set_override(a, g, "Video/FrameGeneration", "1")
         X["edited"] = [str(c["value"]) for c in m._load_profile(a)["presets"][g]["files"] if "Frame" in c["key"]]
         profile.write_text(kept)
+        # an option that comes with it: read though it isn't written, and never brought in by what was learned
+        menu, me = {"1": "Quality", "4": "FSR 3 + Frame Generation"}, m.device.detect()["id"]
+        K, twin = "Graphics/Upscaler", "Graphics/UpscalerCopy"
+        cap = {**spec, "keys": ["Video/ShadowQuality", K, twin]}
+
+        def option(v, extra=(), other=None):
+            up = lambda x: {"file": spec["file"], "format": "ini", "key": K, "value": x, "label": "Upscaler", "options": menu}
+            shadow = files("2", "2", "2", "1")[:1]
+            profile.write_text(json.dumps({"appid": a, "device": me, "provenance": {"source": "bundled"}, "adapter_verified": True, "capture": cap, "presets": {
+                g: {"target_fps": 45, "tdp_w": 14, "files": [*shadow, up(v), *extra]}, **({"bateria": {"files": [*shadow, up(other)]}} if other else {})}}))
+
+        def opened(v, more=""):
+            reset(f"[Video]\nResolutionWidth=1920\nResolutionHeight=1080\nShadowQuality=3\n[Graphics]\nUpscaler={v}\n{more}")
+
+        async def twice():
+            m._set_last(a, fps_target=45)
+            w = m._power_part(a, g, "steamos-manager")["value"]
+            m._set_last(a, steam={"watts": w, "fps": 45}, fps_cap=45)
+            m.NATIVE_TDP.write_text(json.dumps({str(a): w}))
+            p._power_read = lambda w=w: {"current": w, "min": 3, "max": 35}
+            for _ in range(2):
+                fake_session(p, a, 45, 44, 50, 13)
+                rec = await close(p, a)
+            t_ = m._tune_get(a, g)
+            ev = (await p.game_status(a))["eval"]["perf"]
+            return [rec["ev"]["fps"]["why"], ev["verdict"], ev["evidence"], len(t_.get("votes") or []), bool(t_.get("gfx") or t_.get("watts")), len(m._proofs().get(str(a)) or {})]
+        O = out["option"] = {}
+        for name, v, other in (("only_entry", "4", None), ("another_says_it", "4", "1")):
+            option(v, other=other)
+            opened("4")
+            pr = m._load_profile(a)["presets"][g]
+            r_ = await p.apply_graphics(a, g)
+            O[name] = [m._fg_now(a), m._fg_now(a, m._load_profile(a)), [c["key"] for c in pr["files"] if c["key"] == K], r_.get("ok"), m.GETTERS["ini"](f.read_text(), K), await twice()]
+        option("1")
+        opened("1")
+        O["without_it"] = [m._fg_now(a), (await p.apply_graphics(a, g)).get("ok"), await twice()]
+        ctx, there = m._tune_ctx(a, g), {"place": [me, "own", None], "at": 1}
+        learned = {"gfx": {K: 4}, "new": [K], "dir": "up", "raised": [K], **there}
+        copy = {"file": spec["file"], "format": "ini", "key": twin, "value": "1", "label": "Upscaler"}
+        for name, tune, extra in (
+                ("own", {m._tune_key(g, 45, ctx): learned}, ()), ("elsewhere", {m._tune_key(g, 45, ["external", *ctx[1:]]): learned}, ()), ("higher", {m._tune_key(g, 60, ctx): learned}, ()),
+                ("older", {f"{g}@45": {"gfx": {K: 4}}}, ()), ("mirrors", {m._tune_key(g, 45, ctx): {**learned, "gfx": {K: 4, twin: 4, "Video/ShadowQuality": "1"}, "mirrors": {K: [twin]}}}, (copy,)),
+                ("only_the_copy", {m._tune_key(g, 45, ctx): {**learned, "gfx": {twin: 4, "Video/ShadowQuality": "1"}, "new": [twin]}}, ({**copy, "options": menu},))):
+            option("1", extra)
+            opened("1", "UpscalerCopy=1\n")
+            m._set_last(a, fps_target=45)
+            m.TUNE_FILE.write_text(json.dumps({**m._load_tune(), str(a): tune}))
+            raw = m.TUNE_FILE.read_bytes()
+            prof = m._load_profile(a)
+            ev = m._game_eval(a, "steamos-manager", False)
+            r_ = await p.apply_graphics(a, g, ev["proposal"][g]["parts"]["graphics"]["value"], {"goal": g, "target": 45})
+            got = f.read_text()
+            O[name] = {"asked": {c["key"]: str(c["value"]) for c in prof["presets"][g]["files"]}, "on": any(m._generates(c, prof["menus"]) for c in prof["presets"][g]["files"]), "offered": m._tune_get(a, g).get("new"),
+                       "wrote": [r_.get("ok"), *(m.GETTERS["ini"](got, k) for k in (K, twin, "Video/ShadowQuality"))], "fg": m._fg_now(a), "kept": m.TUNE_FILE.read_bytes() == raw}
+        # the player's own are theirs: set here, or captured, and learned besides
+        for name in ("edited", "captured"):
+            option("1")
+            opened("1")
+            m._set_last(a, fps_target=45)
+            if name == "edited":
+                await p.set_override(a, g, K, "4")
+            else:
+                (m.CAPTURES_DIR / f"{a}.json").write_text(json.dumps({g: {"files": [{"file": spec["file"], "format": "ini", "key": K, "value": "4", "label": "Upscaler"}], "captured_at": "2026-12-01"}}))
+            m.TUNE_FILE.write_text(json.dumps({**m._load_tune(), str(a): {m._tune_key(g, 45, ctx): {**learned, "gfx": {K: 1}}}}))
+            asked = [str(c["value"]) for c in m._load_profile(a)["presets"][g]["files"] if c["key"] == K]
+            r_ = await p.apply_graphics(a, g)
+            O[name] = [asked, r_.get("ok"), m.GETTERS["ini"](f.read_text(), K), m._fg_now(a)]
+        profile.write_text(kept)
         # the same setting twice, in either order and in two sections: played, and nothing concluded
         D = out["twice"] = {}
         for name, more in (("0_1", "FrameGeneration=0\nFrameGeneration=1\n"), ("1_0", "FrameGeneration=1\nFrameGeneration=0\n"), ("sections", "FrameGeneration=0\n[Render]\nFrameGeneration=1\n"),
