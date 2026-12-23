@@ -1317,6 +1317,7 @@ def the_optimal_column_is_what_optimize_writes():
         c, tag = dict(res["effective_column"]), f"{dev}/{var} "
         sizes = c.pop("sizes")
         full, X, Y, LX, LY = "1920×1080", "ResolutionSizeX", "ResolutionSizeY", "LastUserConfirmedResolutionSizeX", "LastUserConfirmedResolutionSizeY"
+        eq(sizes.pop("names"), ["1280×720", f"{full} / 1280×720", full, full, full, full, "1920×— / —×1080", "ResolutionPreset: 7"], tag + "names as games write them")
         eq({n: x["row"] for n, x in sizes.items()}, {
             "one_of_a_pair": [f"{full} / 1600×1080", full, True], "turned": ["1080×1920", full, True], "as_it_is": [full, full, False], "crossed": ["1920×720 / 1280×1080", full, True],
             "only_the_width": ["1280×—", "1920×—", True], "not_there": ["1920×—", full, True], "the_games_height": ["1280×720", "1920×720", True], "the_games_pair": ["1280×1080", full, True],

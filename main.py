@@ -1648,13 +1648,16 @@ def _is_render_scale(f: dict, label: str) -> bool:
 
 
 def _axis(f: dict) -> tuple:
-    """("x" | "y" | None, what it's the width or the height of): two keys of one file that only differ in that are one size. None: its
-    name doesn't say."""
-    name = re.sub(r"[\s_\-.]", "", discovery.key_name(f.get("format") or "", str(f["key"]))).lower()
-    m = re.search(r"width|height", name) or re.search(r"(?<=size)[xy]$|(?<=resolution)[xy]$|(?<=res)[xy]$", name)
-    if not m:
-        return None, name
-    return "x" if m[0] in ("width", "x") else "y", (f.get("file"), str(f["key"]).rpartition("/")[0] if f.get("format") == "ini" else "", name[:m.start()] + "#" + name[m.end():])
+    """("x" | "y" | None, what it's the width or the height of): two keys of one place that only differ in that are one size. None: its
+    name doesn't say. Unity's names carry a hash of their own, and the registry's a path: neither is part of the name."""
+    fmt, key = f.get("format") or "", str(f["key"])
+    own = (autoprofile._base_name(fmt, key) if fmt == "reg" else "") or discovery.key_name(fmt, key)
+    name = re.sub(r"[\s_\-.]", "", re.sub(r"_h\d+$", "", own)).lower()
+    place = (f.get("file"), key.rpartition("|" if fmt == "reg" else "/")[0] if fmt in ("ini", "reg") else "")
+    m = re.search(r"width|height|horizontal|vertical", name) or re.search(r"(?<=size)[xy]$|(?<=resolution)[xy]$|(?<=res)[xywh]$", name)
+    if m:
+        return "x" if m[0] in ("width", "horizontal", "x", "w") else "y", (*place, name[:m.start()] + "#" + name[m.end():])
+    return ("x", (*place, "defaultres#")) if name.endswith("defaultres") else (None, name)  # Valve's: its height is defaultresheight
 
 
 def _sizes_text(items: list, aside: list) -> tuple:

@@ -4709,6 +4709,14 @@ async def effective_column(p, FILES):
         await sized("no_axis_besides", {X: "1920", Y: "1080", "ResolutionIndex": "3"}, {X: "1920", Y: "1080", "ResolutionIndex": "5"})
         await sized("both_in_one", {"ScreenResolution": "1280x720"}, {"ScreenResolution": "1920x1080"})
         await sized("two_files", {X: "1920", Y: "1080"}, {X: "1920", Y: "1080"}, other=({X: "1280", Y: "720"}, {X: "1920", Y: "1080"}))
+        def pairs(fmt, *keys):
+            it = [({"file": "x", "format": fmt, "key": k, "value": v}, v) for k, v in keys]
+            return m._sizes_text(it, [])[0]
+        S["names"] = [pairs("reg", ("Software\\Heights\\Game|Screenmanager Resolution Width_h182942802", "1280"), ("Software\\Heights\\Game|Screenmanager Resolution Height_h2627697771", "720")),
+                      pairs("reg", ("Software\\A|ScreenWidth", "1920"), ("Software\\A|ScreenHeight", "1080"), ("Software\\B|ScreenWidth", "1280"), ("Software\\B|ScreenHeight", "720")),
+                      pairs("vdf", ("setting.defaultresheight", "1080"), ("setting.defaultres", "1920")), pairs("kv", ("res_w", "1920"), ("res_h", "1080")),
+                      pairs("kv", ("VerticalResolution", "1080"), ("HorizontalResolution", "1920")), pairs("json", ("video.resolution.width", "1920"), ("video.resolution.height", "1080")),
+                      pairs("json", ("a.width", "1920"), ("b.height", "1080")), pairs("kv", ("ResolutionPreset", "7"))]
         # automatic: no profile, words in an INI and a JSON's, and Unreal's groups said twice
         (dir_ / f"{a}.json").unlink()
         reset(text=TEXT)
