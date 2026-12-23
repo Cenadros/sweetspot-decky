@@ -20,6 +20,10 @@
   couldn't be seen isn't the target lost: it's said apart (`smoothness_unknown`), and it's no improvement either.
 - **The power limit doesn't move**: one, known at both ends, and the same. An Auto-TDP, one that waits, one the player moved, one nobody
   set or one that can't be read may be measured, and proves nothing of the graphics (`power_not_fixed`).
+- **Nothing changed while it was played**, by what was noted at both ends and in between, and not by its verdict, that may have been
+  worked out later (`not_the_same_throughout`). It stays as a measurement.
+- **No session is on both sides**, nor does one name say two things: then nothing is concluded from any of them
+  (`session_on_both_sides`, `identity_conflict`).
 - **One session is one observation**, by its own identity: given twice, or looked at again with something noted on it, it counts once,
   and concluding from the same ones again isn't another try.
 - **At the FPS limit** the FPS say nothing: watts do, and without them it's unclear. The battery's drain is never watts.

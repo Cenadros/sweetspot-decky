@@ -409,7 +409,8 @@ def one_session_is_one_observation():
     x = G.compare([a[0]] * 2, [b[0]] * 2)
     eq([x["state"], x["reference"], x["candidate"], x["left_out"]], ["need_more", 1, 1, 2])
     eq(G.compare([a[0], {**a[0], "ev": {"seen": "again"}}], b)["reference"], 1, "read again with something noted on it, it's that one")
-    eq(G.compare([{**r, "sid": "same"} for r in a[:2]], b)["reference"], 1, "by its own identity, if it brings it")
+    eq(G.compare([{**a[0], "sid": 0}, {**a[0], "sid": 0, "ev": 1}], b)["reference"], 1, "by its own identity, if it brings it")
+    eq(G.compare([{**a[0], "sid": 0}, {**a[0], "sid": 1}], b)["reference"], 1, "two names for the very same one")
     eq(G.compare(a[:2], b[:2])["state"], "better")
     eq(G.compare([{**a[0], "at": "2026-12-01 10:00"}, {**a[0], "at": "2026-12-02 10:00"}], b)["state"], "better", "two that went exactly the same are two")
     bare = [{k: v for k, v in r.items() if k != "at"} for r in (a[0], a[0], a[1])]
@@ -421,6 +422,56 @@ def one_session_is_one_observation():
     eq([s["tries"] for s in notes[G.key_of(ctx)]["keys"][R].values()], [1])
     other = {**res, "ids": [["x"], ["y"]]}
     eq([s["tries"] for s in G.conclude(notes, exp, other, ctx)[G.key_of(ctx)]["keys"][R].values()], [2])
+
+
+@test
+def a_session_isnt_on_both_sides_nor_two_things():
+    def sides(**k):
+        return play(TOP, 2, GAME, scene="lake", **k), play({**TOP, S: "2"}, 2, GAME, base=55, scene="lake")
+    a, b = sides()
+    eq([G.compare(a, b)[k] for k in ("state", "confidence")], ["better", "strong"])
+    named = [[{**r, "sid": i} for i, r in enumerate(s)] for s in (a, b)]
+    x = G.compare(*named)
+    eq([x["state"], x["why"], "confidence" in x], ["incomparable", "session_on_both_sides", False], "0 and 1 on each side aren't four sessions")
+    eq(G.compare([{**r, "sid": f"a{i}"} for i, r in enumerate(a)], [{**r, "sid": f"b{i}"} for i, r in enumerate(b)])["state"], "better")
+    eq(G.compare(named[0], [named[1][0], b[1]])["why"], "session_on_both_sides", "one is enough")
+    copy = {**a[0], "sid": "another", "ctx0": b[0]["ctx0"], "ctx1": b[0]["ctx1"]}
+    eq(G.compare(a, [copy, b[1]])["why"], "session_on_both_sides", "with another name and other graphics, it was still played then")
+    eq(G.compare([{**r, "sid": "same"} for r in a], b)["why"], "identity_conflict", "one name, two sessions")
+    eq(G.compare(a, [*b, {**b[0], "ctx1": {**b[0]["ctx1"], "plugged": True}}])["why"], "identity_conflict", "nor two stories of one")
+    ctx = G.context(a[0])
+    eq(G.conclude({}, G.propose(ROWS[:1], TOP, {}, ctx), x, ctx), {}, "nothing's remembered of it")
+
+
+@test
+def what_changed_while_playing_proves_nothing_whatever_its_verdict():
+    ctx = G.context(play(TOP, 1, GAME)[0])
+    exp = G.propose(ROWS[:1], TOP, {}, ctx)
+    power = {"source": "helper", "limit": 15, "auto": False}
+    for name, change in {"gfx": lambda a: {"gfx": a["gfx"]}, "target": lambda a: {"target": 30}, "fps_limit": lambda a: {"fps_limit": {"value": 30}}, "power": lambda a: {"power": power},
+                         "goal": lambda a: {"goal": "calidad"}, "version": lambda a: {"version": "2"}, "where": lambda a: {"where": {**a["where"], "screen": "external"}}, "fg": lambda a: {"fg": "off"}}.items():
+        for perf in ("none", "saved"):
+            for side in (0, 1):
+                s = [play(TOP, 2, GAME, scene="lake"), play(exp["values"], 2, GAME, base=55, scene="lake")]
+                other = s[1 - side][0]["ctx0"]
+                for r in s[side]:
+                    if perf == "none":
+                        r.pop("perf")
+                    r["ctx1"] = {**r["ctx0"], **change(other)}
+                x = G.compare(*s)
+                eq([x["state"], "confidence" in x], ["incomparable", False], f"{name}, {perf}, {side}: {x['why']}")
+                eq(G.conclude({}, exp, x, ctx), {}, name)
+                assert s[side][0]["fps"] and G.after(exp, x, TOP)["do"] == "wait", name  # what it measured stays there
+    a, b = play(TOP, 2, GAME, scene="lake"), play(exp["values"], 2, GAME, base=55, scene="lake")
+    for k, v in {"varied": ["fps_limit"], "mixed": True, "lost": ["screen"], "target": 30, "goal": "calidad"}.items():
+        eq(G.compare(a, [{**r, k: v} for r in b])["state"], "incomparable", k)
+    eq(G.compare(a, [{k: v for k, v in r.items() if k != "ctx1"} for r in b])["state"], "incomparable", "with no note of how it ended")
+    old = [[{k: v for k, v in r.items() if k != "perf"} for r in s] for s in (a, b)]
+    eq(G.compare(*old)["state"], "better", "an old one that didn't change is as good as it was")
+    # one that changed doesn't spoil the ones that didn't
+    c = play(exp["values"], 1, GAME, base=55, scene="lake", i0=4)[0]
+    x = G.compare(a, [*b, {**c, "ctx1": {**c["ctx1"], "target": 30}}])
+    eq([x["state"], x["left_out"], x["sessions"]], ["better", 1, [2, 2]])
 
 
 @test

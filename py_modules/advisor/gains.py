@@ -104,19 +104,59 @@ def power_fixed(rec: dict) -> bool:
                for p in ends) and ends[0]["limit"] == ends[1]["limit"]
 
 
+def names_of(rec: dict) -> list:
+    """Every name a session goes by: the one it was given, and what tells it from any other (evidence.sid: when, how long, its
+    figures); all it says, if it has neither."""
+    out = [str(rec["sid"])] if rec.get("sid") not in (None, "") else []
+    if rec.get("at"):
+        out.append(evidence.sid(rec))
+    return out or [json.dumps(rec, sort_keys=True, default=str)]
+
+
 def id_of(rec: dict) -> str:
-    """Which session it is: its own identity (evidence.sid), or all it says if it has no date to tell it by."""
-    return str(rec["sid"]) if rec.get("sid") else evidence.sid(rec) if rec.get("at") else json.dumps(rec, sort_keys=True, default=str)
+    return names_of(rec)[0]
+
+
+# what a session says of how it went and what it was played with: two with one name have to say the same (a note on it is no matter)
+SAID = ("at", "min", "fps", "w", "temp", "target", "build", "mixed", "varied", "lost", "power_user", "trial", "ctx0", "ctx1", "perf")
+
+
+def _clash(ref: list, cand: list) -> str | None:
+    """Why these can't be told to be different sessions: one's on both sides, or one name says two things."""
+    a, b = ({n for r in s for n in names_of(r)} for s in (ref, cand))
+    if a & b:
+        return "session_on_both_sides"
+    said: dict = {}
+    for r in [*ref, *cand]:
+        me = json.dumps([r.get(k) for k in SAID], sort_keys=True, default=str)
+        if any(said.setdefault(n, me) != me for n in names_of(r)):
+            return "identity_conflict"
+    return None
+
+
+def unstable(rec: dict) -> str | None:
+    """Why a session wasn't played with one same thing from start to end, from what was noted as it was played and not from its verdict,
+    that may have been worked out later or saved without it: evidence.perf_block (what changed, or frames the game didn't draw), or what
+    it says of itself isn't what it was played with."""
+    why = evidence.perf_block(rec)
+    if why:
+        return why
+    c = rec.get("ctx0") or {}
+    p = rec.get("perf") if isinstance(rec.get("perf"), dict) else {}
+    if any(x is not None and x != c.get("target") for x in (rec.get("target"), p.get("target"))) or rec.get("goal") not in (None, c.get("goal")):
+        return "changed:target"
+    return None
 
 
 def _usable(side: list) -> tuple:
     """(the sessions that may be compared, each once; why the others may not)."""
     out, why, been = [], None, set()
     for r in side:
-        w = "context_unknown" if context(r) is None else "no_verdict" if performance.verdict(r)["state"] == "unknown" else "power_not_fixed" if not power_fixed(r) else None
+        w = "context_unknown" if context(r) is None else "not_the_same_throughout" if unstable(r) else "power_not_fixed" if not power_fixed(r) \
+            else "no_verdict" if performance.verdict(r)["state"] == "unknown" else None
         why = why or w
-        if not w and id_of(r) not in been:
-            been.add(id_of(r))
+        if not w and not been & set(names_of(r)):
+            been.update(names_of(r))
             out.append(r)
     return out, why
 
@@ -132,7 +172,8 @@ def _apart(side: list, mid: float, n: float) -> bool:
 
 
 def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
-    """A candidate's sessions against the reference's, oldest first; each side played with one set of graphics, and not the same.
+    """A candidate's sessions against the reference's, oldest first: different sessions, each played from start to end with one same
+    thing; each side with one set of graphics, and not the same.
     prints: the two they should be, when they're known.
     → {"state": "need_more" ("reference", "candidate": how many of each), "incomparable", "better", "worse", "same" or "unclear";
     "why"; "left_out": sessions that say nothing, or said it already; "ids": the ones it's concluded from; "confidence": "strong" (all in one same scene, told by the player, and its resolution
@@ -142,6 +183,8 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     it less than every one of the reference, whatever else it gives is no improvement ("target_lost"; or "smoothness_unknown", if nobody could see how smooth it was); if only some, it asks again. Worse: it loses FPS or lows, or takes more watts for nothing.
     By itself, holding it or not is no change when nothing moved more than the noise."""
     given = len(ref) + len(cand)
+    if (why := _clash(ref, cand)):
+        return {"state": "incomparable", "why": why, "left_out": given}
     (ref, no_a), (cand, no_b) = _usable(ref), _usable(cand)
     left = {"left_out": given - len(ref) - len(cand)}
     if no_a and not ref or no_b and not cand:
