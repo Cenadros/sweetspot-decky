@@ -9,7 +9,7 @@ them, and only used to tell whether a session that fell short had used what it w
 from . import evidence, gains, identity, performance, proofs
 
 AGREE = 2  # sessions in a row that say the same, for a limit to be known
-MOST = 3   # sessions of one limit, before it's left as unclear
+MOST = 5   # the last sessions of one limit that are looked at when those don't agree: no more are asked for
 OURS = ("steam", "helper")  # who sets it when SweetSpot may propose another
 GOOD, BAD = ("holds", "held_once"), ("fails", "failed_once")
 
@@ -49,6 +49,9 @@ def why_not(rec: dict) -> str | None:
         return "changed_while_played"
     if evidence.same_config(rec) is None:
         return "context_unknown"
+    ok, why = evidence.fps_ok(rec)
+    if not ok:
+        return why  # too short, too few readings, cut by its menus: what learning doesn't take either
     return "no_verdict" if performance.verdict(rec)["state"] == "unknown" else None
 
 
@@ -63,20 +66,25 @@ def _drew(rec: dict):
 
 
 def _level(limit, recs: list, top) -> dict:
-    """What's known of one limit, from its sessions, oldest first. state: "holds" | "fails" (the last two say so), "held_once" | "failed_once"
-    (there's only one), "mixed" (the last two don't agree), "unclear" (nor after MOST), "smoothness_unknown" (it got there, and nobody could see
+    """What's known of one limit, from its sessions, oldest first. state: "holds" | "fails" (the last two say so; or they don't agree, and
+    the odd one was before and the rest are clearly more), "held_once" | "failed_once" (there's only one), "mixed" (the last one says something else than the
+    rest: one more settles it), "unclear" (nor after MOST), "smoothness_unknown" (it got there, and nobody could see
     how smoothly: it neither holds nor fails)."""
     seen = [(r, performance.verdict(r)["state"]) for r in recs]
     said = [(r, s == "met") for r, s in seen if s != "reached"]
     last = [ok for _, ok in said[-AGREE:]]
+    near = [ok for _, ok in said[-MOST:]]
+    more = 2 * sum(near) - len(near)  # how many more held than fell short, of the last ones
     if not last:
         state = "smoothness_unknown"
     elif len(last) < AGREE:
         state = "held_once" if last[0] else "failed_once"
     elif len(set(last)) == 1:
         state = "holds" if last[0] else "fails"
+    elif abs(more) >= 2 and (more > 0) == last[-1]:
+        state = "holds" if last[-1] else "fails"  # one odd session doesn't undo what many proved, once the next one says as they did
     else:
-        state = "mixed" if len(said) < MOST else "unclear"
+        state = "mixed" if len(said) < MOST or abs(more) >= 2 else "unclear"
     drew = sorted(w for w in map(_drew, recs) if w is not None)
     short = next((r for r, ok in reversed(said) if not ok), None)
     return {"limit": limit, "state": state, "sessions": len(recs), "met": sum(ok for _, ok in said), "missed": sum(not ok for _, ok in said),
@@ -103,10 +111,11 @@ def _hold(now: dict, steps: list) -> str | None:
 def search(rows: list, steps: list, now: dict, context: list | None = None) -> dict:
     """What's known, and what would be worth playing next. rows: one game's sessions, oldest first. steps: the limits the console takes, as
     irregular as they are (steps_of, if it only says a range). now: {"limit", "source", "auto", "pending", "manual": the player set it}, as
-    it is at the moment. context: how it would be played now (evidence.same_config); if it isn't given, as in the last session that says something.
+    it is at the moment. context: how it would be played now (evidence.same_config); if it isn't given, as in the last session that says
+    something with the power in the same hands as now.
     → {"state":
          "nothing"        no session says anything of a limit, played this way
-         "contradiction"  a limit held and a higher one didn't: nothing is concluded till one is seen again
+         "contradiction"  a limit held and a higher one didn't, and none above both holds: nothing is concluded till one is seen again
          "short"          the limits played fell short, and none above them is known to hold
          "out_of_reach"   the most it takes falls short too
          "unconfirmed"    none is known to hold for sure yet
@@ -129,11 +138,13 @@ def search(rows: list, steps: list, now: dict, context: list | None = None) -> d
             out(why)
         else:
             fit.append(r)
-    context = context or (evidence.same_config(fit[-1]) if fit else None)
+    if context is None:
+        hands = (now or {}).get("source")
+        context = next((c for c in map(evidence.same_config, reversed(fit)) if hands is None or c[evidence.PLUG + 1] == hands), None)
     by: dict = {}
     for r in fit:
         cfg = evidence.same_config(r)
-        if not _alike(cfg, context):
+        if context is None or not _alike(cfg, context):
             out("another_context")
         elif steps and cfg[evidence.WATTS] not in steps:
             out("not_a_step")
@@ -144,20 +155,21 @@ def search(rows: list, steps: list, now: dict, context: list | None = None) -> d
     res = {"state": "nothing", "limits": list(levels.values()), "lowest_measured": None, "lowest_stable": None, "highest_failed": None, "recommend": None, "next": None, "why": None,
            "blocked": _hold(now or {}, steps), "left_out": left}
     if levels:
-        _conclude(res, levels, steps, now or {}, evidence.certain(context))
+        _conclude(res, levels, steps, now or {}, None if evidence.certain(context) and context[evidence.WATTS + 1] == "confirmed" else "resolution_unknown" if not evidence.certain(context) else "graphics_unknown")
     if res["blocked"]:
         res.update(recommend=None, next=None, why=None)
     return res
 
 
-def _conclude(res: dict, levels: dict, steps: list, now: dict, certain: bool):
+def _conclude(res: dict, levels: dict, steps: list, now: dict, unsure: str | None):
     def those(*states) -> list:
         return [k for k, v in levels.items() if v["state"] in states]
 
     def ask(limit, why):
         res["next"] = {"limit": limit, "why": why}
     good, bad = those(*GOOD), those(*BAD, "mixed", "unclear")
-    if good and bad and min(good) < max(bad):
+    odd = bool(good and bad) and min(good) < max(bad)
+    if odd and not any(k > max(bad) for k in those("holds")):
         # less was enough and more wasn't: the one with fewer sessions is seen again, and the higher one if they're even
         pair = [min(good), max(bad)]
         res["state"] = "contradiction"
@@ -167,29 +179,33 @@ def _conclude(res: dict, levels: dict, steps: list, now: dict, certain: bool):
         else:
             res["why"] = "unclear"
         return
-    # (from here on, whatever holds is above whatever doesn't)
-    holds, fell = those("holds"), max(those(*BAD, "unclear"), default=None)
+    fell = max(those(*BAD, "unclear"), default=None)
+    holds = [k for k in those("holds") if not odd or k > max(bad)]  # (above whatever doesn't: what's said further down doesn't undo it)
     res["highest_failed"] = max(those("fails"), default=None)
     if holds:
         low = min(holds)
         under = [s for s in steps if s < low]
         res.update(state="measured", lowest_measured=low, recommend=low)
-        if under and levels.get(under[-1], {}).get("state") == "fails":
+        below = levels.get(under[-1], {}).get("state") if under else None
+        if below == "fails" and odd:
+            res["why"] = "contradiction"  # and further down it seemed to be enough: it isn't told to be the least
+        elif below == "fails":
             res.update(state="stable", lowest_stable=low, why="found")
         elif steps and not under:
             res["why"] = "hardware_min"
         elif under and under[-1] == fell:
             res["why"] = "fell_short_below"  # once, or not clearly: it isn't sent back there only to be sure
+        elif below in ("held_once", "mixed") and now.get("limit") == under[-1]:
+            ask(under[-1], "confirm")  # it's there already: it isn't sent up to come down again
         elif now.get("limit") != low:
             res["why"] = "not_there_now"  # first, to be where it's known to hold
-        elif not certain:
-            res["why"] = "resolution_unknown"  # nobody knows whether they were all drawn alike: no margin is spent on it
+        elif unsure:
+            res["why"] = unsure  # nobody knows whether they were all drawn alike: no margin is spent on it
         elif under:
-            state = levels.get(under[-1], {}).get("state")
-            if state == "smoothness_unknown":
-                res["why"] = state
+            if below == "smoothness_unknown":
+                res["why"] = below
             else:
-                ask(under[-1], "confirm" if state in ("held_once", "mixed") else "lower")
+                ask(under[-1], "confirm" if below in ("held_once", "mixed") else "lower")
         return
     doubt = [k for k in those("held_once", "mixed") if fell is None or k > fell]
     if doubt:
@@ -199,12 +215,12 @@ def _conclude(res: dict, levels: dict, steps: list, now: dict, certain: bool):
     if fell is None:
         res.update(state="unconfirmed", why="smoothness_unknown")
         return
-    if levels[fell]["state"] == "failed_once" and now.get("limit") == fell:
-        res["state"] = "unconfirmed"
-        ask(fell, "confirm")  # it's where it's played anyway: two that agree, as for anything else
-        return
-    res["state"] = "short"
     above = [s for s in steps if s > fell]
+    if levels[fell]["state"] == "failed_once" and (now.get("limit") == fell or not above):
+        res["state"] = "unconfirmed"
+        ask(fell, "confirm")  # two that agree, as for anything else: where it's played anyway, or at the most it takes
+        return
+    res["state"] = "short" if levels[fell]["state"] != "failed_once" else "unconfirmed"
     if steps and not above:
         res.update(state="out_of_reach", why="hardware_max")
     elif above and levels.get(above[0], {}).get("state") == "smoothness_unknown":

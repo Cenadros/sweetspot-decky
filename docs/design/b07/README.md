@@ -18,15 +18,16 @@ sessions: trying limits while playing isn't here.
 
 | | |
 |---|---|
-| holds, falls short | its last two sessions say so |
+| holds, falls short | its last two sessions say so. An odd one before that is made up for if the last five say clearly the other thing |
 | held once, fell short once | there's only one |
-| mixed, unclear | the last two don't agree; nor after three |
+| mixed | the last one says something else than the rest: it's seen again, and an odd one alone undoes nothing nor asks for more watts |
+| unclear | nor after five |
 
 | State | |
 |---|---|
 | stable | it holds, and the step right under it falls short: **the lowest stable** |
 | measured | it holds, and under it nobody knows, or it fell short only once: **the lowest measured**, and no more than that |
-| contradiction | less was enough and more wasn't: one of them is seen again, and nothing is concluded till then |
+| contradiction | less was enough and more wasn't, and nothing above both holds: one of them is seen again, and nothing is concluded till then |
 | short, out of reach | those played fall short; so does the most the console takes |
 | unconfirmed | nothing holds for sure yet |
 
@@ -34,17 +35,22 @@ At the least the console takes there's nothing under it to try: it's the lowest 
 
 ## What would be played next
 
-One step at a time, among the limits the console takes, as irregular as they are.
+Among the limits the console takes, as irregular as they are. Down or up, one step at a time; only seeing again one already played may be
+further away.
 
-- **Down** only from a limit that holds, being at it, and with the resolution known.
+- **Down** only from a limit that holds, being at it, and with the resolution and the graphics known. If the one under it held once and it's
+  there, it's seen again there.
 - **Up** only if the sessions that fell short had drawn what they were allowed. If not, or if nobody knows, more watts aren't proposed.
 - Nobody is sent back to a limit that fell short only to be surer of it: with 17 W holding and 15 W short once, it stays at 17, as measured.
+  **It costs watts**: in 60 made-up games where one session in ten goes the other way, none ended under what was needed, and 26 ended two
+  steps or more above.
 - **In other hands, nothing**: an Auto-TDP, Power Control, a limit the player set, no way to set it, or no known steps. What's known is
   told all the same.
 
 ## Hypotheses, for block 09
 
-Two sessions that agree, and three before it's left as unclear.
+Two sessions that agree, and five before it's left as unclear. That a session that fell short having drawn less than it was allowed still
+counts for the limit under the lowest stable: its cause is told.
 
 ## Not here
 
