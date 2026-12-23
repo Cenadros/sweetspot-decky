@@ -1,6 +1,6 @@
 # Block 06, step 3 · The screens of a graphics test
 
-**Status: a design, with the owner's provisional decisions of Dec 23 in it. Nothing here is built, and nothing is connected.** Static mock-ups with made-up games (Hollow Lands,
+**Status: a design, with the provisional design decisions of Dec 23 in it: open to change, and not a final approval. Nothing here is built, and nothing is connected.** Static mock-ups with made-up games (Hollow Lands,
 Night Watch, Nimbus Run, Lumen Drift), in the panel's Spanish; the longest ones in English too. They show what `experiment.py`, `gains.py`
 and `identity.py`, in main and unconnected, already work out. [INTEGRATION.md](INTEGRATION.md) says how they'd be connected.
 
@@ -200,7 +200,8 @@ Both would ask the player for sessions, and each needs still what the other move
    - the same change isn't offered again there. Another session that says the same isn't news; another version, objective or context is. **The
      power limit alone doesn't count as another context for this**, and neither does the charger, unless its own two sessions say what the
      others didn't: another cause, or the target held and now not;
-   - it only takes that change away: the next one worth trying may still be proposed;
+   - a step of a setting turned down takes away that way of that setting from where it is, whatever its size: a smaller one right after would be
+     insisting. **Nothing else**: the next one worth trying may still be proposed;
    - nothing is offered that goes back to a combination of graphics and limit already left behind there, but for getting back what held;
    - so a new limit doesn't bring back a test already ended, though `gains.key_of` includes it and 06 would take it for unknown.
 
@@ -221,8 +222,9 @@ with is the same: the same keys, **mirrors included**, and the same value in eac
 the test's, and "Aplicarlo sin comparar…" is the second button, with its own confirmation (29).
 
 If they don't coincide (two steps against one, a mirror the player fixed, another setting), they aren't told as one. Only one is shown, by 3 above,
-and its button writes exactly what it says. When they lower the same setting by different amounts, today's is shown, as it is now, and no test is
-offered beside it. "Aplicarlo sin comparar" is only there if that change is the only thing Optimize would write.
+and its button writes exactly what it says. When they lower the same setting by different amounts, only today's is shown, to get
+the performance back: with the values the file would really end up with, what the player fixed left alone, and the keys that go with it. A test of
+another step isn't offered as if it were the same. "Aplicarlo sin comparar" is only there if that change is the only thing Optimize would write.
 
 **Today's step can't be written down before the player answers.** `_learn_from` puts it in what's learned as soon as the two sessions agree, and
 `_apply_tune` makes it the priority's own value: the panel would show it as pending, Optimize would write it, "Ahora no" would turn nothing down,
@@ -270,7 +272,9 @@ and with High back on the file the game wouldn't be at its priority's. So, conne
 INTEGRATION's table of states (`playing`, `kept`, `back`…) was written before the module. The ones there are: `offered`, `accepted`, `applied`,
 `ended`, with `paused` and `end.why` besides.
 
-## Decided by the owner (Dec 23, provisional)
+## Provisional design decisions (Dec 23)
+
+Taken under delegated supervision of the design. They hold for the simulation and these screens, and may change.
 
 1. **It ends with 2 before and 3 after** if there's no strong conclusion sooner. Without a confirmed place the third is needed though the two agree.
    The 14 days with no progress stay as the most it waits.
@@ -282,7 +286,7 @@ INTEGRATION's table of states (`playing`, `kept`, `back`…) was written before 
 
 ## Blind reviews
 
-**Of the first drawings**, before the owner's decisions:
+**Of the first drawings**, before these decisions:
 
 - **A new player with a pad**, who only saw the pictures. Understood the way through and the difference between a hint and a confirmed result.
   Changed: two texts that contradicted each other on whether a session with a "no" counts; "Volver" meaning both leaving and going back; the first focus
@@ -294,7 +298,7 @@ INTEGRATION's table of states (`playing`, `kept`, `back`…) was written before 
   looked for; the two blocks taking turns for ever; figures in 02 that aren't kept; the reason for 12; a session of 3 minutes, that isn't noted;
   and the screens that were missing (25, 26, 27).
 
-**After the owner's decisions**, the same two:
+**After the provisional decisions**, the same two:
 
 - **The player**: no first focus changes anything, and the figures agree. Changed: 03 and 04 say «Atrás», for looking isn't turning it down; where
   "Pruebas de este juego" is; what Restore undoes; how to go on in 28; "frena mis consejos", that said little; whether 60 is held, in words, in 13,
