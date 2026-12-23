@@ -88,6 +88,9 @@ def only_whole_sessions_are_whole():
         eq(I.whole(row(id=bad)), False, f"a damaged identity isn't an older record's, that has none: {bad}")
         eq(I.proving([row("2026-12-23 10:00", id=bad), row("2026-12-23 12:00", id=bad)]), [], str(bad))
     eq(I.proving([row("2026-12-23 10:00"), row("2026-12-23 12:00")]), [0, 1], "older ones, with none")
+    for at in (None, "", "x", 5, "2026-13-40 10:00", "2026-12-23", {}, "2026-1-2 3:04"):
+        eq([I.whole(row(at)), I.proving([row(at)])], [False, []], f"nor identity nor date: {at}")
+    eq(I.proving([{"fps": 60}, {"fps": 50}]), [])
     eq([I.whole(row(id={"sid": "x", "launch": None, "part": n, "doubt": None})) for n in (1, 2)], [True, False], "a part is a part, though its doubt was lost")
 
 
@@ -240,13 +243,14 @@ def names_that_matter():
           "r.ScreenPercentage r.Nanite r.Streaming.PoolSize setting.gpu_level setting.cpu_level setting.mem_level setting.csm_enabled r_multiSamples r_mode RayReconstruction UseDX12 " \
           "FieldOfView MaxDynamicDecals NPCCount FSRVersion DLSSVersion UpscalerVersion CompositionQuality AverageLuminanceQuality " \
           "LastUserConfirmedResolutionSizeX PlayerShadowQuality ScreenPositionQuality InputResolutionScale"
-    no = "MusicVolume Language MouseSensitivity SubtitleSize HUDScale WindowPosX LastPlayed BenchmarkAverageFPS Audio/Enabled ParticleEffectsVolume PlayerName SaveVersion"
+    no = "MusicVolume Language MouseSensitivity SubtitleSize HUDScale WindowPosX LastPlayed BenchmarkAverageFPS Audio/Enabled ParticleEffectsVolume PlayerName SaveVersion ConfigVersion SettingsFileVersion"
     eq([n for n in yes.split() if not I.matters(n)], [])
     eq([n for n in no.split() if I.matters(n) is not False], [])
     eq([I.matters(n) for n in ("Tweak", "Other/Enabled")], [None, None])
     both = "FogVolumeEnabled KeyLightShadows PowerSaveMode BatterySave ColorPrecision ColorDepth FogVolumeQuality LightVolumeResolution VolumeTextureQuality LastProbeUpdate FogVolume EnableLightVolume ShadowVolume " \
            "MonitorHz MonitorFrequency AdapterIndex GpuAdapter MonitorIndex MonitorName AdapterName LastAdapter LastGPU GPUVendorName DriverVersion DisplayName RefreshHz UI/MonitorHz " \
-           "Save/AdapterIndex BenchmarkGPU MonitorVolume LastDeviceName LastFrameRate PlayerCount ColorSpace PlayerDrawDistance UI/LightProbe"
+           "Save/AdapterIndex BenchmarkGPU MonitorVolume LastDeviceName LastFrameRate PlayerCount ColorSpace PlayerDrawDistance UI/LightProbe " \
+           "DirectXVersion D3DVersion DXVersion OpenGLVersion RHIVersion FeatureLevelVersion LastAPIName Version EngineVersion"
     eq([n for n in both.split() if I.matters(n) is False], [], "words of two things: never told to have nothing to do")
     eq([I.compared(*(of(more=[{"file": "a.ini", "key": n, "name": n, "value": v}]) for v in "30"))[0] for n in both.split()].count("same"), 0)
 

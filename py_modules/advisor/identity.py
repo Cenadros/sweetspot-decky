@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import secrets
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from . import discovery, evidence, optimal, rendering
@@ -30,11 +31,12 @@ IMAGE = {"fog", "light", "lights", "lighting", "shadow", "shadows", "texture", "
          "clouds", "reflection", "reflections", "effect", "effects", "depth", "precision", "format", "power", "battery", "detail", "lod", "graphics", "probe", "buffer",
          "distance", "draw", "space", "gamut", "grading"}
 # which screen, how often it's refreshed, or which GPU draws: with one of these a name is never told to have nothing to do
-SETUP = {"monitor", "adapter", "gpu", "hz", "refresh", "frequency", "display", "card", "vendor", "driver", "renderer"}
+SETUP = {"monitor", "adapter", "gpu", "hz", "refresh", "frequency", "display", "card", "vendor", "driver", "renderer", "directx", "dx", "opengl", "vulkan", "metal", "rhi", "api", "feature"}
 # and these, when what goes with them is only a maybe: LastDeviceName, LastFrameRate, PlayerCount
+ABOUT = {"config", "configuration", "settings", "file", "schema", "game", "build", "profile", "data", "app", "patch", "player"}  # a version is only ignored if it's one of these'
 PERHAPS = {"device", "screen", "video", "frame", "framerate", "fps", "rate", "count"}
 FILLED = {"fog", "light", "lights", "lighting", "shadow", "shadows", "cloud", "clouds", "volumetric", "render", "shader", "probe"}  # a volume of these isn't a sound's
-MAYBE = {"input", "player", "name", "path", "color", "colour", "invert", "version", "pos", "position", "last"}
+MAYBE = {"input", "player", "name", "path", "color", "colour", "invert", "pos", "position", "last"}
 
 
 # ---------------------------------------------------------------- the session
@@ -42,6 +44,13 @@ MAYBE = {"input", "player", "name", "path", "color", "colour", "invert", "versio
 def new_sid(token=secrets.token_hex) -> str:
     """Random: it says nothing of the player, the console nor when."""
     return token(8)
+
+
+def _date(v) -> bool:
+    try:
+        return isinstance(v, str) and datetime.strptime(v, "%Y-%m-%d %H:%M").strftime("%Y-%m-%d %H:%M") == v
+    except ValueError:
+        return False
 
 
 def _text(v) -> bool:
@@ -76,7 +85,7 @@ def whole(rec: dict) -> bool:
     that has it and it isn't whole (opened's four, each as it should be) was damaged, and that's a doubt. The first
     part of a session cut later doesn't know it either: ask it of all of them (proving)."""
     if "id" not in rec:
-        return True
+        return _date(rec.get("at"))  # (they all say when they ended: without it, there's no telling one from another)
     i = rec["id"]
     return isinstance(i, dict) and {"sid", "launch", "part", "doubt"} <= set(i) and _text(i["sid"]) and (i["launch"] is None or _text(i["launch"])) \
         and type(i["part"]) is int and i["part"] == 1 and i["doubt"] is None
@@ -147,7 +156,9 @@ def matters(name: str) -> bool | None:
         return None  # both: a fog volume, a key light, saving power. Nobody knows, and it isn't said it has nothing to do
     if COSTS.search(own) or SIZE.search(own) or discovery.is_gfx(own) or optimal.category(own) and not discovery.NOT_GFX.search(own):
         return True
-    if ws & MAYBE:
+    if "version" in ws and not ws & ABOUT:
+        return None  # of what draws, or of nobody knows what: DirectXVersion, D3DVersion
+    if ws & MAYBE or "version" in ws:
         return None if ws & (IMAGE | PERHAPS) else False
     section = set(re.findall(r"[a-z]+", str(name).rpartition("/")[0].lower()))
     return False if section & ELSE and not ws & IMAGE else None
