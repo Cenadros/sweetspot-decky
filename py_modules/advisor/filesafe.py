@@ -127,13 +127,38 @@ def _nameless(folder: Path) -> int | None:
         return None
 
 
+class Swapped(OSError):
+    """Something else took the temporary file's name as it was taking a file's place."""
+
+
 class Temps:
     """One operation's temporary files, next to what they're to replace. Each is made with no name, noted by its inode, written, and only then given a
     name that nobody has; where that can't be, it's made with such a name, never opened if it's there nor through a link, and noted before anything's
-    written. It's looked at again before it takes a file's place or it's removed.
-    note(own): keeps {name: ident} (_is_own) where the operation's recovery finds it."""
-    def __init__(self, note=None):
-        self.id, self.own, self.note, self.n = secrets.token_hex(8), {}, note, 0
+    written. It's kept open till it's used or removed, so its inode can't be another's meanwhile, and it's looked at again before either.
+    note(own): keeps {name: ident} (_is_own) where the operation's recovery finds it. must: with no room to note it, nothing new is written; what's being
+    put back is all the same."""
+    def __init__(self, note=None, must: bool = True):
+        self.id, self.own, self.open, self.note, self.must, self.n = secrets.token_hex(8), {}, {}, note, must, 0
+
+    def _tell(self):
+        try:
+            if self.note:
+                self.note(self.own)
+        except OSError:
+            if self.must:
+                raise
+
+    def _still(self, t) -> bool:
+        """That name is the file kept open."""
+        return self.took(t, t)
+
+    def took(self, t, dest) -> bool:
+        """What was made as t is what's in dest now."""
+        try:
+            a, b = os.fstat(self.open[str(t)]), os.lstat(dest)
+        except (KeyError, OSError):
+            return False
+        return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
 
     def make(self, dest: Path, src, mode: int | None = None) -> Path:
         """dest's new contents (bytes, or a file to copy with its dates), with dest's permissions, or the copy's if it isn't there."""
@@ -152,18 +177,16 @@ class Temps:
         self.n += 1
         if named:
             fd = os.open(t, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
-        there = named
+        self.open[str(t)] = fd
         try:
             copied = None if isinstance(src, (bytes, bytearray)) else os.stat(src)
             data = bytes(src) if copied is None else Path(src).read_bytes()
             st = os.fstat(fd)
             self.own[str(t)] = [st.st_dev, st.st_ino, None]
-            if self.note:
-                self.note(self.own)
+            self._tell()
             IO.write_bytes(t, data, fd)
             if copied is not None:
-                for x in getattr(os, "listxattr", lambda _: [])(src):
-                    _quiet(lambda x=x: os.setxattr(fd, x, os.getxattr(src, x)))
+                _quiet(lambda: [_quiet(os.setxattr, fd, x, os.getxattr(src, x)) for x in os.listxattr(src)] if hasattr(os, "listxattr") else None)
                 os.utime(fd, ns=(copied.st_atime_ns, copied.st_mtime_ns))
             if mode is None:
                 try:
@@ -173,38 +196,49 @@ class Temps:
             if mode is not None:
                 os.fchmod(fd, stat.S_IMODE(mode))
             if not named:
-                os.link(f"/proc/self/fd/{fd}", t, follow_symlinks=True)  # (refused if there's anything by that name)
-                there = True
+                self._name(fd, t)
             self.own[str(t)][2] = os.fstat(fd).st_ctime_ns
-            if self.note:
-                self.note(self.own)
+            self._tell()
         except Exception:
-            self.own.pop(str(t), None)
-            try:  # (still open: its inode can't be another's)
-                st, now = os.fstat(fd), os.lstat(t)
-                if there and (st.st_dev, st.st_ino) == (now.st_dev, now.st_ino):
-                    _quiet(IO.unlink, t)
-            except OSError:
-                pass
+            self._drop(t)
             raise
-        finally:
-            os.close(fd)
         return t
+
+    @staticmethod
+    def _name(fd: int, t: Path):
+        """Gives the open file a name, refused if there's anything by it. (With the folder open: without one, Python 3.11 takes /proc's own link for the file.)"""
+        folder = os.open(t.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.link(f"/proc/self/fd/{fd}", t.name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=True)
+        finally:
+            os.close(folder)
+
+    def _drop(self, t):
+        """Removes it if it's still there and still itself, and lets it go."""
+        if self._still(t):
+            _quiet(IO.unlink, t)
+        self.own.pop(str(t), None)
+        if (fd := self.open.pop(str(t), None)) is not None:
+            _quiet(os.close, fd)
 
     def put(self, t: Path, dest: Path):
         """Takes dest's place, being what was made, and dest a name with no link in it."""
         _firm(dest)
-        if not _is_own(t, self.own.get(str(t))):
+        if not self._still(t):
             raise OSError(errno.ESTALE, "the temporary file isn't the one that was made", str(t))
         IO.replace(t, dest)
+        # (between looking and replacing there's an instant: it can't be closed, but what came of it isn't called right)
+        if not self.took(t, dest):
+            raise Swapped(errno.ESTALE, "another file took its place", str(dest))
 
     def clean(self):
-        sweep(self.own)
+        for t in list(self.open):
+            self._drop(t)
 
 
-def put_one(dest: Path, data: bytes, note=None, mode: int | None = None):
+def put_one(dest: Path, data: bytes, note=None, mode: int | None = None, must: bool = True):
     """One file's new contents, by itself and with no copy: all of it, or nothing."""
-    temps = Temps(note)
+    temps = Temps(note, must)
     try:
         temps.put(temps.make(Path(dest), data, mode), Path(dest))
     finally:
@@ -372,7 +406,7 @@ def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None =
     nor what it leads to is touched, and it isn't said to be undone. Without it (an earlier version's journal, that replaced links): one that's still a link wasn't written, nor is it now.
     Paths that lead to one file whose copies don't agree: nobody knows which is right, and they're all "failed".
     note: Temps', for its own temporary files."""
-    temps = Temps(note)
+    temps = Temps(note, must=False)  # (it's never left undone for want of room to note it)
     out = {"restored": [], "as_copy": [], "changed": [], "missing": [], "failed": []}
     try:
         man = json.loads(_manifest_of(bdir).read_text())
@@ -516,15 +550,21 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
                 IO.unlink(lands[path])
     except OSError as e:
         code = _code(e, "write_failed")
-        replaced = started[:-1]  # the last one failed: os.replace and unlink either happen or not, it holds what it had
+        # the last one failed: os.replace and unlink either happen or not, it holds what it had (or what was written, if the disk said no after doing it)
+        replaced = started if started and started[-1] in made and temps.took(made[started[-1]], lands[started[-1]]) else started[:-1]
         r = put_back(replaced, bdir, real=noted, note=note) if replaced else {}
-        back = not (r.get("failed") or r.get("missing"))
+        back = not (r.get("failed") or r.get("missing") or isinstance(e, Swapped))  # (what's in that one now is somebody else's)
         temps.clean()
         if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
         promote(bdir)  # some file may hold the new contents: the copy is the way back
         raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) may hold the new contents",
                      rolled_back=False) from e
+    except BaseException:
+        for fd in temps.open.values():
+            _quiet(os.close, fd)
+        raise
+    temps.clean()
     if not finish:
         return
     # written: the copy is confirmed, then the journal goes (a stop in between is undone by recovery, which then

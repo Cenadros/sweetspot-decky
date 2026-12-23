@@ -93,10 +93,15 @@ and the settings became the link**. Reproduced, made up, with Optimize saying it
   can't, it's made with such a name only if nothing has it. Nothing there is ever opened, followed nor written over: it's refused (`write_failed`) and undone.
 - **Known by what it is, never by its name** (`filesafe._is_own`): its drive, its inode and when it last changed by the disk's own word. The inode alone
   isn't enough, for the next file made may be given it; nor does holding the very same make up for it. What isn't known for sure stays.
+- **Kept open while it's in use**, so its inode can't be another's. With no room to note it, nothing new is written, and what has to be put back is all the same.
 - **Looked at again** before it takes a file's place and before it's removed, by Optimize, Restore, a rollback, a recovery, a journal that's set aside
   (`sweep`) and learning the presets, that notes it with the original it keeps.
 - **What isn't noted stays**: those of earlier versions, whose journals said nothing of them, one left half written where the disk makes
-  no nameless files, and one cut short in the instant between its being named and its change being noted. They're hidden and small, and nothing reads them.
+  no nameless files, one cut short in the instant between its being named and its change being noted, one that had no room to be noted, and any after a
+  restart that gives the drive another number. They're hidden and small, and nothing reads them.
+
+**What's left**: between the last look and the replacement there's an instant. A file put by that very name then takes the place of the settings: it's seen
+right after, it isn't called right nor undone, what was put is left there, and the copy stays.
 
 The ones in SweetSpot's own folder (its records, copies and journals) go on as they were: nobody else writes there.
 

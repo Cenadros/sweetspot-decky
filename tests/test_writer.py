@@ -1200,11 +1200,142 @@ def an_inode_given_again_isnt_the_same_file():
         eq(fs._is_own(f, ident), ok, str(ident))
     (d / "l").symlink_to(f)
     eq(fs._is_own(d / "l", [os.lstat(d / "l").st_dev, os.lstat(d / "l").st_ino, os.lstat(d / "l").st_ctime_ns]), False)
-    f.write_bytes(b"mine")  # somebody else wrote it, though it says the same
-    t.clean()
+    own = dict(t.own)
+    f.write_bytes(b"mine")  # written since, though it says the same: for a later recovery it isn't that one
+    fs.sweep(own)
     assert f.exists()
-    f.unlink()
+    t.clean()  # while it's kept open it can't be another
+    assert not f.exists() and not t.open
 
+
+@test
+def files_with_no_name_are_made_where_the_disk_can():
+    """On every Python this runs with: the other way is only for the disks that can't."""
+    fs, d = m.filesafe, Path(tempfile.mkdtemp(dir=OWN))
+    fd = fs._nameless(d)
+    if fd is None:
+        return  # (this disk doesn't)
+    os.close(fd)
+    made, real = [], fs.Temps._make
+    fs.Temps._make = lambda self, *x, **k: (made.append(k["named"]), real(self, *x, **k))[1]
+    try:
+        fs.put_one(d / "a.ini", b"x")
+    finally:
+        fs.Temps._make = real
+    eq([made, (d / "a.ini").read_bytes(), sorted(p.name for p in d.iterdir())], [[False], b"x", ["a.ini"]])
+
+
+@test
+def with_no_room_to_note_it_what_was_there_still_comes_back():
+    """SweetSpot's own disk is full, and the game's isn't: nothing new is written, and what has to be put back is."""
+    fs, journal = m.filesafe, m.filesafe._write_journal
+    note = m._learn_note
+
+    def full(*_a, **_k):
+        raise OSError(28, "made up")
+    # a second file that can't be written: the first one goes back
+    a, where, mine, _ = behind("file")
+    real, n = fs.IO.replace, []
+
+    def second_fails(x, y):
+        if str(x).endswith(TMP_END):
+            n.append(1)
+            if len(n) == 2:
+                fs._write_journal = full
+                raise OSError(5, "made up")
+        return real(x, y)
+    fs.IO.replace = staticmethod(second_fails)
+    try:
+        r = optimize(a)
+    finally:
+        fs.IO.replace, fs._write_journal = staticmethod(real), journal
+    eq([r["ok"], r["code"], r["rolled_back"], mine.read_text(), m._stamps(a)], [False, "write_failed", True, VIDEO, []], str(r))
+    # one cut short
+    a, where, mine, _ = behind("file")
+    halfway(a, 2)
+    fs._write_journal = full
+    try:
+        r = m._recover(a)
+    finally:
+        fs._write_journal = journal
+    eq([r["rolled_back"], r["clean"], mine.read_text(), ours_left(mine.parent)], [True, True, VIDEO, []], str(r))
+    # and learning; the next word isn't written
+    a, where, mine, _ = behind("file")
+    m.LEARN_DIR.mkdir(parents=True, exist_ok=True)
+    p = user(a) / "Docs/a.ini"
+    m._learn_backup(a, p)
+    m._learn_write(a, p, {"format": "ini"}, S, "2", False)
+    m._learn_note = full
+    try:
+        try:
+            m._learn_write(a, p, {"format": "ini"}, S, "1", False)
+            raise AssertionError("written")
+        except OSError:
+            eq(mine.read_text(), WROTE)
+        assert m._learn_restore(a) and mine.read_text() == VIDEO
+    finally:
+        m._learn_note = note
+
+
+@test
+def a_disk_that_says_no_after_doing_it():
+    """The replacement is done and it's told as failed: what it did is undone too, and only then is it said to be."""
+    fs = m.filesafe
+    for at in (1, 2):
+        a, where, mine, _ = behind("file")
+        real, n, other = fs.IO.replace, [], user(a) / "Plain/b.ini"
+
+        def after(x, y):
+            real(x, y)
+            if str(x).endswith(TMP_END):
+                n.append(1)
+                if len(n) == at:
+                    raise OSError(5, "made up")
+        fs.IO.replace = staticmethod(after)
+        try:
+            r = optimize(a)
+        finally:
+            fs.IO.replace = staticmethod(real)
+        eq([r["ok"], r["rolled_back"], mine.read_text(), other.read_text(), m._stamps(a)], [False, True, VIDEO, VIDEO, []], f"{at} {r}")
+
+
+@test
+def a_disk_with_no_extended_attributes():
+    def none(*_a, **_k):
+        raise OSError(95, "made up")
+    if not hasattr(os, "listxattr"):
+        return
+    a, where, mine, _ = behind("file")
+    assert optimize(a)["ok"]
+    real, os.listxattr = os.listxattr, none
+    try:
+        assert run(m.Plugin().restore_last(a))["ok"] and mine.read_text() == VIDEO
+    finally:
+        os.listxattr = real
+
+
+@test
+def changed_in_the_very_instant_it_isnt_called_right():
+    """Between the last look and the replacement there's no telling. What somebody put there is left where it ended, it isn't said to be undone, and the
+    copy stays."""
+    fs = m.filesafe
+    for kind in ("file", "link"):
+        a, where, mine, _ = behind("file")
+        real, seen = fs.IO.replace, []
+
+        def swap(x, y):
+            if str(x).endswith(TMP_END) and not seen:
+                Path(x).unlink()
+                seen.append(Theirs(Path(x), kind))
+            return real(x, y)
+        fs.IO.replace = staticmethod(swap)
+        try:
+            r = optimize(a)
+        finally:
+            fs.IO.replace = staticmethod(real)
+        eq([r["ok"], r["code"], r["rolled_back"], len(m._stamps(a))], [False, "partial", False, 1], str(r))
+        seen[0].at = mine
+        seen[0].stays("where it ended")
 
 @test
 def one_with_the_very_same_bytes_stays():

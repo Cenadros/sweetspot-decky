@@ -2954,6 +2954,7 @@ def _learn_stale_mark(appid: int, path: Path):
         raise OSError("the file it was taken from isn't what its path leads to now")  # (nor does the date of another one say anything)
     if path.exists() and path.stat().st_mtime > orig.get("at", 0) + 3600:
         decky.logger.info(f"Learning {appid}: dropping an old backup, the game was played since")
+        filesafe.sweep(orig.get("temps"))
         mark.unlink()
     elif not _learn_restore(appid):
         raise OSError("the original of an earlier run couldn't be put back")
@@ -2991,7 +2992,7 @@ def _learn_restore(appid: int) -> bool:
     data = bytes.fromhex(orig["hex"])
     path = dest  # (it leads where it led: that's what was just checked)
     filesafe.sweep(orig.get("temps"))
-    filesafe.put_one(path, data, lambda own: _learn_note(appid, own), orig.get("mode"))
+    filesafe.put_one(path, data, lambda own: _learn_note(appid, own), orig.get("mode"), must=False)
     try:
         os.utime(path, (orig["mtime"], orig["mtime"]))
     except OSError:
