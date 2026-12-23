@@ -72,7 +72,7 @@ export const cmpId = (c: Observed) => c.sids.join("~");
 export const rowId = (h: MeasureItem) => (h.kind === "ses" && h.sid ? `ses:${h.sid}` : `${h.kind}:${h.at}`);
 
 // The context keys a "changed:" reason may list, most telling first (evidence.SAME_KEYS and "unknown").
-const CHANGED_ORDER = ["unknown", "plugged", "power", "fps_limit", "goal", "target", "gfx"];
+const CHANGED_ORDER = ["unknown", "plugged", "power", "fps_limit", "goal", "target", "gfx", "version", "where"];
 
 /** The translation key for a backend reason ("changed:plugged,power" → "r.changed.plugged"). */
 export function reasonKey(why: string | null | undefined, legacy = false): string | null {

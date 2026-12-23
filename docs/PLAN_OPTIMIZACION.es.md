@@ -167,6 +167,14 @@ Fase intermedia decidida tras 00: corrige antes de U1 los defectos que afectan a
 
 **Salida** · cambiar cada dimensión de contexto aisladamente rompe la verificación. Simular migración doble, escritura interrumpida, archivo corrupto, arranque sin historial, downgrade y sesión mixta. Ningún ajuste manual se pierde.
 
+**Estado (23-dic-2026)** · hecho en simulación, en rama propia ([EVIDENCE.md](EVIDENCE.md#what-a-verification-is-tied-to-block-03)). **Sin validar en consola**. Decisiones del propietario:
+
+- Una resolución desconocida se agrupa con otras desconocidas de la misma pantalla para historial y estimaciones. No verifica ni permite gastar margen, y el estado del juego lo explica. No se deduce de la pantalla.
+- El historial anterior queda intacto, como estimación. Hacen falta dos sesiones nuevas comparables para verificar.
+- Aprendizaje y recomendación van separados por pantalla, resolución y alimentación. Sin evidencia propia se parte de una estimación identificada, sin márgenes, límites ni fallos de otro contexto.
+
+Limitaciones: muchos juegos no declaran su resolución de forma legible y quedan «Aplicado · sin comprobar». No se ve la resolución de juego que fija Steam. Dos pantallas externas cuentan como una. `lab.json` se lee como antes, sin migrarlo.
+
 ## 04 · Una sola propuesta para mostrar, aplicar y comprobar
 
 **Dónde** · nuevo `py_modules/advisor/recommendation.py`, `main.py` en `_load_profile`, `_optimal_table`, `_diff_rows`; `src/index.tsx` en `labFor`, `keepMine`, `recTdp`. Adaptar `src/pdc.ts` y `src/steamperf.ts` sin mover las llamadas exclusivas de Steam fuera del cliente.

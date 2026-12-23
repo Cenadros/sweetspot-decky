@@ -749,8 +749,8 @@ def changes_while_playing_are_kept_even_if_undone():
             x = q[name]
             eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["fps"], x["measure_n"], x["pairs"],
                 x["watts"], x["kinds"]),
-               (["plugged"], False, [False, "changed:plugged"], True, True, 2, 0, None, ["spare", "spare"]),
-               f"{tag} {name}: graphics and Measure kept, no energy")
+               (["plugged"], False, [False, "changed:plugged"], True, True, 2, 0, None, []),
+               f"{tag} {name}: Measure kept; no energy, and nobody's lesson (block 03: the charger's sides learn apart)")
 
 
 @test
@@ -1015,6 +1015,129 @@ def graphics_belong_to_the_very_request_until_they_are_written():
         eq(w["queueing"], ["changed", "calidad", None], tag + "the priority chosen while it's queued stays")
         eq(res["block02"]["queue_end"], [True, False, True, True, None], tag + "the end of one isn't the end of another")
         eq(res["block02"]["pending_done"], [True, True, False, True, False, True, None], tag + "Power Control's")
+
+
+@test
+def a_verification_is_tied_to_all_it_was_measured_with():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"], f"{dev}/{var} "
+        eq((b["one"], b["two"]), (None, "meets"), tag)
+        eq(len(b["each"]), 12, tag)
+        for k, v in b["each"].items():
+            eq(v, [None, "meets"], tag + k + ": breaks it, and going back finds it")
+        eq(b["plugged"], [None, None, "meets"], tag + "the charger: each its own")
+        eq(b["docked"], [["screen"], "unknown", True, "changed:where", "meets"], tag + "docked half way: of neither screen, and no proof against")
+        eq(b["pushed_out"], "meets", tag + "thirty sessions at another priority don't take the proof with them")
+        eq(b["private"], [], tag)
+        eq(b["free"], ["meets", None, "meets", "meets", None, "meets", None, "meets"],
+           tag + "with no limit of its own: the watts it was last played with that way, never those of a limit; and where nothing sets one")
+        eq(b["first_version"], [11, None], tag + "a version not known before isn't an update")
+
+
+@test
+def each_screen_resolution_and_charger_learns_its_own():
+    for (dev, var), res in R.items():
+        c, tag = res["block03"]["contexts"], f"{dev}/{var} "
+        w = c["own"][0]
+        assert w and w < 15, tag + str(c["own"])
+        eq(c["own"][1:], [["watts"], None], tag)
+        eq(c["others"], [[None, None, "context", None]] * 3, tag + "elsewhere: an estimate, without the margin found here")
+        eq(c["marks"], [[None] * 4] * 3, tag + "nor what limits it, what didn't hold or what was settled")
+        eq(c["verdict"], [None] * 3, tag + "nor the verification")
+        eq(c["after"][0][0], w, tag + "failing elsewhere changes nothing here")
+        assert all(x[1] for x in c["after"][1:]), tag + f"and it's learned there: {c['after']}"
+        eq((c["back"], c["shown"]), ([w, None, 11], [w, None]), tag + "back: as it was left")
+        eq(c["line"], [{"code": "estimate", "from": "context"}], tag + "and it's said")
+        eq(c["proven"], ["meets", [], [17]], tag + "verified there: no longer said to be an estimate")
+        eq(c["first"], [True, False, "context", True, 1, 2], tag + "played there first with nothing to learn: it still starts from it, and its votes add up")
+        eq(c["half_way"], None, tag + "changed half way: nobody's lesson")
+
+
+@test
+def a_resolution_is_a_whole_number_in_a_window_that_uses_it():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"], f"{dev}/{var} "
+        ok = {k for k, v in b["sizes"].items() if v}
+        eq((ok, {tuple(b["sizes"][k]) for k in ok}), ({"good", "window", "exclusive"}, {(1920, 1080)}), tag + str(b["sizes"]))
+        eq(len(b["sizes"]), 21, tag)
+        eq(b["goal_sizes"], {"written": [1280, 720], "borderless_now": None, "made_borderless": None, "made_exclusive": [1280, 720], "bad_value": None,
+                             "half": [1280, 1080], "said_twice": None, "none": [1920, 1080]}, tag + "the same rule for what a goal would write")
+
+
+@test
+def the_resolution_planned_is_the_one_read_afterwards():
+    for (dev, var), res in R.items():
+        for k, v in res["block03"]["parity"].items():
+            eq(v, [[1920, 1080], [1280, 720], [1280, 720], [1280, 720]], f"{dev}/{var} {k}: read, planned, read once written, planned again")
+        eq(len(res["block03"]["parity"]), 8, dev)
+
+
+@test
+def what_was_accepted_waits_while_it_is_not_known_where_it_is_played():
+    for (dev, var), res in R.items():
+        h, tag = res["block03"]["held"], f"{dev}/{var} "
+        eq(h["graphics"], [True, "bateria", [], "Ultra", None, ["gfx_applied"]], tag + "neither written, lost nor said to fail; written once it's known")
+        eq(h["one_failed_read"], [[], True, True], tag + "one failed read, wherever it falls: written as accepted, or kept")
+        eq(h["panel_told"], ["tdp_pending"], tag + "the panel is told once it's known, once")
+        eq(h["panel"], [True, 13, None, False], tag + "Power Control's: waits, stands on battery, doesn't docked")
+        eq((h["steam"], h["steam_docked"]), ([False, 13, [13], True, 13], [False, 13, [], False, None]), tag + "Steam's")
+        eq((h["helper"], h["helper_docked"]), ([[], 13, [13], 13], [[], 13, [], None]), tag + "the helper's")
+
+
+@test
+def a_battery_that_is_not_read_is_neither_side():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"]["battery"], f"{dev}/{var} "
+        eq((b["before"], b["now_unknown"]), ("meets", [None, [None], "bateria@=40|own|1920x1080|?"]), tag)
+        for k in ("start", "close", "moment", "all"):
+            eq(b[k], ["below", True, "charger_unknown", None, True, "meets"], tag + k + ": measured; no proof, no lesson, nothing against what was proven")
+        eq(b["again"], "meets", tag + "read again: it counts again")
+
+
+@test
+def updated_under_it_is_no_versions_proof():
+    for (dev, var), res in R.items():
+        v, tag = res["block03"]["version"], f"{dev}/{var} "
+        for k, (build, state, why) in {"updated": ("1", "unknown", ["changed:version"]), "lost": ("1", "unknown", ["changed:version"]),
+                                       "updated_before_ctx": ("0", "below", ["median", "readings", "lows"])}.items():
+            eq(v[k], [True, build, None, state, why, True, 3, "meets", None],
+               tag + k + ": kept in the history, no vote, and neither version is proven or denied by it")
+
+
+@test
+def a_resolution_nobody_can_read_proves_nothing():
+    for (dev, var), res in R.items():
+        u, tag = res["block03"]["unknown"], f"{dev}/{var} "
+        eq(u["good"], [None, "resolution_unknown", "unknown", 3, ["resolution_unknown"], None, None], tag + "neither verified nor its margin spent, and it's said")
+        eq(u["measure"], [3, "met", None, 3], tag + "Measure keeps it, without calling it verified")
+        eq(u["known"], [None, None, "meets"], tag + "once known, two of its own")
+        eq(u["bad"], [False, True], tag + "one that doesn't hold still gets a correction")
+
+
+@test
+def what_is_written_is_still_todays_proposal():
+    for (dev, var), res in R.items():
+        d, tag = res["block03"]["accepted"], f"{dev}/{var} "
+        eq(d["dock"], [False, False, "Medium"], tag + "docked between accepting and writing: neither the watts nor the graphics")
+        eq((d["there_and_back"], d["same"]), ([True, True, "Ultra"],) * 2, tag + "and back: it stands")
+        eq(d["last_moment"], ["proposal_changed", True], tag + "docked while the copy is made")
+        eq(d["own_value"], [["High"] * 4, True], tag + "the player's own value on every screen, and docking writes nothing")
+
+
+@test
+def evidence_survives_what_happens_to_files():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"], f"{dev}/{var} "
+        u = b["file"]
+        eq((u["missing"], u["same"]), (["meets", False], True), tag + "made from the history, and the same if made twice")
+        eq(u["damaged"], ["meets", "meets", ['{"_v": 1, "7": {"cut'], 3], tag + "damaged: kept whole aside, and made again")
+        eq(u["newer"], [True, "meets"], tag + "a newer SweetSpot's isn't touched")
+        eq((u["cut_evidence"], u["cut_sessions"]), ([True, 1, "meets"], [True, 0, "meets"]), tag + "a write that fails leaves what there was")
+        eq(u["history"], [[True], 1, "meets"], tag + "a damaged history is kept whole aside")
+        eq(b["before"], [None, True, 1, True], tag + "from before block 03: history, not proof; and the player's own values stay")
+        eq(b["custody"], [['{"7": [1]}', ['{"8": [']], ['{"_v": 99, "7": 5}', []]], tag + "a shortcut's data coming back: the same rules")
+        eq(b["brought"], [None, None, True], tag + "learned on another console")
+        eq(b["size"], [None, None, [1280, 720], None, None], tag + "a resolution said once; borderless, twice or not at all, not known")
 
 
 @test

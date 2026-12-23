@@ -6,7 +6,10 @@ import hashlib
 import json
 import os
 import shutil
+import time
 from pathlib import Path
+
+from . import proofs
 
 STAYS = {"launch_original.txt"}  # the shortcut's own launch options, whatever it opens
 
@@ -33,14 +36,26 @@ def write(path: Path, data):
 
 
 def _load(path: Path) -> dict:
-    """A shared file's contents; damaged, it holds nothing of anyone's. Raises when it can't be read now."""
+    """A shared file's contents, to be written again; damaged, it's kept whole aside first. Raises when it can't be read now."""
     if not path.exists():
         return {}
     try:
         d = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     except ValueError:
-        return {}
-    return d if isinstance(d, dict) else {}
+        d = None
+    if isinstance(d, dict):
+        return d
+    to, n = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"), 0
+    while to.exists():
+        n += 1
+        to = to.with_name(f"{to.name}-{n}")
+    os.replace(path, to)
+    return {}
+
+
+def _newer(d: dict) -> bool:
+    """evidence.json as a newer SweetSpot keeps it: not to be touched, and nothing here reads it."""
+    return d.get("_v", proofs.V) != proofs.V
 
 
 def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
@@ -58,7 +73,7 @@ def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
             _move(f, box / "copies" / f.name)
     for f in shared:
         d = _load(f)
-        if str(int(appid)) in d:
+        if str(int(appid)) in d and not _newer(d):
             write(box / ("later/shared" if (box / "shared" / f.name).exists() else "shared") / f.name, d[str(int(appid))])
             del d[str(int(appid))]
             write(f, d)
@@ -84,6 +99,8 @@ def bring_back(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
                 os.replace(kept, kept.with_name(f"{f.name}.damaged"))
                 continue
             d = _load(f)
+            if _newer(d):
+                continue
             if str(int(appid)) in d:
                 write(box / "later/shared" / f.name, d[str(int(appid))])
             d[str(int(appid))] = mine

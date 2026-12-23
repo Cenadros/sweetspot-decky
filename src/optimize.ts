@@ -33,13 +33,14 @@ export type Plan = {
 export type Held = { watts: number | null; fps: number | null; waiting?: boolean } | null;
 export type PowerDeps = {
   /** As Sent, or "later": saved for the game's launch. */
-  write: (appid: number, watts: number, fps: number | null) => Promise<Sent | "later">;
+  write: (appid: number, watts: number, fps: number | null) => Promise<Sent | "later" | "changed">;
   /** The game's own limit in force, read again. null: it can't be read. */
   read: (appid: number) => Promise<Held>;
   sleep: (ms: number) => Promise<void>;
 };
 /** The priority and FPS target something is accepted for: they go with each order, and it's refused if they changed. */
-export type Asked = { goal: string; target: number | null };
+/** w: the learned watts what's on screen comes from (null: none). Docked or unplugged since, they may be others. */
+export type Asked = { goal: string; target: number | null; w?: number | null };
 export type Deps = {
   /** Still on screen as it was accepted. A part can take seconds to be confirmed, and the player may move on meanwhile. */
   still: () => boolean;
@@ -57,13 +58,14 @@ const CHANGED = "proposal_changed", NO_ANSWER = "no_answer";
 
 export async function savePower(d: PowerDeps, appid: number, watts: number, fps: number | null): Promise<Result> {
   const part = "power" as const;
-  let took: Sent | "later";
+  let took: Sent | "later" | "changed";
   try {
     took = await d.write(appid, watts, fps);
   } catch (e) {
     return { part, state: "failed", reason: "error", error: String(e) };
   }
   if (took === "later") return { part, state: "pending", when: "open" };
+  if (took === "changed") return { part, state: "failed", reason: CHANGED }; // the recommendation is another one by now
   if (took === "unknown") return { part, state: "pending", when: "confirm" }; // sent and not answered: it may be there or not
   if (took !== true) return { part, state: "failed", reason: took === "unsent" ? NO_ANSWER : "rejected" };
   return (await confirmPower(d, appid, watts, fps))!;

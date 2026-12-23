@@ -338,14 +338,21 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
   30). Below 30 there's no stop: the note shows without a button.
 
-**FPS stops: what learning is kept by.** Learning (tune.json: learned watts and graphics, the check of the first step,
-the "processor" mark, "settled"), the lab and the battery hours are kept per priority and **FPS stop**: the ladder
-value at or above the target (30 · 40 · 45 · 60 · 90 · 120), e.g. 50 → "equilibrado@60". What held 60 holds 50, so
-moving the target by a few FPS keeps what was learned; at most six stops per priority. A stop learned for the first
-time starts from the nearest learned stop above it of the same priority (its graphics and, scaled, its watts), else
-from the defaults. The "processor" mark found at one stop applies at that stop and those above it. Sessions record
-the exact target and count for their stop. Battery hours show the stop's measurement, or the nearest one labelled
-"measured at 60".
+**What learning is kept by** (block 03): the priority, the exact FPS target, the screen, the resolution and the charger, e.g.
+"equilibrado@=46|own|1920x1080|bat" in tune.json. Each has its own learned watts and graphics, votes, check of the first
+step, what limits it and what's settled, so what's recommended may change on docking or plugging in. Nothing is applied by
+that: the panel shows it and the player decides. The player's own values stand everywhere.
+
+Not learned there yet, it starts from an estimate, and says so in the game's state:
+
+1. The same target elsewhere: the likest place (screen, then resolution, then charger), **without the margin spent there**.
+2. What was learned before block 03 (kept by FPS stop, so 46 and 60 were one), as it was being used.
+3. A higher target, with its watts scaled.
+
+Values only: no votes, no mark of what limits it, no limit that didn't hold, nothing settled nor verified. It stops being an
+estimate when something is learned there. An update of the game starts that place's learning over. Another console's isn't
+used. What an earlier SweetSpot learned is never changed, so going back to it finds it as it left it (and it doesn't see
+what was learned since). The ladder (30 · 40 · 45 · 60 · 90 · 120) is still what lower targets are offered from.
 
 **Starting watts.** The device's value for the priority (Steam Deck: 6 / 9 / 12 W; ROG Ally X: 12 / 18 / 22 W) is for
 its Auto target; another target scales the part above the device's lowest: W = lowest + (W₀ − lowest) × target /

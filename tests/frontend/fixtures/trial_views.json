@@ -235,7 +235,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -298,7 +298,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -369,7 +369,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -440,7 +440,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -523,7 +523,7 @@
       "a": "2026-12-20 18:05",
       "b": "2026-12-21 19:40",
       "context": {
-       "build": null,
+       "build": "1",
        "fps_limit": {
         "source": "confirmed",
         "value": 40
@@ -533,7 +533,16 @@
        "plugged": false,
        "source": "steam",
        "target": 40,
-       "trial": "TRIAL"
+       "trial": "TRIAL",
+       "version": "1",
+       "where": {
+        "device": "rog_ally_x",
+        "screen": "own",
+        "size": [
+         1920,
+         1080
+        ]
+       }
       },
       "window_min": 12
      },
@@ -547,7 +556,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -639,7 +648,7 @@
       "a": "2026-12-20 18:05",
       "b": "2026-12-21 19:40",
       "context": {
-       "build": null,
+       "build": "1",
        "fps_limit": {
         "source": "confirmed",
         "value": 40
@@ -649,7 +658,16 @@
        "plugged": false,
        "source": "steam",
        "target": 40,
-       "trial": "TRIAL"
+       "trial": "TRIAL",
+       "version": "1",
+       "where": {
+        "device": "rog_ally_x",
+        "screen": "own",
+        "size": [
+         1920,
+         1080
+        ]
+       }
       },
       "window_min": 12
      },
@@ -663,7 +681,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -735,7 +753,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -806,7 +824,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -877,7 +895,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 40
@@ -1183,7 +1201,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1246,7 +1264,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1317,7 +1335,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1388,7 +1406,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1471,7 +1489,7 @@
       "a": "2026-12-20 18:05",
       "b": "2026-12-21 19:40",
       "context": {
-       "build": null,
+       "build": "1",
        "fps_limit": {
         "source": "confirmed",
         "value": 30
@@ -1481,7 +1499,16 @@
        "plugged": false,
        "source": "steam",
        "target": 30,
-       "trial": "TRIAL"
+       "trial": "TRIAL",
+       "version": "1",
+       "where": {
+        "device": "steam_deck_lcd",
+        "screen": "own",
+        "size": [
+         1920,
+         1080
+        ]
+       }
       },
       "window_min": 12
      },
@@ -1495,7 +1522,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1587,7 +1614,7 @@
       "a": "2026-12-20 18:05",
       "b": "2026-12-21 19:40",
       "context": {
-       "build": null,
+       "build": "1",
        "fps_limit": {
         "source": "confirmed",
         "value": 30
@@ -1597,7 +1624,16 @@
        "plugged": false,
        "source": "steam",
        "target": 30,
-       "trial": "TRIAL"
+       "trial": "TRIAL",
+       "version": "1",
+       "where": {
+        "device": "steam_deck_lcd",
+        "screen": "own",
+        "size": [
+         1920,
+         1080
+        ]
+       }
       },
       "window_min": 12
      },
@@ -1611,7 +1647,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1683,7 +1719,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1754,7 +1790,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30
@@ -1825,7 +1861,7 @@
     "session_a": {
      "at": "2026-12-20 18:05",
      "ctx": {
-      "build": null,
+      "build": "1",
       "fps_limit": {
        "source": "confirmed",
        "value": 30

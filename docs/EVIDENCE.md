@@ -126,6 +126,55 @@ What can't be seen: a graphics setting changed in the game's menu and back; a cu
 (readings of it count); a game whose settings file changes by itself all the time and can't be interpreted never gets a
 verdict (its graphics aren't known to have stayed the same).
 
+## What a verification is tied to (block 03)
+
+Two sessions prove the same thing only if all of this is the same and known (`evidence.same_config`): the game's version,
+the console, its own screen or an external one, the game's resolution, the charger, the priority, the exact FPS target, the
+FPS limit, who sets the power and its limit, and the graphics' fingerprint. Any of them changing means starting to measure
+that way; going back finds what was measured.
+
+| | Where from | Not known |
+|---|---|---|
+| Version | Steam's build; for a non-Steam game, the size and date of the program it opens (a launcher's, if it opens one: an update of the game inside isn't noticed). As it's launched, while playing and at the close | no proof: updated under it, or lost at the close, the measurement stays and is no version's |
+| Console | the device's model | always known (`generic` for any unknown one) |
+| Screen | whether one is connected outside | no proof |
+| Resolution | the game's settings, when they say it by a known name and once | no proof, no margin spent: see below |
+| Charger | the battery's state, from start to end | no proof: when the battery doesn't say, its charger is asked; if neither can be read, even for a moment, it's neither plugged in nor on battery. A machine with no battery is plugged in |
+| Graphics, limits | as before | no proof |
+
+- **The screen isn't the resolution.** The screen is where it's shown (the console's own, or an external one); the
+  resolution is what the game's settings ask for. It's never worked out from the screen. Not known: nothing says it, it's a
+  percentage, a place in a list or anything but a whole plain number, the file says two, or its window is borderless (or it
+  can't be told that it isn't) and follows the desktop. The same rule goes for what a goal would write.
+- **Not known goes with not known on the same screen, to group and to estimate, never to prove.** Those sessions count in
+  Measure and may correct what doesn't hold; they don't verify, nor spend margin (fewer watts, better graphics), and two of
+  them compare with low confidence. The game's state says so. Once known, it takes two sessions of its own.
+- Docking or plugging in half way makes a session of neither: it's history, and nobody's lesson.
+- A game with no power limit of its own goes by the watts in force as it was played, which never count as a limit's.
+- Sessions go in the order they were played, whatever the clock said.
+- **Learning and what's recommended are kept apart for each screen, resolution and charger** (docs/USER_JOURNEY.md). Changing
+  any of them applies nothing by itself. What waits to be written is written only while it's still today's proposal; going
+  back before then, it stands. If the screen or the charger can't be read just then, it's neither written nor forgotten: it waits.
+
+### Limits of this
+
+- Many games don't say their resolution in a way SweetSpot reads, so they stay "Applied · not checked" however much they're
+  played. Reading more of them is work for each settings format, never for a title.
+- Steam's own "game resolution" for a game and an upscaler SweetSpot doesn't recognise can't be seen: a known resolution is
+  what the game asks for, not what's drawn.
+- Two external screens are one: which one, or its resolution, isn't read.
+- The notice after a game's update compares sessions whose resolution may not be known: it's a warning, not a proof.
+- The power limit that waits is checked against the learned watts, not the resolution by itself.
+
+- **`evidence.json`** (`proofs.py`, `"_v": 1`) keeps what was measured by the way it was played: the last six sessions, the
+  counts and the best result of each way, up to 40 ways a game. `sessions.json` holds the last 30 of a game whatever they
+  were at, so playing at another priority used to push the proof out. It holds no paths, names or text.
+- It's made from the history when it isn't there. A damaged file is kept whole aside (`….damaged-<date>`) and made again,
+  a newer version's is never touched, and one that can't be read now is never written over. The same goes for
+  `sessions.json` and `tune.json`. An older SweetSpot ignores it.
+- **Sessions from before block 03 don't say where they were played**: they stay in Measure as history and prove nothing.
+  A game that was "Optimized" says "Applied · not checked" until it's played twice more, if its resolution is known.
+
 ## Comparing energy
 
 `evidence.compare(a, b)` compares two sessions that may both be compared and share everything but the power limit:

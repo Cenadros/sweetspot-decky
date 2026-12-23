@@ -156,7 +156,7 @@ interface GameInfo {
       ai?: boolean }[]
   >;
   /** Learned from sessions, per goal (docs/USER_JOURNEY.md, "Learning from sessions") */
-  tune?: Record<string, { dir?: "up" | "down" | "undo" | "back"; note?: { kind: "cause_pending" | "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
+  tune?: Record<string, { watts?: number; inherited?: "context" | "before" | "fps"; dir?: "up" | "down" | "undo" | "back"; note?: { kind: "cause_pending" | "cpu_limited" | "cant_reach"; via?: "check"; label?: string; base?: number; after?: number; avg?: number; target?: number; fps?: number; goal?: string } }>;
   /** The in-game FPS warning of the session still open (main.py, _live_warnings) */
   live?: { kind: "fps"; avg: number; target: number; fps: number | null; near?: number | null; nolimit: boolean } | null;
   situation?: { situation: "bateria" | "enchufado" | "tv"; prefs: Record<string, string>; suggest: PresetKey | null };
@@ -291,7 +291,7 @@ function fmtHours(h: number): string {
   return hh ? `${hh} h${mm ? ` ${mm} min` : ""}` : `${mm} min`;
 }
 
-type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean };
+type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean; undecided?: boolean };
 const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending");
 const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
@@ -299,6 +299,8 @@ const setTdpPending = callable<[appid: number, key: string | null, watts: number
 /** What waits for Power Control for a game, whatever it was accepted for; and its end, only if it's still that very one. */
 const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
 const tdpPendingTried = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_tried");
+/** What the player accepted is still what's recommended (another screen or charger may change it with nobody choosing). */
+const askedStands = callable<[appid: number, asked: O.Asked], boolean>("asked_stands");
 const tdpPendingDone = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_done");
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
 const listCustomTools = callable<[], string[]>("list_custom_tools");
@@ -696,6 +698,10 @@ function Content() {
     write: async (id, w, fps) => {
       const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
+      if (asked.w !== undefined) {
+        const stands = await O.within(askedStands(id, asked), null).catch(() => null);
+        if (stands !== true) return stands === false ? "changed" : "unsent"; // not known isn't "yes"
+      }
       native = !!now.native;
       if (!now.running && !now.native) {
         const kept = await O.within(setTdpPending(id, now.key, w, fps, asked), "unknown" as const);
@@ -734,11 +740,11 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
-    const asked: O.Asked = { goal: preset, target: recFps };
+    const asked: O.Asked = { goal: preset, target: recFps, w: info.tune?.[preset]?.watts ?? null };
     try {
       const rs = await O.runOptimize({
         setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked, still(preset, recFps)), still: still(preset, recFps),
-        limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
+        limit: (_id, fps, _running, pw) => doFpsCap(fps, { goal: preset, target: recFps }, autoTarget(pw, useAuto ? recFps : null)),
       }, {
         appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
         graphics: !!info.can_apply_graphics && nChanged > 0,
@@ -2791,10 +2797,16 @@ const CSS = UPDATE_CSS + `
 .aa-foot{font-size:10.5px;color:#8b929a;text-align:center;padding:0 4px}
 `;
 
-async function pushPendingTdp(appid: number) {
+const pushing = O.once(); // a game's, one at a time
+const pushPendingTdp = (appid: number) => pushing(appid, () => pushTdp(appid));
+async function pushTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const r = await O.pushWaiting({
-    waiting: async (id) => (await getTdpPending())[String(id)] ?? null, // (one accepted for another priority isn't there)
+    waiting: async (id) => { // (one accepted for another priority isn't there)
+      const w = (await getTdpPending())[String(id)] ?? null;
+      if (w?.undecided) throw new Error("the screen or the charger can't be read"); // asked again: not nothing, nor to be written
+      return w;
+    },
     here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
     write: (w, live) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts, live) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts, live)),
@@ -2950,6 +2962,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } as any);
     return;
   }
+  if (kind === "tdp_pending") return void pushPendingTdp(appid); // it waited to know where the game is being played
   if (kind === "started") {
     pushPendingTdp(appid);
     sampleSession(appid);

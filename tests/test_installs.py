@@ -1674,7 +1674,8 @@ def the_checks_at_close_of_a_shortcut_that_changes():
         swap_unseen(vdf, alfa)
         look(a)
         assert m._get_applied(a), name
-    rec = {"opt": "equilibrado", "target": 60, "fps": 40, "limit": 15, "w": 14}
+    c = {"plugged": False, "where": {"device": "generic", "screen": "own", "size": None}, "version": "p"}
+    rec = {"opt": "equilibrado", "target": 60, "fps": 40, "limit": 15, "w": 14, "ctx0": c, "ctx1": c}
     was = m._load_tune().get(str(a))
 
     async def gone():
@@ -2170,7 +2171,12 @@ def a_damaged_shared_file_does_not_block_a_change():
     try:
         eq(look(a)[0]["backups"], [])
         round_trip(a, ini["umbria"], [ini["tizon"]])
+        aside = list(m.CRASHES.parent.glob("crashes.json.damaged-*"))
+        eq([x.read_text() for x in aside], ["{broken"], "kept whole aside")
+        for x in aside:
+            x.unlink()
         # one that can't be read for now: nothing is moved, and pointing back finds everything
+        put(m.CRASHES, "{}")
         m.CRASHES.chmod(0)
         point("tizon")
         eq(run(p.restore_backup(a, stamp))["ok"], False)

@@ -177,6 +177,30 @@ def no_battery():
     eq(sensors.apu_temp(empty), None)
 
 
+@test
+def plugged_in_or_not_or_not_known():
+    def at(name, **supplies):
+        root = TMP / f"plug-{name}"
+        for n, files in supplies.items():
+            d = root / "sys/class/power_supply" / n
+            d.mkdir(parents=True)
+            for k, v in files.items():
+                if v is None:
+                    (d / k).mkdir()  # there, and can't be read
+                else:
+                    (d / k).write_text(v + "\n")
+        (root / "sys/class/power_supply").mkdir(parents=True, exist_ok=True)
+        return [sensors.plugged(s, root) for s in ("Discharging", "Charging", "Full", "Not charging", "Unknown", "", "odd")]
+    said, bat = [False, True, True, True], {"type": "Battery", "status": "x"}
+    for name, sup, rest in (("bat", {"BAT0": bat}, None), ("ac_on", {"BAT0": bat, "AC": {"type": "Mains", "online": "1"}}, True),
+                            ("ac_off", {"BAT0": bat, "AC": {"type": "Mains", "online": "0"}}, False),
+                            ("ac_unread", {"BAT0": bat, "AC": {"type": "Mains", "online": None}}, None),
+                            ("bat_unread", {"BAT0": {"type": None}}, None), ("desktop", {}, True), ("desktop_ac", {"AC": {"type": "Mains", "online": "1"}}, True),
+                            ("mouse", {"hid": {"type": "Battery", "scope": "Device"}}, True)):
+        eq(at(name, **sup), said + [rest] * 3, name)
+    eq(sensors.plugged("Unknown", TMP / "nowhere"), None, "no list of supplies at all")
+
+
 # ------------------------------------------------------------------ resolutions, FPS, texts
 
 OLD_UNREAL_ES = {
@@ -467,6 +491,7 @@ def fps_target_per_game_and_stops():
     eq(main._scale_watts(12, 40, 120), 20, "kept in range")
     main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado": {"watts": 20, "gfx": {"a": "1"}},
                                                      "rendimiento": {"watts": 25}}}))
+    main._screen_now, main._plugged_now = lambda: "own", lambda: False  # (not this machine's)
     d = main._load_tune()["7"]
     eq(sorted(d), ["bateria@40", "equilibrado@60"], "old goal keys move to their old stop; Performance is Battery")
     main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado@60": {"watts": 20, "gfx": {"a": "1"}},
@@ -474,12 +499,12 @@ def fps_target_per_game_and_stops():
     main._set_last(7, fps_target=50)
     eq(main._game_fps(7, "equilibrado"), 50, "the player's number")
     got = main._tune_get(7, "equilibrado")
-    eq((got.get("gfx"), got.get("watts"), "cpu_limited" in got), ({"a": "1"}, 20, True),
-       "50 → stop 60, learned there; the processor mark found at 40 holds above it")
+    eq((got.get("gfx"), got.get("watts"), "cpu_limited" in got, got.get("inherited")), ({"a": "1"}, 20, False, "before"),
+       "50 was kept with 60 before block 03: as it was being used, an estimate; what was found at 40 says nothing of it")
     main._set_last(7, fps_target=45)
     got = main._tune_get(7, "equilibrado")
-    eq((got.get("gfx"), got.get("watts"), bool(got.get("cpu_limited"))), ({"a": "1"}, 16, True),
-       "45 inherits 60's graphics, scaled watts, and the mark found at 40")
+    eq((got.get("gfx"), got.get("watts"), bool(got.get("cpu_limited"))), ({"a": "1"}, 16, False),
+       "45 starts from 60's graphics and scaled watts, and from nothing found out elsewhere")
     eq(got.get("lowered"), None, "nothing was lowered there")
     main.TUNE_FILE.write_text(main.json.dumps({"8": {"equilibrado@60": {"watts": 20, "lowered": [25]}}}))
     got = main._tune_get(8, "equilibrado", 45)
@@ -490,7 +515,7 @@ def fps_target_per_game_and_stops():
     main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado@60": {"watts": 20, "gfx": {"a": "1"}},
                                                      "equilibrado@40": {"cpu_limited": {"label": "x"}}}}))
     main._update_tune(7, "equilibrado", lambda gt: gt.update(settled=True))
-    eq(main._load_tune()["7"]["equilibrado@45"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
+    eq(main._load_tune()["7"]["equilibrado@=45|own|?|bat"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
     main._set_last(7, fps_target=None, targets={"calidad": 50}, goal_key="calidad")
     eq(main._game_fps(7, "calidad"), 50, "an old per-goal target becomes the game's")
     eq((main._game_fps(7, "bateria"), main._get_last(7).get("targets")), (50, {}), "once, for every priority")
@@ -498,7 +523,93 @@ def fps_target_per_game_and_stops():
     eq(main._game_fps(7, "bateria"), 40, "Automatic FPS: the priority's")
     main.TUNE_FILE.write_text(main.json.dumps({"7": {"bateria@40": {"cpu_limited": {"label": "x"}, "build": "1"},
                                                      "bateria@60": {"build": "2"}, "bateria@x": {}}}))
-    eq(main._tune_get(7, "bateria", 60).get("cpu_limited"), None, "a mark from another build doesn't hold")
+    eq(main._tune_get(7, "bateria", 60).get("cpu_limited"), None, "a mark found at 40 isn't 60's")
+    # 46 and 60 share nothing but an estimate
+    main.TUNE_FILE.write_text("{}")
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=20, settled=True, votes=[1], cpu_limited={"label": "x"}), 60)
+    got = main._tune_get(9, "equilibrado", 46)
+    eq(got, {"inherited": "fps", "watts": main._scale_watts(20, 60, 46)}, "an estimate and no more")
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=17), 46)
+    eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [17, 20], "each its own")
+    # from before block 03: what was learned from 46 to 60 was one. Used by each of them, until it learns its own, and no more
+    kept = main.TUNE_FILE.read_text()
+    old = {"watts": 14, "raised": ["a"], "gfx": {"a": "2"}, "settled": True, "cpu_limited": {"label": "x"}, "floor": 14, "votes": [1],
+           "check": {"target": 46}}
+    main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": old}}))
+    want = {"inherited": "before", "watts": 14, "raised": ["a"], "gfx": {"a": "2"}}
+    eq([main._tune_get(9, "equilibrado", x) for x in (46, 60)], [want, want], "no mark, check nor vote of the other's")
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=18), 60)
+    eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [14, 18], "60 learning its own changes nothing at 46")
+    eq(main.json.loads(main.TUNE_FILE.read_text())["9"]["equilibrado@60"], old, "and an older SweetSpot finds what it left")
+    # one still on offer: it goes on being so where it was offered; elsewhere, what there was before it
+    offer = {"watts": 13, "new": ["watts"], "dir": "down", "lowered": [15], "spent": "watts",
+             "unspent": {"as": ["1", "equilibrado", 46, 46, False, "steam", 15, "confirmed", "abc", None], "was": {"watts": 15}}}
+    main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": offer}}))
+    eq([main._tune_get(9, "equilibrado", x) for x in (46, 60)], [{"inherited": "before", **offer}, {"inherited": "before", "watts": 15}])
+    # an older SweetSpot in between: it reads and writes its own, and doesn't lose these; back here, both are as they were
+    main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": old}}))
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=18), 46)
+    d = main.json.loads(main.TUNE_FILE.read_text())
+    d["9"]["equilibrado@60"]["watts"] = 11  # what it learned meanwhile
+    main.TUNE_FILE.write_text(main.json.dumps(d))
+    eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [18, 11])
+    # one with nothing in it (b02 left it after any session that changed nothing) hides nothing learned above
+    main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": {"votes": [], "build": "1"}}}))
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=20), 60)
+    eq(main._tune_get(9, "equilibrado", 46), {"inherited": "fps", "watts": main._scale_watts(20, 60, 46)})
+    # elsewhere: the likest place first, and never the margin spent there nor what was only offered
+    tune = lambda c, **k: main._update_tune(9, "equilibrado", lambda gt: gt.update(k), 60, c)  # noqa: E731
+    main.TUNE_FILE.write_text("{}")
+    hd, low = [1920, 1080], [1280, 720]
+    tune(["external", hd, True], watts=25)
+    tune(["own", low, False], watts=13, lowered=[17, 15], gfx={"a": "3", "b": "1"}, raised=["a"], floor=11)
+    get = lambda *c: main._tune_get(9, "equilibrado", 60, list(c))  # noqa: E731
+    eq(get("own", hd, True), {"inherited": "context", "watts": 17, "gfx": {"b": "1"}}, "the same screen")
+    eq(get("external", hd, False), {"inherited": "context", "watts": 25})
+    # two keys of one option: both were raised, none comes along
+    tune(["own", low, True], watts=19, gfx={"a": "3", "a2": "3", "b": "2"}, raised=["a"], mirrors={"a": ["a2"]})
+    eq(get("own", hd, True), {"inherited": "context", "watts": 19, "gfx": {"b": "2"}})
+    # played there and nothing learned: what's noted is kept and the estimate goes on following the likest place
+    tune(["own", hd, True], votes=[1], place=[main.device.detect()["id"], "own", hd])
+    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "votes")}, {"inherited": "context", "watts": 19, "votes": [1]})
+    tune(["own", hd, False], watts=13, new=["watts"], lowered=[15], unspent={"as": [], "was": {"watts": 15}})
+    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "gfx", "votes")}, {"inherited": "context", "watts": 15, "gfx": None, "votes": [1]},
+       "the same resolution too")
+    eq(get("external", low, True)["watts"], 25, "one that's only an estimate is nobody's source")
+    tune(["own", hd, True], settled=True)
+    eq([get("own", hd, True).get(k) for k in ("inherited", "watts", "settled")], [None, 15, True], "settled there: its own from now on")
+    # an offer from before block 03, for a game with no limit of its own
+    now_ = ["1", "calidad", 60, 60, False, "steam", 15, "confirmed", "abc", None]
+    ctx_ = {"goal": "calidad", "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": False, "watts_on": 15,
+            "power": {"source": "steam", "limit": None, "pending": False}, "gfx": {"state": "confirmed", "print": "abc"},
+            "where": {"device": "generic", "screen": "own", "size": None}}
+    r_ = {"build": "1", "target": 60, "perf": {"state": "below"}, "ctx0": ctx_, "ctx1": ctx_}
+    gt_ = {"new": ["a"], "dir": "up", "gfx": {"a": "3"}, "unspent": {"as": [None, *now_[1:4], None, *now_[5:]], "was": {}}}
+    eq((main._withdraw_spend(gt_, r_), gt_.get("gfx")), (True, None), "taken back when it doesn't hold")
+    eq(get("own", hd, False)["watts"], 13, "its own")
+    main.TUNE_FILE.write_text(kept)
+    # learned on another console
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(place=["another", "own", None]), 60)
+    eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [17, None])
+    # a damaged file is kept whole and learning goes on; one that can't be read now is never written over
+    main.TUNE_FILE.write_text('{"9": {"equil')
+    eq(main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=15) or "done", 60), "done")
+    aside = list(main.TUNE_FILE.parent.glob("tune.json.damaged-*"))
+    eq([x.read_text() for x in aside], ['{"9": {"equil'])
+    for x in aside:
+        x.unlink()
+    whole, real = main.TUNE_FILE.read_bytes(), main.Path.read_text
+
+    def no(self, *a, **k):
+        if self == main.TUNE_FILE:
+            raise PermissionError(13, "made up")
+        return real(self, *a, **k)
+    main.Path.read_text = no
+    try:
+        eq(main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=9), 60), None)
+    finally:
+        main.Path.read_text = real
+    eq(main.TUNE_FILE.read_bytes(), whole, "as it was")
     lcd = {"refresh_min": 40, "max_hz": 60}
     eq([main._even_refresh(x, lcd) for x in (47, 25, 30, 35, 20)], [47, 50, 30 * 2, None, 40], "LCD refresh")
     eq(main._even_refresh(40, {"refresh_min": 45, "max_hz": 90}), 80, "OLED: 40 FPS at 80 Hz")
