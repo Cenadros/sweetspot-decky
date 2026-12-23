@@ -93,7 +93,8 @@ def whole(rec: dict) -> bool:
 
 
 def _where(rec: dict):
-    return ((rec.get("ctx0") or {}).get("where") or {}).get("device")
+    where = rec["ctx0"].get("where") if isinstance(rec.get("ctx0"), dict) else None
+    return where.get("device") if isinstance(where, dict) else None
 
 
 def names(rec: dict) -> set:
@@ -198,9 +199,8 @@ def brief(rec: dict) -> dict:
     """What has to be kept of a record to tell later which session it is and whether another says the same of it: sessions() groups and
     rejects these as it would the whole ones. What it was played with is only a hash, and its console."""
     out = {k: copy.deepcopy(rec[k]) for k in ("id", "sid", *SAID) if k in rec and (k == "id" or rec[k] is not None)}
-    for k in ("ctx0", "ctx1"):
-        if k in out:
-            out[k] = {"where": {"device": _where(rec)}, "of": hashlib.sha256(_text_of(rec[k]).encode()).hexdigest()[:16]}
+    for k in {"ctx0", "ctx1"} & set(out):
+        out[k] = {"of": hashlib.sha256(_text_of(rec[k]).encode()).hexdigest()[:16], **({"where": {"device": _where(rec)}} if k == "ctx0" else {})}
     return out
 
 

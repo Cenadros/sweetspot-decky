@@ -91,9 +91,7 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
          "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": None, "edited": [], "end": None}
     # which are one session, and which of them prove something, is seen in all of it; only then, the last ones
     history = list(history)
-    for b in map(identity.brief, history):
-        if b not in x["known"]:
-            x["known"].append(b)
+    x["known"] = list({_text(b): b for b in map(identity.brief, history)}.values())  # (as it's written: 20 and 20.0 give a session two names)
     fit = [_with_scene(history[n], None) for n in identity.proving(history)]
     x["sides"][0] = copy.deepcopy([r for r in fit if _why_not(x, r, 0) is None][-gains.MOST:])
     x["seal"] = _seal(x)
@@ -201,11 +199,13 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
         return _finish(x, "another_version")
     # the same question as when it was offered, over all that's known and this one: which are one session, and which prove something
     me = identity.brief(rec)
-    again = me in x["known"]
+    at = next((n for n, b in enumerate(x["known"]) if _text(b) == _text(me)), None)
+    again = at is not None
     if not again:
+        at = len(x["known"])
         x["known"].append(me)
     group = {n: s for s in identity.sessions(x["known"]) for n in s["rows"]}
-    mine = group[x["known"].index(me)]
+    mine = group[at]
     counted = False
     for rows in (*x["sides"], x["before"]):
         for r in list(rows):
@@ -215,7 +215,7 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
                 rows[:] = [o for o in rows if o is not r]
                 x["thrown"].append({"names": sorted(identity.names(r)), "why": "in_doubt_since"})
     # (a copy with no context couldn't have counted: it may come before its session)
-    again = again or any(x["known"][n].get("ctx0") is not None for n in mine["rows"] if x["known"][n] != me)
+    again = again or any(x["known"][n].get("ctx0") is not None for n in mine["rows"] if n != at)
     rec = _with_scene(rec, x["place"] if here is True else None)
     why = "opened_before" if not since else mine["why"] or ("already_counted" if counted else "already_seen" if again else None) \
         or _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)

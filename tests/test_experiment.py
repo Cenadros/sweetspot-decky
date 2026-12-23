@@ -497,6 +497,20 @@ def a_copy_that_comes_late_is_told_as_if_it_had_been_there():
 
 
 @test
+def a_number_written_in_two_ways_doesnt_lose_the_offer():
+    a, b, c = ses(TOP, 3)
+    for rows in itertools.permutations([{**a, "min": 20.0}, {**a, "ev": 1}, b]):
+        x = start_with(rows)
+        eq([len(x["sides"][0]), X.may_apply(X.accept(reload(x), 0), 1)], [2, True])
+        y = reload(X.session(reload(X.session(X.accept(x, 0), {**b, "min": 20.0}, 1)), kept({**b, "min": 20.0}), 2))
+        eq([len(y["sides"][0]), [w["why"] for w in y["thrown"]]], [2, ["already_counted"] * 2])
+    # a damaged copy, that lost how it was played at its start, isn't another story
+    for lost in ({k: v for k, v in a.items() if k != "ctx0"}, {**a, "ctx0": None}):
+        eq(len(start_with([a, b, lost])["sides"][0]), 2)
+        eq(len(X.session(X.accept(start_with([a, b]), 0), lost, 1)["sides"][0]), 2)
+
+
+@test
 def two_consoles_in_one_minute_arent_joined_by_coming_late():
     x = start()
     a, b = x["sides"][0]

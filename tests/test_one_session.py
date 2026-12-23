@@ -213,9 +213,9 @@ def what_is_kept_of_a_record_tells_the_same():
     (r, other), (low, _) = sides()
     part = {**other, "at": "2026-12-20 23:10", "id": I.opened(r["id"]["launch"], r["id"])}
     pool = [r, other, low, kept(r), kept(other), part, {**r, "fps": 61.5}, {**r, "power_user": True}, {**r, "lost": ["screen"]}, kept({**r, "fps": 7}), {**r, "ctx1": low["ctx1"]}, {**r, "id": None}, {k: v for k, v in r.items() if k != "id"},
-            {**r, "min": float(r["min"])}, {**r, "ctx0": {**r["ctx0"], "target": float(r["ctx0"]["target"])}}, {"at": ["x"]}, {}]
+            {**r, "min": float(r["min"])}, {**r, "ctx0": {**r["ctx0"], "target": float(r["ctx0"]["target"])}}, {"at": ["x"]}, {}, {**r, "ctx0": None}, {k: v for k, v in r.items() if k != "ctx0"}, {**r, "ctx0": "x"}, {**r, "ctx0": {"where": 3}}, {"at": "", "ctx0": "x"}, {**r, "mixed": 1}, {**r, "mixed": True}]
     rnd = random.Random(5)
-    for _ in range(600):
+    for _ in range(1500):
         rows = rnd.sample(pool, rnd.randint(1, 6))
         short = saved([I.brief(x) for x in rows])
         eq([(s["rows"], s["why"]) for s in I.sessions(short)], [(s["rows"], s["why"]) for s in I.sessions(rows)], str([pool.index(x) for x in rows]))
