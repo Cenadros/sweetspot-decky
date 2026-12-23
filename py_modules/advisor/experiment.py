@@ -4,6 +4,8 @@ none asks for it: what's left for the player to accept comes out as an offer (ou
 
 offered → accepted → applied → ended, and "paused" besides, with why. Only from accepted to the end does it hold today's learning."""
 import copy
+import hashlib
+import json
 import math
 
 from . import gains, identity, performance
@@ -11,7 +13,10 @@ from . import gains, identity, performance
 V = 1
 OPEN = ("accepted", "applied")
 IDLE_S = 14 * 24 * 3600  # with no comparable progress
+LAST = 20  # of what was left out, why
 FIELDS = ("build", "goal", "target", "fps_limit", "plugged", "power_source", "power_limit", "graphics_state", "device", "screen", "size", "version", "frame_generation")
+ENDS = ("concluded", "three_each", "idle", "no_reference", "stopped", "edited", "another_version")
+FIXED = ("v", "id", "exp", "reference", "prints", "whole", "moves", "context")  # never changes from the offer on
 
 
 def _new(x: dict, **k) -> dict:
@@ -27,11 +32,9 @@ def _with_scene(rec: dict, place: str | None) -> dict:
 
 
 def _why_not(x: dict, rec: dict, side: int) -> str | None:
-    """Why a session doesn't count for a side (0, the reference; 1, the candidate)."""
+    """Why a session, by itself, doesn't count for a side (0, the reference; 1, the candidate)."""
     if not identity.whole(rec):
         return "identity_in_doubt"
-    if identity.names(rec) & set(x["counted"]):
-        return "already_counted"
     ctx = gains.context(rec)
     if ctx is None:
         return "context_unknown"
@@ -61,6 +64,17 @@ def _sound(whole: dict | None, moves: list) -> bool:
     return bool(moves) and identity.is_the_change(whole, whole, [{**m, "to": m["from"]} for m in moves]) == (False, "no_change")
 
 
+def _seal(x: dict) -> str:
+    """Of what never changes: told at once if any of it was damaged."""
+    return hashlib.sha256(json.dumps({k: x[k] for k in FIXED}, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _one_story(counted: dict, rec: dict) -> bool:
+    """A record of a session that counted says the same of it, and no doubt. They're known to be one, whatever each is called."""
+    one = {"sid": "one", "launch": None, "part": 1, "doubt": None}
+    return identity.whole(rec) and len(identity.proving([{**counted, "id": one}, {**rec, "id": one}])) == 1
+
+
 def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None, files: dict, context: list, history: list = ()) -> dict | None:
     """What's noted when it's offered. exp: gains.propose()'s. reference: {key: value} of the keys it moves, as they are now: the last valid
     state. prints: [the reference's, the candidate's]. whole: identity.graphics() of the reference; sessions carry theirs in
@@ -72,14 +86,13 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
         return None
     x = {"v": V, "id": id_, "state": "offered", "exp": copy.deepcopy(exp), "reference": {k: reference[k] for k in exp["keys"]}, "prints": list(prints), "whole": copy.deepcopy(whole),
          "moves": moves, "context": list(context),
-         "sides": [[], []], "before": [], "counted": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": None, "edited": [], "end": None}
-    for r in history:
-        r = _with_scene(r, None)
-        if _why_not(x, r, 0) is None:
-            x["sides"][0].append(r)
-            x["counted"] = sorted({*x["counted"], *identity.names(r)})
-    x["sides"][0] = x["sides"][0][-gains.MOST:]
-    return x
+         "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": None, "edited": [], "end": None}
+    # which are one session, and which of them prove something, is seen in all of it; only then, the last ones
+    history = list(history)
+    x["known"] = [sorted(set().union(*(identity.names(history[n]) for n in g))) for g in identity.observations(history)]
+    fit = [_with_scene(history[n], None) for n in identity.proving(history)]
+    x["sides"][0] = copy.deepcopy([r for r in fit if _why_not(x, r, 0) is None][-gains.MOST:])
+    return {**x, "seal": _seal(x)}
 
 
 def holds_learning(x: dict | None) -> bool:
@@ -117,7 +130,10 @@ def withdraw(x: dict) -> dict | None:
 
 
 def may_apply(x: dict, now: float) -> bool:
-    """The reference has the sessions it needs: the change can be offered to be applied now. To be asked before writing it."""
+    """The reference has the sessions it needs: the change can be offered to be applied now. To be asked before writing it, and all
+    that's noted is looked at again."""
+    if read(x) is None:
+        return False
     x = tick(x, now)
     return x["state"] == "accepted" and not x["paused"] and len(x["sides"][0]) >= gains.NEED
 
@@ -132,12 +148,20 @@ def applied(x: dict, now: float) -> dict:
     y = tick(x, now)
     if y["state"] == "ended":
         return {**y, "end": {**y["end"], "applied": True}}
-    return _lost(_new(y, state="applied"))
+    return _settle(_new(y, state="applied"))
 
 
-def _lost(x: dict) -> dict:
-    """With the change applied the reference isn't played any more: without the sessions it needs, it can't be concluded."""
-    return _finish(x, "no_reference") if x["state"] == "applied" and len(x["sides"][0]) < gains.NEED else x
+def _settle(x: dict) -> dict:
+    """Ends it if there's nothing more to wait for: a strong conclusion, three of each side, or a reference that fell short, that isn't
+    played any more once the change is applied."""
+    if x["state"] != "applied":
+        return x
+    if len(x["sides"][0]) < gains.NEED:
+        return _finish(x, "no_reference")
+    res = gains.compare(*x["sides"], prints=tuple(x["prints"]))
+    if res.get("confidence") == "strong" and res["state"] in ("better", "worse", "same"):
+        return _finish(x, "concluded")
+    return _finish(x, "three_each") if all(len(s) >= gains.MOST for s in x["sides"]) else x
 
 
 def stop(x: dict) -> dict:
@@ -170,25 +194,25 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
     if since and ctx is not None and gains.build_of(ctx) != gains.build_of(x["context"]):
         return _finish(x, "another_version")
     rec = _with_scene(rec, x["place"] if here is True else None)
-    # one that counted and now is told to be half a session, or tells another story, doesn't count any more
-    for rows in (*x["sides"], x["before"]):
-        same = [r for r in rows if identity.names(r) & identity.names(rec)]
-        if same and not identity.proving([*same, rec]):
+    # every name it goes by, through the ones already known too: whatever came with one of them is this same session
+    mine, near = identity.names(rec), [g for g in x["known"] if set(g) & identity.names(rec)]
+    mine = mine.union(*near)
+    x["known"] = [*(g for g in x["known"] if g not in near), sorted(mine)]
+    same = [r for rows in (*x["sides"], x["before"]) for r in rows if identity.names(r) & mine]
+    if len(same) > 1 or same and not _one_story(same[0], rec):
+        # what counted is now told to be half a session, two that were one, or another story: it doesn't count any more
+        for rows in (*x["sides"], x["before"]):
             rows[:] = [r for r in rows if r not in same]
-            x["thrown"].append({"names": sorted(set().union(*(identity.names(r) for r in same))), "why": "in_doubt_since"})
-    if _lost(x)["state"] == "ended":
-        return _lost(x)
-    why = "opened_before" if not since else _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
+        x["thrown"].append({"names": sorted(mine), "why": "in_doubt_since"})
+    why = "opened_before" if not since else "identity_in_doubt" if not identity.whole(rec) else "already_counted" if same else "already_seen" if near \
+        else _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
     if why:
-        x["thrown"] = [*x["thrown"], {"names": sorted(identity.names(rec)), "why": why}][-20:]  # it's kept in the history; here, only why
-        return x
-    x["sides"][side].append(copy.deepcopy(rec))
-    x["counted"] = sorted({*x["counted"], *identity.names(rec)})
-    x.update(gone=0, paused=None)  # (it counted: it was played as it should)
-    res = gains.compare(*x["sides"], prints=tuple(x["prints"]))
-    if res.get("confidence") == "strong" and res["state"] in ("better", "worse", "same"):
-        return _finish(x, "concluded")
-    return _finish(x, "three_each") if all(len(s) >= gains.MOST for s in x["sides"]) else x
+        x["thrown"].append({"names": sorted(identity.names(rec)), "why": why})  # it's kept in the history; here, only why
+    else:
+        x["sides"][side].append(copy.deepcopy(rec))
+        x.update(gone=0, paused=None)  # (it counted: it was played as it should)
+    x["thrown"] = x["thrown"][-LAST:]
+    return _settle(x)
 
 
 def edited(x: dict, keys) -> dict | None:
@@ -203,17 +227,23 @@ def edited(x: dict, keys) -> dict | None:
     return _finish(x, "edited") if x["state"] in OPEN else x
 
 
-def _finish(x: dict, why: str) -> dict:
-    """The end: a conclusion only if it's strong; a hint, if there was something to compare; and nothing else."""
-    was, res = x["state"], gains.compare(*x["sides"], prints=tuple(x["prints"]))
-    strong = why == "concluded"
+def _judge(x: dict, why: str) -> tuple:
+    """(the conclusion, only if it's strong; the hint, if there was something to compare), from the sessions it has."""
+    res = gains.compare(*x["sides"], prints=tuple(x["prints"]))
     said = {k: res[k] for k in ("state", "why", "confidence", "held", *gains.MEASURES) if k in res}
+    if why == "concluded":
+        return said, None
     # (with a place and too little played there, the reference's from before still say something, as a hint)
-    if not strong and res["state"] in ("need_more", "incomparable") and x["before"]:
+    if res["state"] in ("need_more", "incomparable") and x["before"]:
         old = gains.compare([_with_scene(r, None) for r in [*x["before"], *x["sides"][0]]][-gains.MOST:], [_with_scene(r, None) for r in x["sides"][1]], prints=tuple(x["prints"]))
         said = {k: old[k] for k in said.keys() | {"confidence", "held", *gains.MEASURES} if k in old} if old["state"] not in ("need_more", "incomparable") else said
-    hint = None if strong or said["state"] in ("need_more", "incomparable") or why in ("another_version", "edited") else {**said, "confidence": "weak"}
-    return {**x, "state": "ended", "paused": None, "end": {"why": why, "applied": was == "applied", "result": said if strong else None, "hint": hint}}
+    return None, None if said["state"] in ("need_more", "incomparable") or why in ("another_version", "edited") else {**said, "confidence": "weak"}
+
+
+def _finish(x: dict, why: str) -> dict:
+    """The end, with what comes out of its sessions and nothing else."""
+    result, hint = _judge(x, why)
+    return {**x, "state": "ended", "paused": None, "end": {"why": why, "applied": x["state"] == "applied", "result": result, "hint": hint}}
 
 
 def outcome(x: dict, values: dict | None = None) -> dict:
@@ -257,28 +287,63 @@ def _all(v, kind) -> bool:
     return isinstance(v, list) and all(isinstance(e, kind) for e in v)
 
 
+def _shaped(d: dict) -> bool:
+    """Every field is there and is what it should be."""
+    exp, state, end = d["exp"], d["state"], d["end"]
+    return d["v"] == V and isinstance(d["id"], str) and state in ("offered", *OPEN, "ended") and isinstance(d["seal"], str) and _all(exp["keys"], str) and bool(exp["keys"]) \
+        and isinstance(exp["values"], dict) and isinstance(d["reference"], dict) and _all(d["prints"], str) and len(d["prints"]) == 2 and isinstance(d["whole"], dict) and _all(d["moves"], dict) \
+        and isinstance(d["context"], list) and len(d["context"]) > gains.VERSION and isinstance(d["sides"], list) and len(d["sides"]) == 2 and all(_all(s, dict) for s in (*d["sides"], d["before"])) \
+        and _all(d["known"], list) and all(g and _all(g, str) for g in d["known"]) and _all(d["thrown"], dict) and len(d["thrown"]) <= LAST \
+        and all(_all(w["names"], str) and isinstance(w["why"], str) for w in d["thrown"]) and _all(d["edited"], str) and (d["place"] is None or isinstance(d["place"], str) and bool(d["place"].strip())) \
+        and (d["paused"] is None or _all(d["paused"], str) and bool(d["paused"]) and set(d["paused"]) <= {*FIELDS, "unknown"}) and _time(d["gone"]) and d["gone"] >= 0 \
+        and (_time(d["seen"]) or state == "offered" and d["seen"] is None) \
+        and (end is None if state != "ended" else end["why"] in ENDS and isinstance(end["applied"], bool) and all(end[k] is None or isinstance(end[k], dict) for k in ("result", "hint")))
+
+
+def _one_change(d: dict) -> bool:
+    """The change, the last valid state, what moves and the prints say the same, and nothing of it was touched since the offer."""
+    exp, ref, same = d["exp"], d["reference"], lambda a, b: gains.optimal._norm(a) == gains.optimal._norm(b)
+    keys = exp["keys"]
+    return d["seal"] == _seal(d) and len(set(keys)) == len(keys) and exp["key"] in keys and set(ref) == set(keys) and [m["key"] for m in d["moves"]] == keys and exp["dir"] in ("up", "down") \
+        and all(same(ref[k], exp["from"]) and same(m["from"], ref[k]) and same(m["to"], exp["to"]) and same(exp["values"][k], exp["to"]) for k, m in zip(keys, d["moves"])) \
+        and not same(exp["from"], exp["to"]) and _sound(d["whole"], d["moves"]) and d["prints"][0] != d["prints"][1] \
+        and exp["config"] == gains.fingerprint(exp["values"]) and exp["reference"] == gains.fingerprint({**exp["values"], **ref})
+
+
+def _backed(d: dict) -> bool:
+    """Each session noted counts by itself for the side it's on, at the place that was confirmed, once, and is among the known ones."""
+    a, b = d["sides"]
+    every = [*d["before"], *a, *b]
+    where = [[g for g, names in enumerate(d["known"]) if set(names) & identity.names(r)] for r in every]
+    return all(len(s) <= gains.MOST for s in (a, b, d["before"])) and all(_why_not(d, r, side) is None for side, rows in ((0, d["before"]), (0, a), (1, b)) for r in rows) \
+        and all(len(w) == 1 and identity.names(r) <= set(d["known"][w[0]]) for w, r in zip(where, every)) and len({w[0] for w in where}) == len(every) \
+        and all((r.get("trial") or {}).get("scene") in (None, d["place"]) for r in (*a, *b)) and all((r.get("trial") or {}).get("scene") is None for r in d["before"])
+
+
+def _where_it_is(d: dict) -> bool:
+    """Its state is the one its sessions, its time and its end lead to, and what's concluded comes out of them again."""
+    (a, b), state, end = d["sides"], d["state"], d["end"]
+    if d["before"] and not d["place"] or d["edited"] and (state != "ended" or not set(d["edited"]) <= set(d["exp"]["keys"])):
+        return False
+    if state == "offered":
+        return not b and not d["place"] and not d["paused"] and not d["gone"] and d["seen"] is None
+    if state in OPEN:
+        return (state == "applied" or not b) and d["gone"] < IDLE_S and _settle(d)["state"] == state
+    why, there = end["why"], end["applied"]
+    fits = {"concluded": there and _settle({**d, "state": "applied"})["end"]["why"] == "concluded" if why == "concluded" else True, "three_each": there and len(a) == len(b) == gains.MOST,
+            "no_reference": there and len(a) < gains.NEED, "idle": d["gone"] >= IDLE_S, "edited": bool(d["edited"])}
+    return fits.get(why, True) and (there or not b) and d["paused"] is None and _text({"result": end["result"], "hint": end["hint"]}) == _text(dict(zip(("result", "hint"), _judge(d, why))))
+
+
+def _text(v) -> str:
+    return json.dumps(v, sort_keys=True)
+
+
 def read(d) -> dict | None:
-    """What was noted, if it can be gone on with: another shape, or damaged, and it's as if there were none. A damaged one may never hold
-    learning: a time that can't be counted would never be up."""
+    """What was noted, if it can be gone on with: another shape, damaged, or with parts that don't agree, and it's as if there were none.
+    Nothing it says is taken for good: its sessions are judged again, and so is what was concluded from them. A damaged one may never hold
+    learning, let a change be applied, nor offer going back to what never was."""
     try:
-        exp, state = d["exp"], d["state"]
-        ok = d["v"] == V and isinstance(d["id"], str) and state in ("offered", *OPEN, "ended") and _all(exp["keys"], str) and bool(exp["keys"]) and "to" in exp \
-            and isinstance(d["reference"], dict) and set(exp["keys"]) == set(d["reference"]) and len(d["prints"]) == 2 and _all(d["prints"], str) \
-            and (d["whole"] is None or isinstance(d["whole"], dict)) and _all(d["moves"], dict) and {m["key"] for m in d["moves"]} == set(exp["keys"]) \
-            and isinstance(d["context"], list) and len(d["context"]) > gains.VERSION and len(d["sides"]) == 2 and all(_all(s, dict) for s in (*d["sides"], d["before"], d["thrown"])) \
-            and _all(d["counted"], str) and _all(d["edited"], str) and (d["place"] is None or isinstance(d["place"], str)) and (d["paused"] is None or _all(d["paused"], str)) \
-            and _time(d["gone"]) and d["gone"] >= 0 and (_time(d["seen"]) or state == "offered" and d["seen"] is None)
-        end = d["end"]
-        ok = ok and (end is None if state != "ended" else isinstance(end["why"], str) and isinstance(end["applied"], bool) and all(end[k] is None or isinstance(end[k], dict) for k in ("result", "hint")))
-        if not ok or not _sound(d["whole"], d["moves"]) or end and end["result"] and end["result"]["confidence"] != "strong":
-            return None
-        # and all that's asked of it can be answered
-        gains.compare(*d["sides"], prints=tuple(d["prints"]))
-        for y in (d, _finish(d, "stopped")):
-            outcome(y, {k: exp["to"] for k in exp["keys"]})
-            remember({}, y)
-        gains.conclude({}, exp, {"state": "same", "why": None}, d["context"])
-        gains.after(exp, {"state": "same", "why": None, "confidence": "strong"}, d["reference"])
-        return copy.deepcopy(d)
+        return copy.deepcopy(d) if isinstance(d, dict) and _shaped(d) and _one_change(d) and _backed(d) and _where_it_is(d) else None
     except (KeyError, TypeError, IndexError, AttributeError, ValueError, OverflowError):
         return None

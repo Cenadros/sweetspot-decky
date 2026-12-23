@@ -1,6 +1,9 @@
 """An experiment's life (advisor/experiment.py, plan block 06), simulated on made-up games, with made-up sessions and a made-up clock.
 Pure. Usage: python3 tests/test_experiment.py"""
+import copy
+import itertools
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -350,7 +353,7 @@ def damaged_notes_never_hold_learning():
     assert X.read(x) == x
     nan, inf = float("nan"), float("inf")
     bad = [{"gone": v} for v in (nan, inf, 10 ** 400, -1e9, "1", None, True)] + [{"seen": v} for v in (None, "x", nan, 10 ** 400)] + [{"sides": v} for v in ([None, None], [[1], []], [[]], None)] \
-        + [{"counted": [[1]]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
+        + [{"known": [[1]]}, {"known": [[]]}, {"known": [1]}, {"seal": "x"}, {"seal": None}, {"paused": []}, {"paused": ["what"]}, {"thrown": [{}]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
            {"exp": {**x["exp"], "keys": []}}, {"reference": {}}, {"end": {"why": "x"}}, {"state": "ended"}, {"state": []}]
     done = through(X.applied(through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)[0], 1), ses(LOW, 2), 1, here=True)[0]
     eq([done["end"]["why"], X.read(done)], ["concluded", done])
@@ -364,6 +367,205 @@ def damaged_notes_never_hold_learning():
         eq(X.read({**x, **b}), None, str(b)[:80])
     for k in x:
         eq(X.read({n: v for n, v in x.items() if n != k}), None, f"without {k}")
+
+
+def saved(x):
+    return json.loads(json.dumps(x))
+
+
+def alias(rec, **id_):
+    """The same record under other names, ended when it ended."""
+    return {**copy.deepcopy(rec), "id": {**rec["id"], **id_}}
+
+
+@test
+def the_history_is_told_apart_before_choosing_its_last_ones():
+    a, b, c, d = ses(TOP, 4)
+    bad = {**a, "fps": 1}
+    part = {**ses(TOP)[0], "id": I.opened(a["id"]["launch"], a["id"])}
+    def of(rows):
+        return start(rows)
+    def start(rows):
+        ctx = G.context(a)
+        e = G.propose(ROWS[:1], TOP, {}, ctx)
+        return X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, rows)
+    for extra in (bad, part):
+        for rows in itertools.permutations([a, b, extra]):
+            x = of(rows)
+            eq([[r["at"] for r in x["sides"][0]], X.may_apply(X.accept(x, 0), 1), X.read(saved(x)) == saved(x)], [[b["at"]], False, True], "one that says two things, or was seen in parts, is no reference")
+    eq([r["at"] for r in of([a, b, c, d, {**d, "fps": 1}])["sides"][0]], [r["at"] for r in (a, b, c)], "thrown out before choosing: the ones before it have their place")
+    eq([r["at"] for r in of([a, a, b, {**b, "ev": 1}, b])["sides"][0]], [a["at"], b["at"]], "the same twice doesn't take another's place")
+    # a third that shares its launch with one and its name with the other: all three are one, and don't agree
+    link = {**ses(TOP)[0], "id": {**a["id"], "launch": b["id"]["launch"]}}
+    for rows in itertools.permutations([a, b, link, c]):
+        eq([r["at"] for r in of(rows)["sides"][0]], [c["at"]])
+
+
+@test
+def one_that_comes_later_is_known_by_any_of_its_names():
+    a, b, c = ses(TOP, 3)
+    other = alias(a, sid="another", launch="l2")  # the same minute: it's a, under two more names
+    ctx = G.context(a)
+    e = G.propose(ROWS[:1], TOP, {}, ctx)
+    def fresh():
+        return X.accept(X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, [a, other, b]), 0)
+    eq([len(fresh()["sides"][0]), len(fresh()["known"])], [2, 2])
+    late = {**ses(TOP)[0], "id": {"sid": "x9", "launch": "l2", "part": 2, "doubt": "resumed"}}
+    y = X.session(fresh(), late, 1)
+    eq([[r["at"] for r in y["sides"][0]], X.may_apply(y, 2), X.read(saved(y)) == saved(y)], [[b["at"]], False, True], "half of a, told only by its other name")
+    y = X.session(y, {**ses(TOP)[0], "id": I.opened("l3", {"sid": "x9", "launch": "l3", "part": 0, "doubt": None})}, 3)
+    y = X.session(y, {**ses(TOP)[0], "id": {"sid": "x9", "launch": "l9", "part": 1, "doubt": None}}, 4)
+    eq([r["at"] for r in y["sides"][0]], [b["at"]], "nor does it come back by a name of a name")
+    # one that says two that counted were the same
+    y = X.session(fresh(), {**ses(TOP)[0], "id": {"sid": a["id"]["sid"], "launch": b["id"]["launch"], "part": 1, "doubt": None}}, 1)
+    eq([len(y["sides"][0]), len(y["known"]), y["thrown"][0]["why"]], [0, 1, "in_doubt_since"])
+    y = X.session(fresh(), alias(a, launch=b["id"]["launch"]), 1)
+    eq(y["sides"][0], [], "though it says the same as one of them")
+    # and one that didn't count doesn't by coming again as something else
+    bad = ses(TOP, other={"Sky/CloudQuality": "0"})[0]
+    y = X.session(X.session(fresh(), bad, 1), {**c, "id": bad["id"]}, 2)
+    eq([len(y["sides"][0]), [w["why"] for w in y["thrown"]]], [2, ["other_graphics", "already_seen"]])
+    # with the change applied, on either side
+    z = X.session(X.applied(fresh(), 1), ses(LOW)[0], 2)
+    got = z["sides"][1][0]
+    eq(X.session(z, {**ses(LOW)[0], "id": I.opened(got["id"]["launch"], got["id"])}, 3)["sides"][1], [])
+    eq(X.session(z, late, 3)["end"]["why"], "no_reference")
+
+
+@test
+def what_is_left_after_a_doubt_may_be_enough_to_conclude():
+    x = X.accept(start(), 0, "lake")
+    for here in (True, True, None):
+        x = X.session(x, ses(TOP)[0], 1, here=here)
+    x = through(X.applied(x, 2), ses(LOW, 2), 2, here=True)[0]
+    eq(x["state"], "applied", "one of them wasn't confirmed")
+    odd = x["sides"][0][2]
+    y = X.session(x, {**ses(LOW)[0], "id": I.opened(odd["id"]["launch"], odd["id"])}, 3)
+    eq([y["state"], y["end"]["why"], y["end"]["result"]["confidence"], X.read(saved(y)) == saved(y)], ["ended", "concluded", "strong", True])
+
+
+def lives(n=60, steps=25, seed=7):
+    """Made-up lives, one state after another."""
+    rnd = random.Random(seed)
+    for _ in range(n):
+        x, t, been = start(history=rnd.randint(0, 4)), 0, []
+        yield x, t
+        x = X.accept(x, t, rnd.choice([None, "lake"]))
+        for _ in range(steps):
+            t += rnd.choice([60, 3600, DAY, 3 * DAY, -DAY])
+            what = rnd.random()
+            if what < 0.7:
+                on = x["state"] == "applied"
+                rec = rnd.choice(been) if been and rnd.random() < 0.2 else ses(LOW if on != (rnd.random() < 0.1) else TOP)[0]
+                if been and rnd.random() < 0.1:
+                    old = rnd.choice(been)
+                    rec = {**rec, "id": I.opened(old["id"]["launch"], old["id"])}
+                been.append(rec)
+                x = X.session(x, rec, t, here=rnd.choice([True, True, True, None, False]), since=rnd.random() < 0.95)
+            elif what < 0.85:
+                x = X.applied(x, t) if X.may_apply(x, t) or rnd.random() < 0.05 else x
+            elif what < 0.93:
+                x = X.seen_context(x, G.context(ses(LOW, limit=rnd.choice([12, 15]))[0]), t)
+            elif what < 0.95:
+                x = X.edited(x, [R])
+            elif what < 0.97:
+                x = X.stop(x)
+            else:
+                x = X.tick(x, t)
+            yield x, t
+
+
+@test
+def every_valid_state_goes_out_and_comes_back():
+    seen = set()
+    for x, t in lives():
+        kept_ = saved(x)
+        eq(X.read(kept_), kept_, f"{x['state']} {x['end'] and x['end']['why']}")
+        eq([X.may_apply(kept_, t), X.outcome(kept_, LOW)], [X.may_apply(x, t), saved(X.outcome(x, LOW))])
+        seen.add((x["state"], (x["end"] or {}).get("why")))
+    assert seen >= {("offered", None), ("accepted", None), ("applied", None), *(("ended", w) for w in ("concluded", "three_each", "idle", "stopped", "edited", "no_reference"))}, seen
+
+
+def resealed(x, **k):
+    """Damaged, and with its seal as if it weren't: what doesn't agree has to be seen all the same."""
+    x = {**saved(x), **k}
+    return {**x, "seal": X._seal(x)}
+
+
+@test
+def sessions_noted_are_judged_again_before_applying():
+    x = X.accept(start(history=3), 0)
+    eq([X.read(saved(x)) == saved(x), X.may_apply(x, 1)], [True, True])
+    a, b, c = x["sides"][0]
+    gone = {**a, "perf": {"state": "unknown", "reasons": ["few_readings"]}}
+    moved = copy.deepcopy(a)
+    moved["ctx0"]["whole"] = whole(LOW)
+    elsewhere = ses(TOP, limit=12)[0]
+    part = {**a, "id": {**a["id"], "part": 2}}
+    for side in ([{}, {}], [a, {}], [a, a], [a, {**a, "fps": 1}], [a, {**a, "ev": 1}, b], [a, alias(b, launch=a["id"]["launch"])], [part, b], [{**a, "id": {}}, b], [gone, b], [moved, b], [elsewhere, b], [ses(LOW)[0], b],
+                 [a, b, c, ses(TOP)[0]], [{**a, "trial": {"scene": "lake"}}, b], [{**a, "trial": {"id": "t"}}, b], [{**a, "power_user": True}, b]):
+        for y in ({**x, "sides": [side, []]}, {**x, "sides": [side, []], "known": [sorted(I.names(r)) for r in side]}):
+            eq([X.read(saved(y)) is None, X.may_apply(y, 1)], [True, False], str([{k: r.get(k) for k in ("at", "fps", "id", "trial")} for r in side]))
+    eq(X.read({**saved(x), "sides": [[saved(a), saved(ses(TOP)[0])], []]}), None, "one that isn't among the known ones")
+    known = x["known"]
+    for bad in (known[:-1], [*known, known[0]], [sorted({*known[0], *known[1]}), known[2]], [known[0][:1], *known[1:]], []):
+        eq([X.read({**saved(x), "known": bad}), X.may_apply({**x, "known": bad}, 1)], [None, False])
+    for k, v in {"before": [a], "sides": [[a, b, c], [ses(LOW)[0]]], "place": " ", "gone": X.IDLE_S, "edited": [R], "seen": None}.items():
+        eq([X.read({**saved(x), k: v}), X.may_apply({**x, k: v}, 1)], [None, False], k)
+    y = X.applied(x, 1)
+    eq(X.read({**saved(y), "sides": [[saved(a)], []]}), None, "applied with one of reference: it would have ended")
+    placed = through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)[0]
+    eq(X.read({**saved(placed), "place": "harbour"}), None)
+    eq(X.read({**saved(placed), "before": saved(placed)["sides"][0]}), None)
+    more = ses(TOP)[0]
+    for y, rec, want in ((placed, more, True), (placed, {**more, "trial": {"scene": "lake"}}, False), (x, more, False)):
+        y = saved({**y, "before": [rec], "known": [*y["known"], sorted(I.names(rec))]})
+        eq(X.read(y) == y, want, "what was played before has no place, and is only kept apart if there's one")
+
+
+@test
+def going_back_is_only_to_what_it_was():
+    x = X.accept(start(), 0)
+    def after(y):
+        return X.stop(X.applied(y, 1))
+    for full in (x, after(x)):
+        ref, exp, moves = (saved(full)[k] for k in ("reference", "exp", "moves"))
+        eq(X.read(saved(full)), saved(full))
+        wrong = [{"reference": {**ref, R: "999"}}, {"reference": {k: "999" for k in ref}}, {"reference": {**ref, T: "1"}}, {"reference": {R: ref[R]}}, {"moves": moves[:1]}, {"moves": moves[::-1]}, {"moves": [moves[0], moves[0]]},
+                 {"moves": [{**m, "from": "999"} for m in moves]}, {"moves": [{**m, "to": "1"} for m in moves]}, {"moves": [{**m, "file": "b.ini"} for m in moves]},
+                 {"exp": {**exp, "from": "1"}}, {"exp": {**exp, "values": {**exp["values"], R: "0"}, "config": G.fingerprint({**exp["values"], R: "0"})}},
+                 {"reference": {k: "999" for k in ref}, "exp": {**exp, "from": "999", "reference": G.fingerprint({**exp["values"], **{k: "999" for k in ref}})}},
+                 {"exp": {**exp, "to": "1"}}, {"exp": {**exp, "from": "2"}}, {"exp": {**exp, "key": T}}, {"exp": {**exp, "keys": [R]}}, {"exp": {**exp, "keys": [R, R]}}, {"exp": {**exp, "dir": "side"}},
+                 {"exp": {**exp, "values": {**exp["values"], R: "0"}}}, {"exp": {**exp, "values": {**exp["values"], T: "0"}}}, {"exp": {**exp, "config": "x"}}, {"exp": {**exp, "reference": "x"}},
+                 {"prints": [full["prints"][0]] * 2}, {"prints": full["prints"][::-1]}, {"whole": whole(LOW)}, {"whole": None}, {"context": [*full["context"][:-1], "x"]},
+                 {"reference": {k: "999" for k in ref}, "moves": [{**m, "from": "999"} for m in moves], "exp": {**exp, "from": "999"}}]
+        for k in wrong:
+            eq([X.read({**saved(full), **k}), X.read(resealed(full, **k))], [None, None], str(k))
+        for k in ({"exp": {**exp, "dir": "up"}}, {"id": "other"}, {"prints": [full["prints"][0], "zzz"]}):
+            eq(X.read({**saved(full), **k}), None, f"nothing else in it says so, but its seal does: {k}")
+    eq(X.outcome(X.read(saved(after(x))), LOW)["offers"][0]["values"], {R: "3", "Reflections2": "3"})
+
+
+@test
+def what_was_concluded_comes_out_of_its_sessions_again():
+    x = through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)[0]
+    x = saved(through(X.applied(x, 1), ses(LOW, 2), 1, here=True)[0])
+    end = x["end"]
+    eq([X.read(x) == x, end["why"], end["result"]["state"]], [True, "concluded", "better"])
+    a, b = x["sides"]
+    unsure = [{k: v for k, v in r.items() if k != "trial"} for r in b]
+    for k in ({"sides": [a, []]}, {"sides": [a, b[:1]]}, {"sides": [[], []]}, {"sides": [b, a]}, {"sides": [a, unsure]}, {"place": None}, {"known": x["known"][:1]},
+              {"end": {**end, "result": {**end["result"], "state": "same"}}}, {"end": {**end, "result": {**end["result"], "fps": {**end["result"]["fps"], "delta": 40}}}}, {"end": {**end, "result": None}},
+              {"end": {**end, "result": {**end["result"], "confidence": "weak"}}}, {"end": {**end, "hint": end["result"]}}, {"end": {**end, "applied": False}}, {"end": {**end, "why": "three_each"}}, {"end": {**end, "why": "idle"}},
+              {"end": {**end, "why": "no_reference"}}, {"end": {**end, "why": "edited"}}, {"end": {**end, "why": "stopped"}}, {"end": {**end, "why": "x"}}, {"end": None}, {"state": "applied"}, {"state": "applied", "end": None}):
+        eq(X.read({**x, **k}), None, str(k)[:200])
+    weak = saved(X.stop(through(X.applied(X.accept(start(), 0), 0), ses(LOW, 2), 0)[0]))
+    end = weak["end"]
+    eq([X.read(weak) == weak, end["hint"]["state"]], [True, "better"])
+    for k in ({**end, "result": {**end["hint"], "confidence": "strong"}, "hint": None}, {**end, "why": "concluded", "result": {**end["hint"], "confidence": "strong"}, "hint": None}, {**end, "hint": None},
+              {**end, "hint": {**end["hint"], "confidence": "strong"}}, {**end, "why": "idle"}, {**end, "applied": False}):
+        eq(X.read({**weak, "end": k}), None, "a hint isn't made a conclusion")
+    eq([X.remember({}, X.read(x)) != {}, X.remember({}, X.read(weak))], [True, {}])
 
 
 @test
