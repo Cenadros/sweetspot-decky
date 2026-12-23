@@ -113,6 +113,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   from its graphics and its watts, and say so. Your priority, your own settings and what you already use don't change.
 - Frame generation no longer counts as the game's performance: with it on, or when I don't know whether it is, you see the FPS
   measured but the target isn't taken as checked.
+- In Unreal games, the internal resolution has its own row in the graphics table and counts: before, it was written but not shown
+  nor compared. A game that looked optimized may have it still to apply.
+- The resolution row compares each width and each height: before, it could say nothing changed when one of them did, or take
+  1080×1920 for 1920×1080.
+- The graphics table shows every value of a setting the game keeps in several places when they aren't the same, instead of only
+  the first one.
 
 ### Novedades
 
@@ -222,6 +228,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   sus gráficos y sus vatios, y te lo digo. Tu prioridad, tus ajustes y lo que ya usas no cambian.
 - La generación de fotogramas ya no cuenta como rendimiento del juego: con ella activada, o si no sé si lo está, ves los FPS medidos
   pero no doy el objetivo por comprobado.
+- En juegos de Unreal, la resolución interna tiene su propia fila en la tabla de gráficos y cuenta: antes se escribía sin enseñarla
+  ni compararla. Un juego que parecía optimizado puede tenerla aún por aplicar.
+- La fila de resolución compara cada ancho y cada alto: antes podía decir que no cambiaba nada cuando sí, o tomar 1080×1920 por
+  1920×1080.
+- La tabla de gráficos enseña todos los valores de un ajuste que el juego guarda en varios sitios cuando no son iguales, en lugar
+  de solo el primero.
 
 ## [0.1.6] - 2026-12-20
 
