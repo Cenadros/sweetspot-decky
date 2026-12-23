@@ -33,6 +33,7 @@
   offered, with what it did give said as a measurement (`measured`), and not as room to spend. It's remembered as such: it's no reason to
   try a raise before the rest, nor to rule it out with something else lowered. Lowering something that does give FPS is a gain though the
   target is still out of reach. The player may keep any of them as their own. A set of values already seen isn't proposed again, so there's no A → B → A; one that wasn't clear is tried twice.
+  `compare` may ask for a third session of the reference; in a test, with the change already applied, there won't be any, and it ends (INTEGRATION).
 
 ## What's remembered (`conclude`)
 

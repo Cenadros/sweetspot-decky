@@ -118,6 +118,10 @@ def screens() -> dict:
     stop = L("Terminar la prueba…", "End the test…")
     detail = L("Ver partidas y motivos", "See sessions and reasons")
     back, keep, mine = L("Volver a Alta", "Go back to High"), L("Conservar Media", "Keep Medium"), L("Dejarla en Media por mi cuenta", "Leave it at Medium myself")
+    held = lambda a, b: (L("¿Llega a 60?", "Holds 60?"), a, b)  # noqa: E731
+    no60, yes = L("no", "no"), L("sí", "yes")
+    free = lambda es, en: ("Ya puedo proponerte otros cambios. Con " + es + " aún sin decidir, quizá no aprenda de lo que juegues.", "I can suggest other changes again. With " + en + " still undecided, I may not learn from what you play.")  # noqa: E731
+    at_medium = free("Sombras", "Shadows")
     out = {}
     out["01-offer"] = panel("Hollow Lands", applied, card(
         L("¿Probamos si bajar las sombras ayuda?", "Shall we see if lower shadows help?"),
@@ -125,7 +129,7 @@ def screens() -> dict:
         f"<div class='row'><span>{L('Sombras', 'Shadows')}</span><span>{L('Alta → Media', 'High → Medium')}</span></div>",
         P("No sé aún cuánto da en este juego. Se compara jugando como siempre.", "I don't know yet what it gives in this game. It's compared by playing as usual."),
         btn(L("Ver en qué consiste", "See what it takes"), "pri", True), btn(L("Aplicarlo sin comparar…", "Apply it without comparing…")), btn(L("Ahora no", "Not now")),
-        D("Con «Ahora no» no cambia nada y sigo aprendiendo igual. Si lo aplicas, podrás volver a Alta.", "With “Not now” nothing changes and I go on learning the same. If you apply it, you can go back to High."),
+        D("Con «Ahora no» no cambia nada, y no insisto con este cambio. Puedes pedirlo más abajo, en «Pruebas de este juego».", "With “Not now” nothing changes, and I won't insist on this change. You can ask for it further down, in “This game's tests”."),
         chip=chip("", "Opcional", "Optional"), kind="c-info"))
     out["02-offer-after-a-hint"] = panel("Hollow Lands", applied, card(
         L("¿Repetimos la prueba de las sombras?", "Shall we try the shadows again?"),
@@ -135,36 +139,40 @@ def screens() -> dict:
         btn(L("Ver en qué consiste", "See what it takes"), "pri", True), btn(L("Ahora no", "Not now")),
         D("Sale porque pediste repetirla.", "It's here because you asked to repeat it."),
         chip=chip("hint", "Indicio", "Hint"), kind="c-info"))
-    how = ("<ol class='p'><li>" + L("*b*Antes:*/b* 2 partidas con las sombras en Alta.", "*b*Before:*/b* 2 sessions with shadows at High.") + "</li><li>" + L("Pulsas tú *b*Aplicar*/b*: Sombras en Media. Nada más.", "You press *b*Apply*/b*: shadows at Medium. Nothing else.") + "</li><li>"
-           + L("*b*Después:*/b* 2 partidas con el cambio, y una tercera si no coinciden.", "*b*After:*/b* 2 sessions with the change, and a third if they don't agree.") + "</li></ol>")
-    not_ = D("No cambiaré la potencia ni los FPS; si cambian, la prueba espera. Mientras dure no recomendaré nada más. Termínala cuando quieras; sin avances en 14 días, acaba sola.",
-             "I won't change power or FPS; if they change, the test waits. Meanwhile I won't recommend anything else. End it whenever you like; with no progress in 14 days it ends by itself.")
+
+    def how(place):
+        after = L("*b*Después:*/b* 2 partidas con el cambio, y una tercera si no coinciden o si falta algún «sí».", "*b*After:*/b* 2 sessions with the change, and a third if they don't agree or a “yes” is missing.") if place \
+            else L("*b*Después:*/b* 3 partidas con el cambio. Sin un lugar, 2 no bastan aunque coincidan.", "*b*After:*/b* 3 sessions with the change. With no place, 2 aren't enough even if they agree.")
+        return ("<ol class='p'><li>" + L("*b*Antes:*/b* 2 partidas con las sombras en Alta.", "*b*Before:*/b* 2 sessions with shadows at High.") + "</li><li>" + L("Pulsas tú *b*Aplicar*/b*: Sombras en Media. Nada más.", "You press *b*Apply*/b*: shadows at Medium. Nothing else.") + "</li><li>" + after + "</li></ol>")
+    not_ = D("No cambiaré la potencia ni los FPS; si cambian, la prueba espera. No propondré otros cambios, pero sigo midiendo y aviso si va peor. Termínala cuando quieras; sin avances en 14 días, acaba sola.",
+             "I won't change power or FPS; if they change, the test waits. I won't propose other changes, but I go on measuring and say if it gets worse. End it whenever you like; with no progress in 14 days it ends by itself.")
 
     def accept(place):
         a = f"<div class='opt{'' if place else ' on'}'><b>{'○' if place else '◉'} {L('Juego donde quiera', 'I play wherever')}</b>{L('Más cómodo: ya tienes las 2 de antes. Pero nunca lo confirma, solo da un indicio.', 'Easier: you already have the 2 before. But it never confirms it, it only gives a hint.')}</div>"
         b = f"<div class='opt{' on' if place else ''}{'' if place else ''}'><b>{'◉' if place else '○'} {L('Siempre en el mismo lugar', 'Always in the same place')}</b>{L('Más fiable: puede confirmarlo. Las 2 de antes se juegan de nuevo.', 'More reliable: it can confirm it. The 2 before are played again.')}</div>"
         return two(a, b)
-    out["03-accept"] = modal(L("Probar Sombras: Alta → Media", "Try Shadows: High → Medium"), how, not_, accept(False),
-                             two(btn(L("Ahora no", "Not now"), focus=True), btn(L("Empezar la prueba", "Start the test"), "pri")), keys=(("✚", L("Moverse", "Move")), ("A", L("Elegir", "Select")), ("B", L("Ahora no", "Not now"))))
-    out["04-accept-with-a-place"] = modal(L("Probar Sombras: Alta → Media", "Try Shadows: High → Medium"), how, not_, accept(True),
+    out["03-accept"] = modal(L("Probar Sombras: Alta → Media", "Try Shadows: High → Medium"), how(False), not_, accept(False),
+                             two(btn(L("Atrás", "Back"), focus=True), btn(L("Empezar la prueba", "Start the test"), "pri")), keys=(("✚", L("Moverse", "Move")), ("A", L("Elegir", "Select")), ("B", L("Atrás", "Back"))))
+    out["04-accept-with-a-place"] = modal(L("Probar Sombras: Alta → Media", "Try Shadows: High → Medium"), how(True), not_, accept(True),
                                           f"<div><div class='d'>{L('¿Qué lugar? Con tus palabras, para reconocerlo.', 'Which place? In your words, so you recognise it.')}</div><div class='field fbox'>{L('El puerto, misma ruta', 'The harbour, same route')}</div></div>",
                                           D("Te lo preguntaré tras cada partida. Para confirmarlo hace falta un sí en todas; si no, quedará en indicio. El nombre no sale de esta consola.",
                                             "I'll ask after each session. It can only be confirmed if you answer yes every time; if not, it'll be a hint. The name doesn't leave this console."),
-                                          two(btn(L("Ahora no", "Not now")), btn(L("Empezar la prueba", "Start the test"), "pri")), keys=(("✚", L("Moverse", "Move")), ("A", L("Escribir", "Type")), ("B", L("Ahora no", "Not now"))))
+                                          two(btn(L("Atrás", "Back")), btn(L("Empezar la prueba", "Start the test"), "pri")), keys=(("✚", L("Moverse", "Move")), ("A", L("Escribir", "Type")), ("B", L("Atrás", "Back"))))
     out["05-before"] = panel("Hollow Lands", test_(1), card(
         L("Paso 1 de 2 · Antes del cambio", "Step 1 of 2 · Before the change"), dots(1, 2, "1 de 2 partidas en Alta", "1 of 2 sessions at High"),
+        f"<div class='row'><span>FPS</span><span>{L('51 de 60: no llega', '51 of 60: not held')}</span></div>",
         P("*b*Qué toca:*/b* juega otra vez en «El puerto, misma ruta» con todo como está.", "*b*What's next:*/b* play again at “The harbour, same route” with everything as it is."),
         P("No he cambiado nada del juego.", "I haven't changed anything in the game."),
         btn(detail, focus=True), btn(stop),
         D("Sin avances, acaba sola en 12 días.", "With no progress, it ends by itself in 12 days."), kind="c-info"))
     out["06-was-it-there"] = panel("Hollow Lands", test_(1), card(
         L("¿Jugaste en «El puerto, misma ruta»?", "Did you play at “The harbour, same route”?"),
-        f"<div class='row fbox'><span>{L('Hoy, 18:05', 'Today, 18:05')}</span><span>24 min</span><span>{L('FPS de media', 'Average FPS')}</span><span>52</span></div>",
+        f"<div class='row fbox'><span>{L('Hoy, 18:05', 'Today, 18:05')}</span><span>24 min</span><span>{L('FPS (mediana)', 'FPS (median)')}</span><span>53</span></div>",
         btn(L("Sí, en ese lugar", "Yes, in that place")), btn(L("No, en otro sitio", "No, somewhere else")), btn(L("No me acuerdo", "I don't remember")),
         D("Si no fue ahí, o jugaste en varios sitios, la partida también cuenta, pero el resultado será solo un indicio.", "If it wasn't there, or you played in several places, the session counts too, but the result will only be a hint."), kind="c-info"),
         keys=(("✚", L("Bajar a las respuestas", "Down to the answers")), ("B", L("Salir", "Leave"))))
     out["07-ready-to-apply"] = panel("Hollow Lands", test_(1), card(
-        L("Ya puedes aplicar el cambio", "You can apply the change now"), dots(2, 2, "2 de 2 partidas en Alta: 52 FPS", "2 of 2 sessions at High: 52 FPS"),
+        L("Ya puedes aplicar el cambio", "You can apply the change now"), dots(2, 2, "2 de 2 partidas en Alta: 52 de 60 FPS", "2 of 2 sessions at High: 52 of 60 FPS"),
         f"<div class='row fbox'><span>{L('Sombras', 'Shadows')}</span><span>{L('Alta → Media', 'High → Medium')}</span><span>{L('Lo demás', 'All the rest')}</span><span>{L('no se toca', 'untouched')}</span></div>",
         btn(L("Aplicar Sombras: Media", "Apply Shadows: Medium"), "pri"), btn(detail), btn(stop),
         D("Guardo que estaba en Alta para poder volver. Con el juego abierto, se aplica al cerrarlo.", "I note it was at High so you can go back. With the game open, it's applied when you close it."), kind="c-info"), keys=DOWN())
@@ -176,21 +184,21 @@ def screens() -> dict:
         D("Diré que está puesto cuando lo compruebe en el archivo del juego.", "I'll say it's on once I've checked it in the game's file."), kind="c-info"), keys=DOWN())
     out["09-after"] = panel("Hollow Lands", test_(2), card(
         L("Paso 2 de 2 · Con el cambio puesto", "Step 2 of 2 · With the change on"), dots(1, 2, "1 de 2 partidas en Media", "1 of 2 sessions at Medium"),
-        cmp_((L("Partidas", "Sessions"), "2", "1"), (L("FPS de media", "Average FPS"), "52", "57"), (L("Consumo APU", "APU draw"), "14,8 W" if not LANG else "14.8 W", "14,7 W" if not LANG else "14.7 W")),
+        cmp_((L("Partidas", "Sessions"), "2", "1"), (L("FPS (mediana)", "FPS (median)"), "52", "57"), held(no60, no60), (L("Consumo APU", "APU draw"), "14,8 W" if not LANG else "14.8 W", "14,7 W" if not LANG else "14.7 W")),
         P("Con una partida no concluyo nada. *b*Qué toca:*/b* otra en el mismo lugar.", "I conclude nothing from one session. *b*What's next:*/b* another in the same place."),
         btn(detail, focus=True), btn(stop),
-        D("Hasta que acabe no recomiendo más cambios de gráficos ni de vatios.", "Till it ends I recommend no other change of graphics nor watts."), kind="c-info"))
+        D("Hasta que acabe no propongo otros cambios de gráficos ni de vatios. Sigo midiendo, y aviso si va peor.", "Until it ends I won't suggest other graphics or power changes. I keep measuring, and tell you if it gets worse."), kind="c-info"))
     no = L("no cuenta", "doesn't count")
     out["10-sessions-and-reasons"] = modal(L("Partidas de la prueba", "The test's sessions"), "<table><tr><th>" + "</th><th>".join((L("Partida", "Session"), L("Sombras", "Shadows"), "FPS", L("Lugar", "Place"), L("¿Cuenta?", "Counts?"))) + "</th></tr>" + "".join(
         "<tr><td>" + "</td><td>".join(r) + "</td></tr>" for r in (
-            (L("18 dic, 21:10 · 31 min", "18 Dec, 21:10 · 31 min"), L("Alta", "High"), "53", L("sí", "yes"), L("sí", "yes")), (L("19 dic, 18:05 · 24 min", "19 Dec, 18:05 · 24 min"), L("Alta", "High"), "52", L("sí", "yes"), L("sí", "yes")),
+            (L("18 dic, 21:10 · 31 min", "18 Dec, 21:10 · 31 min"), L("Alta", "High"), "51", L("sí", "yes"), L("sí", "yes")), (L("19 dic, 18:05 · 24 min", "19 Dec, 18:05 · 24 min"), L("Alta", "High"), "53", L("sí", "yes"), L("sí", "yes")),
             (L("20 dic, 17:40 · 26 min", "20 Dec, 17:40 · 26 min"), L("Media", "Medium"), "57", L("sí", "yes"), L("sí", "yes")),
             (L("20 dic, 19:00 · 22 min", "20 Dec, 19:00 · 22 min"), L("Media", "Medium"), "49", "—", f"<b style='color:#f0b35a'>▲ {no}</b>: " + L("jugaste con 12 W y la prueba va a 15 W", "you played at 12 W and the test is at 15 W")),
             (L("21 dic, 16:20 · 6 min", "21 Dec, 16:20 · 6 min"), L("Media", "Medium"), "55", "—", f"<b style='color:#f0b35a'>▲ {no}</b>: " + L("demasiado corta para medir bien", "too short to be measured well")))) + "</table>",
-        D("Las que no cuentan siguen en tu historial. Ninguna se descarta por su resultado. Las de menos de 5 minutos no se apuntan.", "Those that don't count stay in your history. No session is excluded because of its result. Under 5 minutes they aren't noted."), btn(L("Cerrar", "Close"), focus=True), keys=(("A", L("Cerrar", "Close")), ("B", L("Cerrar", "Close"))))
+        D("FPS: la mediana, con la mitad del tiempo por encima y la mitad por debajo. Las que no cuentan siguen en tu historial, y ninguna se descarta por su resultado. Las de menos de 5 minutos no se apuntan.", "FPS: the median, with half the time above it and half below. Those that don't count stay in your history, and none is excluded because of its result. Under 5 minutes they aren't noted."), btn(L("Cerrar", "Close"), focus=True), keys=(("A", L("Cerrar", "Close")), ("B", L("Cerrar", "Close"))))
     out["11-paused"] = panel("Hollow Lands", chip("warn", "Prueba en pausa", "Test paused"), card(
         L("La prueba te espera", "The test is waiting for you"),
-        f"<div class='row'><span>{L('Límite de potencia ahora', 'Power limit now')}</span><span>12 W</span><span>{L('En la prueba', 'In the test')}</span><span>15 W</span></div>",
+        f"<div class='row'><span>{L('Límite (vatios) ahora', 'Power limit now')}</span><span>12 W</span><span>{L('En la prueba', 'In the test')}</span><span>15 W</span><span>{L('Última partida', 'Last session')}</span><span>{L('49 de 60 FPS: no llega', '49 of 60 FPS: not held')}</span></div>",
         P("Con otro límite no se puede comparar. No lo he cambiado ni lo voy a cambiar.", "With another limit it can't be compared. I haven't changed it and I won't."),
         P("*b*Para seguir:*/b* pon 15 W otra vez donde lo cambiaste. Lo ya jugado está guardado.", "*b*To go on:*/b* set 15 W again where you changed it. What you've played is kept."),
         btn(detail, focus=True), btn(stop),
@@ -199,45 +207,45 @@ def screens() -> dict:
         L("La última partida no cuenta", "The last session doesn't count"),
         P("No sé con qué límite de potencia la jugaste: lo pone otro plugin, Panel de Control, y no llegué a verlo.", "I don't know which power limit you played it with: another plugin, Power Control, sets it and I didn't get to see it."),
         P("*b*Qué hacer:*/b* abre SweetSpot con el juego en marcha, al empezar y antes de cerrarlo.", "*b*What to do:*/b* open SweetSpot with the game running, at the start and before closing it."),
-        dots(1, 2, "1 de 2 partidas en Alta", "1 of 2 sessions at High"), btn(detail, focus=True), btn(stop),
+        dots(1, 2, "1 de 2 partidas en Alta: 48 de 60 FPS", "1 of 2 sessions at High: 48 of 60 FPS"), btn(detail, focus=True), btn(stop),
         D("La partida sigue en tu historial.", "The session stays in your history."), chip=chip("warn", "▲ No cuenta", "▲ Not counted"), kind="c-warn"))
     out["13-confirmed"] = panel("Hollow Lands", over, card(
         L("Bajar las sombras ayuda aquí", "Lower shadows help here"),
-        figures(cmp_((L("FPS de media", "Average FPS"), "52", "57"), (L("Consumo APU", "APU draw"), "14,8 W" if not LANG else "14.8 W", "14,7 W" if not LANG else "14.7 W"), (L("Partidas", "Sessions"), "2", "2"))),
+        figures(cmp_((L("FPS (mediana)", "FPS (median)"), "52", "57"), held(no60, no60), (L("Consumo APU", "APU draw"), "14,8 W" if not LANG else "14.8 W", "14,7 W" if not LANG else "14.7 W"), (L("Partidas", "Sessions"), "2", "2"))),
         P("Todas en «El puerto, misma ruta». Aún no llegas a 60, pero estás más cerca.", "All at “The harbour, same route”. You're not at 60 yet, but closer."),
         btn(keep, "pri"), btn(back),
-        D("Si la conservas, Media será lo recomendado en este juego. Hasta que elijas no aprendo de él.", "If you keep it, Medium will be what's recommended in this game. I won't learn from it until you choose."), chip=chip("ok", "✔ Confirmado", "✔ Confirmed"), kind="c-ok"), keys=READ())
+        D("Si la conservas, Media será lo recomendado aquí. " + at_medium[0], "If you keep it, Medium will be what's recommended here. " + at_medium[1]), chip=chip("ok", "✔ Confirmado", "✔ Confirmed"), kind="c-ok"), keys=READ())
     out["14-hint"] = panel("Hollow Lands", over, card(
-        L("Parece que ayuda, sin confirmar", "It seems to help, not confirmed"),
-        figures(cmp_((L("FPS de media", "Average FPS"), "52", "57"), (L("Partidas", "Sessions"), "2", "3"))),
-        P("No sé si jugaste siempre en el mismo lugar: la diferencia puede venir del sitio.", "I don't know if you always played in the same place: the difference may come from it."),
+        L("Parece que ayuda", "It seems to help"),
+        figures(cmp_((L("FPS (mediana)", "FPS (median)"), "52", "57"), held(no60, no60), (L("Partidas", "Sessions"), "2", "3"))),
+        P("Sin confirmar: quizá no fue siempre el mismo lugar, y la diferencia viene de ahí.", "Not confirmed: maybe it wasn't always the same place, and that's the difference."),
         btn(back), btn(L("Volver a Alta y preparar otra prueba", "Go back to High and set up another test")), btn(mine),
-        D("Está puesta en Media. Hasta que elijas no aprendo de este juego.", "It's at Medium. I won't learn from this game until you choose."),
+        D(*at_medium),
         chip=chip("hint", "Indicio", "Hint"), kind="c-hint"), keys=READ())
     out["15-time-is-up"] = panel("Hollow Lands", over, card(
         L("Se acabó el plazo", "Time is up"),
         P("Pasaron 14 días sin una partida que contara. Quedó en *b*2 antes y 1 después*/b*: no basta ni para un indicio.", "14 days went by with no session that counted. It stopped at *b*2 before and 1 after*/b*: not enough even for a hint.", True),
-        P("Las sombras siguen en Media.", "Shadows are still at Medium."),
+        P("No he cambiado nada: Sombras sigue en Media. Última partida: 57 de 60 FPS, no llega.", "I changed nothing: Shadows are still at Medium. Last session: 57 of 60 FPS, not held."),
         btn(back), btn(mine),
-        D("Al acabar el plazo no he cambiado nada. Hasta que elijas no aprendo de este juego.", "When time was up I changed nothing. I won't learn from this game until you choose."), kind="c-warn"), keys=READ())
+        D(*at_medium), kind="c-warn"), keys=READ())
     out["16-not-worth-it"] = panel("Night Watch", over, card(
-        L("Bajar las sombras no ayuda", "Lower shadows don't help"),
-        figures(cmp_((L("FPS de media", "Average FPS"), "52", "52"), (L("Consumo APU", "APU draw"), "14,9 W" if not LANG else "14.9 W", "14,8 W" if not LANG else "14.8 W"), (L("Partidas", "Sessions"), "2", "2"))),
-        P("Pierdes imagen y no ganas nada que se pueda medir.", "You lose image and gain nothing that can be measured."),
+        L("No ayuda aquí", "No help here"),
+        figures(cmp_((L("FPS (mediana)", "FPS (median)"), "52", "52"), held(no60, no60), (L("Consumo APU", "APU draw"), "14,9 W" if not LANG else "14.9 W", "14,8 W" if not LANG else "14.8 W"), (L("Partidas", "Sessions"), "2", "2"))),
+        P("Con sombras más bajas pierdes imagen y no ganas nada que se pueda medir.", "With lower shadows you lose image and gain nothing that can be measured."),
         btn(back, "pri"), btn(mine),
-        D("No vuelvo por mi cuenta: está en Media, y hasta que elijas no aprendo de este juego.", "I don't go back by myself: it's at Medium, and I won't learn from this game until you choose."), chip=chip("no", "▲ Confirmado: no ayuda", "▲ Confirmed: no use"), kind="c-warn"), keys=READ())
-    raised = "<div class='cmp'>" + "".join(f"<span>{c}</span>" for c in ("", f"<i>{L('Medios (antes)', 'Medium (before)')}</i>", f"<i>{L('Altos (prueba)', 'High (test)')}</i>", L("FPS de media", "Average FPS"), "60", "59", L("¿Llega a 60?", "Holds 60?"), L("sí, fluido", "yes, smooth"),
-                                                                       f"<span style='color:#f0b35a'>▲ {L('con tirones', 'stutters')}</span>", L("Partidas", "Sessions"), "2", "2")) + "</div>"
+        D("No vuelvo por mi cuenta. " + at_medium[0], "I don't go back by myself. " + at_medium[1]), chip=chip("no", "▲ Confirmado", "▲ Confirmed"), kind="c-warn"), keys=READ())
+    raised = "<div class='cmp'>" + "".join(f"<span>{c}</span>" for c in ("", f"<i>{L('Medios (antes)', 'Medium (before)')}</i>", f"<i>{L('Altos (prueba)', 'High (test)')}</i>", L("FPS (mediana)", "FPS (median)"), "60", "59", L("¿Llega a 60?", "Holds 60?"), L("sí", "yes"),
+                                                                       f"<span style='color:#f0b35a'>▲ {no60}</span>", L("Partidas", "Sessions"), "2", "2")) + "</div>"
     out["17-more-image-target-lost"] = panel("Nimbus Run", over, card(
         L("Con más reflejos ya no va fluido", "More reflections: not smooth"), figures(raised),
         P("Los FPS casi no cambian, pero da tirones. Más imagen solo compensa si el juego sigue llegando a tu objetivo.", "The FPS hardly change, but it stutters. More image is only worth it if the game still holds your target."),
         btn(L("Volver a Medios", "Go back to Medium"), "pri"), btn(L("Dejarlos en Altos por mi cuenta", "Leave them at High myself")),
-        D("Siguen en Altos. Hasta que elijas no aprendo de este juego.", "They're still at High. I won't learn from this game until you choose."),
+        D(*free("Reflejos", "Reflections")),
         chip=chip("no", "▲ Confirmado: va peor", "▲ Confirmed: worse"), kind="c-warn"), keys=READ())
     out["18-go-back"] = modal(L("¿Volver a Sombras: Alta?", "Go back to Shadows: High?"),
                               P("Es como estaba antes de aplicar el cambio, el 19 de diciembre.", "It's how it was before the change was applied, on 19 December."),
                               f"<div class='row'><span>{L('Sombras', 'Shadows')}</span><span>{L('Media → Alta', 'Medium → High')}</span><span>{L('Texturas, reflejos y lo demás', 'Textures, reflections and the rest')}</span><span>{L('como lo tienes ahora', 'as you have it now')}</span><span>{L('Potencia y FPS', 'Power and FPS')}</span><span>{L('no se tocan', 'untouched')}</span></div>",
-                              D("Con el juego abierto, se hace al cerrarlo. Después vuelvo a aprender como antes.", "With the game open, it's done when you close it. Afterwards I learn again as before."),
+                              D("Con el juego abierto, se hace al cerrarlo. Con Alta otra vez puesta, sus partidas vuelven a servirme para aprender.", "With the game open, it's done when you close it. With High on again, I can learn from its sessions again."),
                               two(btn(L("Cancelar", "Cancel"), focus=True), btn(back, "pri")))
     out["19-you-changed-it"] = panel("Hollow Lands", over, card(
         L("La prueba ha terminado: es tu ajuste", "The test is over: it's your setting"),
@@ -247,24 +255,25 @@ def screens() -> dict:
     out["20-game-updated"] = panel("Hollow Lands", over, card(
         L("El juego se ha actualizado", "The game was updated"),
         P("Las partidas de antes ya no se pueden comparar con las de ahora, y la prueba acaba aquí sin conclusión.", "Sessions from before can't be compared with today's any more, and the test ends here with no conclusion.", True),
-        P("Las sombras siguen en Media.", "Shadows are still at Medium."),
+        P("Las sombras siguen en Media. Última partida: 57 de 60 FPS, no llega.", "Shadows are still at Medium. Last session: 57 of 60 FPS, not held."),
         btn(back), btn(mine),
-        D("Hasta que elijas no aprendo de este juego.", "I won't learn from this game until you choose."), kind="c-warn"), keys=READ())
+        D(*at_medium), kind="c-warn"), keys=READ())
     out["21-end-the-test"] = modal(L("¿Terminar la prueba?", "End the test?"),
                                    P("Llevas 2 partidas antes y 1 después: no da para concluir. Se quedan en tu historial.", "You have 2 sessions before and 1 after: not enough to conclude. They stay in your history."),
                                    P("Las sombras están en Media. Al terminar podrás volver a Alta o dejarlas así.", "Shadows are at Medium. When it ends you can go back to High or leave them."),
-                                   D("Volveré a recomendar cambios cuando elijas entre Alta y Media.", "I'll recommend changes again once you choose between High and Medium."),
+                                   D("Al terminar podré proponerte otros cambios. Mientras no decidas entre Alta y Media, quizá no aprenda de lo que juegues.", "Once it ends I can suggest other changes again. Until you decide between High and Medium, I may not learn from what you play."),
                                    two(btn(L("Seguir con ella", "Go on with it"), focus=True), btn(L("Terminar la prueba", "End the test"), "pri")), keys=(("A", L("Elegir", "Select")), ("B", L("Seguir con ella", "Go on with it"))))
     out["22-power-waits"] = panel("Hollow Lands", test_(2), card(
-        L("Potencia", "Power"), f"<div class='row'><span>{L('Límite de este juego', 'This game’s limit')}</span><span>15 W</span></div>",
-        P("La búsqueda del límite más bajo *b*espera*/b*: hay una prueba de gráficos en marcha y las dos a la vez no se podrían comparar.", "The search for the lowest limit *b*waits*/b*: there's a graphics test going on, and both at once couldn't be compared."),
+        L("Potencia", "Power"), f"<div class='row'><span>{L('Límite de este juego', 'This game’s limit')}</span><span>15 W</span><span>{L('Última partida', 'Last session')}</span><span>{L('57 de 60 FPS: no llega', '57 of 60 FPS: not held')}</span></div>",
+        P("Mis propuestas de potencia *b*esperan*/b*: hay una prueba de gráficos en marcha, y con dos cambios a la vez no se podría comparar.", "My power suggestions *b*wait*/b*: there's a graphics test going on, and with two changes at once it couldn't be compared."),
         btn(L("Ir a la prueba de gráficos", "Go to the graphics test"), focus=True),
         D("Puedes cambiar el límite cuando quieras. Entonces es la prueba la que se pone en pausa.", "You can change the limit whenever you like. Then it's the test that pauses."), chip=chip("", "En espera", "Waiting")))
     out["23-note-unreadable"] = panel("Hollow Lands", over, card(
         L("No puedo leer lo que llevaba la prueba", "I can't read how the test was going"),
         P("Doy la prueba por terminada, sin conclusión. Lo que sí sé es que las sombras estaban en Alta y ahora están en Media.", "I take the test as over, with no conclusion. What I do know is that shadows were at High and now are at Medium.", True),
+        P("Última partida: 57 de 60 FPS, no llega.", "Last session: 57 of 60 FPS, not held."),
         btn(back), btn(mine),
-        D("Hasta que elijas no aprendo de este juego.", "I won't learn from this game until you choose."), kind="c-warn"), keys=DOWN())
+        D(*at_medium), kind="c-warn"), keys=DOWN())
     out["25-ended-with-nothing-changed"] = panel("Hollow Lands", over, card(
         L("La prueba terminó sin cambiar nada", "The test ended with nothing changed"),
         P("Pasaron 14 días y quedó en 1 de 2 partidas. Las sombras *b*siguen en Alta*/b*.", "14 days went by and it stopped at 1 of 2 sessions. Shadows are *b*still at High*/b*."),
@@ -275,24 +284,42 @@ def screens() -> dict:
         f"<div class='row'><span>{L('Reflejos', 'Reflections')}</span><span>{L('Medios → Altos', 'Medium → High')}</span></div>",
         P("Solo compensa si con más imagen sigue llegando a 60.", "It's only worth it if it still holds 60 with more image."),
         btn(L("Ver en qué consiste", "See what it takes"), "pri", True), btn(L("Aplicarlo sin comparar…", "Apply it without comparing…")), btn(L("Ahora no", "Not now")),
-        D("Con «Ahora no» no cambia nada. Si lo aplicas, podrás volver a Medios.", "With “Not now” nothing changes. If you apply it, you can go back to Medium."), chip=chip("", "Opcional", "Optional"), kind="c-info"))
+        D("El juego guarda los reflejos en dos sitios: cambiaría los dos. Con «Ahora no» no cambia nada, y no insisto.", "The game keeps reflections in two places: I'd change both. With “Not now” nothing changes, and I won't insist."), chip=chip("", "Opcional", "Optional"), kind="c-info"))
     out["27-could-not-write"] = panel("Hollow Lands", test_(1), card(
         L("No he podido aplicarlo", "I couldn't apply it"),
         P("El archivo del juego no se dejó escribir. *b*Las sombras siguen en Alta*/b* y la prueba sigue donde estaba.", "The game's file couldn't be written. *b*Shadows are still at High*/b* and the test is where it was.", True),
         P("*b*Qué hacer:*/b* cierra el juego del todo y vuelve a intentarlo.", "*b*What to do:*/b* close the game completely and try again."),
         btn(L("Reintentar", "Try again"), "pri"), btn(stop), chip=chip("no", "▲ Sin aplicar", "▲ Not applied"), kind="c-warn"), keys=DOWN())
+    out["28-worse-during-the-test"] = panel("Hollow Lands", test_(2), card(
+        L("La última partida fue peor", "The last session was worse"),
+        figures(cmp_((L("FPS (mediana)", "FPS (median)"), "52", "46"), held(no60, f"<span style='color:#f0b35a'>▲ {no60}</span>"), (L("Partidas", "Sessions"), "2", "1"))),
+        P("Con una partida no concluyo nada, pero no tienes que esperar al final.", "I conclude nothing from one session, but you don't have to wait for the end."),
+        btn(L("Terminar y volver a Alta…", "End it and go back to High…"), "pri"), btn(detail), btn(stop),
+        D("Para seguir con la prueba, sal y juega otra partida. No cambio nada por mi cuenta.", "To go on with the test, leave and play another session. I change nothing by myself."), chip=chip("no", "▲ Aviso", "▲ Notice"), kind="c-warn"), keys=READ())
+    out["29-apply-without-comparing"] = modal(L("¿Aplicar Sombras: Media sin comparar?", "Apply Shadows: Medium without comparing?"),
+                                              P("No empieza ninguna prueba: no sabrás si es este cambio el que ayuda.", "No test begins: you won't know if it's this change that helps."),
+                                              f"<div class='row'><span>{L('Sombras', 'Shadows')}</span><span>{L('Alta → Media', 'High → Medium')}</span><span>{L('Los demás gráficos, potencia y FPS', 'Other graphics, power and FPS')}</span><span>{L('no se tocan', 'untouched')}</span></div>",
+                                              D("Con el juego abierto, se aplica al cerrarlo. Antes guardo una copia: «Restaurar mis ajustes», en este panel, devuelve todos los gráficos a ella, no solo las sombras, quita el límite de FPS y deja el juego «Sin optimizar».", "With the game open, it's applied when you close it. I keep a copy first: “Restore my settings”, in this panel, puts all the graphics back to it, not only the shadows, removes the FPS limit and leaves the game “Not optimized yet”."),
+                                              two(btn(L("Cancelar", "Cancel"), focus=True), btn(L("Aplicar sin comparar", "Apply without comparing"), "pri")))
+    told = lambda name, move, said: f"<div class='row'><span>{name}</span><span>{move}</span></div><div class='d'>{said}</div>"  # noqa: E731
+    out["30-ask-for-it-again"] = panel("Hollow Lands", applied, card(
+        L("Pruebas de este juego", "This game's tests"),
+        told(L("Sombras", "Shadows"), L("Alta → Media", "High → Medium"), L("Dijiste «Ahora no» el 12 de diciembre.", "You said “Not now” on 12 December.")),
+        btn(L("Ver en qué consiste", "See what it takes"), focus=True),
+        told(L("Reflejos", "Reflections"), L("Altos → Medios", "High → Medium"), L("Indicio: parecía que ayudaba.", "Hint: it seemed to help.")),
+        btn(L("Repetir la prueba…", "Repeat the test…")),
+        D("No te las vuelvo a ofrecer por mi cuenta si nada ha cambiado.", "I don't offer them again by myself if nothing has changed.")))
     sample = lambda k, c, title, verb, note: card(title, P(*verb), D(*note), chip=c, kind=k)  # noqa: E731
-    out["24-hint-or-confirmed"] = "<div class='ref'><div><h2>" + L("Indicio", "Hint") + "</h2>" + sample("c-hint", chip("hint", "Indicio", "Hint"), L("Parece que ayuda, sin confirmar", "It seems to help, not confirmed"), ("Borde discontinuo, sin marca, y siempre «parece».", "Dashed border, no tick, and always “seems”."),
+    out["24-hint-or-confirmed"] = "<div class='ref'><div><h2>" + L("Indicio", "Hint") + "</h2>" + sample("c-hint", chip("hint", "Indicio", "Hint"), L("Parece que ayuda", "It seems to help"), ("Borde discontinuo, sin marca, y siempre «parece».", "Dashed border, no tick, and always “seems”."),
         ("Volver o dejarla por tu cuenta. Nunca «conservar».", "Go back or leave it yourself. Never “keep”.")) + "<table>" + "".join(f"<tr><td>{L(*r)}</td></tr>" for r in (
             ("Alguna partida sin lugar confirmado, o resolución desconocida", "Some session with no place confirmed, or unknown resolution"), ("No cambia lo recomendado", "It doesn't change what's recommended"), ("No adelanta esta prueba a otras", "It doesn't put this test before others"), ("No la da por hecha: se puede repetir", "It isn't taken as done: it can be repeated"))) + "</table></div><div><h2>" + L("Confirmado", "Confirmed") + "</h2>" + sample(
         "c-ok", chip("ok", "✔ Confirmado", "✔ Confirmed"), L("Bajar las sombras ayuda aquí", "Lower shadows help here"), ("Borde continuo, marca y texto. Se afirma, y solo «aquí».", "Solid border, tick and text. It's stated, and only “here”."),
-        ("Conservar o volver, según lo que saliera.", "Keep or go back, depending on what came out.")) + "<table>" + "".join(f"<tr><td>{L(*r)}</td></tr>" for r in (
+        ("Si ayuda, conservar o volver. Si no, volver o dejarla por tu cuenta.", "If it helps, keep or go back. If not, go back or leave it yourself.")) + "<table>" + "".join(f"<tr><td>{L(*r)}</td></tr>" for r in (
             ("El jugador dijo que sí al mismo lugar en todas, antes y después", "The player said yes to the same place in all of them, before and after"), ("Mismo juego, objetivo, límite, pantalla, resolución y cargador", "Same game, target, limit, screen, resolution and charger"), ("También puede confirmar que no sirve", "It can also confirm that it's no use"), ("Más imagen: solo si todas llegaron al objetivo con fluidez", "More image: only if all of them held the target smoothly"))) + "</table></div></div>"
     return out
 
 
-ENGLISH = ("03-accept", "04-accept-with-a-place", "07-ready-to-apply", "10-sessions-and-reasons", "14-hint", "17-more-image-target-lost")  # the longest ones
-
+ENGLISH = tuple(f"{n:02d}" for n in (1, 3, 4, 7, 9, 10, 13, 14, 15, 16, 17, 21, 26, 28, 29, 30))  # the longest ones
 
 def main():
     global LANG
@@ -301,7 +328,7 @@ def main():
     try:
         for LANG in (0, 1):  # noqa: PLW0603
             for name, body in screens().items():
-                if LANG and name not in ENGLISH:
+                if LANG and name[:2] not in ENGLISH:
                     continue
                 wide = "class='panel'" not in body
                 page, shot = work / f"{name}{'-en' * LANG}.html", work / f"{name}{'-en' * LANG}.png"
