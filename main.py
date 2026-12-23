@@ -3663,10 +3663,16 @@ def _learned(d: dict, goal: str) -> list:
     return out
 
 
+def _learned_on(e: dict) -> str | None:
+    """The device an entry says it was learned on. None: it doesn't say (from before block 03, or a place with no device in it)."""
+    p = e.get("place")
+    return p[0] if isinstance(p, (list, tuple)) and p and isinstance(p[0], str) and p[0] else None
+
+
 def _ours(game: dict) -> dict:
     """A game's learned entries, but for those learned on another console (its data was brought over)."""
     return {k: v for k, v in game.items()
-            if isinstance(v, dict) and (v.get("place") or [None])[0] in (None, device.detect()["id"])}
+            if isinstance(v, dict) and _learned_on(v) in (None, device.detect()["id"])}
 
 
 def _before_margin(v: dict) -> dict:
@@ -3710,7 +3716,8 @@ def _sound(appid: int, d: dict) -> dict:
     """What was learned of a game, without the watts that can't be this device's: out of what it takes and of what was played here, or,
     on a device nobody knows, with nothing saying where they were learned. Before anything's worked out from them: scaled or cut to
     the range they'd look like good ones. The graphics learned stay, and the file too."""
-    named, span, played = not device.detect()["known"], _span(), []
+    unnamed, span, played = device.detect()["known"], _span(), []  # (unnamed: one that doesn't say where counts)
+    here = device.detect()["id"]
 
     def good(w):
         if isinstance(w, bool) or not isinstance(w, (int, float)):
@@ -3722,7 +3729,7 @@ def _sound(appid: int, d: dict) -> dict:
         return played[0] is not None and recommendation.within(w, played[0])
 
     def strip(e):
-        lost = bool(e.get("watts")) and not (good(e["watts"]) and (not named or bool(e.get("place"))))
+        lost = bool(e.get("watts")) and not (good(e["watts"]) and (unnamed or _learned_on(e) == here))
         out = {**e, "lowered": [w for w in e.get("lowered") or [] if good(w)]} if e.get("lowered") else dict(e)
         if lost:
             for k in ("watts", "lowered"):
@@ -3734,7 +3741,7 @@ def _sound(appid: int, d: dict) -> dict:
                 out.pop("dir", None)
             if out.get("spent") == "watts":
                 out.pop("spent")
-        if out.get("floor") is not None and (named and not e.get("place") or not good(out["floor"])):
+        if out.get("floor") is not None and (not unnamed and _learned_on(e) != here or not good(out["floor"])):
             out.pop("floor")
         if isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and (lost or not good(was["watts"])):
             out["unspent"] = {**un, "was": {k: v for k, v in was.items() if k not in ("watts", "lowered", "spent")}}
@@ -4038,7 +4045,7 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
     span, lab, known = _span(), lab if isinstance(lab, dict) else {}, device.detect()["known"]
     # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it, whatever it came from
     raw = None if known or tune else _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile), raw=True).get("watts")
-    for old in dict.fromkeys((pr.get("tdp_before"), None if known or lab.get("target") != fps else lab.get("best"), raw)):
+    for old in dict.fromkeys((pr.get("tdp_before"), None if known or lab.get("target") != fps or lab.get("device") not in (None, "", device.detect()["id"]) else lab.get("best"), raw)):
         # (a profile the plugin ships for this very console may say less than the least it's asked for otherwise)
         less = why.get("why") == "ref_low" and old == why["at"]["watts"]
         if not old or old == pr.get("tdp_profile", pr.get("tdp_w")) or not (less or recommendation.within(old, span)):
@@ -4057,7 +4064,7 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
             break
     if tune and not recommendation.within(tune["watts"], span):
         tune["played"] = _played_span(appid)
-    return recommendation.power(fps, first, tune, lab, limit, suggest, proven, auto, seen, why, span, nameless=known)
+    return recommendation.power(fps, first, tune, lab, limit, suggest, proven, auto, seen, why, span, nameless=known, device=device.detect()["id"])
 
 
 def _proposed_watts(appid: int, goal: str, live: dict | None = None) -> int | float | None:

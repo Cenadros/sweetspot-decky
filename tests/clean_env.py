@@ -4429,6 +4429,13 @@ async def block05(p, FILES):
                 await try_("none")
                 await try_("lab", lab={"best": 28, "target": t30})
                 await try_("lab_good", lab={"best": 11, "target": t30})
+                alien = "steam_deck_lcd" if me == "rog_ally_x" else "rog_ally_x"
+                await try_("lab_other", lab={"best": 28, "target": t30, "device": alien})
+                await try_("lab_other_fits", lab={"best": 14, "target": t30, "device": alien})
+                await try_("lab_same", lab={"best": 11, "target": t30, "device": me})
+                await try_("place_other", tune={key(t30): {"watts": 11, "place": [alien, "own", None]}})
+                for name, where in (("place_none", [None, "own", None]), ("place_empty", []), ("place_text", "own"), ("place_dict", {"device": me})):
+                    await try_(name, tune={key(t30): {"watts": 11, "place": where}})
                 await try_("own", tune={key(t30): {"watts": 28, **here_}})
                 await try_("own_good", tune={key(t30): {"watts": 11, **here_}})
                 await try_("own_then_lab", lab={"best": 11, "target": t30}, tune={key(t30): {"watts": 28, "new": ["watts"], "dir": "up", **here_}})
@@ -4474,12 +4481,14 @@ async def block05(p, FILES):
                 # the player's own, whatever it is, isn't judged nor touched
                 x = await try_("theirs", lab={"best": 28, "target": t30}, steam={"watts": 29}, steam_player={"watts": True})
                 S["theirs"] = [x["value"], x["blocked"], x["now"]]
+                x = await try_("theirs_lab_other", lab={"best": 14, "target": t30, "device": alien}, steam={"watts": 29}, steam_player={"watts": True})
+                S["theirs_lab_other"] = [x["value"], x["blocked"], x["now"]]
                 # updating: accepted from one of these, and it waits
                 for name, w in (("order", 28), ("order_good", 11)):
-                    for what in ("lab", "tune"):
+                    for what in ("lab", "tune", "lab_other", "lab_same"):
                         clean(a, goal_key=b, fps_target=t30, steam_pending={"watts": w}, limits_for={"watts": {"goal": b, "target": t30, "w": w}})
                         has(a, w)
-                        m.LAB_FILE.write_text(json.dumps({str(a): {b: {"best": w, "target": t30}}} if what == "lab" else {}))
+                        m.LAB_FILE.write_text(json.dumps({str(a): {b: {"best": w, "target": t30, **({"device": alien if what == "lab_other" else me} if what != "lab" else {})}}} if "lab" in what else {}))
                         if what == "tune":
                             m.TUNE_FILE.write_text(json.dumps({**m._load_tune(), str(a): {f"{b}@30": {"watts": w}}}))
                         p._drop_obsolete(a)

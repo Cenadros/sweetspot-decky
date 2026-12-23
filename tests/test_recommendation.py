@@ -151,6 +151,15 @@ def watts_this_device_cant_take_dont_speak():
     eq(of(12, {"watts": 15.4})[0], 12, "nor rounded into it")
     eq(of(12, lab={"best": 11, "target": 60}, nameless=False), [12, "profile", [("lab", "nameless")]])
     eq(of(12, lab={"best": 28, "target": 45}), [12, "profile", []], "one that has nothing to say isn't dropped")
+    fits = {"best": 14, "target": 60}
+    eq(of(12, lab={**fits, "device": "rog_ally_x"}, device="steam_deck_lcd"), [12, "profile", [("lab", "other_device")]], "another's, though it fits")
+    eq(of(12, lab={**fits, "device": "steam_deck_lcd"}, device="steam_deck_lcd"), [14, "estimate", []], "its own")
+    eq(of(12, lab=fits, device="steam_deck_lcd"), [14, "estimate", []], "it doesn't say, and this one is known")
+    for name in ("rog_ally_x", "anything", 5):
+        p = R.power(60, lab={"best": 28, "target": 60, "device": name}, nameless=False, device="generic")
+        eq((p["value"], p["blocked"]), (None, "no_recommendation"), f"a device nobody knows: {name} isn't it")
+    eq(R.power(60, lab={"best": 28, "target": 60, "device": "rog_ally_x"}, span=None, nameless=False)["value"], None)
+    eq(R.power(60, lab={"best": 11, "target": 60, "device": "generic"}, nameless=False, device="generic")["value"], 11)
     p = R.power(60, 12, lab=lab, limit={"watts": 28, "by": "player"}, span=deck)
     eq((p["value"], p["blocked"], p["now"]), (28, "player_limit", 28), "the player's limit isn't judged")
 

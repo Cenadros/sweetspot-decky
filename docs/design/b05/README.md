@@ -31,6 +31,7 @@ their watts can be this device's; otherwise the next one does, or none (`_sound`
 
 - **Out of what it takes.** A known device's range; on another, what the system reports. Checked before scaling or cutting, or 28 W
   would look like a good 15. What was learned here may go as far as the limits it was really played at here.
+- **Of another device**: the id a source carries has to be this one's, not just any name, even if its watts fit.
 - **On a device nobody knows, with nothing saying where it was measured**: the old lab, and what was learned before block 03.
 
 Reading changes no file; the next thing learned for that same way of playing is written without them. The graphics learned with those

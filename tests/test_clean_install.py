@@ -1191,8 +1191,13 @@ def watts_that_cant_be_this_console_s_are_never_proposed():
         eq([x[k][:2] for k in ("lab_good", "own_good", "older_good", "nameless")], [[11, "estimate"], [11, "local"], [11, "estimate"], [11, "local"]], name)
         eq(x["played"], [33, "local", [], True], f"{name}: past the model's range, and played here")
         eq(x["theirs"], [29, "player_limit", 29], f"{name}: the player's limit is theirs")
-        eq([x["order_good_lab"], x["order_good_tune"]], [11, 11], name)
-        eq({k: v for k, v in x.items() if isinstance(v, list) and k not in ("theirs", "graphics_stay", "not_new", "vouched", "never_accepted", "least_on", "least_waits") and v[3:] != [True]}, {}, f"{name}: shown, asked for and handed over")
+        eq([x["order_good_lab"], x["order_good_tune"], x["order_good_lab_same"]], [11, 11, 11], name)
+        eq([x["lab_other_fits"][0], x["lab_other_fits"][1], x["lab_other_fits"][2]], [x["none"][0], "profile", [["lab", 14, "other_device"]]], f"{name}: another console's lab, though it fits")
+        eq([x["lab_other"][:2], x["place_other"][:2]], [x["none"][:2]] * 2, name)
+        eq(x["lab_same"][:2], [11, "estimate"], f"{name}: its own")
+        eq([x["order_lab_other"], x["order_good_lab_other"], x["theirs_lab_other"]], [None, None, [29, "player_limit", 29]], f"{name}: nor does it bring an old order back; the player's stays")
+        eq([x[f"place_{k}"][:2] for k in ("none", "empty", "text", "dict")], [[11, "local"]] * 4, f"{name}: they don't say, and this console is known")
+        eq({k: v for k, v in x.items() if isinstance(v, list) and k not in ("theirs", "theirs_lab_other", "graphics_stay", "not_new", "vouched", "never_accepted", "least_on", "least_waits") and v[3:] != [True]}, {}, f"{name}: shown, asked for and handed over")
     eq(a["played_elsewhere"][:2], [12, "profile"], "on another console: it says nothing of this one")
     eq([d["order_lab"], d["order_tune"], a["order_lab"], a["order_tune"]], [None, None, 28, 28], "an order this console can't take isn't handed over; the good ones are")
 
@@ -1205,6 +1210,11 @@ def a_console_nobody_knows_trusts_only_what_is_its_own():
             for k in ("none", "lab", "lab_good", "older", "older_good", "older_higher", "nameless"):
                 eq([u[k][:2], u[k][3:]], [[None, None], [True]], tag + k + ": nobody says where it was measured")
             eq(u["lab_good"][2], [["lab", 11, "nameless"]], tag)
+            for k in ("lab_other", "lab_other_fits", "place_other", "place_none", "place_empty", "place_text", "place_dict"):
+                eq([u[k][:2], u[k][3:]], [[None, None], [True]], tag + k + ": that isn't saying it's this one's")
+            eq(u["lab_other"][2], [["lab", 28, "other_device"]], tag)
+            eq(u["lab_same"][:2], [11, "estimate"], tag + "its own")
+            eq([u["order_lab_other"], u["order_good_lab_other"], u["order_good_lab_same"], u["theirs_lab_other"]], [None, None, 11, [29, "player_limit", 29]], tag)
             eq(u["vouched"], [None, None], tag + "a session at other watts doesn't vouch for them")
             eq(u["own_good"], [11, "local", [], True], tag + "learned here")
             eq(u["played"][:2], [33, "local"], tag + "and played here")

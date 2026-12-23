@@ -36,7 +36,7 @@ def _pick(said: list) -> tuple:
 
 def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = None, limit: dict | None = None,
           suggest=None, proven: bool = False, auto: bool = False, seen: bool = True, basis: dict | None = None,
-          span: tuple | None = None, nameless: bool = True) -> dict:
+          span: tuple | None = None, nameless: bool = True, device: str | None = None) -> dict:
     """The power limit. tune: what learning holds ({"watts", "inherited"}); lab: the old lab's result ({"best", "target"}), only
     an estimate and only at its FPS target; limit: the game's own one in force ({"watts", "auto", "fps", "by": "player" |
     "sweetspot" | None}), None when it has none. A limit nobody knows who set is the player's: it's never written over on a guess.
@@ -44,8 +44,9 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
     with the FPS target, and the watts are where it starts. basis: what the profile's watts stand on (firstguess.watts: "sure", "why", "at"), told only
     when they're the ones proposed, or there are none. seen: the limit in force is known; if not, nobody can say it differs.
     span: the watts this device takes: a source that says others isn't its, and the next one speaks ("dropped" tells). What was
-    learned here may go as far as it was played ("played", in tune). nameless: a source that doesn't say on what device it was
-    measured still counts; on one nobody knows it doesn't. (A limit kept from before was looked at by who says it's kept.)
+    learned here may go as far as it was played ("played", in tune). device: this one's id; a source that names any other isn't its,
+    whatever its watts. nameless: one that doesn't say on what device it was measured still counts; on one nobody
+    knows it doesn't. (A limit kept from before was looked at by who says it's kept.)
     → "value" and "auto"/"fps" are what's shown and what's written, or "blocked" says why nothing is."""
     tune, limit = tune or {}, limit or {}
     has = limit.get("watts") not in (None, 0) or bool(limit.get("auto"))  # (one that makes no sense is one, all the same)
@@ -53,16 +54,18 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
     learned = _w(tune.get("watts"))
     lab, dropped = lab or {}, []
 
-    def keep(source, v, played=None, named=True):
+    def keep(source, v, played=None, whose=None):
+        """whose: (the device it says it was measured on), for a source that carries it; the others were told apart by who brings them."""
         if v is None:
             return None
-        why = "nameless" if not named and not nameless else None if within(v, span) or played and within(v, played) else "out_of_range"
+        why = None if whose is None else "nameless" if not whose[0] and not nameless else "other_device" if whose[0] and whose[0] != device else None
+        why = why or (None if within(v, span) or played and within(v, played) else "out_of_range")
         if why:
             dropped.append({"source": source, "value": v, "why": why})
         return None if why else v
     learned = keep("local", learned, tune.get("played"))
     said = [("estimate" if tune.get("inherited") else "local", learned, tune.get("inherited") or "sessions"),
-            ("estimate", keep("lab", _w(lab.get("best")), named=bool(lab.get("device"))) if lab.get("target") == fps else None, "lab"),
+            ("estimate", keep("lab", _w(lab.get("best")), whose=(lab.get("device"),)) if lab.get("target") == fps else None, "lab"),
             ("profile", _w(profile) if (basis or {}).get("why") == "kept" else keep("profile", _w(profile)), "profile")]
     said.sort(key=lambda s: SOURCES.index(s[0]))
     best, others = _pick(said)
