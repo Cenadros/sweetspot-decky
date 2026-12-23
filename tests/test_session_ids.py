@@ -55,9 +55,11 @@ INI = ("[Video]\nShadowQuality=2\nReflectionQuality=3\nTextureQuality=3\nVSync=t
 S, R, T = "Video/ShadowQuality", "Video/ReflectionQuality", "Video/TextureQuality"
 CLOCK = itertools.count(1)  # each session ends in another minute
 _strftime = time.strftime
-LAUNCH: dict = {}  # {game: what _launch_now says}
-_real = {k: getattr(m, k) for k in ("_launch_now", "_whole_now", "_open_session")}
-m._launch_now = lambda a: LAUNCH.get(a)
+LAUNCH: dict = {}  # {game: when its oldest process started, as _running_appids tells it}
+BOOT = ["made-up boot"]
+_real = {k: getattr(m, k) for k in ("_up_for", "_whole_now", "_open_session")}
+m.filesafe._owner = lambda: {"boot": BOOT[0], "pid": os.getpid()}
+m._up_for = lambda start: 3.0  # just opened
 m._apu_watts = lambda: 9.0
 
 
@@ -85,7 +87,7 @@ def game(text=INI, keys=((S, "2"), (R, "3")), **more) -> int:
     (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({
         "appid": a, "name": f"Game{a}", "adapter_verified": True, "capture": {"file": f, "format": "ini", "keys": [k for k, _ in keys], "method": "manual"},
         "presets": {GOAL: {"files": [{"file": f, "format": "ini", "key": k, "value": v, "label": k} for k, v in keys], "tdp_w": 15}}, **more}))
-    LAUNCH[a] = m.identity.launch_of("made-up boot", a)
+    LAUNCH[a] = a
     asyncio.run(m.Plugin().set_game_goal(a, GOAL))
     return a
 
@@ -99,6 +101,7 @@ def plugin(fresh=False):
 
 async def play(p, a, minutes=12, fps=60, during=None, end=True):
     """A session through the backend's own steps: it opens, it's sampled past its menus, and it closes."""
+    p._starts = {a: LAUNCH[a]} if LAUNCH[a] else {}
     await p._on_start(a)
     ses = p._sessions[a]
     ses["m0"] -= minutes * 60
@@ -135,7 +138,7 @@ def a_new_session_has_its_identity_and_both_whole_prints():
     a, p = game(), plugin()
     run(play(p, a))
     (r,), (s,) = rows(a), samples(a)
-    eq([sorted(r["id"]), r["id"]["launch"], r["id"]["part"], r["id"]["doubt"], m.identity.whole(r)], [["doubt", "launch", "part", "sid"], LAUNCH[a], 1, None, True])
+    eq([sorted(r["id"]), r["id"]["launch"], r["id"]["part"], r["id"]["doubt"], m.identity.whole(r)], [["doubt", "launch", "part", "sid"], m.identity.launch_of(BOOT[0], a), 1, None, True])
     w0, w1 = r["ctx0"]["whole"], r["ctx1"]["whole"]
     eq([w0["why"], m.identity.compared(w0, w1)], [None, ("same", [])])
     eq(len(w0["marks"]), 4, "shadows, reflections, V-Sync and the textures, that the priority doesn't write")
@@ -191,7 +194,7 @@ def a_reload_with_the_game_open():
     eq([rows(a)[0]["id"]["part"], rows(a)[0]["id"]["doubt"]], [3, "resumed"])
     a = game()
     run(play(plugin(), a, end=False))
-    LAUNCH[a] = m.identity.launch_of("made-up boot", 5)
+    LAUNCH[a] = 5
     run(play(plugin(fresh=True), a))
     eq([rows(a)[0]["id"]["part"], rows(a)[0]["id"]["doubt"]], [1, "unseen"])
 
@@ -202,25 +205,35 @@ def when_it_cant_be_told_its_in_doubt():
     run(play(plugin(fresh=True), a))
     eq(rows(a)[0]["id"]["doubt"], "unseen", "already running when the plugin came")
     # one left open whose launch, or this one's, isn't known
-    for first, second in ((None, "x"), ("x", None), (None, None)):
+    for first, second in ((None, 7), (7, None), (None, None)):
         a = game()
-        LAUNCH[a] = first and m.identity.launch_of(first, 7)
+        LAUNCH[a] = first
         run(play(plugin(), a, end=False))
-        LAUNCH[a] = second and m.identity.launch_of(second, 7)
+        LAUNCH[a] = second
         run(play(plugin(), a))
         eq([rows(a)[0]["id"]["doubt"], rows(a)[0]["id"]["part"]], ["unseen", 1], f"{first} {second}")
     # the console was turned off with it open: another boot, and its start was seen
     a = game()
     run(play(plugin(), a, end=False))
-    LAUNCH[a] = m.identity.launch_of("another boot", a)
-    run(play(plugin(), a))
+    BOOT[0] = "another boot"  # (the same ticks after it: it's another launch all the same)
+    try:
+        run(play(plugin(), a))
+    finally:
+        BOOT[0] = "made-up boot"
     eq(rows(a)[0]["id"]["doubt"], None)
+    # the watcher was busy, and got to it when it had been open for a while
+    a, m._up_for = game(), lambda start: m.OPENED_S + 1
+    try:
+        run(play(plugin(), a))
+    finally:
+        m._up_for = lambda start: 3.0
+    eq(rows(a)[0]["id"]["doubt"], "unseen")
     # a damaged note, and one that isn't as it should be
-    for text in ("{", "[]", None):
+    for text in ("{", "[]", "[" * 200000, None):
         a = game()
         m.OPEN_SESSIONS.write_text(text if text else json.dumps({str(a): {"sid": 3}}))
         run(play(plugin(), a))
-        eq(rows(a)[0]["id"]["doubt"], "unseen", str(text))
+        eq(rows(a)[0]["id"]["doubt"], "unseen", str(text)[:9])
         eq(json.loads(m.OPEN_SESSIONS.read_text()), {})
     # it can't be noted, or something fails: the session is recorded as ever
     a, write = game(), m._write_atomic
@@ -246,19 +259,57 @@ def when_it_cant_be_told_its_in_doubt():
     eq([rows(a)[0]["id"]["doubt"], "whole" in rows(a)[0]["ctx0"], samples(a)[0].get("whole")], ["unseen", False, None])
 
 
-@test
-def gone_for_a_moment():
-    """The watcher gives a game ten seconds before closing its session: if what comes back isn't known to be the same launch, there may be two in it."""
-    for now, doubt in ((lambda a: LAUNCH[a], None), (lambda a: "another", "unseen"), (lambda a: None, "unseen")):
-        a, p = game(), plugin()
+async def watched(p, looks):
+    """The backend's own watcher, with what it finds each time it looks: {game: when its oldest process started (None: it can't be read)}."""
+    looks, find, sleep = list(looks), m._running_appids, asyncio.sleep
 
-        async def both():
-            await play(p, a, end=False)
-            LAUNCH[a] = now(a)
-            await p._still_that_launch(a)
-        run(both())
-        eq(p._sessions[a]["id"]["doubt"], doubt)
-    run(plugin()._still_that_launch(1))  # (no session: nothing)
+    def finds(marks=None, starts=None):
+        now = looks.pop(0)
+        starts.update({a: s for a, s in now.items() if s})
+        return set(now)
+
+    async def soon(s):
+        if s == 5 and not looks:
+            raise asyncio.CancelledError
+        await sleep(0)
+    m._running_appids, asyncio.sleep = finds, soon
+    try:
+        await p._watch()
+    except asyncio.CancelledError:
+        pass
+    finally:
+        m._running_appids, asyncio.sleep = find, sleep
+
+
+@test
+def the_watcher_tells_two_launches_from_one():
+    for looks, doubt in (([5, 5, 5], None), ([5, 5, None, 5], None), ([5, 9], "unseen"), ([5, "-", 5], None), ([5, "-", 9], "unseen"), ([5, "-", None], "unseen"), ([None, 5], "unseen")):
+        a, p = game(), plugin()
+        run(watched(p, [{}] + [{} if x == "-" else {a: x} for x in looks]))
+        eq([p._sessions[a]["id"]["doubt"], p._sessions[a]["id"]["part"]], [doubt, 1], str(looks))
+    a, p = game(), plugin(fresh=True)
+    run(watched(p, [{a: 5}]))
+    eq(p._sessions[a]["id"]["doubt"], "unseen", "it was there the first time it looked")
+
+
+@test
+def ended_as_it_was_being_named():
+    a, p, real = game(), plugin(), m._open_session
+
+    def ends(*x):
+        i = real(*x)
+        p._sessions.pop(a)
+        return i
+
+    async def go():
+        p._sessions = {a: {}}
+        await p._identify(a)
+    m._open_session = ends
+    try:
+        run(go())
+    finally:
+        m._open_session = real
+    assert str(a) not in json.loads(m.OPEN_SESSIONS.read_text())
 
 
 @test
@@ -294,9 +345,11 @@ def the_launch_is_the_oldest_process():
     env = mine.read_bytes().split(b"\0")
     m._env_appids = lambda e: {42} if e == env else set()
     try:
-        x = _real["_launch_now"](42)
-        eq([x, _real["_launch_now"](43)], [_real["_launch_now"](42), None])
-        eq(x, m.identity.launch_of(m.filesafe._owner()["boot"], min(m._proc_start(d.name) for d in Path("/proc").glob("[0-9]*") if _env(d) == env)))
+        starts: dict = {}
+        eq(m._running_appids(None, starts), {42})
+        eq(starts, {42: min(m._proc_start(d.name) for d in Path("/proc").glob("[0-9]*") if _env(d) == env)})
+        assert 0 <= _real["_up_for"](m._proc_start("self")) < 3600
+        eq(m._running_appids(), {42})
     finally:
         m._env_appids = known
 
@@ -342,7 +395,7 @@ def the_whole_print_of_each_kind_of_file():
     def look(fmt, text, keys, name="{user}/x", extra=(), **k):
         return P.whole({"entries": [{"file": name, "key": x, "format": fmt} for x in keys], "files": [(name, fmt), *extra], "places": {name: "x", "{prefix}/x": "x"},
                         "texts": {"x": text}, "mine": [f"{name}::{x}" for x in keys], **k}, {f: (g, None) for f, g in m.GETTERS.items()},
-                       lambda f, t: [(x, m._setting_path(f, x), v) for x, v in m.discovery.every_pair(f, t)])
+                       m.discovery.every_pair, m._setting_path)
     for fmt, text, key in (("ini", "[V]\nShadowQuality=2\n", "V/ShadowQuality"), ("kv", "ShadowQuality 2\n", "ShadowQuality"), ("json", '{"v": {"ShadowQuality": 2, "on": true}}', "v.ShadowQuality"),
                            ("json", '{"v": {"ShadowQuality": true}}', "v.ShadowQuality"), ("json", '{"v": {"ShadowQuality": 0.50}}', "v.ShadowQuality"),
                            ("xml_elem", "<a><ShadowQuality>2</ShadowQuality></a>", "ShadowQuality"), ("xml_attr", '<ShadowQuality value="2"/>', "ShadowQuality@value"),
@@ -358,7 +411,59 @@ def the_whole_print_of_each_kind_of_file():
     many = "[V]\n" + "".join(f"Shadow{i}Quality=1\n" for i in range(P.MARKS + 1))
     g = look("ini", many, [])
     eq([g["why"], g["print"], g["marks"]], ["many", None, {}])
+    eq(look("ini", "[V]\n" + "".join(f"Volume{i}=1\n" for i in range(P.ROWS + 1)), [])["why"], "many")
     eq(look("ini", "[V]\nShadowQuality=2\n", ["V/ShadowQuality"], game_sets=["{prefix}/x::V/ShadowQuality"])["why"], "nothing", "the game sets it itself")
+
+
+def with_format(a, fmt, text, keys):
+    """The game's file is of another kind."""
+    file_of(a).write_text(text)
+    f = m.PROFILES_DIR / f"{a}.json"
+    d = json.loads(f.read_text())
+    d["capture"].update(format=fmt, keys=keys)
+    d["presets"][GOAL]["files"] = [{"file": d["capture"]["file"], "format": fmt, "key": keys[0], "value": "2", "label": "x"}]
+    f.write_text(json.dumps(d))
+
+
+@test
+def a_registry_is_looked_through_once():
+    a, real, n = game(), m.discovery.reg_sections, []
+    keys = [f"Software\\\\Made\\\\Up|{x}" for x in ("ShadowQuality", "TextureQuality", "Volume")]
+    with_format(a, "reg", "WINE REGISTRY Version 2\n\n[Software\\\\Made\\\\Up] 1700000000\n\"ShadowQuality\"=dword:00000002\n\"TextureQuality\"=dword:00000003\n\"Volume\"=dword:00000007\n", keys)
+    assert m.discovery.get_reg(file_of(a).read_text(), keys[0]) is not None, "the made-up registry is one"
+    m._load_profile(a)  # (it reads it too, once, and that's as ever)
+    m.discovery.reg_sections = lambda text: (n.append(1), real(text))[1]
+    try:
+        w = m._whole_now(a, GOAL)
+    finally:
+        m.discovery.reg_sections = real
+    eq([w["why"], len(w["marks"]), len(n)], [None, 2, 1])
+
+
+@test
+def a_file_that_cant_be_read_says_so():
+    a = game()
+    run(play(plugin(), a, end=False))
+    file_of(a).chmod(0)
+    try:
+        if os.access(file_of(a), os.R_OK):
+            return  # (as root everything can be)
+        eq(m._whole_now(a, GOAL)["why"], "unread")
+    finally:
+        file_of(a).chmod(0o644)
+    file_of(a).write_text(INI + "; " + "x" * m.discovery.MAX_SIZE)
+    eq(m._whole_now(a, GOAL)["why"], "unread", "too big")
+    file_of(a).unlink()
+    eq(m._whole_now(a, GOAL)["why"], "unread")
+
+
+@test
+def unreals_second_place_goes_with_its_group():
+    a, k = game(), ("/Script/X.Y/sg.ShadowQuality", "/Script/X.Y/CustomScalabilityGroupSettings[1]")
+    e = [{"file": "f", "key": x, "label": "Shadows"} for x in k]
+    eq(m._said_twice({GOAL: {"files": e}, "calidad": {"files": e}}), {k[0]: [k[1]]})
+    for bad in ([e[0], {**e[1], "label": ""}], [{**x, "label": None} for x in e], [*e, {**e[0], "key": k[0] + "2"}], [e[0], {**e[1], "file": "g"}]):
+        eq(m._said_twice({GOAL: {"files": bad}}), {})
 
 
 @test

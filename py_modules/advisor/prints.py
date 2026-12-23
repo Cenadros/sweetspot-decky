@@ -71,12 +71,14 @@ def now(look: dict, io: dict) -> dict:
     return {"state": "confirmed", "print": p} if p else {"state": "unknown", "print": None}
 
 
-MARKS = 200  # settings that matter, in one game: with more, only their one print is kept, and it can't be told which moved
+MARKS = 100  # settings that matter, in one game: with more they'd fill the history, and none is kept ("many")
+ROWS = 3000  # and what a file says, of anything: one with more isn't a settings file to be read twice a session
 
 
-def whole(look: dict, io: dict, every) -> dict:
+def whole(look: dict, io: dict, every, name) -> dict:
     """identity.graphics() of all the settings' files say. look: now()'s, with "files": [(file, format)] and "mine": {"file::key"} any of the priorities
-    writes. every(format, text) → [(key, its readable name, value)], each time the file says it. One that can't be read: it isn't known."""
+    writes. every(format, text) → [(key, value)], each time the file says it. name(format, key) → its readable name. One that can't be read: it isn't
+    known."""
     texts, theirs, mine = _texts(look), set(look.get("game_sets") or ()), set(look.get("mine") or ())
     names: dict = {}  # {place: the name it goes by}: one file with two names is one
     for f in (*(e["file"] for e in look["entries"]), *(f for f, _ in look["files"])):
@@ -92,15 +94,16 @@ def whole(look: dict, io: dict, every) -> dict:
                 continue
             done.add((at, fmt))
             said = list(every(fmt, texts[at])) if texts.get(at) is not None else None
+            if len(said or []) > ROWS:
+                return {**identity.graphics([]), "why": "many"}
             if said is None and not any(p == at for p, _ in own):
                 raise ValueError("a file that isn't there, or can't be read")
-            called = {key: name for key, name, _ in said or []}
-            for key, name, v in said or []:
-                rows.append({"file": names[at], "key": key, "name": name, "value": v, "mine": (at, key) in mine, "game": (at, key) in theirs})
+            for key, v in said or []:
+                rows.append({"file": names[at], "key": key, "name": name(fmt, key), "value": v, "mine": (at, key) in mine, "game": (at, key) in theirs})
             for (p, key), e in own.items():
                 if p == at and e["format"] == fmt:  # as today's print reads it, too: if the file says it in two ways, it's seen
                     v = io[fmt][0](texts[at], key) if said is not None else None
-                    rows.append({"file": names[at], "key": key, "name": called.get(key, key), "value": v, "mine": True, "game": (at, key) in theirs})
+                    rows.append({"file": names[at], "key": key, "name": name(fmt, key), "value": v, "mine": True, "game": (at, key) in theirs})
     except Exception:  # noqa: BLE001  (a file that isn't in the shape it should be)
         return {**identity.graphics([]), "why": "unread"}
     g = identity.graphics(rows, mirrors=look.get("mirrors"))

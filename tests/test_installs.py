@@ -3438,7 +3438,7 @@ def the_last_range_seen_tells_the_player_from_the_console():
 def a_held_limit_goes_back_once_no_game_runs():
     with rails((15, 8, 14), base={"base": 17}) as (p, h):
         p._native_restore()
-        real, m._running_appids = m._running_appids, lambda marks=None: set(RUNNING)
+        real, m._running_appids = m._running_appids, lambda marks=None, starts=None: set(RUNNING)
 
         async def go(running):
             RUNNING.clear()
