@@ -9,7 +9,7 @@ The power limit isn't any of them: it's what the APU is allowed.
 A drain is measured, from the battery alone. Hours are always an estimate, and say so.
 
 rec["battery"] = {"start", "end": {"t": seconds played, "now_wh", "full_wh", "status"}, "readings": {"w": the mean of the battery's own draw,
-"n", "secs": how long they cover} | None, "plugged_any": plugged in at any moment, "slept": suspended meanwhile, "brightness": [lowest,
+"n", "secs": how long they cover} | None, "from": "energy", the battery says its Wh | "charge", it says Ah, and they were worked out by a voltage, "plugged_any": plugged in at any moment, "slept": suspended meanwhile, "brightness": [lowest,
 highest] (0 to 1), "hz": [lowest, highest] the screen's}"""
 from . import evidence, gains, identity, performance
 
@@ -29,8 +29,14 @@ def _num(v) -> bool:
     return performance._num(v)
 
 
-def _end(b: dict, k: str) -> dict:
-    return b.get(k) if isinstance(b.get(k), dict) else {}
+def _part(d: dict, k: str) -> dict:
+    return d.get(k) if isinstance(d.get(k), dict) else {}
+
+
+def _sound(rec) -> bool:
+    """A record whose parts are what they should be. A damaged one says nothing, and breaks nothing."""
+    return isinstance(rec, dict) and all(rec.get(k) is None or isinstance(rec[k], dict) for k in ("ctx0", "ctx1", "trial", "perf")) \
+        and all((rec.get(c) or {}).get(k) is None or isinstance(rec[c][k], dict) for c in ("ctx0", "ctx1") for k in ("power", "gfx", "where", "fps_limit"))
 
 
 def _range(v, lo: float, hi: float) -> list | None:
@@ -39,7 +45,10 @@ def _range(v, lo: float, hi: float) -> list | None:
 
 def energy(b: dict) -> str | None:
     """Why a reading of the battery (sensors.battery) can't be right, or None. What there is and what it holds are two things: both are
-    asked for, and one doesn't stand for the other."""
+    asked for, and one doesn't stand for the other. Nor are they taken when they were worked out from a charge by the voltage of the moment,
+    that falls as it empties, or when nobody knows where they come from."""
+    if b.get("now_wh") is not None and b.get("full_wh") is not None and b.get("from") != "energy":
+        return "energy_by_charge" if b.get("from") == "charge" else "energy_origin_unknown"
     now, full = b.get("now_wh"), b.get("full_wh")
     if now is None or full is None:
         return "no_energy"
@@ -49,10 +58,12 @@ def energy(b: dict) -> str | None:
 def drained(rec: dict) -> dict:
     """What the whole console drained in one session → {"w", "wh", "hours", "by": "both" | "energy" (the drop of what there was) | "readings"
     (the mean of the battery's draw)}, or {"why"}: it can't be told. Only unplugged from start to end, and never suspended."""
+    if not _sound(rec):
+        return {"why": "damaged"}
     b = rec.get("battery")
     if not isinstance(b, dict):
         return {"why": "old_record" if rec.get("bat") is not None else "no_battery"}  # (a rounded share of nobody knows how much)
-    a, z = _end(b, "start"), _end(b, "end")
+    a, z = _part(b, "start"), _part(b, "end")
     if b.get("plugged_any") is None or b.get("slept") is None:
         return {"why": "incomplete"}
     if b["plugged_any"] or not evidence.plug_known(rec) or any((rec.get(k) or {}).get("plugged") is not False for k in ("ctx0", "ctx1")) or "plugged" in (rec.get("varied") or []):
@@ -63,11 +74,13 @@ def drained(rec: dict) -> dict:
         return {"why": "slept"}
     if not _num(a.get("t")) or not _num(z.get("t")) or z["t"] <= a["t"]:
         return {"why": "no_time"}
-    secs, r = z["t"] - a["t"], b.get("readings") if isinstance(b.get("readings"), dict) else {}
+    secs, r, whole = z["t"] - a["t"], _part(b, "readings"), rec["min"] * 60 if _num(rec.get("min")) else 0
     if secs < MIN_S:
         return {"why": "short"}
+    if not COVER * whole <= secs <= whole + 60:
+        return {"why": "not_the_whole_session"}  # its target and its other watts are of another stretch of time (its minutes are rounded)
     # by what it had at each end
-    bad, drop = energy(a) or energy(z), None
+    bad, drop = energy({**a, "from": b.get("from")}) or energy({**z, "from": b.get("from")}), None
     if bad == "invalid_energy":
         return {"why": bad}
     if not bad:
@@ -76,7 +89,6 @@ def drained(rec: dict) -> dict:
         if z["now_wh"] > a["now_wh"]:
             return {"why": "charged"}  # it had more at the end: something charged it, whatever its state said
         drop = a["now_wh"] - z["now_wh"]
-        drop = drop if drop >= MIN_WH else None
     # by its own draw, read all along
     mean = None
     if r.get("w") is not None:
@@ -84,11 +96,12 @@ def drained(rec: dict) -> dict:
             return {"why": "invalid_draw"}
         if _num(r.get("n")) and r["n"] >= MIN_READINGS and _num(r.get("secs")) and COVER * secs <= r["secs"] <= secs * 1.05:
             mean = r["w"]
+    if drop is not None and mean is not None and abs(drop - mean * secs / 3600) > max(MIN_WH, AGREE * max(drop, mean * secs / 3600)):
+        return {"why": "readings_disagree"}  # (looked at first: a battery that doesn't move says something too)
+    drop = drop if drop is not None and drop >= MIN_WH else None
     if drop is None and mean is None:
         return {"why": bad or "too_little"}
     by_drop = drop * 3600 / secs if drop is not None else None
-    if by_drop is not None and mean is not None and abs(by_drop - mean) > AGREE * max(by_drop, mean):
-        return {"why": "readings_disagree"}
     w = by_drop if by_drop is not None else mean
     if _num(rec.get("w")) and (rec.get("apu_n") or 0) >= evidence.MIN_APU_SAMPLES and w < rec["w"] * (1 - APU_SLACK):
         return {"why": "below_the_apu"}  # the APU's watts say it can't be right; they never say how much it is
@@ -98,6 +111,8 @@ def drained(rec: dict) -> dict:
 def played(rec: dict) -> tuple:
     """(how it was played, all that matters to the drain; why it can't be told). As evidence.same_config, with the resolution and the graphics
     known, one limit from start to end (gains.power_fixed), the place the player said, and the screen's light and refresh held still."""
+    if not _sound(rec):
+        return None, "damaged"
     if evidence.perf_block(rec):
         return None, "changed_while_played"
     if not gains.power_fixed(rec):
@@ -110,15 +125,15 @@ def played(rec: dict) -> tuple:
     if cfg[evidence.WATTS + 1] != "confirmed":
         return None, "graphics_unknown"
     scene = (rec.get("trial") or {}).get("scene")
-    if not scene or (rec.get("trial") or {}).get("confirmed") is False:
+    if not isinstance(scene, str) or not scene.strip() or (rec.get("trial") or {}).get("confirmed") is False:
         return None, "scene_unknown"
-    b = rec.get("battery") if isinstance(rec.get("battery"), dict) else {}
+    b = _part(rec, "battery")
     light, hz = _range(b.get("brightness"), 0, 1), _range(b.get("hz"), 1, 1000)
     if light is None:
         return None, "brightness_unknown"
     if hz is None:
         return None, "refresh_unknown"
-    if light[1] - light[0] > SAME_LIGHT:
+    if light[1] - light[0] > SAME_LIGHT + 1e-9:
         return None, "brightness_changed"
     if hz[0] != hz[1]:
         return None, "refresh_changed"
@@ -146,6 +161,8 @@ def _side(rows: list) -> dict:
 def usable(rows: list) -> tuple:
     """([(session, its drain, how it was played)], each session once; {why: how many were left out})."""
     out, left = [], {}
+    if (bad := sum(not _sound(r) for r in rows)):
+        left["damaged"], rows = bad, [r for r in rows if _sound(r)]
     for s in identity.sessions(rows):
         r = rows[s["best"]] if s["best"] is not None else None
         d = drained(r) if r is not None else {"why": s["why"]}
@@ -166,10 +183,11 @@ def compare(a: list, b: list, differs: str | None = None) -> dict:
     if differs not in MAY_DIFFER:
         raise ValueError(differs)
     out = {"state": "incomparable", "why": None, "a": None, "b": None, "delta_w": None, "noise": None, "left_out": {}}
+    a, b, bad = [r for r in a if _sound(r)], [r for r in b if _sound(r)], sum(not _sound(r) for r in (*a, *b))
     if any({n >= len(a) for n in s["rows"]} == {True, False} for s in identity.sessions([*a, *b])):
         return {**out, "why": "session_on_both_sides"}
     (xa, la), (xb, lb) = usable(a), usable(b)
-    out["left_out"] = {k: la.get(k, 0) + lb.get(k, 0) for k in {*la, *lb}}
+    out["left_out"] = {k: la.get(k, 0) + lb.get(k, 0) for k in {*la, *lb}} | ({"damaged": bad} if bad else {})
     if len(xa) < NEED or len(xb) < NEED:
         return {**out, "state": "need_more", "why": "two_of_each", **({"a": _side(xa)} if xa else {}), **({"b": _side(xb)} if xb else {})}
     every = [p for _, _, p in (*xa, *xb)]
@@ -179,29 +197,33 @@ def compare(a: list, b: list, differs: str | None = None) -> dict:
         return {**out, "why": "differs:" + ",".join(odd)}
     if differs and not _differs(xa[0][2], xb[0][2], ()):
         return {**out, "why": "nothing_differs"}
-    if max(p["light"][1] for p in every) - min(p["light"][0] for p in every) > SAME_LIGHT:
+    if max(p["light"][1] for p in every) - min(p["light"][0] for p in every) > SAME_LIGHT + 1e-9:
         return {**out, "why": "differs:brightness"}
     sa, sb = _side(xa), _side(xb)
-    delta, noise = sb["w"] - sa["w"], max(FLOOR_W, FLOOR * sa["w"], sa["to"] - sa["from"], sb["to"] - sb["from"])
+    least = max(FLOOR_W, FLOOR * max(sa["w"], sb["w"]))  # (whichever comes first)
+    delta, noise = sb["w"] - sa["w"], max(least, sa["to"] - sa["from"], sb["to"] - sb["from"])
     out.update(a=sa, b=sb, delta_w=round(delta, 2), noise=round(noise, 2))
     if abs(delta) <= noise + 1e-9:
-        return {**out, "state": "same" if noise <= max(FLOOR_W, FLOOR * sa["w"]) else "unclear", "why": "noise"}
+        return {**out, "state": "same" if noise <= least else "unclear", "why": "noise"}
     return {**out, "state": "less" if delta < 0 else "more", "why": "measured"}
 
 
 def lasts(rows: list, now: dict, battery: dict) -> dict:
     """How long it would last, played as now. rows: the game's sessions. now: one played as it'd be now, or how (played()'s). battery:
-    sensors.battery(), as it's at the moment.
+    sensors.battery(), as it's at the moment, with "from" as in a session's.
     → {"estimated": True, always, "why", "drain": {"w", "from", "to", "sessions"} | None, "left": {"hours", "from", "to", "wh"} | None: with what
     there is now, and only while it's discharging, "full": the same, with what it holds when full, "left_out"}. From the whole console's
     drain, measured in two sessions at least played the same way. Never from the APU's watts, the limit nor the factory's capacity."""
     out = {"estimated": True, "why": None, "drain": None, "left": None, "full": None, "left_out": {}}
-    how = now if "config" in now else played(now)[0]
+    if isinstance(now, dict) and {"config", "scene", "hz", "light"} <= set(now):
+        how, why = (now, None) if isinstance(now["config"], list) and _range(now["light"], 0, 1) else (None, "damaged")
+    else:
+        how, why = played(now)
     if how is None:
-        return {**out, "why": played(now)[1]}
+        return {**out, "why": why}
     xs, out["left_out"] = usable(rows)
     like = [x for x in xs if not _differs(x[2], how, ())]
-    near = [x for x in like if max(x[2]["light"][1], how["light"][1]) - min(x[2]["light"][0], how["light"][0]) <= SAME_LIGHT]
+    near = [x for x in like if max(x[2]["light"][1], how["light"][1]) - min(x[2]["light"][0], how["light"][0]) <= SAME_LIGHT + 1e-9]
     if len(xs) > len(near):
         out["left_out"] = {**out["left_out"], "another_context": len(xs) - len(near)}
     if len(near) < NEED:
@@ -210,7 +232,8 @@ def lasts(rows: list, now: dict, battery: dict) -> dict:
     if side["to"] - side["from"] > max(FLOOR_W, AGREE * side["w"]):
         return {**out, "why": "they_disagree"}
     out["drain"] = {k: side[k] for k in ("w", "from", "to", "sessions")}
-    if (bad := energy(battery or {})):
+    battery = battery if isinstance(battery, dict) else {}
+    if (bad := energy(battery)):
         return {**out, "why": bad}
 
     def hours(wh) -> dict:
