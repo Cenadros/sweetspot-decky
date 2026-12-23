@@ -27,9 +27,14 @@ ELSE = {"volume", "audio", "sound", "music", "voice", "speech", "speaker", "lang
         "timestamp", "account", "benchmark", "difficulty", "chat"}
 # these only when nothing else in the name is of the image: LastUserConfirmedResolutionSizeX, PlayerShadowQuality
 IMAGE = {"fog", "light", "lights", "lighting", "shadow", "shadows", "texture", "textures", "quality", "resolution", "render", "rendering", "shader", "shading", "volumetric", "cloud",
-         "clouds", "reflection", "reflections", "effect", "effects", "depth", "precision", "format", "power", "battery", "detail", "lod", "graphics", "probe", "buffer"}
+         "clouds", "reflection", "reflections", "effect", "effects", "depth", "precision", "format", "power", "battery", "detail", "lod", "graphics", "probe", "buffer",
+         "distance", "draw", "space", "gamut", "grading"}
+# which screen, how often it's refreshed, or which GPU draws: with one of these a name is never told to have nothing to do
+SETUP = {"monitor", "adapter", "gpu", "hz", "refresh", "frequency", "display", "card", "vendor", "driver", "renderer"}
+# and these, when what goes with them is only a maybe: LastDeviceName, LastFrameRate, PlayerCount
+PERHAPS = {"device", "screen", "video", "frame", "framerate", "fps", "rate", "count"}
 FILLED = {"fog", "light", "lights", "lighting", "shadow", "shadows", "cloud", "clouds", "volumetric", "render", "shader", "probe"}  # a volume of these isn't a sound's
-MAYBE = {"input", "player", "name", "path", "monitor", "adapter", "color", "colour", "invert", "version", "pos", "position", "last"}
+MAYBE = {"input", "player", "name", "path", "color", "colour", "invert", "version", "pos", "position", "last"}
 
 
 # ---------------------------------------------------------------- the session
@@ -39,12 +44,17 @@ def new_sid(token=secrets.token_hex) -> str:
     return token(8)
 
 
+def _text(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
 def launch_of(boot, started) -> str | None:
     """Which launch of a game this is: the console's boot and when its process started in it (the kernel's ticks, not the clock's
-    hour, that may go back). Not kept as they are: only to be compared. None: one of them isn't known."""
-    if not boot or isinstance(started, bool) or not isinstance(started, (int, float)) or started <= 0:
+    hour, that may go back). Not kept as they are: only to be compared. None: one of them isn't known, or isn't what it should be: a
+    number that isn't whole isn't rounded into another launch's."""
+    if not _text(boot) or type(started) is not int or started <= 0:
         return None
-    return hashlib.sha256(json.dumps([str(boot), int(started)]).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([boot, started]).encode()).hexdigest()[:16]
 
 
 def opened(launch: str | None, kept: dict | None = None, late: bool = False, token=secrets.token_hex) -> dict:
@@ -52,19 +62,24 @@ def opened(launch: str | None, kept: dict | None = None, late: bool = False, tok
     saw it open and not closed. late: it was already running when the plugin came.
     doubt: None | "resumed" (the same launch, seen in parts: what went in between isn't known) | "unseen" (its start wasn't seen, or it
     may be the one kept and there's no telling)."""
-    kept = kept if isinstance(kept, dict) and kept.get("sid") else None
+    noted = kept is not None
+    kept = kept if isinstance(kept, dict) and _text(kept.get("sid")) and (kept.get("launch") is None or _text(kept["launch"])) else None
     if kept and launch and kept.get("launch") == launch:
-        part = kept.get("part") if isinstance(kept.get("part"), int) and not isinstance(kept.get("part"), bool) else 1
-        return {"sid": str(kept["sid"]), "launch": launch, "part": part + 1, "doubt": "resumed"}
-    unsure = late or bool(kept) and (launch is None or not kept.get("launch"))
+        part = max(kept["part"], 1) if type(kept.get("part")) is int else 1
+        return {"sid": kept["sid"], "launch": launch, "part": part + 1, "doubt": "resumed"}
+    unsure = late or noted and (kept is None or launch is None or not kept.get("launch"))  # (a damaged note is no "nothing was open")
     return {"sid": new_sid(token), "launch": launch, "part": 1, "doubt": "unseen" if unsure else None}
 
 
 def whole(rec: dict) -> bool:
-    """Seen from its start to its end, as far as its own record says. An older one says nothing, and nobody knows of any doubt. The first
+    """Seen from its start to its end, as far as its own record says. An older one has no "id" at all, and nobody knows of any doubt; one
+    that has it and it isn't whole (opened's four, each as it should be) was damaged, and that's a doubt. The first
     part of a session cut later doesn't know it either: ask it of all of them (proving)."""
-    i = rec.get("id")
-    return not isinstance(i, dict) or i.get("doubt") is None and i.get("part") in (None, 1)
+    if "id" not in rec:
+        return True
+    i = rec["id"]
+    return isinstance(i, dict) and {"sid", "launch", "part", "doubt"} <= set(i) and _text(i["sid"]) and (i["launch"] is None or _text(i["launch"])) \
+        and type(i["part"]) is int and i["part"] == 1 and i["doubt"] is None
 
 
 def names(rec: dict) -> set:
@@ -126,16 +141,16 @@ def matters(name: str) -> bool | None:
     ws = set(re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", own).lower()))
     if rendering.is_upscaler(own) or rendering.about(name)[1]:
         return True  # (its version is what it is)
-    if re.search(r"window_?(pos|left|top)", own, re.I) or ws & ELSE and (not ws & IMAGE or own.lower().endswith("volume") and not ws & FILLED):
+    if re.search(r"window_?(pos|left|top)", own, re.I) or ws & ELSE and (not ws & (IMAGE | SETUP) or own.lower().endswith("volume") and not ws & (FILLED | SETUP)):
         return False
-    if ws & ELSE:
+    if ws & ELSE or ws & SETUP and not (COSTS.search(own) or SIZE.search(own) or discovery.is_gfx(own)):
         return None  # both: a fog volume, a key light, saving power. Nobody knows, and it isn't said it has nothing to do
     if COSTS.search(own) or SIZE.search(own) or discovery.is_gfx(own) or optimal.category(own) and not discovery.NOT_GFX.search(own):
         return True
     if ws & MAYBE:
-        return None if ws & IMAGE else False
+        return None if ws & (IMAGE | PERHAPS) else False
     section = set(re.findall(r"[a-z]+", str(name).rpartition("/")[0].lower()))
-    return False if section & ELSE else None
+    return False if section & ELSE and not ws & IMAGE else None
 
 
 def _means(v) -> str:

@@ -58,7 +58,8 @@ def the_same_launch_is_the_same_session():
 @test
 def what_cant_be_told_is_a_doubt():
     t = tokens()
-    for boot, start in ((None, 5), ("", 5), (BOOT, None), (BOOT, 0), (BOOT, -1), (BOOT, "5"), (BOOT, True)):
+    for boot, start in ((None, 5), ("", 5), (BOOT, None), (BOOT, 0), (BOOT, -1), (BOOT, "5"), (BOOT, True), (BOOT, float("nan")), (BOOT, float("inf")), (BOOT, float("-inf")), (BOOT, 0.2),
+                        (BOOT, 5000.7), (BOOT, 5000.0), (BOOT, [5]), ("  ", 5), (True, 5), ({}, 5)):
         eq(I.launch_of(boot, start), None, f"{boot} {start}")
     one = I.opened(I.launch_of(BOOT, 5000), token=t)
     for launch, kept, late in ((None, one, False), (I.launch_of(BOOT, 5000), {**one, "launch": None}, False), (I.launch_of(BOOT, 5000), None, True), (None, None, True)):
@@ -66,7 +67,10 @@ def what_cant_be_told_is_a_doubt():
         eq([x["sid"] != one["sid"], x["part"], x["doubt"]], [True, 1, "unseen"], f"{launch} {kept} {late}")
     eq(I.opened(None, None, token=t)["doubt"], None, "opened with the plugin there, though its process can't be read")
     for bad in ({}, {"sid": None}, "x", {"launch": I.launch_of(BOOT, 5000)}, 7):
-        eq(I.opened(I.launch_of(BOOT, 5000), bad, token=t)["part"], 1, f"a damaged note: {bad}")
+        x = I.opened(I.launch_of(BOOT, 5000), bad, token=t)
+        eq([x["part"], x["doubt"]], [1, "unseen"], f"a damaged note: {bad}")
+    for part in (-5, True, None, 1.5):
+        eq(I.opened(one["launch"], {**one, "part": part}, token=t)["part"], 2)
     eq(I.opened(one["launch"], {**one, "part": "x"}, token=t)["part"], 2)
 
 
@@ -79,7 +83,12 @@ def only_whole_sessions_are_whole():
     t = tokens()
     a = I.opened(I.launch_of(BOOT, 1), token=t)
     eq([I.whole(row(id=a)), I.whole(row(id=I.opened(a["launch"], a, True, t))), I.whole(row(id=I.opened(None, None, True, t))), I.whole(row())], [True, False, False, True])
-    eq([I.whole(row(id={"sid": "x", "part": n, "doubt": None})) for n in (1, 2)], [True, False], "a part is a part, though its doubt was lost")
+    for bad in ({}, "x", {"part": True, "sid": None}, None, [], 7, {**a, "sid": ""}, {**a, "sid": 5}, {**a, "part": True}, {**a, "part": 0}, {**a, "part": 1.0}, {**a, "part": None}, {**a, "launch": 3},
+                {**a, "launch": ""}, {**a, "doubt": ""}, *({k: v for k, v in a.items() if k != lost} for lost in a)):
+        eq(I.whole(row(id=bad)), False, f"a damaged identity isn't an older record's, that has none: {bad}")
+        eq(I.proving([row("2026-12-23 10:00", id=bad), row("2026-12-23 12:00", id=bad)]), [], str(bad))
+    eq(I.proving([row("2026-12-23 10:00"), row("2026-12-23 12:00")]), [0, 1], "older ones, with none")
+    eq([I.whole(row(id={"sid": "x", "launch": None, "part": n, "doubt": None})) for n in (1, 2)], [True, False], "a part is a part, though its doubt was lost")
 
 
 @test
@@ -231,11 +240,13 @@ def names_that_matter():
           "r.ScreenPercentage r.Nanite r.Streaming.PoolSize setting.gpu_level setting.cpu_level setting.mem_level setting.csm_enabled r_multiSamples r_mode RayReconstruction UseDX12 " \
           "FieldOfView MaxDynamicDecals NPCCount FSRVersion DLSSVersion UpscalerVersion CompositionQuality AverageLuminanceQuality " \
           "LastUserConfirmedResolutionSizeX PlayerShadowQuality ScreenPositionQuality InputResolutionScale"
-    no = "MusicVolume Language MouseSensitivity SubtitleSize HUDScale WindowPosX LastPlayed BenchmarkAverageFPS MonitorIndex Audio/Enabled ParticleEffectsVolume PlayerName SaveVersion"
+    no = "MusicVolume Language MouseSensitivity SubtitleSize HUDScale WindowPosX LastPlayed BenchmarkAverageFPS Audio/Enabled ParticleEffectsVolume PlayerName SaveVersion"
     eq([n for n in yes.split() if not I.matters(n)], [])
     eq([n for n in no.split() if I.matters(n) is not False], [])
     eq([I.matters(n) for n in ("Tweak", "Other/Enabled")], [None, None])
-    both = "FogVolumeEnabled KeyLightShadows PowerSaveMode BatterySave ColorPrecision ColorDepth FogVolumeQuality LightVolumeResolution VolumeTextureQuality LastProbeUpdate FogVolume EnableLightVolume ShadowVolume"
+    both = "FogVolumeEnabled KeyLightShadows PowerSaveMode BatterySave ColorPrecision ColorDepth FogVolumeQuality LightVolumeResolution VolumeTextureQuality LastProbeUpdate FogVolume EnableLightVolume ShadowVolume " \
+           "MonitorHz MonitorFrequency AdapterIndex GpuAdapter MonitorIndex MonitorName AdapterName LastAdapter LastGPU GPUVendorName DriverVersion DisplayName RefreshHz UI/MonitorHz " \
+           "Save/AdapterIndex BenchmarkGPU MonitorVolume LastDeviceName LastFrameRate PlayerCount ColorSpace PlayerDrawDistance UI/LightProbe"
     eq([n for n in both.split() if I.matters(n) is False], [], "words of two things: never told to have nothing to do")
     eq([I.compared(*(of(more=[{"file": "a.ini", "key": n, "name": n, "value": v}]) for v in "30"))[0] for n in both.split()].count("same"), 0)
 
