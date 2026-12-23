@@ -66,6 +66,16 @@ if not hasattr(time, "CLOCK_BOOTTIME"):
         return _real(clk)
     time.clock_gettime = _gettime
 
+# SWEETSPOT_TEST_MINUTE ("2031-05-06 07:08"): the hour every session saved in this run says, whatever the wall clock does meanwhile. Two runs to
+# be compared (tests/test_package.py) share it: without it, a session one of them saves just after the minute changes says another. Only the format
+# sessions are saved with: everything else goes on by the real clock.
+if os.environ.get("SWEETSPOT_TEST_MINUTE"):
+    _strftime, _minute = time.strftime, time.strptime(os.environ["SWEETSPOT_TEST_MINUTE"], "%Y-%m-%d %H:%M")
+
+    def _at_that_minute(fmt, *t):
+        return _strftime(fmt, _minute) if fmt == "%Y-%m-%d %H:%M" and not t else _strftime(fmt, *t)
+    time.strftime = _at_that_minute
+
 # Path.home() and DECKY_PLUGIN_SETTINGS_DIR are read at import by some modules (ludusavi.FRESH, the native
 # placeholders): point both into a temporary home before importing anything of SweetSpot's
 OWN = Path(tempfile.mkdtemp(prefix="sweetspot-clean-"))
