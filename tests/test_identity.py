@@ -235,7 +235,7 @@ def names_that_matter():
     eq([n for n in yes.split() if not I.matters(n)], [])
     eq([n for n in no.split() if I.matters(n) is not False], [])
     eq([I.matters(n) for n in ("Tweak", "Other/Enabled")], [None, None])
-    both = "FogVolumeEnabled KeyLightShadows PowerSaveMode BatterySave ColorPrecision ColorDepth FogVolumeQuality LightVolumeResolution VolumeTextureQuality LastProbeUpdate"
+    both = "FogVolumeEnabled KeyLightShadows PowerSaveMode BatterySave ColorPrecision ColorDepth FogVolumeQuality LightVolumeResolution VolumeTextureQuality LastProbeUpdate FogVolume EnableLightVolume ShadowVolume"
     eq([n for n in both.split() if I.matters(n) is False], [], "words of two things: never told to have nothing to do")
     eq([I.compared(*(of(more=[{"file": "a.ini", "key": n, "name": n, "value": v}]) for v in "30"))[0] for n in both.split()].count("same"), 0)
 

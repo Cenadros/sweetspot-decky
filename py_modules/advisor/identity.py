@@ -28,6 +28,7 @@ ELSE = {"volume", "audio", "sound", "music", "voice", "speech", "speaker", "lang
 # these only when nothing else in the name is of the image: LastUserConfirmedResolutionSizeX, PlayerShadowQuality
 IMAGE = {"fog", "light", "lights", "lighting", "shadow", "shadows", "texture", "textures", "quality", "resolution", "render", "rendering", "shader", "shading", "volumetric", "cloud",
          "clouds", "reflection", "reflections", "effect", "effects", "depth", "precision", "format", "power", "battery", "detail", "lod", "graphics", "probe", "buffer"}
+FILLED = {"fog", "light", "lights", "lighting", "shadow", "shadows", "cloud", "clouds", "volumetric", "render", "shader", "probe"}  # a volume of these isn't a sound's
 MAYBE = {"input", "player", "name", "path", "monitor", "adapter", "color", "colour", "invert", "version", "pos", "position", "last"}
 
 
@@ -125,7 +126,7 @@ def matters(name: str) -> bool | None:
     ws = set(re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", own).lower()))
     if rendering.is_upscaler(own) or rendering.about(name)[1]:
         return True  # (its version is what it is)
-    if re.search(r"window_?(pos|left|top)", own, re.I) or ws & ELSE and (not ws & IMAGE or own.lower().endswith("volume")):
+    if re.search(r"window_?(pos|left|top)", own, re.I) or ws & ELSE and (not ws & IMAGE or own.lower().endswith("volume") and not ws & FILLED):
         return False
     if ws & ELSE:
         return None  # both: a fog volume, a key light, saving power. Nobody knows, and it isn't said it has nothing to do
