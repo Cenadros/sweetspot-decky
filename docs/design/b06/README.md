@@ -14,6 +14,13 @@
 
 - **Noise** is how far apart two sessions of the same thing were, and never under a floor. Less than that is no change, nor is crossing
   the target by a few tenths.
+- **The target comes first.** If every session of the candidate holds it less than every one of the reference, nothing else it gives
+  (fewer watts, better lows) is an improvement: it isn't kept nor remembered as one (`target_lost`). If only some do, it's seen again
+  (`target_doubtful`), and if a third doesn't settle it, nobody knows.
+- **The power limit doesn't move**: one, known at both ends, and the same. An Auto-TDP, one that waits, one the player moved, one nobody
+  set or one that can't be read may be measured, and proves nothing of the graphics (`power_not_fixed`).
+- **One session is one observation**, by its own identity: given twice, or looked at again with something noted on it, it counts once,
+  and concluding from the same ones again isn't another try.
 - **At the FPS limit** the FPS say nothing: watts do, and without them it's unclear. The battery's drain is never watts.
 - **Afterwards** (`after`): keep it, or go back to the reference if it got worse or gave nothing for what it takes from the image.
   Offered, never done by itself. More image isn't kept either if the target was held
@@ -39,7 +46,8 @@ The floors (FPS 3 %, lows 5 %, watts 3 % or 0.3 W, 2 °C), two sessions and a th
 
 ## What it doesn't move
 
-What the player set, textures upwards, a setting of no known kind, one said in two places that don't agree, and anything of frame
+Every key that would move is looked at by its own name, scale and menu, and if one can't, none does. What the player set, what the
+game's menu hides, textures or their memory upwards, what's never raised or is at its most, a value one of its places doesn't take, a setting of no known kind, one said in two places that don't agree, and anything of frame
 generation.
 
 ## Before connecting it

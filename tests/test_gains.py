@@ -26,6 +26,9 @@ def eq(a, b, msg=""):
 WOBBLE = (0.0, 0.4, -0.4, 0.2, -0.2, 0.3)
 
 
+MINUTE = __import__("itertools").count()
+
+
 def play(values, n, costs, target=60, base=40.0, cap=None, scene=None, i0=0, **over):
     """n sessions of a made-up game: each step a setting is lowered gives costs[setting] FPS (capped, that many tenths of a watt)."""
     out = []
@@ -35,10 +38,10 @@ def play(values, n, costs, target=60, base=40.0, cap=None, scene=None, i0=0, **o
         w = round(15 - (max(0, raw - cap) * 0.2 if cap else 0) + WOBBLE[(i + 1) % 6] * 0.2, 2)
         low = round(fps * 0.9, 1)
         shown = [[fps, low, None, 300 + 60 * k, "gamescope"] for k in range(12)]
-        ctx = {"goal": "equilibrado", "target": target, "fps_limit": {"value": cap}, "plugged": False, "power": {"source": "steam", "limit": over.get("limit", 15), "auto": False},
+        ctx = {"goal": "equilibrado", "target": target, "fps_limit": {"value": cap}, "plugged": False, "power": {"source": over.get("source", "steam"), "limit": over.get("limit", 15), "auto": over.get("auto", False)},
                "where": {"device": "rog_ally_x", "screen": over.get("screen", "own"), "size": over.get("size", [1920, 1080])}, "version": over.get("build", "1"),
                "gfx": {"state": "confirmed", "print": G.fingerprint(values), "at_goal": True}, **({"fg": over["fg"]} if over.get("fg") else {})}
-        out.append({"min": 20, "fps": fps, "fps_n": 40, "target": target, "w": w, "apu_n": 40, "temp": 70 + over.get("hot", 0), "build": over.get("build", "1"), "ctx0": ctx, "ctx1": ctx,
+        out.append({"at": f"2026-12-{1 + i % 28:02d} {over.get('hour', 10)}:{next(MINUTE) % 60:02d}", "min": 20, "fps": fps, "fps_n": 40, "target": target, "w": w, "apu_n": 40, "temp": 70 + over.get("hot", 0), "build": over.get("build", "1"), "ctx0": ctx, "ctx1": ctx,
                     "perf": performance.judge(shown, target, 0, None, cap), "bat": over.get("bat"), **({"trial": {"scene": scene}} if scene else {})})
     return out
 
@@ -326,6 +329,104 @@ def a_session_that_says_nothing_doesnt_spoil_the_rest():
     eq([x["state"], x["left_out"], x["sessions"]], ["better", 1, [2, 2]])
     x = G.compare(play(TOP, 2, GAME), [play(e, 1, GAME)[0], dud])
     eq([x["state"], x["candidate"], x["left_out"]], ["need_more", 1, 1])
+
+
+@test
+def saving_power_is_no_improvement_if_the_target_is_lost():
+    v, ctx = {**TOP, S: "2"}, G.context(play(TOP, 1, GAME)[0])
+    up = G.propose(ROWS[:1], v, {}, ctx, dir="up")
+    a, b = play(v, 2, GAME, base=59.4, scene="lake"), [{**x, "w": 10} for x in play(TOP, 2, GAME, base=58.2, scene="lake")]
+    x = G.compare(a, b)
+    eq([x["state"], x["why"], x["held"], x["fps"]["way"], x["w"]["way"]], ["unclear", "target_lost", [3, 0], 0, -1], "held in both, and in neither")
+    eq(G.after(up, x, v), {"do": "back", "values": v, "why": "target_lost"})
+    notes = G.conclude({}, up, x, ctx)
+    eq([s["state"] for s in notes[G.key_of(ctx)]["keys"][S].values()], ["unclear"], "nor is it remembered as one")
+    down = {**up, "dir": "down"}
+    eq(G.after(down, x, v)["do"], "back")
+    # another measure's gain is no better: smoother lows, and the target gone
+    low = [{**r, "perf": {**r["perf"], "low": r["perf"]["low"] + 6}} for r in b]
+    eq([G.compare(a, low)[k] for k in ("state", "why")], ["unclear", "target_lost"])
+    # held in one session and not in the other: it's seen again, and then it's known or it isn't
+    one = [b[0], {**play(TOP, 1, GAME, base=59.4, scene="lake", i0=3)[0], "w": 10}]
+    x = G.compare(a, one)
+    eq([x["state"], x["why"], x["reference"], x["candidate"]], ["need_more", "target_doubtful", 0, 1])
+    third = {**play(TOP, 1, GAME, base=59.4, scene="lake", i0=5)[0], "w": 10}
+    eq([G.compare(a, [*one, third])[k] for k in ("state", "why")], ["unclear", "target_doubtful"])
+    eq(G.compare(a, [one[1], third])["state"], "better", "held in both: then it is")
+    x = G.compare([a[0], play(v, 1, GAME, base=58.2, scene="lake", i0=3)[0]], b)
+    eq([x["state"], x["why"], x["reference"], x["candidate"]], ["need_more", "target_doubtful", 1, 0], "it's the reference that doesn't always hold")
+    # by itself, with nothing else moving, a few tenths across the line are still no change
+    eq(G.compare(a, play(TOP, 2, GAME, base=58.4, scene="lake"))["state"], "same")
+
+
+@test
+def the_power_has_to_stay_still():
+    e = {**TOP, R: "2", "Reflections2": "2"}
+
+    def of(change, **k):
+        sides = []
+        for vals, i in ((TOP, 0), (e, 2)):
+            rs = play(vals, 2, GAME, scene="lake", i0=i, **k)
+            for r in rs:
+                r.update(change(r) or {})
+            sides.append(rs)
+        return [G.compare(*sides)[x] for x in ("state", "why")], G.power_fixed(sides[0][0]), sides[0][0]["fps"] is not None
+    no = [["incomparable", "power_not_fixed"], False, True]
+    eq(of(lambda r: None), (["better", "fps"], True, True))
+    eq(list(of(lambda r: None, auto=True, limit=None)), no, "an Auto-TDP at both ends: measured, and no experiment")
+    eq(list(of(lambda r: None, auto=True)), no)
+    x = of(lambda r: None, source="panel", auto=None)
+    eq([x[0][0], x[1]], ["incomparable", False], "Power Control's not known to be off")
+    for name, end in (("nobody's limit", {"source": "steam", "limit": None, "auto": False}), ("another at the end", {"source": "steam", "limit": 12, "auto": False}), ("one that waits", {"source": "steam", "limit": 15, "pending": True})):
+        got = of(lambda r: {"ctx1": {**r["ctx1"], "power": end}})
+        eq([got[0][0], got[1]], ["incomparable", False], name)
+    in_force = {"source": "steam", "limit": None, "auto": False}
+    eq(of(lambda r: {"ctx0": {**r["ctx0"], "power": in_force, "watts_on": 15}, "ctx1": {**r["ctx1"], "power": in_force}})[0][1], "power_not_fixed", "read once, and nobody's")
+    eq(of(lambda r: {"varied": ["steam_watts"]})[1], False)
+    eq(of(lambda r: {"power_user": True})[1], False)
+
+
+@test
+def one_session_is_one_observation():
+    e = {**TOP, R: "2", "Reflections2": "2"}
+    a, b = play(TOP, 3, GAME), play(e, 3, GAME, i0=3)
+    x = G.compare([a[0]] * 2, [b[0]] * 2)
+    eq([x["state"], x["reference"], x["candidate"], x["left_out"]], ["need_more", 1, 1, 2])
+    eq(G.compare([a[0], {**a[0], "ev": {"seen": "again"}}], b)["reference"], 1, "read again with something noted on it, it's that one")
+    eq(G.compare([{**r, "sid": "same"} for r in a[:2]], b)["reference"], 1, "by its own identity, if it brings it")
+    eq(G.compare(a[:2], b[:2])["state"], "better")
+    eq(G.compare([{**a[0], "at": "2026-12-01 10:00"}, {**a[0], "at": "2026-12-02 10:00"}], b)["state"], "better", "two that went exactly the same are two")
+    bare = [{k: v for k, v in r.items() if k != "at"} for r in (a[0], a[0], a[1])]
+    eq([G.compare(bare[:2], b)["state"], G.compare(bare[1:], b)["state"]], ["need_more", "better"], "with no date, by all it says")
+    # nor is looking at the same ones again another try
+    ctx = G.context(a[0])
+    exp, res = G.propose(ROWS[1:2], TOP, {}, ctx), {**G.compare(a, b), "state": "unclear", "why": "capped"}
+    notes = G.conclude(G.conclude({}, exp, res, ctx), exp, res, ctx)
+    eq([s["tries"] for s in notes[G.key_of(ctx)]["keys"][R].values()], [1])
+    other = {**res, "ids": [["x"], ["y"]]}
+    eq([s["tries"] for s in G.conclude(notes, exp, other, ctx)[G.key_of(ctx)]["keys"][R].values()], [2])
+
+
+@test
+def every_key_that_would_move_is_looked_at():
+    ctx = G.context(play(TOP, 1, GAME)[0])
+
+    def of(also, v="0", dir="up", row=None, **k):
+        e = G.propose([{"key": S, "category": "shadows", "scale": FOUR, "also": [also] if also else [], **(row or {})}], {S: v, **({also: v} if also else {})}, {}, ctx, dir=dir, **k)
+        return e and e["to"]
+    eq([of(None), of("Shadows2")], ["1", "1"], "it does propose, when it may")
+    for k in ("FrameGeneration", "framegenerationenabled", "Graphics/DLSSGMode", "FrameGeneration/Enabled"):
+        eq([of(k), of(k, "2", "down")], [None, None], f"{k}: neither way")
+    for k in ("TextureQuality", "sg.TextureQuality", "StreamingPoolSize", "MotionBlur", "RayTracing"):
+        eq(of(k), None, f"{k}: not up with another's name")
+    eq(of("sg.TextureQuality", "2", "down"), "1", "down is fine")
+    menu = {**FOUR, "texts": {"0": "Off", "1": "On + Frame Generation", "2": "On", "3": "High"}}
+    eq([of("Shadows2", row={"scales": {"Shadows2": menu}}), of("Shadows2", "1", row={"scales": {"Shadows2": menu}})], [None, None], "by its own menu: into it, nor out of it")
+    eq(of("Shadows2", row={"scale": menu}), None)
+    eq(of("Shadows2", row={"scales": {"Shadows2": {**FOUR, "order": ["0", "2", "3"]}}}), None, "a value the other place doesn't take")
+    for k in ("fixed", "hidden"):
+        eq([of("Shadows2", **{k: [x]}) for x in (S, "Shadows2")], [None, None], k)
+    eq([of("Shadows2", row={"cap": True}), of("Shadows2", "2", "down", row={"cap": True})], [None, "1"], "at its most: only down")
 
 
 def main():
