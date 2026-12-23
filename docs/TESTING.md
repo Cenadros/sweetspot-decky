@@ -101,6 +101,7 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 
 `tests/test_firstguess.py` checks the numbers; "block05" in `tests/clean_env.py` goes through the backend with made-up games: 30, 40, 60 and
 90 FPS, what an earlier version left, watts that can't be the console's in every place they're kept, and a device nobody knows.
+`tests/test_graphics_start.py` and "graphics_start" do the same for how the image is drawn and the graphics to start with (only read).
 
 ### Block 05: physical validation (pending)
 

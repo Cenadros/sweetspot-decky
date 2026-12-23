@@ -1169,6 +1169,26 @@ def what_was_applied_since_is_no_earlier_version_s():
 
 
 @test
+def the_graphics_to_start_with_come_from_the_games_own_file():
+    """[which, why, how sure, what it draws, frame generation on]. Only read: nothing shows nor writes them yet."""
+    full, own = [1920, 1080], [1280, 720]
+    for (dev, var), res in R.items():
+        k, tag = res["graphics_start"], f"{dev}/{var} "
+        want = {"30": ["own", "room_not_measured", "estimate", own, True], "40": ["own", "room_not_measured", "estimate", own, True],
+                "45": ["own", "its_reference", "documented", own, True], "60": ["lighter:equilibrado", "reaches_it", "measured", [1129, 635], True],
+                "90": ["lighter:bateria", "closest_known", "estimate", [960, 540], True]}
+        eq(k["fps"], want if dev == "rog_ally_x" else {f: ["own", "no_reference", "estimate", own, True] for f in want}, tag + "another console's reference says nothing here")
+        eq(k["made"], ["now", "own", "lighter:equilibrado", "lighter:bateria", "richer"], tag)
+        eq([k["now"][x] for x in ("internal", "why")] + [k["now"]["upscaler"]["on"], k["now"]["percent"]["value"], k["now"]["framegen"]["on"]], [full, [], False, 1.0, True], tag + "three things apart")
+        eq(k["bad"], [], tag + "written and read back as meant, the rest as it was")
+        eq(k["in_use"], ["in_use", "in_use", "its_reference" if dev == "rog_ally_x" else "no_reference"], tag + "applied or played at that target")
+        eq(k["untouched"], True, tag + "neither the file nor what Optimize writes")
+        eq([x[0] for x in k["unreal"][:-1]], ["now", "own", "lighter:equilibrado", "lighter:bateria", "richer"], tag)
+        eq({(x[1], tuple(x[2])) for x in k["unreal"][:-1]}, {(None, ("unsaid",))}, tag + "what the file doesn't say isn't full size")
+        eq([k["unreal"][-1]["why"], k["none"]], ["no_reference", None], tag)
+
+
+@test
 def watts_that_cant_be_this_console_s_are_never_proposed():
     """[watts, source, what was dropped, shown = asked for = handed over]. Battery at 30 FPS: 12 W from the reference on the Ally X, 10 on the Deck."""
     a, d = (R[(dev, "dist")]["block05"]["sources"] for dev in DEVICES) if DEVICES[0] == "rog_ally_x" else (R[(dev, "dist")]["block05"]["sources"] for dev in DEVICES[::-1])

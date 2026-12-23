@@ -4544,6 +4544,73 @@ async def block05(p, FILES):
     return out
 
 
+async def graphics_start(p, FILES):
+    """Plan block 05, second part: the graphics to start with at each FPS target, from made-up games' own files. Only read."""
+    a, f = IDS["INI"], FILES["INI"]
+    raw, dir_, was, played = f.read_bytes(), Path(tempfile.mkdtemp()), m.PROFILES_DIR, m.SESSIONS.read_bytes() if m.SESSIONS.exists() else None
+    m.SESSIONS.write_text("{}")  # nothing played yet
+    last = m._last_file(a).read_bytes() if m._last_file(a).exists() else None
+    out = {}
+    try:
+        f.write_text("[Video]\nResolutionWidth=1920\nResolutionHeight=1080\nShadowQuality=3\nFoliageQuality=2\nTextureQuality=2\nFSRMode=0\nRenderScale=100\nFrameGeneration=true\nMystery=7\n")
+        spec = {**(m._load_profile(a) or {})["capture"], "format": "ini"}
+        spec["keys"] = [f"Video/{k}" for k in ("ResolutionWidth", "ResolutionHeight", "ShadowQuality", "FoliageQuality", "TextureQuality", "FSRMode", "RenderScale", "FrameGeneration", "Mystery")]
+        levels = {"0": "Bajo", "1": "Medio", "2": "Alto", "3": "Ultra"}
+
+        def files(shadow, foliage, texture, up):
+            return [{"file": spec["file"], "format": "ini", "key": f"Video/{k}", "value": v, "label": k, "options": o} for k, v, o in (
+                ("ShadowQuality", shadow, levels), ("FoliageQuality", foliage, levels), ("TextureQuality", texture, levels),
+                ("FSRMode", up, {"0": "No", "1": "Calidad", "2": "Equilibrado", "3": "Rendimiento"}))]
+        m.PROFILES_DIR = dir_
+        (dir_ / f"{a}.json").write_text(json.dumps({
+            "appid": a, "device": "rog_ally_x", "provenance": {"source": "bundled"}, "adapter_verified": True, "capture": spec, "presets": {
+                "calidad": {"target_fps": 45, "tdp_w": 28, "files": files("2", "2", "2", "1")},
+                "equilibrado": {"target_fps": 60, "tdp_w": 25, "measured": {"fps": 60, "watts": 25}, "files": files("1", "2", "2", "2")},
+                "bateria": {"target_fps": 60, "tdp_w": 17, "measured": {"fps": 60, "watts": 17}, "files": files("0", "0", "1", "3")}}}))
+        m._last_file(a).unlink(missing_ok=True)
+        before = [f.read_bytes(), m._proposal(m._load_profile(a), "calidad")]
+        out["fps"] = {}
+        for fps in (30, 40, 45, 60, 90):
+            x = m._graphics_start(a, "calidad", fps)
+            c = next(c for c in x["made"] if c["id"] == x["start"]["id"])
+            out["fps"][str(fps)] = [x["start"]["id"], x["start"]["why"], x["start"]["sure"], c["drawn"]["internal"], c["drawn"]["framegen"]["on"]]
+        x = m._graphics_start(a, "calidad", 60)
+        out["made"] = [c["id"] for c in x["made"]]
+        out["now"] = x["made"][0]["drawn"]
+        # each one is a file the game would read back as it was meant, with everything else as it was
+        text, bad = f.read_text(), []
+        for c in x["made"]:
+            t_ = text
+            for k, v in c["values"].items():
+                t_ = m.SETTERS["ini"](t_, k, v)
+            f.write_text(t_)
+            got = m._read_values(a, spec)
+            start = {k: m.GETTERS["ini"](text, k) for k in spec["keys"]}
+            bad += [[c["id"], k, got[k]] for k in spec["keys"] if str(got[k]) != str(c["values"].get(k, start[k]))]
+            f.write_text(text)
+        out["bad"] = bad
+        m._set_last(a, preset="calidad", goal_key="calidad", fps_cap=90)
+        out["in_use"] = [m._graphics_start(a, "calidad", 90)["start"]["why"]]
+        m._last_file(a).unlink()
+        m.SESSIONS.write_text(json.dumps({str(a): [{"at": "2026-12-01 10:00", "min": 20, "fps": 90, "goal": "calidad", "target": 90}]}))
+        out["in_use"] += [m._graphics_start(a, "calidad", 90)["start"]["why"], m._graphics_start(a, "calidad", 45)["start"]["why"]]
+        m.SESSIONS.write_text("{}")
+        out["untouched"] = [f.read_bytes(), m._proposal(m._load_profile(a), "calidad")] == before
+    finally:
+        m.PROFILES_DIR = was
+        f.write_bytes(raw)
+        shutil.rmtree(dir_)
+        m._last_file(a).unlink(missing_ok=True)
+        if last is not None:
+            m._last_file(a).write_bytes(last)
+    # Unreal: no profile, each group said twice where the game does, and the graphics of each priority the plugin's own
+    u = m._graphics_start(IDS["Unreal"], "calidad", 90)
+    out["unreal"] = u and [[c["id"], c["drawn"]["share"], c["drawn"]["why"], c["left"]] for c in u["made"]] + [u["start"]]
+    out["none"] = m._graphics_start(IDS["Empty"], "calidad", 60)
+    m.SESSIONS.unlink() if played is None else m.SESSIONS.write_bytes(played)
+    return out
+
+
 STRAY = []  # what a scenario left running when it ended, by name
 
 
@@ -4651,6 +4718,8 @@ async def run():
     await between("block04")
     res["block05"] = await block05(p, FILES)
     await between("block05")
+    res["graphics_start"] = await graphics_start(p, FILES)
+    await between("graphics_start")
     res["trial_flow"] = await trial_flow(p)
     await between("trial_flow")
     res["blocked"], res["stray"] = sorted(set(BLOCKED)), STRAY

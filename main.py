@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -3963,6 +3963,47 @@ def _proposal(profile: dict | None, preset: str | None) -> str | None:
         return None
     raw = json.dumps(sorted([str(c.get("file")), str(c.get("key")), str(c.get("value"))] for c in files))
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _graphics_start(appid: int, goal: str, fps: int | None = None) -> dict | None:
+    """Plan block 05, second part (docs/design/b05/GRAPHICS.md): the graphics a game could start with at an FPS target, from its own
+    file, and how each would be drawn. Nothing writes nor shows them yet. None: its settings can't be read."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    raw, profile = _read_profile_file(appid), _load_profile(appid) or {}
+    spec, fps = profile.get("capture"), int(fps or _game_fps(appid, goal))
+    if not spec or spec.get("format") not in GETTERS:
+        return None
+    now = _read_values(appid, spec)
+    if not now:
+        return None
+    dev, presets = device.detect(), profile.get("presets") or {}
+    files = {g: [f for f in (presets.get(g) or {}).get("files") or [] if f.get("file") in (None, spec["file"])] for g in optimal.GOALS}
+    names = {k: autoprofile._base_name(spec["format"], k) or k for k in now}
+    options, groups = {}, {}
+    for f in (f for g in files.values() for f in g):
+        if f.get("options"):
+            options.setdefault(f["key"], f["options"])
+        if "CustomScalabilityGroupSettings" in f["key"] or "/sg." in f["key"]:
+            groups.setdefault(f.get("label"), set()).add(f["key"])  # Unreal says each group twice
+    mirrors = {ks[0]: ks[1:] for s in groups.values() if len(ks := sorted(s)) > 1}
+    scales = _scales(appid, spec, now, profile)
+    made = candidates.build(goal, {g: {f["key"]: f["value"] for f in fs} for g, fs in files.items()}, now, scales, names,
+                            options, profile.get("not_in_menu") or (), mirrors)
+
+    def text(k, v):
+        return {optimal._norm(o): t for o, t in (options.get(k) or {}).items()}.get(optimal._norm(v))
+    for c in made:
+        vals = {**now, **c["values"]}
+        try:
+            size = _size_set(appid, spec, [{"key": k, "value": v} for k, v in c["values"].items()])
+        except Exception:  # noqa: BLE001
+            size = None
+        c["drawn"] = rendering.describe([{"key": k, "name": names[k], "value": v, "text": text(k, v)} for k, v in vals.items()], size)
+    refs = {g: r for g in optimal.GOALS if (r := firstguess.reference(raw, g)) and firstguess.here(r, dev) and r["documented"]}
+    last = _get_last(appid) or {}
+    used = optimal.GOAL_OF_PRESET.get(last.get("preset")) == goal and last.get("fps_cap") == fps or any(
+        isinstance(r, dict) and _rec_goal(r) == goal and _rec_target(r, goal) == fps for r in _sessions_all().get(str(appid)) or [])
+    return {"goal": goal, "fps": fps, "made": made, "start": candidates.choose(goal, fps, refs, made, used)}
 
 
 def _accepted_for(appid: int) -> dict:
