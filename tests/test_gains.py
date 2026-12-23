@@ -450,6 +450,10 @@ def a_session_isnt_on_both_sides_nor_two_things():
     for side in ([bare, b[0], b[1]], [b[0], bare, b[1]]):
         x = G.compare(a, side)
         eq([x["state"], x["left_out"], x["sessions"]], ["better", 1, [2, 2]])
+    good = play({**TOP, S: "2"}, 2, GAME, base=66, scene="lake")
+    bare = {k: v for k, v in good[0].items() if k != "perf"}
+    for side in ([bare, *good], [good[0], bare, good[1]]):
+        eq(G.compare(a, side)["held"], [0, 3], "how smooth it was is what the one with a verdict says")
     eq(G.compare(a, [*b, {**b[0], "ctx1": {**b[0]["ctx1"], "plugged": True}}])["why"], "identity_conflict", "nor two stories of one")
     ctx = G.context(a[0])
     eq(G.conclude({}, G.propose(ROWS[:1], TOP, {}, ctx), G.compare(*named), ctx), {}, "nothing's remembered of it")
