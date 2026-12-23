@@ -768,7 +768,8 @@ function Content() {
       const asked: O.Asked = { goal: preset, target: fps };
       // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
       const on = () => onScreen.appid !== appid || (onScreen.preset === preset && fpsSeq.current === seq);
-      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(power.mine ? asked : { ...asked, over: liveLimit(pdc) }, on, power.mine), appid, pdc.watts, fps));
+      if (pdc?.own && pdc.auto && !power.known) rs.push({ part: "power", state: "failed", reason: "no_answer" }); // whose it is isn't known
+      else if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(power.mine ? asked : { ...asked, over: liveLimit(pdc) }, on, power.mine), appid, pdc.watts, fps));
       if (capOk) {
         const o = await doFpsCap(fps, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
         if (o === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });

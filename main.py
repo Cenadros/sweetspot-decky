@@ -3835,6 +3835,8 @@ def _panel_limit(appid: int, look: dict | None) -> dict | None:
     if not look or not look.get("own"):
         return None
     auto, fps = bool(look.get("auto")), look.get("fps") if look.get("auto") else None
+    if "by" in look:  # as it was when it was looked at: what SweetSpot has left there since says nothing of what was there then
+        return {"watts": look.get("current"), "auto": auto, "fps": fps, "by": look["by"]}
     left = (_get_last(appid) or {}).get("panel_left") or []
     ours = any((x.get("fps") == fps if auto else x.get("fps") is None and x.get("watts") == look.get("current")) for x in left if isinstance(x, dict))
     return {"watts": look.get("current"), "auto": auto, "fps": fps, "by": "sweetspot" if ours else None}
@@ -3859,7 +3861,8 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
             pobs = pobs if pobs is not None else _obs_valid(last.get("obs") or {}, backend, _obs_ctx(last)).get("power") or {}
         look = live if live is not None else pobs
         seen = "own" in look
-        if not seen and (_panel_limit(appid, was := (last.get("obs") or {}).get("power") or {}) or {}).get("by") is None and was.get("own"):
+        was = (last.get("obs") or {}).get("power") or {}
+        if not seen and was.get("backend") == "panel" and was.get("own") and _panel_limit(appid, was)["by"] is None:
             look, seen = was, True  # not looked at since it was last closed, and it was the player's: it goes on being so till seen otherwise
         limit, auto, suggest = _panel_limit(appid, look), bool(look.get("auto")), (look or {}).get("suggest")
     else:
@@ -3918,28 +3921,35 @@ def _moved_on(appid: int, asked: dict | None) -> bool:
                             or "w" in asked and asked["w"] != _proposed_watts(appid, asked.get("goal")))
 
 
-def _obsolete(appid: int, asked: dict | None) -> bool:
+def _obsolete(appid: int, asked: dict | None, live: dict | None = None) -> bool:
     """A change still to be written was accepted for another priority or FPS target than the game's now: not what the
     player wants any more, unless they go back to it before it's written. Without a note (an earlier version's): no."""
     return bool(asked) and ({k: asked.get(k) for k in ("goal", "target")} != _accepted_for(appid)
-                            or "w" in asked and asked["w"] != _proposed_watts(appid, asked.get("goal")))
+                            or "w" in asked and asked["w"] != _proposed_watts(appid, asked.get("goal"), live))
 
 
-def _limit_obsolete(appid: int, part: str, asked: dict | None, value, fps=None) -> bool:
+def _limit_obsolete(appid: int, part: str, asked: dict | None, value, fps=None, live: dict | None = None) -> bool:
     """A limit still to be written was accepted for something else, and it isn't what would be asked today either: two
-    priorities may share their FPS or their watts, and then there's nothing to accept again. fps: an Auto-TDP's target."""
-    if not value or not _obsolete(appid, asked):
+    priorities may share their FPS or their watts, and then there's nothing to accept again. Power over a limit that's the player's
+    now never is. fps: an Auto-TDP's target. live: Power Control's limit, if it's just been read."""
+    if not value:
         return False
-    target = _game_fps(appid, _game_goal(appid))
+    goal = _game_goal(appid)
+    if part == "watts" and "over" not in (asked or {}) and _power_part(appid, goal, live=live).get("blocked") == "player_limit":
+        return True
+    if not _obsolete(appid, asked, live):
+        return False
+    target = _game_fps(appid, goal)
     if part == "fps":
         return int(value) != target
-    return value != _proposed_watts(appid, _game_goal(appid)) or fps is not None and int(fps) != target
+    return value != _proposed_watts(appid, goal, live) or fps is not None and int(fps) != target
 
 
-def _undecided(appid: int, asked: dict | None, value, fps=None) -> bool:
+def _undecided(appid: int, asked: dict | None, value, fps=None, live: dict | None = None) -> bool:
     """A power limit that waits isn't what's recommended here, but the screen or the charger can't be read, so "here" isn't
     known: neither written nor forgotten until it is. (Another priority or FPS target is the player's word, known all along.)"""
-    return bool(value) and "w" in (asked or {}) and not _context_known() and _limit_obsolete(appid, "watts", asked, value, fps) \
+    return bool(value) and "w" in (asked or {}) and not _context_known() and _limit_obsolete(appid, "watts", asked, value, fps, live) \
+        and _power_part(appid, _game_goal(appid), live=live).get("blocked") != "player_limit" \
         and not _obsolete(appid, {k: v for k, v in asked.items() if k != "w"})
 
 
@@ -4817,6 +4827,8 @@ class Plugin:
             if any(k in keep["power"] for k in OBS_VALUES):
                 last = _get_last(appid) or {}
                 keep["power"]["ctx"] = _obs_ctx(last)
+                if keep["power"].get("own"):
+                    keep["power"]["by"] = _panel_limit(appid, keep["power"])["by"]
         if (_get_last(appid) or {}).get("obs") != keep:
             _set_last(appid, obs=keep)
         kp = keep.get("power") or {}
@@ -5437,10 +5449,10 @@ class Plugin:
                 self._pdc_write(d)
                 decky.logger.info(f"Power waiting for {appid} in Power Control: over, the player set a limit of their own")
                 return {"order": None, "why": "theirs"}
-            if _undecided(appid, asked, e.get("watts"), e.get("fps")):
+            if _undecided(appid, asked, e.get("watts"), e.get("fps"), live):
                 self.__dict__.setdefault("_undecided", set()).add(appid)
                 return {"order": None, "why": "unknown"}
-            return {"order": None if _limit_obsolete(appid, "watts", asked, e.get("watts"), e.get("fps")) else e}
+            return {"order": None if _limit_obsolete(appid, "watts", asked, e.get("watts"), e.get("fps"), live) else e}
 
     async def panel_left(self, appid: int, limits: list, sure: bool = False) -> bool:
         """What SweetSpot leaves in Power Control's profile of the game ([{"watts", "fps"}]): a limit there is SweetSpot's only while
@@ -5449,6 +5461,7 @@ class Plugin:
         new = [{"watts": x.get("watts"), "fps": x.get("fps")} for x in limits if isinstance(x, dict)]
         old = [] if sure else (_get_last(int(appid)) or {}).get("panel_left") or []
         _set_last(int(appid), panel_left=[*[x for x in old if x not in new], *new][-8:])
+        _obs_stale(int(appid))  # what the panel saw there before is old
         return True
 
     async def set_fps_cap(self, appid: int, fps, asked: dict | None = None) -> bool:
@@ -6807,6 +6820,13 @@ class Plugin:
         _set_last(appid, steam_pending=pend)
         self._steam_sync(appid)
 
+    def _trial_on(self, appid: int) -> bool:
+        """A comparison of two limits has the game's power, or is still to give it back: what's there is its own."""
+        try:
+            return ((self._tr().get(appid) or {}).get("state") or "") in trial.WRITTEN
+        except Exception:  # noqa: BLE001
+            return False
+
     def _watts_undecided(self, appid: int) -> bool:
         return self._limit_waits(appid, "watts") and _undecided(appid, ((_get_last(appid) or {}).get("limits_for") or {}).get("watts"),
                                                                 _native_get().get(str(appid)))
@@ -6849,10 +6869,11 @@ class Plugin:
         if _not_its_turn(appid):
             return False
         there, last = d.get("there") or {}, _get_last(appid) or {}
-        left = (last.get("steam") or {}).get("watts") or None, last.get("steam_base")
-        if d.get("watts") and there.get("own") and there.get("watts") and there["watts"] not in left and (any(left) or not last.get("steam_made")):
+        left = (last.get("steam") or {}).get("watts"), last.get("steam_base")
+        if there.get("own") and there.get("watts") and there["watts"] not in left and not self._trial_on(appid) \
+                and (any(x is not None for x in left) or not last.get("steam_made")):
             # the game's own profile has a limit that SweetSpot didn't write nor find when it turned it on (a copy of everybody's):
-            # the player's, from before SweetSpot or set while it wasn't looking
+            # the player's, from before SweetSpot or set while it wasn't looking. Not known whose: theirs too
             _set_last(appid, player_watts=there["watts"])
         await asyncio.to_thread(self._drop_obsolete, appid)
         if d.get("watts") and self._watts_undecided(appid):
@@ -6890,9 +6911,14 @@ class Plugin:
                 if d.get("watts") is not None:  # Steam's power limit moved by the player, SweetSpot's or not
                     self._note_ctx(appid, steam_watts=d["watts"])
             mine, was = self._som_mine(appid), _get_last(appid) or {}
-            if d.get("watts") is not None and not mine and (d.get("own") or was.get("steam")) and self._power_backend() == "steamos-manager" \
-                    and not _panel_active():
+            if d.get("own") is False:
+                if was.get("player_watts"):
+                    _set_last(appid, player_watts=None)  # the game goes by everybody's profile now: it has no limit of its own
+            elif d.get("watts") is not None and not mine and (d.get("own") or was.get("steam")) and self._power_backend() == "steamos-manager" \
+                    and not _panel_active() and not self._trial_on(appid):
                 _set_last(appid, player_watts=d["watts"] or None)  # theirs, in the game's own profile: never written over (0: taken off)
+            if d.get("profile"):
+                return True  # only that the game's own profile was turned on or off
             if not was.get("steam"):
                 return True  # a profile SweetSpot doesn't keep: the session knows it changed, nothing else does
             if not mine:
@@ -6935,8 +6961,8 @@ class Plugin:
                         confirmed.append(k)
                 if not any(k in pend for k in ("watts", "fps", "refresh")):
                     pend.pop("req", None)
-        if confirmed and d.get("there") is not None:
-            _set_last(appid, steam_base=d["there"])
+        if confirmed and d.get("made") and "watts" not in confirmed and d.get("there") is not None:
+            _set_last(appid, steam_base=d["there"])  # everybody's, that Steam copied when SweetSpot turned the game's profile on
         for k, part in (("fps", "fps_limit"), ("watts", "power")):
             if k in confirmed:
                 _op_set(appid, part, None)  # this very request is in Steam's profile: an earlier failure is over

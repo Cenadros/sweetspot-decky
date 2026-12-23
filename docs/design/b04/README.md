@@ -34,7 +34,9 @@ limit that's there: the player's ends the order; something that can't be read ma
 written.
 
 **Steam's slider** is the player's when they move it in the game's own profile, also where SweetSpot only set the FPS limit or
-nothing yet, and when that profile already had a limit that isn't SweetSpot's nor the copy Steam makes when it's turned on. One set
+nothing yet, and when that profile already had a limit that isn't SweetSpot's nor the copy Steam makes when it's turned on. A trial's isn't
+taken for theirs. **With only an FPS limit left by an earlier SweetSpot, a power limit there counts as theirs too**: that version
+didn't note Steam's copy. Turning off the game's own profile, or its power limit, frees it. One set
 for every game isn't this one's: SweetSpot's goes in the game's own profile, as ever.
 
 An Auto-TDP is kept as one: everybody's becomes one of the game's own at its FPS target; the player's isn't touched, but for "Lower

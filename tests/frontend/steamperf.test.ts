@@ -38,7 +38,9 @@ async function con(stands: (d: any) => any) {
     .replace('"./trialqueue"', JSON.stringify(pathToFileURL(SRC + "trialqueue.ts").href)));
   const m = await import(pathToFileURL(f).href);
   m.steamPerfStart();
-  const screen = (app: number) => { const o = [24]; let v = app; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 128; o.push(b); } while (v); onState(new Uint8Array(o)); };
+  const num = (key: number, x: number) => { const o = [key]; let v = x; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 128; o.push(b); } while (v); return o; };
+  /** The game on screen, and the one whose own profile is in use (0: everybody's). */
+  const screen = (app: number, own = 0) => onState(new Uint8Array([...num(24, app), ...num(32, own)]));
   const loaded = async () => { timers.splice(0).forEach((x) => x()); await tick(); await tick(); };
   return { m, wrote, asked, told, screen, loaded, done: () => { g.setTimeout = real; } };
 }
@@ -56,7 +58,7 @@ await test("handed over with the game closed: written when it's on screen, once 
   c.screen(7);
   await c.loaded();
   eq([c.wrote.includes(FPS), c.wrote.includes(TDP), c.asked.length], [true, true, 1]);
-  eq(c.told, [{ watts: 15, fps: 60, there: 15, req: 3 }]);
+  eq(c.told, [{ watts: 15, fps: 60, made: false, there: 15, req: 3 }]);
   c.done();
 });
 
@@ -114,6 +116,20 @@ await test("left the screen, replaced or no answer while asking: not written on 
   c.screen(7);
   await c.loaded();
   eq(c.wrote, [], "it can't say it stands");
+  c.done();
+});
+
+await test("the game's own profile turned off with it on screen: said, once", async () => {
+  const c = await con(() => true);
+  const state = (own: number) => c.screen(7, own);
+  state(7);
+  await c.loaded();
+  state(7); state(0); state(0);
+  await tick();
+  eq(c.told, [{ player: true, own: false, profile: true }]);
+  c.screen(8, 0);
+  await tick();
+  eq(c.told.length, 1, "another game coming on screen isn't that");
   c.done();
 });
 

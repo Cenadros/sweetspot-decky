@@ -34,7 +34,7 @@ await test("each way of having the power", () => {
   eq(cases.map((c) => c.name).sort(), Object.keys(want).sort());
   for (const [n, w] of Object.entries(want)) eq(O_(n), w, n);
   eq([of("the player's").now, of("the player's").rec], [18, null], "theirs is shown, and it's the one there");
-  eq(powerView(null, null, null), { rec: null, auto: false, fps: null, now: null, todo: false, theirs: false, mine: false }, "nothing arrived yet");
+  eq(powerView(null, null, null), { rec: null, auto: false, fps: null, now: null, todo: false, theirs: false, known: false, mine: false }, "nothing arrived yet");
 });
 
 await test("written, it's in place: pressing again writes nothing", () => {

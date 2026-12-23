@@ -2233,6 +2233,29 @@ async def block04(p, FILES):
         here["plugged"] = False
         await p.set_tdp_pending(a, None, None)
         forget(a)
+        # the ordinary second time: something of SweetSpot's there and seen, another order waits, and it's written at the launch
+        F_ = out["launch"] = {}
+        await p.panel_left(a, [{"watts": 12, "fps": None}], True)
+        pc.update(own=True, current=12)
+        await see()
+        wants(a, 22, goal)
+        await p.set_tdp_pending(a, "k", 22)
+        F_["before"] = await now_(dict(pc))
+        await p.panel_left(a, [{"watts": 22, "fps": None}])  # refused once
+        F_["refused"] = await now_(dict(pc))
+        pc.update(current=22)
+        await p.panel_left(a, [{"watts": 22, "fps": None}], True)  # and then written, and read back
+        F_["written"] = await now_(dict(pc))
+        F_["list"] = said(await p._eval_safe(a))[3]
+        F_["done"] = await p.tdp_pending_done(a, await p.tdp_pending_entry(a))
+        F_["list_after"] = said(await p._eval_safe(a))[3]
+        F_["seen"] = said(await see())
+        # Power Control turned on with only a look at Steam's limit kept
+        m._set_last(a, obs={"power": {"backend": "steamos-manager", "writable": True, "own": True, "current": 15}}, panel_left=None)
+        F_["other_look"] = said(await p._eval_safe(a))[3]
+        wants(a, None, goal)
+        pc.update(own=False, current=20)
+        await see()
         # noted on top of what was left before; once it's read back, only that
         await p.panel_left(a, [{"watts": 12, "fps": None}], True)
         await p.panel_left(a, [{"watts": 22, "fps": None}])
@@ -2276,12 +2299,38 @@ async def block04(p, FILES):
                 S_[name].append(said(await p.game_state(a, {}))[3])
             for name, there, more in (("before", {"own": True, "watts": 9}, {}), ("before_shared", {"own": False, "watts": 9}, {}),
                                       ("copied", {"own": True, "watts": 9}, {"steam_made": True}), ("copy_known", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 9, "steam": {"fps": tg}}),
-                                      ("while_away", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
+                                      ("from_main", {"own": True, "watts": 15}, {"steam": {"fps": tg}}), ("taken_off", {"own": True, "watts": 9}, {"steam_made": True, "steam": {"watts": 0, "fps": tg}}),
+                                      ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
                 m._set_last(a, **{**clean_, **more})
                 await p.set_native_tdp(a, base, ask)
+                p._trial_on = (lambda x: True) if name == "trial" else type(p)._trial_on.__get__(p)
                 pend_ = dict(m._get_last(a)["steam_pending"])
                 S_[name] = [await p.steam_perf_check(a, json.dumps({**pend_, "there": there})), said(await p.game_state(a, {}))[3], m._native_get().get(str(a))]
                 m.NATIVE_TDP.write_text("{}")
+            # an order that an older version left with no watts noted, and the player's found there
+            m._set_last(a, **clean_)
+            await p.set_native_tdp(a, base, ask)
+            m._set_last(a, limits_for={"watts": {"goal": goal, "target": tg, "w": None}})
+            pend_ = dict(m._get_last(a)["steam_pending"])
+            S_["old_order"] = [await p.steam_perf_check(a, json.dumps({**pend_, "there": {"own": True, "watts": 9}})), m._native_get().get(str(a))]
+            m.NATIVE_TDP.write_text("{}")
+            # only an FPS limit first: what's found is the player's all the same, and isn't taken for Steam's copy
+            for name, made in (("fps_first", False), ("fps_made", True)):
+                m._set_last(a, **clean_)
+                await p.set_fps_cap(a, tg)
+                pend_ = dict(m._get_last(a)["steam_pending"])
+                there = {} if made else {"there": {"own": True, "watts": 9}}
+                ok_ = await p.steam_perf_check(a, json.dumps({**pend_, **there}))
+                await p.steam_written(a, json.dumps({"fps": tg, "req": pend_["req"], "there": 9, "made": made}))
+                S_[name] = [ok_, m._get_last(a).get("steam_base"), said(await p.game_state(a, {}))[3]]
+            # the game's own profile turned off: it has no limit of its own any more; nor does everybody's slider make one
+            m._set_last(a, **clean_)
+            await p.steam_written(a, json.dumps({"watts": 9, "player": True, "own": True}))
+            await p.steam_written(a, json.dumps({"player": True, "own": False, "profile": True}))
+            S_["profile_off"] = [said(await p.game_state(a, {}))[3]]
+            m._set_last(a, **{**clean_, "steam": {"fps": tg}})
+            await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
+            S_["profile_off"].append(said(await p.game_state(a, {}))[3])
             m._set_last(a, **{**clean_, "steam": {"watts": 9}, "steam_player": {"watts": True}})
             await p.set_fps_cap(a, tg)  # an FPS limit doesn't take the player's watts away
             S_["fps_after"] = {k: v for k, v in m._get_last(a)["steam_pending"].items() if k in ("watts", "fps")}

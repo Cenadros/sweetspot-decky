@@ -230,6 +230,7 @@ function write(appid: number, w: Want) {
     setSetting(F_FPS, w.fps || w.refresh || settings.get(F_REFRESH) || 60);
     done.fps = w.fps;
   }
+  done.made = enabled === appid; // it was turned on just now: what SweetSpot doesn't write in it is a copy of everybody's
   done.there = settings.get(F_TDP_ON) === 1 ? settings.get(F_TDP) ?? 0 : 0; // the power limit the profile is left with, whoever's
   if (w.req != null) done.req = w.req; // which request this answers: an older answer never confirms a newer one
   steamWritten(appid, JSON.stringify(done)).catch(() => {});
@@ -282,9 +283,14 @@ function onSettings(buf: ArrayBuffer) {
 function onPerfState(buf: ArrayBuffer) {
   seen.perf++;
   const ints = parseInts(buf), g = ints.get(3) ?? 0; // current_game_id
+  const was = ownProfile;
   ownProfile = ints.get(4) ?? 0; // active_profile_game_id
   const game = g > 0 && g !== STEAM_UI ? g : 0;
-  if (game === current) return;
+  if (game === current) {
+    // "Use per-game profile" turned off with the game on screen: a limit of its own is no longer in force
+    if (game && was === game && ownProfile !== game) steamWritten(game, JSON.stringify({ player: true, own: false, profile: true })).catch(() => {});
+    return;
+  }
   current = game;
   stands = null;
   ours = new Map();

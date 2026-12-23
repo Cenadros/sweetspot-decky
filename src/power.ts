@@ -27,6 +27,7 @@ export type PowerView = {
   now: number | null;
   todo: boolean;
   theirs: boolean; // the player's: shown, never written
+  known: boolean; // there's a proposal
   mine: boolean; // what's written is SweetSpot's to claim: there's none there, or it's its own. Not known: no
 };
 
@@ -34,12 +35,12 @@ export type PowerView = {
 export function powerView(part: PowerPart | null | undefined, live: Limit | null, pending: Pending): PowerView {
   const now = pending?.watts ?? (live?.own ? live.watts : null);
   const theirs = part?.blocked === "player_limit", mine = !!part && (!part.own || part.by === "sweetspot");
-  if (!part || part.blocked || part.value == null) return { rec: null, auto: !!part?.auto, fps: part?.fps ?? null, now, todo: false, theirs, mine };
+  if (!part || part.blocked || part.value == null) return { rec: null, auto: !!part?.auto, fps: part?.fps ?? null, now, todo: false, theirs, known: !!part, mine };
   const waits = pending && !(pending.tried && live?.running) ? pending : null; // tried with the game open: what's in force counts
   const same = waits
     ? waits.watts === part.value && (waits.fps ?? null) === part.fps
     : !!live?.own && live.auto === part.auto && (part.auto ? live.targetFps === part.fps : live.watts === part.value);
-  return { rec: part.value, auto: part.auto, fps: part.fps, now, todo: !!live?.writable && !same, theirs: false, mine };
+  return { rec: part.value, auto: part.auto, fps: part.fps, now, todo: !!live?.writable && !same, theirs: false, known: true, mine };
 }
 
 /** The exact order for what's shown: what goes to Power Control, Steam or the helper. null: nothing to write. */
