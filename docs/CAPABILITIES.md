@@ -121,7 +121,7 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
 | `applied` | written, and read back with the value asked: graphics by the backend's transaction, the FPS limit by Steam's answer to that very request, the power limit by who holds it (Power Control's profile of the game, Steam's answer, SweetSpot's helper) |
 | `pending` | accepted, not written yet: `open` (the game's launch), `close` (its close), `confirm` (sent, and nobody has said it's there after 8 s) |
 | `unchanged` · `unsupported` | nothing to change; it can't be changed here |
-| `failed` | refused, an error, or out of date, with why |
+| `failed` | refused, an error, another value in force after 8 s, or out of date, with why |
 
 - **Sent isn't applied.** A power limit taken without an error is `pending` until it's read back; so is an Auto-TDP until
   its target is.
@@ -129,11 +129,20 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
   part's failure. Pressing again tries only what's left: the backend offers only what still differs.
 - **An order belongs to a game, a priority, an FPS target and a proposal.** The panel sends back the fingerprint of the
   graphics it showed (`proposals`); if they'd be others now, nothing is written, limits included, and it says so.
-- **What waits is checked again when it's written.** Graphics for the close and limits for the launch (Steam's, the
-  helper's or Power Control's), also after the plugin starts again, are written only if the priority and FPS target are
-  still those, and the graphics' values the same. Going back to them before then, they stand. Otherwise the game keeps
-  what it had and the panel offers today's. A Restore never goes out of date. Orders from before this block carry no
-  note, and are written as before.
+- **What waits is checked again when it's written**, also after the plugin starts again:
+  - *Graphics for the close*: only if the priority is still theirs and the values the same (what an Unreal goal takes from
+    the game's own window and resolution doesn't count: the game may rewrite it as it closes). Once they aren't, they no
+    longer count as waiting and today's are offered.
+  - *Limits for the launch* (Steam's, the helper's or Power Control's): only if the priority and FPS target are still
+    theirs, or if the value is the one recommended now anyway. The panel keeps what it was handed until the game is on
+    screen, so it asks (`steam_perf_check`) right before writing in Steam's profile.
+  - Going back before then, they stand. Otherwise the game keeps what it had; if a Restore was waiting when they were
+    accepted, that Restore. A removal never goes out of date. Orders from before this block carry no note, and are
+    written as before.
+- **Each order says what it's for**, and is refused if the player has moved on by the time it arrives: confirming one part
+  can take seconds.
+- A limit the console doesn't take whole (25 of 30 W, unplugged) isn't waiting: it's in force as written, and not applied
+  as asked.
 - One operation at a time for each game, whatever is pressed. While a new FPS target is being saved, Optimize waits:
   what's on screen isn't for it yet.
 - `state.install` says how much is in place (`unsupported`, `recommended`, `partial`, `pending`, `applied`) and

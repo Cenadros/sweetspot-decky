@@ -8,6 +8,8 @@
 |---|---|
 | Optimize's notice | one new reason, "the recommendation changed while it was on screen: look at it and press again" |
 | Restore's notice | adds "Not applied: FPS limit." when that part couldn't be asked |
+| Optimize's notice, not confirmed | "Not confirmed yet: {parts}.", where it said Steam had to confirm it (it may be Power Control) |
+| "Lower to N FPS" and Restore | also off while something is being applied |
 | Optimize's button | also off for the moment a new FPS target takes to save |
 | Choosing another priority | graphics waiting for the close stay until then: they're written only if you go back to theirs |
 

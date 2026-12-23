@@ -992,6 +992,21 @@ def what_waits_is_written_only_if_it_is_still_what_was_accepted():
 
 
 @test
+def what_the_blind_review_of_block_02_found():
+    for (dev, var), res in R.items():
+        q, tag = res["block02"], f"{dev}/{var}"
+        eq(q["kept"], [True, False, False, False, None, []], tag + ": 1, what the panel kept is asked about before it's written")
+        eq(q["shared"], [True, {"fps_limit": "open", "power": "open"}, ["fps", "watts"]], tag + ": 2, the same values for both priorities")
+        eq((q["removal"][0], q["removal"][1], q["removal"][2]), ({"off": True}, {"off": True}, None), tag + ": 4, the Restore stands")
+        eq(q["stale_queue"], [False, "close", True, None, True], tag + ": 5")
+        eq(q["stale_accepted"], True, tag + ": 5, accepted again")
+        eq(q["unreal"], [True, True, True, True], tag + ": 6, its window isn't the recommendation; a setting is")
+        eq(q["late"], [False, False, False, None, None, True], tag + ": 7, and a removal is never late")
+        eq(q["clamped"], [25, False, False, True], tag + ": 8")
+        eq((q["restart_same"], q["restart_other"]), ([True, None], [False, None]), tag + ": 10")
+
+
+@test
 def learning_starts_from_what_is_applied_not_from_what_was_asked():
     for (dev, var), res in R.items():
         q, tag = res["block02"]["learn"], f"{dev}/{var}"

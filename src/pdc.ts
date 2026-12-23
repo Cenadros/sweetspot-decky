@@ -104,8 +104,9 @@ export async function pdcTdp(appid: number): Promise<PdcTdp | null> {
 }
 
 /** Saves the TDP in the game's Panel profile. Only works with the game running (Panel requires it). */
-export async function pdcWriteTdp(key: string, watts: number): Promise<boolean> {
-  if (!pdcInstalled()) return !!(await ally<boolean>("set_native_tdp", Number(key), watts).catch(() => false));
+/** asked: the priority and FPS target it's accepted for (SweetSpot's own limit, kept until the game opens). */
+export async function pdcWriteTdp(key: string, watts: number, asked?: { goal: string; target: number | null }): Promise<boolean> {
+  if (!pdcInstalled()) return !!(await ally<boolean>("set_native_tdp", Number(key), watts, asked ?? null).catch(() => false));
   try {
     const st = await call<any>("get_tdp_state");
     if (st?.appid !== key) return false;

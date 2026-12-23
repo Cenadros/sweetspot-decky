@@ -28,6 +28,7 @@ function con(o: Partial<O.Deps> & { held?: (O.Held | "throw")[]; took?: boolean 
   let reads = 0, slept = 0;
   const held = o.held ?? [{ watts: 10, fps: null }];
   const deps: O.Deps = {
+    still: () => true,
     setGoal: async (a, g) => (log.push(`goal ${a} ${g}`), true),
     applyGraphics: async (a, g, s) => (log.push(`gfx ${a} ${g} ${s}`), { ok: true }),
     queueGraphics: async (a, g, s) => (log.push(`queue ${a} ${g} ${s}`), true),
@@ -80,16 +81,16 @@ await test("sent isn't applied: the power limit is read back", async () => {
   let [r, n] = await P({ held: [{ watts: 15, fps: null }, null, "throw", { watts: 10, fps: null, waiting: true }, { watts: 10, fps: null }] });
   eq([r.state, n], ["applied", 5], "old value, no answer, error, on its way, there");
   let s;
-  [r, n, s] = await P({ held: [{ watts: 15, fps: null }] });
-  eq([r.state, r.when, s], ["pending", "confirm", O.CONFIRM_WAIT_MS], "never there: waiting, not applied, and it stops asking");
-  eq((await P({ held: [{ watts: 10, fps: null, waiting: true }] }))[0].when, "confirm");
+  [r, n, s] = await P({ held: [{ watts: 10, fps: null, waiting: true }] });
+  eq([r.state, r.when, s], ["pending", "confirm", O.CONFIRM_WAIT_MS], "still on its way: waiting, not applied, and it stops asking");
+  eq((await P({ held: [{ watts: 25, fps: null }] }))[0], { part: "power", state: "failed", reason: "not_taken" }, "read, and it's another value");
   eq((await P({ held: [null] }))[0].when, "confirm", "it can't be read");
-  eq((await P({ held: [{ watts: 10, fps: 40 }] }))[0].when, "confirm", "an Auto-TDP still on isn't a fixed limit");
+  eq((await P({ held: [{ watts: 10, fps: 40 }] }))[0].reason, "not_taken", "an Auto-TDP still on isn't a fixed limit");
   eq((await P({ held: [{ watts: 14, fps: 40 }] }, 40))[0].state, "applied", "Auto-TDP: its target is there, the watts move");
-  eq((await P({ held: [{ watts: 10, fps: 60 }] }, 40))[0].when, "confirm", "Auto-TDP with another target");
+  eq((await P({ held: [{ watts: 10, fps: 60 }] }, 40))[0].reason, "not_taken", "Auto-TDP with another target");
   [r, n] = await P({ took: "later" });
   eq([r.state, r.when, n], ["pending", "open", 0], "saved for the launch");
-  const c = con({ held: [{ watts: 15, fps: null }] });
+  const c = con({ held: [null] });
   await O.runOptimize(c.deps, plan({ parts: ["power"] }));
   eq(c.rec, [], "a wait records nothing: an earlier failure stays");
 });
@@ -118,6 +119,27 @@ await test("what's on screen went out of date: nothing else is written, and noth
     eq([c.log.filter((x) => /power|fps/.test(x)), c.rec], [[], []]);
     eq(O.say(rs), [{ key: "caps.result.none", parts: ALL, why: "result.changed" }]);
   }
+});
+
+await test("the player moves on while a part is being confirmed: what's left isn't written for what they left", async () => {
+  let on = true;
+  const c = con({ still: () => on });
+  const read = c.deps.power.read;
+  c.deps.power.read = async (a) => { on = false; return read(a); };
+  const rs = await O.runOptimize(c.deps, plan());
+  eq(states(rs), { graphics: "applied", power: "applied", fps_limit: "failed:proposal_changed" });
+  eq([c.log.some((x) => x.startsWith("fps")), c.rec], [false, [{ power: { ok: true } }]], "and it isn't something that broke");
+});
+
+await test("the FPS limit knows how the power went", async () => {
+  const seen: any[] = [];
+  for (const took of [true, "later", false] as const) {
+    const c = con({ took, limit: async (_a, _f, _r, p) => (seen.push(p?.state), "confirmed") });
+    await O.runOptimize(c.deps, plan());
+  }
+  const c = con({ limit: async (_a, _f, _r, p) => (seen.push(p), "confirmed") });
+  await O.runOptimize(c.deps, plan({ parts: ["fps_limit"] }));
+  eq(seen, ["applied", "pending", "failed", undefined]);
 });
 
 await test("the priority couldn't be saved: nothing is written for it", async () => {
@@ -151,11 +173,11 @@ await test("each part is said once, with what happened to it", () => {
     [{ key: "caps.result.applied", parts: ["graphics"] }, { key: "caps.line.notApplied", parts: ["power"] }, { key: "caps.result.later", parts: ["fps_limit"] }]);
   eq(O.say([R("graphics", "failed", { error: "disk full" })]), [{ key: "caps.result.none", parts: ["graphics"], why: "disk full" }]);
   eq(O.say([R("graphics", "pending", { when: "close" }), R("power", "pending", { when: "confirm" })]),
-    [{ key: "caps.result.queued", parts: ["graphics"] }, { key: "caps.line.waiting.confirm", parts: ["power"] }]);
+    [{ key: "caps.result.queued", parts: ["graphics"] }, { key: "result.unconfirmed", parts: ["power"] }]);
   eq([O.say([]), O.say([R("graphics", "unchanged")])], [[], []]);
   for (const l of ["es", "en"]) {
     const src = readFileSync(new URL(`../../src/i18n/${l}.ts`, import.meta.url), "utf8");
-    for (const k of ["caps.result.applied", "caps.line.notApplied", "caps.result.none", "caps.result.queued", "caps.result.later", "caps.line.waiting.confirm", "result.changed"])
+    for (const k of ["caps.result.applied", "caps.line.notApplied", "caps.result.none", "caps.result.queued", "caps.result.later", "result.unconfirmed", "result.changed"])
       if (!src.includes(`"${k}":`)) throw new Error(`missing ${k} in ${l}`);
   }
 });
@@ -166,6 +188,7 @@ await test("two quick presses are one; another game isn't held; an error lets go
   const slow = () => { n++; return new Promise<string>((r) => { go = () => r("done"); }); };
   const a = run(7, slow), b = run(7, slow), other = run(8, async () => "8");
   eq([await b, await other, n], [null, "8", 1]);
+  eq([run.busy(7), run.busy(8)], [true, false], "said on screen, also if the panel is drawn again meanwhile");
   go();
   eq(await a, "done");
   await run(7, boom).catch(() => {});

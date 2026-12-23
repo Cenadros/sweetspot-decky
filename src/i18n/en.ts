@@ -484,6 +484,7 @@ export const en: Record<keyof typeof es, string> = {
   "caps.result.none": "{game}: nothing was applied ({why}).",
   "caps.result.queued": "{game}: {parts} will be applied when the game closes.",
   "result.changed": "the recommendation changed while it was on screen: look at it and press again",
+  "result.unconfirmed": "Not confirmed yet: {parts}.",
   "notice.state": "{state}",
   "list.attention": "Need attention",
   "list.notChecked": "Not checked",

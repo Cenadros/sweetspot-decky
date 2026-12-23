@@ -133,6 +133,7 @@ interface GameInfo {
   eval?: Eval | null; // what SweetSpot can do here and the game's state, decided by the backend
   goal?: string;
   gfx_pending?: string | null;
+  gfx_stale?: boolean; // what waits for the close isn't what would be written now: it won't be, and today's is offered
   proposals?: Record<string, string>; // what Optimize would write for each goal, by fingerprint: sent back with the order
   profile: Profile | null;
   protondb: { tier?: string; trendingTier?: string; total?: number; confidence?: string } | null;
@@ -167,7 +168,7 @@ interface GameInfo {
 const getGame = callable<[appid: number, fresh?: boolean], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
-const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
+const setFpsCap = callable<[appid: number, fps: number | null, asked?: O.Asked | null], boolean>("set_fps_cap");
 type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
@@ -291,7 +292,7 @@ function fmtHours(h: number): string {
 
 type TdpPending = { key: string; watts: number; fps?: number | null };
 const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending");
-const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null], any>(
+const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
 );
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
@@ -325,6 +326,8 @@ const forgetDetection = callable<[appid: number], { ok: boolean }>("forget_detec
 const clearCapture = callable<[appid: number, preset: string], { ok: boolean }>("clear_capture");
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** What's on screen right now, for an operation that began earlier (its own values are the ones it was pressed with). */
+const onScreen: { appid: number | null; preset: string; fps: number | null; draft: boolean } = { appid: null, preset: "", fps: null, draft: false };
 const oneAtATime = O.once(); // Optimize, Restore and "Lower to N FPS" of a game, never two at once
 
 // ------------------------------------------------------------ Steam (internal)
@@ -430,6 +433,7 @@ function Content() {
   const [launchSaved, setLaunchSaved] = useState(false);
   const [presetIdx, setPresetIdx] = useState(1);
   const [busy, setBusy] = useState(false);
+  const working = busy || (!!appid && oneAtATime.busy(appid)); // also one started before the panel was drawn again
   const [nUnknown, setNUnknown] = useState(0);
   // The panel's state, sent to the backend for the library label, the game list and the launch notice
   const panelSent = useRef("");
@@ -610,6 +614,7 @@ function Content() {
   const fpsUser: number | null = (info as any).fps_target ?? null;
   const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
   const recFps: number | null = fpsFor(preset);
+  Object.assign(onScreen, { appid, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
   const recIsCustom = rec && !rec.startsWith("proton_") && !OFFICIAL_TOOL_NAMES[rec];
@@ -659,13 +664,16 @@ function Content() {
   const capOk = !!(info as any)?.fps_cap?.available;
   // Accepted is not applied: the outcome says whether Steam confirmed this value, will write it when the game opens,
   // hasn't confirmed it yet with the game open, or refused (src/fpscap.ts)
-  const doFpsCap = async (fps: number | null): Promise<FpsOutcome> => {
+  const autoNow = pdc?.own && pdc.auto ? pdc.targetFps : null;
+  /** Power Control's Auto-TDP target once the power part is done: the new one if it went through, else what it had. */
+  const autoTarget = (pw: O.Result | undefined, asked: number | null) =>
+    pw && (pw.state === "applied" || pw.state === "pending") ? asked : autoNow;
+  const doFpsCap = async (fps: number | null, asked: O.Asked | null = null, pt: number | null = autoNow): Promise<FpsOutcome> => {
     if (!capOk) return "failed";
     // With Panel's Auto-TDP, never limit below its target: Panel would raise the watts needlessly
-    const pt = pdc?.own && pdc.auto ? pdc.targetFps : null;
     const want = fps != null && pt && fps < pt ? pt : fps;
     return applyFpsCap({
-      setFpsCap,
+      setFpsCap: (id, f) => setFpsCap(id, f, asked),
       readConfig: async (id) => ((await gameStatus(id)).eval?.config as any)?.fps_limit,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     }, appid, want, !!info.running);
@@ -674,15 +682,17 @@ function Content() {
   // apply_graphics keeps a copy of the game's settings first.
   // Only what the backend says can run now; the result names what was applied, what waits for the close and what failed
   // Power: written, then read back; saved for the launch when the game isn't open (src/optimize.ts)
-  const powerDeps: O.PowerDeps = {
+  // still: the game's page may have changed (the order is still for its own game), but not its priority or FPS target
+  const still = (goal: PresetKey, fps: number | null) => () =>
+    onScreen.appid !== appid || (onScreen.preset === goal && onScreen.fps === fps && !onScreen.draft);
+  const powerDeps = (asked: O.Asked): O.PowerDeps => ({
     write: async (id, w, fps) => {
       const now = await pdcTdp(id); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
       if (!now.running && !now.native) {
-        await setTdpPending(id, now.key, w, fps);
-        return "later";
+        return (await setTdpPending(id, now.key, w, fps, asked)) === false ? false : "later";
       }
-      if (!(fps ? await pdcWriteAuto(now.key, fps, w) : await pdcWriteTdp(now.key, w))) return false;
+      if (!(fps ? await pdcWriteAuto(now.key, fps, w) : await pdcWriteTdp(now.key, w, asked))) return false;
       await setTdpPending(id, null, null).catch(() => {}); // an older one that waited: this is what's wanted
       return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
     },
@@ -693,7 +703,7 @@ function Content() {
       return now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
     },
     sleep: pause,
-  };
+  });
   const sayResult = (rs: O.Result[], game: string) => {
     const said = O.say(rs).map((s) =>
       t(s.key as any, { game, parts: partList(s.parts), why: s.why === "result.changed" ? t("result.changed") : s.why || partList(s.parts) }) +
@@ -709,10 +719,11 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
+    const asked: O.Asked = { goal: preset, target: recFps };
     try {
       const rs = await O.runOptimize({
-        setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps,
-        limit: (_id, fps) => doFpsCap(fps),
+        setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked), still: still(preset, recFps),
+        limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
       }, {
         appid, goal: preset, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
         graphics: !!info.can_apply_graphics && nChanged > 0,
@@ -751,7 +762,8 @@ function Content() {
   };
   // "Lower to N FPS" from a card: target and the game's FPS limit at once, no debounce (no window where they differ).
   // With Power Control's Auto-TDP its FPS target moves too, or it would hold the limit at the old one.
-  const doLowerNow = (fps: number) => oneAtATime(appid, async () => {
+  const doLowerNow = (fps: number, card = false) => oneAtATime(appid, async () => {
+    if (card) await dismissLive(appid).catch(() => {}); // the in-game card goes once this is really on its way
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
@@ -762,9 +774,10 @@ function Content() {
         return; // the limits go with the target: without it, they stay as they were
       }
       const rs: O.Result[] = [];
-      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps, appid, pdc.watts, fps));
+      const asked: O.Asked = { goal: preset, target: fps };
+      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(asked), appid, pdc.watts, fps));
       if (capOk) {
-        const o = await doFpsCap(fps).catch((): FpsOutcome => "failed");
+        const o = await doFpsCap(fps, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
         if (o === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });
       }
       const bad = rs.filter((x) => x.state === "failed");
@@ -937,7 +950,7 @@ function Content() {
     gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
   const gManualOnly = gState === "learn" && !!info.gfx_manual;
   const rev = `${info.last_applied?.at ?? ""} ${gTodo.length}`;
-  const gfxQueued = !!info.running && info.gfx_pending === preset;
+  const gfxQueued = !!info.running && info.gfx_pending === preset && !info.gfx_stale;
   const nTodo = (gfxQueued ? 0 : gTodo.length) + (tdpTodo ? 1 : 0) + (capTodo ? 1 : 0);
   const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none" || gManualOnly);
   const nKnown = gRows.length;
@@ -1200,9 +1213,9 @@ function Content() {
               {live.fps ? (
                 <>
                   <DialogButton
+                    disabled={working}
                     onClick={async () => {
-                      await dismissLive(appid).catch(() => {});
-                      await doLowerNow(live.fps!);
+                      await doLowerNow(live.fps!, true);
                     }}
                   >
                     {t("v9.lower", { fps: live.fps })}
@@ -1231,7 +1244,7 @@ function Content() {
               </div>
               {note.fps ? (
                 <>
-                  <DialogButton onClick={async () => {
+                  <DialogButton disabled={working} onClick={async () => {
                     await doLowerNow(note.fps!);
                   }}>{t("v9.lower", { fps: note.fps })}</DialogButton>
                   <div className="aa-note">{t("v9.lower.hint", { fps: note.fps })}</div>
@@ -1246,7 +1259,7 @@ function Content() {
                 {note.fps ? t("v9.reach.body", { avg: Math.round(note.avg ?? 0), fps: note.fps }) : t("v9.reach.bodyMin", { avg: Math.round(note.avg ?? 0) })}
               </div>
               {note.fps ? (
-                <DialogButton className="aa-primary" onClick={async () => {
+                <DialogButton className="aa-primary" disabled={working} onClick={async () => {
                     await doLowerNow(note.fps!);
                   }}>
                   {t("v9.lower", { fps: note.fps })}
@@ -1381,7 +1394,7 @@ function Content() {
           )}
           {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={busy || fpsDraft !== undefined || (!ev && nTodo === 0)} onClick={doOptimize}>
+              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || (!ev && nTodo === 0)} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
                   : ev
@@ -1643,7 +1656,7 @@ function Content() {
       )}
 
       {tab === "perfil" && info.backups.length > 0 && (
-        <DialogButton className="aa-danger" disabled={busy || info.running} onClick={doRestoreMine}>
+        <DialogButton className="aa-danger" disabled={working || info.running} onClick={doRestoreMine}>
           {t("v8.restore")}
         </DialogButton>
       )}

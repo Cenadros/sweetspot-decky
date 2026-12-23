@@ -2181,6 +2181,112 @@ async def block02(p, FILES):
         await p.set_native_tdp(a, 12)
         out["state_native_waits"] = {k: (await p.native_tdp_state(a)).get(k) for k in ("held", "waiting")}
 
+        # The blind review of block 02
+        async def check(d):
+            return await p.steam_perf_check(a, json.dumps(d))
+        await fresh()
+        await p.set_native_tdp(a, 15)
+        await p.set_fps_cap(a, m._game_fps(a, low))
+        kept = {k: v for k, v in sent[-1][1].items() if k != "enable"}  # 1: what the panel keeps until it's on screen
+        r1 = [await check(kept), await check({**kept, "req": 0}), await check({**kept, "watts": 9})]
+        await goal(high)
+        sent.clear()
+        r1 += [await check(kept), m._native_get().get(str(a)), list(sent)]
+        out["kept"] = r1
+        # 2: two priorities that share their FPS (and the panel recommends the same watts): it stands, nothing to press again
+        await fresh()
+        await goal("equilibrado")
+        fps = m._game_fps(a, "equilibrado")
+        await p.set_fps_cap(a, fps)
+        await p.set_native_tdp(a, 15)
+        await goal(high)
+        await p.game_state(a, {"power": {"backend": "steamos-manager", "writable": True, "recommended": 15, "current": None, "own": True}})
+        ev = (await p.game_status(a))["eval"]
+        w = {k: ev["config"][k].get("wait") for k in ("fps_limit", "power")}
+        sent.clear()
+        await p._on_start(a)
+        p._sessions = {}
+        out["shared"] = [fps == m._game_fps(a, high), w, sorted(k for k in ("fps", "watts") if (sent or [[0, {}]])[-1][1].get(k))]
+        # 4: a removal was waiting when the new limit was accepted: that's what comes back
+        await fresh()
+        m._set_last(a, steam={"fps": 60}, fps_cap=60)
+        await p.set_fps_cap(a, None)
+        off = dict(m._get_last(a)["steam_pending"])
+        await p.set_fps_cap(a, m._game_fps(a, low))
+        await goal(high)
+        sent.clear()
+        await p._on_start(a)
+        p._sessions = {}
+        out["removal"] = [off, sent[-1][1] if sent else None, m._get_last(a).get("fps_cap")]
+        # 5: graphics that won't be written any more don't wait: today's are offered
+        await fresh()
+        p._sessions = {a: {"fps": []}}
+        await p.queue_graphics(a, low)
+        ok5 = [(await p.get_game(a))["gfx_stale"], (await p.game_status(a))["eval"]["config"]["graphics"].get("wait")]
+        await p.set_override(a, low, key, "Ultra")
+        g = await p.get_game(a)
+        ok5 += [g["gfx_stale"], g["eval"]["config"]["graphics"].get("wait"),
+                "graphics" in next((x["parts"] for x in g["eval"]["state"]["actions"] if x["id"] == "optimize"), [])]
+        out["stale_queue"] = ok5
+        await p.queue_graphics(a, low, g["proposals"][low])
+        p._sessions = {}
+        await p._apply_queued(a, low)
+        out["stale_accepted"] = b"Ultra" in f.read_bytes()
+        # 6: an Unreal game that changes its window as it closes: the graphics are still the ones accepted
+        u, fu = IDS["Unreal"], FILES["Unreal"]
+        raw = fu.read_bytes()
+        one, written = m._proposal(m._load_profile(u), low), m._load_profile(u)["presets"][low]["files"]
+        fu.write_bytes(_re.sub(rb"(?mi)^(\[/Script/[^\]]*GameUserSettings\]\r?\n)", rb"\1FullscreenMode=1\n", raw, count=1))
+        pr2 = m._load_profile(u)
+        two = m._proposal(pr2, low)
+        await p.set_override(u, low, "ScalabilityGroups/sg.ShadowQuality", "3")
+        three = m._proposal(m._load_profile(u), low)
+        await p.clear_overrides(u, low)
+        fu.write_bytes(raw)
+        out["unreal"] = [bool(one), one == two, two != three, written != pr2["presets"][low]["files"]]
+        # 7: each order says what it's for, and one that arrives late is refused
+        await fresh()
+        t = m._game_fps(a, low)
+        await goal(high)
+        old = {"goal": low, "target": t}
+        out["late"] = [await p.set_fps_cap(a, t, old), await p.set_native_tdp(a, 10, old), await p.set_tdp_pending(a, "k", 10, None, old),
+                       m._get_last(a).get("fps_cap"), m._native_get().get(str(a)), await p.set_fps_cap(a, None, old)]
+        # 8: SweetSpot's helper can't take all of it: written, not waiting for ever
+        await fresh()
+        p._power_backend = lambda: "helper"
+        olds = m._helper, p._power_read
+        m._helper = lambda cmd: {"ok": True, "pl1": 25, "min": 7, "max": 25}
+        p._power_read = lambda: {"current": 15, "min": 7, "max": 25}
+        try:
+            p._sessions = {a: {"fps": []}}
+            await p.set_native_tdp(a, 30)
+            st = await p.native_tdp_state(a)
+            out["clamped"] = [st["held"], st["waiting"], p._limit_waits(a, "watts")]
+            p._sessions = {}
+            await p.set_native_tdp(a, 20)
+            out["clamped"] += [(await p.native_tdp_state(a))["waiting"]]
+        finally:
+            m._helper, p._power_read = olds
+            p._power_backend = lambda: "steamos-manager"
+            p._sessions = {}
+            p._tdp_base = None
+            m.POWER_BASE.unlink(missing_ok=True)
+        # 10: the plugin starts again with something queued and the game closed
+        for name, g_ in (("restart_same", low), ("restart_other", high)):
+            before = await fresh()
+            await p.queue_graphics(a, low)
+            await goal(g_)
+            pl = m.Plugin()
+            pl._power_backend = p._power_backend
+            await pl._main()
+            for _ in range(60):
+                if not m._get_last(a).get("gfx_pending"):
+                    break
+                await asyncio.sleep(0.05)
+            for task in (pl.watch_task, pl.older_task):
+                task.cancel()
+            out[name] = [f.read_bytes() != before, m._get_last(a).get("gfx_pending")]
+
         # Power Control's: saved for the launch
         await fresh()
         await p.set_tdp_pending(a, "k", 10)

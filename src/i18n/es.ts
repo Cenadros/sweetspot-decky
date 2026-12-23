@@ -482,6 +482,7 @@ export const es = {
   "caps.result.none": "{game}: no se ha aplicado nada ({why}).",
   "caps.result.queued": "{game}: {parts} se aplicarán al cerrar el juego.",
   "result.changed": "la recomendación ha cambiado mientras la veías: revísala y vuelve a pulsar",
+  "result.unconfirmed": "Sin confirmar todavía: {parts}.",
   "notice.state": "{state}",
   "list.attention": "Requieren atención",
   "list.notChecked": "Sin comprobar",

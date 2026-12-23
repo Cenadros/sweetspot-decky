@@ -37,13 +37,17 @@ export type PowerDeps = {
   read: (appid: number) => Promise<Held>;
   sleep: (ms: number) => Promise<void>;
 };
+/** The priority and FPS target something is accepted for: they go with each order, and it's refused if they changed. */
+export type Asked = { goal: string; target: number | null };
 export type Deps = {
+  /** Still on screen as it was accepted. A part can take seconds to be confirmed, and the player may move on meanwhile. */
+  still: () => boolean;
   setGoal: (appid: number, goal: string) => Promise<boolean>;
   applyGraphics: (appid: number, goal: string, seen: string | null) => Promise<{ ok: boolean; code?: string; error?: string }>;
   queueGraphics: (appid: number, goal: string, seen: string | null) => Promise<boolean | "changed">;
   power: PowerDeps;
-  /** The FPS limit's own flow (src/fpscap.ts, applyFpsCap): confirmed, waiting or failed. */
-  limit: (appid: number, fps: number, running: boolean) => Promise<FpsOutcome>;
+  /** The FPS limit's own flow (src/fpscap.ts, applyFpsCap): confirmed, waiting or failed. power: how that part went. */
+  limit: (appid: number, fps: number, running: boolean, power: Result | undefined) => Promise<FpsOutcome>;
   /** The parts whose outcome is known, for the game's incomplete application (record_apply). */
   record: (appid: number, r: Record<string, { ok: boolean; reason?: string }>) => Promise<unknown>;
 };
@@ -65,7 +69,8 @@ export async function savePower(d: PowerDeps, appid: number, watts: number, fps:
     if (h && !h.waiting && h.watts === watts && (h.fps ?? null) === (fps ?? null)) return { part, state: "applied" };
     // with an Auto-TDP the watts move by themselves: its target is what was asked
     if (h && !h.waiting && fps != null && h.fps === fps) return { part, state: "applied" };
-    if (t >= CONFIRM_WAIT_MS) return { part, state: "pending", when: "confirm" };
+    // it can be read, nothing is on its way, and it's another value: not taken (or only in part)
+    if (t >= CONFIRM_WAIT_MS) return h && !h.waiting ? { part, state: "failed", reason: "not_taken" } : { part, state: "pending", when: "confirm" };
     await d.sleep(CONFIRM_STEP_MS);
   }
 }
@@ -98,13 +103,15 @@ export async function runOptimize(d: Deps, p: Plan): Promise<Result[]> {
     // what's on screen is out of date: the limits it shows may be too. Nothing else is written until it's seen again
     return [...out, ...asked.filter((x) => x !== "graphics").map((part): Result => ({ part, state: "failed", reason: CHANGED }))];
   }
+  const moved = (part: Part): Result => ({ part, state: "failed", reason: CHANGED });
   if (asked.includes("power"))
-    out.push(p.power ? await savePower(d.power, p.appid, p.power.watts, p.power.fps) : { part: "power", state: "unchanged" });
+    out.push(!d.still() ? moved("power") : p.power ? await savePower(d.power, p.appid, p.power.watts, p.power.fps) : { part: "power", state: "unchanged" });
   const rec: Record<string, { ok: boolean; reason?: string }> = {};
   if (asked.includes("fps_limit")) {
     if (p.fps == null) out.push({ part: "fps_limit", state: "unsupported" });
+    else if (!d.still()) out.push(moved("fps_limit"));
     else {
-      const o = await d.limit(p.appid, p.fps, p.running).catch((): FpsOutcome => "failed");
+      const o = await d.limit(p.appid, p.fps, p.running, out.find((r) => r.part === "power")).catch((): FpsOutcome => "failed");
       out.push(o === "confirmed" ? { part: "fps_limit", state: "applied" }
         : o === "failed" ? { part: "fps_limit", state: "failed", reason: "rejected" }
         : { part: "fps_limit", state: "pending", when: o });
@@ -113,6 +120,7 @@ export async function runOptimize(d: Deps, p: Plan): Promise<Result[]> {
   }
   // A wait records nothing: an earlier failure stays until it's really over. The backend keeps the graphics' own
   for (const r of out) {
+    if (r.reason === CHANGED) continue; // nothing broke
     if (r.part === "power" && (r.state === "applied" || r.state === "failed")) rec.power = r.state === "applied" ? { ok: true } : { ok: false, reason: r.reason };
     if (r.part === "graphics" && r.state === "failed" && (r.reason === "queue_failed" || r.reason === "error")) rec.graphics = { ok: false, reason: r.reason };
   }
@@ -131,7 +139,7 @@ export function say(rs: Result[]): Said[] {
     const why = bad.some((r) => r.reason === CHANGED) ? "result.changed" : bad.find((r) => r.error)?.error;
     out.push({ key: ok.length ? "caps.line.notApplied" : "caps.result.none", parts: bad.map((r) => r.part), why });
   }
-  for (const [when, key] of [["close", "caps.result.queued"], ["open", "caps.result.later"], ["confirm", "caps.line.waiting.confirm"]] as const) {
+  for (const [when, key] of [["close", "caps.result.queued"], ["open", "caps.result.later"], ["confirm", "result.unconfirmed"]] as const) {
     const w = of((r) => r.state === "pending" && r.when === when);
     if (w.length) out.push({ key, parts: w });
   }
@@ -142,7 +150,7 @@ export function say(rs: Result[]): Said[] {
  * only on screen at the next draw, too late for two quick presses. */
 export function once() {
   const on = new Set<number>();
-  return async <T>(appid: number, f: () => Promise<T>): Promise<T | null> => {
+  const run = async <T>(appid: number, f: () => Promise<T>): Promise<T | null> => {
     if (on.has(appid)) return null;
     on.add(appid);
     try {
@@ -151,6 +159,7 @@ export function once() {
       on.delete(appid);
     }
   };
+  return Object.assign(run, { busy: (appid: number) => on.has(appid) });
 }
 
 export type Waiting = { key: string; watts: number; fps?: number | null };
