@@ -17,7 +17,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "py_modules"), str(
 from advisor import discovery, filesafe  # noqa: E402
 from temps_made import Made  # noqa: E402
 
-TMP = Path(tempfile.mkdtemp(prefix="sweetspot-filesafe-"))
+TMP = Path(tempfile.mkdtemp(prefix="sweetspot-filesafe-")).resolve()  # (the temporary folder may be behind a link itself)
 TESTS = []
 
 
