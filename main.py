@@ -8110,7 +8110,7 @@ class Plugin:
             return
         try:
             start = getattr(self, "_starts", {}).get(appid)
-            ses["id"] = await asyncio.to_thread(_open_session, appid, start, bool(ses.get("late")) or (_up_for(start) or 0) > OPENED_S)
+            ses["id"] = await asyncio.to_thread(_open_session, appid, start, bool(ses.get("late")) or start is None or _up_for(start) > OPENED_S)
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session identity {appid}: {e}")
             ses["id"] = identity.opened(None, late=True)

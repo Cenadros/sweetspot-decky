@@ -204,6 +204,10 @@ def when_it_cant_be_told_its_in_doubt():
     a = game()
     run(play(plugin(fresh=True), a))
     eq(rows(a)[0]["id"]["doubt"], "unseen", "already running when the plugin came")
+    a = game()
+    LAUNCH[a] = None
+    run(play(plugin(), a))
+    eq(rows(a)[0]["id"]["doubt"], "unseen", "no telling which launch it is, nor whether it's another later")
     # one left open whose launch, or this one's, isn't known
     for first, second in ((None, 7), (7, None), (None, None)):
         a = game()

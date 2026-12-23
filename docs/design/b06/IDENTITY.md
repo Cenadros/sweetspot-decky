@@ -24,7 +24,7 @@ older versions of SweetSpot ignore them.
 - **Closed and opened again** between two looks of the watcher (5 s), or within the 10 s it waits: it's still one session, as today; it's looked at each time, and
   if it isn't known to be the same launch there may be two in it: `unseen`. A game whose oldest process ends while it goes on says the same: it's a doubt too many,
   and not one too few.
-- **Found when it had been open for over 30 s** (the watcher was busy): `unseen`.
+- **Found when it had been open for over 30 s** (the watcher was busy), or when its processes can't be told: `unseen`.
 - **The console was turned off with it open**: another boot, seen from its start: no doubt.
 - Any doubt, and `identity.proving` counts it for nothing. It stays in the history, and today's learning goes on as it does with it.
 - **`generic`**: the row says it, and nothing says which console of all those it was. No mark of this installation is made up here: it'd be something new that
