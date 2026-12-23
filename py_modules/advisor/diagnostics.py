@@ -55,7 +55,10 @@ def _left(out: dict, k: str):
     out[k] = min(MAX_COUNT, out[k] + 1)
 
 
-def _dict(v) -> dict:
+def _dict(v, left: dict | None = None) -> dict:
+    """What should be a dict. Something else there is one damaged."""
+    if left is not None and v is not None and not isinstance(v, dict):
+        _left(left, "damaged")
     return v if isinstance(v, dict) else {}
 
 
@@ -119,7 +122,7 @@ def build(facts) -> dict:
     "games": [{"state": capabilities.evaluate(), "caps": {"graphics" | "power" | "fps_limit": capabilities.cap(), "measure":
     capabilities.measures()}}], as main.py has them, "sessions": [as main.py notes them, oldest first]}. Whatever else comes with them isn't looked at."""
     left = {"unknown_codes": 0, "damaged": 0, "too_many": 0, "out_of_range": 0}
-    facts = _dict(facts)
+    facts = _dict(facts, left)
     plugin, dev = facts.get("plugin"), facts.get("device")
     version = [int(x) for x in plugin.split(".")] if isinstance(plugin, str) and re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", plugin) else None
     known = isinstance(dev, str) and dev in DEVICES
@@ -131,10 +134,11 @@ def build(facts) -> dict:
     parts = (*capabilities.COMPONENTS, *capabilities.METRICS)
     can = {k: (_Tally(capabilities.STATUSES, left), _Tally(CAP_REASONS, left)) for k in parts}
     for g in games:
-        states.add(_dict(g.get("state")).get("code"))
-        caps = _dict(g.get("caps"))
+        states.add(_dict(g.get("state"), left).get("code"))
+        caps = _dict(g.get("caps"), left)
+        seen = _dict(caps.get("measure"), left)
         for k in parts:
-            c = _dict((caps if k in capabilities.COMPONENTS else _dict(caps.get("measure"))).get(k))
+            c = _dict((caps if k in capabilities.COMPONENTS else seen).get(k), left)
             can[k][0].add(c.get("status"))
             can[k][1].add(c.get("reason"))
 
@@ -159,7 +163,7 @@ def build(facts) -> dict:
             why.add(x)
         if isinstance(reason, str):
             whys.add(reason.partition(":")[0])
-            for x in dict.fromkeys(filter(None, reason.partition(":")[2].split(","))):
+            for x in filter(None, reason.partition(":")[2].split(",")):
                 changed.add(x)
         for k, x in _figures(r).items():
             if x is None:

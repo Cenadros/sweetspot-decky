@@ -259,6 +259,9 @@ def damaged_facts_break_nothing():
             x[p[-1]] = v
             d, _ = handed(g)
             assert d["games"]["total"] <= 1 and d["sessions"]["total"] <= 1, (p, v)
+    for g in ({**game(), "state": "applied"}, {**game(), "caps": [1]}, {**game(), "caps": {**game()["caps"], "measure": "x"}}, {**game(), "caps": {**game()["caps"], "power": "ready"}}):
+        eq([handed(facts(games=[g]))[0]["left_out"]["damaged"], handed(facts(games=[{}, {"state": None, "caps": None}]))[0]["left_out"]["damaged"]], [1, 0])
+    eq(handed("x")[0]["left_out"]["damaged"], 1)
     # what isn't looked at isn't read, however deep or big it is; where it is, it's one damaged
     deep = 1
     for _ in range(3000):
