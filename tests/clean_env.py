@@ -2257,6 +2257,11 @@ async def block04(p, FILES):
         await see()
         await p.set_tdp_pending(a, "k", 17, tg, {"goal": goal, "target": tg, "over": dict(pc)})
         F_["over"] = [(await now_(dict(pc)))[:2]]
+        await p.set_fps_target(a, tg)  # (one the player set: the game's, whatever the priority)
+        await p.set_game_goal(a, other)
+        F_["over_goal"] = (await now_(dict(pc)))[:2]
+        await p.set_game_goal(a, goal)
+        await p.set_fps_target(a, None)
         pc.update(fps=tg)
         F_["over"].append((await now_(dict(pc)))[:2])
         F_["over"].append((await now_({**pc, "fps": 33}))[:2])  # moved again by the player: theirs
@@ -2349,6 +2354,12 @@ async def block04(p, FILES):
             await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
             ev = await p.game_state(a, {})
             S_["all_off"] = [said(ev), m._get_last(a).get("fps_cap"), await p.set_native_tdp(a, base, ask), m._get_last(a)["steam_pending"].get("enable")]
+            for name, be in (("off_helper", lambda: "helper"), ("off_steam", lambda: "steamos-manager")):
+                p._power_backend = be
+                m.NATIVE_TDP.write_text(json.dumps({str(a): base}))
+                m._set_last(a, **{**clean_, "steam": {"fps": tg}, "fps_cap": tg, "limits_for": {"watts": {"w": base}, "fps": {}}})
+                await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+                S_[name] = [m._native_get().get(str(a)), m._get_last(a).get("fps_cap"), sorted(m._get_last(a)["limits_for"])]
             m.NATIVE_TDP.write_text("{}")
             m._set_last(a, **{**clean_, "steam": {"watts": 9}, "steam_player": {"watts": True}})
             await p.set_fps_cap(a, tg)  # an FPS limit doesn't take the player's watts away

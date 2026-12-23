@@ -144,7 +144,7 @@ function flush() {
   if (w.off) {
     wanted.delete(appid);
     perGameProfile(appid, false);
-    ownProfile = 0; // by SweetSpot: not something the player did
+    ownProfile = enabled = turnedOn = 0; // by SweetSpot: not something the player did. The next write turns it on again, and waits
     ours = new Map();
     steamWritten(appid, JSON.stringify({ off: true })).catch(() => {});
     flushTrial();
@@ -293,6 +293,7 @@ function onPerfState(buf: ArrayBuffer) {
   if (game === current) {
     // "Use per-game profile" turned off with the game on screen, and still off a moment later: nothing in it is in force any more
     if (game && was === game && ownProfile !== game) {
+      enabled = turnedOn = 0; // from here on a write would land in everybody's: it has to be turned on again, and waited for
       clearTimeout(offTimer);
       offTimer = setTimeout(() => {
         if (current === game && ownProfile !== game) steamWritten(game, JSON.stringify({ player: true, off: true, own: false, profile: true })).catch(() => {});

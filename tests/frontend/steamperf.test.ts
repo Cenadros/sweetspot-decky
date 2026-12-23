@@ -138,6 +138,26 @@ await test("the game's own profile turned off with it on screen: said, once", as
   c.done();
 });
 
+await test("turned off by the player or by SweetSpot, a new write in the same session turns it on and waits: never in everybody's", async () => {
+  for (const who of ["player", "sweetspot"]) {
+    const c = await con(() => true);
+    c.m.steamPerfWant(7, { ...W, enable: true });
+    c.screen(7, 0);
+    await c.loaded();
+    c.screen(7, 7);
+    await c.loaded();
+    if (who === "player") c.screen(7, 0); else c.m.steamPerfWant(7, { off: true });
+    await tick();
+    c.wrote.length = 0;
+    c.m.steamPerfWant(7, { watts: 12, req: 9, enable: true });
+    await tick(); await tick();
+    eq(c.wrote, ["profile"], who + ": only turned on, for now");
+    await c.loaded();
+    eq([c.wrote.includes("22002=12"), c.told.at(-1).made], [true, true], who);
+    c.done();
+  }
+});
+
 await test("what's in a profile SweetSpot has just turned on is Steam's copy; in one that was on, it isn't", async () => {
   for (const own of [0, 7]) {
     const c = await con(() => true);

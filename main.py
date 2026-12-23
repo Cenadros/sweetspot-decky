@@ -3936,7 +3936,7 @@ def _limit_obsolete(appid: int, part: str, asked: dict | None, value, fps=None, 
         return False
     goal = _game_goal(appid)
     if part == "watts" and (asked or {}).get("over"):  # the player's Auto-TDP, moved by them: its target is what they asked for
-        return _obsolete(appid, {k: asked.get(k) for k in ("goal", "target")}) or fps is not None and int(fps) != _game_fps(appid, goal)
+        return fps is None or int(fps) != _game_fps(appid, goal)  # (the game's, whatever the priority)
     if part == "watts" and _power_part(appid, goal, live=live).get("blocked") == "player_limit":
         return True
     if not _obsolete(appid, asked, live):
@@ -6921,11 +6921,15 @@ class Plugin:
                 _set_last(appid, player_watts=d["watts"] or None)  # theirs, in the game's own profile: never written over (0: taken off)
             if d.get("profile"):
                 # they turned the game's own profile off: nothing of what was in it is in force, SweetSpot's limits neither
-                saved = _native_get()
-                if saved.pop(str(appid), None) is not None:
+                # (the watts too, only if they were in it: SweetSpot's helper and Power Control don't go by Steam's profile)
+                saved, notes = _native_get(), dict(was.get("limits_for") or {})
+                notes.pop("fps", None)
+                if mine:
+                    saved.pop(str(appid), None)
+                    notes.pop("watts", None)
                     NATIVE_TDP.write_text(json.dumps(saved))
                 _set_last(appid, steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_made=None, steam_base=None, fps_cap=None,
-                          limits_for={})
+                          limits_for=notes)
                 decky.logger.info(f"Steam profile {appid}: turned off by the player")
                 return True
             if not was.get("steam"):
