@@ -39,8 +39,9 @@ export type PowerDeps = {
   sleep: (ms: number) => Promise<void>;
 };
 /** The priority and FPS target something is accepted for: they go with each order, and it's refused if they changed. */
-/** w: the learned watts what's on screen comes from (null: none). Docked or unplugged since, they may be others. */
-export type Asked = { goal: string; target: number | null; w?: number | null };
+/** w: the watts proposed on screen. Docked, unplugged or with a limit of the player's since, they may be others. over: the player's
+ * own Auto-TDP, whose target they asked to move: it's written while it's still that one. */
+export type Asked = { goal: string; target: number | null; w?: number | null; over?: { own: boolean; current: number; auto: boolean; fps: number | null } };
 export type Deps = {
   /** Still on screen as it was accepted. A part can take seconds to be confirmed, and the player may move on meanwhile. */
   still: () => boolean;
@@ -180,6 +181,23 @@ export function once() {
     }
   };
   return Object.assign(run, { busy: (appid: number) => on.has(appid) });
+}
+
+/** One run at a time for each game. Asked for while one is under way it isn't lost: that one may have given up a moment before
+ * there was something to do, so it runs once more after it, however many times it was asked. */
+export function oneMore(run: (appid: number) => Promise<unknown>) {
+  const on = new Map<number, boolean>(); // whether to run again
+  return async (appid: number): Promise<void> => {
+    if (on.has(appid)) return void on.set(appid, true);
+    try {
+      do {
+        on.set(appid, false);
+        await run(appid).catch(() => {});
+      } while (on.get(appid));
+    } finally {
+      on.delete(appid);
+    }
+  };
 }
 
 /** What waits for Power Control, as the backend keeps it. Compared whole: two orders for the same watts are two. */

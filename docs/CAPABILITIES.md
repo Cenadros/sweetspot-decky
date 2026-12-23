@@ -335,14 +335,12 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
   from `get_game`, `game_status`, `list_games` and `game_state`, and the launch notice sends its `state` code.
   `src/caps.tsx` only turns the codes into words.
 - The panel sends what only it sees through `game_state(appid, obs)`, as **values, never conclusions**: the power
-  backend, whether it may write, whether Panel de Control owns it, the recommended watts, the watts Panel de Control
-  holds and whether the game has its own entry there. The backend compares them, and stamps them with the goal, the FPS
-  target and an epoch bumped whenever Panel de Control's limit may have changed (a session with Panel de Control
+  backend, whether it may write, whether Panel de Control owns it, the watts Panel de Control holds, its Auto-TDP,
+  its suggestion and whether the game has its own entry there. The backend compares them, and stamps them with an epoch bumped whenever Panel de Control's limit may have changed (a session with Panel de Control
   closes, a limit saved for the launch is written, Restore, a power limit applied); a stamp that no longer matches
   drops the comparison, and the eval's `obs_epoch` makes the panel send a new observation. "Check again" looks at
   everything anew (`get_game(appid, fresh)`). With SweetSpot's own backends the current limit is read by the backend itself. The recommended
-  watts are still computed in the panel in U1 (they come from Panel de Control's measurements and the lab); moving
-  them to the backend belongs with U2 and block 01. `set_panel_state` is kept for Decky's contract, and with it the
+  watts are the backend's since block 04 ([design](design/b04/README.md)). `set_panel_state` is kept for Decky's contract, and with it the
   learning that reads the panel's old state (`_learn_context`) until U2 moves it.
 - The FPS limit is decided from values only the backend holds: what was requested (`steam_pending`), what Steam
   confirmed its profile holds (`steam`), and who wrote it (`steam_player`: a value the player set on Steam's slider

@@ -1448,8 +1448,8 @@ async def capabilities_scenario(p):
     panel_was = m._panel_active
     m._panel_active = lambda: True
     try:
-        a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "recommended": 12, "current": 15}})
-        b = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "recommended": 12, "current": 15}})
+        a = await p.game_state(e, {"power": {"backend": "panel", "writable": False, "current": 15, "own": False}})
+        b = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "current": 15, "own": False}})
         out["quick"] = {"a": st(a), "b": st(b), "a_again": st((await p.get_game(e))["eval"]),
                         "external_line": any(l.get("code") == "external" for l in a["state"]["lines"])}
     finally:
@@ -1508,6 +1508,19 @@ async def steam_answer(p, a, d: dict):
     """Steam's answer as the frontend sends it (src/steamperf.ts): with the number of the request it wrote."""
     req = ((m._get_last(a) or {}).get("steam_pending") or {}).get("req")
     return await p.steam_written(a, {**d, **({"req": req} if req is not None else {})})
+
+
+def wants(a, w, *goals):
+    """Makes w the watts proposed for these goals of a game at its FPS target now, through the old lab's file (None: no longer)."""
+    try:
+        d = json.loads(m.LAB_FILE.read_text())
+    except (OSError, ValueError):
+        d = {}
+    for g in goals:
+        d.setdefault(str(a), {}).pop(g, None)
+        if w is not None:
+            d[str(a)][g] = {"best": w, "target": m._game_fps(a, g)}
+    m.LAB_FILE.write_text(json.dumps(d))
 
 
 def _detail(ev) -> dict:
@@ -1579,17 +1592,18 @@ async def sequences(p):
     m._panel_active = lambda: True
     try:
         out["panel_silent"] = (await p.game_state(i, {}))["caps"]["power"]["status"]
-        ev = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "recommended": 12, "current": 12,
-                                              "own": True}})
+        wants(i, 12, goal2)
+        await p.panel_left(i, {"watts": 12, "fps": None})
+        ev = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "current": 12, "own": True}})
         out["panel_match"] = _detail(ev)["power"]
         await p.set_game_goal(i, goal)
         out["panel_after_goal"] = _detail((await p.get_game(i))["eval"])["power"]
         await p.set_game_goal(i, goal2)
-        await p.game_state(i, {"power": {"backend": "panel", "writable": True, "recommended": 12, "current": 12,
-                                         "own": True}})
+        await p.game_state(i, {"power": {"backend": "panel", "writable": True, "current": 12, "own": True}})
         await p.set_tdp_pending(i, "k", 10)
         out["panel_pending"] = _detail((await p.get_game(i))["eval"])["power"]
         await p.set_tdp_pending(i, None, None)
+        wants(i, None, goal2)
     finally:
         m._panel_active = panel_was
 
@@ -1617,12 +1631,12 @@ async def sequences(p):
     m.NATIVE_TDP.write_text(json.dumps({str(i): 12}))
     m._set_last(i, native_written=None)
     rv = {}
-    rv["helper_saved"] = m._power_config(i, {"backend": "helper", "recommended": 12}, "helper", False)
+    rv["helper_saved"] = m._power_config(i, {"value": 12}, "helper", False)
     m._set_last(i, native_written=12)
-    rv["helper_written"] = m._power_config(i, {"backend": "helper", "recommended": 12}, "helper", False)
+    rv["helper_written"] = m._power_config(i, {"value": 12}, "helper", False)
     st_was = (m._get_last(i) or {}).get("steam")
     m._set_last(i, steam={})
-    rv["som_saved"] = m._power_config(i, {"backend": "steamos-manager", "recommended": 12}, "steamos-manager", False)
+    rv["som_saved"] = m._power_config(i, {"value": 12}, "steamos-manager", False)
     m._set_last(i, steam=st_was)
     if nat_was is None:
         m.NATIVE_TDP.unlink()
@@ -1903,7 +1917,7 @@ async def u2_review(p):
     m._panel_active = lambda: True
     res = {}
     try:
-        obs = {"backend": "panel", "writable": True, "recommended": 12, "current": 12, "own": True, "auto": False}
+        obs = {"backend": "panel", "writable": True, "current": 12, "own": True, "auto": False}
         await p.game_state(a, {"power": obs})
         res["valid"] = m._power_now(a, None)
         await p.set_game_goal(a, "calidad")
@@ -2096,6 +2110,392 @@ def forget(a):
     d = m._load_tune()
     d.pop(str(a), None)
     m.TUNE_FILE.write_text(json.dumps(d))
+
+
+async def block04(p, FILES):
+    """Plan block 04: one proposal, shown, written and compared, on a made-up Power Control and without it."""
+    a, goal, other = IDS["JSON"], "bateria", "calidad"
+    f = FILES["JSON"]
+    await p.set_fps_target(a, None)
+    await p.clear_overrides(a, goal)
+    await p.set_game_goal(a, goal)
+    await p.set_tdp_pending(a, None, None)
+    forget(a)
+    m._set_last(a, panel_left=None, steam_player={}, steam={}, steam_pending={}, limits_for={}, native_written=None, native_asked=None)
+    m.NATIVE_TDP.write_text("{}")
+    tg = m._game_fps(a, goal)
+    olds = m._panel_active, p._power_backend, m._screen_now, m._plugged_now
+    here = {"screen": "own", "plugged": False}
+    m._screen_now, m._plugged_now = lambda: here["screen"], lambda: here["plugged"]
+    out = {}
+    # Power Control, made up: its profile of the game
+    pc = {"own": False, "current": 20, "auto": False, "fps": None}
+
+    async def see(**k):
+        return await p.game_state(a, {"power": {"backend": "panel", "writable": True, **pc, **k}})
+
+    def said(ev):
+        x = ev["proposal"][goal]["parts"]["power"]
+        c = ev["config"].get("power") or {}
+        return [x["value"], x["fps"], x["source"], x["blocked"], c.get("matches"), "power" in next((y["parts"] for y in ev["state"]["actions"] if y["id"] == "optimize"), [])]
+
+    async def optimize(ev, clamp=None):
+        """As the panel does with the proposal it got: asks, notes it, writes it, reads it."""
+        x = ev["proposal"][goal]["parts"]["power"]
+        asked = {"goal": goal, "target": tg, "w": x["value"]}
+        if x["blocked"] or not await p.asked_stands(a, asked, dict(pc)):
+            return False
+        await p.panel_intent(a, {"watts": x["value"], "fps": x["fps"]})
+        pc.update(own=True, current=clamp or x["value"], auto=x["auto"], fps=x["fps"])
+        await p.panel_left(a, {"watts": pc["current"], "fps": x["fps"]})  # read back
+        await p.panel_intent(a, None)
+        await p.record_apply(a, {"power": {"ok": True}})
+        return True
+    try:
+        m._panel_active, p._power_backend = (lambda: True), (lambda: None)
+        base = m._load_profile(a)["presets"][goal]["tdp_w"]
+        out["base"] = base
+        ev = await see()
+        P_ = out["panel"] = {"first": said(ev), "wrote": await optimize(ev), "after": said(await see()), "suggests": said(await see(suggest=base - 3)),
+                             "suggestion": [x for x in (await see(suggest=base - 3))["state"]["lines"] if x["code"] == "suggestion"]}
+        m._update_tune(a, goal, lambda g: g.update(watts=base + 2), tg)  # learned since: SweetSpot's own is changed
+        ev = await see()
+        P_["learned"] = said(ev)
+        P_["learned_wrote"] = [await optimize(ev), said(await see())]
+        pc.update(current=base + 7)  # the player moves it there
+        ev = await see()
+        P_["theirs"] = [said(ev), await optimize(ev), pc["current"], [x for x in ev["state"]["lines"] if x["code"] == "external"]]
+        P_["theirs_asked"] = await p.asked_stands(a, {"goal": goal, "target": tg, "w": base + 2}, dict(pc))
+        pc.update(own=False, current=20)  # and takes it off
+        P_["off_again"] = said(await see())
+        # taken in part: 25 of 30 is SweetSpot's too, and still isn't what's proposed
+        wants(a, 30, goal)
+        forget(a)
+        ev = await see()
+        P_["clamped"] = [await optimize(ev, clamp=25), said(await see())]
+        wants(a, None, goal)
+        # a limit from before it was noted
+        m._set_last(a, panel_left=None)
+        P_["from_before"] = said(await see())
+        # Auto-TDP: everybody's, SweetSpot's, the player's
+        pc.update(own=False, auto=True, fps=None)
+        ev = await see()
+        A_ = out["auto"] = {"first": said(ev), "wrote": await optimize(ev), "after": said(await see())}
+        pc.update(current=9)  # it moves the watts by itself
+        A_["moved"] = said(await see())
+        pc.update(fps=tg + 20)
+        ev = await see()
+        A_["theirs"] = [said(ev), await optimize(ev)]
+        over = {"goal": goal, "target": tg, "over": dict(pc)}  # "Lower to N FPS": the player asks to move their own
+        A_["over"] = [await p.asked_stands(a, over, dict(pc)), await p.asked_stands(a, over, {**pc, "fps": 33})]
+        # an order that waits, and the player sets a limit meanwhile
+        pc.update(own=False, auto=False, fps=None, current=20)
+        await see()
+        await p.set_tdp_pending(a, "k", base)
+        e = await p.tdp_pending_entry(a)
+        out["waits"] = [await p.asked_stands(a, e["for"], dict(pc)), await p.asked_stands(a, e["for"], {**pc, "own": True, "current": 19}),
+                        await p.asked_stands(a, e["for"], {**pc, "own": True, "current": base})]
+        await p.set_tdp_pending(a, None, None)
+        # decided whole, right before it's written
+        N_ = out["now"] = {}
+        free, theirs = dict(pc), {**pc, "own": True, "current": 19}
+
+        async def now_(live):
+            r_ = await p.tdp_pending_now(a, live)
+            return [(r_["order"] or {}).get("watts"), r_.get("why"), (await p.tdp_pending_entry(a) or {}).get("watts")]
+        N_["none"] = await now_(free)
+        await p.set_tdp_pending(a, "k", base)
+        N_["stands"] = await now_(free)
+        N_["theirs"] = await now_(theirs)
+        wants(a, 15, goal, other)  # two priorities that share watts and FPS: accepted for one, played at the other
+        await p.set_fps_target(a, 45)
+        wants(a, 15, goal, other)
+        await p.set_tdp_pending(a, "k", 15)
+        await p.set_game_goal(a, other)
+        N_["shared"] = await now_(free)
+        d_ = p._pdc_read()  # an order from before this block: noted without watts learned
+        d_[str(a)]["for"]["w"] = None
+        p._pdc_write(d_)
+        N_["older"] = await now_(free)
+        wants(a, 16, goal, other)
+        N_["obsolete"] = await now_(free)
+        await p.set_tdp_pending(a, None, None)
+        await p.set_fps_target(a, None)
+        await p.set_game_goal(a, goal)
+        wants(a, None, goal, other)
+        m._update_tune(a, goal, lambda g: g.update(watts=17), tg, m._tune_ctx(a, goal)[:2] + [True])
+        m._update_tune(a, goal, lambda g: g.update(watts=10), tg, m._tune_ctx(a, goal)[:2] + [False])
+        await p.set_tdp_pending(a, "k", 10)
+        ask = {"goal": goal, "target": tg, "w": 10}
+        for name, plug in (("read", False), ("unread", None), ("read_again", False), ("plugged", True)):
+            here["plugged"] = plug
+            N_[name] = [await now_(free), await p.asked_stands(a, ask, free)]
+        here["plugged"] = False
+        await p.set_tdp_pending(a, None, None)
+        forget(a)
+        # the ordinary second time: something of SweetSpot's there and seen, another order waits, and it's written at the launch
+        F_ = out["launch"] = {}
+        await p.panel_left(a, {"watts": 12, "fps": None})
+        pc.update(own=True, current=12)
+        await see()
+        wants(a, 22, goal)
+        await p.set_tdp_pending(a, "k", 22)
+        F_["before"] = await now_(dict(pc))
+        await p.panel_intent(a, {"watts": 22, "fps": None})  # refused once
+        await p.panel_intent(a, None)
+        F_["refused"] = await now_(dict(pc))
+        await p.panel_intent(a, {"watts": 22, "fps": None})
+        pc.update(current=22)
+        F_["writing"] = await now_(dict(pc))  # written, and not read back yet: it isn't ended by its own value
+        await p.panel_left(a, {"watts": 22, "fps": None})
+        await p.panel_intent(a, None)
+        F_["written"] = await now_(dict(pc))
+        F_["list"] = said(await p._eval_safe(a))[3]
+        F_["done"] = await p.tdp_pending_done(a, await p.tdp_pending_entry(a))
+        F_["list_after"] = said(await p._eval_safe(a))[3]
+        F_["seen"] = said(await see())
+        # "Lower to N FPS" on the player's own Auto-TDP with the game closed: it's that one before, while and after it's written
+        await p.set_tdp_pending(a, None, None)
+        m._set_last(a, panel_left=None)
+        pc.update(own=True, current=17, auto=True, fps=tg + 20)
+        await see()
+        await p.set_tdp_pending(a, "k", 17, tg, {"goal": goal, "target": tg, "over": dict(pc)})
+        F_["over"] = [(await now_(dict(pc)))[:2]]
+        await p.set_fps_target(a, tg)  # (one the player set: the game's, whatever the priority)
+        await p.set_game_goal(a, other)
+        F_["over_goal"] = (await now_(dict(pc)))[:2]
+        await p.set_game_goal(a, goal)
+        await p.set_fps_target(a, None)
+        pc.update(fps=tg)
+        F_["over"].append((await now_(dict(pc)))[:2])
+        F_["over"].append((await now_({**pc, "fps": 33}))[:2])  # moved again by the player: theirs
+        await p.set_tdp_pending(a, None, None)
+        pc.update(auto=False, fps=None, current=22)
+        # Power Control turned on with only a look at Steam's limit kept
+        m._set_last(a, obs={"power": {"backend": "steamos-manager", "writable": True, "own": True, "current": 15}}, panel_left=None)
+        F_["other_look"] = said(await p._eval_safe(a))[3]
+        wants(a, None, goal)
+        pc.update(own=False, current=20)
+        await see()
+        # noted on top of what was left before; once it's read back, only that
+        await p.panel_left(a, {"watts": 15, "fps": None})
+        by = lambda **k: (m._panel_limit(a, {"own": True, "current": 15, "auto": False, "fps": None, **k}) or {}).get("by")  # noqa: E731
+        N_["left"] = [by(), by(current=22), by(current=16, auto=True), by(auto=True, fps=40), by(current=None), by(current=None, auto=True)]
+        await p.panel_intent(a, {"watts": 22, "fps": None})
+        N_["left"] += [by(current=22), by()]  # only an intention: no right over a 22 there
+        await p.panel_intent(a, None)
+        await p.panel_left(a, {"watts": 9, "fps": 40})
+        N_["left_auto"] = [by(current=c_, auto=True, fps=f_) for c_, f_ in ((9, 40), (14, 40), (9, 60), (9, None), (9, 0), (9, True))] + [by(current=9)]
+        m._set_last(a, panel_left={"watts": 9, "fps": 0})
+        N_["left_auto"] += [by(current=9, auto=True, fps=0), by(current=9)]
+        m._set_last(a, panel_left=None)
+        # somebody else's 22 with an order for 22 waiting: only while it's being written is it that order
+        await p.set_tdp_pending(a, "k", 22)
+        await p.panel_intent(a, {"watts": 22, "fps": None})
+        p._panel_intents[a]["at"] -= 61
+        N_["old_intent"] = (await now_({**pc, "own": True, "current": 22}))[1]
+        await p.panel_intent(a, None)
+        N_["more"] = [x for x in (await see(suggest=base + 5))["state"]["lines"] if x["code"] == "suggestion"]
+        pc.update(own=True, current=19)  # the player's, and nobody has looked since it was closed
+        await see()
+        m._obs_stale(a)
+        N_["closed"] = said((await p.game_status(a)) and await p._eval_safe(a))
+        pc.update(own=False, current=20)
+        await see()
+        # never looked at: nobody says it differs
+        m._obs_stale(a)
+        out["unseen"] = said(await p.game_state(a, {"power": {"backend": "panel", "writable": True}}))
+        # without Power Control: Steam's own slider is the player's
+        m._panel_active, p._power_backend = (lambda: False), (lambda: "steamos-manager")
+        S_ = out["steam"] = {"first": said((await p.game_state(a, {})))}
+        m.NATIVE_TDP.write_text(json.dumps({str(a): base}))
+        m._set_last(a, steam={"watts": base})
+        S_["ours"] = said((await p.game_state(a, {})))
+        m._set_last(a, steam={"watts": base + 6}, steam_player={"watts": True})
+        ev = await p.game_state(a, {})
+        S_["theirs"] = [said(ev), await p.asked_stands(a, {"goal": goal, "target": tg, "w": base}), [x["reason"] for x in ev["state"]["lines"] if x["code"] == "external"]]
+        m._set_last(a, steam={"watts": 0}, steam_player={"watts": True})
+        S_["switched_off"] = said((await p.game_state(a, {})))
+        m._set_last(a, steam={}, steam_player={})
+        m.NATIVE_TDP.write_text("{}")
+        # moved where SweetSpot had no watts of its own: in a game it never wrote to, in one with only its FPS limit, or from before
+        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_was=None, fps_cap=None, limits_for={})
+        real_ok, p._native_ok = p._native_ok, lambda: True
+        ask = {"goal": goal, "target": tg, "w": base}
+        k0, file_was = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"]), f.read_bytes()
+        try:
+            for name, st_, d_ in (("never", {}, {"own": True}), ("only_fps", {"fps": tg}, {}), ("everybodys", {}, {"own": False})):
+                m._set_last(a, **{**clean_, "steam": st_})
+                await p.steam_written(a, json.dumps({"watts": 9, "player": True, **d_}))
+                ev = await p.game_state(a, {})
+                S_[name] = [said(ev)[2:4], await p.set_native_tdp(a, base, ask)]
+                S_[name + "_said"] = [[x["reason"], x.get("would")] for x in ev["state"]["lines"] if x["code"] == "external"]
+                await p.set_native_tdp(a, None)
+                await p.steam_written(a, json.dumps({"watts": 0, "player": True, **d_}))
+                S_[name].append(said(await p.game_state(a, {}))[3])
+            for name, there, more in (("before", {"own": True, "watts": 9}, {}), ("before_shared", {"own": False, "watts": 9}, {}),
+                                      ("back_with_ours", {"own": True, "watts": 9}, {"steam_was": 9}), ("confirmed_ours", {"own": True, "watts": 9}, {"steam": {"watts": 9}}),
+                                      ("from_main", {"own": True, "watts": 15}, {"steam": {"fps": tg}}), ("taken_off", {"own": True, "watts": 9}, {"steam": {"watts": 0, "fps": tg}}),
+                                      ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam": {"watts": 20, "fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
+                m._set_last(a, **{**clean_, **more})
+                await p.set_native_tdp(a, base, ask)
+                p._trial_on = (lambda x: True) if name == "trial" else type(p)._trial_on.__get__(p)
+                pend_ = dict(m._get_last(a)["steam_pending"])
+                S_[name] = [await p.steam_perf_check(a, json.dumps({**pend_, "there": there})), said(await p.game_state(a, {}))[3], m._native_get().get(str(a))]
+                m.NATIVE_TDP.write_text("{}")
+            # an order that an older version left with no watts noted, and the player's found there
+            m._set_last(a, **clean_)
+            await p.set_native_tdp(a, base, ask)
+            m._set_last(a, limits_for={"watts": {"goal": goal, "target": tg, "w": None}})
+            pend_ = dict(m._get_last(a)["steam_pending"])
+            S_["old_order"] = [await p.steam_perf_check(a, json.dumps({**pend_, "there": {"own": True, "watts": 9}})), m._native_get().get(str(a))]
+            m.NATIVE_TDP.write_text("{}")
+            # power and FPS in one order, over a limit that isn't known to be SweetSpot's: the FPS limit goes on, and the graphics too
+            m._set_last(a, **clean_)
+            f.write_bytes(json.dumps({**json.loads(f.read_bytes()), k0: "Medium"}).encode())
+            await p.set_fps_cap(a, tg)
+            await p.set_native_tdp(a, base, ask)
+            pend_, there = dict(m._get_last(a)["steam_pending"]), {"there": {"own": True, "watts": 20}}
+            S_["mixed"] = [sorted(k for k in pend_ if k in ("watts", "fps")), await p.steam_perf_check(a, json.dumps({**pend_, **there}))]
+            left_ = dict(m._get_last(a)["steam_pending"])
+            S_["mixed"] += [sorted(k for k in left_ if k in ("watts", "fps")), await p.steam_perf_check(a, json.dumps({**left_, **there}))]
+            await p.steam_written(a, json.dumps({"fps": tg, "req": left_["req"]}))
+            ev = await p.game_state(a, {})
+            S_["mixed"] += [said(ev)[3], ev["config"]["fps_limit"]["applied"], next((x["parts"] for x in ev["state"]["actions"] if x["id"] == "optimize"), [])]
+            m.NATIVE_TDP.write_text("{}")
+            # the game's own profile turned off: it has no limit of its own any more; nor does everybody's slider make one
+            m._set_last(a, **clean_)
+            await p.steam_written(a, json.dumps({"watts": 9, "player": True, "own": True}))
+            await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+            S_["profile_off"] = [said(await p.game_state(a, {}))[3]]
+            m._set_last(a, **{**clean_, "steam": {"fps": tg}})
+            await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
+            S_["profile_off"].append(said(await p.game_state(a, {}))[3])
+            m._set_last(a, **{**clean_, "steam": {"watts": 12}})
+            await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+            S_["was_ours"] = m._get_last(a).get("steam_was")
+            m._set_last(a, **{**clean_, "steam": {"watts": 9, "fps": tg}, "steam_player": {"watts": True}, "fps_cap": tg})
+            m.NATIVE_TDP.write_text(json.dumps({str(a): base}))  # SweetSpot's, moved by the player, and then the whole profile off
+            await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+            await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
+            ev = await p.game_state(a, {})
+            S_["was"] = m._get_last(a).get("steam_was")
+            S_["all_off"] = [said(ev), m._get_last(a).get("fps_cap"), await p.set_native_tdp(a, base, ask), m._get_last(a)["steam_pending"].get("enable")]
+            for name, be in (("off_helper", lambda: "helper"), ("off_steam", lambda: "steamos-manager")):
+                p._power_backend = be
+                m.NATIVE_TDP.write_text(json.dumps({str(a): base}))
+                m._set_last(a, **{**clean_, "steam": {"fps": tg}, "fps_cap": tg, "limits_for": {"watts": {"w": base}, "fps": {}}})
+                await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+                S_[name] = [m._native_get().get(str(a)), m._get_last(a).get("fps_cap"), sorted(m._get_last(a)["limits_for"])]
+            m.NATIVE_TDP.write_text("{}")
+            m._set_last(a, **{**clean_, "steam": {"watts": 9}, "steam_player": {"watts": True}})
+            await p.set_fps_cap(a, tg)  # an FPS limit doesn't take the player's watts away
+            S_["fps_after"] = {k: v for k, v in m._get_last(a)["steam_pending"].items() if k in ("watts", "fps")}
+        finally:
+            p._native_ok = real_ok
+            m._set_last(a, **clean_)
+            m.NATIVE_TDP.write_text("{}")
+            f.write_bytes(file_was)
+        # what's shown for a goal is what's written for it, graphics too
+        k1 = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"])
+        g = await p.get_game(a)
+        same = {x: [g["eval"]["proposal"][x]["parts"]["graphics"]["value"] == g["proposals"].get(x), g["eval"]["proposal"][x]["parts"]["fps_limit"]["value"] == m._game_fps(a, x)]
+                for x in (goal, other)}
+        wrote = await p.apply_graphics(a, goal, g["proposals"][goal])
+        rows = {c["key"]: c["value"] for c in g["profile"]["presets"][goal]["files"]}
+        got = json.loads(f.read_bytes())
+        ev = (await p.get_game(a))["eval"]
+        out["graphics"] = [same, wrote["ok"], all(str(got.get(k)) == str(v) for k, v in rows.items()), ev["config"]["graphics"]["matches"], ev["proposal"][goal]["id"] == g["eval"]["proposal"][goal]["id"]]
+        # its identity: another place, another value
+        ids = [ev["proposal"][goal]["id"]]
+        for k, v in (("screen", "external"), ("plugged", True)):
+            was, here[k] = here[k], v
+            ids.append((await p.get_game(a))["eval"]["proposal"][goal]["id"])
+            here[k] = was
+        ids.append((await p.get_game(a))["eval"]["proposal"][goal]["id"])
+        out["ids"] = [len(set(ids[:3])), ids[3] == ids[0]]
+        # One look for all of it: readings that say one thing and another by turns never make up a third place
+        L = out["look"] = {}
+        m._update_tune(a, goal, lambda g: g.update(watts=13, gfx={k1: "Ultra"}), tg, ["own", [1920, 1080], False])
+        m._update_tune(a, goal, lambda g: g.update(watts=17, gfx={k1: "Low"}), tg, ["external", [1920, 1080], True])
+        turn, seen = [0], set()
+
+        def flip(k, values):
+            def f_(*x):
+                turn[0] += 1
+                return values[(turn[0] // 2) % 2]
+            return f_
+        m._screen_now, m._plugged_now = flip("screen", ("own", "external")), flip("plugged", (False, True))
+        for _ in range(12):
+            x = m._game_eval(a, "steamos-manager", False)["proposal"][goal]
+            seen.add((x["ctx"][2], x["ctx"][4], x["parts"]["power"]["value"]))
+            turn[0] += 1
+        L["places"] = sorted(map(list, seen))
+        # Graphics in the queue, with every two failed readings there can be, together or apart
+        real, notes, note_was, wait_was = {"screen": "own", "plugged": False}, [], p._notice, m.CONTEXT_WAIT
+
+        async def noted(x, d):
+            notes.append(d["kind"])
+        p._notice, m.CONTEXT_WAIT = noted, 0
+        start = json.dumps({**json.loads(f.read_bytes()), k1: "Medium"}).encode()
+
+        async def close_with(bad, what="plugged", then=None):
+            n = [0]
+
+            def read(k):
+                def r_(*x):
+                    if k != what:
+                        return real[k]
+                    n[0] += 1
+                    return None if n[0] in bad else then if then is not None and n[0] > max(bad, default=0) else real[k]
+                return r_
+            m._screen_now, m._plugged_now = read("screen"), read("plugged")
+            try:
+                await p._apply_queued(a, goal)
+            finally:
+                m._screen_now, m._plugged_now = lambda: real["screen"], lambda: real["plugged"]
+            return n[0]
+
+        async def queue():
+            f.write_bytes(start)
+            m._set_last(a, gfx_waits=None)
+            p._sessions = {a: {"fps": []}}
+            assert await p.queue_graphics(a, goal) is True
+            p._sessions = {}
+            notes.clear()
+        m._screen_now, m._plugged_now = lambda: real["screen"], lambda: real["plugged"]
+        await queue()
+        reads = await close_with(())
+        lost, kept, wrong = [], 0, []
+        for what in ("plugged", "screen"):
+            for i in range(1, reads + 3):
+                for j in range(i, reads + 6):
+                    await queue()
+                    await close_with((i, j), what)
+                    left = (json.loads(f.read_bytes())[k1], m._get_last(a).get("gfx_pending"))
+                    if left == ("Medium", goal):
+                        kept += 1
+                        await close_with(())
+                        left = (json.loads(f.read_bytes())[k1], m._get_last(a).get("gfx_pending"))
+                    if left != ("Ultra", None) or notes != ["gfx_applied"]:
+                        lost.append([what, i, j, *left, list(notes)])
+        L["queue"] = [reads > 2, kept > 0, lost]
+        # and a real change is one, at any point: never written for elsewhere
+        for i in range(0, reads + 1):
+            await queue()
+            await close_with((i,) if i else (), "plugged", then=True)
+            if json.loads(f.read_bytes())[k1] not in ("Medium", "Ultra") or m._get_last(a).get("gfx_pending") and i > reads:
+                wrong.append(i)
+        L["changed"] = wrong
+        p._notice, m.CONTEXT_WAIT = note_was, wait_was
+    finally:
+        m._panel_active, p._power_backend, m._screen_now, m._plugged_now = olds
+        p._sessions = {}
+        await p.queue_graphics(a, None)
+        forget(a)
+        m._set_last(a, panel_left=None, steam={}, steam_player={}, gfx_waits=None)
+        m.NATIVE_TDP.write_text("{}")
+    return out
 
 
 async def block03(p, FILES):
@@ -2978,6 +3378,8 @@ async def block02(p, FILES):
         out["queue_end"] = [q1 != q2, m._queue_end(a, q1), m._get_last(a).get("gfx_pending") == low, m._queue_end(a, q2),
                             m._get_last(a).get("gfx_pending")]
         # 2: what waits for Power Control ends by itself only if it's still that very request
+        wants(a, 10, low)
+        await p.panel_left(a, {"watts": 7, "fps": None})
         await p.set_tdp_pending(a, "k", 10)
         e1 = await p.tdp_pending_entry(a)
         shown = (await p.get_tdp_pending())[str(a)] == e1
@@ -2986,7 +3388,7 @@ async def block02(p, FILES):
         r = [shown, e1 != e2, await p.tdp_pending_done(a, e1), await p.tdp_pending_entry(a) == e2, await p.tdp_pending_done(a, None)]
         panel_was, m._panel_active = m._panel_active, lambda: True
         try:
-            await p.game_state(a, {"power": {"backend": "panel", "writable": True, "recommended": 10, "current": 7, "own": True}})
+            await p.game_state(a, {"power": {"backend": "panel", "writable": True, "current": 7, "own": True}})
             tried = []
             for step in ("waits", "tried"):
                 for ses in ({}, {a: {"fps": []}}):
@@ -3017,18 +3419,21 @@ async def block02(p, FILES):
         out["kept"] = r1
         # 2: two priorities that share their FPS (and the panel recommends the same watts): it stands, nothing to press again
         await fresh()
+        wants(a, None, low)
         await goal("equilibrado")
+        wants(a, 15, "equilibrado", high)
         fps = m._game_fps(a, "equilibrado")
         await p.set_fps_cap(a, fps)
         await p.set_native_tdp(a, 15)
         await goal(high)
-        await p.game_state(a, {"power": {"backend": "steamos-manager", "writable": True, "recommended": 15, "current": None, "own": True}})
+        await p.game_state(a, {"power": {"backend": "steamos-manager", "writable": True}})
         ev = (await p.game_status(a))["eval"]
         w = {k: ev["config"][k].get("wait") for k in ("fps_limit", "power")}
         sent.clear()
         await p._on_start(a)
         p._sessions = {}
         out["shared"] = [fps == m._game_fps(a, high), w, sorted(k for k in ("fps", "watts") if (sent or [[0, {}]])[-1][1].get(k))]
+        wants(a, None, "equilibrado", high)
         # 4: a removal was waiting when the new limit was accepted: that's what comes back
         await fresh()
         m._set_last(a, steam={"fps": 60}, fps_cap=60)
@@ -3092,12 +3497,13 @@ async def block02(p, FILES):
         m._helper = lambda cmd: {"ok": True, "pl1": 25, "min": 7, "max": 25}
         p._power_read = lambda: {"current": 15, "min": 7, "max": 25}
         try:
+            wants(a, 30, low)
             p._sessions = {a: {"fps": []}}
             await p.set_native_tdp(a, 30)
             st = await p.native_tdp_state(a)
             out["clamped"] = [st["held"], st["waiting"], p._limit_waits(a, "watts")]
             await p.record_apply(a, {"power": {"ok": False, "reason": "not_taken"}})  # as the panel does
-            obs = {"power": {"backend": "helper", "writable": True, "recommended": 30, "current": st["watts"], "own": True}}
+            obs = {"power": {"backend": "helper", "writable": True}}
             e1 = (await p.game_state(a, obs))
             p._power_read = lambda: {"current": 15, "min": 7, "max": 30}  # plugged in: it all fits
             await asyncio.to_thread(p._native_write, 30, a)
@@ -3110,6 +3516,7 @@ async def block02(p, FILES):
             out["clamped"] += [(await p.native_tdp_state(a))["waiting"]]
         finally:
             m._helper, p._power_read = olds
+            wants(a, None, low)
             p._power_backend = lambda: "steamos-manager"
             p._sessions = {}
             p._tdp_base = None
@@ -3756,6 +4163,53 @@ async def trial_flow(p):
     out["prof"], out["b"] = prof, prof - step
     return out
 
+STRAY = []  # what a scenario left running when it ended, by name
+
+
+async def between(name):
+    """Nothing one scenario started may happen in the next: whatever it left is waited for, and what never ends is told. A launch's
+    notice comes seconds later by design (LAUNCH_NOTICE_S): the made-up launches are over, so theirs are called off."""
+    me = asyncio.current_task()
+    for x in asyncio.all_tasks():
+        if x is not me and getattr(x.get_coro(), "__name__", "") == "_launch_notice":
+            x.cancel()
+    left = [x for x in asyncio.all_tasks() if x is not me]
+    if left:
+        done, late = await asyncio.wait(left, timeout=30)
+        STRAY.extend([name, repr(x.exception())] for x in done if not x.cancelled() and x.exception())
+        for x in late:
+            STRAY.append([name, getattr(x.get_coro(), "__qualname__", "?")])
+            x.cancel()
+
+
+async def launches(p):
+    """A launch says how the game is once, a few seconds later: not if it's closed by then, nor twice if it was opened again."""
+    a, got, was, wait = IDS["JSON"], [], p._notice, m.LAUNCH_NOTICE_S
+
+    async def keep(appid, d):
+        got.append([appid, d["kind"]])
+    out = {}
+    p._notice, m.LAUNCH_NOTICE_S = keep, 0.2
+    m._set_last(a, preset="bateria", goal_key="bateria")
+    try:
+        for name, steps in (("once", "o"), ("closed", "oc"), ("again", "oco"), ("both", "oo")):
+            got.clear()
+            p._sessions = {}
+            for s in steps:
+                if s == "o":
+                    await p._on_start(a)
+                    p._sessions[a].pop("late", None)
+                else:
+                    p._sessions.pop(a)
+            notices = [x for x in asyncio.all_tasks() if getattr(x.get_coro(), "__name__", "") == "_launch_notice"]
+            await asyncio.gather(*notices)
+            out[name] = [len(notices), [list(x) for x in got if x[0] == a]]
+    finally:
+        p._notice, m.LAUNCH_NOTICE_S = was, wait
+        p._sessions = {}
+    return out
+
+
 async def run():
     p = m.Plugin()
     res = {"device": m.device.detect()["id"], "variant": VARIANT, "boottime_simulated": time.CLOCK_BOOTTIME == -7, "index_entries": INDEX, "runs": []}
@@ -3766,30 +4220,57 @@ async def run():
     for _ in range(2 if VARIANT == "history" else 1):
         res["runs"].append({name: await one(p, name, FILES, decoys if name == "Decoy" else {}) for name in CASES})
     res["research"] = await research_gate(p)
+    await between("research")
     res["research_panel"] = await research_panel(p)
+    await between("research_panel")
     res["install_info"] = await p.get_install_info()
+    await between("install_info")
     res["sessions"] = await sessions(p)
+    await between("sessions")
     res["partial"] = await partial(p)
+    await between("partial")
     res["legacy_template"] = await legacy_template(p)
+    await between("legacy_template")
     res["upgrade"] = await upgrade(p)
+    await between("upgrade")
     res["ambiguity"] = await ambiguity(p)
+    await between("ambiguity")
     res["lifecycle"] = await lifecycle(p)
+    await between("lifecycle")
     res["after_write"] = await after_write(p)
+    await between("after_write")
     res["transaction"] = await transaction(p)
+    await between("transaction")
     res["later_choices"] = await later_choices(p)
+    await between("later_choices")
     if VARIANT != "bare":
         res["editions"] = await editions(p)
+        await between("editions")
     res["capabilities"] = await capabilities_scenario(p)
+    await between("capabilities")
     res["sequences"] = await sequences(p)
+    await between("sequences")
     res["evidence"] = await evidence_scenario(p)
+    await between("evidence")
     res["u2_review"] = await u2_review(p)
+    await between("u2_review")
     res["context_changes"] = await context_changes(p)
+    await between("context_changes")
     res["measure_view"] = await measure_view(p)
+    await between("measure_view")
     res["block01"] = await block01(p, FILES)
+    await between("block01")
     res["block02"] = await block02(p, FILES)
+    await between("block02")
+    res["launches"] = await launches(p)
+    await between("launches")
     res["block03"] = await block03(p, FILES)
+    await between("block03")
+    res["block04"] = await block04(p, FILES)
+    await between("block04")
     res["trial_flow"] = await trial_flow(p)
-    res["blocked"] = sorted(set(BLOCKED))
+    await between("trial_flow")
+    res["blocked"], res["stray"] = sorted(set(BLOCKED)), STRAY
     return res
 
 

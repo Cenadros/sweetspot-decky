@@ -69,6 +69,10 @@ def power(obs: dict | None, shortcut: bool) -> dict:
         return cap("unavailable", "no_backend", None, None, exists=False)
     if obs.get("owner") == "player":
         return cap("external", "player_owns", None, b, exists=True, readable=True, writable=False)
+    if obs.get("owner") == "game":  # it has a limit of its own that SweetSpot didn't leave there: the player's, as far as is known
+        return cap("external", "has_limit", None, b, exists=True, readable=True, writable=False)
+    if obs.get("owner") == "profile":  # in the game's own profile in Steam, that may be off: theirs, in force or not
+        return cap("external", "in_profile", None, b, exists=True, readable=True, writable=False)
     if b == "panel" and (obs.get("writable") is False or obs.get("owner") == "panel"):
         return cap("external", "panel_owns", None, b, exists=True, readable=True, writable=False)
     if b == "panel" and obs.get("writable") is None:

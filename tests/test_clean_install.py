@@ -627,7 +627,7 @@ def panel_power_values_only_for_their_setup():
         q, tag = res["sequences"], f"{dev}/{var}"
         eq(q["panel_silent"], "unknown", tag + ": Panel de Control on, no answer")
         eq(q["panel_match"], {"recommended": 12, "current": 12, "matches": True, "applied": True}, tag)
-        eq(q["panel_after_goal"], None, tag + ": compared again only when the panel looks at the new goal")
+        eq((q["panel_after_goal"]["current"], q["panel_after_goal"]["matches"]), (12, q["panel_after_goal"]["recommended"] == 12), tag + ": the same limit, against the new goal's watts")
         eq(q["panel_pending"], {"recommended": 12, "matches": False, "applied": False}, tag + ": 10 W saved, 12 W wanted")
 
 
@@ -759,7 +759,7 @@ def panel_power_only_while_its_observation_holds():
     for (dev, var), res in R.items():
         q, tag = res["u2_review"]["panel"], f"{dev}/{var}"
         eq(q["valid"], {"source": "panel", "limit": 12, "auto": False, "pending": False}, tag)
-        eq(q["goal_changed"], {"source": "panel", "limit": None, "auto": None, "pending": False}, tag)
+        eq(q["goal_changed"]["limit"], 12, tag + ": the limit seen is the game's, whatever the priority")
         eq(q["goal_back"], 12, tag + ": the same setup and epoch again")
         eq(q["power_written"]["limit"], None, tag + ": a power write makes it old")
         eq(q["auto_unknown"], "auto_unknown", tag)
@@ -1032,6 +1032,92 @@ def a_verification_is_tied_to_all_it_was_measured_with():
         eq(b["free"], ["meets", None, "meets", "meets", None, "meets", None, "meets"],
            tag + "with no limit of its own: the watts it was last played with that way, never those of a limit; and where nothing sets one")
         eq(b["first_version"], [11, None], tag + "a version not known before isn't an update")
+
+
+@test
+def one_proposal_shown_written_and_compared():
+    """Plan block 04. [value, Auto-TDP's target, source, blocked, whether it matches what's there, offered by Optimize]"""
+    for (dev, var), res in R.items():
+        b, tag = res["block04"], f"{dev}/{var} "
+        w, tg, q, u, s = b["base"], 40 if dev == "rog_ally_x" else 30, b["panel"], b["auto"], b["steam"]
+        new, done = [w, None, "profile", None, False, True], [w, None, "profile", None, True, False]
+        eq((q["first"], q["wrote"], q["after"]), (new, True, done), tag + "with Power Control: shown, written, in place")
+        eq((q["suggests"], q["suggestion"]), (done, [{"code": "suggestion", "watts": w - 3}]), tag + "its suggestion only informs")
+        eq((q["learned"], q["learned_wrote"]), ([w + 2, None, "local", None, False, True], [True, [w + 2, None, "local", None, True, False]]), tag + "SweetSpot's own limit is changed")
+        eq(q["theirs"], [[w + 7, None, "player", "player_limit", None, False], False, w + 7,
+                         [{"code": "external", "part": "power", "reason": "has_limit", "now": w + 7, "fps": None, "would": w + 2}]], tag + "the player's isn't, and it's said")
+        eq((q["theirs_asked"], q["off_again"]), (False, [w + 2, None, "local", None, False, True]), tag + "nor by an order from before; once off, it's offered again")
+        eq(q["clamped"], [True, [30, None, "estimate", None, False, True]], tag + "taken in part: SweetSpot's all the same")
+        eq(q["from_before"][3:], ["player_limit", None, False], tag + "one from before it was noted is the player's")
+        auto = [w, tg, "profile", None, True, False]
+        eq((u["first"], u["wrote"], u["after"], u["moved"]), ([w, tg, "profile", None, False, True], True, auto, auto), tag + "everybody's Auto-TDP: one of the game's own, at its target")
+        eq(([u["theirs"][0][1], *u["theirs"][0][3:]], u["theirs"][1], u["over"]), ([tg + 20, "player_limit", None, False], False, [True, False]), tag + "the player's Auto-TDP moves only if they ask, and while it's that one")
+        eq((b["waits"], b["unseen"]), ([True, False, True], [w, None, "profile", None, None, False]), tag + "a limit of theirs since; never looked at")
+        eq((s["first"], s["ours"], s["switched_off"]), (new, done, new), tag + "without Power Control")
+        eq(([s["theirs"][0][0], *s["theirs"][0][2:]], s["theirs"][1:]), ([w + 6, "player", "player_limit", None, False], [False, ["player_owns"]]), tag + "Steam's slider moved by the player")
+        eq(b["graphics"], [{"bateria": [True, True], "calidad": [True, True]}, True, True, True, True], tag + "the graphics shown are the ones written and compared")
+        eq(b["ids"], [3, True], tag)
+
+
+@test
+def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
+    """[the order to write, why not, what's left waiting]"""
+    for (dev, var), res in R.items():
+        n, s, w, tag = res["block04"]["now"], res["block04"]["steam"], res["block04"]["base"], f"{dev}/{var} "
+        eq((n["none"], n["stands"], n["theirs"]), ([None, None, None], [w, None, w], [None, "theirs", None]), tag + "only the player's own limit ends it")
+        eq((n["shared"], n["older"], n["obsolete"]), ([15, None, 15],) * 2 + ([None, None, 15],), tag + "two priorities that share it; noted by an older version; no longer right: not written, nor forgotten here")
+        eq((n["read"], n["unread"], n["read_again"], n["plugged"]),
+           ([[10, None, 10], True], [[None, "unknown", 10], "unknown"], [[10, None, 10], True], [[None, None, 10], False]), tag + "one failed reading ends nothing")
+        s_ = "sweetspot"
+        eq(n["left"], [s_, None, None, None, None, None, None, s_], tag + "the same kind at the same watts; an Auto-TDP with no target known, or only an intention, isn't")
+        eq(n["left_auto"], [s_, s_, None, None, None, None, None, None, None], tag + "an Auto-TDP by its target, if it's a number")
+        eq((n["old_intent"], n["more"]), ("theirs", []), tag + "a write from long ago explains nothing; and more watts are no saving")
+        eq(n["closed"][2:4], ["player", "player_limit"], tag + "nobody has looked since it was closed: still theirs")
+        for k in ("never", "only_fps"):
+            eq(s[k], [["player", "player_limit"], False, None], tag + k + ": Steam's slider moved by the player, and then taken off")
+            eq(s[k + "_said"], [["in_profile", w]], tag + "said for what it is: in the game's own profile, in force or not")
+        eq(s["everybodys"], [["profile", None], True, None], tag + "moved for every game, it isn't this one's")
+        f = res["block04"]["launch"]
+        eq((f["before"], f["refused"], f["written"]), ([22, None, 22],) * 3, tag + "SweetSpot's own there, another order waits: it's that one till it's over, refused in between or not")
+        eq((f["list"], f["done"], f["list_after"], f["other_look"]), (None, True, None, None), tag + "and nobody calls it the player's meanwhile")
+        eq(f["seen"], [22, None, "estimate", None, True, False], tag)
+        eq((s["old_order"], s["profile_off"]), ([False, None], [None, None]), tag + "Steam's")
+        eq(f["over_goal"], [17, None], tag + "the target they asked for is the game's, at any priority")
+        eq((s["off_helper"], s["off_steam"]), ([w, None, ["watts"]], [None, None, []]), tag + "only what was in Steam's profile goes with it")
+        eq(f["over"], [[17, None], [17, None], [None, "theirs"]], tag + "the player's Auto-TDP, moved by them")
+        eq(s["all_off"], [[w, None, "profile", None, False, True], None, True, True], tag + "the game's own profile turned off: nothing in it is in force, and SweetSpot's goes in a new one")
+        eq(s["trial"], [True, None, w], tag + "what a comparison left there is its own")
+        eq(f["writing"], [22, None, 22], tag + "not ended by its own value while it's being written")
+        for k in ("before", "while_away", "from_main", "taken_off"):
+            eq(s[k], [False, "player_limit", None], tag + k + ": found there, and not written over")
+        eq((s["was_ours"], s["was"]), (12, None), tag + "what SweetSpot had in a profile that's turned off is remembered; the player's, not as its own")
+        eq(s["mixed"], [["fps", "watts"], False, ["fps"], True, "player_limit", True, ["graphics"]],
+           tag + "power that isn't known to be SweetSpot's holds only the power: the FPS limit is written and the graphics are offered")
+        for k in ("before_shared", "nothing", "back_with_ours", "confirmed_ours"):
+            eq(s[k], [True, None, w], tag + k)
+        eq(list(s["fps_after"]), ["fps"], tag + "an FPS limit doesn't take the player's watts away")
+
+
+@test
+def nothing_of_one_scenario_happens_in_the_next():
+    for (dev, var), res in [*R.items(), (("rog_ally_x", "no boottime"), NO_BOOT)]:
+        eq(res["stray"], [], f"{dev}/{var}: left running, or failed on its own")
+
+
+@test
+def a_launch_says_how_the_game_is_once():
+    for (dev, var), res in R.items():
+        got = {k: [n, [x[1] for x in v]] for k, (n, v) in res["launches"].items()}
+        eq(got, {"once": [1, ["status"]], "closed": [1, []], "again": [2, ["status"]], "both": [2, ["status"]]}, f"{dev}/{var}")
+
+
+@test
+def one_look_for_what_is_evaluated_and_written():
+    for (dev, var), res in R.items():
+        k, tag = res["block04"]["look"], f"{dev}/{var} "
+        eq({(p[0], p[2]) for p in k["places"]}, {("own", 13), ("external", 17)}, tag + f"readings that change by turns: {k['places']}")
+        eq(k["queue"], [True, True, []], tag + "every two failed readings, together or apart: written once as accepted, never lost")
+        eq(k["changed"], [], tag)
 
 
 @test
