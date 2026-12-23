@@ -15,7 +15,7 @@ OPEN = ("accepted", "applied")
 IDLE_S = 14 * 24 * 3600  # with no comparable progress
 LAST = 20  # of what was left out, why
 FIELDS = ("build", "goal", "target", "fps_limit", "plugged", "power_source", "power_limit", "graphics_state", "device", "screen", "size", "version", "frame_generation")
-ENDS = ("concluded", "three_each", "idle", "no_reference", "stopped", "edited", "another_version")
+ENDS = ("concluded", "three_each", "idle", "no_reference", "stopped", "edited", "another_version", "damaged")
 FIXED = ("v", "id", "exp", "reference", "prints", "whole", "moves", "context")  # never changes from the offer on
 
 
@@ -92,7 +92,8 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
     x["known"] = [sorted(set().union(*(identity.names(history[n]) for n in g))) for g in identity.observations(history)]
     fit = [_with_scene(history[n], None) for n in identity.proving(history)]
     x["sides"][0] = copy.deepcopy([r for r in fit if _why_not(x, r, 0) is None][-gains.MOST:])
-    return {**x, "seal": _seal(x)}
+    x["seal"] = _seal(x)
+    return x if read(x) else None  # (what couldn't be read back would hold learning for nothing)
 
 
 def holds_learning(x: dict | None) -> bool:
@@ -132,7 +133,7 @@ def withdraw(x: dict) -> dict | None:
 def may_apply(x: dict, now: float) -> bool:
     """The reference has the sessions it needs: the change can be offered to be applied now. To be asked before writing it, and all
     that's noted is looked at again."""
-    if read(x) is None:
+    if (read(x) or {}).get("state") != x["state"]:
         return False
     x = tick(x, now)
     return x["state"] == "accepted" and not x["paused"] and len(x["sides"][0]) >= gains.NEED
@@ -306,7 +307,7 @@ def _one_change(d: dict) -> bool:
     keys = exp["keys"]
     return d["seal"] == _seal(d) and len(set(keys)) == len(keys) and exp["key"] in keys and set(ref) == set(keys) and [m["key"] for m in d["moves"]] == keys and exp["dir"] in ("up", "down") \
         and all(same(ref[k], exp["from"]) and same(m["from"], ref[k]) and same(m["to"], exp["to"]) and same(exp["values"][k], exp["to"]) for k, m in zip(keys, d["moves"])) \
-        and not same(exp["from"], exp["to"]) and _sound(d["whole"], d["moves"]) and d["prints"][0] != d["prints"][1] \
+        and not same(exp["from"], exp["to"]) and d["prints"][0] != d["prints"][1] \
         and exp["config"] == gains.fingerprint(exp["values"]) and exp["reference"] == gains.fingerprint({**exp["values"], **ref})
 
 
@@ -330,6 +331,8 @@ def _where_it_is(d: dict) -> bool:
     if state in OPEN:
         return (state == "applied" or not b) and d["gone"] < IDLE_S and _settle(d)["state"] == state
     why, there = end["why"], end["applied"]
+    if why == "damaged":
+        return there and not (a or b or d["before"] or d["known"] or d["place"] or d["paused"] or end["result"] or end["hint"])
     fits = {"concluded": there and _settle({**d, "state": "applied"})["end"]["why"] == "concluded" if why == "concluded" else True, "three_each": there and len(a) == len(b) == gains.MOST,
             "no_reference": there and len(a) < gains.NEED, "idle": d["gone"] >= IDLE_S, "edited": bool(d["edited"])}
     return fits.get(why, True) and (there or not b) and d["paused"] is None and _text({"result": end["result"], "hint": end["hint"]}) == _text(dict(zip(("result", "hint"), _judge(d, why))))
@@ -339,11 +342,34 @@ def _text(v) -> str:
     return json.dumps(v, sort_keys=True)
 
 
+def _way_back(d: dict) -> dict | None:
+    """What's left of a note with something in it that doesn't hold, or that today's rules judge in another way, when the change is in the
+    file: it's over, with nothing concluded, but the last valid state is as it was noted, and going back can still be offered."""
+    end = d.get("end") if isinstance(d.get("end"), dict) else {}
+    if d["state"] != "applied" and not (d["state"] == "ended" and end.get("applied") is True):
+        return None
+    keys, was = d["exp"]["keys"], d.get("edited")
+    known = _all(was, str) and set(was) <= set(keys)  # (if it can't be told what was edited, all of it may have been)
+    y = {**{k: d[k] for k in (*FIXED, "seal")}, "state": "ended", "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": 0,
+         "edited": sorted(set(was if known else keys)), "end": {"why": "damaged", "applied": True, "result": None, "hint": None}}
+    return copy.deepcopy(y) if _shaped(y) and _one_change(y) and _where_it_is(y) else None
+
+
+def _try(f, d) -> bool | dict | None:
+    try:
+        return f(d)
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError, OverflowError):
+        return None
+
+
 def read(d) -> dict | None:
     """What was noted, if it can be gone on with: another shape, damaged, or with parts that don't agree, and it's as if there were none.
     Nothing it says is taken for good: its sessions are judged again, and so is what was concluded from them. A damaged one may never hold
-    learning, let a change be applied, nor offer going back to what never was."""
-    try:
-        return copy.deepcopy(d) if isinstance(d, dict) and _shaped(d) and _one_change(d) and _backed(d) and _where_it_is(d) else None
-    except (KeyError, TypeError, IndexError, AttributeError, ValueError, OverflowError):
+    learning, let a change be applied, nor offer going back to what never was. If the change was applied and what it was is still told
+    for sure, only that is left, ended ("damaged"): the way back isn't lost with the rest."""
+    if not isinstance(d, dict):
         return None
+    over = isinstance(d.get("end"), dict) and d["end"].get("why") == "damaged"
+    if _try(lambda d: _shaped(d) and _one_change(d) and _where_it_is(d) and (over or _sound(d["whole"], d["moves"]) and _backed(d)), d):
+        return copy.deepcopy(d)
+    return _try(_way_back, d)
