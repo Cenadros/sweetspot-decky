@@ -93,8 +93,7 @@ def proving(rows: list) -> list:
     either. Of one saved twice, the one that says more."""
     out = []
     for g in observations(rows):
-        parts = {(i.get("part") or 1) if isinstance(i := rows[n].get("id"), dict) else None for n in g} - {None}
-        if len(parts) <= 1 and all(whole(rows[n]) for n in g):
+        if all(whole(rows[n]) for n in g):
             out.append(max(g, key=lambda n: (sum(v is not None for v in rows[n].values()), -n)))
     return sorted(out)
 
