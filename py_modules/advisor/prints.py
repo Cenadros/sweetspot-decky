@@ -202,7 +202,11 @@ def steps(look: dict, io: dict, rows: list, values: dict) -> dict:
 
 def _steps(look: dict, io: dict, rows: list, values: dict) -> dict:
     out: dict = {}
-    look = {**look, "mirrors": {**(look.get("mirrors") or {}), **{r["key"]: list(r["also"]) for r in rows if r.get("also")}}}
+    # all that's known to go together, by the files and by every row, one that comes twice too: none takes another's place
+    mirrors = {k: set(also) for k, also in (look.get("mirrors") or {}).items()}
+    for r in rows:
+        mirrors.setdefault(r["key"], set()).update(r.get("also") or ())
+    look = {**look, "mirrors": {k: sorted(also) for k, also in mirrors.items()}}
     if any(e["key"] in values and (v is None or not _alike(v, values[e["key"]])) for e, v in _read(look, io, _texts(look))):
         return out  # they aren't the file's any more
     here = [now(look, io)["print"], written(look, io)]

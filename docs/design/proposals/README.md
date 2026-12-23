@@ -115,6 +115,11 @@ doesn't set by itself. It's an identity, not a meaning: `0.50` and `0.5` are one
 - **Sessions from before stay as they are.** Their print isn't touched nor worked out again, and it's the same function (`identity.classic`).
 - **How it is now is never taken from how it was**: `context` takes what's noted at the moment and `now`'s print, and refuses a session.
 
+**With real prints, no graphics are proposed without the print they'd have**, one that isn't the one there is: not today's step, a test, a way back, what's
+said to be there once a test is stopped, nor what the player asks for (`print_unknown`). Going back from a test isn't one of them: what it was is in its
+note, and it goes on being offered. All that goes together is put together first, from the files' side and from every row, and through one another: a
+change that leaves one out has no print.
+
 There's no print, and it says why, when: a value can't be read; the change is none, or isn't from the value there is; a key isn't written by
 the priority, is the game's, was set by the player or captured; the same key is in another file and it isn't said, or only one of them moves; a mirror is left
 out, or they don't agree; two of its paths may be one file (a linked folder: each would be written from its own copy); Optimize would write something else too; its writer can't, or what it wrote isn't read again.
@@ -136,5 +141,5 @@ it out. A file that can't be interpreted (`opaque`) has no print there'd be. `ex
 - **Seen on the way, in the plugin as it is**: with a priority that writes one file by two paths, one of them through a linked folder,
   `_apply_graphics` works out each path's text apart, and what the first one wrote is undone by the second. No two paths of the bundled profiles end in one file name.
 - And `_apply_tune` moves Unreal's second place by its label, also when it's that one the player set. `after` abstains there (`mirror_left_out`).
-- A mirror the game's menu hides, that the player didn't set: the selector leaves it out of today's step and `_apply_tune` doesn't, so there's no
-  print for that half and it isn't offered (`print_unknown`). Which of the two is right has to be settled before connecting it.
+- A mirror the game's menu hides, that the player didn't set: the selector would leave it out of today's step and `_apply_tune` doesn't, so that
+  step isn't offered (`mirror_hidden`), and the next setting is looked at. Which of the two is right has to be settled before connecting it.

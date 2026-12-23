@@ -102,8 +102,15 @@ def another_step_of_the_same_setting_is_only_todays():
     eq(says(choose(rows, game(rows, low))), ("today", {R: "1", R2: "1"}))
     # what the player set stays, by itself or as part of the pair, and what the menu hides too
     for k in ("fixed", "hidden"):
-        eq(says(choose(rows, game(rows, low, **{k: [R2]}))), ("test", {T: "1"}), "no test of half a pair, and another setting that can be tried comes before today's half")
-        eq(says(choose(rows, game(rows, low, **{k: [R2, T]}))), ("today", {R: "1"}), "today's own values: the one they set isn't in it")
+        if k == "fixed":
+            eq(says(choose(rows, game(rows, low, fixed=[R2]))), ("test", {T: "1"}), "no test of half a pair, and another setting that can be tried comes before today's half")
+            eq(says(choose(rows, game(rows, low, fixed=[R2, T]))), ("today", {R: "1"}), "today's own values: the one they set isn't in it")
+        else:
+            # hidden and not set by them, the plugin would write it all the same: that change isn't told by halves
+            o = choose(rows, game(rows, low, hidden=[R2]))
+            eq([says(o), o["passed"][0]], [("today", {T: "0"}), {"source": "today", "key": R, "dir": "down", "why": "mirror_hidden"}])
+            eq([choose(rows, game(rows, low, hidden=[R2, T]))[q] for q in ("proposal", "why")], [None, "nothing_left"])
+            eq(says(choose(rows, game(rows, low, hidden=[R2, T], fixed=[R2]))), ("today", {R: "1"}), "hidden, and set by them: it's left alone")
         o = choose(rows, game(rows, low, **{k: [R, R2]}))
         eq([says(o), o["why"]], [("today", {T: "0"}), None])
         rows3 = gpu(base=30)
@@ -330,6 +337,52 @@ def nobody_skips_how_it_is_now():
     o = choose(been + rows, game(rows, print="by-file", prints={**there, G.fingerprint({**TOP, R: "2", R2: "2"}): ["by-file-3"]}))
     eq([says(o), o["passed"][0]], [("test", {R: "2", R2: "2"}), {"source": "today", "key": S, "dir": "down", "why": "been_there"}], "and its graphics are known by the real print")
     eq(choose(rows, game(rows, print="another"))["why"], "graphics_differ")
+
+
+@test
+def no_real_graphics_without_knowing_how_they_would_be_left():
+    """With the files' own prints, whoever proposes it: today's step, a test, a way back, a notice or what the player asks for."""
+    def real(rows, prints, values=TOP, **k):
+        g = game(rows, values, **k)
+        return {**g, "print": g["context"][evidence.WATTS + 2], "prints": prints}
+    fp = lambda **v: G.fingerprint({**TOP, **v})  # noqa: E731
+    pair, shadows = {**TOP, R: "2", R2: "2"}, {**TOP, S: "2"}
+    now = G.fingerprint(TOP)
+    bad = ({}, None, 3, {G.fingerprint(pair): []}, {G.fingerprint(pair): None}, {G.fingerprint(pair): "abc"}, {G.fingerprint(pair): [3, ""]}, {G.fingerprint(pair): [now]}, {fp(**{R: "2"}): ["half"]})
+    asks = {"kind": "gfx", "key": R, "dir": "down"}
+    for rows in (power(), gpu()):
+        for prints in bad:
+            for hidden in ([], [R2]):
+                g = real(rows, prints, limits={"last_raised": R}, hidden=hidden)
+                for k in (*ROUTES, {"asked": asks}):
+                    o = choose(rows, g, **k)
+                    assert (o["proposal"] or {}).get("kind") != "gfx", (prints, hidden, k, o)
+                    eq([n for n in o["notices"] if n["kind"] == "recover"], [], "nor is it said to be there for later")
+                eq([n["kind"] for n in choose(rows, g, test=tested()[2])["notices"]], ["short"])
+        # with it, all of them
+        good = {G.fingerprint(pair): ["pair"], G.fingerprint(shadows): ["shadows"]}
+        g = real(rows, good, limits={"last_raised": R})
+        o = choose(rows, g)
+        eq([says(o), o["proposal"]["back"]], [("today", {R: "2", R2: "2"}), True])
+        eq(says(choose(rows, real(rows, good), asked=asks)), ("test", {R: "2", R2: "2"}))
+        eq(choose(rows, g, test=tested()[2])["notices"][1]["proposal"]["moves"], {R: "2", R2: "2"})
+        # its hidden mirror, though it had been foretold
+        for prints in (good, {**good, fp(**{R: "2"}): ["half"]}):
+            o = choose(rows, real(rows, prints, limits={"last_raised": R}, hidden=[R2]))
+            assert R not in ((o["proposal"] or {}).get("moves") or {}), o
+            eq(o["passed"][0]["why"], "mirror_hidden")
+        o = choose(rows, real(rows, {**good, fp(**{R: "2"}): ["half"]}, limits={"last_raised": R}, fixed=[R2]))
+        eq(says(o), ("today", {R: "2"}), "set by them: today's learning leaves it")
+    # told by their prints alone, without the one there is: neither
+    rows = gpu()
+    eq(choose(rows, {**game(rows), "prints": {}})["proposal"], None)
+    # going back from a test isn't a proposal: what it was is noted, and it stays
+    rows, _, x = tested(True)
+    at = gpu(values=shadows)
+    for prints in ({}, None):
+        g = {**game(at, shadows), "print": G.fingerprint(shadows), "prints": prints}
+        eq(choose(rows + at, g, test=x)["exits"], [{"do": "stop"}, {"do": "stop_and_back", "values": {S: "3"}}])
+        eq([q["do"] for q in choose(rows + at, g, test=X.stop(x))["undecided"]], ["back", "mine"])
 
 
 @test

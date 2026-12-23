@@ -400,6 +400,41 @@ def every_step_that_may_be_proposed():
     eq(len(P.steps(g.look(), IO, ROWS, {R: "2"})), 1, "only how it is: its pair isn't among them")
 
 
+@test
+def all_that_goes_together_is_put_together():
+    """What the files' side knows and what each row says, a row that comes twice too: none takes another's place."""
+    es = [entry(S, "3"), entry(R, "3"), entry(C, "3"), entry(V, "true")]
+    values = {S: "3", R: "3", C: "3", V: "true"}
+    pair, alone = G.fingerprint({**values, R: "2", C: "2"}), G.fingerprint({**values, S: "2"})
+    g = Game({"a.ini": INI}, es)
+    row = {r["key"]: r for r in ROWS}
+    none, both = [False, False], [move(R, "3", "2"), move(C, "3", "2")]
+
+    def there(rows, **look):
+        got = P.steps({**g.look(), **look}, IO, rows, values)
+        return [pair in got, alone in got]
+    eq(there(ROWS), [True, True])
+    # one more that goes with it, by the files, whoever says it and through another
+    for mirrors in ({R: [C, S]}, {R: [S]}, {S: [R]}, {C: [S]}, {S: [C]}, {S: ["Video/Gone"], C: [S]}):
+        eq(there(ROWS, mirrors=mirrors), none, str(mirrors))
+    for mirrors in ({R: [C, S]}, {R: [C], C: [S]}, {S: [C], C: [R]}):
+        eq(P.after({**g.look(), "mirrors": mirrors}, IO, both)["why"], "mirror_left_out")
+    # through one the player set: it's left where it is, and what's beyond it still goes along
+    half = G.fingerprint({**values, R: "2"})
+    eq([half in P.steps({**g.look(), "fixed": [C], "mirrors": more}, IO, ROWS, values) for more in ({}, {C: [S]})], [True, False])
+    # by a row that comes twice, in any order, and by another's
+    more = {**row[R], "also": [S]}
+    for rows in ([*ROWS, more], [more, *ROWS], [row[S], more, row[R]], [*ROWS, {**row[S], "also": [C]}], [*ROWS, {**row[R], "also": [C, S]}]):
+        three = G.fingerprint({**values, R: "2", C: "2", S: "2"})
+        got = P.steps(g.look(), IO, rows, values)
+        eq([pair in got, alone in got, three in got], [*none, rows[-1].get("also") == [C, S]], str(rows)[:120])
+    # said twice the same, nothing changes
+    eq(there([*ROWS, row[R], {**row[R], "also": []}], mirrors={C: [R]}), [True, True])
+    # all three together, and as they come out of the real one
+    p = P.steps({**g.look(), "mirrors": {C: [S]}}, IO, [{**row[R], "also": [C, S]}], values)[G.fingerprint({**values, R: "2", C: "2", S: "2"})][0]
+    eq(p, same_as_main(g, [*both, move(S, "3", "2")]))
+
+
 def at_the_moment(**k):
     return {"goal": "calidad", "target": 60, "fps_limit": {"value": None}, "plugged": False, "power": {"source": "steam", "limit": 15, "auto": False}, "where": {"device": "rog_ally_x", "screen": "own", "size": [1920, 1080]}, "version": "7", **k}
 
