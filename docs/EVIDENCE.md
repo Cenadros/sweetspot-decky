@@ -135,7 +135,7 @@ that way; going back finds what was measured.
 
 | | Where from | Not known |
 |---|---|---|
-| Version | Steam's build; for a non-Steam game, its program's size and date | no proof |
+| Version | Steam's build; for a non-Steam game, the size and date of the program it opens (a launcher's, if it opens one: an update of the game inside isn't noticed) | no proof |
 | Console | the device's model | always known (`generic` for any unknown one) |
 | Screen | whether one is connected outside | no proof |
 | Resolution | the game's settings, when they say it by a known name and once | goes only with others not known: see below |
@@ -144,6 +144,10 @@ that way; going back finds what was measured.
 - **A resolution nobody can read** is the usual case. Asking for it would leave most games with nothing ever verified, so it
   counts as "not known", which matches no known one. The graphics' fingerprint covers the settings SweetSpot reads.
 - Docking half way makes a session of neither screen: it's history.
+- A game with no power limit of its own goes by the watts in force as it was played: the last ones this way.
+- **What's recommended is one for both screens**; what's found out about it (settled, what limits it, steps that didn't hold)
+  is kept for each. Whether each screen should have its own recommendation is the owner's to decide.
+- Sessions go in the order they were played, whatever the clock said.
 - **`evidence.json`** (`proofs.py`, `"_v": 1`) keeps what was measured by the way it was played: the last six sessions, the
   counts and the best result of each way, up to 40 ways a game. `sessions.json` holds the last 30 of a game whatever they
   were at, so playing at another priority used to push the proof out. It holds no paths, names or text.

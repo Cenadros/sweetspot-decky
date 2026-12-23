@@ -490,7 +490,7 @@ def fps_target_per_game_and_stops():
     main.TUNE_FILE.write_text(main.json.dumps({"7": {"equilibrado@60": {"watts": 20, "gfx": {"a": "1"}},
                                                      "equilibrado@40": {"cpu_limited": {"label": "x"}}}}))
     main._update_tune(7, "equilibrado", lambda gt: gt.update(settled=True))
-    eq(main._load_tune()["7"]["equilibrado@45"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
+    eq(main._load_tune()["7"]["equilibrado@=45"].get("gfx"), {"a": "1"}, "a new stop starts from what it inherits")
     main._set_last(7, fps_target=None, targets={"calidad": 50}, goal_key="calidad")
     eq(main._game_fps(7, "calidad"), 50, "an old per-goal target becomes the game's")
     eq((main._game_fps(7, "bateria"), main._get_last(7).get("targets")), (50, {}), "once, for every priority")
@@ -506,6 +506,22 @@ def fps_target_per_game_and_stops():
     eq(got, {"inherited": True, "watts": main._scale_watts(20, 60, 46)}, "an estimate and no more")
     main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=17), 46)
     eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [17, 20], "each its own")
+    # from before block 03: what was learned from 46 to 60 was one. Used by each of them, until it learns its own, and no more
+    kept = main.TUNE_FILE.read_text()
+    old = {"watts": 14, "raised": ["a"], "gfx": {"a": "2"}, "settled": True, "cpu_limited": {"label": "x"}, "floor": 14, "votes": [1],
+           "check": {"target": 46}}
+    main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": old}}))
+    want = {"inherited": True, "watts": 14, "raised": ["a"], "gfx": {"a": "2"}}
+    eq([main._tune_get(9, "equilibrado", x) for x in (46, 60)], [want, want], "no mark, check nor vote of the other's")
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=18), 60)
+    eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [14, 18], "60 learning its own changes nothing at 46")
+    eq(main.json.loads(main.TUNE_FILE.read_text())["9"]["equilibrado@60"], old, "and an older SweetSpot finds what it left")
+    # one still on offer: it goes on being so where it was offered; elsewhere, what there was before it
+    offer = {"watts": 13, "new": ["watts"], "dir": "down", "lowered": [15], "spent": "watts",
+             "unspent": {"as": ["1", "equilibrado", 46, 46, False, "steam", 15, "confirmed", "abc", None], "was": {"watts": 15}}}
+    main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": offer}}))
+    eq([main._tune_get(9, "equilibrado", x) for x in (46, 60)], [{"inherited": True, **offer}, {"inherited": True, "watts": 15}])
+    main.TUNE_FILE.write_text(kept)
     # learned on another console
     main._update_tune(9, "equilibrado", lambda gt: gt.update(place=["another", "own", None]), 60)
     eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [17, None])

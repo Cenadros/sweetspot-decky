@@ -1029,6 +1029,10 @@ def a_verification_is_tied_to_all_it_was_measured_with():
         eq(b["docked"], [["screen"], "unknown", True, "changed:where", "meets"], tag + "docked half way: of neither screen, and no proof against")
         eq(b["pushed_out"], "meets", tag + "thirty sessions at another priority don't take the proof with them")
         eq(b["private"], [], tag)
+        eq(b["free"], ["meets", None, "meets", "meets", None], tag + "with no limit of its own: the watts it was last played with that way")
+        eq([x[1] for x in b["by_turns"]], [11, None, 11, 11], tag + "what was found out on a screen stays for it")
+        assert b["by_turns"][-1][2], tag + f"playing on two screens by turns still learns: {b['by_turns']}"
+        eq(b["first_version"], [11, None], tag + "a version not known before isn't an update")
 
 
 @test
@@ -1042,6 +1046,7 @@ def evidence_survives_what_happens_to_files():
         eq((u["cut_evidence"], u["cut_sessions"]), ([True, 1, "meets"], [True, 0, "meets"]), tag + "a write that fails leaves what there was")
         eq(u["history"], [[True], 1, "meets"], tag + "a damaged history is kept whole aside")
         eq(b["before"], [None, True, 1, True], tag + "from before block 03: history, not proof; and the player's own values stay")
+        eq(b["custody"], [['{"7": [1]}', ['{"8": [']], ['{"_v": 99, "7": 5}', []]], tag + "a shortcut's data coming back: the same rules")
         eq(b["brought"], [None, None, True], tag + "learned on another console")
         eq(b["size"], [None, None, [1280, 720], None], tag + "a resolution said once, or not known")
 

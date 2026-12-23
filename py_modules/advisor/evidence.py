@@ -263,7 +263,7 @@ def perf_block(rec: dict) -> str | None:
     return "changed:" + ",".join(ch) if ch else None
 
 
-PLUG = 4  # where same_config says whether it was plugged in
+PLUG, WATTS = 4, 6  # where same_config says whether it was plugged in, and the power limit
 
 
 def place(rec: dict) -> list | None:

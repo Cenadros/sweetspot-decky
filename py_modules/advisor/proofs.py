@@ -4,7 +4,9 @@ sessions.json is a game's history, the last 30 whatever they were played at: eno
 proof of this one out. Here each way of playing keeps its own:
 
     {"_v": 1, "<app id>": {"<way>": {"as": evidence.same_config, "n": …, "met": …, "below": …, "unstable": …,
-                                     "first": …, "last": …, "best": sample, "samples": [the last KEEP]}}}
+                                     "first": …, "last": …, "best": sample, "q": …, "samples": [the last KEEP]}}}
+
+"q" numbers a game's sessions as they were filed: the clock can be wrong or go back, the order they were played in can't.
 
 A family is the game's version, console, screen, resolution, charger, priority and exact FPS; a candidate, its graphics and
 limits. "as" holds both, so a proof stands only for the very same way: any of it changing starts another, and going back
@@ -68,27 +70,29 @@ def _better(a: dict, b: dict | None) -> bool:
 
 
 def add(d: dict, appid: int, rec: dict) -> bool:
-    """Files a session, once (adding it again changes nothing). → whether it did."""
+    """Files the session just played, once. → whether it did."""
     cfg = fits(rec)
     if cfg is None:
         return False
-    ways = d.setdefault(str(int(appid)), {})
+    if not isinstance(d.get(str(int(appid))), dict):
+        d[str(int(appid))] = {}
+    ways = d[str(int(appid))]
     e = ways.get(way(cfg))
     if not isinstance(e, dict) or e.get("algo") != ALGO:
         e = {"as": cfg, "algo": ALGO, "family": family(rec), "n": 0, "met": 0, "below": 0, "unstable": 0, "reached": 0,
              "first": rec.get("at"), "best": None, "samples": []}
     s = sample(rec)
-    kept = e["samples"]
-    if any(x.get("sid") == s["sid"] for x in kept) or (len(kept) >= KEEP and str(s["at"]) < str(kept[0].get("at"))):
-        return False  # there already, or older than all that's kept: it was counted when it was new
+    if any(x.get("sid") == s["sid"] for x in e["samples"]):
+        return False
+    s["q"] = e["q"] = 1 + max((x.get("q") or 0 for x in ways.values() if isinstance(x, dict)), default=0)
     e["n"] += 1
     e[s["perf"]["state"]] = e.get(s["perf"]["state"], 0) + 1
-    e["last"] = max(str(e.get("last") or ""), str(s["at"]))
-    e["samples"] = sorted([*kept, s], key=lambda x: str(x.get("at")))[-KEEP:]
+    e["last"] = s["at"]
+    e["samples"] = [*e["samples"], s][-KEEP:]
     if _better(s, e["best"]):
         e["best"] = s
     ways[way(cfg)] = e
-    for k in sorted(ways, key=lambda k: str((ways[k] or {}).get("last") if isinstance(ways[k], dict) else ""))[:-WAYS]:
+    for k in sorted(ways, key=lambda k: ways[k].get("q") or 0 if isinstance(ways[k], dict) else -1)[:-WAYS]:
         del ways[k]
     return True
 
@@ -107,14 +111,16 @@ def rebuild(sessions: dict) -> dict:
     return d
 
 
-def like(d: dict, appid: int, now: list | None, plug: int) -> list:
-    """The samples of the ways that are now's but for the charger (now: same_config with plug=False; plug: where in it the
-    charger goes), as [(way's own "as", sample)], oldest first."""
-    if now is None:
+def alike(cfg, now: list, free: list) -> bool:
+    """The same way of playing, but for what's in the free places (evidence.PLUG, WATTS)."""
+    return isinstance(cfg, list) and len(cfg) == len(now) and all(a == b for i, (a, b) in enumerate(zip(cfg, now)) if i not in free)
+
+
+def like(d: dict, appid: int, now: list | None, free: list) -> list:
+    """The samples of the ways that are alike now (a same_config), as [(the way's own "as", sample)], as they were played."""
+    ways = d.get(str(int(appid)))
+    if now is None or not isinstance(ways, dict):
         return []
-    out = []
-    for e in (d.get(str(int(appid))) or {}).values():
-        cfg = e.get("as") if isinstance(e, dict) and e.get("algo") == ALGO else None
-        if isinstance(cfg, list) and len(cfg) == len(now) and [*cfg[:plug], None, *cfg[plug + 1:]] == now:
-            out += [(cfg, s) for s in e.get("samples") or [] if isinstance(s, dict) and performance.verdict(s)["state"] != "unknown"]
-    return sorted(out, key=lambda x: str(x[1].get("at")))
+    out = [(e["as"], s) for e in ways.values() if isinstance(e, dict) and e.get("algo") == ALGO and alike(e.get("as"), now, free)
+           for s in e.get("samples") or [] if isinstance(s, dict) and performance.verdict(s)["state"] != "unknown"]
+    return sorted(out, key=lambda x: x[1].get("q") or 0)

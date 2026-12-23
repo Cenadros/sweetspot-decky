@@ -2120,11 +2120,11 @@ async def block03(p, FILES):
         m.EVIDENCE.unlink(missing_ok=True)
         m._update_tune(a, goal, lambda g: g.clear(), tg)
 
-    async def play(n=1, fps=1.0, change=None):
+    async def play(n=1, fps=1.0, change=None, gpu=95):
         for _ in range(n):
             count[0] += 1
             t_ = m._game_fps(a, m._game_goal(a))
-            fake_session(p, a, round(t_ * fps, 1), round(t_ * fps * 0.96, 1), 95, 14 - count[0] * 0.1, plugged=now["plug"])
+            fake_session(p, a, round(t_ * fps, 1), round(t_ * fps * 0.96, 1), gpu, 14 - count[0] * 0.1, plugged=now["plug"])
             if change:
                 change()
             rec = await close(p, a)
@@ -2228,6 +2228,66 @@ async def block03(p, FILES):
         await play()
         out["before"] += [len(m._sessions_all()[str(a)]) - len(d[str(a)]), m._load_overrides(a) == mine]
         await p.clear_overrides(a, goal)
+        # no power limit of its own: the watts in force as it was last played this way, history or not, docked or not
+        wipe()
+        now["limit"], real_power = None, p._power_read
+        try:
+            p._power_read = lambda: {"current": now["watts"]}
+            now["watts"] = 15
+            await play(2)
+            U = out["free"] = [await says()]
+            now.update(watts=25, screen="external")
+            await play()
+            U.append(await says())
+            now.update(watts=15, screen="own")
+            U.append(await says())
+            d = json.loads(m.SESSIONS.read_text())
+            d[str(a)] = [{"goal": "calidad", "target": 60, "min": 12, "fps": 60, "at": f"2026-12-22 10:{n:02d}"} for n in range(30)]
+            m.SESSIONS.write_text(json.dumps(d))
+            U.append(await says())
+            now["watts"] = 9
+            await play()
+            U.append(await says())
+        finally:
+            p._power_read = real_power
+            now.update(limit=15)
+        # room to spare, on one screen and the other by turns: each one's sessions count, and what was found out stays
+        wipe()
+        m._update_tune(a, goal, lambda g: g.update(floor=11, place=[m.device.detect()["id"], "own", None], build="1"), tg)
+        seen = []
+        for n in range(4):
+            now["screen"] = ("own", "external")[n % 2]
+            await play(gpu=60)
+            t_ = m._tune_get(a, goal, tg)
+            seen.append([len(t_.get("votes") or []), t_.get("floor"), t_.get("watts")])
+        out["by_turns"] = seen
+        now["screen"] = "own"
+        # a shortcut's program not known before isn't an update; a real one is
+        kept_ = []
+        for b_ in ("1", "2"):
+            wipe()
+            m._update_tune(a, goal, lambda g: g.update(floor=11, **({"build": "1"} if b_ == "2" else {})), tg)
+            now["build"] = b_
+            await play()
+            kept_.append(m._tune_get(a, goal, tg).get("floor"))
+        now["build"] = "1"
+        out["first_version"] = kept_
+        # a shortcut's data brought back into a damaged file, and into a newer one's
+        box = m.EVIDENCE.parent / "box03"
+        def bring(text, name):
+            (box / "shared").mkdir(parents=True, exist_ok=True)
+            (box / "shared" / name).write_text("[1]")
+            path = m.EVIDENCE.parent / name
+            path.write_text(text)
+            m.custody.bring_back(7, box, {}, [path], box / "none")
+            aside = list(path.parent.glob(name + ".damaged-*"))
+            r = [path.read_text(), [x.read_text() for x in aside]]
+            for x in aside:
+                x.unlink()
+            path.unlink()
+            return r
+        out["custody"] = [bring('{"8": [', "made_up.json"), bring('{"_v": 99, "7": 5}', "made_up.json")]
+        shutil.rmtree(box)
         # what the file says of the player: nothing but fingerprints
         out["private"] = [x for x in (str(m.HOME), str(m.STEAM), "Users", "steamuser", ".json") if x in json.dumps(one)]
         # another console's: brought over with the settings, it isn't this one's

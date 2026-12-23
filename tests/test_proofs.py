@@ -30,7 +30,7 @@ def rec(n=1, state="met", w=12.0, build="1", **ctx):
 
 def stood(d, r, appid=7):
     """What evidence.json says of playing it as in r, now."""
-    got = P.like(d, appid, E.same_config(r, plug=False), E.PLUG)
+    got = P.like(d, appid, E.same_config(r, plug=False), [E.PLUG])
     return performance.goal([performance.verdict(s) for cfg, s in got if cfg == got[-1][0]])[0] if got else None
 
 
@@ -79,8 +79,7 @@ def once_each_bounded_and_with_its_best():
     for n in range(1, 21):
         P.add(d, 7, rec(n, w=10.0 if n == 2 else 9.0 if n == 3 else 12.0, state="unstable" if n == 3 else "met"))
     before = json.dumps(d)
-    for n in range(1, 21):
-        eq(P.add(d, 7, rec(n)) and n, False, "adding it again")
+    eq(P.add(d, 7, rec(20)), False, "adding it again")
     eq(json.dumps(d), before)
     (e,) = d["7"].values()
     eq((e["n"], e["met"], e["unstable"], len(e["samples"]), e["best"]["w"], e["best"]["at"]), (20, 19, 1, P.KEEP, 10.0, "2026-12-21 10:02"),
@@ -92,14 +91,23 @@ def once_each_bounded_and_with_its_best():
 
 
 @test
+def the_order_is_the_one_played_not_the_clocks():
+    d = P.empty()
+    for n in (50, 51, 52, 53, 54, 55):
+        P.add(d, 7, rec(n, "below"))
+    for n in (1, 2):  # the clock went back: a trip, a wrong one at boot
+        eq(P.add(d, 7, rec(n)), True)
+    eq(stood(d, rec()), "meets")
+
+
+@test
 def made_again_from_the_history():
     rows = [rec(1), rec(2), rec(3, where=None), None, "x", {"fps": 1}]
     a, b = P.rebuild({"7": rows, "x": rows, "8": None}), P.rebuild({"7": rows})
     eq((a, stood(a, rec())), (b, "meets"))
-    c = copy.deepcopy(a)
-    for r in rows:
-        P.add(c, 7, r)
-    eq(c, a, "twice is once")
+    eq([P.add(copy.deepcopy(a), 7, r) for r in rows], [False] * 6, "twice is once")
+    odd = {**P.empty(), "7": [], "8": {"x": None, "y": []}}
+    eq((P.add(odd, 7, rec()), P.add(odd, 8, rec()), stood({**P.empty(), "7": []}, rec())), (True, True, None), "another shape")
     eq([P.readable(x) for x in (a, {}, None, [], {"_v": P.V + 1})], [True, False, False, False, False])
     old = copy.deepcopy(a)
     next(iter(old["7"].values()))["algo"] = 0

@@ -343,9 +343,11 @@ were one). Learning (tune.json: learned watts and graphics, the check of the fir
 per priority and exact target, e.g. "equilibrado@46". A target learned for the first time starts from an estimate: the
 nearest one learned above it of the same priority (its graphics and, scaled, its watts), else the defaults. Nothing else
 comes along: no votes, no mark of what limits it, nothing settled. What was learned before block 03 under a stop goes on
-being used by the targets that used it, as an estimate, until each learns its own. The ladder (30 · 40 · 45 · 60 · 90 ·
+being used by the targets that used it, as an estimate, until each learns its own; it's never changed, so an older SweetSpot
+finds it as it left it. The ladder (30 · 40 · 45 · 60 · 90 ·
 120) is still what lower targets are offered from. The lab's old results and the battery hours are read as they were.
-An update of the game, another screen or resolution starts the learning over; another console's isn't used.
+An update of the game starts the learning over; sessions on another screen or resolution don't confirm each other, and
+another console's learning isn't used.
 
 **Starting watts.** The device's value for the priority (Steam Deck: 6 / 9 / 12 W; ROG Ally X: 12 / 18 / 22 W) is for
 its Auto target; another target scales the part above the device's lowest: W = lowest + (W₀ − lowest) × target /

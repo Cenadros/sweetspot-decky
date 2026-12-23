@@ -3280,12 +3280,11 @@ def _update_tune(appid: int, goal: str, fn, fps=None):
         goal = optimal.GOAL_OF_PRESET.get(goal, goal)
         exact = int(fps or _game_fps(appid, goal))
         game = d.setdefault(str(appid), {})
-        key = f"{goal}@{exact}"
-        if key not in game:
+        key = _tune_key(goal, exact)
+        if not isinstance(game.get(key), dict):
             game[key] = _tune_inherit(_ours(game), goal, exact)
         gt = game[key]
         gt.pop("inherited", None)
-        gt["fps"] = exact  # its own (one without it is from when 46 and 60 were kept together)
         out = fn(gt)
         _write_atomic(TUNE_FILE, json.dumps(d))
         return out
@@ -3432,14 +3431,20 @@ def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
     return int(max(lo, min(hi, round(v / step) * step)))
 
 
+def _tune_key(goal: str, fps: int) -> str:
+    """Where what's learned at an exact FPS target goes. "bateria@60", without the "=", is from before block 03: whatever was
+    learned from 46 to 60. It's only read, and stays for an older SweetSpot."""
+    return f"{goal}@={int(fps)}"
+
+
 def _stops(d: dict, goal: str) -> list:
-    """(stop, entry) of a goal's learned FPS stops, lowest first; unreadable keys skipped."""
+    """(FPS, entry) of what was learned for a goal, lowest first and an exact one before an old one; unreadable keys skipped."""
     out = []
     for k, v in d.items():
-        g, _, st = k.partition("@")
-        if g == goal and st.isdigit() and isinstance(v, dict):
-            out.append((int(st), v))
-    return sorted(out, key=lambda x: x[0])
+        g, _, at = k.partition("@")
+        if g == goal and at.removeprefix("=").isdigit() and isinstance(v, dict):
+            out.append((int(at.removeprefix("=")), not at.startswith("="), v))
+    return [(s, v) for s, _, v in sorted(out, key=lambda x: x[:2])]
 
 
 def _ours(game: dict) -> dict:
@@ -3453,9 +3458,17 @@ def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
     held more FPS holds this). Nothing found out there comes along: no votes, no mark of what limits it, nothing settled."""
     out = {"inherited": True}
     old = d.get(f"{goal}@{_fps_stop(stop)}")
-    if isinstance(old, dict) and "fps" not in old and _fps_stop(stop) != stop:
-        # from before block 03: 46 was learned as 60, and it can't be told at which of them. As it was being used, no more
-        return {**out, **{k: json.loads(json.dumps(old[k])) for k in ("gfx", "watts", "lowered", "spent", "build", "place") if old.get(k)}}
+    if isinstance(old, dict):  # as it was being used at this target, no more
+        out.update({k: json.loads(json.dumps(old[k])) for k in ("gfx", "watts", "lowered", "raised", "spent", "build", "place") if old.get(k)})
+        un = old.get("unspent") if old.get("new") else None
+        if un and (un.get("as") or [None] * 3)[2] != stop:
+            # offered at another target and never applied: what there was before it
+            for k in SPENDS:
+                out.pop(k, None)
+            out.update(json.loads(json.dumps({k: v for k, v in (un.get("was") or {}).items() if v})))
+        elif old.get("new"):  # still on offer, and taken back if it doesn't hold
+            out.update({k: json.loads(json.dumps(old[k])) for k in ("new", "dir", "unspent") if old.get(k)})
+        return out
     for s, v in _stops(d, goal):
         if s > stop and (v.get("gfx") or v.get("watts")):
             if v.get("gfx"):
@@ -3475,13 +3488,29 @@ def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
     return out
 
 
+# what was found out on one screen and says nothing of the other: kept apart, so playing on both doesn't lose either
+BY_SCREEN = ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise")
+
+
+def _on_screen(gt: dict, at: list | None):
+    """The entry with what was found out on the screen it's being played on (at: evidence.place) in its place."""
+    if not at:
+        return
+    was = (gt.get("place") or [None, None])[1]
+    if was and was != at[1]:
+        by = gt.setdefault("by", {})
+        by[was] = {k: gt.pop(k) for k in BY_SCREEN if k in gt}
+        gt.update(by.pop(at[1], {}))
+    gt["place"] = at
+
+
 def _tune_get(appid: int, goal: str, fps=None) -> dict:
     """What learning holds for the game's goal at its exact FPS target; not learned there yet, an estimate ("inherited").
     Learned on another console (its data was brought over): nothing of it is this one's."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     exact = int(fps or _game_fps(appid, goal))
     d = _ours(_load_tune().get(str(appid), {}))
-    gt = d.get(f"{goal}@{exact}")
+    gt = d.get(_tune_key(goal, exact))
     return _tune_inherit(d, goal, exact) if gt is None else gt
 
 
@@ -3863,10 +3892,10 @@ def _file_session(appid: int, rec: dict):
                 return  # a newer SweetSpot's: left as it is
             if not proofs.readable(e):  # the first time, or it was damaged: from the history, this session included
                 # (a shortcut's data may have been brought back into it meanwhile: that stays)
-                e = {**proofs.rebuild(d), **{k: v for k, v in e.items() if k.isdigit() and isinstance(v, dict)}}
+                e = {**proofs.rebuild(d), **{k: v for k, v in e.items() if k.isdigit()}}
             proofs.add(e, appid, rec)
             _write_atomic(EVIDENCE, json.dumps(e))
-        except (OSError, ValueError, TypeError, KeyError) as err:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
             decky.logger.error(f"Evidence of {appid}: {err}")
 
 
@@ -4078,23 +4107,23 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
         kept = _proofs()
         if len(judged) < 2 and not kept.get(str(appid)):
             return performance.goal([performance.verdict(r) for r in rows])  # nothing to decide: no need to look closer
-        # with no limit of its own that SweetSpot knows of, the watts it was last played with: read while it ran, and not
-        # to be asked of the console now, that may have another game on
-        last_w = (judged[-1].get("ctx0") or {}).get("watts_on") if judged else None
-        now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": last_w,
-            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_now(appid, backend),
+        # with no limit of its own that SweetSpot knows of, whatever watts it was last played with this way: read while it
+        # ran, and not to be asked of the console now, that may have another game on
+        power = _power_now(appid, backend)
+        now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": 0,
+            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": power,
             "gfx": _gfx_now(appid, goal), "where": _where_now(appid)}}, plug=False)
         if now is None:  # its settings can't be read (or the file isn't there), or Power Control's limit hasn't been
             # looked at since the game was last closed
             if len(judged) < 2:
                 return performance.goal([performance.verdict(r) for r in rows])
             return None, "graphics_unknown" if not _gfx_now(appid, goal).get("print") else "power_unknown"
-        here = [(evidence.same_config(r), r) for r in judged if evidence.same_config(r)
-                and evidence.same_config(r, plug=False) == now]
+        free = [evidence.PLUG] + ([evidence.WATTS] if power.get("limit") is None and power.get("source") in ("steam", "helper") else [])
+        here = [(cfg, r) for r in judged if (cfg := evidence.same_config(r)) and proofs.alike(cfg, now, free)]
         listed = {evidence.sid(r) for r in rows}
-        same = sorted([(cfg, s) for cfg, s in proofs.like(kept, appid, now, evidence.PLUG) if s.get("sid") not in listed] + here,
-                      key=lambda x: str(x[1].get("at")))
-        # on battery and plugged in don't confirm each other: the way it was last played
+        # (in the order they were played, whatever the clock said: what the history no longer has came before)
+        same = [(cfg, s) for cfg, s in proofs.like(kept, appid, now, free) if s.get("sid") not in listed] + here
+        # on battery and plugged in don't confirm each other, nor do other watts: the way it was last played
         same = [performance.verdict(r) for cfg, r in same if cfg == same[-1][0]]
         return performance.goal(same)
     except Exception as e:  # noqa: BLE001
@@ -6737,22 +6766,23 @@ class Plugin:
         def step(gt):
             ver, at = evidence.version(rec), evidence.place(rec)
             if gt.get("place") and at and gt["place"][0] != at[0]:
-                for k in [k for k in gt if k != "fps"]:
-                    del gt[k]  # another console's: nothing of it is this one's
-            moved = bool(gt.get("place") and at and gt["place"] != at)
-            if at:
-                gt["place"] = at
-            if moved or ver and gt.get("build") != ver:
-                # an update, another screen or resolution can change how the game runs: start over
-                gt["votes"], gt["build"] = [], ver or gt.get("build")
+                gt.clear()  # another console's: nothing of it is this one's
+            _on_screen(gt, at)
+            if ver and not gt.get("build"):
+                gt["build"] = ver  # not known until now (a shortcut's, before block 03): it isn't an update
+            if ver and gt["build"] != ver:
+                gt["votes"], gt["build"] = [], ver  # an update can change how the game runs: start over
                 # (not what was raised or lowered: it's still in place, and if the update makes it too much, the way back)
-                for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent"):
+                for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent", "by"):
                     gt.pop(k, None)
             for k in ("kinds", "fpss", "pws"):
                 gt.pop(k, None)  # votes from before block 01: they don't say how smooth it was, nor played with what
             if kind in ("ok", "spare", "reached"):
                 gt.pop("note", None)  # it reaches its target now
             ck = gt.get("check")
+            if ck and (ck.get("target") != rec.get("target") or ck.get("place") not in (None, at)):
+                gt.pop("check")  # no session here can finish it any more
+                ck = None
             if ck:  # the first graphics step down is being checked: nothing else until it is
                 return _check_session(gt, ck, rec, lower, goal)
             if not kind:
@@ -6820,7 +6850,7 @@ class Plugin:
                     gt["raised"] = [k for k in gt.get("raised") or [] if k != r["key"]]
                 if d["steps"] < 0 and not d.get("undo_raise") and not gt.get("checked") and len(asked) == 2:
                     gt["check"] = {"key": r["key"], "also": r["also"], "before": r["optimal"], "steps": d["steps"],
-                                   "base": round(sum(asked) / 2, 1), "target": rec.get("target"),
+                                   "base": round(sum(asked) / 2, 1), "target": rec.get("target"), "place": at,
                                    "limit": rec.get("limit"), "label": r["label"], "from": r["optimal_text"],
                                    "to": optimal.text(scales.get(r["key"]), v), "after": []}
                 return {**d, "label": r["label"], "from": r["optimal_text"],

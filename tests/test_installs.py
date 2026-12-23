@@ -2170,7 +2170,12 @@ def a_damaged_shared_file_does_not_block_a_change():
     try:
         eq(look(a)[0]["backups"], [])
         round_trip(a, ini["umbria"], [ini["tizon"]])
+        aside = list(m.CRASHES.parent.glob("crashes.json.damaged-*"))
+        eq([x.read_text() for x in aside], ["{broken"], "kept whole aside")
+        for x in aside:
+            x.unlink()
         # one that can't be read for now: nothing is moved, and pointing back finds everything
+        put(m.CRASHES, "{}")
         m.CRASHES.chmod(0)
         point("tizon")
         eq(run(p.restore_backup(a, stamp))["ok"], False)
