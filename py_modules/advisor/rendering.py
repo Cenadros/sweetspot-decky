@@ -54,6 +54,8 @@ def _apart(w: str) -> list:
         if not rest:
             return []
         for part in sorted(_PARTS, key=len, reverse=True):
+            if part == "b" and rest.startswith("bfg"):
+                continue  # a weapon, before a switch of FG's
             if rest.startswith(part) and (part not in _LAST or (part == rest if part == "on" else first)):
                 tail = cut(rest[len(part):], False)
                 if tail is not None:
@@ -139,13 +141,49 @@ def about(name) -> tuple:
     return ws, False
 
 
-def picks(*said) -> bool | None:
-    """What a setting's value, or its name in the menu, says of frame generation: True, it comes with it ("FSR 3 + Frame
-    Generation"); False, it says it doesn't ("without"); None, nothing."""
+_NOT_BEFORE = {"no", "not", "without", "sin", "disable", "disabled"}
+_NOT_AFTER = {"off", "disabled", "no", "desactivado", "desactivada"}
+
+
+def _span(ws: list, whole: list) -> tuple | None:
+    """Where frame generation is named in a part of a text, in its words: (first, last). whole: the text's, that say what it's about."""
+    fam, fx = bool(family(whole)), bool({"fidelityfx", "fidelity", "ffx", "fsr"} & set(whole))
+    for i, w in enumerate(ws):
+        nxt = ws[i + 1] if i + 1 < len(ws) else ""
+        if w == "frame" and (_GEN.match(nxt) or _INTERP.match(nxt) and generates(whole)):
+            return i, i + 1
+        if w == "generacion":
+            k = next((n for n in range(i + 1, min(i + 3, len(ws))) if ws[n] in ("fotogramas", "frames", "cuadros")), None)
+            if k:
+                return i, k
+        if w == "fluid" and nxt in ("motion", "frames"):
+            return i, i + 2 if ws[i + 2:i + 3] == ["frames"] else i + 1
+        if w in ("afmf", "lsfg", "mfg") or w == "fi" and fx or w == "fg" and (fam or set(ws) <= {"fg", *_PLAIN, *_NOT_BEFORE, *_NOT_AFTER}):
+            return i, i
+    return None
+
+
+def picks(*said) -> str | None:
+    """What a setting's value, or its name in the menu, says of frame generation: "on", it comes with it ("FSR 3 + Frame Generation");
+    "off", it says so of it and of nothing else ("without frame generation", "FG: Off"); "ambiguous", there's a "no" that may be about
+    something else; None, it doesn't name it."""
     for x in said:
-        ws = words(x) if x is not None else []
-        if generates(ws):
-            return not {"no", "without", "off", "disabled", "sin", "desactivada"} & set(ws)
+        if x is None:
+            continue
+        whole, found = words(x), []
+        for part in re.split(r"[+&,;/|()\[\]]|\s[-–—]\s|\.\s", str(x)):
+            ws = words(part)
+            at = _span(ws, whole)
+            if at:
+                before, after = ws[at[0] - 1:at[0]] if at[0] else [], ws[at[1] + 1:]
+                if before and before[0] in _NOT_BEFORE or len(after) == 1 and after[0] in _NOT_AFTER:
+                    found.append("off")
+                else:
+                    found.append("ambiguous" if (_NOT_BEFORE | _NOT_AFTER) & set(ws) else "on")
+        if found:
+            return found[0] if len(set(found)) == 1 else "ambiguous"
+        if generates(whole):
+            return "ambiguous"  # it's named, and how isn't clear
     return None
 
 
@@ -167,7 +205,7 @@ def frames(rows: list) -> dict | None:
             # another setting whose value names it: it's what's picked
             # (as the profile's menu calls it; the value alone, only an upscaler's: any other may just be a text that mentions it)
             if (s := picks(text, value if family(ws) or _GENERIC & set(ws) else None)) is not None:
-                said.append((r["key"], s, " ".join(ws), False, False, " ".join(ws)))
+                said.append((r["key"], {"on": True, "off": False}.get(s), " ".join(ws), False, False, " ".join(ws)))
             continue
         s, n = _switch(value, text), optimal._num(value)
         which = bool(_WHICH & set(ws)) and not {"enable", "enabled", "use", "active", "toggle"} & set(ws)
