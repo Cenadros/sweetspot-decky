@@ -95,12 +95,13 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 | Conclusion | Strong | Weak |
 |---|---|---|
-| better, or more image with no measurable cost and the target held | a benefit: it may go to `tune.json` as any learned value once the player keeps it | "it seems to": play it again to know. Nothing changes |
+| less image and better; or more image, better or with no measurable cost, **and the target held smoothly in every session with it** | a benefit: it may go to `tune.json` as any learned value once the player keeps it | "it seems to": play it again to know. Nothing changes |
+| more image without the target held, or not known, whatever it gave | offers the last valid state, and says what it measured. The player may keep it as their own | the same as below |
 | same or worse | offers the last valid state | "it doesn't seem to": play it again, and going back is there if the player wants it |
 | unclear | said, with why, after two tries | the same |
 
-- Before that, `gains.after`, `gains.propose` and `gains.conclude` have to look at how sure a conclusion is, which they don't yet: a weak
-  one is no reason to keep, to go back, to put a setting before another, nor to take that set for seen: it has to be playable again.
+- Before that, `gains.after`, `gains.propose` and `gains.conclude` look at how sure a conclusion is: a weak one is no reason to keep,
+  to go back, to put a setting before another, nor to take that set for seen: it has to be playable again. It's kept apart, and told.
 - **Going back** is a button, for the keys of the experiment and no others. The keys that move together are one setting: if one was
   edited since, or has another value, all of them stay as they are, it's said, and there's nothing to go back to nor to keep. Half of a
   pair is nobody's choice. The last valid state is the reference's, as noted, never worked out again.

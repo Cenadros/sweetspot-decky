@@ -231,6 +231,27 @@ def what_makes_it_worse_or_gives_nothing_offers_going_back():
 
 
 @test
+def a_raise_below_its_target_offers_going_back_whatever_it_gave():
+    def life(base, costs):
+        x = None
+        hist = ses(LOW, 2, costs, base=base)
+        ctx = G.context(hist[0])
+        e = G.propose(ROWS[:1], LOW, {}, ctx, dir="up")
+        x = X.accept(X.offer("e", e, LOW, [G.fingerprint(LOW), e["config"]], whole(LOW), FILES, ctx, hist), 0, "port")
+        x, t = through(x, ses(LOW, 2, costs, base=base), 0, here=True)
+        return through(X.applied(x, t), ses(TOP, 2, costs, base=base), t, here=True)[0]
+    for base, costs, state in ((40, {R: -5.0}, "better"), (40, {}, "same")):
+        x = X.read(saved(life(base, costs)))
+        o = X.outcome(x, TOP)
+        eq([o["conclusion"]["state"], o["conclusion"]["held"], o["writes"], o["offers"]], [state, [0, 0], [], [{"do": "back", "values": {R: "2", "Reflections2": "2"}}, {"do": "mine", "values": {R: "3", "Reflections2": "3"}}]], "or the player's own, if they want it")
+        eq(X.outcome(X.edited(x, [R]), TOP)["offers"], [], "what the player did with it stays")
+        eq(X.outcome(x, {**TOP, "Reflections2": "1"})["offers"], [])
+        eq(G.propose(ROWS[:1], {**LOW, S: "1"}, X.remember({}, x), x["context"], dir="up")["hypothesis"], "cost", "nor is it a gain to look for")
+    x = life(65, {R: -5.0})
+    eq([x["end"]["result"]["state"], X.outcome(x, TOP)["offers"]], ["better", [{"do": "keep", "values": {R: "3", "Reflections2": "3"}}]])
+
+
+@test
 def the_reference_is_the_last_that_counts_however_it_went():
     good, bad = ses(TOP, 2, base=70), ses(TOP, 2, base=40)
     ctx = G.context(good[0])
