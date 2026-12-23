@@ -169,6 +169,11 @@ def _conclude(res: dict, levels: dict, steps: list, now: dict, unsure: str | Non
         res["next"] = {"limit": limit, "why": why}
     good, bad = those(*GOOD), those(*BAD, "mixed", "unclear")
     odd = bool(good and bad) and min(good) < max(bad)
+    here = now.get("limit")
+    if odd and here in those("holds") and here < max(bad) and not any(k > here for k in those("fails", "unclear")):
+        # it holds where it's played, and something above fell short only once: that alone doesn't take it off there
+        res.update(state="measured", lowest_measured=here, recommend=here, why="contradiction", highest_failed=max(those("fails"), default=None))
+        return
     if odd and not any(k > max(bad) for k in those("holds")):
         # less was enough and more wasn't: the one with fewer sessions is seen again, and the higher one if they're even
         pair = [min(good), max(bad)]
