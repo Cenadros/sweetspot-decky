@@ -105,6 +105,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   its profile. Its FPS limit and graphics aren't affected.
 - Panel de Control's suggestion to lower the watts is shown and no longer applied by itself, as nobody checked it. Results
   of the old lab are only a starting estimate.
+- With Automatic FPS, a game you haven't optimized yet starts at its reference's FPS when SweetSpot brings one for your console
+  (45 in Quality instead of 60, for example). Games you already use keep their target and their limits.
+- The starting watts go with the FPS of their reference. For other FPS they're an estimate, and it says where it comes from. On a
+  console I don't know, I don't propose watts without data of its own.
 
 ### Novedades
 
@@ -206,6 +210,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   perfil. Su límite de FPS y sus gráficos siguen igual.
 - La sugerencia de Panel de Control de bajar vatios se muestra y ya no se aplica sola, porque nadie la ha comprobado. Los
   resultados del laboratorio antiguo son solo una estimación de partida.
+- Con FPS automáticos, un juego que aún no hayas optimizado empieza por los FPS de su referencia si SweetSpot la trae para tu
+  consola (por ejemplo, 45 en Calidad en lugar de 60). Los juegos que ya usas conservan su objetivo y sus límites.
+- Los vatios de partida corresponden a los FPS de su referencia. Para otros FPS son una estimación, y te digo de dónde sale. En
+  una consola que no conozco no propongo vatios sin datos suyos.
 
 ## [0.1.6] - 2026-12-20
 

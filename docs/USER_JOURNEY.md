@@ -325,7 +325,8 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
 - Any whole number from 20 to the screen's refresh rate, **one per game** (not per priority). Steam's per-game FPS
   limit applies it, as today.
 - **Automatic FPS** (on until the player turns it off): it follows the priority (Battery 40, Balanced and Quality 60;
-  screens under 90 Hz: 30 and 40), also when the priority changes. Off, the player's number stays when the priority
+  screens under 90 Hz: 30 and 40), also when the priority changes. A game not in use yet starts at its profile's own FPS, when there's one for this very
+  console (docs/design/b05). Off, the player's number stays when the priority
   changes. Turning it on again goes back. Taking a "can't reach" or "processor" offer sets the number (it's the
   player's choice).
 - **Smoothness.** A screen without variable refresh rate (Steam Deck) shows a target that doesn't divide its refresh

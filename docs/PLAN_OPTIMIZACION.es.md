@@ -205,6 +205,14 @@ Queda fuera, para no mezclarlo con un cambio de recomendación: sacar sesiones y
 
 **Salida** · Forza Imagen conserva su referencia de 45 FPS. Forza Batería conserva el dato de 60 FPS a 17 W en la Ally X. Comparar 30/40/60/90 en un mismo juego. Justificar diferencias o la ausencia de ellas. Simular Deck LCD, Ally X y equipo desconocido sin atribuirles mediciones ajenas.
 
+**Estado (23-dic-2026)** · primera parte hecha en simulación: FPS y vatios de partida, migración y equipos desconocidos ([diseño](design/b05/README.md)). **Sin validar en consola**. Decidido por el propietario:
+
+- La referencia documentada solo fija el objetivo inicial con FPS automáticos. Al actualizar no se mueve ningún objetivo ni límite en uso.
+- Forza Batería, 60 FPS a 17 W; Calidad, 45 FPS. A otros FPS los vatios son una estimación, con su motivo.
+- En un equipo desconocido no se proponen vatios sin base fiable.
+
+Solo Batería y Equilibrado de Forza están medidos; el resto de referencias son documentales y no se presentan como medición. **Falta la segunda parte**: candidatos gráficos según los FPS pedidos, y separar resolución interna, reescalado y generación de frames.
+
 ## 06 · Aprender qué ajustes merecen la pena
 
 **Dónde** · `learn.py`, `optimal.shift`, `_check_session`, nuevo módulo de comparación de candidatos.

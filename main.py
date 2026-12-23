@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -1518,6 +1518,7 @@ def _load_profile(appid: int):
         return None
     if not data:
         data = {"appid": appid, "presets": {}, "_source": "auto"}
+    refs = {g: firstguess.reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
     if disc and not data.get("capture"):
         data["capture"] = disc
     spec = data.get("capture")
@@ -1586,16 +1587,17 @@ def _load_profile(appid: int):
                 pr["files"] = [f for f in pr["files"] if f["key"] not in skip]
     _fit_device(data)
     # The game's FPS target rules over a profile's own (USER_JOURNEY.md, "FPS target and priority"); the starting
-    # watts follow it from the priority's Automatic FPS
-    own = _fps_user(appid)
+    # watts follow it from the FPS they go with (plan block 05)
+    own, dev = _fps_user(appid), device.detect()
     for goal in optimal.GOALS:
         pr = (data.get("presets") or {}).get(goal)
         if pr is None:
             continue
-        fps, auto = _game_fps(appid, goal), _goal_fps(goal)
+        fps, about = _game_fps(appid, goal), (_goal_fps(goal), dev["tdp_defaults"].get(goal), refs[goal])
         pr["target_fps"], pr["target_user"] = fps, own is not None
-        if fps != auto and pr.get("tdp_w"):
-            pr["tdp_w"] = _scale_watts(pr["tdp_w"], auto, fps)
+        if pr.get("tdp_w") or refs[goal]:
+            first = firstguess.watts(dev, *about, fps)
+            pr["tdp_w"], pr["tdp_first"], pr["tdp_before"] = first.pop("watts"), first, firstguess.before(dev, *about, fps)
     for preset, cap in _load_captures(appid).items():
         pr = data.setdefault("presets", {}).setdefault(preset, {})
         pr["files"] = cap["files"]
@@ -3353,6 +3355,7 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         ctx = ctx or _tune_ctx(appid, goal)
         key = _tune_key(goal, exact, ctx)
         ours = _ours(game)
+        ours = _sound(appid, ours)  # its own too: what's learned now isn't put on top of watts that can't be, nor vouches for them
         kept = ours.get(key)
         gt = _with_estimate(ours, kept, goal, exact, ctx)
         est = json.loads(json.dumps(gt))
@@ -3501,17 +3504,92 @@ def _even_refresh(fps, dev: dict) -> int | None:
 
 
 def _game_fps(appid: int, goal: str) -> int:
-    """The game's FPS target: the player's number (one per game) or, with Automatic FPS, the priority's."""
+    """The game's FPS target: the player's number (one per game) or, with Automatic FPS, _auto_fps."""
     t = _fps_user(appid)
     if t:
         return max(FPS_MIN, min(int(t), device.detect()["max_hz"]))
-    return _goal_fps(optimal.GOAL_OF_PRESET.get(goal, goal))
+    return _auto_fps(appid, goal)[0]
+
+
+def _auto_fps(appid: int, goal: str) -> tuple:
+    """(FPS, "reference" | "priority" | "held") with Automatic FPS (firstguess.automatic): a documented reference's is where a game starts;
+    one already applied, waiting or played with keeps its own. Reading it writes nothing."""
+    goal, dev = optimal.GOAL_OF_PRESET.get(goal, goal), device.detect()
+    ladder, ref = _goal_fps(goal), firstguess.reference(_read_profile_file(appid), goal)
+    held = ((_get_last(appid) or {}).get("auto_fps") or {}).get(goal) or {}
+    held = held.get("fps") if isinstance(held, dict) and held.get("device") == dev["id"] else None
+    start = firstguess.automatic(dev, ladder, ref, held)
+    if held or start[0] == ladder or not _used_before(appid, goal, ladder):
+        return start
+    return firstguess.automatic(dev, ladder, ref, used=True)
+
+
+def _used_before(appid: int, goal: str, ladder: int) -> bool:
+    """The game was applied, waits or was played at this priority with its automatic target, by a version that only knew the ladder's
+    (since block 05 it's noted: _hold_auto). A priority only chosen isn't one in use."""
+    def of(g):
+        return bool(g) and optimal.GOAL_OF_PRESET.get(g, g) == goal
+    last, key = _get_last(appid) or {}, str(appid)
+    order = _pending_tdp(appid)
+    notes = [last.get("gfx_for"), *(last.get("limits_for") or {}).values(), (order or {}).get("for")]
+    if of(last.get("preset")) or of(last.get("gfx_pending")) or any(of(g) for g in (last.get("situ") or {}).values()) \
+            or any(isinstance(n, dict) and of(n.get("goal")) and n.get("target") in (None, ladder) for n in notes):
+        return True
+    # limits that don't say what they're for are the priority's it's at (none chosen: any's), till one is noted (_hold_auto): from
+    # then on those in use are, and this one was only chosen
+    mine = of(last["goal_key"]) if last.get("goal_key") else not last.get("preset")
+    noted = any(isinstance(h, dict) and h.get("device") == device.detect()["id"] for h in (last.get("auto_fps") or {}).values())
+    if mine and not noted and (order or any(last.get(k) for k in ("steam", "steam_pending", "fps_cap", "panel_left")) or _native_get().get(key)):
+        return True
+    rows = _sessions_all().get(key)
+    if any(isinstance(r, dict) and _rec_goal(r) == goal and _rec_target(r, goal) == ladder for r in (rows if isinstance(rows, list) else [])):
+        return True
+    ways = _proofs().get(key)
+    if any(w["as"][1:3] == [goal, ladder] for w in (ways.values() if isinstance(ways, dict) else ())
+           if isinstance(w, dict) and isinstance(w.get("as"), list)):
+        return True
+    return any(k.split("|")[0] in (f"{goal}@={ladder}", f"{goal}@{_fps_stop(ladder)}") for k in _load_tune().get(key, {}))
+
+
+def _choose_goal(appid: int, goal: str):
+    """The player's priority from now on. The one before, if it was in use, keeps its target: the limits there are were its."""
+    with _LAST_LOCK:
+        was = _get_last(appid) or {}
+        old = was.get("goal_key") or was.get("preset")
+        if old and old != goal and _used_before(appid, optimal.GOAL_OF_PRESET.get(old, old), _goal_fps(optimal.GOAL_OF_PRESET.get(old, old))):
+            _hold_auto(appid, old)
+        _set_last(appid, goal_key=goal)
+
+
+def _mark_watts(appid: int, watts):
+    """A limit asked for since block 05, and what for: one with no mark is an earlier version's (_power_part, "kept"). One for each
+    number of watts: the limit in force goes on having its own while another waits, or if that one is never written."""
+    goal, last = _game_goal(appid), _get_last(appid) or {}
+    now = {"goal": optimal.GOAL_OF_PRESET.get(goal, goal), "target": _game_fps(appid, goal)}
+    marks = last.get("watts_for") or {}
+    old = marks.get(str(watts)) or {}
+    if {k: old.get(k) for k in now} != now:
+        p = _power_part(appid, goal)
+        _set_last(appid, watts_for={**marks, str(watts): {**now, "kept": p.get("value") == watts and (p.get("basis") or {}).get("why") == "kept"}})
+
+
+def _hold_auto(appid: int, goal: str | None):
+    """From now on this is the game's automatic target at this priority: something is being applied, or was played, with it."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    if goal not in optimal.GOALS:
+        return
+    with _LAST_LOCK:
+        have, dev = (_get_last(appid) or {}).get("auto_fps") or {}, device.detect()["id"]
+        if (have.get(goal) or {}).get("device") != dev:
+            _set_last(appid, auto_fps={**have, goal: {"fps": _auto_fps(appid, goal)[0], "device": dev}})
 
 
 def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
     """Watts for another FPS target: the part above the device's lowest scales with the FPS (watts aren't
     proportional to FPS), rounded to the device's step and kept within its range."""
     lo, hi = device.detect()["tdp_range"]
+    if not device.detect()["known"] and to_fps <= from_fps:
+        return int(round(w))  # its lowest isn't known, nor how far down it goes: what held more FPS holds these
     step = _tdp_step()
     v = lo + (float(w) - lo) * int(to_fps) / int(from_fps)
     return int(max(lo, min(hi, round(v / step) * step)))
@@ -3585,10 +3663,16 @@ def _learned(d: dict, goal: str) -> list:
     return out
 
 
+def _learned_on(e: dict) -> str | None:
+    """The device an entry says it was learned on. None: it doesn't say (from before block 03, or a place with no device in it)."""
+    p = e.get("place")
+    return p[0] if isinstance(p, (list, tuple)) and p and isinstance(p[0], str) and p[0] else None
+
+
 def _ours(game: dict) -> dict:
     """A game's learned entries, but for those learned on another console (its data was brought over)."""
     return {k: v for k, v in game.items()
-            if isinstance(v, dict) and (v.get("place") or [None])[0] in (None, device.detect()["id"])}
+            if isinstance(v, dict) and _learned_on(v) in (None, device.detect()["id"])}
 
 
 def _before_margin(v: dict) -> dict:
@@ -3604,6 +3688,65 @@ def _before_margin(v: dict) -> dict:
     if gfx := {k: x for k, x in (v.get("gfx") or {}).items() if k not in raised}:
         out["gfx"] = gfx
     return json.loads(json.dumps(out))
+
+
+_SYS_RANGE = {"at": -1e9, "rng": None}
+
+
+def _span() -> tuple | None:
+    """The watts this device takes: a known one's range; on another, only what the system says (looked at once a minute). None: not known."""
+    dev = device.detect()
+    if dev["known"]:
+        return tuple(dev["tdp_range"])
+    if time.monotonic() - _SYS_RANGE["at"] > 60:
+        lo, hi = _som_get("TdpLimitMin"), _som_get("TdpLimitMax")
+        _SYS_RANGE.update(at=time.monotonic(), rng=(lo, hi) if lo is not None and hi is not None and 0 < lo <= hi else None)
+    return _SYS_RANGE["rng"]
+
+
+def _played_span(appid: int) -> tuple | None:
+    """The power limits a game was really played at on this very console: what the player sets may go past the model's range."""
+    rows, dev = _sessions_all().get(str(appid)), device.detect()["id"]
+    ws = [r["limit"] for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict) and isinstance(r.get("limit"), (int, float))
+          and not isinstance(r["limit"], bool) and (evidence.place(r) or [None])[0] == dev]
+    return (min(ws), max(ws)) if ws else None
+
+
+def _sound(appid: int, d: dict) -> dict:
+    """What was learned of a game, without the watts that can't be this device's: out of what it takes and of what was played here, or,
+    on a device nobody knows, with nothing saying where they were learned. Before anything's worked out from them: scaled or cut to
+    the range they'd look like good ones. The graphics learned stay, and the file too."""
+    unnamed, span, played = device.detect()["known"], _span(), []  # (unnamed: one that doesn't say where counts)
+    here = device.detect()["id"]
+
+    def good(w):
+        if isinstance(w, bool) or not isinstance(w, (int, float)):
+            return False
+        if recommendation.within(w, span):
+            return True
+        if not played:
+            played.append(_played_span(appid))
+        return played[0] is not None and recommendation.within(w, played[0])
+
+    def strip(e):
+        lost = bool(e.get("watts")) and not (good(e["watts"]) and (unnamed or _learned_on(e) == here))
+        out = {**e, "lowered": [w for w in e.get("lowered") or [] if good(w)]} if e.get("lowered") else dict(e)
+        if lost:
+            for k in ("watts", "lowered"):
+                out.pop(k, None)
+            if out.get("new") == ["watts"]:
+                out.pop("unspent", None)  # what it was spent on is gone
+            if "watts" in (out.get("new") or []):
+                out["new"] = [k for k in out["new"] if k != "watts"]
+                out.pop("dir", None)
+            if out.get("spent") == "watts":
+                out.pop("spent")
+        if out.get("floor") is not None and (not unnamed and _learned_on(e) != here or not good(out["floor"])):
+            out.pop("floor")
+        if isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and (lost or not good(was["watts"])):
+            out["unspent"] = {**un, "was": {k: v for k, v in was.items() if k not in ("watts", "lowered", "spent")}}
+        return {k: v for k, v in out.items() if v != [] or e.get(k) == []}
+    return {k: strip(v) if isinstance(v, dict) else v for k, v in d.items()}
 
 
 def _tune_inherit(d: dict, goal: str, fps: int, ctx: list) -> dict:
@@ -3665,16 +3808,17 @@ def _estimated(gt: dict) -> str | None:
     return gt.get("inherited") if gt.get("watts") or gt.get("gfx") else None
 
 
-def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None) -> dict:
+def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: bool = False) -> dict:
     """What learning holds for the game's goal at its exact FPS target on this screen, resolution and charger (ctx: another, as
     evidence.context). Not learned there yet, an estimate ("inherited": _tune_inherit). Learned on another console (its data
-    was brought over): nothing of it is this one's."""
+    was brought over): nothing of it is this one's; nor watts that can't be (_sound; raw: them too, to know an old limit by)."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     exact = int(fps or _game_fps(appid, goal))
     d = _ours(_load_tune().get(str(appid), {}))
     if not d:
         return {}
     ctx = ctx or _tune_ctx(appid, goal)
+    d = d if raw else _sound(appid, d)
     return _with_estimate(d, d.get(_tune_key(goal, exact, ctx)), goal, exact, ctx)
 
 
@@ -3857,6 +4001,15 @@ def _panel_limit(appid: int, look: dict | None) -> dict | None:
             "by": "sweetspot" if _same_limit((_get_last(appid) or {}).get("panel_left"), look) else None}
 
 
+def _pending_tdp(appid: int) -> dict | None:
+    """What waits for Power Control for a game. Not to be read: nothing that's known."""
+    try:
+        e = json.loads(PDC_PENDING.read_text()).get(str(appid))
+        return e if isinstance(e, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | None = None, profile: dict | None = None,
                 live: dict | None = None, proven: bool = False) -> dict:
     """The proposal for the power limit (advisor/recommendation.py), from what each source says now. pobs: the panel's last look,
@@ -3888,8 +4041,30 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
             limit = {"watts": last["player_watts"], "by": "player"}  # the same, where SweetSpot had no watts of its own
         elif w := _steam_or_saved(appid, backend or ("steamos-manager" if "steam" in last or "steam_pending" in last else "helper")):
             limit = {"watts": w, "by": "sweetspot"}  # (SweetSpot only knows of the ones it asked for)
-    return recommendation.power(_game_fps(appid, goal), pr.get("tdp_profile", pr.get("tdp_w")), tune, lab if isinstance(lab, dict) else None,
-                                limit, suggest, proven, auto, seen)
+    first, why, fps = pr.get("tdp_profile", pr.get("tdp_w")), pr.get("tdp_first") or {}, _game_fps(appid, goal)
+    span, lab, known = _span(), lab if isinstance(lab, dict) else {}, device.detect()["known"]
+    # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it, whatever it came from
+    raw = None if known or tune else _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile), raw=True).get("watts")
+    for old in dict.fromkeys((pr.get("tdp_before"), None if known or lab.get("target") != fps or lab.get("device") not in (None, "", device.detect()["id"]) else lab.get("best"), raw)):
+        # (a profile the plugin ships for this very console may say less than the least it's asked for otherwise)
+        less = why.get("why") == "ref_low" and old == why["at"]["watts"]
+        if not old or old == pr.get("tdp_profile", pr.get("tdp_w")) or not (less or recommendation.within(old, span)):
+            continue
+        here, mark = {"goal": goal, "target": fps}, (last.get("watts_for") or {}).get(str(old))
+
+        def same(note):
+            return not note or all(note.get(k) in (None, v) for k, v in here.items())
+        order, note = _pending_tdp(appid) or {}, (last.get("limits_for") or {}).get("watts")
+        left = (limit or {}).get("by") == "sweetspot" and not limit.get("auto") and limit["watts"] == old
+        waits = (last.get("steam_pending") or {}).get("watts") == old
+        # (one asked for since then isn't an earlier version's, though it's the same number, unless it was this very one again)
+        if (not mark or mark.get("kept") and same(mark)) \
+                and ((left or waits) and same(note) or order.get("watts") == old and same(order.get("for"))):
+            first, why = old, {**why, "sure": "estimate", "why": "kept", "elsewhere": why.get("why") == "other_device"}
+            break
+    if tune and not recommendation.within(tune["watts"], span):
+        tune["played"] = _played_span(appid)
+    return recommendation.power(fps, first, tune, lab, limit, suggest, proven, auto, seen, why, span, nameless=known, device=device.detect()["id"])
 
 
 def _proposed_watts(appid: int, goal: str, live: dict | None = None) -> int | float | None:
@@ -4370,6 +4545,12 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             x.update(now=part["now"], fps=part["fps"], would=said)
     if (low := next((d["value"] for d in part["disagree"] if d["source"] == "power_control"), None)) is not None:
         st["lines"].append({"code": "suggestion", "watts": low})
+    first = part.get("basis") or {}
+    if caps["power"]["status"] in capabilities.CHANGEABLE and part["blocked"] != "player_limit" and met != "meets" \
+            and first.get("why") in ("documented", "ref_fps", "ref_top", "ref_low", "ref_round", "kept", "other_device", "no_device", "external", "unknown_device"):
+        at = first.get("at") or {}  # why these watts are only a place to start, or there are none
+        st["lines"].append({"code": "first", "from": first["why"] if first["why"] != "kept" else "unknown_kept" if not at else "kept_other" if first.get("elsewhere") else "kept",
+                            "watts": part["value"], "fps": rec_fps, "at": at or None})
     every = {} if light else {"proposal": {g: _propose(appid, g, backend, pobs, profile) for g in optimal.GOALS}}
     if every and met == "meets" and not part["blocked"] and part["differs"] is False:
         every["proposal"][goal]["parts"]["power"]["confidence"] = "proven"
@@ -4782,6 +4963,7 @@ class Plugin:
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
+            "auto_fps": {g: dict(zip(("fps", "from"), _auto_fps(appid, g))) for g in optimal.GOALS},  # what it is, or would be
             "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
             "research": {
                 # Experimental and opt-in (U3): offered only with the player's consent and the provider installed
@@ -5489,6 +5671,9 @@ class Plugin:
     async def panel_left(self, appid: int, limit: dict) -> bool:
         """What SweetSpot wrote in Power Control's profile of the game, once it's been read there: a limit there is SweetSpot's only
         while it's this one."""
+        _hold_auto(int(appid), _game_goal(int(appid)))
+        if limit.get("fps") is None:
+            _mark_watts(int(appid), limit.get("watts"))
         _set_last(int(appid), panel_left={"watts": limit.get("watts"), "fps": limit.get("fps")})
         _obs_stale(int(appid))  # what the panel saw there before is old
         return True
@@ -5529,7 +5714,7 @@ class Plugin:
         """The player's goal for this game (Battery, Balanced or Quality). Remembered; changes nothing by itself."""
         if goal not in PRESETS:
             return False
-        _set_last(appid, goal_key=goal)
+        _choose_goal(appid, goal)
         return True
 
     async def queue_graphics(self, appid: int, preset, seen: str | None = None, asked: dict | None = None):
@@ -5554,12 +5739,13 @@ class Plugin:
                 if asked.get("goal") != preset or _moved_on(appid, asked):
                     return "changed"
             elif _accepted_for(appid)["goal"] != preset:
-                _set_last(appid, goal_key=preset)  # asked for by itself: it's this priority's, said before anything's awaited
+                _choose_goal(appid, preset)  # asked for by itself: it's this priority's, said before anything's awaited
             accepted = _accepted_for(appid)
             now = _proposal(await asyncio.to_thread(_load_profile, appid), preset)
             # reading the profile took a moment: the player's latest choice stands, never put back
             if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
+            _hold_auto(appid, preset)
             _set_last(appid, gfx_pending=preset, gfx_want=now, gfx_for=accepted, gfx_req=secrets.token_hex(8))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
@@ -5876,6 +6062,8 @@ class Plugin:
             if (no := lapsed(quick)):
                 why.append(no)
             return bool(no)
+
+        _hold_auto(appid, preset)
 
         def record():  # (called with the records' lock held)
             last = _get_last(appid) or {}
@@ -6203,6 +6391,12 @@ class Plugin:
                 self._pdc_settle()
                 return False
             _obs_stale(int(appid))  # written to Panel de Control: the limit seen before is old
+            note, goal = entry.get("for") or {}, _game_goal(int(appid))
+            if note.get("goal") in (None, goal) and note.get("target") in (None, _game_fps(int(appid), goal)):
+                # what it says of an earlier version's order (its target in use, its limit kept) isn't lost with it
+                _hold_auto(int(appid), goal)
+                if entry.get("watts") and not entry.get("fps"):
+                    _mark_watts(int(appid), int(entry["watts"]))
             d.pop(str(appid))
             self._pdc_write(d)
             self._pdc_settle()
@@ -6221,6 +6415,9 @@ class Plugin:
 
     def _set_tdp_pending(self, appid: int, key, watts, fps, over=None) -> dict:
         d = self._pdc_read()
+        if watts is not None:
+            _hold_auto(int(appid), _game_goal(int(appid)))
+            _mark_watts(int(appid), int(watts))
         if watts is None:
             if str(appid) in d:
                 _obs_stale(int(appid))  # written to Panel de Control (or dropped): the limit seen before is old
@@ -6762,6 +6959,10 @@ class Plugin:
     def _accept_limit(self, appid: int, part: str, value, was):
         """The player accepts a limit: noted what for (priority and FPS target) and what there was, until it's written.
         value None (a Restore): there's nothing to go out of date."""
+        if value:
+            _hold_auto(appid, _game_goal(appid))
+            if part == "watts":
+                _mark_watts(appid, value)
         notes = dict((_get_last(appid) or {}).get("limits_for") or {})
         old = notes.pop(part, None)
         if value:
@@ -7081,7 +7282,7 @@ class Plugin:
         lw = (ses or {}).get("live_warn")
         if not lw or lw["target"] != _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses.get("preset"), ses.get("preset"))):
             return None
-        hi = device.detect()["tdp_range"][1]
+        hi = device.detect()["tdp_range"][1] if device.detect()["known"] else (self._power_range() or (0, 999))[1]
         limit = _steam_or_saved(appid, self._power_backend())
         if limit is None:
             limit = self._power_read().get("current")  # no per-game limit: what the device runs at now
@@ -7184,6 +7385,8 @@ class Plugin:
                                     rec.get("target"), where)
         dev = device.detect()
         lo, hi = dev["tdp_range"]
+        if not dev["known"]:  # the model's range is made up: the system's own word, or no step in the watts
+            lo, hi = await asyncio.to_thread(self._power_range) or (None, None) if self._power_backend() and not _panel_active() else (None, None)
         power_ok = bool(((rec.get("ev") or {}).get("power") or {}).get("ok"))
         # without energy evidence the watts say nothing: the session can't be "power"-limited
         kind = learn.classify(rec if power_ok else {**rec, "w": None}, rec.get("target"),
@@ -7447,6 +7650,10 @@ class Plugin:
                 rec["trial"]["why"] = self._trial_out[appid].get("why")
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Trial session {appid}: {e}")
+        try:
+            _hold_auto(appid, _rec_goal(rec))  # (first: a session at a number of the player's doesn't make it the automatic one)
+        except OSError as e:
+            decky.logger.error(f"Automatic FPS of {appid}: {e}")
         try:
             _file_session(appid, rec)
         except OSError as e:

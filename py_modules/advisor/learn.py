@@ -86,6 +86,8 @@ def decide(kinds: list, ctx: dict) -> dict | None:
             return {"kind": "power", "watts": min(hi, limit + step)}
         if not power and limit is not None and hi is not None and limit < hi:
             return None  # more watts might reach it: wait for energy evidence before saying it can't
+        if limit is not None and hi is None:
+            return None  # how far it can go isn't known: nor, then, that it can't
         return {"kind": "cant_reach", "fps": ctx.get("fps_lower")}
     if b == "unclear":
         return {"kind": "cause_pending"}
