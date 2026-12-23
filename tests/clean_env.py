@@ -2315,7 +2315,10 @@ async def block03(p, FILES):
         C["first"] = [*[x is not None for x in tune(A[0], "gfx", "inherited")], *tune(A[1], "inherited"), tune(A[1], "gfx") == tune(A[0], "gfx"),
                       len(tune(A[1], "votes")[0] or [])]
         there(A[1])
+        was_ = f.read_bytes()
+        assert (await p.apply_graphics(a, goal))["ok"]  # (only what's recommended, played, teaches)
         await play(gpu=80)
+        f.write_bytes(was_)
         C["first"].append(len(tune(A[1], "votes")[0] or []))
         # half way through a session: nobody's lesson
         wipe()
