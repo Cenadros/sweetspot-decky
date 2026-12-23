@@ -4005,6 +4005,7 @@ def _graphics_parts(appid: int, spec: dict, data: dict) -> dict | None:
             takes.setdefault(f["key"], []).append(f["value"])
     return {"sets": {g: {f["key"]: f["value"] for f in fs} for g, fs in files.items()}, "now": now, "scales": _scales(appid, spec, now, data),
             "names": {k: autoprofile._base_name(spec["format"], k) or k for k in now}, "options": takes, "texts": options,
+            "paths": {k: _setting_path(spec["format"], k) for k in now},
             "hidden": tuple(data.get("not_in_menu") or ()), "mirrors": {ks[0]: ks[1:] for s in groups.values() if len(ks := sorted(s)) > 1}}
 
 

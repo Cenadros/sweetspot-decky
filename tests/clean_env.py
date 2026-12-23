@@ -2230,6 +2230,9 @@ async def block04(p, FILES):
         wants(a, None, goal, other)
         m._update_tune(a, goal, lambda g: g.update(watts=fit(17)), tg, m._tune_ctx(a, goal)[:2] + [True])
         m._update_tune(a, goal, lambda g: g.update(watts=10), tg, m._tune_ctx(a, goal)[:2] + [False])
+        d_ = m._load_tune()  # (learned at once: which second each was written in decides nothing)
+        d_[str(a)] = {k: {**v, "at": 1} for k, v in d_[str(a)].items()}
+        m.TUNE_FILE.write_text(json.dumps(d_))
         await p.set_tdp_pending(a, "k", 10)
         ask = {"goal": goal, "target": tg, "w": 10}
         for name, plug in (("read", False), ("unread", None), ("read_again", False), ("plugged", True)):

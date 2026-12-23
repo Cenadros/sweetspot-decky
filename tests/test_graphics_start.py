@@ -89,7 +89,7 @@ def generated_frames_are_not_rendered_ones():
         eq(drawn((n, "true"))["upscaler"], None, f"{n}: nor an upscaler")
     for n in ("MultiFrameAA", "MultiFrameSampledAA", "FGColor", "FrameRateLimit", "MaxFrames", "FrameBuffer", "DLSSMode", "ShadowQuality", "Config",
               "Physics/FrameInterpolation", "Net/bFrameInterpolation", "FrameInterpolation", "Fluid/MotionQuality", "FGColor/Enabled", "Frame/Generation2D",
-              "physicsframeinterpolation", "frameinterpolationenabled", "uiframegenerationhint", "gameframegenre", "fgcolor", "animationframes", "framerate", "multiframeaa"):
+              "physicsframeinterpolation", "frameinterpolationenabled", "BFG", "bfg", "BFGEnabled", "bfg_mode", "uiframegenerationhint", "gameframegenre", "fgcolor", "animationframes", "framerate", "multiframeaa"):
         eq(state((n, "1")), None, f"{n}: no hint")
     for n in ("framegenerationenabled", "bframegenerationenabled", "enableframegeneration", "dlssgenabled", "enabledlssg", "fsr3framegenenabled"):
         eq([state((n, v)) for v in ("true", "0")], ["on", "off"], n)
@@ -99,6 +99,12 @@ def generated_frames_are_not_rendered_ones():
         eq(state(("EnableFrameGeneration", "false"), ("FrameGeneration", a), ("FrameGeneration", b)), "ambiguous", f"{a}, {b}: its switch doesn't settle it")
     eq([state(("FrameGeneration", v), ("FrameGeneration", v)) for v in ("0", "1")], ["off", "on"], "the same twice")
     eq([state(("Upscaler", "3", x)) for x in ("FSR 3 con generación de fotogramas", "FSR 3 sin generación de fotogramas", "FSR 3 without frame generation", "FSR 3")], ["on", "off", "off", None])
+    says = {"on": ("FSR 3 + Frame Generation", "FSR 3 (no sharpening) + Frame Generation", "Frame Generation + No AA", "DLSS FG", "DLSS 3 (FG)", "FSR 3 con generación de fotogramas"),
+            "off": ("FSR 3 (FG desactivado)", "FSR 3 (FG desactivada)", "Frame Generation: Off", "FSR 3 - no frame generation", "FSR 3 sin generación de fotogramas", "DLSS (without FG)"),
+            "ambiguous": ("DLSS FG sin nitidez", "No sharpening Frame Generation"), None: ("FSR 3", "FSR 3 (no sharpening)", "BFG 9000", "Off", "Sin reescalado")}
+    for want, texts in says.items():
+        for x in texts:
+            eq(state(("Upscaler", "3", x)), want, x)
     eq([state(("LastMenu", "FrameGeneration")), state(("Upscaler", "FSR3_FrameGeneration"))], [None, "on"], "a text that mentions it isn't it")
     eq(state(("FrameGenerationSupported", "true")), "ambiguous", "the game has it: not that it's on")
     eq(state(("FrameGenerationSupported", "false")), None)
@@ -280,6 +286,15 @@ def nothing_goes_over_what_the_file_has_that_nobody_can_answer_for():
     eq(of("StreamingPoolSize", "0", "3", "2"), ["0", "2", False], "the memory they take, by another name")
     for k in ("FrameGeneration", "framegenerationenabled", "DLSSGMode"):
         eq([of(k, "0", "3", "2"), of(k, "0", "1", "1"), of(k, "1", "0", "0")], [["0", "2", False], ["0", "2", False], ["1", "2", False]], f"{k}: neither on nor off")
+    # in both places, when the file says it in two, and though only one of them says what it is
+    two = {"sg.TextureQuality": "0", "Custom[7]": "0", "Shadows": "3"}
+    x = C.lighter_set("calidad", "equilibrado", {"calidad": {**two, "sg.TextureQuality": "3", "Custom[7]": "3"}, "equilibrado": {"sg.TextureQuality": "2", "Custom[7]": "2", "Shadows": "2"}},
+                      two, {k: four for k in two}, {k: k for k in two}, {k: ["0", "1", "2", "3"] for k in two}, mirrors={"Custom[7]": ["sg.TextureQuality"]})
+    eq([x["values"], x["whole"]], [{"sg.TextureQuality": "0", "Custom[7]": "0", "Shadows": "2"}, False], "Unreal's two places")
+    k = "FrameGeneration/Enabled"
+    x = C.lighter_set("calidad", "equilibrado", {"calidad": {k: "0", "Shadows": "3"}, "equilibrado": {k: "0", "Shadows": "2"}}, {k: "1", "Shadows": "3"}, {k: four, "Shadows": four},
+                      {k: "Enabled", "Shadows": "Shadows"}, {k: ["0", "1"]}, paths={k: k})
+    eq([x["values"][k], x["whole"]], ["1", False], "what its section says it is")
     menu = {"0": "No", "1": "FSR 3", "2": "FSR 3 + Frame Generation", "3": "FSR 3 + generación de fotogramas"}
     eq([of("Upscaler", "1", "1", v, texts=menu) for v in ("2", "3")], [["1", "2", False]] * 2, "nor by an option that comes with it")
     eq(of("Upscaler", "2", "1", "1", texts=menu), ["2", "2", False], "the player's, on")

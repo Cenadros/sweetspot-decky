@@ -73,11 +73,11 @@ def _text(texts, k, v):
 
 
 def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: dict | None = None, hidden=(), mirrors: dict | None = None,
-          texts: dict | None = None) -> list:
+          texts: dict | None = None, paths: dict | None = None) -> list:
     """→ [{"id": "now" | "own" | "lighter:<goal>" | "richer", "values": {key: value}, "left": [[key, why]],
     "whole": it's a priority's set as it is, nothing kept back nor left out, "also": the names of others that come out the same}].
     sets: {goal: {key: value}}, what each priority writes. names: {key: the setting's name}. options: {key: [values its menu has]}.
-    texts: {key: {value: what its menu calls it}}. hidden: keys its menu doesn't show: never touched. mirrors: {key: [the keys that say the same thing]}: they move together."""
+    paths: {key: its name with its section, "Section/Name"}. texts: {key: {value: what its menu calls it}}. hidden: keys its menu doesn't show: never touched. mirrors: {key: [the keys that say the same thing]}: they move together."""
     options, mirrors, out = options or {}, mirrors or {}, []
     pairs = [[k, *v] for k, v in mirrors.items()]
     pair_of, scales = {x: g for g in pairs for x in g}, dict(scales)
@@ -123,8 +123,9 @@ def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: 
             want[k] = v if was is None or _same(v, was) or a is not None and b is not None and a <= b else was
         # nor, over what the file has, textures nor anything of frame generation: not from the lighter set nor from the priority's own
         want = {**own, **want}
-        want.update({k: now[k] for k, v in want.items() if now.get(k) is not None and held(
-            names.get(k, k), v, now[k], scales.get(k), _text(texts, k, v), _text(texts, k, now[k]))})
+        stay = {k for k, v in want.items() if now.get(k) is not None and held(
+            (paths or {}).get(k) or names.get(k, k), v, now[k], scales.get(k), _text(texts, k, v), _text(texts, k, now[k]))}
+        want.update({x: now[x] for k in stay for x in pair_of.get(k, [k]) if now.get(x) is not None})  # (in both places, if it has two)
         add(f"lighter:{g}", want, sets[g])
     base = {**now, **own}
     ordered = sorted((k for k in base if optimal.category(names.get(k, k)) not in (None, *NEVER_UP)),
@@ -151,11 +152,11 @@ def measured_lighter(goal: str, fps: int, refs: dict) -> str | None:
     return next((g for g in LIGHTER[goal] if (r := refs.get(g)) and r["measured"] and r["fps"] == fps), None)
 
 
-def lighter_set(goal: str, g: str, sets: dict, now: dict, scales: dict, names: dict, options=None, hidden=(), mirrors=None, texts=None) -> dict | None:
+def lighter_set(goal: str, g: str, sets: dict, now: dict, scales: dict, names: dict, options=None, hidden=(), mirrors=None, texts=None, paths=None) -> dict | None:
     """The lighter priority's set as it would be written: {"values", "whole"}. None: part of it can't be, so it isn't that set."""
     if not sets.get(g):
         return None
-    alone = build(goal, {goal: sets.get(goal) or {}, g: sets[g]}, now, scales, names, options, hidden, mirrors, texts)
+    alone = build(goal, {goal: sets.get(goal) or {}, g: sets[g]}, now, scales, names, options, hidden, mirrors, texts, paths)
     c = next((c for c in alone if f"lighter:{g}" in (c["id"], *c["also"])), None)
     pair = {x: [k, *v] for k, v in (mirrors or {}).items() for x in [k, *v]}
     if c is None or c["left"] or not all(k in now and now[k] is not None and k not in hidden and legal(
