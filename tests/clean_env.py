@@ -2333,7 +2333,17 @@ async def block02(p, FILES):
             return real_open(path, *x, **k)
         os.open = no_folder
         try:
-            U["folder"] = [bool(await said(p.set_tdp_pending(a, "k", 18))), (await p.tdp_pending_entry(a))["watts"]]
+            # kept, or removed, but a power cut could undo it: never said to be for good, and asked again it's the same
+            U["folder"] = [await said(p.set_tdp_pending(a, "k", 18)), json.loads(F.read_text())[str(a)]["watts"], await said(p.tdp_pending_entry(a))]
+            now_ = json.loads(F.read_text()).get(str(a))
+            U["folder"] += [await said(p.tdp_pending_done(a, now_)), json.loads(F.read_text()).get(str(a)), await said(p.tdp_pending_done(a, now_)), await said(p.tdp_pending_entry(a))]
+        finally:
+            os.open = real_open
+        U["folder"] += [await said(p.tdp_pending_done(a, now_)), await said(p.tdp_pending_entry(a)), m._PDC_DISK["safe"]]
+        m._PDC_DISK["safe"] = False  # (as the plugin starts: what an earlier one left isn't taken for granted either)
+        os.open = no_folder
+        try:
+            U["folder_start"] = await said(p.tdp_pending_entry(a))
         finally:
             os.open = real_open
         # Steam's limits don't depend on that list; and one of SweetSpot's own from before Power Control came isn't handed over

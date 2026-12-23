@@ -423,9 +423,9 @@ function kept(q: O.Waiting | null, bad: { entry?: string[]; done?: string[] } = 
 const OLD = { key: "7", watts: 10, req: "old" };
 
 await test("the one that waited is out of the way before the new one is sent: it never lands on top, not after a restart either", async () => {
-  // the owner's: an answer that fails once, while it's looked at or while it's removed
-  for (const [name, bad] of [["none", {}], ["entry", { entry: ["no"] }], ["done", { done: ["no"] }], ["done, but obeyed", { done: ["obeyed"] }],
-    ["both", { entry: ["no", "no"], done: ["no", "no"] }]] as [string, any][]) {
+  // the owner's: an answer that fails once while it's removed
+  for (const [name, bad] of [["none", {}], ["done", { done: ["no"] }], ["done, but obeyed", { done: ["obeyed"] }],
+    ["done twice", { done: ["no", "no"] }], ["looked at after it", { entry: ["", "no", "no"], done: ["no"] }]] as [string, any][]) {
     const k = kept(OLD, structuredClone(bad)), r = await k.now(18);
     eq(k.b.when, [null], name + ": what was left on the disk as it was sent");
     await k.launch();
@@ -443,7 +443,33 @@ await test("it can't be known or removed: the new one isn't sent, and says so", 
   }
   const k = kept(null, { entry: [...no] });
   eq([(await k.now(18)).reason, k.b.wrote], ["no_answer", []], "not known isn't nothing");
+  // the look at the press failed once: what's found later may be from before or after it. Found nothing: nothing to retire
+  const one = kept(OLD, { entry: ["no"] });
+  eq([(await one.now(18)).reason, one.b.wrote, one.b.disk, one.b.calls.includes("done")], ["no_answer", [], OLD, false]);
+  await one.launch();
+  eq(one.b.wrote, [10], "the control: never [18, 10]");
+  const none = kept(null, { entry: ["no"] });
+  eq([(await none.now(18)).state, none.b.wrote], ["applied", [18]]);
 });
+
+await test("the look at the press fails and a newer order comes meanwhile: it's never the one removed", () => timers(async (fire, tick) => {
+  // the owner's, rejected or never answered; with one before or not; another number of watts, or the very same ones
+  for (const how of ["rejected", "never"]) for (const before of [OLD, null]) for (const watts of [22, 10, 18]) {
+    const NEW = { key: "7", watts, req: "new" }, k = kept(before), first = later<never>(), entry = k.D.entry, tag = `${how} ${before?.watts} ${watts}`;
+    let n = 0, fail!: () => void, r: any;
+    const stuck = new Promise<never>((_, no) => { fail = () => no(new Error("rpc")); });
+    k.D.entry = async (a) => (++n === 1 ? (how === "never" ? first.p : stuck) : entry(a));
+    void k.now(18).then((x) => { r = x; });
+    await tick();
+    k.b.disk = NEW;
+    if (how === "never") fire(O.READ_MS); else fail();
+    await tick();
+    eq([r?.reason, k.b.wrote, k.b.disk, k.b.calls.includes("done")], ["no_answer", [], NEW, false], tag);
+    const end = k.launch(); // (loaded anew: only the disk is left)
+    await tick();
+    eq([(await end)?.result.state, k.b.wrote, k.b.disk], ["applied", [watts], null], tag + ": the last one accepted is the one written");
+  }
+}));
 
 await test("its removal is never answered: not taken for done, and nothing is sent late", () => timers(async (fire, tick) => {
   let k = kept(OLD, { done: ["never"] }), r: any;

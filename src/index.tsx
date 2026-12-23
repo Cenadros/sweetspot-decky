@@ -699,7 +699,7 @@ function Content() {
       native = !!now.native;
       if (!now.running && !now.native) {
         const kept = await O.within(setTdpPending(id, now.key, w, fps, asked), "unknown" as const);
-        return kept === "unknown" ? kept : kept === false ? false : "later";
+        return kept === "unknown" ? "unknown" : kept === false ? false : "later";
       }
       const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async (turn) => {
         // its turn may have taken a while to come: what the player left since isn't written

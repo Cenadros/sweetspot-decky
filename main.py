@@ -119,6 +119,7 @@ QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace fo
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
 OVERRIDES_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "overrides"
 _PDC_LOCK = threading.RLock()  # the event loop and the watcher's threads both change it
+_PDC_DISK = {"safe": False}  # what the file says is known to survive a power cut (not taken for granted at start)
 PDC_PENDING = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "pdc_pending.json"  # TDP to save in Power Control
 POWER_LOG = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "power_log.json"  # real battery drain per game and profile
 # "Research this game" uses this console's Claude Code: only enabled if this file exists
@@ -5573,7 +5574,8 @@ class Plugin:
             return False
         try:
             with _PDC_LOCK:
-                return self._set_tdp_pending(appid, key, watts, fps)
+                d = self._set_tdp_pending(appid, key, watts, fps)
+                return d if _PDC_DISK["safe"] else "unknown"  # it's there, and a power cut could still undo it
         except (OSError, ValueError) as e:
             decky.logger.error(f"What waits for Power Control, {appid}: {e}")
             return False  # not kept, and what every game had is as it was
@@ -5592,22 +5594,36 @@ class Plugin:
 
     @staticmethod
     def _pdc_write(d: dict):
-        """On the disk when it returns: an order removed must not come back after a power cut."""
+        """An order removed must not come back after a power cut: whoever needs that sure asks _pdc_settle."""
         PDC_PENDING.parent.mkdir(parents=True, exist_ok=True)
         tmp = PDC_PENDING.with_name(PDC_PENDING.name + ".tmp")
         with open(tmp, "w") as f:
             f.write(json.dumps(d, indent=2))
             f.flush()
             os.fsync(f.fileno())
+        _PDC_DISK["safe"] = False
         os.replace(tmp, PDC_PENDING)
         try:
-            fd = os.open(PDC_PENDING.parent, os.O_RDONLY)
+            Plugin._pdc_settle()
+        except OSError as e:
+            decky.logger.error(f"pdc_pending.json is written, but a power cut could still undo it: {e}")
+
+    @staticmethod
+    def _pdc_settle():
+        """What the file says now (an order that's gone, too) is on the disk for good. Raises OSError while it can't be made sure
+        of, and it's tried again the next time it's asked."""
+        if _PDC_DISK["safe"]:
+            return
+        for path in (PDC_PENDING, PDC_PENDING.parent):
+            try:
+                fd = os.open(path, os.O_RDONLY)
+            except FileNotFoundError:
+                continue
             try:
                 os.fsync(fd)
             finally:
                 os.close(fd)
-        except OSError as e:  # it's written already: whoever asked isn't told otherwise
-            decky.logger.error(f"pdc_pending.json is written, its folder couldn't be flushed: {e}")
+        _PDC_DISK["safe"] = True
 
     @staticmethod
     def _pdc_heal():
@@ -5625,8 +5641,9 @@ class Plugin:
 
     async def tdp_pending_entry(self, appid: int) -> dict | None:
         """What waits for Power Control for this game, whatever it was accepted for, to be named in tdp_pending_done. Raises
-        when it can't be read: that isn't "nothing"."""
+        when it can't be read, or what it says could still be undone by a power cut: that isn't "nothing"."""
         with _PDC_LOCK:
+            self._pdc_settle()
             return self._pdc_read().get(str(appid))
 
     @staticmethod
@@ -5638,14 +5655,16 @@ class Plugin:
 
     async def tdp_pending_done(self, appid: int, entry: dict) -> bool:
         """That very request is over (written and read back, or about to be replaced by one written at once). One accepted since
-        isn't touched. → whether it was still the one waiting. Raises if it couldn't be read or removed."""
+        isn't touched. → whether it was still the one waiting. Raises if it couldn't be read, or removed for good."""
         with _PDC_LOCK:
             d = self._pdc_read()
             if not self._same_order(d.get(str(appid)), entry):
+                self._pdc_settle()
                 return False
             _obs_stale(int(appid))  # written to Panel de Control: the limit seen before is old
             d.pop(str(appid))
             self._pdc_write(d)
+            self._pdc_settle()
             return True
 
     async def tdp_pending_tried(self, appid: int, entry: dict) -> bool:

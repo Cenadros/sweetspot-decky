@@ -1025,7 +1025,9 @@ def what_waits_for_power_control_is_never_taken_for_empty():
             eq(u[k], {**dict.fromkeys(("entry", "done", "tried", "list"), e), "set": False, "clear": False}, tag + k)
             eq(u[k + "_kept"], True, tag + k + ": the other games' orders are as they were")
         eq((u["write"], u["write_kept"]), ({"done": "OSError", "tried": "OSError", "set": False, "clear": False}, True), tag + "a full disk")
-        eq(u["folder"], [True, 18], tag + "kept, and said so")
+        eq(u["folder"], ["unknown", 18, "OSError", "OSError", None, "OSError", "OSError", False, None, True],
+           tag + "on the disk or not for good: said as it is, until it's known")
+        eq(u["folder_start"], "OSError", tag + "nor is it taken for granted at start")
         eq(u["steam"], [[10, True, True, 10], [None, True, True, None], [10, True, True, 10]],
            tag + "Steam's: as ever; without the watts when Power Control has the power; whatever that list says")
         eq(u["healed"], [False, [True], None], tag + "cut halfway: set aside whole at the next start")

@@ -269,13 +269,19 @@ export function within<T, const L>(look: Promise<T>, late: L): Promise<T | L> {
   });
 }
 type Retire = Pick<PushDeps, "done"> & { entry: (appid: number) => Promise<Waiting | null> };
-/** What waits now; LATE when it can't be known after a few tries: that isn't "nothing". */
+/** What waits now; LATE when it can't be known: that isn't "nothing". */
+const look = (d: Retire, appid: number) => within(d.entry(appid), LATE).catch((): typeof LATE => LATE);
 async function whatWaits(d: Retire, appid: number): Promise<Waiting | null | typeof LATE> {
-  for (let i = 0; i < 3; i++) {
-    const w = await within(d.entry(appid), LATE).catch((): typeof LATE => LATE);
-    if (w !== LATE) return w;
-  }
-  return LATE;
+  let w = await look(d, appid);
+  for (let i = 0; i < 2 && w === LATE; i++) w = await look(d, appid);
+  return w;
+}
+/** What waited when the button was pressed: only what the look asked for right then says (the backend answers in order, so
+ * before anything accepted later). Without it, one found afterwards may be older or newer than the press, and nobody can
+ * tell: LATE. Finding none afterwards does serve: there's nothing to retire. */
+async function whatWaited(d: Retire, appid: number): Promise<Waiting | null | typeof LATE> {
+  const w = await look(d, appid);
+  return w === LATE && (await whatWaits(d, appid)) === null ? null : w;
 }
 /** That order is out of the way for good (removed where it's kept, so a restart doesn't bring it back): true only once it's
  * known. Any other there was accepted later: it isn't touched, nor does it stand in the way. An answer that fails or
@@ -293,7 +299,7 @@ async function retire(d: Retire, appid: number, old: Waiting, live: () => boolea
  * removed, it would land on top at the next launch. If it can't be made sure of, the new one isn't sent. Refused
  * afterwards, the old one doesn't come back: it's no longer what the player asked for. */
 export function writeNow(d: Retire, appid: number, write: (live: () => boolean) => Promise<boolean | "unknown">): Promise<Sent> {
-  const waited = whatWaits(d, appid); // (now, not when its turn comes: one accepted meanwhile is a later one)
+  const waited = whatWaited(d, appid); // (now, not when its turn comes: one accepted meanwhile is a later one)
   return inTurn(async (turn) => {
     const old = await waited;
     if (old === LATE || !turn.live() || (old && !(await retire(d, appid, old, turn.live)))) return "unsent";
@@ -342,7 +348,8 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
       if (await within(d.done(appid, w), false).catch(() => false)) return last;
       if (!(await is(w, true))) break;
     }
-    if (await is(w, true)) return last;
+    const left = await now();
+    if (!left || left === LATE || same(w, left)) return last;
     last = null; // replaced at the very last moment
   }
   // Refused every time or not answered: said, and no longer on its way. In its turn if there's one to be had: a write
