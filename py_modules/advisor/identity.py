@@ -7,6 +7,7 @@ told; if it can't, nobody says it's another one. An older record goes by when it
 The graphics are every setting that matters to the image or its cost, whoever writes it, with what's changed and its mirrors. Each one
 leaves a mark, short and with no name nor value in it, so two sessions can be told apart by which setting moved. What can't be read,
 what the game sets by itself and a setting said in two ways are told, and never taken for "the same"."""
+import copy
 import hashlib
 import json
 import re
@@ -190,6 +191,16 @@ def sessions(rows: list) -> list:
         elif any(len({s[k] for s in said.values() if k in s}) > 1 for k in set().union(*said.values())):
             why = "identity_conflict"
         out.append({"rows": g, "why": why, "best": None if why else max(g, key=worth)})
+    return out
+
+
+def brief(rec: dict) -> dict:
+    """What has to be kept of a record to tell later which session it is and whether another says the same of it: sessions() groups and
+    rejects these as it would the whole ones. What it was played with is only a hash, and its console."""
+    out = {k: copy.deepcopy(rec[k]) for k in ("id", "sid", *SAID) if k in rec and (k == "id" or rec[k] is not None)}
+    for k in ("ctx0", "ctx1"):
+        if k in out:
+            out[k] = {"where": {"device": _where(rec)}, "of": hashlib.sha256(_text_of(rec[k]).encode()).hexdigest()[:16]}
     return out
 
 

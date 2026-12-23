@@ -69,10 +69,12 @@ def _seal(x: dict) -> str:
     return hashlib.sha256(json.dumps({k: x[k] for k in FIXED}, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def _one_story(counted: dict, rec: dict) -> bool:
-    """A record of a session that counted says the same of it, and no doubt. They're known to be one, whatever each is called."""
-    one = {"sid": "one", "launch": None, "part": 1, "doubt": None}
-    return identity.whole(rec) and len(identity.proving([{**counted, "id": one}, {**rec, "id": one}])) == 1
+def _noted(x: dict, rec: dict) -> int | None:
+    """Where a session that counts is among the known records (the place is told apart: it's the player's word, not the record's)."""
+    def bare(b: dict) -> str:
+        return _text({k: v for k, v in b.items() if k != "trial"})
+    me = bare(identity.brief(rec))
+    return next((n for n, b in enumerate(x["known"]) if bare(b) == me), None)
 
 
 def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None, files: dict, context: list, history: list = ()) -> dict | None:
@@ -89,7 +91,9 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
          "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": None, "edited": [], "end": None}
     # which are one session, and which of them prove something, is seen in all of it; only then, the last ones
     history = list(history)
-    x["known"] = [sorted(set().union(*(identity.names(history[n]) for n in g))) for g in identity.observations(history)]
+    for b in map(identity.brief, history):
+        if b not in x["known"]:
+            x["known"].append(b)
     fit = [_with_scene(history[n], None) for n in identity.proving(history)]
     x["sides"][0] = copy.deepcopy([r for r in fit if _why_not(x, r, 0) is None][-gains.MOST:])
     x["seal"] = _seal(x)
@@ -195,19 +199,26 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
     ctx = gains.context(rec)
     if since and ctx is not None and gains.build_of(ctx) != gains.build_of(x["context"]):
         return _finish(x, "another_version")
+    # the same question as when it was offered, over all that's known and this one: which are one session, and which prove something
+    me = identity.brief(rec)
+    again = me in x["known"]
+    if not again:
+        x["known"].append(me)
+    group = {n: s for s in identity.sessions(x["known"]) for n in s["rows"]}
+    mine = group[x["known"].index(me)]
+    counted = False
+    for rows in (*x["sides"], x["before"]):
+        for r in list(rows):
+            s = group[_noted(x, r)]
+            counted = counted or s is mine
+            if s["why"]:  # it's told now to be half a session, or another story (two that counted are, if they turn out to be one)
+                rows[:] = [o for o in rows if o is not r]
+                x["thrown"].append({"names": sorted(identity.names(r)), "why": "in_doubt_since"})
+    # (a copy with no context couldn't have counted: it may come before its session)
+    again = again or any(x["known"][n].get("ctx0") is not None for n in mine["rows"] if x["known"][n] != me)
     rec = _with_scene(rec, x["place"] if here is True else None)
-    # every name it goes by, through the ones already known too: whatever came with one of them is this same session
-    mine, near = identity.names(rec), [g for g in x["known"] if set(g) & identity.names(rec)]
-    mine = mine.union(*near)
-    x["known"] = [*(g for g in x["known"] if g not in near), sorted(mine)]
-    same = [r for rows in (*x["sides"], x["before"]) for r in rows if identity.names(r) & mine]
-    if len(same) > 1 or same and not _one_story(same[0], rec):
-        # what counted is now told to be half a session, two that were one, or another story: it doesn't count any more
-        for rows in (*x["sides"], x["before"]):
-            rows[:] = [r for r in rows if r not in same]
-        x["thrown"].append({"names": sorted(mine), "why": "in_doubt_since"})
-    why = "opened_before" if not since else "identity_in_doubt" if not identity.whole(rec) else "already_counted" if same else "already_seen" if near \
-        else _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
+    why = "opened_before" if not since else mine["why"] or ("already_counted" if counted else "already_seen" if again else None) \
+        or _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
     if why:
         x["thrown"].append({"names": sorted(identity.names(rec)), "why": why})  # it's kept in the history; here, only why
     else:
@@ -295,7 +306,7 @@ def _shaped(d: dict) -> bool:
     return d["v"] == V and isinstance(d["id"], str) and state in ("offered", *OPEN, "ended") and isinstance(d["seal"], str) and _all(exp["keys"], str) and bool(exp["keys"]) \
         and isinstance(exp["values"], dict) and isinstance(d["reference"], dict) and _all(d["prints"], str) and len(d["prints"]) == 2 and isinstance(d["whole"], dict) and _all(d["moves"], dict) \
         and isinstance(d["context"], list) and len(d["context"]) > gains.VERSION and isinstance(d["sides"], list) and len(d["sides"]) == 2 and all(_all(s, dict) for s in (*d["sides"], d["before"])) \
-        and _all(d["known"], list) and all(g and _all(g, str) for g in d["known"]) and _all(d["thrown"], dict) and len(d["thrown"]) <= LAST \
+        and _all(d["known"], dict) and all(d["known"]) and _all(d["thrown"], dict) and len(d["thrown"]) <= LAST \
         and all(_all(w["names"], str) and isinstance(w["why"], str) for w in d["thrown"]) and _all(d["edited"], str) and (d["place"] is None or isinstance(d["place"], str) and bool(d["place"].strip())) \
         and (d["paused"] is None or _all(d["paused"], str) and bool(d["paused"]) and set(d["paused"]) <= {*FIELDS, "unknown"}) and _time(d["gone"]) and d["gone"] >= 0 \
         and (_time(d["seen"]) or state == "offered" and d["seen"] is None) \
@@ -316,9 +327,10 @@ def _backed(d: dict) -> bool:
     """Each session noted counts by itself for the side it's on, at the place that was confirmed, once, and is among the known ones."""
     a, b = d["sides"]
     every = [*d["before"], *a, *b]
-    where = [[g for g, names in enumerate(d["known"]) if set(names) & identity.names(r)] for r in every]
+    group = {n: g for g, s in enumerate(identity.sessions(d["known"])) if s["why"] is None for n in s["rows"]}
+    where = [group.get(_noted(d, r)) for r in every]
     return all(len(s) <= gains.MOST for s in (a, b, d["before"])) and all(_why_not(d, r, side) is None for side, rows in ((0, d["before"]), (0, a), (1, b)) for r in rows) \
-        and all(len(w) == 1 and identity.names(r) <= set(d["known"][w[0]]) for w, r in zip(where, every)) and len({w[0] for w in where}) == len(every) \
+        and None not in where and len(set(where)) == len(every) \
         and all((r.get("trial") or {}).get("scene") in (None, d["place"]) for r in (*a, *b)) and all((r.get("trial") or {}).get("scene") is None for r in d["before"])
 
 

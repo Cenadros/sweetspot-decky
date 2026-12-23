@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, identity as I  # noqa: E402
+from test_one_session import kept  # noqa: E402
 from test_gains import FOUR, R, S, T, TOP, play  # noqa: E402
 
 TESTS, DAY = [], 24 * 3600
@@ -366,7 +367,7 @@ def damaged_notes_never_hold_learning():
     assert X.read(x) == x
     nan, inf = float("nan"), float("inf")
     bad = [{"gone": v} for v in (nan, inf, 10 ** 400, -1e9, "1", None, True)] + [{"seen": v} for v in (None, "x", nan, 10 ** 400)] + [{"sides": v} for v in ([None, None], [[1], []], [[]], None)] \
-        + [{"known": [[1]]}, {"known": [[]]}, {"known": [1]}, {"seal": "x"}, {"seal": None}, {"paused": []}, {"paused": ["what"]}, {"thrown": [{}]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
+        + [{"known": [[1]]}, {"known": [{}]}, {"known": [1]}, {"seal": "x"}, {"seal": None}, {"paused": []}, {"paused": ["what"]}, {"thrown": [{}]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
            {"exp": {**x["exp"], "keys": []}}, {"reference": {}}, {"end": {"why": "x"}}, {"state": "ended"}, {"state": []}]
     done = through(X.applied(through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)[0], 1), ses(LOW, 2), 1, here=True)[0]
     eq([done["end"]["why"], X.read(done)], ["concluded", done])
@@ -422,7 +423,7 @@ def one_that_comes_later_is_known_by_any_of_its_names():
     e = G.propose(ROWS[:1], TOP, {}, ctx)
     def fresh():
         return X.accept(X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, [a, other, b]), 0)
-    eq([len(fresh()["sides"][0]), len(fresh()["known"])], [2, 2])
+    eq([len(fresh()["sides"][0]), len(I.sessions(fresh()["known"]))], [2, 2])
     late = {**ses(TOP)[0], "id": {"sid": "x9", "launch": "l2", "part": 2, "doubt": "resumed"}}
     y = X.session(fresh(), late, 1)
     eq([[r["at"] for r in y["sides"][0]], X.may_apply(y, 2), X.read(saved(y)) == saved(y)], [[b["at"]], False, True], "half of a, told only by its other name")
@@ -431,18 +432,115 @@ def one_that_comes_later_is_known_by_any_of_its_names():
     eq([r["at"] for r in y["sides"][0]], [b["at"]], "nor does it come back by a name of a name")
     # one that says two that counted were the same
     y = X.session(fresh(), {**ses(TOP)[0], "id": {"sid": a["id"]["sid"], "launch": b["id"]["launch"], "part": 1, "doubt": None}}, 1)
-    eq([len(y["sides"][0]), len(y["known"]), y["thrown"][0]["why"]], [0, 1, "in_doubt_since"])
+    eq([len(y["sides"][0]), len(I.sessions(y["known"])), y["thrown"][0]["why"]], [0, 1, "in_doubt_since"])
     y = X.session(fresh(), alias(a, launch=b["id"]["launch"]), 1)
     eq(y["sides"][0], [], "though it says the same as one of them")
     # and one that didn't count doesn't by coming again as something else
     bad = ses(TOP, other={"Sky/CloudQuality": "0"})[0]
     y = X.session(X.session(fresh(), bad, 1), {**c, "id": bad["id"]}, 2)
-    eq([len(y["sides"][0]), [w["why"] for w in y["thrown"]]], [2, ["other_graphics", "already_seen"]])
+    eq([len(y["sides"][0]), [w["why"] for w in y["thrown"]]], [2, ["other_graphics", "identity_conflict"]])
+    y = X.session(X.session(fresh(), bad, 1), {k: v for k, v in bad.items() if k != "temp"}, 2)
+    eq([len(y["sides"][0]), y["thrown"][-1]["why"]], [2, "already_seen"])
     # with the change applied, on either side
     z = X.session(X.applied(fresh(), 1), ses(LOW)[0], 2)
     got = z["sides"][1][0]
     eq(X.session(z, {**ses(LOW)[0], "id": I.opened(got["id"]["launch"], got["id"])}, 3)["sides"][1], [])
     eq(X.session(z, late, 3)["end"]["why"], "no_reference")
+
+
+def reload(x):
+    y = X.read(saved(x))
+    assert y is not None
+    return y
+
+
+def on_a_deck(rec, fps):
+    """Another console's session that ended in that minute."""
+    rec = {**saved(rec), "fps": fps, "id": I.opened(I.launch_of("deck", fps))}
+    for k in ("ctx0", "ctx1"):
+        rec[k]["where"]["device"] = "steam_deck_lcd"
+    return rec
+
+
+@test
+def a_copy_that_comes_late_is_told_as_if_it_had_been_there():
+    """The two ways in, the history's and one by one, are one rule, with the plugin's own reduced copy."""
+    x = start()
+    a, b = x["sides"][0]
+    old = kept({**a, "fps": a["fps"] + 0.5})  # filed before its FPS were worked out again: they share no sure name
+    eq(I.proving([a, b, old]), [1])
+    for back in (lambda y: y, reload):
+        y = back(X.session(back(X.accept(x, 0)), old, 1))
+        eq([y["sides"][0], X.may_apply(y, 2), [w["why"] for w in y["thrown"]]], [[b] if back is not reload else [saved(b)], False, ["in_doubt_since", "identity_conflict"]])
+        y = back(X.session(back(y), a, 3))
+        eq(len(y["sides"][0]), 1, "nor does it come back")
+        # with the change applied: of the reference, there's nothing to compare with any more
+        y = back(X.session(back(X.applied(X.accept(x, 0), 1)), old, 2))
+        eq([y["state"], y["end"]["why"], y["end"]["applied"], [o["do"] for o in X.outcome(y, LOW)["offers"]]], ["ended", "no_reference", True, ["back", "mine"]])
+        # and of the candidate
+        c = ses(LOW)[0]
+        y = back(X.session(back(X.applied(X.accept(x, 0), 1)), c, 2))
+        eq(len(y["sides"][1]), 1)
+        y = back(X.session(y, kept({**c, "fps": c["fps"] + 0.5}), 3))
+        eq([y["state"], len(y["sides"][0]), len(y["sides"][1])], ["applied", 2, 0])
+        # its own copy, as it is, takes nothing from it
+        for rows in ([kept(a)], [kept(a), kept(b)], [kept(a), kept(a)]):
+            y = X.accept(x, 0)
+            for r in rows:
+                y = back(X.session(y, r, 1))
+            eq([len(y["sides"][0]), X.may_apply(y, 2)], [2, True])
+    # the copy first, and its session afterwards
+    c = ses(TOP)[0]
+    for copy_, n in ((kept(c), 3), (kept({**c, "fps": c["fps"] + 0.5}), 2)):
+        y = reload(X.session(X.accept(x, 0), copy_, 1))
+        eq(len(X.session(y, c, 2)["sides"][0]), n)
+
+
+@test
+def two_consoles_in_one_minute_arent_joined_by_coming_late():
+    x = start()
+    a, b = x["sides"][0]
+    deck = on_a_deck(a, 33)
+    for rows in itertools.permutations([kept(a), deck, kept(deck)]):
+        y = X.accept(x, 0)
+        for r in rows:
+            y = reload(X.session(y, r, 1))
+        want = [saved(r)["fps"] for r in (a, b)]
+        got = [r["fps"] for r in y["sides"][0]]
+        assert got == want or got == want[1:] and rows[0] == kept(deck), (got, [r["fps"] for r in rows])
+    # after its own copy, or the other console's session, the other's copy is told apart
+    for rows in ([kept(a), kept(deck)], [deck, kept(deck)], [deck, kept({**deck, "fps": 34})]):
+        y = X.accept(x, 0)
+        for r in rows:
+            y = X.session(y, r, 1)
+        eq([len(y["sides"][0]), X.may_apply(reload(y), 2)], [2, True])
+    # with nothing else known it may be this one with other figures: the same as in the history
+    eq([I.proving([a, b, kept(deck)]), len(X.session(X.accept(x, 0), kept(deck), 1)["sides"][0])], [[1], 1])
+
+
+@test
+def one_by_one_never_counts_what_the_history_wouldnt():
+    rnd, same = random.Random(3), 0
+    for _ in range(300):
+        real = ses(TOP, 3)
+        pool = [*real, *(kept(r) for r in real), kept({**real[0], "fps": 41.5}), {**real[1], "fps": 12}, on_a_deck(real[0], 33), kept(on_a_deck(real[0], 33)), {**ses(TOP)[0], "id": I.opened(real[2]["id"]["launch"], real[2]["id"])}, real[0]]
+        rows = rnd.sample(pool, rnd.randint(2, 7))
+        cut = rnd.randint(0, len(rows))
+        x = start_with(rows[:cut])
+        y = X.accept(x, 0)
+        for r in rows[cut:]:
+            y = reload(X.session(y, r, 1))
+        one, all_ = ({r["at"] for r in z["sides"][0]} for z in (y, start_with(rows)))
+        assert one <= all_, (one, all_, cut)
+        eq(len(one), len(y["sides"][0]))
+        same += one == all_
+    assert same > 240, same  # (what a doubt took out doesn't come back, though something later would have cleared it)
+
+
+def start_with(rows):
+    ctx = G.context(ses(TOP)[0])
+    e = G.propose(ROWS[:1], TOP, {}, ctx)
+    return X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, rows)
 
 
 @test
@@ -517,11 +615,11 @@ def sessions_noted_are_judged_again_before_applying():
     part = {**a, "id": {**a["id"], "part": 2}}
     for side in ([{}, {}], [a, {}], [a, a], [a, {**a, "fps": 1}], [a, {**a, "ev": 1}, b], [a, alias(b, launch=a["id"]["launch"])], [part, b], [{**a, "id": {}}, b], [gone, b], [moved, b], [elsewhere, b], [ses(LOW)[0], b],
                  [a, b, c, ses(TOP)[0]], [{**a, "trial": {"scene": "lake"}}, b], [{**a, "trial": {"id": "t"}}, b], [{**a, "power_user": True}, b]):
-        for y in ({**x, "sides": [side, []]}, {**x, "sides": [side, []], "known": [sorted(I.names(r)) for r in side]}):
+        for y in ({**x, "sides": [side, []]}, {**x, "sides": [side, []], "known": [I.brief(r) for r in side]}):
             eq([refused(saved(y)) is None, X.may_apply(y, 1)], [True, False], str([{k: r.get(k) for k in ("at", "fps", "id", "trial")} for r in side]))
     eq(refused({**saved(x), "sides": [[saved(a), saved(ses(TOP)[0])], []]}), None, "one that isn't among the known ones")
     known = x["known"]
-    for bad in (known[:-1], [*known, known[0]], [sorted({*known[0], *known[1]}), known[2]], [known[0][:1], *known[1:]], []):
+    for bad in (known[:-1], [*known, {**known[0], "fps": 1}], [{**known[0], "fps": 1}, *known[1:]], [{**known[0], "ctx0": None}, *known[1:]], []):
         eq([refused({**saved(x), "known": bad}), X.may_apply({**x, "known": bad}, 1)], [None, False])
     for k, v in {"before": [a], "sides": [[a, b, c], [ses(LOW)[0]]], "place": " ", "gone": X.IDLE_S, "edited": [R], "seen": None}.items():
         eq([refused({**saved(x), k: v}), X.may_apply({**x, k: v}, 1)], [None, False], k)
@@ -532,7 +630,7 @@ def sessions_noted_are_judged_again_before_applying():
     eq(refused({**saved(placed), "before": saved(placed)["sides"][0]}), None)
     more = ses(TOP)[0]
     for y, rec, want in ((placed, more, True), (placed, {**more, "trial": {"scene": "lake"}}, False), (x, more, False)):
-        y = saved({**y, "before": [rec], "known": [*y["known"], sorted(I.names(rec))]})
+        y = saved({**y, "before": [rec], "known": [*y["known"], I.brief(rec)]})
         eq(X.read(y) == y, want, "what was played before has no place, and is only kept apart if there's one")
 
 
@@ -616,7 +714,7 @@ def the_way_back_isnt_lost_with_the_rest():
         eq([y["end"]["why"], y["edited"], X.outcome(y, LOW)["offers"]], ["damaged", [R, "Reflections2"], []], "it ended by an edit, and nobody knows of which: none is touched")
     eq([X.may_apply(d, 1) for d in (None, {}, [], "x")], [False] * 4)
     left = X.read({**open_, "known": None})
-    for k in ({"sides": [[{}], []]}, {"end": {**left["end"], "result": strong["end"]["result"]}}, {"known": [["x"]]}):
+    for k in ({"sides": [[{}], []]}, {"end": {**left["end"], "result": strong["end"]["result"]}}, {"known": [{"at": "x"}]}):
         eq(X.read({**left, **k}), left, "what's left says nothing else")
     # and nothing of the kind if the change was never applied
     for x in (start(), X.accept(start(), 0), X.stop(X.accept(start(), 0))):
