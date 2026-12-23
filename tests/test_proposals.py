@@ -228,6 +228,100 @@ def not_enough_to_say():
     eq([o["proposal"], o["why"], o["notices"]], [None, "not_enough", [{"kind": "short", "cause": None}]])
 
 
+ASK = {"kind": "gfx", "key": S, "dir": "down"}
+ROUTES = ({}, {"asked": ASK}, {"asked": {"kind": "power", "key": "watts", "dir": "up"}}, {"asked": {"kind": "power", "key": "watts", "dir": "down"}}, {"searching": True})
+
+
+@test
+def what_the_player_set_since_ends_the_test_though_its_note_doesnt_know():
+    """At the very value the test put, and with the note still open, stopped or concluded: neither going back nor keeping it."""
+    low = {**TOP, S: "2"}
+    rows, _, x = tested(True)
+    now = gpu(values=low)
+    for t in (x, X.seen_context(x, G.context(gpu(1, limit=12)[0]), 5), X.stop(x), X.tick(x, 99 * 24 * 3600), {**saved(x), "known": None}):
+        o = choose(rows + now, game(now, low, fixed=[S]), test=t)
+        eq([says(o), o["exits"], o["undecided"], o["edited"]], [("test", {R: "2", R2: "2"}), [], [], [S]], t["state"])
+        eq(X.outcome(X.edited(X.read(saved(t)), o["edited"]), low)["offers"], [], "and the note, once it's told, says the same")
+        eq(choose(rows + now, game(now, low, fixed=[S]), test=t, asked=ASK)["proposal"], None)
+        o = choose(rows + now, game(now, low, fixed=[S]), test=t, searching=True)
+        eq([o["exits"], o["undecided"]], [[{"do": "stop"}], []], "that's the search's")
+        eq(choose(rows + now, game(now, low, fixed=[S]), test=X.edited(X.read(saved(t)), [S]))["edited"], [], "it knows already")
+    # still waiting for its change, or only offered
+    o = choose(rows, game(rows, fixed=[S]), test=tested()[2])
+    eq([says(o), o["exits"], o["edited"]], [("test", {R: "2", R2: "2"}), [], [S]])
+    # one key of a pair is all of it
+    high = {**TOP, S: "0"}
+    rows, e, x = tested(True, high)
+    eq(e["keys"], [R, R2])
+    mid = {**high, R: "2", R2: "2"}
+    now = gpu(values=mid)
+    for mine in ([R], [R2]):
+        for t in (x, X.stop(x)):
+            o = choose(rows + now, game(now, mid, fixed=mine), test=t)
+            eq([o["exits"], o["undecided"], o["edited"], {R, R2} & {*((o["proposal"] or {}).get("moves") or {})}], [[], [], mine, set()], str(mine))
+    # another setting of theirs isn't this one's
+    eq([q["do"] for q in choose(rows + now, game(now, mid, fixed=[S]), test=x)["exits"]], ["stop", "stop_and_back"])
+
+
+@test
+def nobody_skips_how_it_is_now():
+    """By itself, asked for or with a search going on: a limit that waits, other hands, another limit or other graphics than the sessions'."""
+    def none(rows, g, why):
+        for k in ROUTES:
+            o = choose(rows, g, **k)
+            eq([o["proposal"], o["why"], [n for n in o["notices"] if n["kind"] == "recover"]], [None, why, []], str(k))
+    for rows in (gpu(), power(), spare(), spare(limit=17) + power(limit=15)):
+        undo = {"last_raised": R, "last_lowered": 17}
+        for limits in ({}, undo):
+            none(rows, game(rows, limits=limits, power_={"pending": True}), "limit_pending")
+            for k in ({"source": "panel", "auto": True}, {"source": "panel"}, {"source": "helper"}, {"auto": True}, {"source": None}):
+                none(rows, game(rows, limits=limits, power_=k), "control_differs")
+            for limit in (9, None):
+                none(rows, game(rows, limits=limits, limit=limit), "limit_differs")
+            none(rows, game(rows, values=MID, limits=limits), "graphics_differ")
+    rows = gpu(auto=True)
+    none(rows, game(rows), "control_differs")
+    # nobody says how it's played now: it isn't taken from the last session
+    for rows in (power(), spare(limit=17) + power(limit=15), spare()):
+        eq([choose(rows, {**game(rows), "context": None}, **k)["proposal"] for k in ROUTES], [None] * len(ROUTES))
+    # the same hands, and nobody knows now whether there's an Auto-TDP: today's graphics, and no test
+    rows = gpu(source="panel")
+    o = choose(rows, game(rows, power_={"source": "panel", "auto": None}))
+    eq([says(o), o["passed"]], [("today", {S: "2"}), [{"source": "test", "key": None, "dir": "down", "why": "auto_unknown"}]])
+    eq(choose(rows, game(rows, power_={"source": "panel", "auto": None}), asked=ASK)["why"], "cant_now")
+    # a test going on is only looked after
+    _, _, x = tested()
+    rows = gpu()
+    for g in (game(rows, power_={"pending": True}), game(rows, limit=9), game(rows, values=MID)):
+        o = choose(rows, g, test=x)
+        eq([o["proposal"], o["why"], o["exits"], o["waiting"]], [None, "test_open", [{"do": "stop"}], []])
+    # the plugin's own print, that isn't the one worked out from the values
+    def by_file(r):
+        c = {**r["ctx0"], "gfx": {**r["ctx0"]["gfx"], "print": "by-file"}}
+        return {**r, "ctx0": c, "ctx1": c}
+    rows = [by_file(r) for r in gpu()]
+    eq(choose(rows, game(rows))["why"], "graphics_differ")
+    eq(says(choose(rows, game(rows, print="by-file")))[1], {S: "2"})
+    eq(choose(rows, game(rows, print="another"))["why"], "graphics_differ")
+
+
+@test
+def only_the_limits_there_are_now():
+    rows = spare(limit=17) + power(limit=15)
+    g = game(rows, limits={"last_lowered": 17}, steps=[7, 15, 19])
+    o = choose(rows, g)
+    eq([says(o), o["passed"][0]], [("limit", {"watts": 19}), {"source": "today", "key": "watts", "dir": "up", "why": "not_a_step"}], "never the nearest one: it's a step up, and not a way back")
+    eq(o["proposal"]["back"], False)
+    eq(says(choose(rows, g, asked={"kind": "power", "key": "watts", "dir": "up"})), ("limit", {"watts": 19}))
+    eq(says(choose(rows, g, searching=True)), ("limit", {"watts": 19}))
+    o = choose(rows, g, test=tested()[2])
+    eq([n["kind"] for n in o["notices"]], ["short"], "nor is it promised for when the test is stopped")
+    # none above: lighter graphics
+    eq(says(choose(rows, game(rows, limits={"last_lowered": 17}, steps=[7, 15]))), ("test", {S: "2"}))
+    eq(says(choose(rows, game(rows, limits={"last_lowered": 17}, steps=[7, 15, 17]))), ("today", {"watts": 17}))
+    eq(says(choose(rows, game(rows, limits={"last_lowered": 17}, steps=[7, 15, 17.0]))), ("today", {"watts": 17}))
+
+
 @test
 def damaged_or_missing_it_proposes_nothing_and_doesnt_break():
     rows, g = gpu(), game(gpu())
@@ -255,8 +349,9 @@ def damaged_or_missing_it_proposes_nothing_and_doesnt_break():
 
 @test
 def in_other_hands():
-    rows = spare(goal="bateria")
-    for k in ({"manual": True}, {"source": "panel", "auto": False}, {"source": "panel", "auto": None}, {"auto": True}, {"source": None}):
+    for k, how in (({"manual": True}, {}), ({"source": "panel", "auto": False}, {"source": "panel"}), ({"source": "panel", "auto": None}, {"source": "panel"}), ({"auto": True}, {"auto": True}),
+                   ({"source": "panel", "auto": True}, {"source": "panel", "auto": True}), ({"source": None}, {"source": None})):
+        rows = spare(goal="bateria", **how)
         o = choose(rows, game(rows, goal="bateria", power_=k))
         eq([says(o), o["why"]], [None, "nothing_left"], str(k))
     # its limit seen, by whoever sets it: the graphics may still be compared; an Auto-TDP isn't still, and it's only today's
@@ -265,7 +360,7 @@ def in_other_hands():
     for limit in (15, None):
         rows = gpu(auto=True)
         o = choose(rows, game(rows, power_={"auto": True, "limit": limit}))
-        eq([says(o), o["passed"][0]["why"]], [("today", {S: "2"}), "reference_short"])
+        eq([says(o), o["passed"][0]["why"]], [("today", {S: "2"}), "auto_tdp"])
     # nobody set a limit for this game: it's played with the one in force
     def loose(rs):
         out = []

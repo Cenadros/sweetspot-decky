@@ -105,10 +105,26 @@ def _said(alike: list, max_w) -> tuple:
     return None, "smoothness_unknown" if pair == ["reached", "reached"] else "holds" if all(k in ("ok", "spare") for k in pair) else "they_differ", kinds, energy
 
 
+def _apart(now: list | None, game: dict) -> str | None:
+    """Why the sessions said to be played like now weren't: who sets the power, its limit or the graphics in the file are others at the
+    moment. Nothing is concluded from them then, whoever asks."""
+    if now is None:
+        return None  # (nobody said how it's played now: there's no session like it)
+    power, source, limit = game.get("power") or {}, now[evidence.PLUG + 1], now[evidence.WATTS]
+    loose = isinstance(source, str) and source.endswith(evidence.IN_FORCE)  # nobody's limit for this game: it's the one in force
+    if power.get("source") != (source.removesuffix(evidence.IN_FORCE) if loose else source) or bool(power.get("auto")) != (limit == "auto"):
+        return "control_differs"
+    if limit != "auto" and power.get("limit") != limit and not (loose and power.get("limit") is None):
+        return "limit_differs"
+    # game["print"]: the one a session would be given now. Only in made-up games is it the same as the one worked out from the values
+    return None if (game.get("print") or gains.fingerprint(game["values"])) == now[evidence.WATTS + 2] else "graphics_differ"
+
+
 # ---------------------------------------------------------------- the one proposal
 
 class _Choice:
-    def __init__(self, seen: _Seen, game: dict, log: list, notes: dict, asked: dict | None, now: list | None):
+    def __init__(self, seen: _Seen, game: dict, log: list, notes: dict, asked: dict | None, now: list | None, apart: str | None):
+        self.apart = apart
         self.seen, self.game, self.notes, self.asked = seen, game, notes or {}, asked
         self.values, self.locked = game["values"], {*(game.get("fixed") or ()), *(game.get("hidden") or ())}
         self.limit, self.limits = (game.get("power") or {}).get("limit"), game.get("limits") or {}
@@ -140,8 +156,12 @@ class _Choice:
     def returns(self, p: dict) -> bool:
         return p["back"] or p["again"] or self.said in SHORT and self.then(p) in self.seen.held
 
+    def held(self) -> str | None:
+        """Why nothing at all is worked out for now, asked for or not."""
+        return "limit_pending" if (self.game.get("power") or {}).get("pending") else self.apart  # (one asked for isn't there yet: it isn't known how it's played now)
+
     def ok(self, p: dict | None) -> bool:
-        why = self.barred(p) if p else None
+        why = ("not_a_step" if p["kind"] == "power" and p["to"] not in (self.game.get("steps") or []) else self.barred(p)) if p else None  # (never the nearest one)
         if why:
             self.passed.append({"source": p["source"], "key": p["key"], "dir": p["dir"], "why": why})
         return bool(p) and not why
@@ -180,6 +200,9 @@ class _Choice:
 
     def test(self, dir_: str, only: str | None = None, but=()) -> dict | None:
         """block 06's: the best one that can be offered, and that could get somewhere. but: settings it leaves alone."""
+        if self.hands() in ("auto_tdp", "auto_unknown", "limit_pending"):
+            self.passed.append({"source": "test", "key": None, "dir": dir_, "why": self.hands()})  # the power isn't still, whatever it was in those sessions
+            return None
         if self.ctx is None or dir_ == "up" and not evidence.certain(evidence.same_config(self.seen.alike[-1])):
             return None
         rows = [r for r in self.game["rows"] if r["key"] not in but and (only is None or r["key"] == only)]
@@ -213,11 +236,12 @@ class _Choice:
         return p if self.ok(p) else None
 
     def look(self, rows: list, now: list | None):
-        self.found = powersearch.search(rows, self.game.get("steps") or [], self.game.get("power") or {}, now)
+        # (with no context given it'd go by the last session's: here, not knowing is not knowing)
+        self.found = powersearch.search(rows if now else [], self.game.get("steps") or [], self.game.get("power") or {}, now)
 
     def recover(self) -> dict | None:
         """What held before what was changed since."""
-        if self.said not in SHORT:
+        if self.said not in SHORT or self.held():
             return None
         p = self.today(True)
         return p or (self.watts("up") if self.found["recommend"] is not None and self.found["recommend"] > (self.limit or 0) else None)
@@ -240,14 +264,14 @@ class _Choice:
 
     def pick(self) -> tuple:
         """(the proposal, why there's none)."""
+        if self.held():
+            return None, self.held()
         if self.asked is not None:
             a = self.asked if isinstance(self.asked, dict) else {}
             if a.get("kind") not in ("gfx", "power") or a.get("dir") not in ("up", "down") or a["kind"] == "gfx" and not isinstance(a.get("key"), str):
                 return None, "cant_now"
             p = self.watts(a["dir"]) if a["kind"] == "power" else self.test(a["dir"], a["key"])
             return p, None if p else "cant_now"
-        if (self.game.get("power") or {}).get("pending"):
-            return None, "limit_pending"  # one already asked for isn't there yet: it isn't known how it's played now
         if self.said is None:
             return None, self.none
         if self.said in SHORT:
@@ -315,21 +339,22 @@ def _during(x: dict, values: dict) -> list:
     return out
 
 
-OUT = {"proposal": None, "why": "game_unknown", "said": None, "target": None, "notices": [], "exits": [], "undecided": [], "waiting": [], "passed": [], "writes": []}
+OUT = {"proposal": None, "why": "game_unknown", "said": None, "target": None, "notices": [], "exits": [], "undecided": [], "edited": [], "waiting": [], "passed": [], "writes": []}
 
 
 def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: dict | None = None, searching: bool = False, asked: dict | None = None) -> dict:
     """The one proposal there'd be now. rows: one game's sessions, oldest first. game: {"goal", "values": {key: value} in the file, "rows":
     gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
     step_w, fps_lower, floor, last_raised, last_lowered, undo_first, "power": powersearch.search()'s now, "steps": the limits the console takes,
-    "context": how it'd be played now (evidence.same_config), or None, "pending": what else Optimize would write}. notes: gains.conclude()'s.
+    "context": how it'd be played now (evidence.same_config), or None, "pending": what else Optimize would write, "print": how
+    a session would name the graphics in the file now, if it isn't gains.fingerprint}. notes: gains.conclude()'s.
     test: block 06's, as noted. searching: the player took a limit of block 07's, and it isn't over. asked: {"kind", "key", "dir"} the player
     asks for by themselves: it's looked at with no regard to what was answered before, and to all the rest.
     → {"proposal": None | {"source": "test" | "limit" | "today", "kind": "gfx" | "power", "key", "from", "to", "dir", "moves": {key: value}, all
     that would change, "back": it gets back what held, "said", "test": gains.propose()'s if it's one, "uncompared": it can be applied
     without comparing, as a second option}, "why": why there's none, "said", "target": {"state", "fps", "target"} of the last session like
     these, "notices": [{"kind": "short" | "worse" | "recover"}], "exits": what's there to get out of what's going on, "undecided": the
-    offers of a test that's over, "waiting": who had something to say and waits, "passed": [what wasn't offered, and why], "writes": always none}."""
+    offers of a test that's over, "edited": the test's keys the player set since, for whoever keeps its note to tell it (experiment.edited), "waiting": who had something to say and waits, "passed": [what wasn't offered, and why], "writes": always none}."""
     x = experiment.read(test) if test else None
     if _known(game):
         try:
@@ -343,14 +368,17 @@ def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: di
 def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching: bool, asked) -> dict:
     out, open_ = json.loads(json.dumps(OUT)), experiment.holds_learning(x)
     now = game.get("context") if place(game.get("context")) else None
-    given, played = (game.get("power") or {}).get("limit"), now[evidence.WATTS] if now else None
-    apart = performance._num(given) and performance._num(played) and given != played
-    if apart:
-        now = None  # the limit there is now isn't the one it's said to be played with: those sessions say nothing of it
+    apart = _apart(now, game)
+    now = None if apart else now
+    mine = set(x["exp"]["keys"]) & set(game.get("fixed") or ()) if x else set()
+    if mine:
+        # the player set one of its keys, at the very same value or not, and the note doesn't know yet: it's over, and all of them are theirs
+        out["edited"] = sorted(mine - set(x["edited"]))
+        x = experiment.edited(x, mine)
+        open_ = experiment.holds_learning(x)
     seen = _Seen(rows, now)
-    c = _Choice(seen, game, log, _sound(notes, seen, game), asked, now)
+    c = _Choice(seen, game, log, _sound(notes, seen, game), asked, now, apart)
     c.look(rows, now)
-    c.none = "limit_differs" if apart else c.none
     out.update(why=None, said=c.said, target=_target(seen.alike), passed=c.passed)
     if c.said in SHORT or (out["target"] or {}).get("state") in ("below", "unstable"):
         out["notices"].append({"kind": "short", "cause": c.said if c.said in SHORT else None})
@@ -375,7 +403,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
             p, back = back, None  # that's the search's own way back
         else:
             p = None if back else c.watts("up") if c.said == "power" else c.watts("down") if c.said == ROOM else None
-        out["proposal"], out["why"] = p, None if p else "search_open"
+        out["proposal"], out["why"] = p, None if p else c.held() or "search_open"
         other = None if c.said is None or p else c.pick()[0]
         out["waiting"] = [other["source"]] if other else []
     if back:

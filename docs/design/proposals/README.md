@@ -11,11 +11,12 @@ none. It's worked out again each time: no turns, no queue. All that's kept betwe
 | | |
 |---|---|
 | `proposal` | one, or `None`: `source` (`test`, block 06; `limit`, block 07; `today`), `moves` (every key and value the file or the limit would end up with), `back` (it gets back what held), `test` (`gains.propose()`'s), `uncompared` (it can also be applied without comparing, as a second option) |
-| `why` | why there's none: `not_enough`, `they_differ`, `holds`, `smoothness_unknown`, `resolution_unknown`, `cause_unknown`, `limit_pending`, `nothing_left`, `test_open`, `test_paused`, `search_open`, `cant_now`, `limit_differs` (the limit there is isn't the one of the context given), `game_unknown` |
+| `why` | why there's none: `not_enough`, `they_differ`, `holds`, `smoothness_unknown`, `resolution_unknown`, `cause_unknown`, `limit_pending`, `nothing_left`, `test_open`, `test_paused`, `search_open`, `cant_now`, `control_differs`, `limit_differs`, `graphics_differ` (who sets the power, its limit or the graphics aren't now the ones of those sessions), `game_unknown` |
 | `target` | how the last session played like now held its target. Always, whatever else it says |
 | `notices` | `short`; `worse`, the last session with the test's change; `recover`, what held before, to be got back once what's going on is stopped |
 | `exits` | with a test: stopping it, and stopping it and going back if its change is still in the file as it was put |
 | `undecided` | what a test that's over still offers. It holds nothing: only its own settings are left to its own card |
+| `edited` | the test's keys the player set since, that its note doesn't know of yet: whoever keeps it has to tell it (`experiment.edited`) |
 | `waiting`, `passed` | who had something to say and waits; what wasn't offered, and why |
 | `writes` | always none |
 
@@ -62,6 +63,18 @@ Power Control, an Auto-TDP or no known steps.
 
 In 1,440 made-up lives (24 seeds) no step was ever taken twice. Nobody moved anything by hand in them: if the player does, it may be.
 
+## How it is now comes before anything
+
+Looked at first, and by nobody skipped: neither what's asked for, a search going on, nor the way back.
+
+- **A limit already asked for that isn't there yet**: nothing till it is.
+- **The context given has to be the one there is**: who sets the power, an Auto-TDP or not, the limit and the graphics in the file. If one of
+  them isn't, those sessions say nothing of now. A game with no limit of its own goes by the one in force, and isn't a difference.
+- **No test with an Auto-TDP, nor with nobody knowing** whether there's one, whatever its sessions were played with.
+- **Only limits the console takes now**, for the way back too and for what's said to be there once a test is stopped. Never the nearest one.
+- **What the player set, at the very same value too, ends the test**: with one key of a pair, all of it. Neither going back nor keeping it is
+  offered, though the note is still open or knows nothing of it.
+
 ## With something going on
 
 An accepted test, paused or not, leaves no other proposal. Every session is still looked at, the notices come out, and it can always be stopped. A
@@ -76,7 +89,7 @@ how the game is, or with something in it that isn't what it should be, nothing's
 |---|---|
 | **Today's step, only offered** | `_learn_from` writes it into what's learned as soon as two sessions agree. It has to wait for `answer()`, or turning it down means nothing |
 | **Today's learning skipping what was answered** | `learn.decide` takes the first of its list. Here it's asked again without the ones left out; by itself it'd go on saying the first one, and "without comparing" would do another thing than what's shown |
-| **One print** | what was played goes by the session's print (`_gfx_now`, by file), and what'd be reached by `gains.fingerprint`. In made-up games they're the same one; in the plugin they aren't, and `been_there` and `held` would only see limits, not graphics |
+| **One print** | a session's is `_gfx_now`'s (by file, key and value as it's read, of what the priority writes); the one worked out from the values is `gains.fingerprint` (by key and value). In made-up games they're the same. In the plugin, `game["print"]` has to be `_gfx_now`'s of the file as it is, by the same function and over the same keys as the sessions', or all of it is `graphics_differ`. And the one of what'd be reached has to be worked out the same way (`identity.classic`, with the values changed in the entries it reads): without it `been_there` and `held` don't know graphics already played |
 | A session's own name and whole print | step 1 of block 06's INTEGRATION. Till then no test can be offered, and it's all today's |
 | Where the log is kept | by game, whole or not at all, and along with a shortcut that changes hands |
 | An accepted search of a limit, with an end | `searching` is given from outside. Nothing starts it nor ends it |
