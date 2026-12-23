@@ -227,7 +227,7 @@ async function inTurn(f: (t: Turn) => Promise<Sent>): Promise<Sent> {
   }
   busy = true;
   return new Promise<Sent>((res, rej) => {
-    let live = true, flying = false, left = false;
+    let live = true, flying = false, left = false, answer: Sent = "unsent";
     const leave = () => {
       if (left) return;
       left = true;
@@ -238,14 +238,15 @@ async function inTurn(f: (t: Turn) => Promise<Sent>): Promise<Sent> {
     const limit = setTimeout(() => {
       if (!live) return;
       live = false;
-      res(flying ? "unknown" : "unsent");
+      res(flying ? "unknown" : answer); // (answered, and what was left was only tidying up)
       if (!flying) leave();
     }, TURN_MS);
     const send: Turn["send"] = async (write) => {
       if (!live) return "unsent";
       flying = true;
       try {
-        return await write();
+        answer = "unknown"; // (an error on the way isn't an answer)
+        return (answer = await write());
       } finally {
         flying = false;
         if (!live) leave();
@@ -301,6 +302,7 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
     }
     if (took !== true) {
       [no, why] = [w, took === "unsent" ? NO_ANSWER : "not_taken"];
+      if (took === "unsent" && (await is(w))) break; // Power Control isn't answering: said now, not after twenty turns
       continue;
     }
     no = null;
@@ -318,9 +320,12 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
     if (await is(w, true)) return last; // it couldn't be removed: written again at the next launch, with the same value
     last = null; // replaced at the very last moment
   }
-  // Refused or not answered every time: said, and no longer on its way. In its turn: one being written now may replace it
-  const w = no;
-  if (w && (await inTurn(async () => !gone() && (await is(w)) && (await tried(w), true)).catch(() => false)) === true) {
+  // Refused every time or not answered: said, and no longer on its way. In its turn if there's one to be had: a write
+  // under way may be replacing it. Noting it touches nothing but itself, so without a turn it's noted too
+  const w = no, note = async () => !gone() && !!w && (await is(w)) && (await tried(w), true);
+  let said = w ? await inTurn(note).catch(() => false) : false;
+  if (said === "unsent") said = await note();
+  if (w && said === true) {
     return { w, result: { part: "power", state: "failed", reason: why } };
   }
   return last;

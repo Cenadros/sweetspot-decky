@@ -690,7 +690,7 @@ function Content() {
   // still: the game's page may have changed (the order is still for its own game), but not its priority or FPS target
   const still = (goal: PresetKey, fps: number | null) => () =>
     onScreen.appid !== appid || (onScreen.preset === goal && onScreen.fps === fps && !onScreen.draft);
-  const powerDeps = (asked: O.Asked): O.PowerDeps => {
+  const powerDeps = (asked: O.Asked, on: () => boolean): O.PowerDeps => {
     let native = false; // whose it was written to: read back from the same, never from whoever is there afterwards
     return {
     write: async (id, w, fps) => {
@@ -701,8 +701,12 @@ function Content() {
         const kept = await O.within(setTdpPending(id, now.key, w, fps, asked), "unknown" as const);
         return kept === "unknown" ? kept : kept === false ? false : "later";
       }
-      const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async (live) =>
-        native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w, live) : await pdcWriteTdp(now.key, w, live));
+      const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async (turn) => {
+        // its turn may have taken a while to come: what the player left since isn't written
+        const live = () => turn() && on();
+        if (!live()) return false;
+        return native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w, live) : await pdcWriteTdp(now.key, w, live);
+      });
       if (took !== true) return took;
       return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
     },
@@ -733,7 +737,7 @@ function Content() {
     const asked: O.Asked = { goal: preset, target: recFps };
     try {
       const rs = await O.runOptimize({
-        setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked), still: still(preset, recFps),
+        setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked, still(preset, recFps)), still: still(preset, recFps),
         limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
       }, {
         appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
@@ -787,7 +791,9 @@ function Content() {
       }
       const rs: O.Result[] = [];
       const asked: O.Asked = { goal: preset, target: fps };
-      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(asked), appid, pdc.watts, fps));
+      // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
+      const on = () => onScreen.appid !== appid || (onScreen.preset === preset && fpsSeq.current === seq);
+      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(asked, on), appid, pdc.watts, fps));
       if (capOk) {
         const o = await doFpsCap(fps, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
         if (o === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });

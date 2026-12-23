@@ -394,6 +394,43 @@ await test("not answered, on each side: waiting to be confirmed, not a failure n
   eq(await P("unsent"), { part: "power", state: "failed", reason: "no_answer" });
 }));
 
+await test("answered, and its time runs out while tidying up: what it answered is what's said", () => timers(async (fire, tick) => {
+  for (const took of [true, false, "unknown"] as const) {
+    const c = pushed({ q: Q(10) }), slow = later<boolean>();
+    const w = O.writeNow({ entry: c.deps.waiting, done: () => slow.p }, 7, async () => took);
+    await tick();
+    if (took === true) fire(O.TURN_MS);
+    eq(await w, took);
+    slow.go(true);
+    await tick();
+  }
+}));
+
+await test("the player moves on while it waits its turn: not written, and nothing broke", () => timers(async (_fire, tick) => {
+  const c = pushed({ q: null }), D = { entry: c.deps.waiting, done: c.deps.done }, rpc = later<boolean>(), wrote: number[] = [];
+  let still = true;
+  void O.writeNow(D, 7, () => rpc.p);
+  const k = con({ still: () => still });
+  k.deps.power.write = (_a, w) => O.writeNow(D, 7, async (live) => { if (!live() || !still) return false; wrote.push(w); return true; });
+  const run = O.runOptimize(k.deps, plan({ parts: ["power"] }));
+  await tick();
+  still = false;
+  rpc.go(true);
+  eq([states(await run), wrote, k.rec], [{ power: "failed:proposal_changed" }, [], []]);
+}));
+
+await test("after one that never answers, what waits for another game isn't lost in silence", () => timers(async (fire, tick) => {
+  const c = pushed({ q: null }), D = { entry: c.deps.waiting, done: c.deps.done }, rpc = later<boolean>();
+  void O.writeNow(D, 7, () => rpc.p);
+  await tick();
+  fire(O.TURN_MS);
+  const d = pushed({ q: Q(12) }), push = O.pushWaiting(d.deps, 8);
+  for (let i = 0; i < 2; i++) { await tick(); fire(O.TURN_MS); }
+  eq([end(await push), d.w.wrote, d.w.q], [[12, "failed", "no_answer"], [], { ...Q(12), tried: true }], "in two turns, not twenty");
+  rpc.go(true);
+  await tick();
+}));
+
 await test("looks that never answer don't hold whoever asked either", () => timers(async (fire, tick) => {
   const never = () => new Promise<any>(() => {});
   let r: O.Result | undefined;
