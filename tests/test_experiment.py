@@ -28,10 +28,20 @@ def eq(a, b, msg=""):
 N = iter(range(10**6))
 
 
-def ses(values, n=1, costs=COSTS, id_=True, **k):
+def whole(values, **more):
+    """The whole print of what the file says: the made-up game's settings, and one the priority doesn't write."""
+    vals = {**values, "Sky/CloudQuality": "2", **more}
+    return I.graphics([{"file": "a.ini", "key": k, "name": k, "value": v, "mine": k in values} for k, v in vals.items()], [R, S], {R: ["Reflections2"]})
+
+
+FILES = {k: "a.ini" for k in (*TOP, "Reflections2")}
+
+
+def ses(values, n=1, costs=COSTS, id_=True, other=None, **k):
     out = play(values, n, costs, i0=next(N) % 6, **k)
     for r in out:
         i = next(N)
+        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "gfx": {**r["ctx0"]["gfx"], "whole": whole(values, **(other or {}))}}
         r["at"] = f"2026-{1 + i // 40000 % 12:02d}-{1 + i // 1440 % 28:02d} {i // 60 % 24:02d}:{i % 60:02d}"
         if id_:
             r["id"] = I.opened(I.launch_of("boot", 1000 + i))
@@ -41,7 +51,7 @@ def ses(values, n=1, costs=COSTS, id_=True, **k):
 def start(rows=ROWS[:1], values=TOP, history=2, costs=COSTS, **k):
     ctx = G.context(ses(values, costs=costs, **k)[0])
     e = G.propose(rows, values, {}, ctx)
-    return X.offer("e1", e, values, [G.fingerprint(values), G.fingerprint(e["values"])], ctx, ses(values, history, costs, **k) if history else [])
+    return X.offer("e1", e, values, [G.fingerprint(values), G.fingerprint(e["values"])], whole(values), FILES, ctx, ses(values, history, costs, **k) if history else [])
 
 
 def through(x, recs, t, step=3600, **k):
@@ -65,7 +75,7 @@ def an_offer_never_holds_learning():
 @test
 def without_a_place_it_ends_as_a_hint():
     x = X.accept(start(), 0)
-    eq([x["place"], len(x["sides"][0]), X.may_apply(x)], [None, 2, True], "the reference from before counts")
+    eq([x["place"], len(x["sides"][0]), X.may_apply(x, 5)], [None, 2, True], "the reference from before counts")
     x = X.applied(x, 10)
     x, t = through(x, ses(LOW, 2), 10)
     eq([x["state"], X.holds_learning(x)], ["applied", True], "a weak conclusion ends nothing by itself")
@@ -74,7 +84,7 @@ def without_a_place_it_ends_as_a_hint():
     eq([x["state"], x["end"]["why"], x["end"]["result"]], ["ended", "three_each", None])
     eq([x["end"]["hint"]["state"], x["end"]["hint"]["confidence"]], ["better", "weak"])
     o = X.outcome(x, LOW)
-    eq([o["holds_learning"], o["writes"], o["conclusion"], o["offers"], o["at_goal"]], [False, [], None, [{"do": "back", "values": {R: "3", "Reflections2": "3"}, "left": []}, {"do": "mine", "values": {R: "2", "Reflections2": "2"}}], False],
+    eq([o["holds_learning"], o["writes"], o["conclusion"], o["offers"], o["at_goal"]], [False, [], None, [{"do": "back", "values": {R: "3", "Reflections2": "3"}}, {"do": "mine", "values": {R: "2", "Reflections2": "2"}}], False],
        "only offered, and it says that it learns nothing meanwhile")
     eq(X.remember({"was": {}}, x), {"was": {}}, "and nothing is known from it")
     eq(G.propose(ROWS, TOP, X.remember({}, x), x["context"])["hypothesis"], "cost", "nor does it come first for it, nor is it taken for seen")
@@ -112,11 +122,11 @@ def strong_only_with_the_place_confirmed_in_every_session_of_both_sides():
 @test
 def the_place_isnt_given_to_what_was_played_before():
     x = X.accept(start(history=3), 0, "  the harbour ")
-    eq([x["place"], len(x["sides"][0]), len(x["before"]), X.may_apply(x)], ["the harbour", 0, 3, False], "both sides are played from then on")
-    eq(X.applied(x, 1), x, "nor can it be applied before")
+    eq([x["place"], len(x["sides"][0]), len(x["before"]), X.may_apply(x, 1)], ["the harbour", 0, 3, False], "both sides are played from then on")
+    eq(X.applied(x, 1)["state"], "accepted", "nor can it be applied before")
     assert not any("harbour" in json.dumps(r) for r in x["before"])
     x = X.session(X.session(x, ses(TOP)[0], 2, here=True), ses(TOP)[0], 3, here=True)
-    eq(X.may_apply(x), True)
+    eq(X.may_apply(x, 4), True)
     x = X.session(X.applied(x, 4), ses(LOW)[0], 5, here=True)
     x = X.tick(x, 5 + 14 * DAY)
     eq([x["state"], x["end"]["why"], x["end"]["hint"]], ["ended", "idle", None], "one session of the change says nothing")
@@ -183,7 +193,7 @@ def another_context_pauses_and_the_player_isnt_told_what_to_do():
     eq(X.session(y, ses(LOW)[0], 3)["paused"], None, "one that counts says it's back")
     eq(X.seen_context(x, None, 1)["paused"], ["unknown"])
     y = X.seen_context(X.accept(start(history=2), 0), G.context(ses(LOW, limit=12)[0]), 1)
-    eq([X.may_apply(y), X.applied(y, 2)["state"]], [False, "accepted"], "nor is it applied while it's paused")
+    eq([X.may_apply(y, 2), X.applied(y, 2)["state"]], [False, "accepted"], "nor is it applied while it's paused")
     y = X.seen_context(x, G.context(ses(LOW, build="2")[0]), 1)
     eq([y["state"], y["end"]["why"], y["end"]["hint"], y["end"]["result"]], ["ended", "another_version", None, None])
 
@@ -192,13 +202,14 @@ def another_context_pauses_and_the_player_isnt_told_what_to_do():
 def going_back_is_offered_and_keeps_what_was_edited_since():
     x = X.tick(through(X.applied(X.accept(start(), 0), 0), ses(LOW, 2), 0)[0], 20 * DAY)
     eq([x["end"]["why"], x["end"]["hint"]["state"]], ["idle", "better"])
-    eq(X.outcome(x, LOW)["offers"][0], {"do": "back", "values": {R: "3", "Reflections2": "3"}, "left": []})
-    eq(X.outcome(x, {**LOW, R: "0"})["offers"][0], {"do": "back", "values": {"Reflections2": "3"}, "left": [R]}, "another value there: it's somebody else's")
-    eq(X.outcome(X.edited(x, [R]), LOW)["offers"][0]["left"], [R], "edited to the same value, it's the player's all the same")
-    eq(X.outcome(X.edited(x, [R, "Reflections2"]), LOW)["offers"], [])
+    eq(X.outcome(x, LOW)["offers"][0], {"do": "back", "values": {R: "3", "Reflections2": "3"}})
+    for y, now in ((x, {**LOW, R: "0"}), (x, {**LOW, "Reflections2": "1"}), (X.edited(x, [R]), LOW), (X.edited(x, [R, "Reflections2"]), LOW), (x, {R: "2"})):
+        o = X.outcome(y, now)
+        eq([o["offers"], o["left"]], [[], [R, "Reflections2"]], "one of the pair is somebody else's: half of it isn't put back")
     eq(X.outcome(x, {T: "2"})["offers"], [], "none of them there")
     y = X.edited(X.applied(X.accept(start(), 0), 0), [R])
-    eq([y["state"], y["end"]["why"], X.holds_learning(y), X.outcome(y, {**LOW, R: "1"})["offers"][0]], ["ended", "edited", False, {"do": "back", "values": {"Reflections2": "3"}, "left": [R]}])
+    eq([y["state"], y["end"]["why"], X.holds_learning(y), X.outcome(y, {**LOW, R: "1"})["offers"]], ["ended", "edited", False, []])
+    eq([X.edited(start(), ["Reflections2"]), X.edited(start(), [T])["state"]], [None, "offered"], "one only offered is gone: it was made for other values")
     eq(X.edited(X.accept(start(), 0), [T])["state"], "accepted", "a setting that isn't its own")
     y = X.tick(X.accept(start(), 0), 15 * DAY)
     eq([y["end"]["applied"], X.outcome(y, TOP)["offers"]], [False, []], "never applied: nothing to go back from")
@@ -209,7 +220,7 @@ def what_makes_it_worse_or_gives_nothing_offers_going_back():
     x = X.accept(start(rows=ROWS[1:]), 0, "lake")
     x, t = through(x, ses(TOP, 2), 0, here=True)
     x, t = through(X.applied(x, t), ses({**TOP, S: "2"}, 2), t, here=True)
-    eq([x["end"]["result"]["state"], X.outcome(x, {**TOP, S: "2"})["offers"][0]], ["same", {"do": "back", "values": {S: "3"}, "left": []}])
+    eq([x["end"]["result"]["state"], X.outcome(x, {**TOP, S: "2"})["offers"][0]], ["same", {"do": "back", "values": {S: "3"}}])
     eq(G.propose(ROWS[1:], TOP, X.remember({}, x), x["context"]), None, "known for sure: it isn't tried again")
 
 
@@ -218,11 +229,11 @@ def the_reference_is_the_last_that_counts_however_it_went():
     good, bad = ses(TOP, 2, base=70), ses(TOP, 2, base=40)
     ctx = G.context(good[0])
     e = G.propose(ROWS[:1], TOP, {}, ctx)
-    x = X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], ctx, [*good, ses(LOW)[0], *bad, {**bad[1], "ev": 1}, {**ses(TOP)[0], "id": {"sid": "q", "part": 2, "doubt": "resumed"}}])
+    x = X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, [*good, ses(LOW)[0], *bad, {**bad[1], "ev": 1}, {**ses(TOP)[0], "id": {"sid": "q", "part": 2, "doubt": "resumed"}}])
     eq([r["at"] for r in x["sides"][0]], [r["at"] for r in (good[1], *bad)])
     # an older record, with no identity but its date, is as good; twice, once
     old = ses(TOP, 2, id_=False)
-    eq(len(X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], ctx, [*old, old[0]])["sides"][0]), 2)
+    eq(len(X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, [*old, old[0]])["sides"][0]), 2)
     y = X.applied(X.accept(x, 0), 0)
     eq(X.session(y, ses(LOW)[0], 1, since=False)["thrown"][0]["why"], "opened_before", "played before the change was there")
 
@@ -241,6 +252,87 @@ def it_can_be_stopped_anywhere_and_gone_on_with():
     eq([x["state"], x["end"]["result"]["state"]], ["ended", "better"])
     for bad in (None, {}, [], {**x, "v": 2}, {**x, "state": "?"}, {**x, "sides": [[]]}, {**x, "gone": "1"}, {**x, "end": None}, {**start(), "end": {"why": "x"}}, {**x, "exp": {}}, {**x, "reference": {}}):
         eq(X.read(bad), None, str(bad)[:60])
+
+
+@test
+def keeping_is_of_the_whole_pair():
+    x, t = through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)
+    x, t = through(X.applied(x, t), ses(LOW, 2), t, here=True)
+    eq([X.outcome(x, LOW)["offers"][0]["do"], X.outcome(X.edited(x, [R]), LOW)["offers"], X.outcome(x, {**LOW, R: "1"})["offers"]], ["keep", [], []])
+
+
+@test
+def the_player_can_stop_it():
+    x = through(X.applied(X.accept(start(), 0), 0), ses(LOW, 2), 0)[0]
+    y = X.stop(x)
+    eq([y["state"], y["end"]["why"], X.holds_learning(y), y["end"]["hint"]["state"]], ["ended", "stopped", False, "better"])
+    eq([o["do"] for o in X.outcome(y, LOW)["offers"]], ["back", "mine"])
+    eq([X.stop(y) == y, X.stop(start())["state"], X.stop(X.accept(start(), 0))["end"]["applied"]], [True, "offered", False])
+
+
+@test
+def its_time_is_looked_at_before_applying():
+    x = X.accept(start(), 0)
+    eq([X.may_apply(x, 13 * DAY), X.may_apply(x, 20 * DAY)], [True, False])
+    y = X.applied(x, 20 * DAY)
+    eq([y["state"], y["end"]["why"], X.holds_learning(y), X.outcome(y, LOW)["offers"][0]["do"]], ["ended", "idle", False, "back"], "it's in the file: there's something to go back from")
+    eq(X.applied(y, 21 * DAY), y)
+
+
+@test
+def one_that_turns_out_to_be_in_doubt_stops_counting():
+    first, x = ses(LOW)[0], X.applied(X.accept(start(), 0), 0)
+    x = X.session(x, first, 1)
+    part = {**ses(LOW)[0], "id": I.opened(first["id"]["launch"], first["id"])}
+    y = X.session(x, part, 2)
+    eq([len(x["sides"][1]), len(y["sides"][1]), [w["why"] for w in y["thrown"]]], [1, 0, ["in_doubt_since", "already_counted"]] if y["thrown"][-1]["why"] == "already_counted" else [1, 0, ["in_doubt_since", "identity_in_doubt"]])
+    y = X.session(y, first, 3)
+    eq(len(y["sides"][1]), 0, "nor does it come back")
+    eq(len(X.session(x, {**first, "fps": 99}, 2)["sides"][1]), 0, "one name, two stories: neither")
+    eq(len(X.session(x, {**first, "ev": 1}, 2)["sides"][1]), 1, "saved twice, it still counts")
+    old = x["sides"][0][0]
+    y = X.session(x, {**ses(TOP)[0], "id": I.opened(old["id"]["launch"], old["id"])}, 2)
+    eq([len(y["sides"][0]), len(y["sides"][1])], [1, 1], "of the reference too")
+
+
+@test
+def anything_else_that_moved_makes_it_another():
+    x = X.applied(X.accept(start(), 0), 0)
+    sky = ses(LOW, other={"Sky/CloudQuality": "0"})[0]
+    eq(sky["ctx0"]["gfx"]["print"], ses(LOW)[0]["ctx0"]["gfx"]["print"], "today's print doesn't see it")
+    half = ses(LOW)[0]
+    half["ctx1"] = sky["ctx1"]
+    none = ses(LOW)[0]
+    none["ctx0"] = none["ctx1"] = {**none["ctx0"], "gfx": {k: v for k, v in none["ctx0"]["gfx"].items() if k != "whole"}}
+    for rec, why in ((sky, "other_graphics"), (half, "changed_while_played"), (none, "graphics_unknown"), (ses(LOW, other={"Sky/Odd": "1"})[0], "graphics_unknown")):
+        y = X.session(x, rec, 1)
+        eq([len(y["sides"][1]), y["thrown"][-1]["why"]], [0, why])
+    y = X.session(X.accept(start(), 0), ses(TOP, other={"Sky/CloudQuality": "0"})[0], 1)
+    eq([len(y["sides"][0]), y["thrown"][-1]["why"]], [2, "other_graphics"], "of the reference too")
+
+
+@test
+def a_controlled_trial_and_another_version():
+    x = X.applied(X.accept(start(), 0), 0)
+    y = X.session(x, {**ses(LOW)[0], "trial": {"id": "t", "n": 1, "scene": "lake"}}, 1)
+    eq([len(y["sides"][1]), y["thrown"][-1]["why"]], [0, "controlled_trial"])
+    y = X.session(x, ses(LOW, build="2")[0], 1)
+    eq([y["state"], y["end"]["why"], y["end"]["hint"]], ["ended", "another_version", None])
+    eq(X.session(x, ses(LOW, build="0")[0], 1, since=False)["state"], "applied", "one from before says nothing of now")
+
+
+@test
+def damaged_notes_never_hold_learning():
+    x = json.loads(json.dumps(X.session(X.applied(X.accept(start(), 0), 0), ses(LOW)[0], 1)))
+    assert X.read(x) == x
+    nan, inf = float("nan"), float("inf")
+    bad = [{"gone": v} for v in (nan, inf, -1e9, "1", None, True)] + [{"seen": v} for v in (None, "x", nan)] + [{"sides": v} for v in ([None, None], [[1], []], [[]], None)] \
+        + [{"counted": [[1]]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
+           {"exp": {**x["exp"], "keys": []}}, {"reference": {}}, {"end": {"why": "x"}}, {"state": "ended"}, {"state": []}]
+    for b in bad:
+        eq(X.read({**x, **b}), None, str(b)[:80])
+    for k in x:
+        eq(X.read({n: v for n, v in x.items() if n != k}), None, f"without {k}")
 
 
 @test

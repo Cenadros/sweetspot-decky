@@ -4,6 +4,7 @@ none asks for it: what's left for the player to accept comes out as an offer (ou
 
 offered → accepted → applied → ended, and "paused" besides, with why. Only from accepted to the end does it hold today's learning."""
 import copy
+import math
 
 from . import gains, identity, performance
 
@@ -36,20 +37,29 @@ def _why_not(x: dict, rec: dict, side: int) -> str | None:
         return "context_unknown"
     if ctx != x["context"]:
         return "another_context"
+    if (rec.get("trial") or {}).get("id"):
+        return "controlled_trial"  # one of a controlled comparison belongs to it
     if gains.unstable(rec):
         return "changed_while_played"
     if not gains.power_fixed(rec):
         return "power_not_fixed"
     if performance.verdict(rec)["state"] == "unknown":
         return "no_verdict"
-    return None if gains.print_of(rec) == x["prints"][side] else "other_graphics"
+    if gains.print_of(rec) != x["prints"][side]:
+        return "other_graphics"
+    # today's print only knows of what the priority writes: the whole one says whether anything else moved (from start to end, unstable did)
+    whole = ((rec.get("ctx0") or {}).get("gfx") or {}).get("whole")
+    fits = {"same": True, "other": False, None: None}[identity.compared(x["whole"], whole)[0]] if side == 0 else identity.is_the_change(x["whole"], whole, x["moves"])[0]
+    return None if fits else "graphics_unknown" if fits is None else "other_graphics"
 
 
-def offer(id_: str, exp: dict, reference: dict, prints: list, context: list, history: list = ()) -> dict:
+def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None, files: dict, context: list, history: list = ()) -> dict:
     """What's noted when it's offered. exp: gains.propose()'s. reference: {key: value} of the keys it moves, as they are now: the last valid
-    state. prints: [the reference's, the candidate's]. history: earlier sessions, oldest first: the reference's are the last ones that
+    state. prints: [the reference's, the candidate's]. whole: identity.graphics() of the reference; sessions carry theirs in
+    ctx0/ctx1.gfx.whole, and one without it is no evidence. files: {key: the file it's in}. history: earlier sessions, oldest first: the reference's are the last ones that
     count, however they went."""
-    x = {"v": V, "id": id_, "state": "offered", "exp": copy.deepcopy(exp), "reference": {k: reference[k] for k in exp["keys"]}, "prints": list(prints), "context": list(context),
+    x = {"v": V, "id": id_, "state": "offered", "exp": copy.deepcopy(exp), "reference": {k: reference[k] for k in exp["keys"]}, "prints": list(prints), "whole": copy.deepcopy(whole),
+         "moves": [{"file": files.get(k), "key": k, "from": reference[k], "to": exp["to"]} for k in exp["keys"]], "context": list(context),
          "sides": [[], []], "before": [], "counted": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": None, "edited": [], "end": None}
     for r in history:
         r = _with_scene(r, None)
@@ -94,14 +104,26 @@ def withdraw(x: dict) -> dict | None:
     return None if x["state"] == "offered" else x
 
 
-def may_apply(x: dict) -> bool:
-    """The reference has the sessions it needs: the change can be offered to be applied now."""
+def may_apply(x: dict, now: float) -> bool:
+    """The reference has the sessions it needs: the change can be offered to be applied now. To be asked before writing it."""
+    x = tick(x, now)
     return x["state"] == "accepted" and not x["paused"] and len(x["sides"][0]) >= gains.NEED
 
 
 def applied(x: dict, now: float) -> dict:
-    """The player applied the change, and it was read back from the file."""
-    return _clock(_new(x, state="applied"), now) if may_apply(x) else x
+    """The player applied the change, and it was read back from the file. If its time was up meanwhile it's over, but the change is in the
+    file all the same: going back has to be offered."""
+    if x["state"] != "accepted":
+        return x
+    y = tick(x, now)
+    if y["state"] == "ended":
+        return {**y, "end": {**y["end"], "applied": True}}
+    return _new(y, state="applied") if may_apply(y, now) else y
+
+
+def stop(x: dict) -> dict:
+    """The player stops it: learning is free at once, and what's left to offer is the same as in any other end."""
+    return _finish(_new(x), "stopped") if x["state"] in OPEN else x
 
 
 def seen_context(x: dict, ctx: list | None, now: float) -> dict:
@@ -125,7 +147,16 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
         return x
     x = _new(x)
     side = 1 if x["state"] == "applied" else 0
+    ctx = gains.context(rec)
+    if since and ctx is not None and gains.build_of(ctx) != gains.build_of(x["context"]):
+        return _finish(x, "another_version")
     rec = _with_scene(rec, x["place"] if here is True else None)
+    # one that counted and now is told to be half a session, or tells another story, doesn't count any more
+    for rows in (*x["sides"], x["before"]):
+        same = [r for r in rows if identity.names(r) & identity.names(rec)]
+        if same and not identity.proving([*same, rec]):
+            rows[:] = [r for r in rows if r not in same]
+            x["thrown"].append({"names": sorted(set().union(*(identity.names(r) for r in same))), "why": "in_doubt_since"})
     why = "opened_before" if not since else _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
     if why:
         x["thrown"] = [*x["thrown"], {"names": sorted(identity.names(rec)), "why": why}][-20:]  # it's kept in the history; here, only why
@@ -139,11 +170,14 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
     return _finish(x, "three_each") if all(len(s) >= gains.MOST for s in x["sides"]) else x
 
 
-def edited(x: dict, keys) -> dict:
-    """The player changed, captured or restored some settings by themselves. One of the experiment's ends it, and stays as they left it."""
+def edited(x: dict, keys) -> dict | None:
+    """The player changed, captured or restored some settings by themselves. One of the experiment's ends it, and stays as they left it;
+    if it was only offered, the offer is gone (None): it was made for other values."""
     mine = sorted(set(keys) & set(x["exp"]["keys"]))
     if not mine:
         return x
+    if x["state"] == "offered":
+        return None
     x = _new(x, edited=sorted({*x["edited"], *mine}))
     return _finish(x, "edited") if x["state"] in OPEN else x
 
@@ -163,8 +197,9 @@ def _finish(x: dict, why: str) -> dict:
 
 def outcome(x: dict, values: dict | None = None) -> dict:
     """What comes of it → {"holds_learning", "writes": always none, "conclusion", "hint", "offers": [what the player may accept]}.
-    values: {key: value} in the file now. "back": {key: the last valid value}, for the keys that still have what the experiment put there;
-    "left": the ones that don't, that are the player's or the game's now. "mine": keeping it as the player's own. "keep": what a strong conclusion found worth it."""
+    values: {key: value} in the file now. "back": {key: the last valid value}. "mine": keeping it as the player's own. "keep": what a
+    strong conclusion found worth it. The keys that move together are one setting: with one of them edited, or with another value,
+    they're all as the player or the game wants them ("left"), and nothing is offered: half of a pair is nobody's choice."""
     out = {"holds_learning": holds_learning(x), "writes": [], "conclusion": None, "hint": None, "offers": []}
     end = x.get("end")
     if not end:
@@ -173,13 +208,13 @@ def outcome(x: dict, values: dict | None = None) -> dict:
     if not end["applied"] or values is None:
         return out
     exp, to = x["exp"], x["exp"]["to"]
-    good = end["result"] and gains.after(exp, end["result"], x["reference"])["do"] == "keep"
-    still = [k for k in exp["keys"] if k not in x["edited"] and k in values and gains.optimal._norm(values[k]) == gains.optimal._norm(to)]
-    if good:
-        out["offers"].append({"do": "keep", "values": {k: to for k in still}})
-    elif still:
-        out["offers"] += [{"do": "back", "values": {k: x["reference"][k] for k in still}, "left": [k for k in exp["keys"] if k not in still]},
-                          {"do": "mine", "values": {k: to for k in still}}]
+    if not all(k not in x["edited"] and k in values and gains.optimal._norm(values[k]) == gains.optimal._norm(to) for k in exp["keys"]):
+        return {**out, "left": list(exp["keys"])}
+    there = {k: to for k in exp["keys"]}
+    if end["result"] and gains.after(exp, end["result"], x["reference"])["do"] == "keep":
+        out["offers"].append({"do": "keep", "values": there})
+    else:
+        out["offers"] += [{"do": "back", "values": dict(x["reference"])}, {"do": "mine", "values": there}]
         out["at_goal"] = False  # till one of them is chosen, it's played with other graphics than the priority's: nothing's learned from it
     return out
 
@@ -193,9 +228,27 @@ def remember(notes: dict, x: dict) -> dict:
     return gains.conclude(notes, x["exp"], {**end["result"], "ids": [[gains.id_of(r) for r in s] for s in x["sides"]], "sessions": [len(s) for s in x["sides"]]}, x["context"])
 
 
+def _time(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _all(v, kind) -> bool:
+    return isinstance(v, list) and all(isinstance(e, kind) for e in v)
+
+
 def read(d) -> dict | None:
-    """What was noted, if it can be gone on with: another shape, or damaged, and it's as if there were none."""
-    need = {"id": str, "exp": dict, "reference": dict, "prints": list, "context": list, "sides": list, "before": list, "counted": list, "thrown": list, "gone": (int, float), "edited": list}
-    ok = isinstance(d, dict) and d.get("v") == V and d.get("state") in ("offered", *OPEN, "ended") and all(isinstance(d.get(k), t) for k, t in need.items()) and len(d["sides"]) == 2 \
-        and len(d["prints"]) == 2 and isinstance(d["exp"].get("keys"), list) and set(d["exp"]["keys"]) <= set(d["reference"]) and (d["state"] != "ended") == (not d.get("end"))
-    return copy.deepcopy(d) if ok else None
+    """What was noted, if it can be gone on with: another shape, or damaged, and it's as if there were none. A damaged one may never hold
+    learning: a time that can't be counted would never be up."""
+    try:
+        exp, state = d["exp"], d["state"]
+        ok = d["v"] == V and isinstance(d["id"], str) and state in ("offered", *OPEN, "ended") and _all(exp["keys"], str) and bool(exp["keys"]) and "to" in exp \
+            and isinstance(d["reference"], dict) and set(exp["keys"]) == set(d["reference"]) and len(d["prints"]) == 2 and _all(d["prints"], str) \
+            and (d["whole"] is None or isinstance(d["whole"], dict)) and _all(d["moves"], dict) and {m["key"] for m in d["moves"]} == set(exp["keys"]) \
+            and isinstance(d["context"], list) and len(d["context"]) > gains.VERSION and len(d["sides"]) == 2 and all(_all(s, dict) for s in (*d["sides"], d["before"], d["thrown"])) \
+            and _all(d["counted"], str) and _all(d["edited"], str) and (d["place"] is None or isinstance(d["place"], str)) and (d["paused"] is None or _all(d["paused"], str)) \
+            and _time(d["gone"]) and d["gone"] >= 0 and (_time(d["seen"]) or state == "offered" and d["seen"] is None)
+        end = d["end"]
+        ok = ok and (end is None if state != "ended" else isinstance(end["why"], str) and isinstance(end["applied"], bool) and all(end[k] is None or isinstance(end[k], dict) for k in ("result", "hint")))
+        return copy.deepcopy(d) if ok else None
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError):
+        return None
