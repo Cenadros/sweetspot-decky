@@ -558,6 +558,13 @@ def more_image_is_only_a_gain_with_the_target_held():
         eq([G.after(up, {**ok, "held": held}, low)[k] for k in ("do", "why")], ["back", "target_unknown"], str(held))
     eq(G.after(up, {k: v for k, v in ok.items() if k != "held"}, low)["why"], "target_unknown")
     eq(G.after(up, {**ok, "held": [0, 3]}, low)["do"], "keep", "it holds it now")
+    # only the target was missing: the same values don't come again, and with something else lowered it's worth seeing
+    notes = G.conclude({}, up, raised(40), ctx)
+    eq(G.propose(ROWS[1:2], low, notes, ctx, dir="up"), None, "the same set of values was seen")
+    eq(G.propose(ROWS[1:2], {**low, S: "1"}, notes, ctx, dir="up")["to"], "3")
+    eq([G.propose(ROWS, {**low, S: "1"}, notes, ctx, dir="up")["key"], G.propose(ROWS, {**low, S: "1"}, {}, ctx, dir="up")["key"]], [S, up["key"]], "behind what nobody has tried")
+    for res in ({**raised(40), "state": "worse", "why": "fps"}, raised(62)):
+        eq(G.propose(ROWS[1:2], {**low, S: "1"}, G.conclude({}, up, res, ctx), ctx, dir="up"), None, "worse, or known to cost nothing with the target held: not again")
     # a weak one goes on being a hint, whatever it held
     for base in (40, 62):
         res = G.compare(play(low, 2, {}, base=base), play(up["values"], 2, {}, base=base, i0=3))

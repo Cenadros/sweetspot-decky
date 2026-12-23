@@ -261,6 +261,12 @@ def _step(dir: str, a, b) -> str:
     return f"{dir}:{optimal._norm(a)}>{optimal._norm(b)}"
 
 
+def _held(res: dict) -> tuple:
+    """How each side held its target (HOLDS), or (None, None): it can't be told."""
+    held = res.get("held")
+    return tuple(held) if isinstance(held, (list, tuple)) and len(held) == 2 and all(type(x) is int and x in HOLDS.values() for x in held) else (None, None)
+
+
 def sure(res: dict | None) -> bool:
     """A result that may decide something: strong, said so by whoever compared. Weak, or with nothing said of it, it's only a hint."""
     return bool(res) and res.get("confidence") == "strong"
@@ -299,16 +305,19 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
     was, ids = steps.get(s) or {}, sorted(sum(res.get("ids") or [], []))
     # (the same sessions looked at again are the same try)
     steps[s] = {"tries": was.get("tries", 0) + (0 if ids and ids == was.get("ids") else 1), **({"ids": ids} if ids else {}),
-        "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "sessions": res.get("sessions"),
+        "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "sessions": res.get("sessions"), "held": _held(res)[1],
         **{m: {n: res[m][n] for n in ("delta", "rel", "way")} for m in MEASURES if m in res}}
     return out
 
 
 def _worth(known: dict | None, step: str) -> tuple:
     """How soon to try a step, from what's known of its setting: one that gave something first, the most first; then what nobody has
-    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice."""
+    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice.
+    More image that cost nothing and only lacked the target may be worth it with something else lowered: it goes behind, and isn't ruled out."""
     known = {s: x for s, x in (known or {}).items() if sure(x)}
     me, way = known.get(step), step.split(":")[0]
+    if me and me["state"] == "same" and way == "up" and me.get("held") != HOLDS["met"]:
+        return (2, 0)
     if me and (me["state"] in ("same", "worse") or me["state"] == "unclear" and me.get("tries", 1) >= TRIES):
         return (3, 0)
     said = [x for s, x in known.items() if s.split(":")[0] == way]
@@ -372,8 +381,7 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
         return {"do": "wait", "values": exp["values"], "why": "weak", "hint": {"state": res["state"], "why": res["why"]}}
     if res["state"] == "better":
         return {"do": "keep", "values": exp["values"], "why": res["why"]}
-    held = res.get("held")
-    a, b = held if isinstance(held, (list, tuple)) and len(held) == 2 and all(type(x) is int and x in HOLDS.values() for x in held) else (None, None)
+    a, b = _held(res)
     if exp["dir"] == "up" and res["state"] == "same" and b is not None and b < a:
         return {"do": "back", "values": reference, "why": _less(a, b)}  # nothing to tell from noise, and it held its target before
     if exp["dir"] == "up" and res["state"] == "same":  # more image, and nothing measured against it: it's only a gain with the target held
