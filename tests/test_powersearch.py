@@ -191,7 +191,9 @@ def sessions_that_dont_agree():
     for above in (at(19, False), at(19, n=2) + at(19, False)):
         for more in ([], at(21, n=2)):
             x = find(at(17, n=6) + more + above, limit=17)
-            eq(says(x), ["measured", 17, None, 17, None, "contradiction"])
+            eq(says(x), ["measured", 17, None, 17, {"limit": 15, "why": "lower"}, None], "and it goes on from there")
+            eq([v["limit"] for v in x["limits"]][-2:], [17, 19] if not more else [19, 21], "it's told all the same")
+            eq(find(at(17, n=6) + more + above + at(15, n=2), limit=17)["lowest_measured"], 15)
     eq(find(at(17, n=6) + at(21, n=2) + at(19, False, 2), limit=17)["recommend"], 21)
     eq(find(at(17, n=6) + at(19, False), limit=19)["next"], {"limit": 19, "why": "contradiction"}, "being there, it's seen again there")
     x = find(at(15, n=5) + at(17, False, 5), limit=17)
@@ -352,7 +354,7 @@ def nothing_is_ever_said_without_reason():
             near = went[low][-5:]
             assert near[-1] and (near[-2:] == [True, True] or 2 * sum(near) - len(near) >= 2), (went, x)
             over = [went[s] for s in steps if s > low and went[s][-1:] == [False]]
-            assert not over or limit == low and x["why"] == "contradiction" and not any(o[-2:] == [False, False] for o in over), (went, x)
+            assert not over or went[limit][-1] and limit >= low and not any(o[-2:] == [False, False] for o in over), (went, x)
         if stable is not None:
             assert stable == low and went[steps[steps.index(stable) - 1]][-1] is False and went[steps[steps.index(stable) - 1]].count(False) >= 2, (went, x)
         eq(x["recommend"], low)
