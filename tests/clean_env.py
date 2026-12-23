@@ -89,6 +89,8 @@ for d in (Path.home(), m.ludusavi.FRESH):
         raise RuntimeError(f"not isolated: {d}")
 
 # Host state the backend would otherwise read from the real machine
+REAL_SIZE = m._size_set  # these made-up games don't say their resolution: taken as said, except where that's what's looked at
+m._size_set = lambda appid, spec=None: [1920, 1080]
 m.DRM = Path(tempfile.mkdtemp(prefix="sweetspot-drm-"))  # a made-up console's own screen, connected; nothing outside
 atexit.register(shutil.rmtree, m.DRM, True)
 for _c, _s in (("card0-eDP-1", "connected"), ("card0-DP-1", "disconnected"), ("card0-Writeback-1", "unknown")):
@@ -1962,7 +1964,8 @@ async def measure_view(p):
     out["clean"] = await both(1999981, "equilibrado", 60)
     # 2. Graphics read and confirmed, three sessions at two limits, one plugged in for a while, one history only
     ctx = {"goal": "equilibrado", "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": False,
-           "gfx": {"state": "confirmed", "print": "p1", "at_goal": True}}
+           "gfx": {"state": "confirmed", "print": "p1", "at_goal": True},
+           "where": {"device": DEVICE, "screen": "own", "size": [1920, 1080], "program": None}}
 
     def rec(at, w, fps, low, limit, **kw):
         c = {**ctx, "power": {"source": "steam", "limit": limit, "pending": False}}
@@ -2088,6 +2091,13 @@ async def measure_view(p):
     return out
 
 
+def forget(a):
+    """Nothing learned about a game, on any screen, resolution or charger."""
+    d = m._load_tune()
+    d.pop(str(a), None)
+    m.TUNE_FILE.write_text(json.dumps(d))
+
+
 async def block03(p, FILES):
     """Plan block 03: what a verification is tied to, with sessions closed by the backend, on made-up files."""
     a, goal = IDS["JSON"], "bateria"
@@ -2100,13 +2110,13 @@ async def block03(p, FILES):
     await p.set_fps_cap(a, tg)
     await steam_answer(p, a, {"fps": tg})
     olds = m._power_now, m._battery, m._buildid, m.device.detect, m._screen_now, m._size_set
-    now = {"limit": 15, "source": "steam", "build": "1", "plug": False, "device": None, "screen": "own", "size": None}
+    now = {"limit": 15, "source": "steam", "build": "1", "plug": False, "device": None, "screen": "own", "size": [1920, 1080]}
     m._power_now = lambda appid, backend: {"source": now["source"], "limit": now["limit"], "pending": False}
     m._battery = lambda: {**olds[1](), "status": "Charging" if now["plug"] else "Discharging"}
     m._buildid = lambda appid: now["build"]
     m.device.detect = lambda *x: {**olds[3](*x), **({"id": now["device"]} if now["device"] else {})}
     m._screen_now = lambda: now["screen"]
-    m._size_set = lambda appid: now["size"]
+    m._size_set = lambda appid, spec=None: now["size"]
     count, real_time = [0], time.strftime
 
     def clock(fmt, *x):  # each session at a minute of its own, as sessions that last five are
@@ -2118,7 +2128,7 @@ async def block03(p, FILES):
         d[str(a)] = []
         m.SESSIONS.write_text(json.dumps(d))
         m.EVIDENCE.unlink(missing_ok=True)
-        m._update_tune(a, goal, lambda g: g.clear(), tg)
+        forget(a)
 
     async def play(n=1, fps=1.0, change=None, gpu=95):
         for _ in range(n):
@@ -2141,7 +2151,7 @@ async def block03(p, FILES):
         out["two"] = await says()
         each = out["each"] = {}
         for k, v in (("limit", 17), ("source", "helper"), ("build", "2"), ("build", None), ("device", "another"), ("screen", "external"),
-                     ("screen", None), ("size", [1280, 720])):
+                     ("screen", None), ("size", [1280, 720]), ("size", None)):
             was, now[k] = now[k], v
             each[f"{k}={v}"] = [await says()]
             now[k] = was
@@ -2163,11 +2173,11 @@ async def block03(p, FILES):
         each["goal"].append(await says())
         # the charger, and docking half way
         now["plug"] = True
+        out["plugged"] = [await says()]
         await play()
-        out["plugged_once"] = await says()
+        out["plugged"].append(await says())
         now["plug"] = False
-        await play()
-        out["unplugged_again"] = await says()
+        out["plugged"].append(await says())
         rec = await play(fps=0.7, change=lambda: (p._note_ctx(a, screen="own"), p._note_ctx(a, screen="external")))
         out["docked"] = [rec.get("varied"), rec["perf"]["state"], rec["ev"]["fps"]["ok"], rec["ev"]["graphics"]["why"], await says()]
         # thirty sessions at another priority push these out of the history: the proof stays
@@ -2248,20 +2258,129 @@ async def block03(p, FILES):
             now["watts"] = 9
             await play()
             U.append(await says())
+            # its own limit, and then none: another way of playing, whatever is in force; and a device where nothing sets one
+            wipe()
+            now["limit"] = 15
+            await play(2)
+            U.append(await says())
+            now["limit"] = None
+            U.append(await says())
+            wipe()
+            now["source"] = "none"
+            await play(2)
+            U.append(await says())
+            now["source"] = "steam"
         finally:
             p._power_read = real_power
             now.update(limit=15)
-        # room to spare, on one screen and the other by turns: each one's sessions count, and what was found out stays
+        # A-B-A: each screen, charger and resolution learns its own; elsewhere it's an estimate, without the margin spent there
+        A = [["own", [1920, 1080], False], ["external", [1920, 1080], False], ["own", [1920, 1080], True], ["own", [1280, 720], False]]
+
+        def there(c):
+            now.update(screen=c[0], size=c[1], plug=c[2])
+
+        def tune(c, *k):
+            t_ = m._tune_get(a, goal, tg, c)
+            return [t_.get(x) for x in k]
         wipe()
-        m._update_tune(a, goal, lambda g: g.update(floor=11, place=[m.device.detect()["id"], "own", None], build="1"), tg)
-        seen = []
-        for n in range(4):
-            now["screen"] = ("own", "external")[n % 2]
+        there(A[0])
+        await play(2, gpu=60)
+        C = out["contexts"] = {"own": tune(A[0], "watts", "new", "inherited"), "others": [tune(c, "watts", "new", "inherited", "votes") for c in A[1:]]}
+        now["limit"] = C["own"][0]
+        await play(gpu=60)  # applied, and it holds: no longer new
+        m._update_tune(a, goal, lambda g: g.update(floor=11, cpu_limited={"label": "x"}, no_raise=["k"], settled=True), tg, A[0])
+        C["marks"] = [tune(c, "floor", "cpu_limited", "no_raise", "settled") for c in A[1:]]
+        now["limit"] = 15
+        for c in A[1:]:
+            there(c)
+            C.setdefault("verdict", []).append(await says())
+            await play(2, fps=0.8)
+        C["after"] = [tune(c, "watts", "gfx", "inherited") for c in A]
+        there(A[0])
+        C["back"] = tune(A[0], "watts", "inherited", "floor")
+        C["shown"] = [m._load_profile(a)["presets"][goal].get(k) for k in ("tdp_w", "tdp_estimate")]
+        forget(a)
+        m._update_tune(a, goal, lambda g: g.update(watts=17), tg, A[0])
+        there(A[1])
+        C["line"] = [x for x in (await p.game_status(a))["eval"]["state"]["lines"] if x["code"] == "estimate"]
+        # half way through a session: nobody's lesson
+        wipe()
+        there(A[0])
+        for k, v in (("screen", "external"), ("plug", True), ("size", [1280, 720]), ("size", None)):
+            await play(gpu=60, change=lambda: now.update({k: v}))
+            there(A[0])
+        C["half_way"] = m._load_tune().get(str(a))
+        # a resolution nobody can read: measured, grouped, estimated; never proof nor margin
+        wipe()
+        there(["own", None, False])
+        U = out["unknown"] = {}
+        for _ in range(3):
             await play(gpu=60)
-            t_ = m._tune_get(a, goal, tg)
-            seen.append([len(t_.get("votes") or []), t_.get("floor"), t_.get("watts")])
-        out["by_turns"] = seen
-        now["screen"] = "own"
+        ev = (await p.game_status(a))["eval"]
+        U["good"] = [ev["perf"]["verdict"], ev["perf"]["evidence"], ev["perf"]["proof"], ev["perf"]["sessions"],
+                     [x.get("why") for x in ev["state"]["lines"] if x["code"] == "not_checked"], *tune(["own", None, False], "watts", "new")]
+        g_ = (await p.get_sessions(a, goal, tg))["group"]
+        U["measure"] = [g_["n"], g_["perf"]["state"], g_["perf"].get("resolution", "known"), g_["reached"]]
+        now["size"] = [1920, 1080]  # it becomes known
+        U["known"] = [await says()]
+        for _ in range(2):
+            await play()
+            U["known"].append(await says())
+        now["size"] = None
+        await play(2, fps=0.8)
+        U["bad"] = [x is not None for x in tune(["own", None, False], "watts", "gfx")]  # it doesn't hold: no margin to spend
+        # accepted here, written there: only what's still today's proposal
+        wipe()
+        there(A[0])
+        now["limit"] = 15
+        D = out["accepted"] = {}
+        old_note, real_snap, raw = p._notice, m._snapshot, f.read_bytes()
+        k1 = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"])
+        start = json.dumps({**json.loads(raw), k1: "Medium"}).encode()
+        m._update_tune(a, goal, lambda g: g.update(watts=13, gfx={k1: "Ultra"}), tg, A[0])
+        m._update_tune(a, goal, lambda g: g.update(watts=17, gfx={k1: "Low"}), tg, A[1])
+
+        async def quiet(*x):
+            pass
+        p._notice = quiet
+        try:
+            for name, path in (("dock", [A[1]]), ("there_and_back", [A[1], A[0]]), ("same", [])):
+                there(A[0])
+                f.write_bytes(start)
+                p._sessions = {a: {"fps": []}}
+                await p.queue_graphics(a, goal)
+                asked = {"goal": goal, "target": tg, "w": 13}
+                await p.set_tdp_pending(a, "k", 13, None, asked)
+                p._sessions = {}
+                for c in path:
+                    there(c)
+                D[name] = [await p.asked_stands(a, asked), str(a) in await p.get_tdp_pending()]
+                await p._apply_queued(a, goal)
+                D[name].append(json.loads(f.read_bytes())[k1])
+            there(A[0])  # docked while the copy is made, at the last moment
+            f.write_bytes(start)
+
+            def snap(*x):
+                m._snapshot = real_snap
+                there(A[1])
+                return real_snap(*x)
+            m._snapshot = snap
+            D["last_moment"] = [(await p.apply_graphics(a, goal)).get("code"), f.read_bytes() == start]
+            # docking by itself writes nothing; and the player's own value stands on every screen
+            there(A[0])
+            await p.set_override(a, goal, k1, "High")
+            shown = []
+            for c in A:
+                there(c)
+                await p.get_game(a)
+                shown.append(next(x["value"] for x in m._load_profile(a)["presets"][goal]["files"] if x["key"] == k1))
+            D["own_value"] = [shown, f.read_bytes() == start]
+        finally:
+            p._notice, m._snapshot = old_note, real_snap
+            await p.set_tdp_pending(a, None, None)
+            await p.clear_overrides(a, goal)
+            there(A[0])
+            f.write_bytes(raw)
         # a shortcut's program not known before isn't an update; a real one is
         kept_ = []
         for b_ in ("1", "2"):
@@ -2293,18 +2412,21 @@ async def block03(p, FILES):
         # another console's: brought over with the settings, it isn't this one's
         wipe()
         now["limit"] = 20
-        m._update_tune(a, goal, lambda g: g.update(watts=9, place=["another", "own", None], votes=[1]), tg)
+        m._update_tune(a, goal, lambda g: g.update(watts=9, place=["another", "own", None], votes=[1]), tg, ["own", [1920, 1080], False])
         out["brought"] = m._tune_get(a, goal, tg).get("watts")
         await play()
         t_ = m._tune_get(a, goal, tg)
         out["brought"] = [out["brought"], t_.get("watts"), (t_.get("place") or [None])[0] == m.device.detect()["id"]]
         # the size its settings ask for
-        m._size_set = olds[5]
+        m._size_set = REAL_SIZE
         u, fu = IDS["Unreal"], FILES["Unreal"]
         raw = fu.read_text()
         out["size"] = [m._size_set(a), m._size_set(u)]
         fu.write_text(raw.replace("[/Script/Engine.GameUserSettings]\n", "[/Script/Engine.GameUserSettings]\nResolutionSizeX=1280\nResolutionSizeY=720\n", 1))
         out["size"].append(m._size_set(u))
+        fu.write_text(fu.read_text() + "FullscreenMode=1\n")  # borderless: what it asks for isn't used
+        out["size"].append(m._size_set(u))
+        fu.write_text(raw.replace("[/Script/Engine.GameUserSettings]\n", "[/Script/Engine.GameUserSettings]\nResolutionSizeX=1280\nResolutionSizeY=720\n", 1))
         fu.write_text(fu.read_text() + "ResolutionSizeX=1920\n")
         out["size"].append(m._size_set(u))
         fu.write_text(raw)
@@ -2855,7 +2977,7 @@ async def block01(p, FILES):
     out = {"target": tg}
 
     def clean():
-        m._update_tune(a, goal, lambda g: g.clear(), tg)
+        forget(a)
         d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
         d[str(a)] = []
         m.SESSIONS.write_text(json.dumps(d))
@@ -2968,7 +3090,7 @@ async def block01(p, FILES):
         out["loading"] = await play(n=2, edit=loading)
         clean()
         await play(n=2)
-        out["then_nothing"] = await play(minutes=6, plugged=True)
+        out["then_nothing"] = await play(minutes=6, plugged=False)
         clean()
         out["plugged_midway"] = [(await play())["watts"], (await play(edit=lambda s: s.update(varied=["plugged"])))["watts"]]
         clean()

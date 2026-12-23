@@ -91,8 +91,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   count as one.
 - What was measured is kept by how it was played: the game's version, console, screen, resolution when the game says it,
   charger, priority, exact FPS, limits and graphics. Changing any of them starts measuring that way, going back finds what
-  was measured, and playing at another priority no longer pushes it out. 46 and 60 FPS no longer share what was learned.
-  Earlier sessions stay as history: an "Optimized" game says "Applied · not checked" until it's played twice more.
+  was measured, and playing at another priority no longer pushes it out. Earlier sessions stay as history: an "Optimized"
+  game says "Applied · not checked" until it's played twice more. A game whose resolution can't be read stays that way.
+- Learning is kept apart for each exact FPS target, screen, resolution and charger. Where nothing was learned yet you see
+  that it starts from an estimate. Docking or plugging in never changes your settings by itself.
+- A value you set by hand after SweetSpot had learned that setting is now the one applied.
 - A damaged history or learning file is kept aside and never written over.
 
 ### Novedades
@@ -181,8 +184,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   cuentan como una.
 - Lo medido se guarda según cómo se jugó: versión del juego, consola, pantalla, resolución cuando el juego la dice,
   cargador, prioridad, FPS exactos, límites y gráficos. Si cambia algo se mide de nuevo, al volver atrás se recupera lo
-  medido, y jugar con otra prioridad ya no lo borra. 46 y 60 FPS ya no comparten lo aprendido. Las partidas anteriores
-  quedan como historial: un juego «Optimizado» pasa a «Aplicado · sin comprobar» hasta jugarlo dos veces más.
+  medido, y jugar con otra prioridad ya no lo borra. Las partidas anteriores quedan como historial: un juego «Optimizado»
+  pasa a «Aplicado · sin comprobar» hasta jugarlo dos veces más. Si no se puede leer su resolución, se queda así.
+- Lo aprendido va separado por FPS exactos, pantalla, resolución y cargador. Donde aún no se ha aprendido nada verás que
+  se parte de una estimación. Conectar la tele o el cargador nunca cambia tus ajustes por sí solo.
+- Un valor que pongas a mano después de que SweetSpot aprendiera ese ajuste es ahora el que se aplica.
 - Un archivo de historial o de aprendizaje dañado se aparta entero y nunca se escribe encima.
 
 ## [0.1.6] - 2026-12-20

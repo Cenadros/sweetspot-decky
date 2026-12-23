@@ -212,6 +212,8 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     if why:
         return out
     conf = "low" if "low" in (power_ok(a)[2], power_ok(b)[2]) else "high"
+    if (place(a) or [None])[-1] is None:
+        conf = "low"  # it isn't known that both were drawn at the same resolution
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
     out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
@@ -239,8 +241,10 @@ def _power_seen(rec: dict):
     if src == "panel":
         known = [p.get("limit") for p in ends if p.get("limit") is not None and p.get("auto") is False]
         return [src, known[-1]] if known else None
-    limit = ends[0].get("limit") if ends[0].get("limit") is not None else rec["ctx0"].get("watts_on")
-    return None if limit is None and src in ("steam", "helper") else [src, limit]
+    if ends[0].get("limit") is not None or src not in ("steam", "helper"):
+        return [src, ends[0].get("limit")]
+    on = rec["ctx0"].get("watts_on")
+    return None if on is None else [f"{src}: in force", on]  # nobody's limit for the game: not the same as its own
 
 
 def held(rec: dict, target=None) -> bool | None:
@@ -263,17 +267,34 @@ def perf_block(rec: dict) -> str | None:
     return "changed:" + ",".join(ch) if ch else None
 
 
-PLUG, WATTS = 4, 6  # where same_config says whether it was plugged in, and the power limit
+PLUG, WATTS, SIZE = 4, 6, 12  # where same_config says whether it was plugged in, the power limit and the resolution
 
 
 def place(rec: dict) -> list | None:
     """The console and screen a session was played on (block 03), and the game's own resolution where its settings say it.
     None: not known (recorded before block 03, or the screen couldn't be told). A resolution that isn't known is said as
-    such: it only goes with others that aren't known either, as the graphics' fingerprint goes with itself."""
+    such (None in its place): it's grouped with others not known on the same screen, for the history and estimates, and that
+    proves nothing (certain())."""
     w = (rec.get("ctx0") or {}).get("where") or {}
     if not w.get("device") or not w.get("screen"):
         return None
     return [w["device"], w["screen"], w.get("size")]
+
+
+def certain(cfg: list | None) -> bool:
+    """Two sessions with this same_config were played alike for sure: its resolution is known too. Without it they may be
+    grouped, never taken as proof nor to spend margin."""
+    return bool(cfg) and len(cfg) > SIZE and cfg[SIZE] is not None
+
+
+def context(rec: dict) -> list | None:
+    """[screen, resolution or None, plugged in] a whole session was played with: what learning is kept apart by. None: it
+    changed while playing, or it isn't known."""
+    at = place(rec)
+    plug = (rec.get("ctx0") or {}).get("plugged")
+    if at is None or plug is None or _changed(rec, ("where", "plugged")):
+        return None
+    return [at[1], at[2], bool(plug)]
 
 
 def version(rec: dict):

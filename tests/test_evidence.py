@@ -24,7 +24,7 @@ FL40 = {"value": 40, "source": "confirmed"}
 CTX = {"goal": "bateria", "target": 40, "fps_limit": FL40, "plugged": False,
        "power": {"source": "steam", "limit": 15, "pending": False},
        "gfx": {"state": "confirmed", "print": "abc", "at_goal": True},
-       "where": {"device": "ally-x", "screen": "own", "size": None, "program": None}}
+       "where": {"device": "ally-x", "screen": "own", "size": [1920, 1080], "program": None}}
 
 
 def rec(**kw):
@@ -244,6 +244,12 @@ def the_same_way_of_playing_must_be_known():
     assert k(rec(build="2")) != k(rec()) and k(rec(build="2"), build=False) == k(rec(), build=False)
     eq(k({"fps": 40}), None, "from before: not known how")
     eq(k(rec(ctx_both_where=None)), None, "from before block 03: history")
+    hazy = {"device": "ally-x", "screen": "own", "size": None}
+    eq([E.certain(k(r)) for r in (rec(), rec(ctx_both_where=hazy))] + [E.certain(None)], [True, False, False], "grouped, not proven alike")
+    c = E.compare(rec(ctx_both_where=hazy), rec(ctx_both_where=hazy, ctx_both_power={"source": "steam", "limit": 13, "pending": False}))
+    eq((c["comparable"], c["confidence"]), (True, "low"), "an observation, with that said")
+    eq([E.context(r) for r in (rec(), rec(ctx_end_plugged=True), rec(varied=["screen"]), rec(ctx_both_where=None))],
+       [["own", [1920, 1080], False], None, None, None])
     for g in ({}, None, {"state": "unknown"}, {"state": "unknown", "print": "x"}, {"state": "confirmed"}, {"state": "opaque", "print": None}):
         r = rec(ctx_both_gfx=g)
         eq((k(r), E.perf_block(r)), (None, None), f"{g}: measured, comparable to nothing")

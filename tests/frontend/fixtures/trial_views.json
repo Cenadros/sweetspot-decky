@@ -538,7 +538,10 @@
         "device": "rog_ally_x",
         "program": null,
         "screen": "own",
-        "size": null
+        "size": [
+         1920,
+         1080
+        ]
        }
       },
       "window_min": 12
@@ -660,7 +663,10 @@
         "device": "rog_ally_x",
         "program": null,
         "screen": "own",
-        "size": null
+        "size": [
+         1920,
+         1080
+        ]
        }
       },
       "window_min": 12
@@ -1498,7 +1504,10 @@
         "device": "steam_deck_lcd",
         "program": null,
         "screen": "own",
-        "size": null
+        "size": [
+         1920,
+         1080
+        ]
        }
       },
       "window_min": 12
@@ -1620,7 +1629,10 @@
         "device": "steam_deck_lcd",
         "program": null,
         "screen": "own",
-        "size": null
+        "size": [
+         1920,
+         1080
+        ]
        }
       },
       "window_min": 12

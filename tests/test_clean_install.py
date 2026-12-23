@@ -749,8 +749,8 @@ def changes_while_playing_are_kept_even_if_undone():
             x = q[name]
             eq((x["varied"], x["mixed"], x["power"][:2], x["graphics"], x["fps"], x["measure_n"], x["pairs"],
                 x["watts"], x["kinds"]),
-               (["plugged"], False, [False, "changed:plugged"], True, True, 2, 0, None, ["spare", "spare"]),
-               f"{tag} {name}: graphics and Measure kept, no energy")
+               (["plugged"], False, [False, "changed:plugged"], True, True, 2, 0, None, []),
+               f"{tag} {name}: Measure kept; no energy, and nobody's lesson (block 03: the charger's sides learn apart)")
 
 
 @test
@@ -1022,17 +1022,53 @@ def a_verification_is_tied_to_all_it_was_measured_with():
     for (dev, var), res in R.items():
         b, tag = res["block03"], f"{dev}/{var} "
         eq((b["one"], b["two"]), (None, "meets"), tag)
-        eq(len(b["each"]), 11, tag)
+        eq(len(b["each"]), 12, tag)
         for k, v in b["each"].items():
             eq(v, [None, "meets"], tag + k + ": breaks it, and going back finds it")
-        eq((b["plugged_once"], b["unplugged_again"]), (None, "meets"), tag + "the charger")
+        eq(b["plugged"], [None, None, "meets"], tag + "the charger: each its own")
         eq(b["docked"], [["screen"], "unknown", True, "changed:where", "meets"], tag + "docked half way: of neither screen, and no proof against")
         eq(b["pushed_out"], "meets", tag + "thirty sessions at another priority don't take the proof with them")
         eq(b["private"], [], tag)
-        eq(b["free"], ["meets", None, "meets", "meets", None], tag + "with no limit of its own: the watts it was last played with that way")
-        eq([x[1] for x in b["by_turns"]], [11, None, 11, 11], tag + "what was found out on a screen stays for it")
-        assert b["by_turns"][-1][2], tag + f"playing on two screens by turns still learns: {b['by_turns']}"
+        eq(b["free"], ["meets", None, "meets", "meets", None, "meets", None, "meets"],
+           tag + "with no limit of its own: the watts it was last played with that way, never those of a limit; and where nothing sets one")
         eq(b["first_version"], [11, None], tag + "a version not known before isn't an update")
+
+
+@test
+def each_screen_resolution_and_charger_learns_its_own():
+    for (dev, var), res in R.items():
+        c, tag = res["block03"]["contexts"], f"{dev}/{var} "
+        w = c["own"][0]
+        assert w and w < 15, tag + str(c["own"])
+        eq(c["own"][1:], [["watts"], None], tag)
+        eq(c["others"], [[None, None, "context", None]] * 3, tag + "elsewhere: an estimate, without the margin found here")
+        eq(c["marks"], [[None] * 4] * 3, tag + "nor what limits it, what didn't hold or what was settled")
+        eq(c["verdict"], [None] * 3, tag + "nor the verification")
+        eq(c["after"][0][0], w, tag + "failing elsewhere changes nothing here")
+        assert all(x[1] for x in c["after"][1:]), tag + f"and it's learned there: {c['after']}"
+        eq((c["back"], c["shown"]), ([w, None, 11], [w, None]), tag + "back: as it was left")
+        eq(c["line"], [{"code": "estimate", "from": "context"}], tag + "and it's said")
+        eq(c["half_way"], None, tag + "changed half way: nobody's lesson")
+
+
+@test
+def a_resolution_nobody_can_read_proves_nothing():
+    for (dev, var), res in R.items():
+        u, tag = res["block03"]["unknown"], f"{dev}/{var} "
+        eq(u["good"], [None, "resolution_unknown", "unknown", 3, ["resolution_unknown"], None, None], tag + "neither verified nor its margin spent, and it's said")
+        eq(u["measure"], [3, "met", None, 3], tag + "Measure keeps it, without calling it verified")
+        eq(u["known"], [None, None, "meets"], tag + "once known, two of its own")
+        eq(u["bad"], [False, True], tag + "one that doesn't hold still gets a correction")
+
+
+@test
+def what_is_written_is_still_todays_proposal():
+    for (dev, var), res in R.items():
+        d, tag = res["block03"]["accepted"], f"{dev}/{var} "
+        eq(d["dock"], [False, False, "Medium"], tag + "docked between accepting and writing: neither the watts nor the graphics")
+        eq((d["there_and_back"], d["same"]), ([True, True, "Ultra"],) * 2, tag + "and back: it stands")
+        eq(d["last_moment"], ["proposal_changed", True], tag + "docked while the copy is made")
+        eq(d["own_value"], [["High"] * 4, True], tag + "the player's own value on every screen, and docking writes nothing")
 
 
 @test
@@ -1048,7 +1084,7 @@ def evidence_survives_what_happens_to_files():
         eq(b["before"], [None, True, 1, True], tag + "from before block 03: history, not proof; and the player's own values stay")
         eq(b["custody"], [['{"7": [1]}', ['{"8": [']], ['{"_v": 99, "7": 5}', []]], tag + "a shortcut's data coming back: the same rules")
         eq(b["brought"], [None, None, True], tag + "learned on another console")
-        eq(b["size"], [None, None, [1280, 720], None], tag + "a resolution said once, or not known")
+        eq(b["size"], [None, None, [1280, 720], None, None], tag + "a resolution said once; borderless, twice or not at all, not known")
 
 
 @test

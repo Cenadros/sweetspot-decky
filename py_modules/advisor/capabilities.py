@@ -128,13 +128,14 @@ def evidence(verdict: str | None, lacking: str | None, sessions: int) -> str:
         return "verified" if verdict == "meets" else "below"
     if lacking == "unstable":
         return "unstable"
-    if lacking in ("power_unknown", "graphics_unknown", "stability_unknown"):
+    if lacking in ("power_unknown", "graphics_unknown", "stability_unknown", "resolution_unknown"):
         return "unknown"
     return "measuring" if sessions and lacking == "not_enough_sessions" else "unmeasured"
 
 
 def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, improve: bool = False,
-             verdict: str | None = None, sessions: int = 0, target: int | None = None) -> dict:
+             verdict: str | None = None, sessions: int = 0, target: int | None = None, lacking: str | None = None,
+             estimate: str | None = None) -> dict:
     """The game's state from its three dimensions.
 
     caps: {"graphics", "power", "fps_limit": cap, "measure": {metric: cap}}
@@ -142,6 +143,8 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
             compared), "applied": bool (SweetSpot wrote it and the write is confirmed), "wait": "open" | "close" |
             "confirm" | None (requested, not written yet), "no_recommendation": bool, "todo": int, "known": int}
     sessions, target: sessions measured at this goal and FPS target (not mixed), and that target
+    lacking: why there's no verdict (performance.goal), said when playing more wouldn't change it
+    estimate: what's recommended starts from what was learned elsewhere ("context", "before", "fps"), not as it's played now
     op: the last operation's components left unapplied {component: reason}; kept until that component is applied or
         restored, even if the capability went away meanwhile
     improve: what was learned changed the recommendation and it isn't applied yet
@@ -234,7 +237,10 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
     if code == "configured":
         lines.append({"code": "already_matched"})
     if code in ("applied", "configured"):
-        lines.append({"code": "not_checked", "sessions": sessions, "fps": target})
+        lines.append({"code": "not_checked", "sessions": sessions, "fps": target,
+                      **({"why": lacking} if lacking == "resolution_unknown" and sessions else {})})
+    if estimate and counted:
+        lines.append({"code": "estimate", "from": estimate})
 
     return {"code": code, "tone": TONE[code], "actions": actions, "lines": lines,
             "install": install({"lines": lines}, len(counted), len(matched)),

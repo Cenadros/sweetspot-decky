@@ -11,7 +11,7 @@ export type StateCode =
   | "incomplete" | "analysing" | "no_functions" | "goal_missed" | "improve" | "not_optimized" | "apply_pending"
   | "measure_only" | "measure_pending" | "applied" | "configured" | "optimized";
 export type Line = { code: string; parts?: Part[]; part?: Part; when?: "open" | "close" | "confirm"; reason?: string | null;
-  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null };
+  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null; why?: string; from?: "context" | "before" | "fps" };
 export type Action = { id: string; parts?: Part[]; secondary?: boolean };
 export type Eval = {
   obs_epoch?: number;
@@ -59,11 +59,14 @@ export function stateLines(e: Eval): string[] {
     else if (l.code === "pending" && l.part === "graphics") out.push(t("caps.line.gfxPending"));
     else if (l.code === "read_only" && l.part === "graphics") out.push(t(l.reason === "manual" ? "caps.line.gfxManual" : "caps.line.gfxToLearn"));
     else if (l.code === "already_matched") out.push(t("caps.line.alreadyMatched"));
-    else if (l.code === "not_checked")
+    else if (l.code === "estimate" && l.from) out.push(t(`caps.line.estimate.${l.from}` as any));
+    else if (l.code === "not_checked") {
       out.push(l.fps
         ? (l.sessions ? t(l.sessions === 1 ? "caps.line.sessionsAt.one" : "caps.line.sessionsAt", { n: l.sessions, fps: l.fps })
           : t("caps.line.noSessionsAt", { fps: l.fps }))
         : l.sessions ? t(l.sessions === 1 ? "caps.line.sessions.one" : "caps.line.sessions", { n: l.sessions }) : t("caps.line.noSessions"));
+      if (l.why === "resolution_unknown") out.push(t("caps.line.noResolution"));
+    }
   }
   return out;
 }
