@@ -1,0 +1,62 @@
+# Block 07, first part · The lowest power limit that holds the target
+
+**Status: a pure module, `py_modules/advisor/powersearch.py`. Nothing calls it, shows it nor writes from it.** Made-up games only. Between
+sessions: trying limits while playing isn't here.
+
+## What it goes by
+
+- **A limit is what the console was allowed to draw, not what it drew.** The search goes by limits. The watts measured are told next to
+  each one, and only used to know whether a session that fell short had used all it was allowed.
+- **Whether a session held is block 01's verdict** (`performance.verdict`): median and smoothness. There with stutters falls short. There,
+  with nobody knowing how smoothly, neither holds nor falls short.
+- **Played alike is `evidence.same_config`, but for the watts**: version, priority, target, FPS limit, charger, who sets the power, graphics,
+  console, screen and resolution. Another way of playing is another search. A context given from outside has to be in the same hands as the
+  power is now: if it says others, nothing is told of it (`context_mismatch`).
+- **One limit from start to end, and the game's own** (`gains.power_fixed`), and one session counted once (`identity`). What isn't, is left
+  out and says why.
+
+## What's known of a limit
+
+| | |
+|---|---|
+| holds, falls short | its last two sessions say so. An odd one before that is made up for if the last five say clearly the other thing |
+| held once, fell short once | there's only one |
+| mixed | the last one says something else than the rest: it's seen again, and an odd one alone undoes nothing nor asks for more watts |
+| unclear | nor after five. **It didn't fall short**: it's never a reason to ask for more watts, nor to say the console can't |
+
+| State | |
+|---|---|
+| stable | it holds, and the step right under it falls short: **the lowest stable** |
+| measured | it holds, and under it nobody knows, or it fell short only once: **the lowest measured**, and no more than that |
+| contradiction | less was enough and more wasn't, and nothing above both holds: one of them is seen again, and nothing is concluded till then. After five each, if where it's played goes on falling short for want of power, the step above is offered |
+| short, out of reach | those played fall short; so does the most the console takes |
+| unconfirmed | nothing holds for sure yet |
+| unverified | nobody knows the resolution or the graphics: what was seen of each limit is told, and it proves nothing. Nothing is recommended nor asked for |
+
+At the least the console takes there's nothing under it to try: it's the lowest measured, not said to be the least the game needs.
+
+## What would be played next
+
+Among the limits the console takes, as irregular as they are. Down or up, one step at a time; only seeing again one already played may be
+further away.
+
+- **Down** only from a limit that holds, being at it. If the one under it held once and it's
+  there, it's seen again there.
+- **Up** only if the last two sessions that fell short had **both** drawn what they were allowed, whichever came first. If one hadn't
+  (`cause_unclear`), if neither had (`not_the_power`) or if one can't tell (`no_watts`), more isn't proposed. That it fell short is known all
+  the same: one thing is missing the target, and another knowing why. One session alone asks for nothing more.
+- Nobody is sent back to a limit that fell short only to be surer of it: with 17 W holding and 15 W short once, it stays at 17, as measured.
+  **It costs watts**: in 60 made-up games where one session in ten goes the other way, none ended under what was needed, and 22 ended two
+  steps or more above.
+- **In other hands, nothing**: an Auto-TDP, Power Control, a limit the player set, no way to set it, or no known steps. What's known is
+  told all the same.
+
+## Hypotheses, for block 09
+
+Two sessions that agree, and five before it's left as unclear. That a session that fell short having drawn less than it was allowed still
+counts for the limit under the lowest stable: its cause is told.
+
+## Not here
+
+The battery's drain and hours left; trying while playing; going up in graphics instead; how it lives with today's learning, that already
+moves the watts (`learn.decide`); where it'd be kept, and what the player sees.
