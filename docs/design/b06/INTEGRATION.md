@@ -42,7 +42,7 @@ They hold for the simulation, and may change with what real sessions show.
   ended; it doesn't know of launches nor parts. Before connecting them, `gains` has to use the identity module's.
 - **A reload of the plugin with the game open** isn't another session: if the same launch can be told (the console's boot and when the
   game started), it goes on under its `sid`, as another part of it. All the parts are one observation, and as something went unseen in
-  between, none of them is evidence, not the first one either. If it can't be told, it gets a new `sid` and is marked as doubtful: neither counts together with the one before.
+  between, none of them is evidence, not the first one either. If it can't be told, it gets a new `sid` and is marked as doubtful.
 - **A session whose identity is in doubt verifies nothing, and is never counted twice**: seen in parts, with its start unseen, or that
   may be another one already there. It stays in the history as a measurement.
 - Two names for one session, or one name with two stories: nothing is concluded from any of them.
@@ -63,15 +63,17 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 | `state` | `offered` → `accepted` → `applied` → `playing` ⇄ `paused` → `kept`, `back`, `unclear` or `dropped`, with why |
 
 - **One fingerprint for both sides, besides today's.** Today's `print` stays as it is: the history and `evidence.json` go by it. Next to
-  it, each new session notes a whole one, made by the same function for the session and for the experiment. It goes over **every setting that matters to the image or its cost**: the priority's, the one that changes and its mirrors, and the rest
-  of the graphics the file has (resolution, scale, upscaling and frame generation too), whoever writes them. What the game sets by
-  itself is told apart. Two prints over different settings aren't "other graphics": they can't be compared. If the reference's sessions
-  don't have it, they aren't a reference, and two new ones are asked for.
+  it, each new session notes a whole one, made by the same function for the session and for the experiment. It goes over **every setting
+  that matters to the image or its cost**: the priority's, the one that changes and its mirrors, and the rest of the graphics the file has
+  (resolution, scale, upscaling and frame generation too), whoever writes them. What the game sets by itself is told apart. Two prints
+  over different settings aren't "other graphics": they can't be compared. If the reference's sessions don't have it, they aren't a
+  reference, and two new ones are asked for.
 - **What changed between them has to be the change proposed**, and nothing else: each setting's own mark is kept (a short hash, no value
   nor name), so it can be told which one moved. Two places of one setting that don't agree are no evidence.
 - **Which sessions are the reference's**: the last ones of the same context and print from before it was applied, 3 at most. Never
   picked by how they went.
-- **Which are the candidate's**: only those opened after the write was confirmed, with the candidate's print at both ends. - One experiment at a time in each game. `compare(…, prints=…)` always gets both prints.
+- **Which are the candidate's**: only those opened after the write was confirmed, with the candidate's print at both ends.
+- One experiment at a time in each game. `compare(…, prints=…)` always gets both prints.
 
 ## Its life with today's learning
 
@@ -108,7 +110,7 @@ With a strong conclusion, when it's reached. Without one, at whichever comes fir
 
 | | |
 |---|---|
-| What's progress | a session that counts for one side: whole, comparable, not in doubt, and not one already counted. One thrown out isn't, though it's kept and says why |
+| What's progress | a session that counts for one side: whole, comparable, not in doubt, not one already counted, **and of a side that hasn't got its three**. One thrown out isn't, though it's kept and says why. With only two of the reference, a third of the candidate is the last that counts: playing on doesn't keep it open |
 | While it's paused | the 14 days go on: a context that never comes back doesn't leave it open. Coming back isn't progress by itself; a session that counts is |
 | The clock going back | what's noted is the time gone by so far and the last date seen. A date before that one adds nothing and is the new one to count from: what went by isn't given back, and going back doesn't lengthen it for ever |
 | The clock jumping ahead, or weeks away | they count as they come. A wrong clock may end it early, and that costs nothing: nothing is written, the hint stays and it may be tried again. The other way round, learning would stay stopped |
@@ -116,6 +118,10 @@ With a strong conclusion, when it's reached. Without one, at whichever comes fir
 When it ends without a strong conclusion: learning goes on as it was before it was accepted, **nothing is written by itself**, the hint is
 kept as a hint, and if the change is applied, going back to the last valid state is offered, without touching what was edited since. It may
 be tried again when the player asks for it.
+
+**Learning only looks at sessions played with the priority's own graphics** (`at_goal`, in `_learn_context`). With the change still in the
+file it's free to go on and has nothing to go by. So what's offered at the end is two things: going back, or keeping it as the player's
+own choice, as any edit made by hand. Until they choose, it says that the game isn't learning and why. Neither is chosen for them.
 
 ### With Power Control
 
@@ -149,7 +155,8 @@ starts, goes back or is kept by itself. Closing the plugin half way leaves it as
 
 When accepting, the player may name one ("the harbour, same route") or go on without it. With one, after each session they're asked
 whether it was played there: yes, no or no answer, and only yes counts. The name of the experiment is no answer, nor is the one of the
-session before. The reference's sessions from before it was named have none, and aren't given it: with a place, **both sides are
+session before. The answer goes in a field of its own, apart from the controlled comparison's `trial.scene`, that belongs to its trial;
+`gains` is given it as the scene, and never the other one. The reference's sessions from before it was named have none, and aren't given it: with a place, **both sides are
 played from then on**, the reference first and the change applied afterwards, and the three of each side are counted from there. One
 session not confirmed is enough for it to end as a hint. Without a place, the reference's sessions from before count. Its screens are for
 the design.
