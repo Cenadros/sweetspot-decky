@@ -4250,7 +4250,7 @@ async def block05(p, FILES):
             M[name] = m._game_fps(a, g)
             p._pdc_write(pdc)
         # with limits there, another priority chosen: what they were for stays as it was, and the new one starts where a new one does
-        for name, last in (("moved", {"preset": "bateria", "goal_key": "bateria", "steam": {"watts": 17, "fps": 40}}), ("moved_no_preset", {"goal_key": "bateria", "steam": {"watts": 17}})):
+        for name, last in (("moved", {"preset": "bateria", "goal_key": "bateria", "steam": {"watts": 17, "fps": 40}}), ("moved_no_preset", {"goal_key": "bateria", "steam": {"watts": 17}}), ("moved_no_goal", {"preset": "bateria", "steam": {"watts": 17}})):
             clean(a, **last)
             was = m._game_fps(a, "bateria")
             await p.set_game_goal(a, g)
@@ -4334,8 +4334,49 @@ async def block05(p, FILES):
             Q["again"] = (await said(a, b))[1:4]
             m._set_last(a, steam={"watts": old}, steam_pending={}, limits_for={})
             Q["again_on"] = (await said(a, b))[1:4]
+            # 17 W at 60 in force, and another limit accepted for 40 that never gets there: 17 still isn't an earlier version's
+            for name, backend in (("steam", "steamos-manager"), ("helper", "helper")):
+                p._power_backend = lambda backend=backend: backend
+                clean(a)
+                await p.set_game_goal(a, b)
+                w = m._power_part(a, b, backend)["value"]
+                await p.set_native_tdp(a, w)
+                m._set_last(a, steam={"watts": w} if name == "steam" else {}, steam_pending={}, limits_for={}, native_asked=w, native_written=True)
+                await p.set_fps_target(a, 40)
+                await p.set_native_tdp(a, m._power_part(a, b, backend)["value"])
+                asked = m._native_get().get(str(a))
+                await p.set_fps_target(a, 50)
+                p._drop_obsolete(a)
+                await p.set_fps_target(a, 40)
+                x = m._power_part(a, b, backend)
+                Q[f"dropped_{name}"] = [asked, m._native_get().get(str(a)), x["value"], x["basis"]["why"]]
+            # the same with Power Control, and its order handed over when the game opens
+            m._panel_active, p._power_backend = (lambda: True), (lambda: None)
+
+            def live(w):
+                return {"own": True, "current": w, "auto": False, "fps": None}
+            clean(a)
+            await p.set_game_goal(a, b)
+            w = m._power_part(a, b, live={"own": False})["value"]
+            await p.panel_left(a, {"watts": w, "fps": None})
+            await p.set_fps_target(a, 40)
+            new = m._power_part(a, b, live=live(w))["value"]
+            await p.set_tdp_pending(a, str(a), new, None, {"goal": b, "target": 40})
+            x = m._power_part(a, b, live=live(w))
+            Q["panel"] = [new, x["value"], x["basis"]["why"], ((await p.tdp_pending_now(a, live(w))).get("order") or {}).get("watts")]
+            await p.set_tdp_pending(a, None, None)
+            # an order an earlier version left, accepted again with the game open: retired, written and read back
+            for name, last in (("alone", {}), ("applied", {"preset": b})):
+                clean(a, goal_key=b, **last)
+                pdc, at = p._pdc_read(), m._goal_fps(b)
+                p._pdc_write({**pdc, str(a): {"key": str(a), "watts": old, "fps": None, "for": {"goal": b, "target": at, "w": old}}})
+                was = m._power_part(a, b, live={"own": False})
+                await p.tdp_pending_done(a, await p.tdp_pending_entry(a))
+                await p.panel_left(a, {"watts": old, "fps": None})
+                x = m._power_part(a, b, live=live(old))
+                Q[f"panel_{name}"] = [was["value"], m._game_fps(a, b), x["value"], x["basis"]["why"], x["differs"]]
         finally:
-            p._native_ok = ok_
+            p._native_ok, m._panel_active, p._power_backend = ok_, (lambda: False), (lambda: "steamos-manager")
         out["watts"] = W
 
         # a console nobody knows

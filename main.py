@@ -3553,20 +3553,23 @@ def _used_before(appid: int, goal: str, ladder: int) -> bool:
 def _choose_goal(appid: int, goal: str):
     """The player's priority from now on. The one before, if it was in use, keeps its target: the limits there are were its."""
     with _LAST_LOCK:
-        old = (_get_last(appid) or {}).get("goal_key")
+        was = _get_last(appid) or {}
+        old = was.get("goal_key") or was.get("preset")
         if old and old != goal and _used_before(appid, optimal.GOAL_OF_PRESET.get(old, old), _goal_fps(optimal.GOAL_OF_PRESET.get(old, old))):
             _hold_auto(appid, old)
         _set_last(appid, goal_key=goal)
 
 
 def _mark_watts(appid: int, watts):
-    """A limit asked for since block 05, and what for: one with no mark is an earlier version's (_power_part, "kept")."""
+    """A limit asked for since block 05, and what for: one with no mark is an earlier version's (_power_part, "kept"). One for each
+    number of watts: the limit in force goes on having its own while another waits, or if that one is never written."""
     goal, last = _game_goal(appid), _get_last(appid) or {}
-    now = {"watts": watts, "goal": optimal.GOAL_OF_PRESET.get(goal, goal), "target": _game_fps(appid, goal)}
-    old = last.get("watts_for") or {}
+    now = {"goal": optimal.GOAL_OF_PRESET.get(goal, goal), "target": _game_fps(appid, goal)}
+    marks = last.get("watts_for") or {}
+    old = marks.get(str(watts)) or {}
     if {k: old.get(k) for k in now} != now:
         p = _power_part(appid, goal)
-        _set_last(appid, watts_for={**now, "kept": p.get("value") == watts and (p.get("basis") or {}).get("why") == "kept"})
+        _set_last(appid, watts_for={**marks, str(watts): {**now, "kept": p.get("value") == watts and (p.get("basis") or {}).get("why") == "kept"}})
 
 
 def _hold_auto(appid: int, goal: str | None):
@@ -3974,7 +3977,7 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
     first, why, old = pr.get("tdp_profile", pr.get("tdp_w")), pr.get("tdp_first") or {}, pr.get("tdp_before")
     if old and old != first:
         # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it
-        here, mark = {"goal": goal, "target": _game_fps(appid, goal)}, last.get("watts_for") or {}
+        here, mark = {"goal": goal, "target": _game_fps(appid, goal)}, (last.get("watts_for") or {}).get(str(old))
 
         def same(note):
             return not note or all(note.get(k) in (None, v) for k, v in here.items())
@@ -3982,7 +3985,7 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
         left = (limit or {}).get("by") == "sweetspot" and not limit.get("auto") and limit["watts"] == old
         waits = (last.get("steam_pending") or {}).get("watts") == old
         # (one asked for since then isn't an earlier version's, though it's the same number, unless it was this very one again)
-        if (mark.get("watts") != old or mark.get("kept") and same(mark)) \
+        if (not mark or mark.get("kept") and same(mark)) \
                 and ((left or waits) and same(note) or order.get("watts") == old and same(order.get("for"))):
             first, why = old, {**why, "sure": "estimate", "why": "kept", "elsewhere": why.get("why") == "other_device"}
     return recommendation.power(_game_fps(appid, goal), first, tune, lab if isinstance(lab, dict) else None,
@@ -6313,6 +6316,12 @@ class Plugin:
                 self._pdc_settle()
                 return False
             _obs_stale(int(appid))  # written to Panel de Control: the limit seen before is old
+            note, goal = entry.get("for") or {}, _game_goal(int(appid))
+            if note.get("goal") in (None, goal) and note.get("target") in (None, _game_fps(int(appid), goal)):
+                # what it says of an earlier version's order (its target in use, its limit kept) isn't lost with it
+                _hold_auto(int(appid), goal)
+                if entry.get("watts") and not entry.get("fps"):
+                    _mark_watts(int(appid), int(entry["watts"]))
             d.pop(str(appid))
             self._pdc_write(d)
             self._pdc_settle()

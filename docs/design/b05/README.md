@@ -38,7 +38,7 @@ move if a later profile says another; choosing another priority notes the one be
 
 A limit an earlier version left, or accepted and waiting, for that same priority and target is recognised by its number (`before()`)
 and goes on being what's proposed: updating neither offers to undo it nor drops it. It says it's kept, and what the reference is.
-Every limit asked for since is marked with what it's for (`watts_for`), so the same number applied now at 60 is never "kept" at 40.
+Every limit asked for since is marked with what it's for (`watts_for`, one mark for each number of watts), so the same number applied now at 60 is never "kept" at 40.
 Learning goes before it; once restored, today's number is proposed.
 
 Data brought from another console counts as use: its target stays rather than move on a guess.

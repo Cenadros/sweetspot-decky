@@ -1131,10 +1131,10 @@ def updating_moves_no_target_in_use():
     k = R[("rog_ally_x", "dist")]["block05"]
     eq(k["migration"], {"fresh": 45, "chosen": 45, "other": 45, "applied": 60, "queued": 60, "waits": 60, "limit": 60, "noted": 60, "asked_other": 45,
                         "explicit": 50, "played": 60, "played_other": 45, "learned": 60, "nobodys": 60, "situation": 60, "order": 60, "order_other": 45,
-                        "moved": [40, 40, 45], "moved_no_preset": [40, 40, 45]}, "only what was in use keeps the ladder's, and nothing is written")
+                        "moved": [40, 40, 45], "moved_no_preset": [40, 40, 45], "moved_no_goal": [40, 40, 45]}, "only what was in use keeps the ladder's, and nothing is written")
     eq(k["held"], {"starts": 45, "later": 45, "explicit": 60, "back": 45, "elsewhere": 50, "not_the_players": 50}, "used from now on")
     d = R[("steam_deck_lcd", "dist")]["block05"]["migration"]
-    eq({n: f for n, f in d.items() if f != 40}, {"explicit": 50, "moved": [30, 30, 40], "moved_no_preset": [30, 30, 40]}, "another console's reference is no target here")
+    eq({n: f for n, f in d.items() if f != 40}, {"explicit": 50, "moved": [30, 30, 40], "moved_no_preset": [30, 30, 40], "moved_no_goal": [30, 30, 40]}, "another console's reference is no target here")
 
 
 @test
@@ -1161,6 +1161,11 @@ def what_was_applied_since_is_no_earlier_version_s():
     for dev, old in (("rog_ally_x", 17), ("steam_deck_lcd", 15)):
         w = R[(dev, "dist")]["block05"]["watts"]["since"]
         eq([w["again"], w["again_on"]], [[old, "estimated", "kept"]] * 2, f"{dev}: accepted again, it doesn't become another")
+        for name in ("alone", "applied"):
+            eq(w[f"panel_{name}"], [old, 40 if dev == "rog_ally_x" else 30, old, "kept", False], f"{dev}: nor with Power Control ({name})")
+    for name in ("steam", "helper"):
+        eq(q[f"dropped_{name}"], [14, 17, 14, "ref_fps"], f"{name}: another accepted and never written")
+    eq(q["panel"], [14, 14, "ref_fps", 14], "Power Control: what was accepted is what's handed over")
 
 
 @test
