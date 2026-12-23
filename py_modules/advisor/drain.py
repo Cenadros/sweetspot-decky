@@ -251,7 +251,9 @@ def lasts(rows: list, now: dict, battery: dict) -> dict:
         if how:  # the session it's played in now may be among them too, told in another way
             all_ = [*(r for r in rows if _sound(r)), now]
             me = next(s for s in identity.sessions(all_) if len(all_) - 1 in s["rows"])
-            why = "identity_conflict" if me["why"] == "identity_conflict" else "battery_conflict" if _two_stories([all_[n] for n in me["rows"]]) else None
+            # (a doubt about which session it is is no matter here, unless they say it was played in other ways)
+            other = me["why"] == "identity_in_doubt" and any(h and _differs(h, how, ()) for h in (played(all_[n])[0] for n in me["rows"]))
+            why = "identity_conflict" if other or me["why"] == "identity_conflict" else "battery_conflict" if _two_stories([all_[n] for n in me["rows"]]) else None
             how = None if why else how
     if how is None:
         return {**out, "why": why}

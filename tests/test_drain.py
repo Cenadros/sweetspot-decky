@@ -359,6 +359,11 @@ def the_copies_of_a_session_have_to_agree_on_its_battery():
     eq(D.lasts([a, saved(proofs.sample(a)), *good], a, BAT)["full"]["hours"], 4.0)
     late = {**a, "id": {**a["id"], "part": 2, "doubt": "resumed"}}
     eq(D.lasts(good, late, BAT)["full"]["hours"], 4.0, "the plugin came back half way: how it's played is known all the same")
+    eq(D.lasts([a, *good], late, BAT)["why"], None)
+    for k in ({"trial": {"scene": "city"}}, {"battery": {**a["battery"], "hz": [40, 40]}}):
+        for rows in ([{**a, **k}, *good], [*good, {**a, **k}]):
+            assert D.lasts(rows, late, BAT)["why"] in ("identity_conflict", "battery_conflict"), "a doubt doesn't hide that they say two things"
+    eq(D.lasts([{**a, "trial": {"scene": "city"}}, *good], late, BAT)["why"], "identity_conflict")
     # two halves aren't put together
     one, two = changed(a, readings=None, brightness=None), changed(a, hz=None)
     eq(D.usable([one, two])[0], [])
