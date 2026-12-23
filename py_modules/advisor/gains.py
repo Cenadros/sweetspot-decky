@@ -177,7 +177,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     prints: the two they should be, when they're known.
     → {"state": "need_more" ("reference", "candidate": how many of each), "incomparable", "better", "worse", "same" or "unclear";
     "why"; "left_out": sessions that say nothing, or said it already; "ids": the ones it's concluded from; "confidence": "strong" (all in one same scene, told by the player, and its resolution
-    known) | "weak"; "held": how each side held its target (HOLDS); "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
+    known) | "weak"; "held": how each side held its target, at least (HOLDS); "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
     where it was, "noise", "way": 1 up, -1 down, 0 nothing to tell from noise}}.
     Better: more FPS, better lows, or fewer watts, nothing worse, and the target held as it was: if every session of the candidate holds
     it less than every one of the reference, whatever else it gives is no improvement ("target_lost"; or "smoothness_unknown", if nobody could see how smooth it was); if only some, it asks again. Worse: it loses FPS or lows, or takes more watts for nothing.
@@ -207,7 +207,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     out = {"confidence": "strong" if len(scenes) == 1 and None not in scenes and evidence.certain(evidence.same_config(every[0])) else "weak",
            "capped": _capped(ref) and _capped(cand), "sessions": [len(ref), len(cand)], "ids": [[id_of(r) for r in s] for s in (ref, cand)], **left}
     level = [[HOLDS[performance.verdict(r)["state"]] for r in s] for s in (ref, cand)]
-    out["held"] = [_median(x) for x in level]
+    out["held"] = [min(x) for x in level]  # what all of its sessions do: one that doesn't hold it is enough not to say it does
     lost = max(level[1]) < min(level[0])
     split = {}
     for m in MEASURES:
@@ -364,7 +364,7 @@ def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down",
 
 def after(exp: dict, res: dict, reference: dict) -> dict:
     """What to say when an experiment ends: "keep" it, "back" to the reference (the last that's known to be good: it got worse, or gave
-    nothing for what it costs to see), or "wait". Offered, never done by itself. A weak result decides neither: "wait", with what it seems
+    nothing for what it costs to see), or "wait". More image that costs nothing is kept only if every session with it held the target, and smoothly. Offered, never done by itself. A weak result decides neither: "wait", with what it seems
     to say ("hint"), to play it again."""
     if res["state"] in ("need_more", "incomparable"):
         return {"do": "wait", "values": exp["values"], "why": res["why"]}
@@ -372,11 +372,14 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
         return {"do": "wait", "values": exp["values"], "why": "weak", "hint": {"state": res["state"], "why": res["why"]}}
     if res["state"] == "better":
         return {"do": "keep", "values": exp["values"], "why": res["why"]}
-    a, b = res.get("held") or (0, 0)
-    if exp["dir"] == "up" and res["state"] == "same" and b < a:
+    held = res.get("held")
+    a, b = held if isinstance(held, (list, tuple)) and len(held) == 2 and all(type(x) is int and x in HOLDS.values() for x in held) else (None, None)
+    if exp["dir"] == "up" and res["state"] == "same" and b is not None and b < a:
         return {"do": "back", "values": reference, "why": _less(a, b)}  # nothing to tell from noise, and it held its target before
-    if exp["dir"] == "up" and res["state"] == "same":
-        return {"do": "keep", "values": exp["values"], "why": "no_cost"}  # more image, and nothing measured against it
+    if exp["dir"] == "up" and res["state"] == "same":  # more image, and nothing measured against it: it's only a gain with the target held
+        if b == HOLDS["met"]:
+            return {"do": "keep", "values": exp["values"], "why": "no_cost"}
+        return {"do": "back", "values": reference, "why": {None: "target_unknown", HOLDS["reached"]: "smoothness_unknown"}.get(b, "target_not_held")}
     return {"do": "back", "values": reference, "why": res["why"]}
 
 

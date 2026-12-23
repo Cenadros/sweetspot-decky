@@ -520,6 +520,60 @@ def every_key_that_would_move_is_looked_at():
 
 
 @test
+def more_image_is_only_a_gain_with_the_target_held():
+    low, ctx = {**TOP, R: "2", "Reflections2": "2"}, G.context(play(TOP, 1, GAME)[0])
+    up = G.propose(ROWS, low, {}, ctx, dir="up")
+
+    def raised(base, state=None, n=2, was=None, **k):
+        a, b = play(low, n, {}, base=was or base, scene="port", **k), play(up["values"], n, {}, base=base, scene="port", i0=3, **k)
+        if state:
+            a, b = ([{**r, "perf": {**r["perf"], "state": s}} for r, s in zip(side, state)] for side in (a, b))
+        return G.compare(a, b)
+
+    def says(res):
+        x = G.after(up, res, low)
+        return [res["state"], res["confidence"], res["held"], x["do"], x["why"], x["values"]]
+    eq(says(raised(40)), ["same", "strong", [0, 0], "back", "target_not_held", low], "40 of 60 before and after")
+    eq(says(raised(62)), ["same", "strong", [3, 3], "keep", "no_cost", up["values"]])
+    eq(says(raised(60.4)), ["same", "strong", [3, 3], "keep", "no_cost", up["values"]])
+    # the line is the verdict's own, session by session
+    seen = set()
+    for tenths in range(570, 610):
+        a, b = play(low, 2, {}, base=tenths / 10, scene="port"), play(up["values"], 2, {}, base=tenths / 10, scene="port", i0=3)
+        res = G.compare(a, b)
+        if res["state"] == "same":
+            met = all(r["perf"]["state"] == "met" for r in b)
+            eq(G.after(up, res, low)["do"], "keep" if met else "back", str(tenths))
+            seen.add(met)
+    eq(seen, {True, False})
+    edge = [{**r, "fps": f, "perf": performance.judge([[f, f, None, 300 + 60 * k, "gamescope"] for k in range(12)], 60, 0)} for f in (58.8, 58.7) for r in play(low, 1, {}, base=f)]
+    eq([r["perf"]["state"] for r in edge], ["met", "below"], "98 % of it is there, and a tenth less isn't")
+    # there, but not smoothly, or nobody saw how smoothly; and one session that doesn't is enough
+    for state, held, why in ((("unstable",) * 2, 1, "target_not_held"), (("reached",) * 2, 2, "smoothness_unknown"), (("met", "unstable"), 1, "target_not_held"), (("met", "reached"), 2, "smoothness_unknown")):
+        eq(says(raised(62, state)), ["same", "strong", [held, held], "back", why, low], str(state))
+    eq(says(raised(62, ("met", "met", "below"), n=3)), ["same", "strong", [0, 0], "back", "target_not_held", low], "two of three")
+    # it can't be told how it was held: it isn't said it was
+    ok = raised(62)
+    for held in (None, [], [3], [3, None], [None, None], ["3", "3"], [3, 4], [3, 2.5], [3, True], "33", 3, {}):
+        eq([G.after(up, {**ok, "held": held}, low)[k] for k in ("do", "why")], ["back", "target_unknown"], str(held))
+    eq(G.after(up, {k: v for k, v in ok.items() if k != "held"}, low)["why"], "target_unknown")
+    eq(G.after(up, {**ok, "held": [0, 3]}, low)["do"], "keep", "it holds it now")
+    # a weak one goes on being a hint, whatever it held
+    for base in (40, 62):
+        res = G.compare(play(low, 2, {}, base=base), play(up["values"], 2, {}, base=base, i0=3))
+        eq([res["confidence"], G.after(up, res, low)["do"], G.after(up, res, low)["why"]], ["weak", "wait", "weak"])
+
+
+@test
+def lowering_what_does_give_fps_is_a_gain_below_the_target_too():
+    e = G.propose(ROWS[1:2], TOP, {}, G.context(play(TOP, 1, GAME)[0]))
+    res = try_(TOP, e, GAME, base=40)
+    eq([res["state"], res["why"], res["held"], G.after(e, res, TOP)["do"]], ["better", "fps", [0, 0], "keep"], "40 → 45 of 60: a step nearer")
+    res = try_(TOP, e, {}, base=40)
+    eq([res["state"], G.after(e, res, TOP)["do"], G.after(e, res, TOP)["why"]], ["same", "back", "noise"], "for nothing, it isn't")
+
+
+@test
 def a_weak_one_is_only_a_hint():
     ctx = G.context(play(TOP, 1, GAME)[0])
     first = G.propose(ROWS, TOP, {}, ctx)
