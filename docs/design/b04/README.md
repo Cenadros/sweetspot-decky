@@ -1,6 +1,7 @@
 # Block 04 · One proposal to show, apply and check: technical design
 
-**Status: preparation. Nothing of this is built**, and no screen changes. What today's code decides is pinned by
+**Status: step 1 started.** `recommendation.power()` exists with its tests; nothing reads it yet, and no screen changes. What
+today's code decides is pinned by
 `tests/frontend/recommendation-today.test.ts`, that runs the panel's own expressions.
 
 ## Today: the watts are decided twice
@@ -50,12 +51,24 @@ propose(ctx, caps, now, prefs, evidence) -> {
 `main.py` keeps its Decky methods and their answers all along. Moving sessions and storage out of it, and splitting the panel,
 come after, without mixing them with a change of what's recommended.
 
-## To be decided by the owner before step 2
+## Decided by the owner (23 December 2026)
 
-1. **The old lab's results**: an estimate, as everything from before block 03 (proposed), or go on winning?
-2. **Power Control's suggestion to lower the watts**: shown as another source that disagrees (proposed), or go on being applied?
-3. **The player's own limit in Power Control** (`keepMine`): it's respected today only if Power Control measured with it.
-   Proposed: a limit the player set is theirs, measured or not, and Optimize says what it would change.
+1. **The old lab's results are only an estimate**, at their own FPS target.
+2. **Power Control's suggestion to lower the watts only informs**: it's margin nobody verified, so it isn't applied.
+3. **The player's own limit is always respected**, measured or not.
+
+## What the third one needs, and isn't there yet
+
+A limit in Power Control's profile of the game may be the player's or the one SweetSpot left with an earlier Optimize, and
+nothing says which. Taken as the player's, SweetSpot would never improve its own; taken as SweetSpot's, it would write over the
+player's. So:
+
+- SweetSpot notes what it left there once it's read back (`{"watts", "fps"}`, per game), and it's its own only while that's what
+  Power Control still holds. Any other value is the player's from then on.
+- **One from before that note is the player's**: nobody's limit is written over on a guess. Those games stop being offered a
+  power change until the player removes that limit or asks SweetSpot to take it over.
+- That way of handing it over is a new thing on screen: **a proposal to be drawn and approved, not built**. Until then, removing
+  it in Power Control does it. With the limit equal to what's recommended there's nothing to hand over.
 
 ## Tests
 
