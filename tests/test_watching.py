@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
-from advisor import evidence, experiment as X, gains as G, watching as W  # noqa: E402
+from advisor import evidence, experiment as X, gains as G, identity as I, watching as W  # noqa: E402
 from test_experiment import FILES, saved, ses, whole  # noqa: E402
 from test_gains import R, ROWS, S, T, TOP  # noqa: E402
 from test_one_session import kept  # noqa: E402
@@ -154,6 +154,73 @@ def a_session_seen_again_is_compared_once():
     eq([end["repeated"], end["beside"], end["concluded"]["why"], seen["following"]], [True, None, "no_reference", None])
     x = W.summary([*rs, o, end])
     eq([x["sessions"], sum(x["beside"].values()), x["concluded"]], [3, 3, {"no_reference": 1}], "it's no session more, and the end is counted")
+
+
+@test
+def a_copy_neither_votes_nor_takes_the_vote():
+    """Its reduced copy may come before its session, after it, or once something was offered: what comes out is the same."""
+    a, b = close(TOP, 97, {}), close(TOP, 97, {})
+
+    def run(rows, back=saved):
+        seen, rs = None, []
+        for i, r in enumerate(rows):
+            seen, o = W.look(back(seen), r, game(TOP), i)
+            rs.append(o)
+        return seen, rs
+    plain, _ = run([a, b])
+    for back in (lambda s: s, saved):
+        for rows in ([a, kept(a), b], [kept(a), a, b], [a, b, kept(a)], [a, b, kept(b)], [kept(a), kept(a), a, kept(b), b, kept(b)], [kept(a), a, a, b], [a, b, a], [a, b, {**a, "ev": {**a["ev"], "n": 1}}], [kept(b), a, b, kept(a)]):
+            seen, rs = run(rows, back)
+            eq([[r["today"] for r in rs if r["today"]], [r["offer"]["key"] for r in rs if r["offer"]]], [[{"kind": "gfx", "key": S, "steps": -1}], [S]], str([("ctx0" in r, r["at"]) for r in rows]))
+            eq([seen["following"]["state"], seen["following"]["exp"], len(seen["following"]["sides"][0])], ["offered", plain["following"]["exp"], 2])
+            x = W.summary(rs)
+            eq([x["sessions"], x["beside"]], [2, {"none": 1, "same": 1}])
+    _, rs = run([kept(a), kept(b)])
+    eq([W.summary(rs)["sessions"], W.summary(rs)["beside"], [r["kind"] for r in rs]], [0, {}, [None, None]], "copies alone don't say how it was played")
+    # with the change already there, its copy neither pauses it nor counts
+    low = moved(TOP, S, -1)
+    c = close(low, 97, {})
+    on, _ = W.look(plain, c, game(low), 9)
+    for r in (kept(c), kept(a), c, a):
+        y, o = W.look(saved(on), r, game(low), 10)
+        eq([y["following"]["state"], y["following"]["paused"], len(y["following"]["sides"][1]), o["concluded"], o["counted"]], ["applied", None, 1, None, False])
+    # one from before, played with something else or at another version, isn't how it's played now
+    old = [close(moved(TOP, T, -1), 97, {}), close(TOP, 97, {}, build="0")]
+    seen, _ = run([*old, a, b])
+    eq(seen["following"]["state"], "offered")
+    for r in old:
+        eq(W.look(seen, r, game(TOP), 9)[0]["following"]["state"], "offered")
+    seen, _ = W.look(seen, c, game(low), 9)
+    for r in old:
+        y, o = W.look(seen, r, game(low), 10)
+        eq([y["following"]["state"], o["concluded"]], ["applied", None])
+
+
+@test
+def what_does_change_something_still_lets_it_go():
+    a, b = close(TOP, 97, {}), close(TOP, 97, {})
+    low, bad = moved(TOP, S, -1), lambda r: {**r, "fps": 1, "perf": {**r["perf"], "state": "met"}}
+    seen = None
+    for r in (a, b):
+        seen, _ = W.look(seen, r, game(TOP), 0)
+    for r in (bad(kept(a)), bad(a), {**a, "at": "2026-12-20 23:10", "id": I.opened(a["id"]["launch"], a["id"])}):
+        eq(W.look(saved(seen), r, game(TOP), 1)[0]["following"], None, "one it was built on tells another story, or was half of one")
+        on, _ = W.look(saved(seen), close(low, 97, {}), game(low), 1)
+        y, o = W.look(saved(on), r, game(low), 2)
+        eq([y["following"], o["concluded"]["why"]], [None, "no_reference"])
+    # in either order it's said the same: today votes with its session, as the plugin does, and nothing is built on it
+    for rows in ([a, bad(kept(a)), b], [bad(kept(a)), a, b]):
+        s = None
+        for r in rows:
+            s, o = W.look(saved(s), r, game(TOP), 0)
+        eq([o["today"]["key"], o["offer"], o["no_offer"], s["following"]], [S, None, "reference_short", None])
+    # a copy says nothing of how it's played, but what's in the file and what the player set are looked at all the same
+    for g in (game(low), game(moved(TOP, T, -1)), game(TOP, fixed=[S])):
+        eq(W.look(saved(seen), kept(a), g, 1)[0]["following"], None)
+    on, _ = W.look(saved(seen), close(low, 97, {}), game(low), 1)
+    for g in (game(TOP), game(low, fixed=[S])):
+        eq(W.look(saved(on), kept(a), g, 2)[1]["concluded"]["why"], "edited")
+    eq(W.look(saved(on), kept(a), game(low), 1 + 15 * DAY)[1]["concluded"]["why"], "idle", "nor is it progress")
 
 
 @test

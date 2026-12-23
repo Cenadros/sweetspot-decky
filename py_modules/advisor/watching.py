@@ -110,17 +110,20 @@ def _moves(today: dict | None, game: dict) -> dict:
     return {} if to is None or _same(to, now) else {k: to for k in (r["key"], *(r.get("also") or [])) if k not in (game.get("fixed") or ())}
 
 
-def _follow(x: dict, rec: dict, game: dict, now: float, rows: list) -> dict | None:
+def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) -> dict | None:
     """What was offered, a session later. Followed only if it was played with that change; let go if with anything else. Till then, one more
     session as it was is one more to compare with. What the player sets by themselves is theirs from then on, also at the very same value, and
-    by any of the keys that go together: that's looked at before anything else, its time included."""
+    by any of the keys that go together: that's looked at before anything else, its time included.
+    news: it's a session that hadn't been seen, with how it was played. If not (its copy, or the same one again), it says nothing of how it's
+    played now: only whether the ones it was built on still hold."""
     theirs = [k for k in x["exp"]["keys"] if k in (game.get("fixed") or ())]
     if theirs:
         return experiment.edited(x, theirs)
-    on = gains.print_of(rec)
     if x["state"] == "offered":
+        on = gains.print_of(rec) if news else x["prints"][0]
         if on != x["prints"][1]:
-            return _noted(x["exp"], game, x["context"], rows) if on == x["prints"][0] == gains.fingerprint(game["values"]) else experiment.withdraw(x)
+            y = _noted(x["exp"], game, x["context"], rows) if on == x["prints"][0] else None  # (nor is it one for other values in the file)
+            return y if y and len(y["sides"][0]) >= gains.NEED else experiment.withdraw(x)
         x = experiment.accept(x, now)
         if not experiment.may_apply(x, now):
             return None
@@ -128,7 +131,7 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list) -> dict | No
     moved = [k for k in x["exp"]["keys"] if not _same(game["values"].get(k), x["exp"]["to"])]
     if moved:
         return experiment.edited(x, moved)
-    return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now)
+    return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now) if news else experiment.session(x, rec, now, since=False)
 
 
 def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) -> str:
@@ -147,8 +150,9 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what it was raised or lowered to (the limit is the session's), "fixed", "hidden"}.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
-    "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (a session already seen: it's compared once) | "same" | "another_step" (the same
-    setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "following": the state of the one followed, "concluded": None | {"why",
+    "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
+    setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are
+    compared), "following": the state of the one followed, "concluded": None | {"why",
     "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}."""
     if read(seen):
         try:
@@ -159,14 +163,18 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
 
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
-    out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "writes": []}
+    out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "counted": False, "writes": []}
     s["known"].append(identity.brief(rec))
-    out["repeated"] = len(next(g for g in identity.observations(s["known"]) if len(s["known"]) - 1 in g)) > 1
+    last = len(s["known"]) - 1
+    others = [s["known"][n] for n in next(g for g in identity.observations(s["known"]) if last in g) if n != last]
+    out["repeated"] = bool(others)
+    # a copy with no context may come before its session, and takes nothing from it
+    out["counted"] = rec.get("ctx0") is not None and all(o.get("ctx0") is None for o in others)
     s["known"] = s["known"][-KNOWN:]
     s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     x = s["following"]
     if x:
-        x = _follow(x, rec, game, now, s["rows"])
+        x = _follow(x, rec, game, now, s["rows"], out["counted"])
         if x and x["state"] == "ended":
             said = experiment.outcome(x, game["values"])
             out["concluded"] = {"why": x["end"]["why"], "result": said["conclusion"], "hint": said["hint"], "offers": said["offers"]}
@@ -174,7 +182,7 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
             if said["hint"]:
                 s["notes"] = gains.conclude(s["notes"], x["exp"], said["hint"], x["context"])
             x = None
-    if not out["repeated"]:  # (the same one again is no other vote)
+    if out["counted"]:
         out["kind"], pair, out["today"] = _today(s, rec, game)
         way = None if experiment.holds_learning(x) else _way(pair, game["goal"])
         if way:
@@ -204,6 +212,6 @@ def summary(reports: list) -> dict:
     def count(xs) -> dict:
         xs = [x for x in xs if x]
         return {x: xs.count(x) for x in sorted(set(xs))}
-    return {"sessions": sum(not r["repeated"] for r in reports), "beside": count(r["beside"] for r in reports), "no_offer": count(r["no_offer"] for r in reports),
+    return {"sessions": sum(r["counted"] for r in reports), "beside": count(r["beside"] for r in reports), "no_offer": count(r["no_offer"] for r in reports),
             "concluded": count(((r["concluded"] or {}).get("result") or (r["concluded"] or {}).get("hint") or {}).get("state") or (r["concluded"] or {}).get("why") for r in reports),
             "writes": sum(len(r["writes"]) for r in reports)}
