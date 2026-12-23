@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
-from advisor import candidates as C, optimal, rendering as R  # noqa: E402
+from advisor import candidates as C, evidence as E, optimal, performance as P, rendering as R  # noqa: E402
 
 TESTS = []
 
@@ -44,28 +44,77 @@ def the_upscaler_decides_while_it_is_on():
     eq([round(drawn(("FSRMode", m))["share"], 2) for m in ("Quality", "Balanced", "Performance", "UltraPerformance", "NativeAA")], [0.67, 0.59, 0.5, 0.33, 1.0])
     d = drawn(("FSRMode", "Performance"), ("ResolutionScale", "80"))
     eq([d["share"], d["percent"]["value"]], [0.5, 0.8], "each told apart; the mode is the one that counts")
-    d = drawn(("EnableUpscaling", "false"), ("FSRMode", "Performance"), ("ResolutionScale", "80"))
-    eq([d["upscaler"]["on"], d["share"]], [False, 0.8], "off: its mode does nothing")
-    eq([drawn(("FSR3Mode", "1", t))["share"] for t in ("Calidad", "Rendimiento", "No")][1:], [0.5, None], "the menu's own words")
+    for off in (("EnableUpscaling", "false"), ("EnableFSR", "false"), ("EnableFSR", "0"), ("Upscaler", "None")):
+        d = drawn(off, ("FSRMode", "Performance"), ("ResolutionScale", "80"))
+        eq([d["upscaler"]["on"], d["share"]], [False, 0.8], f"{off}: its mode does nothing")
+    eq([drawn(("FSR3Mode", "1", t))["share"] for t in ("Rendimiento", "No")], [0.5, None], "the menu's own words")
     eq(drawn(("FSR3Mode", "0", "No"))["upscaler"]["on"], False)
-    d = drawn(("FSRMode", "2"))
-    eq([d["upscaler"]["on"], d["share"], d["why"]], [None, None, ["upscaler_unknown"]], "a bare number says no mode")
-    d = drawn(("DLSSMode", "Quality"), ("FSRMode", "Performance"))
-    eq([d["share"], d["why"]], [None, ["upscaler_unknown"]], "two, and nobody says which")
-    d = drawn(("Upscaler", "2", "AMD FSR 2"), ("DLSSMode", "0", "Calidad"), ("FSRMode", "1", "Rendimiento"))
-    eq(d["share"], 0.5, "the one picked")
+    for rows in ([("FSRMode", "2")], [("DLSSMode", "Quality"), ("FSRMode", "Performance")], [("UpscalingMethod", "TAA"), ("DLSSQuality", "Quality")],
+                 [("UpscalingMethod", "0"), ("DLSSQuality", "Quality")], [("Upscaler", "2", "AMD FSR 2"), ("EnableFSR", "false"), ("FSRMode", "Quality")]):
+        d = drawn(*rows, ("ResolutionScale", "100"))
+        eq([d["upscaler"]["on"], d["share"], d["why"]], [None, None, ["upscaler_unknown"]], str(rows))
+    eq(drawn(("EnableDLSS", "false"), ("DLSSMode", "Quality"), ("EnableFSR", "true"), ("FSRMode", "Performance"))["share"], 0.5, "one off, the other on")
+    eq(drawn(("Upscaler", "2", "AMD FSR 2"), ("DLSSMode", "0", "Calidad"), ("FSRMode", "1", "Rendimiento"))["share"], 0.5, "the one picked")
+    for n in ("XeSSMode", "UpscalerQualityPreset"):
+        d = drawn((n, "Quality"), ("ResolutionScale", "100"))
+        eq([d["upscaler"]["on"], d["share"], d["why"]], [True, None, ["ratio_unknown"]], f"{n}: on, and how much it draws isn't known")
     eq(drawn(("FSRSharpness", "0.5"))["upscaler"], None)
 
 
 @test
+def names_are_whole_words():
+    for n in ("SpotLightsRange", "EffectsResolution", "LightsRayTracing"):
+        d = drawn((n, "1"), ("ResolutionScale", "50"))
+        eq([d["share"], d["upscaler"]], [0.5, None], n)
+    for v, share in (("True", None), ("2", None), ("False", 1.0), ("0", 1.0)):
+        eq(drawn(("bUseDynamicResolution", v), ("sg.ResolutionQuality", "100"))["share"], share, f"dynamic resolution {v}")
+
+
+FG = ("FrameGeneration", "DLSSG", "EnableDLSSFG", "FluidMotionFrames", "AFMF", "FrameInterpolation", "XeSSFGMode", "XeSSFG", "XeFG", "bDLSSGEnabled", "DLSSGMode",
+      "r.Streamline.DLSSG.Enable", "DLSSMFG", "bEnableFG", "r.FidelityFX.FI.Enabled", "LSFG", "fsr3_frame_generation", "FrameGeneration/Enabled")
+
+
+@test
 def generated_frames_are_not_rendered_ones():
-    off, on, what = drawn(("FrameGeneration", "false")), drawn(("FrameGeneration", "true")), drawn(("FSRFrameGen", "3"))
-    eq([x["framegen"]["on"] for x in (off, on, what)], [False, True, None])
-    eq([R.rendered(60, x) for x in (off, on, what, drawn(("ShadowQuality", "1")))], [60, None, None, 60], "not known isn't off")
-    for n in ("FrameGeneration", "DLSSG", "EnableDLSSFG", "FluidMotionFrames", "AFMF", "FrameInterpolation"):
-        d = drawn((n, "true"))
-        eq([d["framegen"]["on"], d["upscaler"]], [True, None], f"{n}: nor an upscaler")
-    eq(drawn(("FSRMode", "Quality"), ("FSRFrameGen", "false"))["share"], 1 / 1.5)
+    def state(*rows):
+        return (drawn(*rows)["framegen"] or {}).get("state")
+    for n in FG:
+        eq([state((n, v)) for v in ("true", "false", "0", "3", "Auto")], ["on", "off", "off", "ambiguous", "ambiguous"], n)
+        eq(drawn((n, "true"))["upscaler"], None, f"{n}: nor an upscaler")
+    for n in ("MultiFrameAA", "MultiFrameSampledAA", "FGColor", "FrameRateLimit", "MaxFrames", "FrameBuffer", "DLSSMode", "ShadowQuality", "Config"):
+        eq(state((n, "1")), None, f"{n}: no hint")
+    eq(state(("FrameGenerationSupported", "true")), "ambiguous", "the game has it: not that it's on")
+    eq(state(("FrameGenerationSupported", "false")), None)
+    eq(state(("FrameGenerationSupported", "true"), ("FrameGeneration", "false")), "off")
+    eq(state(("Upscaler", "3", "FSR 3 + Frame Generation")), "on", "picked with another setting")
+    eq(state(("DisableFrameGeneration", "true")), "off")
+    eq([state(("EnableDLSSFG", "false"), ("DLSSFGMode", "2")), state(("EnableDLSSFG", "false"), ("FSRFrameGenMode", "2")), state(("EnableDLSSFG", "false"), ("XeFG", "true"))],
+       ["off", "ambiguous", "on"], "its own switch says it for its mode, not for another's")
+    eq([R.rendered(60, s) for s in (None, "off", "on", "ambiguous")], [60, 60, None, None])
+    eq(R.rendered(120, "on", own=60), 60, "a reader of rendered frames, if there ever is one")
+
+
+@test
+def a_session_with_generated_frames_proves_nothing_of_what_was_drawn():
+    def rec(a, b="same", **k):
+        b = a if b == "same" else b
+        where = {"device": "x", "screen": "own", "size": [1920, 1080]}
+        ctx = [{"goal": "calidad", "target": 60, "fps_limit": {"value": 60}, "plugged": True, "power": {"source": "steam", "limit": 15, "auto": False}, "where": where, "version": "1",
+                "gfx": {"state": "confirmed", "print": "p", "at_goal": True}, **({"fg": f} if f else {})} for f in (a, b)]
+        return {"min": 20, "fps": 60, "fps_n": 90, "target": 60, "w": 14, "apu_n": 90, "build": "1", "ctx0": ctx[0], "ctx1": ctx[1], **k}
+    for a, b, why in ((None, "same", None), ("off", "same", None), ("on", "same", "fg_on"), ("ambiguous", "same", "fg_ambiguous"), ("off", "on", "fg_on"), (None, "off", "fg_ambiguous")):
+        r = rec(a, b)
+        x = E.assess(r)
+        eq([x[u]["why"] for u in ("fps", "power", "graphics")], [why] * 3, f"{a} → {b}")
+        eq([E.perf_block(r), E.same_config(r) is None], [why, why is not None], f"{a} → {b}: no verdict, and it's like no other")
+    none, off = E.same_config(rec(None)), E.same_config(rec("off"))
+    eq([len(none), off[:-1] == none, off[-1]], [14, True, "fg:off"], "with no hint, as it's always been; known to be off isn't the same as not knowing of any")
+    eq(E.certain(off), True)
+    eq([E.regression_key(rec(a)) is None for a in (None, "off", "on", "ambiguous")], [False, False, True, True], "nor of an update")
+    assert E.regression_key(rec(None)) != E.regression_key(rec("off"))
+    shown = [[60, 59, None, i * 30, "gamescope"] for i in range(40)]
+    v = P.judge(shown, 60, 0, "fg_on")
+    eq([v["state"], v["reasons"], v["fps"]], ["unknown", ["fg_on"], 60], "what was seen is kept")
 
 
 UE = {f"sg.{g}": {"kind": "scale", "order": ["0", "1", "2", "3", "4"], "labels": {}, "source": "engine"} for g in ("ShadowQuality", "FoliageQuality", "TextureQuality")}
@@ -90,7 +139,9 @@ def what_there_is_to_choose_from():
     eq({k: v for k, v in got["richer"].items() if v != SETS["calidad"][k]}, {"sg.FoliageQuality": "3"}, "one setting, one step, and never the textures")
     top = {**SETS, "calidad": {**SETS["calidad"], "sg.ShadowQuality": "4", "sg.FoliageQuality": "4"}}
     assert "richer" not in [c["id"] for c in made(sets=top)], "the textures are all that's left"
-    eq([c["id"] for c in made(now=SETS["calidad"])][:2], ["now", "lighter:equilibrado"], "the same twice is one")
+    same = made(now=SETS["calidad"])
+    eq([same[0]["id"], same[0]["also"], same[1]["id"]], ["now", ["own"], "lighter:equilibrado"], "the same twice is one, and it's both")
+    eq([c["whole"] for c in made()], [False, True, False, True, False], "Balanced's foliage was held back: it isn't that set any more")
     eq([c["id"] for c in made("bateria")], ["now", "own", "richer"])
     eq([c["id"] for c in made(sets={})], ["now", "richer"], "a game nobody chose anything for")
 
@@ -107,6 +158,19 @@ def only_values_the_file_takes():
     number = {"Mystery": "2"}
     eq([c["id"] for c in C.build("calidad", {"calidad": {"Mystery": "3"}}, number, {}, {"Mystery": "ShadowQuality"})], ["now"], "a number nobody can read is left alone")
     eq([C.legal(v, "Low", {"kind": "words", "source": "value"}) for v in ("High", "Ultra", "7")], [True, False, False], "only the words sure to be there")
+    eq([C.legal(v, "true", {"kind": "toggle"}) for v in ("false", "off", "yes")], [True, False, False], "in the file's own words")
+    eq(C.legal("NativeAA", "Quality", {"kind": "upscaler"}), False, "nothing says the game has it")
+
+
+@test
+def lighter_is_lighter_in_everything():
+    toggle = {"kind": "toggle", "source": "value"}
+    ao = {"kind": "scale", "order": ["0", "1", "2"], "labels": {}, "source": "profile", "texts": {"0": "No", "1": "Rendimiento", "2": "Calidad"}}
+    now = {"SSR": "false", "DisableFog": "true", "AO": "0", "Shadow": "1"}
+    sc = {"SSR": toggle, "DisableFog": toggle, "AO": ao, "Shadow": UE["sg.ShadowQuality"]}
+    sets = {"calidad": {"SSR": "false", "DisableFog": "true", "AO": "0"}, "bateria": {"SSR": "true", "DisableFog": "false", "AO": "1", "Shadow": "2"}}
+    x = C.build("calidad", sets, now, sc, {"SSR": "SSR", "DisableFog": "DisableFog", "AO": "AmbientOcclusion", "Shadow": "ShadowQuality"})
+    eq([[c["id"], c["also"]] for c in x][0], ["now", ["own", "lighter:bateria"]], "switches, what only it says, and a menu that says Quality of something else")
 
 
 @test
@@ -118,7 +182,14 @@ def the_two_places_of_an_unreal_group_move_together():
     for c in made(sets=sets, now=now, sc=sc, mirrors=m):
         full = {**now, **c["values"]}
         eq([full["sg.ShadowQuality"], full["sg.FoliageQuality"]], [full["Custom[1]"], full["Custom[2]"]], c["id"])
-    half = next(c for c in made(sets=sets, now=now, sc={k: v for k, v in sc.items() if k != "Custom[1]"}, mirrors=m) if c["id"] == "own")
+    for turned in ({"Custom[1]": ["sg.ShadowQuality"], "Custom[2]": ["sg.FoliageQuality"]}, m):  # whichever comes first; and only one of them with its values known
+        for known in (sc, SC):
+            got = made(sets=sets, now=now, sc=known, mirrors=turned)
+            eq([c["id"] for c in got], ["now", "own", "lighter:equilibrado", "lighter:bateria", "richer"])
+            for c in got:
+                full = {**now, **c["values"]}
+                eq([full["sg.ShadowQuality"], full["sg.FoliageQuality"]], [full["Custom[1]"], full["Custom[2]"]], c["id"])
+    half = next(c for c in made(sets=sets, now={k: v for k, v in now.items() if k != "Custom[1]"}, sc=sc, mirrors=m) if c["id"] == "own")
     eq(["sg.ShadowQuality" in half["values"], ["sg.ShadowQuality", "with_its_pair"] in half["left"]], [False, True], "one that can't be written takes the other with it")
 
 
@@ -131,18 +202,39 @@ REFS = {"calidad": ref(45, 28), "equilibrado": ref(60, 25, True), "bateria": ref
 
 @test
 def the_same_game_at_30_40_60_and_90():
-    def of(goal, fps, refs=REFS, **k):
-        x = C.choose(goal, fps, refs, made(goal), **k)
+    whole = {**SETS, "equilibrado": {**SETS["equilibrado"], "sg.FoliageQuality": "1"}}
+
+    def of(goal, fps, refs=REFS, sets=whole, now=NOW, **k):
+        x = C.choose(goal, fps, refs, made(goal, sets=sets, now=now), **k)
         return [x["id"], x["why"], x["sure"]]
-    eq([of("calidad", f) for f in (30, 40, 45, 60, 90)],
-       [["own", "room_not_measured", "estimate"]] * 2 + [["own", "its_reference", "documented"], ["lighter:equilibrado", "reaches_it", "measured"], ["lighter:bateria", "closest_known", "estimate"]])
-    eq([of("equilibrado", f) for f in (30, 60, 90)], [["own", "room_not_measured", "estimate"], ["own", "its_reference", "measured"], ["lighter:bateria", "closest_known", "estimate"]])
-    eq([of("bateria", f) for f in (30, 40, 60, 90)], [["own", "fewer_fps_fewer_watts", "estimate"]] * 2 + [["own", "its_reference", "measured"], ["own", "no_lighter_known", "estimate"]])
-    eq(of("calidad", 50)[2], "estimate", "a set measured at 60 isn't measured at 50")
-    eq([of("calidad", f, {}) for f in (30, 90)], [["own", "no_reference", "estimate"]] * 2, "with nobody's word, nothing is lowered")
-    eq(of("calidad", 90, played=True)[:2], ["own", "in_use"], "one in use isn't moved")
+    eq([of("calidad", f) for f in (30, 40, 45, 50, 60, 90)],
+       [["own", "room_not_measured", "estimate"]] * 2 + [["own", "its_reference", "documented"], ["own", "no_measured_lighter", "estimate"],
+                                                         ["lighter:equilibrado", "measured_there", "measured"], ["own", "no_measured_lighter", "estimate"]], "measured at 60 isn't measured at 50, nor at 90")
+    eq(of("calidad", 60, sets=SETS)[1:], ["measured_there", "estimate"], "part of it held back: an estimate")
+    eq([of("calidad", 60, fg=s)[2] for s in (None, "off", "on", "ambiguous")], ["measured", "measured", "estimate", "estimate"])
+    eq([of("equilibrado", f)[1] for f in (30, 60, 90)], ["room_not_measured", "its_reference", "no_measured_lighter"])
+    eq([of("bateria", f)[1] for f in (30, 60, 90)], ["fewer_fps_fewer_watts", "its_reference", "no_measured_lighter"])
+    eq([of("calidad", f, {}) for f in (30, 60, 90)], [["own", "no_reference", "estimate"]] * 3, "with nobody's word, nothing is lowered")
+    eq(of("calidad", 60, {**REFS, "equilibrado": ref(60, 25), "bateria": ref(60, 17)})[1], "no_measured_lighter", "a documented one isn't enough")
+    eq(of("calidad", 60, {**REFS, "equilibrado": ref(60, 25)})[0], "lighter:bateria", "the one that was")
+    eq(of("calidad", 60, used=True)[:2], ["own", "in_use"], "one in use isn't moved")
+    eq([of("calidad", f, now=SETS["calidad"])[1] for f in (45, 60)], ["its_reference", "measured_there"], "with its own already there")
+    eq(of("calidad", 60, now=whole["equilibrado"])[:2], ["lighter:equilibrado", "measured_there"], "with that set already there")
     eq(C.choose("calidad", 60, REFS, made(sets={}))["why"], "nothing_known")
-    eq(C.choose("calidad", 60, {**REFS, "equilibrado": ref(60, 25)}, made())["sure"], "documented")
+
+
+@test
+def a_set_is_only_that_one_if_all_of_it_can_be_written():
+    whole = {**SETS, "equilibrado": {**SETS["equilibrado"], "sg.FoliageQuality": "1"}}
+
+    def of(sets, now=NOW, **k):
+        x = C.lighter_set("calidad", "equilibrado", sets, now, SC, {n: n for n in now}, **k)
+        return x and x["whole"]
+    eq([of(whole), of(SETS), of(whole, whole["equilibrado"])], [True, False, True])
+    eq(of({**whole, "equilibrado": {**whole["equilibrado"], "sg.ShadowQuality": "9"}}), None, "a value it doesn't take")
+    eq(of({**whole, "equilibrado": {**whole["equilibrado"], "Gone": "1"}}), None, "a setting that isn't there")
+    eq(of(whole, hidden=["sg.ShadowQuality"]), None, "one its menu doesn't show")
+    eq(of({"calidad": SETS["calidad"]}), None)
 
 
 @test
@@ -155,7 +247,7 @@ def the_shipped_profiles():
                 continue
             x = R.describe([{"key": k["key"], "name": k["key"], "value": k["value"], "text": (k.get("options") or {}).get(str(k["value"]).strip('"'))} for k in fs], [1920, 1080])
             assert x["share"] is None or 0.3 < x["share"] <= 1, (f.name, g, x)
-            assert not (x["framegen"] or {}).get("on"), (f.name, g)
+            assert (x["framegen"] or {}).get("state") in (None, "off"), (f.name, g, x["framegen"])
 
 
 def main():

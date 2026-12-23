@@ -16,8 +16,8 @@ def _same(a, b) -> bool:
 
 def legal(value, now, scale: dict | None, options=None) -> bool:
     """A value this file takes for sure: the one it has, one its menu lists, or one on its known scale."""
-    if _same(value, now):
-        return True
+    if _same(value, now) and not (scale and scale["kind"] == "toggle"):
+        return True  # (a switch's "yes" and "true" say the same, and the file only takes its own)
     if options:
         return any(_same(value, o) for o in options)
     if not scale:
@@ -25,18 +25,19 @@ def legal(value, now, scale: dict | None, options=None) -> bool:
     if scale["kind"] == "scale":
         return any(_same(value, o) for o in scale["order"])
     if scale["kind"] == "toggle":
-        return isinstance(value, bool) or optimal._norm(value).lower() in ("true", "false", "on", "off", "yes", "no", "enabled", "disabled")
+        pair = next((p for p in (("true", "false"), ("on", "off"), ("yes", "no"), ("enabled", "disabled")) if optimal._norm(now).lower() in p), None)
+        return bool(pair) and optimal._norm(value).lower() in pair  # in the file's own words
     if scale["kind"] == "words":
         return optimal._word(value) is not None and optimal.WORD_RANK[optimal._word(value)] in (2, 3, 4)
-    return scale["kind"] == "upscaler" and optimal._norm(value).lower().replace(" ", "") in optimal.UPSCALER_MODES
+    return False  # an upscaler's other modes: nothing says this game has them
 
 
-def _rank(scale, v):
+def _rank(scale, v, name=""):
     """How much a value costs next to the others of its setting. An upscaler's mode by how much is drawn: its numbers go either way."""
     if not scale:
         return None
     texts = {optimal._norm(k): t for k, t in (scale.get("texts") or {}).items()}
-    if scale["kind"] == "upscaler" or any(rendering.mode(t) for t in texts.values()):
+    if rendering.is_upscaler(name):
         said = texts.get(optimal._norm(v), v)
         return 2 if rendering.is_off(said) else rendering.SHARE.get(rendering.mode(said))
     if scale["kind"] == "scale":
@@ -44,18 +45,25 @@ def _rank(scale, v):
     if scale["kind"] == "words":
         w = optimal._word(v)
         return optimal.WORD_RANK[w] if w else None
+    if scale["kind"] == "toggle":
+        on = optimal._norm(v).lower() in ("true", "on", "yes", "enabled")
+        return int(on != optimal.is_reversed(name))
     return None
 
 
 def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: dict | None = None, hidden=(), mirrors: dict | None = None) -> list:
-    """→ [{"id": "now" | "own" | "lighter:<goal>" | "richer", "values": {key: value}, "left": [[key, why]]}], without repeating
-    one that's the same as another.
+    """→ [{"id": "now" | "own" | "lighter:<goal>" | "richer", "values": {key: value}, "left": [[key, why]],
+    "whole": it's a priority's set as it is, nothing kept back nor left out, "also": the names of others that come out the same}].
     sets: {goal: {key: value}}, what each priority writes. names: {key: the setting's name}. options: {key: [values its menu has]}.
     hidden: keys its menu doesn't show: never touched. mirrors: {key: [the keys that say the same thing]}: they move together."""
     options, mirrors, out = options or {}, mirrors or {}, []
-    pairs = {k: [k, *v] for k, v in mirrors.items()}
+    pairs = [[k, *v] for k, v in mirrors.items()]
+    pair_of, scales = {x: g for g in pairs for x in g}, dict(scales)
+    for g in pairs:  # the same setting in two places: what's known of one is known of the other
+        known = next((scales[x] for x in g if scales.get(x)), None)
+        scales.update({x: known for x in g if known and not scales.get(x)})
 
-    def add(name, want):
+    def add(name, want, set_=None):
         values, left = {}, []
         for k, v in want.items():
             if k in hidden:
@@ -66,25 +74,32 @@ def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: 
                 left.append([k, "not_known"])
             else:
                 values[k] = v
-        for k, group in pairs.items():  # half of a pair is a file that says two things
+        for group in pairs:  # half of a pair is a file that says two things
             if any(x in values for x in group) and any(x in [y for y, _ in left] for x in group if x in want):
                 for x in group:
                     if values.pop(x, None) is not None:
                         left.append([x, "with_its_pair"])
         full = {**{k: v for k, v in now.items() if v is not None}, **values}
-        if not any(all(_same(full[k], c["full"][k]) for k in full) for c in out):
-            out.append({"id": name, "values": values, "left": left, "full": full})
+        whole = set_ is not None and not left and set(values) == set(set_) and all(_same(values[k], set_[k]) for k in set_)
+        twin = next((c for c in out if all(_same(full[k], c["full"][k]) for k in full)), None)
+        if twin:
+            twin["also"].append(name)
+        else:
+            out.append({"id": name, "values": values, "left": left, "full": full, "whole": whole, "also": []})
     add("now", {})
     own = sets.get(goal) or {}
     if own:
-        add("own", own)
+        add("own", own, own)
     for g in LIGHTER[goal]:
         if not sets.get(g):
             continue
-        # nothing in it goes up from the priority's own: lighter in everything it changes
-        want = {k: own.get(k, v) if (a := _rank(scales.get(k), v)) is not None and (b := _rank(scales.get(k), own.get(k))) is not None and a > b else v
-                for k, v in sets[g].items()}
-        add(f"lighter:{g}", {**own, **want})
+        # nothing in it goes up from what there would be without it (the priority's own, or what the file has)
+        want = {}
+        for k, v in sets[g].items():
+            was = own.get(k, now.get(k))
+            a, b = _rank(scales.get(k), v, names.get(k, k)), _rank(scales.get(k), was, names.get(k, k))
+            want[k] = v if was is None or _same(v, was) or a is not None and b is not None and a <= b else was
+        add(f"lighter:{g}", {**own, **want}, sets[g])
     base = {**now, **own}
     ordered = sorted((k for k in base if optimal.category(names.get(k, k)) not in (None, *NEVER_UP)),
                      key=lambda k: -optimal.COST_ORDER.index(optimal.category(names.get(k, k))))
@@ -94,44 +109,60 @@ def build(goal: str, sets: dict, now: dict, scales: dict, names: dict, options: 
             continue
         up = optimal.shift(sc, base[k], 1)
         if up is not None and not _same(up, base[k]) and _rank(sc, up) is not None and _rank(sc, up) > (_rank(sc, base[k]) or 0):
-            add("richer", {**own, **{x: up for x in (k, *mirrors.get(k, ())) if x in now}})
+            add("richer", {**own, **{x: up for x in pair_of.get(k, [k]) if x in now}})
             break
     for c in out:
         del c["full"]
     return out
 
 
-def choose(goal: str, fps: int, refs: dict, made: list, played: bool = False) -> dict:
-    """Where to start for an FPS target → {"id", "why", "sure": "measured" | "documented" | "estimate", "at": the FPS and watts of the
-    set's own reference | None}.
-    refs: {goal: firstguess.reference} of this very device, only the ones that count. played: this way of playing is already in use:
-    it isn't changed, what sessions teach does that."""
-    ids = [c["id"] for c in made]
-    start = "own" if "own" in ids else "now"
+def measured_lighter(goal: str, fps: int, refs: dict) -> str | None:
+    """The lighter priority of this same game measured on this very device at this very FPS target, when the priority's own graphics
+    are only known to give fewer: the least light of them. refs: {goal: firstguess.reference} of this device."""
+    own = refs.get(goal)
+    if not own or not own["fps"] or fps <= own["fps"]:
+        return None
+    return next((g for g in LIGHTER[goal] if (r := refs.get(g)) and r["measured"] and r["fps"] == fps), None)
+
+
+def lighter_set(goal: str, g: str, sets: dict, now: dict, scales: dict, names: dict, options=None, hidden=(), mirrors=None) -> dict | None:
+    """The lighter priority's set as it would be written: {"values", "whole"}. None: part of it can't be, so it isn't that set."""
+    if not sets.get(g):
+        return None
+    alone = build(goal, {goal: sets.get(goal) or {}, g: sets[g]}, now, scales, names, options, hidden, mirrors)
+    c = next((c for c in alone if f"lighter:{g}" in (c["id"], *c["also"])), None)
+    pair = {x: [k, *v] for k, v in (mirrors or {}).items() for x in [k, *v]}
+    if c is None or c["left"] or not all(k in now and now[k] is not None and k not in hidden and legal(
+            v, now[k], next((scales[x] for x in [k, *pair.get(k, [])] if scales.get(x)), None), (options or {}).get(k)) for k, v in sets[g].items()):
+        return None
+    full = {**{k: v for k, v in now.items() if v is not None}, **c["values"]}
+    return {"values": {k: full[k] for k in dict.fromkeys([*sets[g], *(sets.get(goal) or {})]) if k in full},
+            "whole": all(_same(full[k], v) for k, v in sets[g].items()) and set(sets.get(goal) or {}) <= set(sets[g])}
+
+
+def choose(goal: str, fps: int, refs: dict, made: list, used: bool = False, fg: str | None = None) -> dict:
+    """Where to start for an FPS target → {"id", "why", "sure": "measured" | "documented" | "estimate", "at": its reference's FPS and
+    watts | None}. used: this way of playing is already in use: it isn't changed, what sessions teach does that. fg: frame generation (rendering.frames): with it on, or
+    not known, nothing measured without it says how it goes."""
+    ids = {n: c for c in made for n in (c["id"], *c["also"])}
+    start, ref = "own" if "own" in ids else "now", refs.get(goal)
 
     def at(g):
-        r = refs.get(g)
-        return {"fps": r["fps"], "watts": r["watts"]} if r else None
-
-    def sure(g, exact):
-        r = refs.get(g)
-        return "estimate" if not r or not exact else "measured" if r["measured"] else "documented"
-    ref = refs.get(goal)
-    if start == "now" or played:
-        return {"id": start, "why": "in_use" if played else "nothing_known", "sure": "estimate", "at": at(goal) if start == "own" else None}
-    if not ref:
-        # nobody said what FPS these graphics give here: no reason to lower them, nor to promise anything
+        return {"fps": refs[g]["fps"], "watts": refs[g]["watts"]} if refs.get(g) else None
+    if start == "now":
+        return {"id": start, "why": "nothing_known", "sure": "estimate", "at": None}
+    if used:
+        return {"id": start, "why": "in_use", "sure": "estimate", "at": at(goal)}
+    if not ref:  # nobody said what FPS these graphics give here: no reason to lower them, nor to promise anything
         return {"id": start, "why": "no_reference", "sure": "estimate", "at": None}
     if fps == ref["fps"]:
-        return {"id": start, "why": "its_reference", "sure": sure(goal, True), "at": at(goal)}
+        exact = ids["own"]["whole"] and fg in (None, "off")
+        return {"id": start, "why": "its_reference", "sure": "estimate" if not exact else "measured" if ref["measured"] else "documented", "at": at(goal)}
     if fps < ref["fps"]:
         # more image is only a hypothesis till there's measured room (block 06); fewer watts come from the FPS themselves
         return {"id": start, "why": "fewer_fps_fewer_watts" if goal == "bateria" else "room_not_measured", "sure": "estimate", "at": at(goal)}
-    ready = [g for g in LIGHTER[goal] if f"lighter:{g}" in ids and refs.get(g)]
-    for g in ready:  # the least that gets there
-        if refs[g]["fps"] >= fps:
-            return {"id": f"lighter:{g}", "why": "reaches_it", "sure": sure(g, refs[g]["fps"] == fps), "at": at(g)}
-    last = refs[ready[-1]] if ready else None
-    if last and (last["fps"] > ref["fps"] or last["fps"] == ref["fps"] and last["watts"] < ref["watts"]):
-        return {"id": f"lighter:{ready[-1]}", "why": "closest_known", "sure": "estimate", "at": at(ready[-1])}
-    return {"id": start, "why": "no_lighter_known", "sure": "estimate", "at": at(goal)}
+    g = measured_lighter(goal, fps, refs)
+    c = ids.get(f"lighter:{g}") if g else None
+    if c and not c["left"]:
+        return {"id": f"lighter:{g}", "why": "measured_there", "sure": "measured" if c["whole"] and fg in (None, "off") else "estimate", "at": at(g)}
+    return {"id": start, "why": "no_measured_lighter" if not g else "not_reproducible", "sure": "estimate", "at": at(goal)}

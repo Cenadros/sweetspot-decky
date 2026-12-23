@@ -88,7 +88,7 @@ export function reasonKey(why: string | null | undefined, legacy = false): strin
 
 // Reasons that belong to the game or the device, not to one session: never a warning on each row (the summary
 // says them once).
-const GAME_WIDE = new Set(["no_watts", "graphics_unknown", "limit_unknown", "auto_unknown", "graphics_unconfirmed"]);
+const GAME_WIDE = new Set(["no_watts", "graphics_unknown", "limit_unknown", "auto_unknown", "graphics_unconfirmed", "fg_on", "fg_ambiguous"]);
 
 export type RowWarn = { key: string; vars?: Record<string, string | number> } | null;
 

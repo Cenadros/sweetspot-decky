@@ -136,7 +136,7 @@ export const DIFFERS = ["plugged", "build", "goal", "target", "fps_limit", "sour
 
 /** Why the trial can't be offered (screen 22). */
 export function offerKey(why: string | null | undefined): string {
-  return `tr.off.${why && ["no_telemetry", "shortcut", "no_power_control", "no_read_back", "store", "range"].includes(why) ? why : "other"}`;
+  return `tr.off.${why && ["no_telemetry", "shortcut", "no_power_control", "no_read_back", "store", "range", "fg_on", "fg_ambiguous"].includes(why) ? why : "other"}`;
 }
 
 /** What the card shows. tv: the game's trial (null: none); offer: whether one can be started; acked: the player

@@ -6,22 +6,42 @@ often taken for one another.
                         are drawn, whatever the render scale says
   frame generation      frames shown that nobody drew: they never count as rendered FPS
 
-What the settings don't say isn't assumed: None, and why."""
+Names are read by whole words ("LightsRange" has no TSR in it). What the settings don't say isn't assumed: None, and why."""
 import re
 
 from . import optimal
 
-# How much smaller each side is drawn: the same for FSR 2 and later, DLSS and XeSS up to a couple of points
+# How much smaller each side is drawn, as published for FSR and DLSS. XeSS changed its own from one version to another: not known
 SHARE = {"nativeaa": 1.0, "ultraquality": 1 / 1.3, "quality": 1 / 1.5, "balanced": 1 / 1.7, "performance": 1 / 2, "ultraperformance": 1 / 3}
+_KNOWN_RATIOS = ("fsr", "dlss")
 
-_FAMILY = r"fsr|dlss|xess|tsr|upscal|superres|super_?resolution"
-FRAMEGEN = re.compile(r"frame_?gen|frame_?interpol|dlss_?g(?![a-z])|dlss_?fg|fsr_?3?_?fg|fluid_?(motion|frames)|afmf|multi_?frame", re.I)
-UPSCALER = re.compile(_FAMILY, re.I)
-PERCENT = re.compile(r"render_?scal|resolution_?scal|screen_?percent|resolution_?quality|internal_?res|scal(e|ing)_?(3d|percent)", re.I)
-NOT_IT = re.compile(r"sharp|preset|shadow|texture|reflect|dynamic|min|max|target|ui|hud|version|available|support", re.I)
 _MODES_ES = {"nativo": "nativeaa", "nativa": "nativeaa", "ultra calidad": "ultraquality", "calidad": "quality", "equilibrado": "balanced",
              "rendimiento": "performance", "ultra rendimiento": "ultraperformance"}
 _OFF = (*optimal.OFF_TEXTS, "false", "native")
+_FAMILIES = ("fsr", "dlss", "xess", "tsr")
+_GENERIC = {"upscaler", "upscaling", "upscale", "upsampling", "upsampler", "upscalers"}
+_SWITCH = {"enable", "enabled", "use", "b", "on", "is", "active", "toggle"}
+_PLAIN = {"b", "r", "sg", "s", "m", "is", "use", "enable", "enabled", "mode", "state", "on", "quality", "type", "setting", "settings", "option", "level",
+          "preset", "active", "current", "value", "game", "user", "video", "graphics", "display", "streamline", "ffx", "fidelity", "fidelityfx", "fx", "nv",
+          "nvidia", "amd", "intel", "super", "resolution", *_FAMILIES, *_GENERIC}
+_SCALE = {"scale", "scaling", "percentage", "percent"}
+_OF_IMAGE = {"resolution", "render", "rendering", "screen", "internal", "viewport", "main", "d"}  # "3D scale" → "d"
+_GEN = re.compile(r"^(gen|generation|generator|generated|interpolation|interp)$")
+_CAN = {"support", "supported", "supports", "available", "availability", "capable", "capability", "allowed", "can", "has"}
+_ASIDE = re.compile(r"^(sharp|version|warn|shown|seen|notif|tooltip|popup|exposure)")
+
+
+def words(name) -> list:
+    """A setting's name in whole words, lower case, numbers aside: XeSSFGMode → xess fg mode; r.Streamline.DLSSG.Enable → r
+    streamline dlss fg enable."""
+    s = re.sub(r"XeSS|Xe(?=M?FG)", "Xess", str(name))
+    s = re.sub(r"(?i:(dlss|fsr\d*|xess))_?(M?FG|G|m?fg|g)(?![a-z])", r"\1_FG_", s)
+    out = [w.lower() for w in re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+", s)]
+    flat = []
+    for w in out:  # written all together: enabledlss, framegeneration
+        m = re.fullmatch(r"(enable|use|b)?(frame|dlss|fsr|xess|upscal\w*?|render|resolution|screen)(gen|generation|interpolation|quality|mode|scale|scaling|percentage|enabled)?", w)
+        flat += [x for x in m.groups() if x] if m and w not in _GENERIC and any((m[1], m[3])) else [w]
+    return flat
 
 
 def mode(text) -> str | None:
@@ -36,83 +56,166 @@ def is_off(text) -> bool:
     return str(text).strip().strip('"').lower() in _OFF
 
 
-def _family(text) -> str | None:
-    m = re.search(r"fsr|dlss|xess|tsr", str(text), re.I)
-    return m.group(0).lower() if m else None
-
-
 def _switch(value, text) -> bool | None:
-    """On or off, as its own words say it. A bare number says neither (1 is Quality in one game and Performance in another), but 0
-    with nothing else to go by is off nowhere for sure either."""
+    """On or off, as its own words say it. A bare number says neither (1 is Quality in one game and Performance in another)."""
     for s in (text, value):
         if s is None:
             continue
-        w = str(s).strip().strip('"').lower()
-        if w in _OFF:
+        if is_off(s):
             return False
-        if w in (*optimal.ON_TEXTS, "true"):
+        if str(s).strip().strip('"').lower() in (*optimal.ON_TEXTS, "true"):
             return True
     return None
+
+
+def family(ws: list) -> str | None:
+    return next((f for f in _FAMILIES if f in ws), None)
+
+
+def is_upscaler(name) -> bool:
+    ws = words(name)
+    return bool(family(ws) or _GENERIC & set(ws) or "super" in ws and "resolution" in ws) and not generates(ws)
+
+
+def generates(ws: list) -> bool:
+    """These words name frame generation: "frame generation", or FG where nothing else is being talked about (it may be a
+    foreground's)."""
+    if any(a == "frame" and _GEN.match(b) for a, b in zip(ws, ws[1:])) or any(w in ("afmf", "lsfg", "dlssg", "mfg") for w in ws):
+        return True
+    if "fluid" in ws and ("motion" in ws or "frames" in ws):
+        return True
+    rest = set(ws) - _PLAIN - _CAN
+    return "fg" in ws and rest <= {"fg"} or "fi" in ws and rest <= {"fi"} and bool({"fidelityfx", "fidelity", "ffx", "fsr"} & set(ws))
+
+
+def frames(rows: list) -> dict | None:
+    """Frame generation, from every setting a game's file has (rows as describe's): {"state": "on" | "off" | "ambiguous", "keys"}.
+    None: nothing in it hints at any. That's not knowing of one, never proof that it's off (it may be set elsewhere)."""
+    said, can = [], []
+    for r in rows:
+        ws, value, text = words(r["name"]), r.get("value"), r.get("text")
+        named = generates(ws)
+        if value is None or any(_ASIDE.match(w) for w in ws):
+            continue
+        if not named:
+            # another setting whose value names it: it's what's picked ("FSR 3 + Frame Generation")
+            if (family(ws) or _GENERIC & set(ws)) and any(generates(words(x)) for x in (text, value) if x is not None):
+                said.append((r["key"], True, None, False))
+            continue
+        s, n = _switch(value, text), optimal._num(value)
+        if s is None and n in (0, 1) and text is None:
+            s = bool(n)  # its own switch: nothing generates frames at 0
+        if _CAN & set(ws):
+            if s is not False:
+                can.append(r["key"])  # the game has it: not that it's on
+            continue
+        s = not s if s is not None and optimal.is_reversed(str(r["name"]).rpartition("/")[2]) else s
+        said.append((r["key"], s, family(ws), bool({"enable", "enabled", "use", "active", "toggle"} & set(ws))))
+    if not said and not can:
+        return None
+    # its switch off says it for its mode too; one with no family, for all of them
+    off = {f for _, s, f, switch in said if switch and s is False}
+    states = {False if s is None and (f in off or None in off) else s for _, s, f, _ in said}
+    return {"state": "on" if True in states else "off" if states == {False} else "ambiguous", "keys": [x[0] for x in said] or can}
+
+
+def _upscaler(rows: list) -> dict | None:
+    """Which upscaler is used and at what mode: {"on", "mode", "family", "keys"}; on None: it can't be told."""
+    keys, fams, picks, generic, master = [], {}, [], [], []
+    for r in rows:
+        ws, value, text = words(r["name"]), r.get("value"), r.get("text")
+        said = text if text is not None else value
+        if value is None or any(_ASIDE.match(w) for w in ws) or _CAN & set(ws) or generates(ws):
+            continue
+        named = family(ws)
+        picked = family(words(said))
+        if not (named or _GENERIC & set(ws) or picked and set(ws) & (_SCALE | {"resolution", "antialiasing", "aa"}) or "super" in ws and "resolution" in ws):
+            continue
+        keys.append(r["key"])
+        s, md, n = _switch(value, text), mode(said), optimal._num(value)
+        if s is None and md is None and text is None and n in (0, 1) and _SWITCH & (set(ws) - {"on"}):
+            s = bool(n)
+        if named:
+            fams.setdefault(named, []).append((s, md))
+        elif md:
+            generic.append(md)
+        elif picked:
+            picks.append(picked)
+        else:
+            master.append(s)  # a switch for all of them, or which one is used in words nobody knows (None)
+    if not keys:
+        return None
+    out = {"on": None, "mode": None, "family": None, "keys": keys}
+    if False in master and not picks:
+        return {**out, "on": False}
+    if None in master or len(set(picks)) > 1:
+        return out
+    alive = [f for f, v in fams.items() if not any(s is False for s, _ in v)]
+    if picks:
+        f = picks[0]
+        if f in fams and f not in alive:
+            return out  # picked, and switched off
+        used = [f]
+    elif not alive and fams and not generic:
+        return {**out, "on": False}
+    else:
+        used = alive
+    if len(used) > 1:
+        return out
+    f = used[0] if used else None
+    modes = {md for _, md in fams.get(f, []) if md} or set(generic)
+    if not (picks or modes or True in master or any(s for s, _ in fams.get(f, []))):
+        return out
+    return {**out, "on": True, "family": f, "mode": next(iter(modes)) if len(modes) == 1 else None}
 
 
 def describe(rows: list, size=None) -> dict:
     """rows: [{"key", "name", "value", "text" (what the game's menu calls that value, if it's known)}]. size: the game's resolution.
     → {"size", "share": how much of each side is drawn (None: not known), "internal": [w, h] | None, "upscaler": {"on", "mode",
-    "keys"} | None (none in its settings), "percent": {"value", "keys"} | None, "framegen": {"on", "keys"} | None, "why": [...]}"""
-    ups, pct, gen, why = [], [], [], []
+    "family", "keys"} | None (none in its settings), "percent": {"value", "keys"} | None, "framegen": frames() | None, "why": [...]}"""
+    up, pct, why, dynamic = _upscaler(rows), [], [], False
     for r in rows:
-        name, text = str(r["name"]), r.get("text")
-        flat = re.sub(r"[\s\-.]", "", name)
-        if r.get("value") is None or NOT_IT.search(re.sub(r"super_?resolution|ultra", "", flat, flags=re.I)) and not FRAMEGEN.search(flat):
+        ws, n = set(words(r["name"])), optimal._num(r.get("value"))
+        if r.get("value") is None or up and r["key"] in up["keys"]:
             continue
-        n = optimal._num(r["value"])
-        if FRAMEGEN.search(flat):
-            gen.append((r["key"], _switch(r["value"], text)))
-        elif UPSCALER.search(flat) or _family(text or "") or mode(text or "") and PERCENT.search(flat):
-            # its mode, its switch, or which one is used: one setting may be all three
-            ups.append({"key": r["key"], "mode": mode(text) if text is not None else mode(r["value"]), "on": _switch(r["value"], text),
-                        "family": _family(flat), "picks": _family(text or r["value"])})
-        elif PERCENT.search(flat) and n is not None:
-            if 10 <= n <= 200:
-                pct.append((r["key"], n / 100))
-            elif 0.1 <= n < 1:
-                pct.append((r["key"], float(n)))
-            else:
-                why.append("percent_unclear")  # 0 is "not set" in Unreal; 1, 2 or 3 may be a full size or a menu's position
-    out = {"size": size, "share": None, "internal": None, "why": why,
-           "upscaler": None, "percent": None, "framegen": None}
-    if gen:
-        states = {s for _, s in gen}
-        out["framegen"] = {"on": True if True in states else False if states == {False} else None, "keys": [k for k, _ in gen]}
+        if "dynamic" in ws and "resolution" in ws or "drs" in ws:
+            s = _switch(r["value"], r.get("text"))
+            dynamic = dynamic or not (s is False or s is None and n == 0)
+            continue
+        if n is None or not (ws & _SCALE and ws & _OF_IMAGE or {"resolution", "quality"} <= ws) or ws - _SCALE - _OF_IMAGE - _PLAIN:
+            continue
+        if 10 <= n <= 200:
+            pct.append((r["key"], n / 100))
+        elif 0.1 <= n < 1:
+            pct.append((r["key"], float(n)))
+        else:
+            why.append("percent_unclear")  # 0 is "not set" in Unreal; 1, 2 or 3 may be a full size or a menu's position
+    out = {"size": size, "share": None, "internal": None, "why": why, "upscaler": up, "percent": None, "framegen": frames(rows)}
     if pct:
         same = max(v for _, v in pct) - min(v for _, v in pct) < 0.005
         out["percent"] = {"value": round(pct[0][1], 3) if same else None, "keys": [k for k, _ in pct]}
         if not same:
             why.append("percent_conflict")  # the same thing written twice, and they don't agree
-    if ups:
-        picked = {u["picks"] for u in ups if u["picks"] and not u["mode"]}
-        used = [u for u in ups if u["mode"] and (not picked or u["family"] in (None, *picked))]
-        off = any(u["on"] is False and not u["family"] for u in ups) or all(u["on"] is False for u in ups)
-        modes = {u["mode"] for u in used}
-        on = False if off else True if modes or picked or any(u["on"] for u in ups) else None
-        used_mode = next(iter(modes)) if on and len(modes) == 1 else None
-        out["upscaler"] = {"on": on, "mode": used_mode, "keys": [u["key"] for u in ups]}
-        if on is None or on and not used_mode:
-            why.append("upscaler_unknown")
-    up, p = out["upscaler"], out["percent"]
-    if up and up["on"]:
-        out["share"] = SHARE.get(up["mode"])
-    elif up is None or up["on"] is False:
-        out["share"] = p["value"] if p else None
-        if not p:
-            why.append("unsaid")  # nothing in its settings says how much it draws
+    p = out["percent"]
+    if dynamic:
+        why.append("dynamic")  # it changes as it's played
+    elif up and up["on"]:
+        if up["mode"] and (up["family"] in _KNOWN_RATIOS or up["mode"] == "nativeaa"):
+            out["share"] = SHARE[up["mode"]]
+        else:
+            why.append("ratio_unknown" if up["mode"] else "upscaler_unknown")
+    elif up and up["on"] is None:
+        why.append("upscaler_unknown")
+    elif p and p["value"] and "percent_unclear" not in why:
+        out["share"] = p["value"]
+    elif not p:
+        why.append("unsaid")  # nothing in its settings says how much it draws
     if size and out["share"]:
         out["internal"] = [round(x * out["share"]) for x in size]
     return out
 
 
-def rendered(fps, drawn: dict):
-    """The FPS the game drew, of the ones shown. With frame generation on, or not known to be off where there is one, they aren't
-    known: a generated frame looks as smooth and doesn't answer any sooner."""
-    g = drawn.get("framegen")
-    return None if g and g["on"] is not False else fps
+def rendered(fps, state: str | None, own=None):
+    """The FPS the game drew, of the ones shown. state: frames()'s, or None with no hint of any. own: what a reader of rendered frames
+    said, if there ever is one (none today). With frame generation on, or hinted at and not known, the ones shown aren't it."""
+    return own if own is not None else fps if state in (None, "off") else None

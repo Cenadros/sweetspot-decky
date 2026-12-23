@@ -1,52 +1,63 @@
 # Block 05, second part · The graphics to start with
 
-**Status: read only.** `rendering.py` and `candidates.py` (pure) and `_graphics_start` work on the game's own file. Nothing shows them
-and Optimize writes what it did: connecting them changes what's proposed, and needs the decisions below.
+`rendering.py` and `candidates.py` (pure), `_start_lighter` and `_fg_now` in `main.py`. No new screen: a few more lines under the
+state, and more reasons in Measure and in the comparison. **Simulation only.**
 
-## How the image is drawn (`rendering.py`)
+## Decided by the owner (Dec 23)
 
-| | From | |
+1. **More FPS than a priority's graphics are known to give**: it starts from a lighter priority's graphics and watts if that one was
+   measured in this same game, on this very device, at that very target, and the whole set can be written. The priority and the
+   target stay as chosen. What's edited, captured, applied, waiting or validly learned stays too. It says where it comes from, and
+   anything adapted is an estimate.
+2. **Fewer FPS in Quality**: the image stays as it is until there's measured room (block 06).
+3. **Frames shown aren't frames drawn.** With frame generation on, or hinted at and not known, the measurement is shown and verifies
+   nothing nor spends margin. A game with no hint of it goes on as always, and nobody says it's off. SweetSpot never turns it on.
+
+## The graphics to start with
+
+| Quality, on the Ally X, a made-up game (references: 45 documented; 60 at 25 W and at 17 W, measured) | Graphics | Watts |
 |---|---|---|
-| Internal resolution | the game's resolution and its render scale | how many pixels are drawn |
-| Upscaling | its switch, its mode, or which one is used | while it's on, its mode says how many, whatever the scale says |
-| Frame generation | its switch | frames nobody drew: `rendered()` gives no FPS while it's on or not known to be off |
+| 30, 40 | its own | 22, 26: an estimate |
+| 45 | its own | 28, documented |
+| 60 | Balanced's | 25, measured |
+| 90 | its own: nothing was measured there | 30, the most |
 
-What isn't said isn't assumed: a bare number that may be a menu's position, a scale written twice that doesn't agree, two upscalers
-and nobody says which, or nothing at all, give no internal resolution and say why. An upscaler's mode is told by its words, never by
-its number.
+- **Only a measurement at that target**: 60 says nothing of 50 nor of 90. Of the lighter ones, the least light.
+- **The whole set or none**: a value the file doesn't take, a setting that isn't there or that its menu hides, and it isn't that set.
+- **Nothing goes up**: a value of the lighter set that costs more than the priority's own is held back, and then it's an estimate.
+  So it is with an edit of the player's, with something learned on top, or with frame generation on.
+- **In use, it doesn't move.** What a priority was applied, queued or played with at each target is noted (`gfx_from`, with its
+  console), and it stays though the profile says another thing later. From before that note: applied at that target (or with nothing
+  saying at which), waiting for it, or played with those graphics at it.
+- With no reference of this very console, nothing changes at any FPS.
+- What's shown, what Optimize writes, the table and what learning moves are the same set.
 
-## What there is to choose from (`candidates.py`)
+Among the shipped profiles this changes one case today: Forza's Quality at 60 FPS on an Ally X, in games not in use there.
 
-`now`; the priority's `own`; each lighter priority's, that's already a set chosen to go together and has its own reference; and
-`richer`, one setting one step up. Every value is one the file takes: the one it has, one its menu lists or one on its known scale.
-What isn't is left out and says why. Hidden settings aren't touched, the two places of an Unreal group move together, textures never
-go up (nobody knows how much memory is left), and a lighter set raises nothing.
+## Frame generation: four states, from every setting in the game's file
 
-## The same game at 30, 40, 45, 60 and 90 FPS
+| | | What a session says |
+|---|---|---|
+| No hint | nothing in the file names it | as always. It isn't said to be off: it may be set elsewhere |
+| Off | its switch, in its own words or 0 | as always, apart from sessions of which it isn't known |
+| On | | shown; no verdict, vote, proof, comparison nor average with the others |
+| Ambiguous | "Auto", a number that isn't 0 or 1, only "supported", or the two ends of a session don't agree | the same as on |
 
-Quality, a made-up game with references of 45 (documented), 60 at 25 W and 60 at 17 W (measured), on the Ally X:
+Verified with it off and with no hint are two different ways of playing: neither proves the other. Nothing reads rendered frames
+today; `rendered()` has a place for it.
 
-| FPS | Starts from | Why | Drawn |
-|---|---|---|---|
-| 30, 40 | its own | more image needs room nobody has measured | 1280×720 |
-| 45 | its own | its reference | 1280×720 |
-| 60 | Balanced's | the least that is known to reach it (measured) | 1129×635 |
-| 90 | Battery's | the closest there is; it may not be enough | 960×540 |
+**Updating**: a game whose file has it off starts verifying again, since older sessions didn't note it. The history stays.
 
-With no reference of this very console (the Deck, or a game nobody knows) they're the same at any FPS: there's no reason to lower
-them that isn't a guess. A way of playing already applied or played keeps its own: sessions change that, one setting at a time.
+## How the image is drawn
 
-## To be decided by the owner
-
-1. **More FPS than the priority's graphics are known to give, in a game not in use at that target**: start from the lighter set, and
-   its watts with it (Quality at 60: Balanced's graphics at 25 W, measured, instead of its own at 30 W, that may not reach it).
-   Proposed: yes, and it says so under the state.
-2. **Fewer FPS in Quality**: the image isn't raised till there's measured room (block 06). Proposed: yes.
-3. **Frame generation on, or not known to be off**: a session says how it went and never verifies a target of rendered FPS, nor
-   spends margin. Proposed: yes. SweetSpot never turns it on.
+Internal resolution (the game's own times its render scale), upscaling (while it's on, its mode decides) and frame generation, each
+told apart and by whole words in the names. What isn't said isn't assumed: a bare number that may be a menu's position, a scale
+written twice that doesn't agree, two upscalers and nobody says which, a selector in words nobody knows, dynamic resolution, or
+XeSS, that changed its ratios between versions: no internal resolution, and why. `_graphics_start` lists every candidate with it, to
+look at: nothing uses it to decide.
 
 ## Not known
 
-- How much each step gives on each console: nothing here is measured, that's block 06.
-- The ratios of each upscaling mode are the published ones; a game may use its own.
-- Upscaling or frame generation set outside the game's file (Steam, the driver, a mod) isn't seen.
+- What each step gives on each console: nothing here is measured, that's block 06.
+- A frame generation setting with a name nobody has seen, or set outside the game's file (Steam, the driver, a mod).
+- The published ratios of FSR and DLSS may not be the ones a game uses.

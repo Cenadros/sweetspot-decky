@@ -4544,6 +4544,143 @@ async def block05(p, FILES):
     return out
 
 
+async def graphics_flow(p, a, f, spec, files, profile):
+    """Asked for the FPS a lighter priority was measured at: what's shown, asked for and written, and what has to stay as it is.
+    And four files that say each a thing of frame generation."""
+    text, g, out = f.read_text(), "calidad", {}
+    olds = m._panel_active, p._power_backend, m._screen_now, m._plugged_now, p._native_ok, m._game_running, p._power_read
+    m._panel_active, p._power_backend, p._native_ok = (lambda: False), (lambda: "steamos-manager"), (lambda: True)
+    m._screen_now, m._plugged_now, m._game_running = (lambda: "own"), (lambda: False), (lambda *_: False)
+    p._power_read = lambda: {"current": 15, "min": 5, "max": 35}
+    base = text.replace("FrameGeneration=true\n", "")
+    keys = ("ShadowQuality", "FoliageQuality", "TextureQuality", "FSRMode")
+
+    def reset(body=base, **last):
+        p._sessions = {}
+        for x in (m._last_file(a), m.CAPTURES_DIR / f"{a}.json", m.OVERRIDES_DIR / f"{a}.json"):
+            x.unlink(missing_ok=True)
+        forget(a)
+        m.SESSIONS.write_text("{}")
+        m.EVIDENCE.unlink(missing_ok=True)
+        m._PROOFS_SEEN.clear()
+        m.NATIVE_TDP.write_text("{}")
+        f.write_text(body)
+        m._set_last(a, goal_key=g, **last)
+
+    def has():
+        return [m.GETTERS["ini"](f.read_text(), f"Video/{k}") for k in keys]
+
+    def would():
+        pr = m._load_profile(a)["presets"][g]
+        v = {c["key"]: str(c["value"]) for c in pr["files"]}
+        return [v.get(f"Video/{k}") for k in keys]
+
+    async def said():
+        ev = m._game_eval(a, "steamos-manager", False)
+        x = ev["proposal"][g]
+        lines = [{k: y[k] for k in ("from", "goal", "fps", "whole", "watts")} for y in ev["state"]["lines"] if y["code"] == "lighter"]
+        return [x["ctx"][:2], would(), x["parts"]["power"]["value"], x["parts"]["power"]["confidence"], lines]
+    try:
+        reset()
+        W = out["walk"] = {}
+        for fps in (30, 40, 45, 60, 90, None):
+            await p.set_fps_target(a, fps)
+            W[str(fps)] = await said()
+        await p.set_fps_target(a, 60)
+        # shown = asked for = written, table and all; and it's still that one afterwards, there and back
+        ev = m._game_eval(a, "steamos-manager", False)
+        seen, table = ev["proposal"][g]["parts"]["graphics"]["value"], await p.get_optimal(a, g)
+        out["table"] = {r["key"]: str(r["optimal"]) for r in table["rows"]}
+        r = await p.apply_graphics(a, g, seen, {"goal": g, "target": 60})
+        w = ev["proposal"][g]["parts"]["power"]["value"]
+        ok = await p.set_native_tdp(a, w, {"goal": g, "target": 60, "w": w})
+        out["applied"] = [r.get("ok"), ok, has(), m._native_get().get(str(a)), (await said())[1:3], m._get_last(a)["goal_key"], m._game_fps(a, g)]
+        d = json.loads(profile.read_text())
+        kept = json.dumps(d)
+        d["presets"]["equilibrado"].pop("measured")
+        profile.write_text(json.dumps(d))
+        out["profile_later"] = [would(), (await said())[4]]  # in use: what the profile says of it later doesn't move it
+        profile.write_text(kept)
+        await p.set_fps_target(a, 45)
+        out["there"] = would()
+        await p.set_fps_target(a, 60)
+        out["and_back"] = would()
+        m._update_tune(a, g, lambda x: x.update(gfx={"Video/FoliageQuality": "1"}, place=[m.device.detect()["id"], "own", None]), 60)
+        out["learned_on_it"] = [would(), (await said())[4]]
+        # the queue, with the game open: what was accepted is what's written once it closes
+        reset(fps_target=60)
+        m._game_running = lambda *_: True
+        q = await p.queue_graphics(a, g, m._proposal(m._load_profile(a), g), {"goal": g, "target": 60})
+        m._game_running = lambda *_: False
+        await p._apply_queued(a, g)
+        out["queued"] = [q, has()]
+        # what stays
+        S = out["stays"] = {}
+        for name, last in {"applied": {"preset": g, "fps_cap": 60}, "applied_unsaid": {"preset": g}, "applied_at_45": {"preset": g, "fps_cap": 45},
+                           "waits": {"gfx_pending": g, "gfx_for": {"goal": g, "target": 60}}, "waits_other": {"gfx_pending": g, "gfx_for": {"goal": g, "target": 45}}}.items():
+            reset(fps_target=60, **last)
+            S[name] = would()
+        reset(fps_target=60)
+        m._update_tune(a, g, lambda x: x.update(gfx={"Video/ShadowQuality": "0"}, place=[m.device.detect()["id"], "own", None]), 60)
+        S["learned"] = would()
+        reset(fps_target=60)
+        m.CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+        (m.CAPTURES_DIR / f"{a}.json").write_text(json.dumps({g: {"files": files("3", "3", "3", "0"), "captured_at": "2026-12-01"}}))
+        S["captured"] = would()
+        reset(fps_target=60)
+        await p.set_override(a, g, "Video/ShadowQuality", "3")
+        S["edited"] = [would(), (await said())[3:]]
+        reset(base.replace("FSRMode=0\n", ""), fps_target=60)
+        S["cant_be_written"] = would()
+        reset(fps_target=60)
+        d = json.loads(kept)
+        d["presets"]["equilibrado"].pop("measured")
+        d["presets"]["bateria"].pop("measured")
+        profile.write_text(json.dumps(d))
+        S["not_measured"] = would()
+        d.pop("provenance")
+        for pr in d["presets"].values():
+            pr.pop("target_fps"), pr.pop("tdp_w")
+        profile.write_text(json.dumps(d))
+        for fps in (30, 40, 60, 90):  # a game with nobody's word on its FPS
+            await p.set_fps_target(a, fps)
+            S[f"no_reference_{fps}"] = would()
+        profile.write_text(kept)
+        # frame generation
+        F = out["fg"] = {}
+        for name, line in (("none", ""), ("off", "FrameGeneration=false\n"), ("on", "FrameGeneration=true\n"), ("ambiguous", "FrameGeneration=Auto\n")):
+            reset(base + line)
+            await p.apply_graphics(a, g)
+            m._set_last(a, fps_target=45)
+            w = m._power_part(a, g, "steamos-manager")["value"]
+            m._set_last(a, steam={"watts": w, "fps": 45}, fps_cap=45)
+            m.NATIVE_TDP.write_text(json.dumps({str(a): w}))
+            p._power_read = lambda w=w: {"current": w, "min": 5, "max": 35}
+            for _ in range(2):  # smooth, at the target and with room to spare
+                fake_session(p, a, 45, 44, 50, 14)
+                rec = await close(p, a)
+            ev = (await p.game_status(a))["eval"]
+            t = m._tune_get(a, g)
+            F[name] = {"state": m._fg_now(a), "shown": rec["fps"], "session": [rec["perf"]["state"], rec["ev"]["fps"]["why"], rec["ev"]["power"]["why"]], "verdict": [ev["perf"]["verdict"], ev["perf"]["evidence"]],
+                       "votes": len(t.get("votes") or []), "learned": [t.get("watts"), t.get("gfx")], "proofs": len((m._proofs().get(str(a)) or {})), "written": "FrameGeneration" in f.read_text() and f.read_text().count(line) or line == "",
+                       "why": [ev["state"]["code"], [x.get("why") for x in ev["state"]["lines"] if x["code"] == "not_checked"]], "trial": (p._trial_offer(a) or {}).get("why")}
+            if name in ("none", "off"):  # what was proven stays with how it was played
+                for then, body in (("none", ""), ("off", "FrameGeneration=false\n"), ("on", "FrameGeneration=true\n")):
+                    now = f.read_text()
+                    f.write_text(now.replace(line, "") + body)
+                    F[name][f"then_{then}"] = m._game_eval(a, "steamos-manager", False)["perf"]["verdict"]
+                    f.write_text(now)
+        rows = [{"at": f"2026-12-0{i} 10:00", "min": 20, "fps": v, "goal": g, "target": 60, "ctx0": {"fg": s} if s else {}, "ctx1": {"fg": s} if s else {}} for i, (v, s) in enumerate(((50, None), (110, "on"), (52, "off"), (90, "ambiguous")), 1)]
+        out["averages"] = [[m._session_group(r_, g, 60)[k] for k in ("n", "fps")] + [len(m._session_group(r_, g, 60)["rows"])] for r_ in (rows, rows[1:2])]
+        reset(base + "FrameGeneration=true\n", fps_target=60)
+        out["with_fg"] = [would(), (await said())[3:]]
+    finally:
+        reset(text)
+        m._last_file(a).unlink()
+        m._panel_active, p._power_backend, m._screen_now, m._plugged_now, p._native_ok, m._game_running, p._power_read = olds
+    return out
+
+
 async def graphics_start(p, FILES):
     """Plan block 05, second part: the graphics to start with at each FPS target, from made-up games' own files. Only read."""
     a, f = IDS["INI"], FILES["INI"]
@@ -4573,7 +4710,7 @@ async def graphics_start(p, FILES):
         for fps in (30, 40, 45, 60, 90):
             x = m._graphics_start(a, "calidad", fps)
             c = next(c for c in x["made"] if c["id"] == x["start"]["id"])
-            out["fps"][str(fps)] = [x["start"]["id"], x["start"]["why"], x["start"]["sure"], c["drawn"]["internal"], c["drawn"]["framegen"]["on"]]
+            out["fps"][str(fps)] = [x["start"]["id"], x["start"]["why"], x["start"]["sure"], c["drawn"]["internal"], c["drawn"]["framegen"]["state"]]
         x = m._graphics_start(a, "calidad", 60)
         out["made"] = [c["id"] for c in x["made"]]
         out["now"] = x["made"][0]["drawn"]
@@ -4596,6 +4733,7 @@ async def graphics_start(p, FILES):
         out["in_use"] += [m._graphics_start(a, "calidad", 90)["start"]["why"], m._graphics_start(a, "calidad", 45)["start"]["why"]]
         m.SESSIONS.write_text("{}")
         out["untouched"] = [f.read_bytes(), m._proposal(m._load_profile(a), "calidad")] == before
+        out["flow"] = await graphics_flow(p, a, f, spec, files, dir_ / f"{a}.json")
     finally:
         m.PROFILES_DIR = was
         f.write_bytes(raw)
