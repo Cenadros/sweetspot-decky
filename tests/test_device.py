@@ -542,8 +542,26 @@ def fps_target_per_game_and_stops():
     get = lambda *c: main._tune_get(9, "equilibrado", 60, list(c))  # noqa: E731
     eq(get("own", hd, True), {"inherited": "context", "watts": 17, "gfx": {"b": "1"}}, "the same screen")
     eq(get("external", hd, False), {"inherited": "context", "watts": 25})
+    # two keys of one option: both were raised, none comes along
+    tune(["own", low, True], watts=19, gfx={"a": "3", "a2": "3", "b": "2"}, raised=["a"], mirrors={"a": ["a2"]})
+    eq(get("own", hd, True), {"inherited": "context", "watts": 19, "gfx": {"b": "2"}})
+    # played there and nothing learned: what's noted is kept and the estimate goes on following the likest place
+    tune(["own", hd, True], votes=[1], place=[main.device.detect()["id"], "own", hd])
+    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "votes")}, {"inherited": "context", "watts": 19, "votes": [1]})
     tune(["own", hd, False], watts=13, new=["watts"], lowered=[15], unspent={"as": [], "was": {"watts": 15}})
-    eq(get("own", hd, True), {"inherited": "context", "watts": 15}, "the same resolution too")
+    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "gfx", "votes")}, {"inherited": "context", "watts": 15, "gfx": None, "votes": [1]},
+       "the same resolution too")
+    eq(get("external", low, True)["watts"], 25, "one that's only an estimate is nobody's source")
+    tune(["own", hd, True], settled=True)
+    eq([get("own", hd, True).get(k) for k in ("inherited", "watts", "settled")], [None, 15, True], "settled there: its own from now on")
+    # an offer from before block 03, for a game with no limit of its own
+    now_ = ["1", "calidad", 60, 60, False, "steam", 15, "confirmed", "abc", None]
+    ctx_ = {"goal": "calidad", "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": False, "watts_on": 15,
+            "power": {"source": "steam", "limit": None, "pending": False}, "gfx": {"state": "confirmed", "print": "abc"},
+            "where": {"device": "generic", "screen": "own", "size": None}}
+    r_ = {"build": "1", "target": 60, "perf": {"state": "below"}, "ctx0": ctx_, "ctx1": ctx_}
+    gt_ = {"new": ["a"], "dir": "up", "gfx": {"a": "3"}, "unspent": {"as": [None, *now_[1:4], None, *now_[5:]], "was": {}}}
+    eq((main._withdraw_spend(gt_, r_), gt_.get("gfx")), (True, None), "taken back when it doesn't hold")
     eq(get("own", hd, False)["watts"], 13, "its own")
     main.TUNE_FILE.write_text(kept)
     # learned on another console

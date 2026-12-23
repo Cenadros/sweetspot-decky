@@ -3286,16 +3286,24 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         goal = optimal.GOAL_OF_PRESET.get(goal, goal)
         exact = int(fps or _game_fps(appid, goal))
         game = d.setdefault(str(appid), {})
-        key = _tune_key(goal, exact, ctx or _tune_ctx(appid, goal))
-        fresh = not isinstance(game.get(key), dict) or key not in _ours(game)
-        if fresh:
-            game[key] = _tune_inherit(_ours(game), goal, exact, ctx or _tune_ctx(appid, goal))
-        gt = game[key]  # ("inherited" stays until something is learned here: having been played isn't it)
-        was = json.dumps(gt)
+        ctx = ctx or _tune_ctx(appid, goal)
+        key = _tune_key(goal, exact, ctx)
+        ours = _ours(game)
+        kept = ours.get(key)
+        gt = _with_estimate(ours, kept, goal, exact, ctx)
+        est = json.loads(json.dumps(gt))
         out = fn(gt)
-        if json.dumps(gt) == was:
+        if json.loads(json.dumps(gt)) == est:
             return out  # nothing learned: an estimate isn't written down as if it were
+        if gt.get("inherited") and not gt.get("settled") and all(gt.get(k) == est.get(k) for k in LEARNED):
+            # played here, and nothing learned yet: what was noted is kept, and the estimate goes on being worked out
+            gt = {k: v for k, v in gt.items() if k not in LEARNED and k != "inherited"}
+            gt["estimated"] = True
+        else:
+            gt.pop("inherited", None)
+            gt.pop("estimated", None)
         gt["at"] = int(time.time())
+        game[key] = gt
         _write_atomic(TUNE_FILE, json.dumps(d))
         return out
 
@@ -3359,7 +3367,10 @@ def _withdraw_spend(gt: dict, rec: dict, mirrors=None) -> bool:
         return True
     # (whatever the game's version: an update is one more reason to stop holding)
     cfg = evidence.same_config(rec, plug=False, build=False)
-    if cfg is None or cfg[:len(un.get("as") or [])] != un.get("as"):  # (one offered before block 03 says less)
+    old = un.get("as") or []
+    if cfg is not None and len(old) < len(cfg):  # offered before block 03: it said less
+        cfg = [x.removesuffix(evidence.IN_FORCE) if isinstance(x, str) else x for x in cfg[:len(old)]]
+    if cfg is None or cfg != old:
         return False
     for k in SPENDS:
         gt.pop(k, None)
@@ -3477,7 +3488,7 @@ def _learned(d: dict, goal: str) -> list:
     for k, v in d.items():
         g, _, at = k.partition("@=")
         fps, *ctx = at.split("|")
-        if g == goal and fps.isdigit() and len(ctx) == 3 and isinstance(v, dict):
+        if g == goal and fps.isdigit() and len(ctx) == 3 and isinstance(v, dict) and not v.get("estimated"):
             out.append((int(fps), ctx, v))
     return out
 
@@ -3497,7 +3508,8 @@ def _before_margin(v: dict) -> dict:
     out = {}
     if v.get("watts"):
         out["watts"] = max([v["watts"], *[w for w in v.get("lowered") or [] if isinstance(w, (int, float))]])
-    if gfx := {k: x for k, x in (v.get("gfx") or {}).items() if k not in (v.get("raised") or [])}:
+    raised = {m for k in v.get("raised") or [] for m in [k, *((v.get("mirrors") or {}).get(k) or [])]}
+    if gfx := {k: x for k, x in (v.get("gfx") or {}).items() if k not in raised}:
         out["gfx"] = gfx
     return json.loads(json.dumps(out))
 
@@ -3545,6 +3557,17 @@ def _tune_inherit(d: dict, goal: str, fps: int, ctx: list) -> dict:
     return {"inherited": "fps", **out} if out else {}
 
 
+# what learning recommends, and what goes with it: with an estimate it's elsewhere's, until any of it changes here
+LEARNED = ("watts", "gfx", "raised", "mirrors", "lowered", "spent", "dir", "new", "unspent")
+
+
+def _with_estimate(d: dict, kept: dict | None, goal: str, fps: int, ctx: list) -> dict:
+    """What there is for a place: its own, or an estimate with what's been noted there so far (votes…)."""
+    if kept is None or kept.get("estimated"):
+        return {**_tune_inherit(d, goal, fps, ctx), **{k: v for k, v in (kept or {}).items() if k != "estimated"}}
+    return kept
+
+
 def _estimated(gt: dict) -> str | None:
     """Where the recommendation comes from when it isn't learned as it's played now (_tune_inherit), if it changes anything."""
     return gt.get("inherited") if gt.get("watts") or gt.get("gfx") else None
@@ -3560,8 +3583,7 @@ def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None) -> dict:
     if not d:
         return {}
     ctx = ctx or _tune_ctx(appid, goal)
-    gt = d.get(_tune_key(goal, exact, ctx))
-    return _tune_inherit(d, goal, exact, ctx) if gt is None else gt
+    return _with_estimate(d, d.get(_tune_key(goal, exact, ctx)), goal, exact, ctx)
 
 
 def _tdp_step() -> int:
@@ -4162,7 +4184,7 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     met, lacking = _goal_met(appid, goal, rec_fps, backend, here)
     op = _op_get(appid)
     st = capabilities.evaluate(caps, cfg, op=op, improve=bool(tune.get("new")),
-                               verdict=met, lacking=lacking, estimate=_estimated(tune),
+                               verdict=met, lacking=lacking, estimate=None if met == "meets" else _estimated(tune),
                                sessions=sessions, target=None if shortcut else rec_fps)
     return {"goal": goal, "caps": caps, "config": cfg, "state": st, "folded": capabilities.folded(caps),
             "perf": {"sessions": sessions, "target": rec_fps, "verdict": met, "evidence": lacking,
@@ -6907,8 +6929,6 @@ class Plugin:
             if spends and not evidence.certain(sig):
                 return None  # room to spare, in two sessions that may not have been drawn at the same resolution: not spent
             gt["votes"] = []
-            if d["kind"] in ("power", "gfx"):
-                gt.pop("inherited", None)  # learned here from now on
             gt.pop("unspent", None)
             if spends:
                 gt["unspent"] = {"as": evidence.same_config(rec, plug=False, build=False),
@@ -6938,6 +6958,8 @@ class Plugin:
                 gt.pop("note", None)
                 if d["steps"] > 0:
                     gt["raised"] = ((gt.get("raised") or []) + [r["key"]])[-8:]
+                    if r["also"]:  # the keys that go with it: raised too
+                        gt["mirrors"] = {**(gt.get("mirrors") or {}), r["key"]: r["also"]}
                     gt["spent"] = "gfx"
                 else:  # lowered (an undo or not): no longer a raise to undo
                     gt["raised"] = [k for k in gt.get("raised") or [] if k != r["key"]]

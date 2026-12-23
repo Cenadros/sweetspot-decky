@@ -2303,6 +2303,9 @@ async def block03(p, FILES):
         m._update_tune(a, goal, lambda g: g.update(watts=17), tg, A[0])
         there(A[1])
         C["line"] = [x for x in (await p.game_status(a))["eval"]["state"]["lines"] if x["code"] == "estimate"]
+        await play(2)
+        ev_ = (await p.game_status(a))["eval"]
+        C["proven"] = [ev_["perf"]["verdict"], [x for x in ev_["state"]["lines"] if x["code"] == "estimate"], tune(A[1], "watts")]
         # half way through a session: nobody's lesson
         wipe()
         there(A[0])

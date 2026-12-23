@@ -1048,6 +1048,7 @@ def each_screen_resolution_and_charger_learns_its_own():
         assert all(x[1] for x in c["after"][1:]), tag + f"and it's learned there: {c['after']}"
         eq((c["back"], c["shown"]), ([w, None, 11], [w, None]), tag + "back: as it was left")
         eq(c["line"], [{"code": "estimate", "from": "context"}], tag + "and it's said")
+        eq(c["proven"], ["meets", [], [17]], tag + "verified there: no longer said to be an estimate")
         eq(c["half_way"], None, tag + "changed half way: nobody's lesson")
 
 

@@ -698,7 +698,10 @@ function Content() {
     write: async (id, w, fps) => {
       const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
-      if (asked.w !== undefined && (await O.within(askedStands(id, asked), true)) === false) return "changed";
+      if (asked.w !== undefined) {
+        const stands = await O.within(askedStands(id, asked), null).catch(() => null);
+        if (stands !== true) return stands === false ? "changed" : "unsent"; // not known isn't "yes"
+      }
       native = !!now.native;
       if (!now.running && !now.native) {
         const kept = await O.within(setTdpPending(id, now.key, w, fps, asked), "unknown" as const);

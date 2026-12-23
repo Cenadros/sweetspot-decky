@@ -244,7 +244,7 @@ def _power_seen(rec: dict):
     if ends[0].get("limit") is not None or src not in ("steam", "helper"):
         return [src, ends[0].get("limit")]
     on = rec["ctx0"].get("watts_on")
-    return None if on is None else [f"{src}: in force", on]  # nobody's limit for the game: not the same as its own
+    return None if on is None else [src + IN_FORCE, on]  # nobody's limit for the game: not the same as its own
 
 
 def held(rec: dict, target=None) -> bool | None:
@@ -267,6 +267,7 @@ def perf_block(rec: dict) -> str | None:
     return "changed:" + ",".join(ch) if ch else None
 
 
+IN_FORCE = ": in force"  # after who sets the power: nobody's limit for this game
 PLUG, WATTS, SIZE = 4, 6, 12  # where same_config says whether it was plugged in, the power limit and the resolution
 
 
