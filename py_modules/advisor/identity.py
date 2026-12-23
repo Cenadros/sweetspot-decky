@@ -103,29 +103,53 @@ def names(rec: dict) -> set:
     return out or {"all:" + hashlib.sha256(json.dumps(rec, sort_keys=True, default=str).encode()).hexdigest()[:16]}
 
 
-def observations(rows: list) -> list:
-    """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too. Some
-    that ended in the same minute as others, with nothing in them saying on which console, are taken for one of those."""
+def _grouped(rows: list) -> list:
+    """[(indexes, names, adrift)]. adrift: it ended in the same minute as several others and nothing in it says which of them it is."""
     groups: list = []
 
-    def join(near: list, idx: list, mine: set):
+    def join(near: list, idx: list, mine: set) -> tuple:
         for g in near:
             groups.remove(g)
         groups.append((sorted([*idx, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near))))
+        return groups[-1]
     for n, r in enumerate(rows):
         mine = names(r)
         join([g for g in groups if g[1] & mine], [n], mine)
-    ended = [{x.rpartition(" on ")[::2] for x in g[1] if x.startswith("at:")} for g in groups]
-    for g, ends in list(zip(groups, ended)):  # (once all are together: a copy that shares a name with one isn't another's)
-        if g in groups and ends and all(where == "None" for _, where in ends):
-            join([o for o in groups if o is g or any(x.startswith(tuple(at + " on " for at, _ in ends)) for x in o[1])], [], set())
-    return sorted((g[0] for g in groups), key=lambda g: g[0])
+    adrift = []
+    for g in list(groups):  # (once all are together: a copy that shares a name with one isn't another's)
+        ends = {x.rpartition(" on ")[::2] for x in g[1] if x.startswith("at:")}
+        if ends and all(where == "None" for _, where in ends):
+            near = [o for o in groups if o is not g and any(x.startswith(tuple(at + " on " for at, _ in ends)) for x in o[1])]
+            if len(near) == 1:
+                join([g, *near], [], set())
+            elif near:
+                adrift.append(g[0])
+    return sorted(((g[0], g[1], g[0] in adrift) for g in groups), key=lambda g: g[0])
+
+
+def observations(rows: list) -> list:
+    """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too. One
+    that ended in the same minute as another, with nothing in it saying on which console, is that one's."""
+    return [g[0] for g in _grouped(rows)]
 
 
 # what a session says of how it went and what it was played with
 SAID = ("at", "min", "fps", "low", "w", "fps_n", "apu_n", "temp", "target", "goal", "build", "mixed", "varied", "warm", "lost", "power_user", "trial", "ctx0", "ctx1", "perf")
 # noted only when they happened: one that says what it was played with and not this, says it didn't
 ONLY_IF = ("mixed", "varied", "warm", "lost", "power_user")
+
+
+def _plain(v):
+    """The same number is the same, written as 60 or as 60.0."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def _text_of(v) -> str:
+    return json.dumps(_plain(v), sort_keys=True, default=str)
 
 
 def _says(rec: dict) -> dict:
@@ -139,21 +163,25 @@ def _says(rec: dict) -> dict:
         out.update({"perf": {}, **{f"perf.{k}": v for k, v in perf.items() if v is not None}})
     elif perf is not None:
         out["perf"] = perf  # damaged: it isn't a verdict that says less
-    return {k: json.dumps(v, sort_keys=True, default=str) for k, v in out.items()}
+    return {k: _text_of(v) for k, v in out.items()}
 
 
 def sessions(rows: list) -> list:
     """Each session once → [{"rows": its records' indexes, "best": the one that says more (None: it proves nothing), "why": None |
-    "identity_in_doubt" (seen in parts, damaged, or its start wasn't seen) | "identity_conflict" (one name, two stories)}]. Nothing is put
+    "identity_in_doubt" (seen in parts, damaged, its start wasn't seen, or it may be
+    any of several) | "identity_conflict" (one name, two stories)}]. Nothing is put
     together from several: it's one of them as it is, whatever order they come in."""
+    def worth(n: int) -> tuple:  # by what's in it, down to its text: never by which came first
+        r = rows[n]
+        return r.get("ctx0") is not None, len(_says(r)), r.get("w") is not None and bool(r.get("apu_n")), sum(v is not None for v in r.values()), _text_of(r), -n
     out = []
-    for g in observations(rows):
+    for g, _, adrift in _grouped(rows):
         said, why = {n: _says(rows[n]) for n in g}, None
-        if not all(whole(rows[n]) for n in g):
+        if adrift or not all(whole(rows[n]) for n in g):
             why = "identity_in_doubt"
         elif any(len({s[k] for s in said.values() if k in s}) > 1 for k in set().union(*said.values())):
             why = "identity_conflict"
-        out.append({"rows": g, "why": why, "best": None if why else max(g, key=lambda n: (rows[n].get("ctx0") is not None, len(said[n]), sum(v is not None for v in rows[n].values()), -n))})
+        out.append({"rows": g, "why": why, "best": None if why else max(g, key=worth)})
     return out
 
 

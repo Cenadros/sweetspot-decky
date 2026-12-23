@@ -160,6 +160,30 @@ def a_copy_with_other_figures_is_still_of_that_minute():
         deck[k]["where"]["device"] = "steam_deck_lcd"
     for rows in orders([r, deck, c]):
         eq(sorted(rows[n]["fps"] for n in I.proving(rows)), sorted([33, r["fps"]]))
+    stray = {**{k: v for k, v in c.items() if k != "sid"}, "fps": 50}
+    for rows in orders([r, deck, stray]):
+        eq(sorted(rows[n]["fps"] for n in I.proving(rows)), sorted([33, r["fps"]]), "it may be either's: it proves nothing, and takes nothing from them")
+
+
+@test
+def which_one_stays_doesnt_depend_on_the_order():
+    (r, _), _ = sides()
+    less = [{k: v for k, v in r.items() if k != gone} for gone in ("temp", "apu_n", "build", "fps_n")]
+    for rows in orders(less):
+        eq([rows[n] for n in I.proving(rows)], [I_best(less)])
+    pair = [less[0], less[1]]
+    for rows in orders(pair):
+        eq(rows[I.proving(rows)[0]], less[0], "with its watts known")
+    same = [{**r, "fps": 60, "low": 50}, {**r, "fps": 60.0, "low": 50.0}]
+    for rows in orders(same):
+        eq([s["why"] for s in I.sessions(rows)], [None], "60 and 60.0 are one number")
+    eq(I.proving([{**r, "fps": 60}, {**r, "fps": 60.1}]), [])
+    eq(I.proving([{**r, "mixed": 1}, {**r, "mixed": True}]), [], "a number isn't a yes")
+
+
+def I_best(rows):
+    """The one that stays in the order they're given: it has to be the same in any other."""
+    return rows[I.proving(rows)[0]]
 
 
 def main():
