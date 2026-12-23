@@ -4163,6 +4163,167 @@ async def trial_flow(p):
     out["prof"], out["b"] = prof, prof - step
     return out
 
+async def block05(p, FILES):
+    """Plan block 05: the first FPS and watts, from made-up profiles of made-up games, on this console, on one nobody knows, and over
+    what an earlier version left."""
+    a, plain, half, ai = 1999960, IDS["INI"], 1999962, 1999963
+    kept_ = {f: f.read_bytes() if f.exists() else None for f in (m._last_file(plain), m.SESSIONS, m.NATIVE_TDP, m.TUNE_FILE)}
+    olds = m.PROFILES_DIR, m.device.detect, m._panel_active, p._power_backend, m._screen_now, m._plugged_now, p._power_range
+    dir_ = Path(tempfile.mkdtemp())
+    m.PROFILES_DIR = dir_
+    m._panel_active, p._power_backend = (lambda: False), (lambda: "steamos-manager")
+    m._screen_now, m._plugged_now = (lambda: "own"), (lambda: False)
+
+    def ship(i, presets, source="bundled", device="rog_ally_x"):
+        (dir_ / f"{i}.json").write_text(json.dumps({"appid": i, "device": device, "provenance": {"source": source}, "presets": presets}))
+
+    def usual(i, quality=45):
+        ship(i, {"bateria": {"target_fps": 60, "tdp_w": 17, "measured": {"fps": 60, "watts": 17}}, "equilibrado": {"target_fps": 60, "tdp_w": 25},
+                 "calidad": {"target_fps": quality, "tdp_w": 28}})
+
+    def clean(i, **last):
+        m._last_file(i).unlink(missing_ok=True)
+        forget(i)
+        for f in (m.SESSIONS, m.NATIVE_TDP):
+            d = json.loads(f.read_text()) if f.exists() else {}
+            d.pop(str(i), None)
+            f.write_text(json.dumps(d))
+        if last:
+            m._set_last(i, **last)
+
+    def played(i, goal, target):
+        d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
+        d[str(i)] = [{"at": "2026-12-01 10:00", "min": 20, "fps": target, "goal": goal, "target": target}]
+        m.SESSIONS.write_text(json.dumps(d))
+
+    def has(i, w):
+        m.NATIVE_TDP.write_text(json.dumps({**(json.loads(m.NATIVE_TDP.read_text()) if m.NATIVE_TDP.exists() else {}), str(i): w}))
+
+    async def said(i, goal):
+        ev = m._game_eval(i, p._power_backend(), False)
+        x = ev["proposal"][goal]["parts"]["power"]
+        return [m._game_fps(i, goal), x["value"], x["confidence"], (x.get("basis") or {}).get("why"),
+                [[y["from"], y["watts"], y["fps"], y["at"] and [y["at"]["fps"], y["at"]["watts"]]] for y in ev["state"]["lines"] if y["code"] == "first"]]
+    out = {}
+    try:
+        usual(a)
+        ship(half, {"bateria": {"tdp_w": 17}, "calidad": {"target_fps": 45}})
+        ship(ai, {"calidad": {"target_fps": 45, "tdp_w": 28}}, source="ai_research")
+
+        async def matrix():
+            got = {}
+            for name, i in (("ref", a), ("plain", plain), ("half", half), ("ai", ai)):
+                clean(i)
+                got[name] = {}
+                for goal in m.optimal.GOALS:
+                    m._set_last(i, goal_key=goal)
+                    got[name][goal] = {}
+                    for f in (None, 30, 40, 60, 90):
+                        await p.set_fps_target(i, f)
+                        got[name][goal][str(f)] = await said(i, goal)
+                clean(i)
+            return got
+        out["matrix"] = await matrix()
+
+        # what an earlier version left, and what isn't a target in use
+        g, M = "calidad", {}
+        ladder = out["ladder"] = m._goal_fps(g)
+        for name, last in {"fresh": {}, "chosen": {"goal_key": g}, "other": {"preset": "bateria", "goal_key": g}, "applied": {"preset": g, "goal_key": g},
+                           "queued": {"gfx_pending": g, "goal_key": g}, "waits": {"goal_key": g, "steam_pending": {"fps": 60}}, "limit": {"goal_key": g, "steam": {"watts": 28}},
+                           "noted": {"limits_for": {"watts": {"goal": g, "target": ladder}}}, "asked_other": {"limits_for": {"watts": {"goal": g, "target": 33}}},
+                           "explicit": {"preset": g, "goal_key": g, "fps_target": 50}}.items():
+            clean(a, **last)
+            was = m._last_file(a).read_bytes() if last else None
+            M[name] = m._game_fps(a, g)
+            m._game_eval(a, p._power_backend(), False)
+            if last and m._last_file(a).read_bytes() != was:
+                M[name] = "written"  # reading it says nothing to the disk
+        for name, at in (("played", ladder), ("played_other", 33)):
+            clean(a)
+            played(a, g, at)
+            M[name] = m._game_fps(a, g)
+        clean(a)
+        m._update_tune(a, g, lambda x: x.update(watts=21), ladder)
+        M["learned"] = m._game_fps(a, g)
+        out["migration"] = M
+
+        # used from now on: its target doesn't move because the profile says another one later, nor is it another console's
+        clean(a, goal_key=g)
+        N = out["held"] = {"starts": m._game_fps(a, g)}
+        await p.set_native_tdp(a, 20)
+        usual(a, quality=50)
+        N["later"] = m._game_fps(a, g)
+        await p.set_fps_target(a, 60)
+        N["explicit"] = m._game_fps(a, g)
+        await p.set_fps_target(a, None)
+        N["back"] = m._game_fps(a, g)
+        m._set_last(a, auto_fps={g: {"fps": 33, "device": "elsewhere"}}, limits_for={}, steam={}, steam_pending={})
+        clean(a, goal_key=g, auto_fps={g: {"fps": 33, "device": "elsewhere"}})
+        N["elsewhere"] = m._game_fps(a, g)
+        clean(a, goal_key=g, fps_target=ladder)  # a new game at the player's number, the same as the priority's: not the automatic one
+        m._hold_auto(a, g)
+        played(a, g, ladder)
+        await p.set_fps_target(a, None)
+        N["not_the_players"] = m._game_fps(a, g)
+        usual(a)
+
+        # the watts an earlier version put there, or left waiting, for this priority and target
+        W, b = {}, "bateria"
+        old = m.firstguess.before(m.device.detect(), m._goal_fps(b), m.device.detect()["tdp_defaults"][b], m.firstguess.reference(json.loads((dir_ / f"{a}.json").read_text()), b), m._goal_fps(b))
+        W["old"] = old
+        clean(a, goal_key=b, preset=b, steam={"watts": old})
+        has(a, old)
+        W["in_force"] = await said(a, b)
+        W["differs"] = m._power_part(a, b, "steamos-manager")["differs"]
+        clean(a, goal_key=b, steam_pending={"watts": old}, limits_for={"watts": {"goal": b, "target": m._goal_fps(b), "w": old}})
+        has(a, old)
+        p._drop_obsolete(a)
+        W["waits"] = [m._native_get().get(str(a)), (m._get_last(a).get("steam_pending") or {}).get("watts")]
+        clean(a, goal_key=b, preset=b)  # restored: there's nothing left to keep
+        W["gone"] = await said(a, b)
+        clean(a, goal_key=b, preset=b, steam={"watts": old + 1}, steam_player={"watts": True})
+        has(a, old + 1)
+        W["theirs"] = m._power_part(a, b, "steamos-manager")["blocked"]
+        clean(a, goal_key=b, preset=b, steam={"watts": old})
+        has(a, old)
+        m._update_tune(a, b, lambda x: x.update(watts=old - 1), m._goal_fps(b))
+        W["learned"] = (await said(a, b))[1:4]
+        out["watts"] = W
+
+        # a console nobody knows
+        odd = m.device.build({"product_name": "Made-up"}, tempfile.mkdtemp())
+        m.device.detect = lambda *_: json.loads(json.dumps(odd))
+        U = out["unknown"] = {"matrix": await matrix()}
+        clean(a, goal_key=b, steam={"watts": 12})
+        has(a, 12)
+        U["other_limit"] = [(await said(a, b))[1], m._native_get().get(str(a))]
+        clean(plain, goal_key=b, preset=b, steam={"watts": 12})
+        has(plain, 12)
+        U["kept"] = await said(plain, b)
+        m._update_tune(a, b, lambda x: x.update(watts=11), m._game_fps(a, b))
+        U["learned"] = (await said(a, b))[1:4]
+        m._update_tune(a, b, lambda x: x.update(watts=20), 60)
+        m._update_tune(a, b, lambda x: x.pop("watts"), m._game_fps(a, b))
+        U["scaled"] = m._scale_watts(20, 60, 30)
+        ev = m._game_eval(a, p._power_backend(), False)
+        U["caps"] = {k: ev["caps"][k]["status"] for k in ("power", "fps_limit")}
+        for name, rng in (("range", (5, 25)), ("no_range", None)):  # what the system says is what counts
+            p._power_range = lambda rng=rng: rng
+            p._sessions = {a: {"preset": b, "live_warn": {"target": m._game_fps(a, b)}}}
+            m._set_last(a, steam={"watts": 25})
+            has(a, 25)
+            U[name] = p._live_info(a)["nolimit"]
+        p._sessions = {}
+    finally:
+        m.PROFILES_DIR, m.device.detect, m._panel_active, p._power_backend, m._screen_now, m._plugged_now, p._power_range = olds
+        for i in (a, plain, half, ai):
+            clean(i)
+        shutil.rmtree(dir_)
+        for f, raw in kept_.items():
+            f.unlink(missing_ok=True) if raw is None else f.write_bytes(raw)
+    return out
+
+
 STRAY = []  # what a scenario left running when it ended, by name
 
 
@@ -4268,6 +4429,8 @@ async def run():
     await between("block03")
     res["block04"] = await block04(p, FILES)
     await between("block04")
+    res["block05"] = await block05(p, FILES)
+    await between("block05")
     res["trial_flow"] = await trial_flow(p)
     await between("trial_flow")
     res["blocked"], res["stray"] = sorted(set(BLOCKED)), STRAY

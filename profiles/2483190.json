@@ -28,6 +28,7 @@
     "bateria": {
       "target_fps": 60,
       "tdp_w": 17,
+      "measured": {"fps": 60, "watts": 17, "date": "2026-12-14"},
       "resolution": "1920x1080",
       "upscaling": "FSR 3 Rendimiento",
       "summary": "Todo en bajo con FSR Rendimiento a 60 FPS. Medido conduciendo: 60 FPS se mantienen hasta 17 W (a 15 W baja a 50).",
@@ -358,6 +359,7 @@
     "equilibrado": {
       "target_fps": 60,
       "tdp_w": 25,
+      "measured": {"fps": 60, "watts": 25, "date": "2026-12-14"},
       "resolution": "1920x1080",
       "upscaling": "FSR 3 Equilibrado",
       "summary": "Tu configuración actual (verificada en el menú): 1080p con FSR Equilibrado, ~60 FPS.",

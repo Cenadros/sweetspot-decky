@@ -29,12 +29,13 @@ def _pick(said: list) -> tuple:
 
 
 def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = None, limit: dict | None = None,
-          suggest=None, proven: bool = False, auto: bool = False, seen: bool = True) -> dict:
+          suggest=None, proven: bool = False, auto: bool = False, seen: bool = True, basis: dict | None = None) -> dict:
     """The power limit. tune: what learning holds ({"watts", "inherited"}); lab: the old lab's result ({"best", "target"}), only
     an estimate and only at its FPS target; limit: the game's own one in force ({"watts", "auto", "fps", "by": "player" |
     "sweetspot" | None}), None when it has none. A limit nobody knows who set is the player's: it's never written over on a guess.
     suggest: Power Control's. auto: Power Control runs an Auto-TDP for this game (its own, SweetSpot's, or everybody's): it's kept,
-    with the FPS target, and the watts are where it starts. seen: the limit in force is known; if not, nobody can say it differs.
+    with the FPS target, and the watts are where it starts. basis: what the profile's watts stand on (firstguess.watts: "sure", "why", "at"), told only
+    when they're the ones proposed, or there are none. seen: the limit in force is known; if not, nobody can say it differs.
     → "value" and "auto"/"fps" are what's shown and what's written, or "blocked" says why nothing is."""
     tune, limit = tune or {}, limit or {}
     has = limit.get("watts") not in (None, 0) or bool(limit.get("auto"))  # (one that makes no sense is one, all the same)
@@ -59,10 +60,10 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
                 "blocked": "player_limit", "differs": False, "disagree": others}
     if best is None:
         return {**out, "value": None, "source": None, "why": None, "confidence": None, "blocked": "no_recommendation", "differs": None,
-                "disagree": others}
+                "disagree": others, **({"basis": basis} if basis else {})}
     return {**out, "value": best[1], "source": best[0], "why": best[2],
-            "confidence": "proven" if proven and same else CONFIDENCE[best[0]], "blocked": None,
-            "differs": (not same) if seen else None, "disagree": others}
+            "confidence": "proven" if proven and same else "estimated" if best[0] == "profile" and (basis or {}).get("sure") == "estimate" else CONFIDENCE[best[0]],
+            "blocked": None, "differs": (not same) if seen else None, "disagree": others, **({"basis": basis} if basis and best[0] == "profile" else {})}
 
 
 def fingerprint(ctx: dict, parts: dict) -> str:

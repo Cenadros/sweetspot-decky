@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -1518,6 +1518,7 @@ def _load_profile(appid: int):
         return None
     if not data:
         data = {"appid": appid, "presets": {}, "_source": "auto"}
+    refs = {g: firstguess.reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
     if disc and not data.get("capture"):
         data["capture"] = disc
     spec = data.get("capture")
@@ -1586,16 +1587,17 @@ def _load_profile(appid: int):
                 pr["files"] = [f for f in pr["files"] if f["key"] not in skip]
     _fit_device(data)
     # The game's FPS target rules over a profile's own (USER_JOURNEY.md, "FPS target and priority"); the starting
-    # watts follow it from the priority's Automatic FPS
-    own = _fps_user(appid)
+    # watts follow it from the FPS they go with (plan block 05)
+    own, dev = _fps_user(appid), device.detect()
     for goal in optimal.GOALS:
         pr = (data.get("presets") or {}).get(goal)
         if pr is None:
             continue
-        fps, auto = _game_fps(appid, goal), _goal_fps(goal)
+        fps, about = _game_fps(appid, goal), (_goal_fps(goal), dev["tdp_defaults"].get(goal), refs[goal])
         pr["target_fps"], pr["target_user"] = fps, own is not None
-        if fps != auto and pr.get("tdp_w"):
-            pr["tdp_w"] = _scale_watts(pr["tdp_w"], auto, fps)
+        if pr.get("tdp_w") or refs[goal]:
+            first = firstguess.watts(dev, *about, fps)
+            pr["tdp_w"], pr["tdp_first"], pr["tdp_before"] = first.pop("watts"), first, firstguess.before(dev, *about, fps)
     for preset, cap in _load_captures(appid).items():
         pr = data.setdefault("presets", {}).setdefault(preset, {})
         pr["files"] = cap["files"]
@@ -3501,17 +3503,65 @@ def _even_refresh(fps, dev: dict) -> int | None:
 
 
 def _game_fps(appid: int, goal: str) -> int:
-    """The game's FPS target: the player's number (one per game) or, with Automatic FPS, the priority's."""
+    """The game's FPS target: the player's number (one per game) or, with Automatic FPS, _auto_fps."""
     t = _fps_user(appid)
     if t:
         return max(FPS_MIN, min(int(t), device.detect()["max_hz"]))
-    return _goal_fps(optimal.GOAL_OF_PRESET.get(goal, goal))
+    return _auto_fps(appid, goal)[0]
+
+
+def _auto_fps(appid: int, goal: str) -> tuple:
+    """(FPS, "reference" | "priority") with Automatic FPS (firstguess.automatic): a documented reference's is where a game starts;
+    one already applied, waiting or played with keeps its own. Reading it writes nothing."""
+    goal, dev = optimal.GOAL_OF_PRESET.get(goal, goal), device.detect()
+    ladder, ref = _goal_fps(goal), firstguess.reference(_read_profile_file(appid), goal)
+    held = ((_get_last(appid) or {}).get("auto_fps") or {}).get(goal) or {}
+    held = held.get("fps") if isinstance(held, dict) and held.get("device") == dev["id"] else None
+    start = firstguess.automatic(dev, ladder, ref, held)
+    if held or start[0] == ladder or not _used_before(appid, goal, ladder):
+        return start
+    return firstguess.automatic(dev, ladder, ref, used=True)
+
+
+def _used_before(appid: int, goal: str, ladder: int) -> bool:
+    """The game was applied, waits or was played at this priority with its automatic target, by a version that only knew the ladder's
+    (since block 05 it's noted: _hold_auto). A priority only chosen isn't one in use."""
+    def of(g):
+        return bool(g) and optimal.GOAL_OF_PRESET.get(g, g) == goal
+    last, key = _get_last(appid) or {}, str(appid)
+    notes = [last.get("gfx_for"), *(last.get("limits_for") or {}).values()]
+    if of(last.get("preset")) or of(last.get("gfx_pending")) \
+            or any(isinstance(n, dict) and of(n.get("goal")) and n.get("target") in (None, ladder) for n in notes):
+        return True
+    if of(last.get("goal_key")) and (any(last.get(k) for k in ("steam", "steam_pending", "fps_cap", "panel_left")) or _native_get().get(key)):
+        return True
+    rows = _sessions_all().get(key)
+    if any(isinstance(r, dict) and _rec_goal(r) == goal and _rec_target(r, goal) == ladder for r in (rows if isinstance(rows, list) else [])):
+        return True
+    ways = _proofs().get(key)
+    if any(w["as"][1:3] == [goal, ladder] for w in (ways.values() if isinstance(ways, dict) else ())
+           if isinstance(w, dict) and isinstance(w.get("as"), list)):
+        return True
+    return any(k.split("|")[0] in (f"{goal}@={ladder}", f"{goal}@{_fps_stop(ladder)}") for k in _load_tune().get(key, {}))
+
+
+def _hold_auto(appid: int, goal: str | None):
+    """From now on this is the game's automatic target at this priority: something is being applied, or was played, with it."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    if goal not in optimal.GOALS:
+        return
+    with _LAST_LOCK:
+        have, dev = (_get_last(appid) or {}).get("auto_fps") or {}, device.detect()["id"]
+        if (have.get(goal) or {}).get("device") != dev:
+            _set_last(appid, auto_fps={**have, goal: {"fps": _auto_fps(appid, goal)[0], "device": dev}})
 
 
 def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
     """Watts for another FPS target: the part above the device's lowest scales with the FPS (watts aren't
     proportional to FPS), rounded to the device's step and kept within its range."""
     lo, hi = device.detect()["tdp_range"]
+    if not device.detect()["known"] and to_fps <= from_fps:
+        return int(round(w))  # its lowest isn't known, nor how far down it goes: what held more FPS holds these
     step = _tdp_step()
     v = lo + (float(w) - lo) * int(to_fps) / int(from_fps)
     return int(max(lo, min(hi, round(v / step) * step)))
@@ -3857,6 +3907,15 @@ def _panel_limit(appid: int, look: dict | None) -> dict | None:
             "by": "sweetspot" if _same_limit((_get_last(appid) or {}).get("panel_left"), look) else None}
 
 
+def _pending_tdp(appid: int) -> dict | None:
+    """What waits for Power Control for a game. Not to be read: nothing that's known."""
+    try:
+        e = json.loads(PDC_PENDING.read_text()).get(str(appid))
+        return e if isinstance(e, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | None = None, profile: dict | None = None,
                 live: dict | None = None, proven: bool = False) -> dict:
     """The proposal for the power limit (advisor/recommendation.py), from what each source says now. pobs: the panel's last look,
@@ -3888,8 +3947,14 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
             limit = {"watts": last["player_watts"], "by": "player"}  # the same, where SweetSpot had no watts of its own
         elif w := _steam_or_saved(appid, backend or ("steamos-manager" if "steam" in last or "steam_pending" in last else "helper")):
             limit = {"watts": w, "by": "sweetspot"}  # (SweetSpot only knows of the ones it asked for)
-    return recommendation.power(_game_fps(appid, goal), pr.get("tdp_profile", pr.get("tdp_w")), tune, lab if isinstance(lab, dict) else None,
-                                limit, suggest, proven, auto, seen)
+    first, why, old = pr.get("tdp_profile", pr.get("tdp_w")), pr.get("tdp_first") or {}, pr.get("tdp_before")
+    if old and old != first:
+        # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it
+        waits = [last.get("steam_pending"), _pending_tdp(appid), {"watts": (last.get("gfx_for") or {}).get("w")} if last.get("gfx_pending") else None]
+        if (limit or {}).get("by") == "sweetspot" and not limit.get("auto") and limit["watts"] == old or any((w or {}).get("watts") == old for w in waits):
+            first, why = old, {**why, "sure": "estimate", "why": "kept"}
+    return recommendation.power(_game_fps(appid, goal), first, tune, lab if isinstance(lab, dict) else None,
+                                limit, suggest, proven, auto, seen, why)
 
 
 def _proposed_watts(appid: int, goal: str, live: dict | None = None) -> int | float | None:
@@ -4370,6 +4435,12 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             x.update(now=part["now"], fps=part["fps"], would=said)
     if (low := next((d["value"] for d in part["disagree"] if d["source"] == "power_control"), None)) is not None:
         st["lines"].append({"code": "suggestion", "watts": low})
+    first = part.get("basis") or {}
+    if caps["power"]["status"] in capabilities.CHANGEABLE and part["blocked"] != "player_limit" and met != "meets" \
+            and first.get("why") in ("ref_fps", "ref_top", "kept", "other_device", "unknown_device"):
+        at = first.get("at") or {}  # why these watts are only a place to start, or there are none
+        st["lines"].append({"code": "first", "from": first["why"] if at or first["why"] != "kept" else "unknown_kept",
+                            "watts": part["value"], "fps": rec_fps, "at": at or None})
     every = {} if light else {"proposal": {g: _propose(appid, g, backend, pobs, profile) for g in optimal.GOALS}}
     if every and met == "meets" and not part["blocked"] and part["differs"] is False:
         every["proposal"][goal]["parts"]["power"]["confidence"] = "proven"
@@ -4782,6 +4853,7 @@ class Plugin:
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
+            "auto_fps": {g: dict(zip(("fps", "from"), _auto_fps(appid, g))) for g in optimal.GOALS},  # what it is, or would be
             "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
             "research": {
                 # Experimental and opt-in (U3): offered only with the player's consent and the provider installed
@@ -5489,6 +5561,7 @@ class Plugin:
     async def panel_left(self, appid: int, limit: dict) -> bool:
         """What SweetSpot wrote in Power Control's profile of the game, once it's been read there: a limit there is SweetSpot's only
         while it's this one."""
+        _hold_auto(int(appid), _game_goal(int(appid)))
         _set_last(int(appid), panel_left={"watts": limit.get("watts"), "fps": limit.get("fps")})
         _obs_stale(int(appid))  # what the panel saw there before is old
         return True
@@ -5560,6 +5633,7 @@ class Plugin:
             # reading the profile took a moment: the player's latest choice stands, never put back
             if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
+            _hold_auto(appid, preset)
             _set_last(appid, gfx_pending=preset, gfx_want=now, gfx_for=accepted, gfx_req=secrets.token_hex(8))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
@@ -5876,6 +5950,8 @@ class Plugin:
             if (no := lapsed(quick)):
                 why.append(no)
             return bool(no)
+
+        _hold_auto(appid, preset)
 
         def record():  # (called with the records' lock held)
             last = _get_last(appid) or {}
@@ -6762,6 +6838,8 @@ class Plugin:
     def _accept_limit(self, appid: int, part: str, value, was):
         """The player accepts a limit: noted what for (priority and FPS target) and what there was, until it's written.
         value None (a Restore): there's nothing to go out of date."""
+        if value:
+            _hold_auto(appid, _game_goal(appid))
         notes = dict((_get_last(appid) or {}).get("limits_for") or {})
         old = notes.pop(part, None)
         if value:
@@ -7081,7 +7159,7 @@ class Plugin:
         lw = (ses or {}).get("live_warn")
         if not lw or lw["target"] != _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses.get("preset"), ses.get("preset"))):
             return None
-        hi = device.detect()["tdp_range"][1]
+        hi = device.detect()["tdp_range"][1] if device.detect()["known"] else (self._power_range() or (0, 999))[1]
         limit = _steam_or_saved(appid, self._power_backend())
         if limit is None:
             limit = self._power_read().get("current")  # no per-game limit: what the device runs at now
@@ -7184,6 +7262,8 @@ class Plugin:
                                     rec.get("target"), where)
         dev = device.detect()
         lo, hi = dev["tdp_range"]
+        if not dev["known"]:  # the model's range is made up: the system's own word, or no step in the watts
+            lo, hi = await asyncio.to_thread(self._power_range) or (None, None) if self._power_backend() and not _panel_active() else (None, None)
         power_ok = bool(((rec.get("ev") or {}).get("power") or {}).get("ok"))
         # without energy evidence the watts say nothing: the session can't be "power"-limited
         kind = learn.classify(rec if power_ok else {**rec, "w": None}, rec.get("target"),
@@ -7447,6 +7527,10 @@ class Plugin:
                 rec["trial"]["why"] = self._trial_out[appid].get("why")
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Trial session {appid}: {e}")
+        try:
+            _hold_auto(appid, _rec_goal(rec))  # (first: a session at a number of the player's doesn't make it the automatic one)
+        except OSError as e:
+            decky.logger.error(f"Automatic FPS of {appid}: {e}")
         try:
             _file_session(appid, rec)
         except OSError as e:

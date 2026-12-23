@@ -618,7 +618,10 @@ function Content() {
   const pr = p?.presets?.[preset];
   // The game's FPS target: the player's number, or with Automatic FPS the priority's
   const fpsUser: number | null = (info as any).fps_target ?? null;
-  const recFps = O.fpsTarget(fpsUser, dev ? goalFps(preset, dev) : null, preset, ev && { goal: (ev as any).goal, fps: (ev as any).config?.fps_limit?.recommended });
+  // Automatic FPS, from the backend: the one in use, the game's reference or the priority's
+  const autoOf = (info as any).auto_fps?.[preset] as { fps: number; from: string } | undefined;
+  const autoFps = autoOf?.fps ?? (dev ? goalFps(preset, dev) : null);
+  const recFps = O.fpsTarget(fpsUser, autoFps, preset, ev && { goal: (ev as any).goal, fps: (ev as any).config?.fps_limit?.recommended });
   Object.assign(onScreen, { appid, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
@@ -1123,10 +1126,10 @@ function Content() {
             <ToggleField
               label={t("v9.fps.auto")}
               description={
-                fpsShown == null ? t("v9.fps.autoOn", { fps: goalFps(preset, dev) }) : t("v9.fps.autoOff")
+                fpsShown == null ? t(autoOf?.from === "reference" ? "v9.fps.autoRef" : "v9.fps.autoOn", { fps: autoFps ?? goalFps(preset, dev) }) : t("v9.fps.autoOff")
               }
               checked={fpsShown == null}
-              onChange={(v) => doFpsTarget(v ? null : recFps ?? goalFps(preset, dev))}
+              onChange={(v) => doFpsTarget(v ? null : recFps ?? autoFps ?? goalFps(preset, dev))}
             />
             {fpsShown != null && (() => {
               const v = fpsShown;

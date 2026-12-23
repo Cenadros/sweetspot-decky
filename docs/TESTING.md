@@ -97,6 +97,20 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 | R6 | Optimize unplugged above what the console takes (25 of 30 W) | still SweetSpot's, and offered again plugged in |
 | R7 | Second Optimize with the game closed, Power Control on, and open it | written once, said once, and nothing left waiting |
 
+## Block 05: the first FPS and watts
+
+`tests/test_firstguess.py` checks the numbers; "block05" in `tests/clean_env.py` goes through the backend with made-up games: 30, 40, 60 and
+90 FPS, what an earlier version left, and a device nobody knows.
+
+### Block 05: physical validation (pending)
+
+| | What | Expected |
+|---|---|---|
+| S1 | Update with a game optimized in Quality with Automatic FPS | same target, same limits, same state, and nothing to optimize again |
+| S2 | The same, with a limit accepted and the game not opened yet | it's written when the game opens |
+| S3 | A game with a profile, never optimized, in Quality | Automatic says the reference's FPS, and Optimize sets that limit |
+| S4 | Its Battery at 40 FPS | the watts are an estimate and it says from what; whether they hold 40 is what's to be measured |
+
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |
 |---|---|---|---|

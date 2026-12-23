@@ -1,44 +1,72 @@
-# Block 05 · The first recommendation fits the game and the device: technical design
+# Block 05, first part · The first FPS and watts
 
-**Status: preparation.** `firstguess.py` and its tests exist; nothing reads them, nothing changes for the player.
+`py_modules/advisor/firstguess.py` (pure), read by `_load_profile`, `_auto_fps` and `_power_part`. Nothing new on screen: two existing
+places say the truth in other words (below).
 
-## What's wrong today
+## What was wrong
 
-A profile says what was measured: some watts *at* some FPS. `_load_profile` keeps the watts and puts them over the priority's
-automatic FPS, whatever they were measured at, and scales from there. So 28 W measured at 45 FPS are proposed for 60, and 17 W
-measured at 60 for 40; asked for 60, that one gets more than what was measured at 60. `test_firstguess.py` pins it.
+A profile's watts go with its FPS. `_load_profile` put them over the priority's automatic FPS and scaled from there: 28 W said for 45
+FPS were proposed for 60, and 17 W measured at 60 for 40.
 
 ## Four numbers, each its own
 
 | | |
 |---|---|
 | Asked | the player's FPS: always kept |
-| Reference | the profile's FPS and watts, together or not at all, on the device it says |
-| Automatic | the priority's, from the device's ladder: with no compatible reference |
-| Observed | what sessions gave: learning's, never here |
+| Automatic | the one this game already uses; else a documented reference's; else the priority's, from the device's ladder |
+| Reference | the profile's FPS and watts, together. *Documented*: a bundled profile's for this very device. *Measured*: played there and held; `"measured"` in the profile says at what |
+| Observed | what sessions gave: learning's, and it goes before any of these |
 
-Watts are scaled from the FPS they were measured at. `sure` goes with them: `measured` (the reference, as it is), `estimate`
-(another target, or the device's own values), `seed` (another device's, cut to this one's range: not validated here), none
-(a device that isn't known: no number is made up). They feed block 04's `profile` source.
+Only Forza's Battery (60 FPS, 17 W) and Balanced (60 FPS, 25 W) are measured (docs/PLAN.md, Dec 14). Its Quality, 45 FPS at 28 W, is
+documented: "meant for 40–45". Most other profiles say they're extrapolated. They're a place to start, never told as a measurement.
+An AI's proposal isn't a documented target.
 
-## What would change on an Ally X with Automatic FPS
+## Decided by the owner (Dec 23)
 
-In the bundled profiles, nine of the priorities' first targets: most Quality ones from 60 to 45 FPS at the same watts, a few of
-Battery and Balanced. A game verified at the old target would have to be played again at the new one. The game's state would say
-why: "From this game's reference: 45 FPS".
+1. A documented reference is only where Automatic FPS **starts**. A target explicit, applied, waiting or verified stays, history
+   included, and updating changes none.
+2. Forza's Battery stays at 60 FPS and 17 W, its Quality at 45. At 40, it's an estimate and says why. General rules, no title's.
+3. On a device nobody knows no watts are proposed without something reliable. Measuring and the rest go on; what's learned on it and
+   the limits it reports count.
 
-## To be decided by the owner
+## Updating
 
-1. **Automatic FPS follows a compatible reference** (the plan says so): Quality at 45 where that was measured, instead of 60. Also
-   for games already in use, or only for those not optimized yet? Proposed: only those not optimized yet; the others keep their
-   target until the player changes it.
-2. **A Battery reference at 60 FPS** (17 W): kept at 60, as the plan says, though it isn't the priority's 40. Proposed: yes, and 40 is
-   offered as an estimate below it.
-3. **A device that isn't known**: no watts proposed, where today there are some. Proposed: yes.
+Nothing is written on updating. A priority is in use with the ladder's target if it was applied, waits, has a limit of SweetSpot's or
+was played or learned at that target; one only chosen isn't. From the first thing applied or played on, the target is noted
+(`auto_fps`, with its console) and doesn't move if a later profile says another.
 
-## Next, each on its own
+A limit SweetSpot left, or one accepted and waiting, for that same priority and target is recognised by its number (`before()`, what
+earlier versions asked for) and goes on being what's proposed: updating neither offers to undo it nor drops it. It says it's kept,
+and what the reference is. Learning goes before it; once restored, today's number is proposed.
 
-1. `_load_profile` takes FPS and watts from here; `_fit_device` only cuts.
-2. Candidates for the graphics from the file's legal values: what it has now, the compatible profile, a conservative one. Going up
-   in FPS, first what's cheapest to look at; never up in textures when the memory isn't known. With its reason.
-3. Internal resolution, upscaling mode and frame generation told apart where they can be; generated FPS aren't rendered ones.
+Going back to an earlier version: it doesn't read `auto_fps` and goes by the ladder.
+
+## The same game at 30, 40, 60 and 90 FPS
+
+Watts, for a made-up profile with Forza's numbers (`block05` in `tests/clean_env.py`). Bold: the reference as it is.
+
+| | Automatic | 30 | 40 | 60 | 90 |
+|---|---|---|---|---|---|
+| Ally X · Battery | **60 FPS, 17** | 12 | 14 | **17** | 22 |
+| Ally X · Balanced | **60 FPS, 25** | 16 | 20 | **25** | 30, the most |
+| Ally X · Quality | **45 FPS, 28** | 22 | 26 | 30, the most | 30, the most |
+| Deck LCD · Battery | 30 FPS, 10 | 10 | 12 | 15 | 15 at 60 |
+| Deck LCD · Balanced | 40 FPS, 15 | 14 | 15 | 15 | 15 at 60 |
+| Deck LCD · Quality | 40 FPS, 15 | 15 | 15 | 15 | 15 at 60 |
+| Nobody knows | the ladder's | none | none | none | none |
+
+Every Deck number is a seed from another console, cut to its range. The estimates assume the watts over the device's lowest go with
+the FPS: a hypothesis, not a measurement. "The most" may not be enough, and it's said.
+
+**The graphics are the same in all of them**: today they go by the priority only. That's the second part.
+
+## Words that change, in the places there are
+
+- Under Automatic FPS: "45 FPS, this game's reference" instead of "from the priority", when it's that.
+- Under the state, one line when the watts are an estimate from a reference, the most this console is asked for, kept from before,
+  another console's, or none because it isn't known.
+
+## Not in this part
+
+- Candidates for the graphics from the file's legal values, chosen by the FPS asked for.
+- Internal resolution, upscaling mode and frame generation told apart; generated FPS aren't rendered ones.

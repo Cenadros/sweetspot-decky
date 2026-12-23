@@ -1099,6 +1099,71 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
 
 
 @test
+def the_first_watts_go_with_the_fps_they_were_said_for():
+    """30, 40, 60 and 90 FPS on made-up games: with a reference, with none, with half of one and with an AI's."""
+    x = R[("rog_ally_x", "dist")]["block05"]["matrix"]
+    ref = x["ref"]
+    eq({g: ref[g]["None"][:4] for g in ref}, {"bateria": [60, 17, "reference", None], "equilibrado": [60, 25, "reference", None],
+                                             "calidad": [45, 28, "reference", None]}, "Automatic starts at the reference, whole")
+    eq([ref["bateria"][f][:2] for f in ("30", "40", "60", "90")], [[30, 12], [40, 14], [60, 17], [90, 22]], "the player's FPS, always")
+    eq(ref["bateria"]["40"][2:], ["estimated", "ref_fps", [["ref_fps", 14, 40, [60, 17]]]], "40: an estimate, and from what")
+    eq(ref["bateria"]["60"][4], [], "the reference itself needs no excuse")
+    eq([ref["calidad"][f][1:4] for f in ("30", "40", "60", "90")],
+       [[22, "estimated", "ref_fps"], [26, "estimated", "ref_fps"], [30, "estimated", "ref_top"], [30, "estimated", "ref_top"]], "as far as this console goes, and said")
+    eq([x["half"]["bateria"]["None"][:4], x["half"]["bateria"]["None"][4]], [[40, 17, "estimated", "no_fps"], []], "watts for no FPS in particular")
+    eq(x["half"]["calidad"]["None"][:4], [60, 22, "estimated", "device"], "FPS with no watts: no reference")
+    eq(x["ai"]["calidad"]["None"][:2], [60, 30], "an AI's isn't a documented target; its watts still go with its FPS")
+    eq({g: v["None"][:4] for g, v in x["plain"].items()}, {"bateria": [40, 12, "estimated", "device"], "equilibrado": [60, 18, "estimated", "device"],
+                                                           "calidad": [60, 22, "estimated", "device"]}, "a game nobody knows")
+    d = R[("steam_deck_lcd", "dist")]["block05"]["matrix"]
+    eq({g: v["None"][:4] for g, v in d["ref"].items()}, {"bateria": [30, 10, "estimated", "other_device"], "equilibrado": [40, 15, "estimated", "other_device"],
+                                                         "calidad": [40, 15, "estimated", "other_device"]}, "another console's: a seed, at this one's FPS")
+    eq(d["ref"]["bateria"]["90"][0], 60, "nor more than its screen shows")
+    for dev in DEVICES:  # more FPS never asks for fewer watts
+        for name, goals in R[(dev, "dist")]["block05"]["matrix"].items():
+            for g, v in goals.items():
+                ws = [v[f][1] for f in ("30", "40", "60", "90")]
+                eq(ws, sorted(ws), f"{dev} {name} {g}")
+
+
+@test
+def updating_moves_no_target_in_use():
+    k = R[("rog_ally_x", "dist")]["block05"]
+    eq(k["migration"], {"fresh": 45, "chosen": 45, "other": 45, "applied": 60, "queued": 60, "waits": 60, "limit": 60, "noted": 60, "asked_other": 45,
+                        "explicit": 50, "played": 60, "played_other": 45, "learned": 60}, "only what was in use keeps the ladder's, and nothing is written")
+    eq(k["held"], {"starts": 45, "later": 45, "explicit": 60, "back": 45, "elsewhere": 50, "not_the_players": 50}, "used from now on")
+    d = R[("steam_deck_lcd", "dist")]["block05"]["migration"]
+    eq({n: f for n, f in d.items() if f != 40}, {"explicit": 50}, "another console's reference is no target here")
+
+
+@test
+def updating_undoes_no_limit():
+    for dev, old, new in (("rog_ally_x", 17, 14), ("steam_deck_lcd", 15, 10)):
+        w = R[(dev, "dist")]["block05"]["watts"]
+        eq(w["old"], old, dev)
+        eq([w["in_force"][1:4], w["differs"]], [[old, "estimated", "kept"], False], f"{dev}: there's nothing to do again")
+        eq(w["waits"], [old, old], f"{dev}: accepted, and still handed over")
+        eq(w["gone"][1], new, f"{dev}: with none left, today's")
+        eq([w["theirs"], w["learned"]], ["player_limit", [old - 1, "learned", None]], dev)
+
+
+@test
+def a_console_nobody_knows_gets_no_made_up_watts():
+    for dev in DEVICES:
+        u = R[(dev, "dist")]["block05"]["unknown"]
+        for name, goals in u["matrix"].items():
+            for g, v in goals.items():
+                for f, x in v.items():
+                    eq([x[1], x[3], [y[0] for y in x[4]]], [None, "unknown_device", ["unknown_device"]], f"{name} {g} {f}")
+        eq(u["other_limit"], [None, 12], "the limit there is stays")
+        eq(u["kept"][1:4], [12, "estimated", "kept"], "one left by an earlier version stays too")
+        eq(u["kept"][4][0][0], "unknown_kept")
+        eq([u["learned"], u["scaled"]], [[11, "learned", None], 20], "what was learned on it counts, and isn't stretched")
+        eq(u["caps"], {"power": "ready", "fps_limit": "ready"}, "the rest goes on")
+        eq([u["range"], u["no_range"]], [True, False], "its limits are the ones it says")
+
+
+@test
 def nothing_of_one_scenario_happens_in_the_next():
     for (dev, var), res in [*R.items(), (("rog_ally_x", "no boottime"), NO_BOOT)]:
         eq(res["stray"], [], f"{dev}/{var}: left running, or failed on its own")
