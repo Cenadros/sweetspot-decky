@@ -2184,12 +2184,12 @@ async def block02(p, FILES):
         # The owner's review of #83, 1: what changes while it waits for the game to be fully closed
         real_wait = p._wait_closed
 
-        async def waiting(during, order=None):
+        async def waiting(during, order=None, closed=True):
             """during() runs inside the wait. → was it written, the notices, what's left queued"""
             async def hook(appid):
                 p._wait_closed = real_wait  # once: a second wait is an ordinary one
                 await during()
-                return True
+                return closed
             p._wait_closed = hook
             try:
                 if order is None:
@@ -2222,6 +2222,9 @@ async def block02(p, FILES):
                              ("again", again), ("other", other), ("cancelled", lambda: p.queue_graphics(a, None))):
             W[name] = await waiting(during)
             W[name].append(b"Ultra" in f.read_bytes())
+        # the older one ends badly (its game never closed) just as another took its place: only the older one is over
+        W["again_failed"] = await waiting(again, closed=False)
+        W["again_failed"].append(b"Ultra" in f.read_bytes())
         direct = lambda: p.apply_graphics(a, low)
         for name, during in (("goal", lambda: goal(high)), ("target", new_target), ("back", there_and_back), ("values", ultra)):
             W["direct_" + name] = await waiting(during, direct)
@@ -2247,6 +2250,12 @@ async def block02(p, FILES):
         W["queueing"] = [r, m._get_last(a).get("goal_key"), m._get_last(a).get("gfx_pending")]
         await fresh()
 
+        await p.queue_graphics(a, low)
+        q1 = m._queue_id(m._get_last(a))
+        await p.queue_graphics(a, low)
+        q2 = m._queue_id(m._get_last(a))
+        out["queue_end"] = [q1 != q2, m._queue_end(a, q1), m._get_last(a).get("gfx_pending") == low, m._queue_end(a, q2),
+                            m._get_last(a).get("gfx_pending")]
         # 2: what waits for Power Control ends by itself only if it's still that very request
         await p.set_tdp_pending(a, "k", 10)
         e1 = await p.tdp_pending_entry(a)
