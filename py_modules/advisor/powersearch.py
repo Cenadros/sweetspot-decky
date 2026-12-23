@@ -23,7 +23,7 @@ def steps_of(lo, hi, step) -> list:
     of steps away. Nothing, if it doesn't say: they aren't made up."""
     if not all(_num(x) and x > 0 for x in (lo, hi, step)) or lo > hi:
         return []
-    out = [round(lo + i * step, 3) for i in range(int((hi - lo) / step + 1e-9) + 1)]
+    out = [round(lo + i * step, 3) for i in range(int((hi - lo) / step) + 1)]
     return out if out[-1] == hi else [*out, hi]
 
 

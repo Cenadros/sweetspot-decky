@@ -126,7 +126,7 @@ def the_steps_a_console_takes():
     eq(P.steps_of(7, 15, 2), [7, 9, 11, 13, 15])
     eq(P.steps_of(7, 30, 2)[-3:], [27, 29, 30], "its top is one of them")
     eq([P.steps_of(3, 5, 1), P.steps_of(5, 5, 1), P.steps_of(3, 4, 0.5)], [[3, 4, 5], [5], [3, 3.5, 4]])
-    eq(P.steps_of(3, 3.3, 0.1), [3, 3.1, 3.2, 3.3])
+    eq([P.steps_of(3, 3.3, 0.1), P.steps_of(1.1, 1.3, 0.1)], [[3, 3.1, 3.2, 3.3], [1.1, 1.2, 1.3]])
     for bad in ((None, 30, 1), (7, None, 1), (7, 30, None), (7, 30, 0), (30, 7, 1), (0, 30, 1), (7, 30, -1), (True, 30, 1), ("7", 30, 1), (float("nan"), 30, 1)):
         eq(P.steps_of(*bad), [], str(bad))
     # given in any order, twice, or with rubbish in it
@@ -150,6 +150,7 @@ def sessions_that_dont_agree():
     x = find(at(17, n=2) + at(17, False), limit=17)
     eq([x["recommend"], x["limits"][0]["state"]], [None, "unclear"], "it held, and doesn't any more")
     eq(find(at(17) + at(21), limit=17)["next"], {"limit": 21, "why": "confirm"}, "of two seen once, the likeliest to hold")
+    eq(find(at(15, False) + at(15) + at(17, False, 2), limit=17)["next"], {"limit": 19, "why": "higher"}, "15 isn't clear, and 17 falls short: it's no use to settle 15")
     # less was enough and more wasn't
     x = find(at(15, n=2) + at(17, False, 2), limit=17)
     eq(says(x), ["contradiction", None, None, None, {"limit": 17, "why": "contradiction"}, None])
