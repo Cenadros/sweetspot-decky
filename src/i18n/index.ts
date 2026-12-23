@@ -1,4 +1,5 @@
 // Localization: the plugin follows Steam's language. Spanish when Steam is in Spanish, English otherwise.
+import { translated } from "./parts";
 import { es } from "./es";
 import { en } from "./en";
 
@@ -43,5 +44,5 @@ export function setDynamic(map: Record<string, string> | null | undefined): void
 
 /** Display text of a backend/profile string. Only for rendering, never for comparisons. */
 export function tx<T extends string | null | undefined>(s: T): T | string {
-  return (s && dyn[s]) || s;
+  return s && translated(dyn, s);
 }

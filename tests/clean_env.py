@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -4547,6 +4548,202 @@ async def block05(p, FILES):
     return out
 
 
+async def effective_column(p, FILES):
+    """The "Optimal" column, the preview and what's written, for every kind of proposal: one and the same, and learning's reference is
+    another thing."""
+    a, u = IDS["INI"], IDS["Unreal"]
+    olds, dir_ = (m.PROFILES_DIR, m._game_running, m._screen_now, m._plugged_now), Path(tempfile.mkdtemp())
+    m.PROFILES_DIR, m._game_running, m._screen_now, m._plugged_now = dir_, (lambda *_: False), (lambda: "own"), (lambda: False)
+    f, g, out = FILES["INI"], "calidad", {}
+    stores = [m._last_file(a), m._last_file(u), m.SESSIONS, m.TUNE_FILE, FILES["INI"], FILES["Unreal"], *(d / f"{i}.json" for i in (a, u) for d in (m.CAPTURES_DIR, m.OVERRIDES_DIR))]
+    was = {x: x.read_bytes() if x.exists() else None for x in stores}
+    levels = {"0": "Bajo", "1": "Medio", "2": "Alto", "3": "Ultra"}
+    names = [f"Video/{k}Quality" for k in ("Shadow", "Foliage", "Reflection", "Texture")]
+    spec = {**(m._load_profile(a) or {})["capture"], "format": "ini", "keys": [*names, "Video/ShadowQuality2"]}
+    body = "[Video]\nShadowQuality=3\nFoliageQuality=0\nReflectionQuality=3\nTextureQuality=2\nShadowQuality2=0\n"
+
+    def entry(k, v, label=None):
+        return {"file": spec["file"], "format": "ini", "key": k, "value": v, "label": label or k, "options": levels}
+
+    def ship(files, balanced=None, **extra):
+        (dir_ / f"{a}.json").write_text(json.dumps({"appid": a, "device": "rog_ally_x", "provenance": {"source": "bundled"}, "adapter_verified": True, "capture": spec, "presets": {
+            g: {"target_fps": 45, "tdp_w": 28, "files": files}, **({"equilibrado": {"target_fps": 60, "tdp_w": 25, "measured": {"fps": 60, "watts": 25}, "files": balanced}} if balanced else {})}, **extra}))
+
+    def reset(i=a, text=body):
+        for x in (m._last_file(i), m.CAPTURES_DIR / f"{i}.json", m.OVERRIDES_DIR / f"{i}.json"):
+            x.unlink(missing_ok=True)
+        forget(i)
+        m.SESSIONS.write_text("{}")
+        if text is not None:
+            FILES["INI"].write_text(text)
+        m._set_last(i, goal_key=g)
+
+    async def look(name, i=a, goal=g):
+        path = FILES["INI"] if i == a else FILES["Unreal"]
+        start = path.read_bytes()
+        reference = m._optimal_table(i, goal, False)
+        t, G = await p.get_optimal(i, goal), await p.get_game(i)
+        rows = [d for d in G["diffs"].get(goal) or [] if not d.get("manual")]
+        sets = set((m._get_last(i) or {}).get("game_sets") or [])
+        entries = [c for c in ((G["profile"]["presets"].get(goal) or {}).get("files") or []) if m._gkey(c) not in sets]
+        want = {m._gkey(c): c["value"] for c in entries}
+        same = [{(x["label"], x["yours_text"], x["optimal_text"], x["ok"]) for x in t["rows"]} == {(d["label"], d["now"], d["new"], not d["changed"]) for d in rows},
+                {k: v for x in t["rows"] for k, v in x["values"].items()} == want, path.read_bytes() == start]
+        r = await p.apply_graphics(i, goal, G["proposals"].get(goal))
+        text = path.read_text()
+        got = {m._gkey(c): m.GETTERS["ini"](m._read_raw(m._expand(c["file"], i)).replace("\r\n", "\n"), c["key"]) for c in entries}
+        # what each row promised, read back from the file and said with the menu's words here, not by whoever made the row
+        told = {x["label"]: x["optimal_text"] for x in t["rows"]}
+        read = {}
+        for c in entries:
+            v = got[m._gkey(c)]
+            read.setdefault(c["label"], []).append((c.get("options") or {}).get(str(v), v))
+        after = await p.get_optimal(i, goal)
+        out[name] = {"same": same, "applied": [r.get("ok"), t["can_apply"]], "wrote": bool(r.get("ok")) and all(m._same(got[k], v) for k, v in want.items()),
+                     "untouched_file": path.read_bytes() == start, "file": {k: m.GETTERS["ini"](text, k) for k in names} if i == a else None, "promised": {k: [told.get(k), list(dict.fromkeys(v))] for k, v in read.items()}, "shown_after": [[x["label"], x["yours_text"], x["optimal_text"]] for x in after["rows"]], "left_to_do": after["to_change"] if r.get("ok") else None, "rows": [[x["key"], x["yours_text"], x["optimal_text"], x["ok"]] for x in t["rows"]],
+                     "not_applied": [x["key"] for x in t["not_applied"]], "unknown": len(t["unknown"]),
+                     "reference": {x["key"]: str(x["optimal"]) for x in reference["rows"]}, "counts": [t["known"], t["to_change"], t["total"]]}
+    try:
+        two = [entry(names[0], "2"), entry(names[1], "2")]
+        reset()
+        ship(two)
+        await look("verified")
+        reset()
+        ship([entry(names[0], "2", "Sombras"), entry("Video/ShadowQuality2", "1", "Sombras")])
+        await look("one_label_two_values")
+        reset(text=body.replace("ShadowQuality=3", "ShadowQuality=2"))
+        ship([entry(names[0], "2", "Sombras"), entry("Video/ShadowQuality2", "2", "Sombras")])
+        await look("mirrors_apart")
+        reset()
+        ship(two, not_in_menu=[names[2]])
+        await look("hidden")
+        reset()
+        ship(two)
+        m.CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+        (m.CAPTURES_DIR / f"{a}.json").write_text(json.dumps({g: {"files": [entry(names[0], "0"), entry(names[3], "3")], "captured_at": "2026-12-01"}}))
+        await look("captured")
+        reset()
+        await p.set_override(a, g, names[0], "0")
+        await look("edited")
+        reset()
+        m._update_tune(a, g, lambda x: x.update(gfx={names[1]: "3", names[2]: "1"}, new=[names[1]], place=[m.device.detect()["id"], "own", None]))
+        await look("learned")
+        reset()
+        ship(two, [entry(names[0], "1"), entry(names[1], "0")])
+        await p.set_fps_target(a, 60)
+        await look("borrowed")
+        reset()
+        ship(two, adapter_verified=False)
+        await look("not_checked")
+        reset(text=body.replace("ReflectionQuality=3", "ReflectionQuality=High"))
+        ship(two)
+        await look("left_out")  # it could tell, and the profile doesn't write it
+        reset()
+        ship(two)
+        m._set_last(a, game_sets=[m._gkey(entry(names[1], "2"))])
+        await look("the_game_sets_it")
+        reset()
+        ship([entry(names[0], "1", "Sombras"), entry("Video/ShadowQuality2", "1", "Sombras")])
+        m._set_last(a, game_sets=[m._gkey(entry("Video/ShadowQuality2", "1"))])
+        await look("the_game_sets_one_of_two")
+        # one key in two files, each with its own value
+        second = f.with_name("second.ini")
+        second.write_text("[Video]\nShadowQuality=0\n")
+        reset()
+        ship([entry(names[0], "1", "Sombras"), {**entry(names[0], "2", "Sombras"), "file": str(spec["file"]).replace(f.name, second.name)}])
+        await look("two_files")
+        second.unlink()
+        reset(text=body + "DisableBlur=0\nMotionBlur=1\n")
+        yes = {"0": "No", "1": "Sí"}
+        ship([{**entry("Video/MotionBlur", "0", "Desenfoque"), "options": yes}, {**entry("Video/DisableBlur", "1", "Desenfoque"), "options": yes}])
+        await look("opposite_switches")
+        reset(text=body + "DisableBlur=0\nMotionBlur=1\n")
+        ship([{**entry("Video/DisableBlur", "1", "Desenfoque"), "options": yes}, {**entry("Video/MotionBlur", "0", "Desenfoque"), "options": yes}])
+        await look("opposite_switches_turned")
+        # how much is drawn as a fraction, a width with that label, and a size the game sets half of
+        for name, k, label, start, v in (("fraction", "ResolutionScale", "Resolución (escala)", "1.0", "0.67"), ("a_width", "ResolutionWidth", "Resolución interna", "1280", "1920")):
+            reset(text=body + f"{k}={start}\n")
+            ship([{**entry(f"Video/{k}", v, label), "options": {}}])
+            await look(name)
+        reset(text=body + "ResolutionWidth=1280\nResolutionHeight=720\n")
+        size = [{**entry(f"Video/Resolution{k}", v, "Resolución"), "options": {}} for k, v in (("Width", "1920"), ("Height", "1080"))]
+        ship(size)
+        m._set_last(a, game_sets=[m._gkey(size[1])])
+        await look("half_a_size")
+        # sizes: each width with its own height, whatever the others say
+        S = out["sizes"] = {}
+        gs, second = "Video/", f.with_name("second.ini")
+
+        async def sized(name, start, want, theirs=(), other=None):
+            """start, want: {key: value}. → [now, new, to do] as the preview and the answer say, [now, new] read from the file, what's left"""
+            reset(text=body + "".join(f"{k}={v}\n" for k, v in start.items()))
+            fs = [{**entry(gs + k, v, "Resolución"), "options": {}} for k, v in want.items()]
+            if other:
+                second.write_text("[Video]\n" + "".join(f"{k}={v}\n" for k, v in other[0].items()))
+                fs += [{**entry(gs + k, v, "Resolución"), "options": {}, "file": str(spec["file"]).replace(f.name, second.name)} for k, v in other[1].items()]
+            ship(fs)
+            m._set_last(a, game_sets=[m._gkey(x) for x in fs if x["key"][len(gs):] in theirs])
+            G, t = await p.get_game(a), await p.get_optimal(a, g)
+            row = next(d for d in G["diffs"][g] if d["label"] == "Resolución")
+            col = next(x for x in t["rows"] if x["label"] == "Resolución")
+            r_ = await p.apply_graphics(a, g, G["proposals"].get(g))
+            got = {k: m.GETTERS["ini"](f.read_text(), gs + k) for k in {**start, **want}}
+            if other:
+                got = [got, {k: m.GETTERS["ini"](second.read_text(), gs + k) for k in other[1]}]
+            after = await p.get_optimal(a, g)
+            S[name] = {"row": [row["now"], row["new"], row["changed"]], "same": [col["yours_text"], col["optimal_text"], not col["ok"]] == [row["now"], row["new"], row["changed"]],
+                       "ok": r_.get("ok"), "file": got, "after": [[x["yours_text"], x["ok"]] for x in after["rows"] if x["label"] == "Resolución"][0]}
+            second.unlink(missing_ok=True)
+        X, Y, LX, LY = "ResolutionSizeX", "ResolutionSizeY", "LastUserConfirmedResolutionSizeX", "LastUserConfirmedResolutionSizeY"
+        full = {X: "1920", Y: "1080", LX: "1920", LY: "1080"}
+        await sized("one_of_a_pair", {**full, LX: "1600"}, full)
+        await sized("turned", {X: "1080", Y: "1920"}, {X: "1920", Y: "1080"})
+        await sized("as_it_is", full, full)
+        await sized("crossed", {X: "1920", Y: "720", LX: "1280", LY: "1080"}, full)
+        await sized("only_the_width", {X: "1280", Y: "720"}, {X: "1920"})
+        await sized("not_there", {X: "1920"}, {X: "1920", Y: "1080"})
+        await sized("the_games_height", {X: "1280", Y: "720"}, {X: "1920", Y: "1080"}, theirs=(Y,))
+        await sized("the_games_pair", {**full, X: "1280", LX: "1600", LY: "900"}, full, theirs=(LX, LY))
+        await sized("all_the_games", {X: "1280", Y: "720"}, {X: "1920", Y: "1080"}, theirs=(X, Y))
+        await sized("no_axis", {"ResolutionIndex": "3"}, {"ResolutionIndex": "5"})
+        await sized("no_axis_besides", {X: "1920", Y: "1080", "ResolutionIndex": "3"}, {X: "1920", Y: "1080", "ResolutionIndex": "5"})
+        await sized("both_in_one", {"ScreenResolution": "1280x720"}, {"ScreenResolution": "1920x1080"})
+        await sized("two_files", {X: "1920", Y: "1080"}, {X: "1920", Y: "1080"}, other=({X: "1280", Y: "720"}, {X: "1920", Y: "1080"}))
+        def pairs(fmt, *keys):
+            it = [({"file": "x", "format": fmt, "key": k, "value": v}, v) for k, v in keys]
+            return m._sizes_text(it, [])[0]
+        S["names"] = [pairs("reg", ("Software\\Heights\\Game|Screenmanager Resolution Width_h182942802", "1280"), ("Software\\Heights\\Game|Screenmanager Resolution Height_h2627697771", "720")),
+                      pairs("reg", ("Software\\A|ScreenWidth", "1920"), ("Software\\A|ScreenHeight", "1080"), ("Software\\B|ScreenWidth", "1280"), ("Software\\B|ScreenHeight", "720")),
+                      pairs("vdf", ("setting.defaultresheight", "1080"), ("setting.defaultres", "1920")), pairs("kv", ("res_w", "1920"), ("res_h", "1080")),
+                      pairs("kv", ("VerticalResolution", "1080"), ("HorizontalResolution", "1920")), pairs("json", ("video.resolution.width", "1920"), ("video.resolution.height", "1080")),
+                      pairs("json", ("a.width", "1920"), ("b.height", "1080")), pairs("kv", ("ResolutionPreset", "7"))]
+        # automatic: no profile, words in an INI and a JSON's, and Unreal's groups said twice
+        (dir_ / f"{a}.json").unlink()
+        reset(text=TEXT)
+        await look("automatic")
+        FILES["Unreal"].write_text(was[FILES["Unreal"]].decode())
+        reset(u, None)
+        await look("unreal", u)
+        FILES["Unreal"].write_text(was[FILES["Unreal"]].decode() + "sg.ResolutionQuality=25\n")
+        reset(u, None)
+        out["unreal_before"] = [m._optimized_preset(u, g)[0]]
+        r_ = await p.apply_graphics(u, g)
+        text = FILES["Unreal"].read_text()
+        FILES["Unreal"].write_text(re.sub(r"sg\.ResolutionQuality=\d+", "sg.ResolutionQuality=25", text))
+        out["unreal_before"].append(m._optimized_preset(u, g)[0])  # everything as proposed but how much is drawn
+        await look("unreal_share", u)
+        out["unreal_before"].append(m._optimized_preset(u, g)[0])
+        text = FILES["Unreal"].read_text()
+        FILES["Unreal"].write_text(re.sub(r"sg\.ResolutionQuality=\d+", "sg.ResolutionQuality=0", text))
+        out["unreal_before"].append(m._optimized_preset(u, g)[0])  # Unreal's "not set" is all of it
+    finally:
+        m.PROFILES_DIR, m._game_running, m._screen_now, m._plugged_now = olds
+        shutil.rmtree(dir_)
+        for x, raw in was.items():
+            x.unlink(missing_ok=True) if raw is None else x.write_bytes(raw)
+    return out
+
+
 async def graphics_flow(p, a, f, spec, files, profile):
     """Asked for the FPS a lighter priority was measured at: what's shown, asked for and written, and what has to stay as it is.
     And four files that say each a thing of frame generation."""
@@ -4685,11 +4882,11 @@ async def graphics_flow(p, a, f, spec, files, profile):
         m._game_running = lambda *_: False
         out["called_off"] = [waits, m._get_last(a).get("gfx_from"), m._get_last(a).get("gfx_for")]
         # what Balanced may be raised to is Quality's own, not what Quality starts from
-        def column(*k):
-            return {r_["key"]: str(r_["optimal"]) for r_ in m._optimal_table(a, g, False, *k)["rows"]}
-        top, starts = column(True), column()
+        def column():
+            return {r_["key"]: str(r_["optimal"]) for r_ in m._optimal_table(a, g, False)["rows"]}
+        top, starts = column(), {r_["key"]: str(r_["optimal"]) for r_ in m._effective_table(a, g)["rows"]}
         await p.set_fps_target(a, 45)
-        out["ceiling"] = [top == column(), starts == top]
+        out["ceiling"] = [top == column(), {k: starts[k] for k in top if k in starts} == top]
         reset(fps_target=60)
         m._update_tune(a, g, lambda x: x.update(gfx={"Video/ShadowQuality": "0"}, place=[m.device.detect()["id"], "own", None]), 60)
         S["learned"] = would()
@@ -4757,7 +4954,7 @@ async def graphics_flow(p, a, f, spec, files, profile):
             wrote = {k: m.GETTERS["ini"](f.read_text(), k) for k in spec["keys"]}
             asked = {c["key"]: str(c["value"]) for c in pr["files"]}
             return {"asked": would(), "keys": sorted(k for k in asked if "Frame" in k), "text": (pr.get("settings") or {}).get("TextureQuality"), "power": [x["power"]["value"], x["power"]["confidence"]], "why": lines, "ok": r_.get("ok"),
-                    "same": all(str(wrote[k]) == v for k, v in asked.items() if k in wrote) and (not lines or all(asked.get(k, v) == v for k, v in table.items())),
+                    "same": all(str(wrote[k]) == v for k, v in asked.items() if k in wrote) and all(asked.get(k) == v for k, v in table.items()),
                     "file": has() + [m._fg_now(a)], "after": m._game_eval(a, "steamos-manager", False)["config"]["graphics"]["matches"]}
         low = base.replace("TextureQuality=2", "TextureQuality=0")
         X = out["raises"] = {"textures": await raised(low)}
@@ -5107,6 +5304,8 @@ async def run():
     await between("block05")
     res["graphics_start"] = await graphics_start(p, FILES)
     await between("graphics_start")
+    res["effective_column"] = await effective_column(p, FILES)
+    await between("effective_column")
     res["trial_flow"] = await trial_flow(p)
     await between("trial_flow")
     res["blocked"], res["stray"] = sorted(set(BLOCKED)), STRAY

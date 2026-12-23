@@ -1640,6 +1640,75 @@ def _is_res_label(label: str) -> bool:
     return label.startswith("Resolución") and not label.startswith("Resolución de")
 
 
+def _is_render_scale(f: dict, label: str) -> bool:
+    """A resolution entry that's a share of it (Unreal's sg.ResolutionQuality, a render scale), not a width, a height nor a flag."""
+    name = re.sub(r"[\s_\-.]", "", autoprofile._base_name(f.get("format") or "", str(f["key"])) or str(f["key"])).lower()
+    n = autoprofile.Val(f.get("value")).num
+    return (n is None or n < 360) and ("interna" in label or n is not None and bool(autoprofile.SCALE_KEY.search(name) or "resolutionquality" in name))
+
+
+def _axis(f: dict) -> tuple:
+    """("x" | "y" | None, what it's the width or the height of): two keys of one place that only differ in that are one size. None: its
+    name doesn't say. Unity's names carry a hash of their own, and the registry's a path: neither is part of the name."""
+    fmt, key = f.get("format") or "", str(f["key"])
+    own = (autoprofile._base_name(fmt, key) if fmt == "reg" else "") or discovery.key_name(fmt, key)
+    name = re.sub(r"[\s_\-.]", "", re.sub(r"_h\d+$", "", own)).lower()
+    place = (f.get("file"), key.rpartition("|" if fmt == "reg" else "/")[0] if fmt in ("ini", "reg") else "")
+    m = re.search(r"width|height|horizontal|vertical", name) or re.search(r"(?<=size)[xy]$|(?<=resolution)[xy]$|(?<=res)[xywh]$", name)
+    if m:
+        return "x" if m[0] in ("width", "horizontal", "x", "w") else "y", (*place, name[:m.start()] + "#" + name[m.end():])
+    return ("x", (*place, "defaultres#")) if name.endswith("defaultres") else (None, name)  # Valve's: its height is defaultresheight
+
+
+def _sizes_text(items: list, aside: list) -> tuple:
+    """(now, new) of a resolution row, from [(entry, the file's value)]: "1920×1080", each size once. Half a size that isn't written
+    but is known (aside: the game sets it) stays as it is on both sides; one nobody says is "—", never taken from another. What isn't
+    known to be a width nor a height is said by its name."""
+    def said(v):
+        n = autoprofile.Val(v).num if v is not None else None
+        return "—" if v is None else f"{n:g}" if n is not None else str(v).strip('"')
+    sizes, rest = {}, ([], [])
+    for f, now, new in [*((f, n, f["value"]) for f, n in items), *((f, n, n) for f, n in aside)]:
+        axis, of = _axis(f)
+        if axis:
+            while axis in sizes.get(of, {}):
+                of = (of, "again")  # said twice: neither is lost, nor lends its other half
+            sizes.setdefault(of, {}).setdefault(axis, (now, new, any(f is x for x, _ in items)))
+        elif any(f is x for x, _ in items):
+            whole = re.fullmatch(r"\s*(\d+)\s*[x×*,]\s*(\d+)\s*", said(new))
+            for out, v in zip(rest, (now, new)):
+                m = re.fullmatch(r"\s*(\d+)\s*[x×*,]\s*(\d+)\s*", said(v))
+                out.append(f"{m[1]}×{m[2]}" if m else said(v) if whole else f"{discovery.key_name(f.get('format') or '', str(f['key']))}: {said(v)}")
+    texts = ([], [])
+    for pair in sizes.values():
+        if not any(x[2] for x in pair.values()):
+            continue  # the game's, whole
+        for i, out in enumerate(texts):
+            x, y = (said(pair[a][i]) if a in pair else "—" for a in "xy")
+            out.append("—" if x == y == "—" else f"{x}×{y}")
+    return tuple(" / ".join(dict.fromkeys([*a, *b])) for a, b in zip(texts, rest))
+
+
+def _share_text(f: dict, v, among: list) -> str:
+    """How much is drawn, as a percentage: said as one, or as a fraction (0.67, when any of its row's is). A small whole number may be
+    a menu's position: as it is."""
+    n = autoprofile.Val(v).num
+    if n is None or str(v).strip('"') in (f.get("options") or {}):
+        return _value_text(f, v)
+    if n <= 1 and any((x := autoprofile.Val(w).num) is not None and 0 < x < 1 for w in among):
+        n *= 100
+    elif n < 10:
+        return f"{n:g}"
+    return f"{round(n, 1):g} %"
+
+
+def _opposite(f: dict, v, g: dict, w) -> bool:
+    """Two switches that say the same with opposite values: DisableBlur=1 and MotionBlur=0."""
+    a, b = optimal._num(v), optimal._num(w)
+    names = [optimal.is_reversed(str(x["key"]).rpartition("/")[2]) for x in (f, g)]
+    return a in (0, 1) and b in (0, 1) and a != b and names[0] != names[1]
+
+
 def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
     """Per setting: current in-game value → profile value (like the GeForce Now view). ai: the keys whose value
     the AI proposed; a row made of them is marked (the player's own captured settings never are)."""
@@ -1659,33 +1728,52 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
             now = None
         label = f.get("setting") or f.get("label") or f["key"]
         if _is_res_label(label):
-            label = "Resolución"
+            # how much of it is drawn is another setting, with its own row: a percentage is no width nor height
+            label = "Resolución interna" if _is_render_scale(f, label) else "Resolución"
+            f = {**f, "label": label}
+            if str(f["key"]).endswith("sg.ResolutionQuality") and (n := autoprofile.Val(now).num if now is not None else None) is not None and n <= 10:
+                now = 100  # Unreal's "not set": all of it (engines.fit_current)
         groups.setdefault(label, []).append((f, now))
     rows = []
     for label, items in groups.items():
+        # what the game sets by itself isn't written: it says nothing of the row, unless there's nothing else in it
+        theirs = all(f["_gk"] in game_sets for f, _ in items)
+        aside = [] if theirs else [x for x in items if x[0]["_gk"] in game_sets]
+        items = items if theirs else [x for x in items if x[0]["_gk"] not in game_sets]
         if label == "Resolución":
-            def wh(vals):
-                nums = [autoprofile.Val(v).num for v in vals]
-                nums = [int(n) for n in nums if n is not None and n >= 360]
-                return f"{max(nums)}×{min(nums)}" if len(nums) >= 2 else None
-            now_t, new_t = wh([n for _, n in items]), wh([f["value"] for f, _ in items])
-            changed = now_t != new_t
-        else:
-            f0, now0 = items[0]
-            now_t = _value_text(f0, now0) if now0 is not None else None
-            new_t = _value_text(f0, f0["value"])
+            # each width with its own height, by the key they share; compared one by one, like any other
+            now_t, new_t = _sizes_text(items, aside)
             changed = any(n is None or not _same(n, f["value"]) for f, n in items)
-        if all(f["_gk"] in game_sets for f, _ in items):
-            rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True})
+        else:
+            def said(vals):
+                """One text for a row of several keys: the value they share, or each one in turn when they aren't the same."""
+                out = []
+                for f, v in vals:
+                    twin = next((i for i, (h, w) in enumerate(out) if None not in (v, w) and _opposite(f, v, h, w)), None)
+                    if twin is not None:  # said by the one that means what it says
+                        if optimal.is_reversed(str(out[twin][0]["key"]).rpartition("/")[2]):
+                            out[twin] = (f, v)
+                    elif not any(v is None and w is None or None not in (v, w) and _same_value(v, w) for _, w in out):
+                        out.append((f, v))
+                among = [x for f, n in items for x in (n, f["value"]) if x is not None]
+                texts = list(dict.fromkeys("—" if v is None else _share_text(f, v, among) if label == "Resolución interna" else _value_text(f, v) for f, v in out))
+                return " / ".join(texts) if texts != ["—"] else None
+            now_t, new_t = said([(f, n) for f, n in items]), said([(f, f["value"]) for f, _ in items])
+            changed = any(n is None or not _same(n, f["value"]) for f, n in items)
+        # (by file and key: one key may be in two files)
+        what = {"keys": list(dict.fromkeys(f["key"] for f, _ in items)), "values": {} if theirs else {f["_gk"]: f["value"] for f, _ in items}}
+        if theirs:
+            rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True, **what})
             continue
         rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed,
-                     "tuned": any(f.get("tuned_new") for f, _ in items),  # just learned from sessions
+                     **what, "tuned": any(f.get("tuned_new") for f, _ in items),  # just learned from sessions
                      "ai": bool(ai) and not pr.get("captured_at") and all(f["key"] in ai for f, _ in items)})
     # The game's own words for settings and values, when the profile has them (checked in its Spanish menu)
     names = ((_read_profile_file(appid) or {}).get("menu_names") or {}) if i18n.get_lang() == "es" else {}
     if names:
         for r in rows:
-            r["label"], r["now"], r["new"] = (names.get(r[k], r[k]) for k in ("label", "now", "new"))
+            r["label"] = names.get(r["label"], r["label"])
+            r["now"], r["new"] = (" / ".join(names.get(x, x) for x in ([r[k]] if r[k] in names else r[k].split(" / "))) for k in ("now", "new"))
     covered = set(groups) | {f.get("label") for f in pr.get("files") or []}
     for label, val in (pr.get("settings") or {}).items():
         if label not in covered and not _is_res_label(label):
@@ -3231,9 +3319,11 @@ def _backup_list(appid: int) -> list:
     return out
 
 
-def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = False) -> dict:
-    """get_optimal's table, with each row's scale under "scales" (learning moves settings along them). The
-    "Optimal" column includes what was learned from sessions (tune.json); rows it just changed carry "new"."""
+def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
+    """The reference: where each kind of setting should be for a priority (advisor/optimal.py), with its scale under "scales". Learning
+    moves settings along them, starting from what Optimize writes, and caps Balanced with Quality's. It isn't what's proposed: a
+    checked profile, a capture, an edit or another priority's graphics may say otherwise (_effective_table). It includes what was
+    learned from sessions (tune.json); rows it just changed carry "new"."""
     profile = _load_profile(appid) or {}
     spec = profile.get("capture")
     if not spec or spec.get("format") not in GETTERS:
@@ -3253,13 +3343,6 @@ def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = Fals
     all_names = names
     res = optimal.rows(names, scales, current, goal, skip=skip)
     gt = _tune_get(appid, goal) if learned else {}
-    like = (profile.get("presets") or {}).get(goal) or {}
-    if like.get("like") and not own:  # it starts from another priority's graphics: what's written is what's shown, and what learning moves
-        put = {f["key"]: f["value"] for f in like["files"]}
-        for r in res["rows"]:
-            if r["key"] in put:
-                v = put[r["key"]]
-                r.update(optimal=v, optimal_text=optimal.text(scales.get(r["key"]), v), ok=_same_value(v, current.get(r["key"])))
     for r in res["rows"]:
         if r["key"] in (gt.get("gfx") or {}):
             v = gt["gfx"][r["key"]]
@@ -3310,6 +3393,40 @@ def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = Fals
     return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
             "to_change": len([r for r in res["rows"] if not r["ok"]]), "tune": tune,
             "scales": {r["key"]: scales.get(r["key"]) for r in res["rows"]}}
+
+
+def _effective_table(appid: int, goal: str) -> dict:
+    """get_optimal's answer: the graphics Optimize would write for a priority, next to the game's. The same rows as the preview
+    (_diff_rows), because they come from the same entries. The reference only adds the kind of setting, the order, and what's left
+    alone: "untouched", that it can't read or tell which is better, and "not_applied", that it could tell and Optimize doesn't write
+    (the profile leaves it out, or there's no way to write it). "can_apply": Optimize can write them at all."""
+    ref = _optimal_table(appid, goal)
+    profile = _load_profile(appid) or {}
+    pr = (profile.get("presets") or {}).get(goal) or {}
+    scales = ref.pop("scales", None)
+    if not ref["ok"] and not pr.get("files"):
+        return ref
+    of = {k: x for x in ref["rows"] for k in (x["key"], *(x.get("also") or []))}
+    rows, put = [], set()
+    for d in _diff_rows(appid, pr):
+        if d.get("manual"):
+            continue
+        put.update(d["keys"])
+        kind = next((of[k] for k in d["keys"] if k in of), None)
+        rows.append({"key": d["keys"][0], **({"also": d["keys"][1:]} if d["keys"][1:] else {}), "label": d["label"], "category": kind and kind["category"],
+                     "yours_text": d["now"], "optimal_text": d["new"], "ok": not d["changed"], "optimal": next(iter(d["values"].values()), None), "values": d["values"],
+                     **({"new": True} if d.get("tuned") else {}), **({"game": True} if d.get("game") else {})})
+    order = {id(x): i for i, x in enumerate(ref["rows"])}
+    rows.sort(key=lambda x: min((order[id(of[k])] for k in (x["key"], *(x.get("also") or [])) if k in of), default=len(order)))
+    left = [{"key": x["key"], "label": x["label"], "category": x["category"], "yours_text": x["yours_text"]}
+            for x in ref["rows"] if not {x["key"], *(x.get("also") or [])} & put]
+    return {**ref, "ok": True, "goal": goal, "rows": rows, "not_applied": left, "known": len(rows), "total": len(rows) + len(left) + len(ref["unknown"]),
+            "to_change": sum(1 for x in rows if not x["ok"]), "can_apply": _writable(appid, profile, pr)}
+
+
+def _writable(appid: int, profile: dict, pr: dict) -> bool:
+    """Optimize can write this priority's graphics: somebody checked how, or the player captured them, and its files are there."""
+    return bool(pr.get("files") and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto")) and _files_there(appid, pr))
 
 
 _TUNE_LOCK = threading.Lock()
@@ -4779,8 +4896,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             gf["file_exists"] = _expand(spec["file"], appid).exists()
         except Exception:
             gf["file_exists"] = None
-        gf["writable"] = bool(pr.get("files") and (profile.get("adapter_verified") or pr.get("captured_at")
-                                                   or pr.get("engine_auto")) and _files_there(appid, pr))
+        gf["writable"] = _writable(appid, profile, pr)
         if gf["file_exists"] and pr.get("files") and not _files_there(appid, pr):
             gf["file_exists"] = False  # the goal writes another file, not there yet
         gf["template"] = bool(spec.get("template") and not profile.get("adapter_verified") and not _seen_in_use(spec))
@@ -5222,11 +5338,9 @@ class Plugin:
                 pass
 
     async def get_optimal(self, appid: int, goal: str = "bateria") -> dict:
-        """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most
-        expensive first, plus the settings SweetSpot doesn't know how to optimize yet. Read-only."""
-        res = await asyncio.to_thread(_optimal_table, appid, goal)
-        res.pop("scales", None)
-        return res
+        """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most expensive first: what
+        Optimize would write, plus what it leaves alone (_effective_table). Read-only."""
+        return await asyncio.to_thread(_effective_table, appid, goal)
 
 
     async def get_game(self, appid: int, fresh: bool = False) -> dict:
@@ -7743,7 +7857,7 @@ class Plugin:
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
-            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False, True)).get("rows") or []}
+            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False)).get("rows") or []}
             for r in rows:
                 if r["key"] in cal:
                     r["cap"] = not _below(scales.get(r["key"]), r["optimal"], cal[r["key"]])
