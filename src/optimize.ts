@@ -104,8 +104,15 @@ export async function runOptimize(d: Deps, p: Plan): Promise<Result[]> {
     return [...out, ...asked.filter((x) => x !== "graphics").map((part): Result => ({ part, state: "failed", reason: CHANGED }))];
   }
   const moved = (part: Part): Result => ({ part, state: "failed", reason: CHANGED });
-  if (asked.includes("power"))
-    out.push(!d.still() ? moved("power") : p.power ? await savePower(d.power, p.appid, p.power.watts, p.power.fps) : { part: "power", state: "unchanged" });
+  if (asked.includes("power")) {
+    if (!d.still()) out.push(moved("power"));
+    else if (!p.power) out.push({ part: "power", state: "unchanged" });
+    else {
+      const r = await savePower(d.power, p.appid, p.power.watts, p.power.fps);
+      // not there, and the player moved on while it was looked for: it was dropped for that, not refused
+      out.push(r.state === "failed" && !d.still() ? moved("power") : r);
+    }
+  }
   const rec: Record<string, { ok: boolean; reason?: string }> = {};
   if (asked.includes("fps_limit")) {
     if (p.fps == null) out.push({ part: "fps_limit", state: "unsupported" });

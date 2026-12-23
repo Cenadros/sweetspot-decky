@@ -131,6 +131,14 @@ await test("the player moves on while a part is being confirmed: what's left isn
   eq([c.log.some((x) => x.startsWith("fps")), c.rec], [false, [{ power: { ok: true } }]], "and it isn't something that broke");
 });
 
+await test("dropped because the player moved on isn't a failure of the power limit", async () => {
+  let on = true;
+  const c = con({ still: () => on, held: [{ watts: 15, fps: null }] });
+  c.deps.power.sleep = async () => { on = false; };
+  eq(states(await O.runOptimize(c.deps, plan({ parts: ["power", "fps_limit"] }))), { power: "failed:proposal_changed", fps_limit: "failed:proposal_changed" });
+  eq(c.rec, []);
+});
+
 await test("the FPS limit knows how the power went", async () => {
   const seen: any[] = [];
   for (const took of [true, "later", false] as const) {

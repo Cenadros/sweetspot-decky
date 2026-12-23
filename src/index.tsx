@@ -769,7 +769,8 @@ function Content() {
     setFpsDraft(fps);
     setBusy(true);
     try {
-      if (!(await setFpsTarget(appid, fps).catch(() => false))) {
+      // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
+      if (!(await setGameGoal(appid, preset).catch(() => false)) || !(await setFpsTarget(appid, fps).catch(() => false))) {
         toaster.toast({ title: "SweetSpot", body: t("common.error") });
         return; // the limits go with the target: without it, they stay as they were
       }

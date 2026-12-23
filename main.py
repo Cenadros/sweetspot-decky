@@ -442,6 +442,10 @@ def _steam_or_saved(appid: int, backend) -> int | None:
             return pend["watts"] or None
         st = last.get("steam") or {}
         return (st["watts"] or None) if "watts" in st else saved  # 0 there: Steam's limit switched off
+    if backend == "helper" and saved:
+        last = _get_last(appid) or {}
+        if last.get("native_asked") == int(saved) and last.get("native_written"):
+            return int(last["native_written"])  # what the console took of it (25 of 30 W, unplugged): that's what there is
     return saved
 
 
@@ -4960,14 +4964,18 @@ class Plugin:
         _set_last(appid, fps_cap=cap)
         if ses is not None and int(appid) >= STEAM_SHORTCUT_MIN:
             self._note_ctx(appid, fps_limit=cap or 0)  # a shortcut's limit isn't in Steam's profile
+        self._steam_want(int(appid), **self._fps_want(int(appid), cap))
+        return True
+
+    @staticmethod
+    def _fps_want(appid: int, cap: int | None) -> dict:
+        """What an FPS limit (None: none) means for Steam's profile."""
         dev = device.detect()
-        if dev.get("refresh_min") and (cap or (_get_last(appid) or {}).get("steam", {}).get("refresh")):
+        if dev.get("refresh_min") and (cap or ((_get_last(appid) or {}).get("steam") or {}).get("refresh")):
             # no variable refresh rate (Steam Deck): the screen runs at a whole multiple of the FPS target, so each
             # frame shows for the same time (47 → 47 Hz, 25 → 50 Hz); without a limit, back to its top
-            self._steam_want(int(appid), fps=cap or 0, refresh=_even_refresh(cap, dev) or dev["max_hz"])
-        else:
-            self._steam_want(int(appid), fps=cap or 0)
-        return True
+            return {"fps": cap or 0, "refresh": _even_refresh(cap, dev) or dev["max_hz"]}
+        return {"fps": cap or 0}
 
     async def set_goal(self, appid: int, fps, hours) -> bool:
         """What the user wants for this game: FPS and, optionally, battery hours."""
@@ -5765,6 +5773,8 @@ class Plugin:
             self._was_set(r, int(watts))
             try:
                 _set_last(int(appid), native_written=int(watts), native_asked=asked)  # what this game's limit was last written as
+                if int(watts) == asked:
+                    _op_set(int(appid), "power", None)  # whole at last: an earlier failure is over
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Power limit record {appid}: {e}")
         return ok
@@ -6059,7 +6069,8 @@ class Plugin:
             _set_last(appid, steam_pending=pend, limits_for={k: v for k, v in notes.items() if k not in out})
             if any(notes[k].get("off") for k in out):
                 # a removal was waiting when they were accepted: that's what's left to do
-                self._steam_want(appid, **{k: 0 for k in out if notes[k].get("off")})
+                back = {k for k in out if notes[k].get("off")}
+                self._steam_want(appid, **({"watts": 0} if "watts" in back else {}), **(self._fps_want(appid, None) if "fps" in back else {}))
             decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target")
         try:
             d = json.loads(PDC_PENDING.read_text())

@@ -2218,6 +2218,18 @@ async def block02(p, FILES):
         await p._on_start(a)
         p._sessions = {}
         out["removal"] = [off, sent[-1][1] if sent else None, m._get_last(a).get("fps_cap")]
+        await fresh()
+        dev = m.device.detect()
+        m._set_last(a, steam={"fps": 40, "watts": 10, **({"refresh": 40} if dev.get("refresh_min") else {})}, fps_cap=40)
+        m.NATIVE_TDP.write_text(json.dumps({str(a): 10}))
+        await p.set_fps_cap(a, None)
+        off = {k: v for k, v in m._get_last(a)["steam_pending"].items() if k != "req"}
+        await p.set_fps_cap(a, 30)
+        await goal(high)
+        sent.clear()
+        await p._on_start(a)
+        p._sessions = {}
+        out["removal_screen"] = [off, {k: v for k, v in (sent[-1][1] if sent else {}).items() if k != "req"}]
         # 5: graphics that won't be written any more don't wait: today's are offered
         await fresh()
         p._sessions = {a: {"fps": []}}
@@ -2262,6 +2274,15 @@ async def block02(p, FILES):
             await p.set_native_tdp(a, 30)
             st = await p.native_tdp_state(a)
             out["clamped"] = [st["held"], st["waiting"], p._limit_waits(a, "watts")]
+            await p.record_apply(a, {"power": {"ok": False, "reason": "not_taken"}})  # as the panel does
+            obs = {"power": {"backend": "helper", "writable": True, "recommended": 30, "current": st["watts"], "own": True}}
+            e1 = (await p.game_state(a, obs))
+            p._power_read = lambda: {"current": 15, "min": 7, "max": 30}  # plugged in: it all fits
+            await asyncio.to_thread(p._native_write, 30, a)
+            e2 = (await p.game_state(a, {"power": {**obs["power"], "current": 30}}))
+            out["clamped_state"] = [[st["watts"], {k: e["config"]["power"].get(k) for k in ("current", "matches", "applied")},
+                                     "power" in next((x["parts"] for x in e["state"]["actions"] if x["id"] == "optimize"), []), m._op_get(a) if e is e2 else None]
+                                    for e in (e1, e2)]
             p._sessions = {}
             await p.set_native_tdp(a, 20)
             out["clamped"] += [(await p.native_tdp_state(a))["waiting"]]

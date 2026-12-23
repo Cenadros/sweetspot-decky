@@ -1003,6 +1003,11 @@ def what_the_blind_review_of_block_02_found():
         eq(q["unreal"], [True, True, True, True], tag + ": 6, its window isn't the recommendation; a setting is")
         eq(q["late"], [False, False, False, None, None, True], tag + ": 7, and a removal is never late")
         eq(q["clamped"], [25, False, False, True], tag + ": 8")
+        eq(q["clamped_state"], [[25, {"current": 25, "matches": False, "applied": False}, True, None],
+                                [25, {"current": 30, "matches": True, "applied": True}, False, {}]],
+           tag + ": 25 of 30 W isn't what's recommended, and is offered again; whole, the failure is over")
+        back = {"fps": 0, "refresh": 60} if dev == "steam_deck_lcd" else {"fps": 0}
+        eq(q["removal_screen"], [back, back], tag + ": the screen's refresh rate goes back with the limit")
         eq((q["restart_same"], q["restart_other"]), ([True, None], [False, None]), tag + ": 10")
 
 
