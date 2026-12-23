@@ -1,23 +1,27 @@
 # Block 06 · Connecting what each setting is worth: design
 
-**Status: a design, with the owner's decisions in it. Nothing here is built.** It says how `gains.py` (#89, pure) would live with
-sessions and today's learning. What the player sees needs its own design, validated before any code.
+**Status: a design. Nothing here is built.** It says how `gains.py` (pure, in main) would live with sessions and today's learning. What
+the player sees needs its own design, validated before any code.
 
-## Decided by the owner (Dec 23)
+## Provisional design decisions (Dec 23)
+
+They hold for the simulation, and may change with what real sessions show.
 
 1. **The power stays fixed for the experiment, and isn't forced on the player.** If a limit or the context changes, the comparison is
    **paused**, what was measured is kept, and nothing is written over.
 2. **With Power Control there will be fewer comparable sessions.** It says why and what to do. The power is never inferred, and nobody
    has to install it.
-3. **A weak conclusion is only a hint, said as such, to play it again.** Never verified; by itself it doesn't spend margin, change the
-   recommendation nor count as an improvement.
+3. **A weak conclusion is only a hint, said as such, to play it again.** Never verified. It doesn't spend margin, change the
+   recommendation, count as an improvement, **nor put one candidate before another**.
 4. **What doesn't make up for it, or makes it worse, offers the last valid state**, with an explicit action and keeping what was edited
    later. Never by itself. More image with no measurable cost that keeps the target can be a benefit.
-5. **Real sessions wait for the owner's express permission, with them there**, and start by watching without applying anything. Until
-   then, only simulation.
-
-Accepted too: a random identity for each session, careful with reloads and older records; a fingerprint of every setting that matters,
-the one that changes and its mirrors included; one experiment in each game.
+5. **The place is optional.** A conclusion is strong only if the player confirmed the same scene **in every session of both sides**, and
+   everything else holds. It's never given to a session afterwards nor by default; without it, a hint.
+6. **An experiment always ends** (below), and **one that was only offered never holds learning back**.
+7. **Real sessions** need express permission and the player there, and start by watching without applying anything. Until then, only
+   simulation.
+8. A random identity for each session, careful with reloads and older records; a fingerprint of every setting that matters, the one that
+   changes and its mirrors included; one experiment in each game.
 
 ## What the code has today
 
@@ -39,8 +43,12 @@ the one that changes and its mirrors included; one experiment in each game.
 - **A reload of the plugin with the game open** isn't another session: if the same launch can be told (the console's boot and when the
   game started), it goes on under its `sid`, as another part of it. All the parts are one observation, and as something went unseen in
   between, none of them is evidence, not the first one either. If it can't be told, it gets a new `sid` and is marked as doubtful: neither counts together with the one before.
+- **A session whose identity is in doubt verifies nothing, and is never counted twice**: seen in parts, with its start unseen, or that
+  may be another one already there. It stays in the history as a measurement.
 - Two names for one session, or one name with two stories: nothing is concluded from any of them.
-- Data brought from another console brings its sessions with their `sid`; the context already tells them apart.
+- Data brought from another console brings its sessions with their `sid`, and the context tells known consoles apart. **`generic` doesn't
+  tell two unknown ones apart**: it's the name of all of them. A session on one is only taken for this console's if something else says
+  so (a random mark of this installation, noted with the session); if not, it's history and an estimate, never a reference.
 
 ## Reference and candidate
 
@@ -67,9 +75,10 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 ## Its life with today's learning
 
-- **One hand on the graphics.** With an experiment open, `_learn_from` goes on classifying sessions and recommends nothing new: neither
-  graphics nor watts. The player goes on doing what they want with both. `_check_session` is this same thing for the first step only, and
-  goes away once this is in. One already open when updating ends by its own rules.
+- **One hand on the graphics.** From when an experiment is **accepted** until it ends, `_learn_from` goes on classifying sessions and
+  recommends nothing new: neither graphics nor watts. The player goes on doing what they want with both. While it's only offered,
+  learning goes on as if it weren't there, and may change or withdraw the offer. `_check_session` is this same thing for the first step
+  only, and goes away once this is in. One already open when updating ends by its own rules.
 - **Who starts one**: the same two agreeing sessions as today (`gpu`: down; `spare`, in Balanced and Quality: up). `gains.propose`
   chooses the setting instead of the first of the cost order.
 - **What pauses it**: the power or FPS limit, priority, target, screen, resolution or charger being another. Its sessions are kept and it
@@ -86,11 +95,27 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 - Before that, `gains.after`, `gains.propose` and `gains.conclude` have to look at how sure a conclusion is, which they don't yet: a weak
   one is no reason to keep, to go back, to put a setting before another, nor to take that set for seen: it has to be playable again.
-- **It always ends.** Ordinary sessions have no scene, so by themselves they only give weak conclusions, and an experiment that waited for
-  a strong one would keep today's learning stopped for ever. See below what's proposed.
 - **Going back** is a button, for the keys of the experiment and no others. A key edited since keeps the player's value, and it's said.
   The last valid state is the reference's, as noted, never worked out again.
 - A session that's no evidence (short, changed half way, frame generation) neither counts nor drops it.
+
+### When it ends
+
+With a strong conclusion, when it's reached. Without one, at whichever comes first:
+
+- **three comparable sessions of each side**; or
+- **14 days with no comparable progress**, since it was accepted or since the last session that counted.
+
+| | |
+|---|---|
+| What's progress | a session that counts for one side: whole, comparable, not in doubt, and not one already counted. One thrown out isn't, though it's kept and says why |
+| While it's paused | the 14 days go on: a context that never comes back doesn't leave it open. Coming back isn't progress by itself; a session that counts is |
+| The clock going back | what's noted is the time gone by so far and the last date seen. A date before that one adds nothing and is the new one to count from: what went by isn't given back, and going back doesn't lengthen it for ever |
+| The clock jumping ahead, or weeks away | they count as they come. A wrong clock may end it early, and that costs nothing: nothing is written, the hint stays and it may be tried again. The other way round, learning would stay stopped |
+
+When it ends without a strong conclusion: learning goes on as it was before it was accepted, **nothing is written by itself**, the hint is
+kept as a hint, and if the change is applied, going back to the last valid state is offered, without touching what was edited since. It may
+be tried again when the player asks for it.
 
 ### With Power Control
 
@@ -117,22 +142,24 @@ starts, goes back or is kept by itself. Closing the plugin half way leaves it as
    `learn.decide` does. Nothing shown nor moved.
 3. **The screens**, designed and validated.
 4. **Connected**, with one hand on the graphics, on made-up games.
-5. **Real sessions**, only with the owner's express permission and with them there: first watching, without applying anything; then one
+5. **Real sessions**, only with express permission and the player there: first watching, without applying anything; then one
    experiment, step by step. This is where the thresholds are looked at, in block 09.
 
-## Still to be decided by the owner
+## The place
 
-1. **How a conclusion gets to be strong.** It takes the same scene in all its sessions, told by the player. Proposed: when accepting the
-   experiment it says so and lets them name a place ("the harbour, same route") or go on without one; with a name, each session is asked
-   whether it was played there. Without it, only hints. Its screens are for the design.
-2. **When it ends without one.** Proposed: with 3 sessions of each side, or 14 days without playing, it ends as a hint, nothing changes, and
-   today's learning goes on as it was. The hint may be tried again when the player asks for it, not by itself.
+When accepting, the player may name one ("the harbour, same route") or go on without it. With one, after each session they're asked
+whether it was played there: yes, no or no answer, and only yes counts. The name of the experiment is no answer, nor is the one of the
+session before. The reference's sessions from before it was named have none, and aren't given it: with a place, **both sides are
+played from then on**, the reference first and the change applied afterwards, and the three of each side are counted from there. One
+session not confirmed is enough for it to end as a hint. Without a place, the reference's sessions from before count. Its screens are for
+the design.
 
 ## Tests it needs
 
 On made-up games through the backend: shadows and reflections from the first offer to the third session; the plugin stopped and
 reloaded at each state; the clock going back; a session saved twice; the history letting go of the reference; every way of pausing and
-dropping it; going back with one of its keys edited since; a weak conclusion changing nothing, and ending; learning
-going on afterwards; an edit or a capture half way; a setting
-said in two places; a shortcut changing hands; data from before, with an experiment of `_check_session` open; going back to an earlier
-version and coming again.
+dropping it; an offer nobody accepts, with learning going on; the 14 days with pauses, thrown out sessions, a clock that goes back or
+jumps, and the console off; the place confirmed in some sessions and not in others; going back with one of its keys edited since; a
+weak conclusion changing nothing, and ending; learning going on afterwards; an edit or a capture half way; a setting said in two
+places; a shortcut changing hands; data from before, with an experiment of `_check_session` open; going back to an earlier version and
+coming again.
