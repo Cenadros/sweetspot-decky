@@ -94,6 +94,9 @@ def a_session_in_parts_proves_nothing():
     old = {k: v for k, v in other.items() if k != "id"}
     eq(I.proving([old, other, first, second]), [1], "saved twice: once, and the one that says more")
     eq(I.proving([row(id=I.opened(None, None, True, t))]), [])
+    eq(I.proving([other, {**other, "at": "2026-12-23 15:00", "fps": 40}]), [], "one name, two stories: neither")
+    eq(I.proving([other, {**other, "fps": 60.2}, first]), [2])
+    eq(len(I.proving([{k: v for k, v in other.items() if k != "low"}, other])), 1, "one that only says less is the same story")
 
 
 @test
@@ -148,6 +151,10 @@ def any_setting_that_matters_makes_it_another():
     eq(I.compared(ref, of(more=[{"file": "a.ini", "key": "Audio/Enabled", "name": "Audio/Enabled", "value": "1"}]))[0], "same", "its section says it")
     big = [("1048576", "1048580"), ("2147483648", "2147480000"), ("0.1234567", "0.1234568")]
     eq([I.compared(of({"Video/ShadowQuality": x}), of({"Video/ShadowQuality": y}))[0] for x, y in big], ["other"] * 3, "to the last figure")
+    pairs = [("1_0", "10", False), ("1" * 30, "1" * 29 + "2", False), ("-0.0", "0", True), ("0", "0.00", True), ("100", "1e2", True), ("1.50", "1.5", True), ("100", "1", False), ("10", "100", False)]
+    eq([I._means(x) == I._means(y) for x, y, _ in pairs], [w for *_, w in pairs])
+    lost = [{"file": "a.ini", "key": "Other/Odd", "name": "Other/Odd", "value": v} for v in (None, "None")]
+    eq([I.compared(of(more=[lost[i]]), of(more=[lost[j]]))[0] for i, j in ((0, 0), (0, 1), (1, 1))], [None, None, "same"], "what nobody knows and can't be read either")
     for x in ("inf", "1e999", "nan", "-Infinity", "1e-999"):
         eq(I.compared(of({"Video/ShadowQuality": x}), of({"Video/ShadowQuality": x}))[0], "same", x)
     eq(I.compared(ref, of({"Video/ShadowQuality": 3})), ("same", []), "by what it says")
@@ -228,6 +235,9 @@ def names_that_matter():
     eq([n for n in yes.split() if not I.matters(n)], [])
     eq([n for n in no.split() if I.matters(n) is not False], [])
     eq([I.matters(n) for n in ("Tweak", "Other/Enabled")], [None, None])
+    both = "FogVolumeEnabled KeyLightShadows PowerSaveMode BatterySave ColorPrecision ColorDepth FogVolumeQuality LightVolumeResolution VolumeTextureQuality LastProbeUpdate"
+    eq([n for n in both.split() if I.matters(n) is False], [], "words of two things: never told to have nothing to do")
+    eq([I.compared(*(of(more=[{"file": "a.ini", "key": n, "name": n, "value": v}]) for v in "30"))[0] for n in both.split()].count("same"), 0)
 
 
 @test

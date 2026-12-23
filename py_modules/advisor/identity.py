@@ -26,6 +26,8 @@ ELSE = {"volume", "audio", "sound", "music", "voice", "speech", "speaker", "lang
         "bindings", "controller", "gamepad", "vibration", "rumble", "hud", "ui", "crosshair", "tutorial", "save", "slot", "score", "played", "playtime", "launches",
         "timestamp", "account", "benchmark", "difficulty", "chat"}
 # these only when nothing else in the name is of the image: LastUserConfirmedResolutionSizeX, PlayerShadowQuality
+IMAGE = {"fog", "light", "lights", "lighting", "shadow", "shadows", "texture", "textures", "quality", "resolution", "render", "rendering", "shader", "shading", "volumetric", "cloud",
+         "clouds", "reflection", "reflections", "effect", "effects", "depth", "precision", "format", "power", "battery", "detail", "lod", "graphics", "probe", "buffer"}
 MAYBE = {"input", "player", "name", "path", "monitor", "adapter", "color", "colour", "invert", "version", "pos", "position", "last"}
 
 
@@ -88,12 +90,21 @@ def observations(rows: list) -> list:
     return sorted((g[0] for g in groups), key=lambda g: g[0])
 
 
+# what a session says of how it went and what it was played with
+SAID = ("at", "min", "fps", "low", "w", "temp", "target", "goal", "build", "mixed", "varied", "trial", "ctx0", "ctx1", "perf")
+
+
+def _contradict(recs: list) -> bool:
+    """Records of one session that say two things of it. One that says less isn't another story."""
+    return any(len({json.dumps(r[k], sort_keys=True, default=str) for r in recs if r.get(k) is not None}) > 1 for k in SAID)
+
+
 def proving(rows: list) -> list:
     """The records that may prove something, one of each session: [index]. A session seen in parts proves nothing, not by its first one
-    either. Of one saved twice, the one that says more."""
+    either, nor one name with two stories. Of one saved twice, the one that says more."""
     out = []
     for g in observations(rows):
-        if all(whole(rows[n]) for n in g):
+        if all(whole(rows[n]) for n in g) and not _contradict([rows[n] for n in g]):
             out.append(max(g, key=lambda n: (sum(v is not None for v in rows[n].values()), -n)))
     return sorted(out)
 
@@ -114,12 +125,14 @@ def matters(name: str) -> bool | None:
     ws = set(re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", own).lower()))
     if rendering.is_upscaler(own) or rendering.about(name)[1]:
         return True  # (its version is what it is)
-    if ws & ELSE or re.search(r"window_?(pos|left|top)", own, re.I):
+    if re.search(r"window_?(pos|left|top)", own, re.I) or ws & ELSE and (not ws & IMAGE or own.lower().endswith("volume")):
         return False
+    if ws & ELSE:
+        return None  # both: a fog volume, a key light, saving power. Nobody knows, and it isn't said it has nothing to do
     if COSTS.search(own) or SIZE.search(own) or discovery.is_gfx(own) or optimal.category(own) and not discovery.NOT_GFX.search(own):
         return True
     if ws & MAYBE:
-        return False
+        return None if ws & IMAGE else False
     section = set(re.findall(r"[a-z]+", str(name).rpartition("/")[0].lower()))
     return False if section & ELSE else None
 
@@ -128,10 +141,13 @@ def _means(v) -> str:
     """A value by what it says: 2, "2" and 2.0 are the same, and so are "High" and "high". To its last figure."""
     s = optimal._norm(v).lower()
     try:
-        n = None if isinstance(v, bool) else Decimal(s)
+        n = None if isinstance(v, bool) or "_" in s else Decimal(s)
     except InvalidOperation:
         n = None
-    return f"n:{n.normalize():f}" if n is not None and n.is_finite() and abs(n.adjusted()) < 40 else f"s:{s}"
+    if n is None or not n.is_finite() or abs(n.adjusted()) > 40:
+        return f"s:{s}"
+    n = f"{abs(n):f}" if n == 0 else f"{n:f}"
+    return "n:" + (n.rstrip("0").rstrip(".") if "." in n else n)
 
 
 def _short(*x) -> str:
@@ -143,7 +159,7 @@ def graphics(rows: list, change=(), mirrors: dict | None = None) -> dict:
     "game": the game sets it by itself}], every setting its files have, as many times as they say it. change: the keys being tried, that
     count though their name says nothing. mirrors: {key: [keys that say the same setting]}.
     → {"v", "print" (None: it can't be told), "marks": {setting: value} in short hashes, "loose": one hash of what may matter and nobody
-    knows by its name, "game": [settings it sets itself], "why": None | "nothing" | "unread" | "twice" | "split"}. twice: one key with two
+    knows by its name (None: one of them can't be read), "game": [settings it sets itself], "why": None | "nothing" | "unread" | "twice" | "split"}. twice: one key with two
     values; split: two places of one setting, in one file, that don't agree."""
     change, group = set(change), {}
     for k, also in (mirrors or {}).items():
@@ -157,7 +173,7 @@ def graphics(rows: list, change=(), mirrors: dict | None = None) -> dict:
     for r in rows:
         if r["key"] not in keep:
             if known[r["key"]] is None and not r.get("game"):
-                loose.append([str(r.get("file")), r["key"], _means(r.get("value"))])
+                loose.append([str(r.get("file")), r["key"], None if r.get("value") is None else _means(r["value"])])
             continue
         me = _short("key", r.get("file"), r["key"])
         if r.get("game"):
@@ -178,7 +194,7 @@ def graphics(rows: list, change=(), mirrors: dict | None = None) -> dict:
     if not marks:
         why = why or "nothing"
     return {"v": V, "print": None if why else hashlib.sha256(json.dumps(sorted(marks.items())).encode()).hexdigest()[:16], "marks": marks,
-            "loose": _short("loose", json.dumps(sorted(loose))), "game": sorted(game), "why": why}
+            "loose": None if any(v is None for _, _, v in loose) else _short("loose", json.dumps(sorted(loose))), "game": sorted(game), "why": why}
 
 
 def compared(a: dict | None, b: dict | None) -> tuple:
@@ -188,7 +204,7 @@ def compared(a: dict | None, b: dict | None) -> tuple:
         return None, []
     if set(a["marks"]) != set(b["marks"]) or a.get("game") != b.get("game"):
         return None, sorted(set(a["marks"]) ^ set(b["marks"]))
-    if a.get("loose") != b.get("loose"):
+    if a.get("loose") is None or a["loose"] != b.get("loose"):
         return None, []
     diff = sorted(k for k in a["marks"] if a["marks"][k] != b["marks"][k])
     return ("other" if diff else "same"), diff
