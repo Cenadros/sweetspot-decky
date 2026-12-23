@@ -81,7 +81,24 @@ of an earlier version, that didn't note any of this. A copy from before `where` 
 them the copy is kept.
 
 **What's left**: for an instant between the last look and the removal of a file an operation had created, a folder put behind a link would take it to
-another's with that very name. A folder renamed while its temporary file was in it keeps that file (`.name.sweetspot-tmp`).
+another's with that very name. A folder renamed while its temporary file was in it keeps that file.
+
+## The temporary files
+
+A file's new contents are written next to it first, and take its place whole. The name was always the same (`.name.sweetspot-tmp`), opened without
+looking and removed by it: one of somebody else's by that name was taken as the settings, and with a link there, **what it led to was written
+and the settings became the link**. Reproduced, made up, with Optimize saying it went well.
+
+- **Made with no name** (`O_TMPFILE`), noted in the journal, written, and only then given one that nobody has, of that operation's own. Where the disk
+  can't, it's made with such a name only if nothing has it. Nothing there is ever opened, followed nor written over: it's refused (`write_failed`) and undone.
+- **Known by what it is, never by its name** (`filesafe._is_own`): its drive, its inode and when it last changed by the disk's own word. The inode alone
+  isn't enough, for the next file made may be given it. If the console went off before the last of them was noted, it has to hold exactly what was to be written.
+- **Looked at again** before it takes a file's place and before it's removed, by Optimize, Restore, a rollback, a recovery, a journal that's set aside
+  (`sweep`) and learning the presets, that notes it with the original it keeps.
+- **What isn't noted stays**: those of earlier versions, whose journals said nothing of them, and one left half written where the disk makes
+  no nameless files. They're hidden and small, and nothing reads them.
+
+The ones in SweetSpot's own folder (its records, copies and journals) go on as they were: nobody else writes there.
 
 ## Unreal's second place for its quality groups
 

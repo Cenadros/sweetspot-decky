@@ -825,12 +825,13 @@ def _fail_on(target: Path, kind: str):
             raise OSError(5, "simulated copy error")
         return orig["copy2"](src, dst)
 
-    def write_bytes(path, data):
-        if kind == "write" and Path(path) == m.filesafe.tmp_of(target):
+    def write_bytes(path, data, fd=None):
+        its = Path(path).parent == target.parent and Path(path).name.startswith(f".{target.name}.")
+        if kind == "write" and its:
             raise OSError(5, "simulated write error")
-        if kind == "full" and Path(path) == m.filesafe.tmp_of(target):
+        if kind == "full" and its:
             raise OSError(28, "No space left on device")
-        return orig["write_bytes"](path, data)
+        return orig["write_bytes"](path, data, fd)
 
     def disk_usage(path):
         if kind == "no_space":
@@ -1153,7 +1154,7 @@ async def lifecycle(p):
 
     stops = {
         "after_copy": lambda: at(fs, "_write_journal"),
-        "after_journal": lambda: at(fs, "_stage"),
+        "after_journal": lambda: at(fs.Temps, "make"),
         "after_files": lambda: at(fs, "promote"),
         "after_confirmed": lambda: journal_unlink_stops(),
     }

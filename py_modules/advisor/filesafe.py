@@ -7,7 +7,8 @@ One operation (an Optimize, a restore) changes one or more files:
    a provisional copy, never listed (never a Restore target) until promote() confirms it, when the operation
    succeeded or when it must stay so Restore can go back to it. If the copy fails its folder goes and nothing is
    written.
-3. commit(): every new file is written next to its target first (".name.sweetspot-tmp"), then each target is
+3. commit(): every new file is written next to its target first (Temps: a name of this operation's own, made only if nothing has it,
+   and known afterwards by its inode and never by its name), then each target is
    replaced. A journal records the operation until it ends, with a fingerprint of each file's old and new contents.
    If a replacement fails, the files already replaced are put back from the copy (rolled back). An operation
    interrupted halfway (the plugin or the console stopped) leaves its journal: recover() puts back only the files that
@@ -29,7 +30,9 @@ import errno
 import hashlib
 import json
 import os
+import secrets
 import shutil
+import stat
 from pathlib import Path
 
 MARGIN = 1 << 20  # free space kept beyond the new files themselves
@@ -71,8 +74,9 @@ class IO:
     disk_usage = staticmethod(shutil.disk_usage)
 
     @staticmethod
-    def write_bytes(path: Path, data: bytes):
-        with open(path, "wb") as f:
+    def write_bytes(path: Path, data: bytes, fd: int | None = None):
+        """fd: path, already open (a temporary file just made)."""
+        with open(path if fd is None else fd, "wb", closefd=fd is None) as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
@@ -86,8 +90,125 @@ def _code(e: OSError, default: str) -> str:
     return default
 
 
-def tmp_of(path: Path) -> Path:
-    return path.with_name(f".{path.name}.sweetspot-tmp")
+TMP_END = ".sweetspot-tmp"
+
+
+def _is_own(path, ident) -> bool:
+    """That name is the very file that was made. ident: [its drive, its inode, when it last changed by the disk's own word (None: it was cut short before
+    that was noted), the fingerprint of what was to be written in it]. The inode alone isn't enough: a disk gives that of what's deleted to the next
+    file made. Without its change, it has to hold exactly that as well. A link never is."""
+    try:
+        st = os.lstat(path)
+        dev, ino, changed, holds = ident
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (dev, ino):
+            return False
+        return st.st_ctime_ns == changed if changed is not None else _digest(path) == holds
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _idents(own) -> dict:
+    """What a journal says of its temporary files, if it's as it's written: {} otherwise, and nothing is taken for its own."""
+    ok = isinstance(own, dict) and all(isinstance(v, list) and len(v) == 4 and all(type(n) is int for n in v[:2]) and (v[2] is None or type(v[2]) is int) and isinstance(v[3], str) for v in own.values())
+    return own if ok else {}
+
+
+def sweep(own):
+    """The temporary files an operation cut short left: {name: ident}, as it noted them. Whatever else has that name is somebody else's, and
+    stays; and so does one that wasn't noted, though it looks like one of SweetSpot's."""
+    for t, ident in _idents(own).items():
+        if _is_own(t, ident):
+            _quiet(IO.unlink, t)
+
+
+def _nameless(folder: Path) -> int | None:
+    """A new file in a folder with no name yet (it goes by itself if nobody gives it one). None: this disk doesn't make them."""
+    try:
+        return os.open(folder, os.O_TMPFILE | os.O_WRONLY | os.O_CLOEXEC, 0o666)
+    except (AttributeError, OSError):
+        return None
+
+
+class Temps:
+    """One operation's temporary files, next to what they're to replace. Each is made with no name, noted by its inode, written, and only then given a
+    name that nobody has; where that can't be, it's made with such a name, never opened if it's there nor through a link, and noted before anything's
+    written. It's looked at again before it takes a file's place or it's removed.
+    note(own): keeps {name: ident} (_is_own) where the operation's recovery finds it."""
+    def __init__(self, note=None):
+        self.id, self.own, self.note, self.n = secrets.token_hex(8), {}, note, 0
+
+    def make(self, dest: Path, src, mode: int | None = None) -> Path:
+        """dest's new contents (bytes, or a file to copy with its dates), with dest's permissions, or the copy's if it isn't there."""
+        fd = _nameless(dest.parent)
+        if fd is not None:
+            try:
+                return self._make(dest, src, mode, fd, named=False)
+            except OSError as e:
+                if e.errno not in (errno.EXDEV, errno.ENOENT, errno.EOPNOTSUPP, errno.EPERM):  # (it can't be given a name here: as on the rest)
+                    raise
+        return self._make(dest, src, mode, None, named=True)
+
+    def _make(self, dest: Path, src, mode: int | None, fd: int | None, named: bool) -> Path:
+        name = dest.name if len(os.fsencode(dest.name)) < 150 else ""
+        t = dest.with_name(f".{name}.{self.id}-{self.n}{TMP_END}")
+        self.n += 1
+        if named:
+            fd = os.open(t, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+        there = named
+        try:
+            copied = None if isinstance(src, (bytes, bytearray)) else os.stat(src)
+            data = bytes(src) if copied is None else Path(src).read_bytes()
+            st = os.fstat(fd)
+            self.own[str(t)] = [st.st_dev, st.st_ino, None, _digest(data)]
+            if self.note:
+                self.note(self.own)
+            IO.write_bytes(t, data, fd)
+            if copied is not None:
+                for x in getattr(os, "listxattr", lambda _: [])(src):
+                    _quiet(lambda x=x: os.setxattr(fd, x, os.getxattr(src, x)))
+                os.utime(fd, ns=(copied.st_atime_ns, copied.st_mtime_ns))
+            if mode is None:
+                try:
+                    mode = os.stat(dest).st_mode
+                except FileNotFoundError:
+                    mode = copied and copied.st_mode
+            if mode is not None:
+                os.fchmod(fd, stat.S_IMODE(mode))
+            if not named:
+                os.link(f"/proc/self/fd/{fd}", t, follow_symlinks=True)  # (refused if there's anything by that name)
+                there = True
+            self.own[str(t)][2] = os.fstat(fd).st_ctime_ns
+        except Exception:
+            self.own.pop(str(t), None)
+            try:  # (still open: its inode can't be another's)
+                st, now = os.fstat(fd), os.lstat(t)
+                if there and (st.st_dev, st.st_ino) == (now.st_dev, now.st_ino):
+                    _quiet(IO.unlink, t)
+            except OSError:
+                pass
+            raise
+        finally:
+            os.close(fd)
+        return t
+
+    def put(self, t: Path, dest: Path):
+        """Takes dest's place, being what was made, and dest a name with no link in it."""
+        _firm(dest)
+        if not _is_own(t, self.own.get(str(t))):
+            raise OSError(errno.ESTALE, "the temporary file isn't the one that was made", str(t))
+        IO.replace(t, dest)
+
+    def clean(self):
+        sweep(self.own)
+
+
+def put_one(dest: Path, data: bytes, note=None, mode: int | None = None):
+    """One file's new contents, by itself and with no copy: all of it, or nothing."""
+    temps = Temps(note)
+    try:
+        temps.put(temps.make(Path(dest), data, mode), Path(dest))
+    finally:
+        temps.clean()
 
 
 def _digest(src) -> str | None:
@@ -241,21 +362,7 @@ def _write_journal(journal: Path, data: dict):
     IO.replace(tmp, journal)
 
 
-def _stage(path: Path, src, create_dirs: bool = True):
-    """Write the new contents next to the target (a landing, never a link); the target's permissions are kept."""
-    if create_dirs:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    t = tmp_of(path)
-    if isinstance(src, (bytes, bytearray)):
-        IO.write_bytes(t, bytes(src))
-    else:
-        IO.copy2(src, t)
-    if path.exists():
-        shutil.copymode(path, t)
-    return t
-
-
-def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None = None) -> dict:
+def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None = None, note=None) -> dict:
     """The files as the copy in bdir has them (a file the copy says didn't exist is removed). Never raises.
     written: {path: fingerprint of what the operation wrote}; a file holding anything else is left as it is.
     → {"restored": [...], "as_copy": [...] (already as in the copy), "changed": [...] (the player or the game
@@ -263,7 +370,9 @@ def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None =
     A folder that's gone is never made again.
     real: {path: the file the operation replaced for it, every link followed}. A path that leads elsewhere now is "failed": neither the link
     nor what it leads to is touched, and it isn't said to be undone. Without it (an earlier version's journal, that replaced links): one that's still a link wasn't written, nor is it now.
-    Paths that lead to one file whose copies don't agree: nobody knows which is right, and they're all "failed"."""
+    Paths that lead to one file whose copies don't agree: nobody knows which is right, and they're all "failed".
+    note: Temps', for its own temporary files."""
+    temps = Temps(note)
     out = {"restored": [], "as_copy": [], "changed": [], "missing": [], "failed": []}
     try:
         man = json.loads(_manifest_of(bdir).read_text())
@@ -279,7 +388,7 @@ def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None =
         except (OSError, KeyError):
             unsure |= set(group)
     for path in map(Path, paths):
-        e, dest = entries.get(str(path)), None
+        e = entries.get(str(path))
         if path in unsure:
             out["failed"].append(str(path))
             continue
@@ -306,9 +415,8 @@ def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None =
             else:
                 dest = Path(_seat(path))
                 if existed:
-                    t = _stage(dest, bdir / e["backup"], create_dirs=False)
                     _firm(dest)
-                    IO.replace(t, dest)
+                    temps.put(temps.make(dest, bdir / e["backup"]), dest)
                 else:
                     _firm(dest)
                     IO.unlink(dest)
@@ -316,11 +424,7 @@ def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None =
         except OSError:
             out["failed"].append(str(path))
         finally:
-            for x in {path, dest, Path((real or {}).get(str(path)) or path)} - {None}:
-                try:
-                    tmp_of(x).unlink(missing_ok=True)
-                except OSError:
-                    pass
+            temps.clean()
     return out
 
 
@@ -329,13 +433,6 @@ def _elsewhere(path: Path, real: dict | None) -> bool:
     if real is None or str(path) not in real:
         return path.is_symlink()
     return _seat(path) != real[str(path)]
-
-
-def sweep(real: dict | None):
-    """The temporary files an operation cut short left beside the files it was to replace, where they still are what they were."""
-    for d in (real or {}).values():
-        if _seat(Path(d)) == d:
-            _quiet(tmp_of(Path(d)).unlink, True)
 
 
 def _owner() -> dict:
@@ -393,7 +490,11 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     lands = {p: Path(d) for p, d in (real or landings(targets)).items()}
     paths = list(targets)
     noted = {str(p): str(d) for p, d in lands.items()}
-    started = []
+    started, state = [], "staging"
+
+    def note(own: dict):
+        _write_journal(journal, {**record, "state": state, "temps": {**record.get("temps", {}), **own}})
+    temps, made = Temps(note), {}
     try:
         record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths], "owner": _owner(),
                   "written": {str(p): _digest(src) for p, src in targets.items()}, "real": noted,
@@ -401,23 +502,24 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
         _write_journal(journal, {**record, "state": "staging"})
         for path, src in targets.items():
             if src is not None:
+                lands[path].parent.mkdir(parents=True, exist_ok=True)
                 _firm(lands[path])
-                _stage(lands[path], src)
-        _write_journal(journal, {**record, "state": "replacing"})
+                made[path] = temps.make(lands[path], src)
+        state, record["temps"] = "replacing", dict(temps.own)
+        _write_journal(journal, {**record, "state": state})
         for path, src in targets.items():
             started.append(path)
             _firm(lands[path])
             if src is not None:
-                IO.replace(tmp_of(lands[path]), lands[path])
+                temps.put(made[path], lands[path])
             elif lands[path].exists():
                 IO.unlink(lands[path])
     except OSError as e:
         code = _code(e, "write_failed")
         replaced = started[:-1]  # the last one failed: os.replace and unlink either happen or not, it holds what it had
-        r = put_back(replaced, bdir, real=noted) if replaced else {}
+        r = put_back(replaced, bdir, real=noted, note=note) if replaced else {}
         back = not (r.get("failed") or r.get("missing"))
-        for p in lands.values():
-            _quiet(tmp_of(p).unlink, True)
+        temps.clean()
         if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
         promote(bdir)  # some file may hold the new contents: the copy is the way back
@@ -430,7 +532,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     if done(bdir, journal):
         return
     # the copy can't be confirmed or the journal can't go: a later recovery would undo it. Undone now if possible.
-    r = put_back(paths, bdir, real=noted)
+    r = put_back(paths, bdir, real=noted, note=note)
     if not (r["failed"] or r["missing"]) and _quiet(journal.unlink, True):
         raise Failed("write_failed", "the copy or the journal couldn't be recorded; the change was undone")
     promote(bdir)
@@ -598,16 +700,16 @@ def recover(journal: Path) -> dict | None:
             if d is not None and not (isinstance(d, dict) and all(
                     isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in d.items())):
                 raise TypeError("malformed journal")
+        temps = _idents(j.get("temps"))  # (as it isn't written, nothing is known to be its own: the rest goes on)
     except (OSError, ValueError, KeyError, TypeError):
         set_aside(journal)
         return {"copy": None, "own_copy": False, "rolled_back": False, "clean": False, "waiting": False,
                 "state": "unreadable", "result": {}}
     if j.get("state") == "replacing":
-        r = put_back(paths, bdir, written, real)
+        r = put_back(paths, bdir, written, real, lambda own: _write_journal(journal, {**j, "temps": {**temps, **own}}))
     else:  # interrupted while writing its temporary files: no file was replaced
         r = {"restored": [], "as_copy": [str(p) for p in paths], "changed": [], "missing": [], "failed": []}
-        for p in {*paths, *map(Path, (real or {}).values())}:
-            _quiet(tmp_of(p).unlink, True)
+    sweep(temps)
     # the records go back once the files are back (or the player's): never while a file still holds what was
     # written and can't be put back, so files and records keep telling the same story
     if j.get("state") == "replacing" and meta_after is not None and not (r["failed"] or r["missing"]):

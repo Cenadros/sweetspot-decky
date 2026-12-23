@@ -245,17 +245,17 @@ def a_template_the_game_was_seen_changing_is_its_own():
 # ------------------------------------------------------------------ writing all or nothing
 
 class Fail:
-    """filesafe.IO patched: the n-th call of one operation raises."""
-    def __init__(self, op, n=1, exc=None, after=False):
-        self.op, self.n, self.exc, self.after = op, n, exc or OSError(errno.EIO, "simulated"), after
+    """filesafe.IO patched: the n-th call of one operation raises. game: of the ones that write or replace the game's files, and not the journal."""
+    def __init__(self, op, n=1, exc=None, after=False, game=False):
+        self.op, self.n, self.exc, self.after, self.game = op, n, exc or OSError(errno.EIO, "simulated"), after, game
 
     def __enter__(self):
         self.orig = getattr(filesafe.IO, self.op)
         count = [0]
 
         def f(*a, **k):
-            count[0] += 1
-            if count[0] == self.n:
+            count[0] += not self.game or str(a[0]).endswith(filesafe.TMP_END)
+            if count[0] == self.n and (not self.game or str(a[0]).endswith(filesafe.TMP_END)):
                 if self.after:
                     self.orig(*a, **k)
                 raise self.exc
@@ -311,8 +311,8 @@ def several_files_all_written():
 
 @test
 def a_failure_on_any_file_rolls_back_the_others():
-    """Replacements: calls 1 and 2 write the journal, 3-5 the three files; the removal is an unlink."""
-    for op_name, n, replaced in (("replace", 3, 0), ("replace", 4, 1), ("replace", 5, 2), ("unlink", 1, 3)):
+    """The three files are replaced one by one; the removal is an unlink."""
+    for op_name, n, replaced in (("replace", 1, 0), ("replace", 2, 1), ("replace", 3, 2), ("unlink", 1, 3)):
         d, targets, state = files3()
         before = state()
         bdir = d / "copies/1"
@@ -321,7 +321,7 @@ def a_failure_on_any_file_rolls_back_the_others():
         orig = filesafe.put_back
         filesafe.put_back = lambda paths, b, _o=orig, **k: seen.append(len(paths)) or _o(paths, b, **k)
         try:
-            with Fail(op_name, n=n):
+            with Fail(op_name, n=n, game=op_name == "replace"):
                 filesafe.commit(targets, bdir, d / "journal.json")
             raise AssertionError("no failure")
         except filesafe.Failed as f:
@@ -342,8 +342,8 @@ def a_failed_rollback_keeps_the_copy_and_says_so():
     calls = [0]
 
     def replace(src, dst):
-        calls[0] += 1
-        if calls[0] >= 4 and not str(dst).endswith("journal.json"):  # the 3rd file, then the rollback, fail
+        calls[0] += not str(dst).endswith("journal.json")
+        if calls[0] >= 2 and not str(dst).endswith("journal.json"):  # the 2nd file, then the rollback, fail
             raise OSError(errno.EIO, "disk gone")
         return orig(src, dst)
     filesafe.IO.replace = staticmethod(replace)
@@ -363,13 +363,13 @@ def a_failed_rollback_keeps_the_copy_and_says_so():
 
 @test
 def interrupted_anywhere_is_recovered():
-    for op_name, n in (("write_bytes", 2), ("write_bytes", 3), ("replace", 3), ("replace", 4), ("replace", 5)):
+    for op_name, n in (("write_bytes", 1), ("write_bytes", 2), ("replace", 1), ("replace", 2), ("replace", 3)):
         d, targets, state = files3()
         before = state()
         bdir = d / "copies/1"
         filesafe.backup(bdir, list(targets), {})
         try:
-            with Fail(op_name, n=n, exc=Stop(), after=True):
+            with Fail(op_name, n=n, exc=Stop(), after=True, game=True):
                 filesafe.commit(targets, bdir, d / "journal.json")
         except Stop:
             pass
@@ -401,7 +401,7 @@ def recovery_leaves_alone_what_the_player_changed_since():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("replace", n=4, exc=Stop(), after=True):  # a.ini and b.json replaced
+        with Fail("replace", n=2, exc=Stop(), after=True, game=True):  # a.ini and b.json replaced
             filesafe.commit(targets, bdir, d / "journal.json")
     except Stop:
         pass
@@ -418,7 +418,7 @@ def recovery_never_recreates_an_uninstalled_game():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("replace", n=4, exc=Stop(), after=True):
+        with Fail("replace", n=2, exc=Stop(), after=True, game=True):
             filesafe.commit(targets, bdir, d / "journal.json")
     except Stop:
         pass
@@ -444,7 +444,7 @@ def a_journal_waits_only_so_long():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("replace", n=4, exc=Stop(), after=True):
+        with Fail("replace", n=2, exc=Stop(), after=True, game=True):
             filesafe.commit(targets, bdir, d / "journal.json")
     except Stop:
         pass
@@ -483,7 +483,7 @@ def recovery_never_raises():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("replace", n=4, exc=Stop(), after=True):
+        with Fail("replace", n=2, exc=Stop(), after=True, game=True):
             filesafe.commit(targets, bdir, d / "journal.json")
     except Stop:
         pass
@@ -528,10 +528,11 @@ def commit_raises_only_its_verdict():
     n = [0]
 
     def replace(src, dst):
-        n[0] += 1
-        if n[0] == 4:
+        n[0] += str(src).endswith(filesafe.TMP_END)  # (the game's files, and what comes after)
+        if n[0] == 2 and str(src).endswith(filesafe.TMP_END):
+            n[0] += 1
             raise OSError(errno.EIO, "fails")
-        if n[0] > 4:
+        if n[0] > 2:
             raise PermissionError(errno.EACCES, "rollback fails too")
         return orig_replace(src, dst)
     filesafe.IO.replace = staticmethod(replace)
@@ -563,7 +564,7 @@ def an_unreadable_file_is_a_failure_not_a_change():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("replace", n=3, exc=Stop(), after=True):
+        with Fail("replace", n=1, exc=Stop(), after=True, game=True):
             filesafe.commit(targets, bdir, d / "journal.json")
     except Stop:
         pass
@@ -607,7 +608,7 @@ def records_go_back_with_the_files_and_only_once():
     filesafe.recorded(d / "journal.json", {str(rec): b'{"preset": "bateria"}', str(gone): b"{}"})  # before writing
     rec.write_bytes(b'{"preset": "bateria"}')
     gone.write_bytes(b"{}")
-    with Fail("replace", n=1, exc=Stop(), after=True):  # the undo stops after its first file
+    with Fail("replace", n=1, exc=Stop(), after=True, game=True):  # the undo stops after its first file
         try:
             filesafe.recover(d / "journal.json")
         except Stop:
@@ -745,7 +746,7 @@ def a_copy_is_provisional_until_confirmed():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("replace", n=3):
+        with Fail("replace", n=1, game=True):
             filesafe.commit(targets, bdir, d / "journal.json")
     except filesafe.Failed as f:
         eq(f.rolled_back, True)
@@ -840,7 +841,7 @@ def no_space_while_writing():
     bdir = d / "copies/1"
     filesafe.backup(bdir, list(targets), {})
     try:
-        with Fail("write_bytes", n=3, exc=OSError(errno.ENOSPC, "No space left on device")):
+        with Fail("write_bytes", n=2, exc=OSError(errno.ENOSPC, "No space left on device"), game=True):
             filesafe.commit(targets, bdir, d / "journal.json")
         raise AssertionError("no failure")
     except filesafe.Failed as f:

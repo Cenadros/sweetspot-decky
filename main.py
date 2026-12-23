@@ -2967,7 +2967,14 @@ def _learn_write(appid: int, path: Path, spec: dict, pk: str, word: str, quoted:
     raw = bytes.fromhex(orig["hex"]).decode("utf-8", errors="surrogateescape")
     nl = "\r\n" if "\r\n" in raw else "\n"
     text = SETTERS[spec["format"]](raw.replace("\r\n", "\n"), pk, f'"{word}"' if quoted else word)
-    _write_atomic(dest, text.replace("\n", nl) if nl != "\n" else text)  # (a link goes on being one)
+    # (a link goes on being one; and its temporary file is noted with the original, to be known if this is cut short)
+    filesafe.put_one(dest, (text.replace("\n", nl) if nl != "\n" else text).encode("utf-8", errors="surrogateescape"), lambda own: _learn_note(appid, own))
+
+
+def _learn_note(appid: int, own: dict):
+    mark = LEARN_DIR / f"{appid}.orig.json"
+    orig = json.loads(mark.read_text())
+    _write_atomic(mark, json.dumps({**orig, "temps": {**filesafe._idents(orig.get("temps")), **own}}))
 
 
 def _learn_restore(appid: int) -> bool:
@@ -2983,11 +2990,8 @@ def _learn_restore(appid: int) -> bool:
         return False
     data = bytes.fromhex(orig["hex"])
     path = dest  # (it leads where it led: that's what was just checked)
-    tmp = path.with_name(path.name + ".sweetspot-tmp")
-    tmp.write_bytes(data)
-    if orig.get("mode") is not None:
-        os.chmod(tmp, orig["mode"])
-    os.replace(tmp, path)
+    filesafe.sweep(orig.get("temps"))
+    filesafe.put_one(path, data, lambda own: _learn_note(appid, own), orig.get("mode"))
     try:
         os.utime(path, (orig["mtime"], orig["mtime"]))
     except OSError:
@@ -3219,7 +3223,7 @@ def _recover(appid: int) -> dict | None:
         if _changed_since(appid):  # it waits, as it is, for its own game and until it's known that this is it
             return {"rolled_back": False, "waiting": True, "clean": False, "own_copy": False, "copy": None}
         decky.logger.error(f"Interrupted write of {appid} left as it is: its folder isn't this install's now")
-        filesafe.sweep(data.get("real"))
+        filesafe.sweep(data.get("temps"))
         filesafe.set_aside(j, "outside")
         filesafe.promote(folder / Path(data["copy"]).name)
         found.append({"rolled_back": False, "waiting": False, "clean": False, "own_copy": False, "copy": None})

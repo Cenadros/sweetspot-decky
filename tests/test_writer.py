@@ -24,7 +24,7 @@ socket.socket.connect = socket.create_connection = _blocked
 if not hasattr(time, "CLOCK_BOOTTIME"):  # macOS, tests only
     time.CLOCK_BOOTTIME, _clock = -7, getattr(time, "clock_gettime", None)
     time.clock_gettime = lambda c: time.monotonic() if c == time.CLOCK_BOOTTIME else _clock(c)
-OWN = Path(tempfile.mkdtemp(prefix="sweetspot-writer-"))
+OWN = Path(tempfile.mkdtemp(prefix="sweetspot-writer-")).resolve()  # (the temporary folder may be behind a link itself: the only ones here are the made-up ones)
 atexit.register(shutil.rmtree, OWN, True)
 if shutil.disk_usage(OWN).free < 100 << 20:
     raise SystemExit("Not enough room for the made-up games: 100 MB")
@@ -989,6 +989,247 @@ def learning_the_presets_goes_through_the_link_too():
                 except OSError:
                     pass
                 eq([tree(a), other and other.read_text(), (m.LEARN_DIR / f"{a}.orig.json").exists()], [before, other and text, True], how)
+
+
+# ---------------------------------------------------------------- the temporary files
+
+TMP_END = m.filesafe.TMP_END
+
+
+class Theirs:
+    """Somebody else's, by a name SweetSpot might use: a file, a link to another INI, a link to nothing, a folder or a pipe. It has to stay as it is."""
+    KINDS = ("file", "link", "dead", "folder", "pipe")
+
+    def __init__(self, at: Path, kind: str):
+        self.at, self.kind, self.other = at, kind, at.with_name(f"other-{next(_ID)}.ini")
+        if kind == "file":
+            at.write_text("theirs")
+        elif kind == "folder":
+            at.mkdir()
+            (at / "in.txt").write_text("theirs")
+        elif kind == "pipe":
+            os.mkfifo(at)
+        else:
+            if kind == "link":
+                self.other.write_text("[Theirs]\nA=1\n")
+            at.symlink_to(self.other)
+        self.was = self.now()
+
+    def now(self):
+        try:
+            st = os.lstat(self.at)
+        except FileNotFoundError:
+            return None
+        inside = self.at.read_text() if self.kind == "file" else os.readlink(self.at) if self.at.is_symlink() else sorted(p.name for p in self.at.iterdir()) if self.at.is_dir() else None
+        return st.st_dev, st.st_ino, st.st_mode, st.st_mtime_ns, inside, self.other.read_text() if self.other.exists() else None
+
+    def stays(self, what=""):
+        eq(self.now(), self.was, f"{self.kind} {what}")
+
+
+def old_names(f: Path) -> list:
+    """The ones every version used till now, next to a file."""
+    return [f.with_name(f".{f.name}.sweetspot-tmp"), f.with_name(f"{f.name}.sweetspot-tmp"), f.with_name(f"{f.name}.tmp")]
+
+
+def ours_left(*folders) -> list:
+    return [str(p) for d in folders for p in d.iterdir() if p.name.endswith(TMP_END) and "-" in p.name.removesuffix(TMP_END).rpartition(".")[2]]
+
+
+@test
+def somebody_elses_temporary_file_is_never_touched():
+    """There since before, by the name earlier versions used: Optimize, Restore, one cut short and its recovery, now and by an earlier journal."""
+    for named in (False, True):  # with files made with no name, and where the disk doesn't make them
+        real = m.filesafe._nameless
+        m.filesafe._nameless = (lambda d: None) if named else real
+        try:
+            for kind in ("file", "folder", "plain", "prefix"):
+                for theirs_kind in Theirs.KINDS:
+                    a, where, mine, _ = behind(kind)
+                    sentinels = [Theirs(p, theirs_kind) for p in old_names(mine)]
+                    what = f"{named} {kind}"
+
+                    def all_stay(step):
+                        for s in sentinels:
+                            s.stays(f"{what} {step}")
+                        assert not mine.is_symlink(), what
+                    assert optimize(a)["ok"] and mine.read_text() == WROTE, what
+                    all_stay("optimize")
+                    assert run(m.Plugin().restore_last(a))["ok"] and mine.read_text() == VIDEO, what
+                    all_stay("restore")
+                    halfway(a, 1)
+                    if theirs_kind in ("file", "link"):  # a journal of an earlier version, that noted nothing of its temporary files
+                        d = json.loads(m._journal(a).read_text())
+                        noted = d.pop("temps")
+                        m._journal(a).write_text(json.dumps(d))
+                    m._recover(a)
+                    eq([mine.read_text(), m._journal(a).exists()], [VIDEO, False], what)
+                    all_stay("recovery")
+                    if theirs_kind in ("file", "link"):
+                        assert ours_left(mine.parent, mine.parents[1] / "Plain") if kind == "plain" else True, "what isn't noted isn't known to be SweetSpot's"
+                        eq([t for t in noted if Path(t).exists()] != [], True, "it stays, though it looks like it")
+                    else:
+                        eq(ours_left(mine.parent), [], what)
+                    done_with(a)
+        finally:
+            m.filesafe._nameless = real
+
+
+@test
+def a_name_already_taken_is_refused():
+    """By chance or on purpose, there's something by the very name it was going to use: nothing's written, and it stays."""
+    real, token = m.filesafe._nameless, m.filesafe.secrets.token_hex
+    m.filesafe.secrets.token_hex = lambda n: "00c0ffee"
+    try:
+        for named in (False, True):
+            m.filesafe._nameless = (lambda d: None) if named else real
+            for kind in ("file", "folder", "plain"):
+                for theirs_kind in Theirs.KINDS:
+                    a, where, mine, _ = behind(kind)
+                    s = Theirs(mine.with_name(f".{mine.name}.00c0ffee-0{TMP_END}"), theirs_kind)
+                    before = tree(a) if theirs_kind != "pipe" else None
+                    r = optimize(a)
+                    eq([r["ok"], r["code"], r["rolled_back"], mine.read_text(), m._stamps(a), m._journal(a).exists()], [False, "write_failed", True, VIDEO, [], False], f"{named} {kind} {theirs_kind} {r}")
+                    s.stays("optimize")
+                    assert before is None or tree(a) == before
+                    s.at.rename(s.at.with_name("aside")) if theirs_kind != "folder" else shutil.move(s.at, s.at.with_name("aside"))
+                    assert optimize(a)["ok"]
+                    s = Theirs(s.at, theirs_kind)
+                    r = run(m.Plugin().restore_last(a))
+                    eq([r["ok"], r["code"], r["rolled_back"], mine.read_text(), len(m._stamps(a))], [False, "write_failed", True, WROTE, 1], f"{named} {kind} {theirs_kind} {r}")
+                    s.stays("restore")
+                    done_with(a)
+    finally:
+        m.filesafe._nameless, m.filesafe.secrets.token_hex = real, token
+
+
+@test
+def one_put_in_its_place_is_not_its_own():
+    """Made by SweetSpot, and changed for another by the same name before it's used, or after the console went off: known by what it is."""
+    fs = m.filesafe
+    for theirs_kind in Theirs.KINDS:
+        for restoring in (False, True):
+            a, where, mine, _ = behind("file")
+            if restoring:
+                assert optimize(a)["ok"]
+            was, put, seen = mine.read_text(), fs.Temps.put, []
+
+            def swapped(self, t, dest):
+                if not seen:
+                    t.unlink()
+                    seen.append(Theirs(t, theirs_kind))
+                return put(self, t, dest)
+            fs.Temps.put = swapped
+            try:
+                r = run(m.Plugin().restore_last(a)) if restoring else optimize(a)
+            finally:
+                fs.Temps.put = put
+            eq([r["ok"], r["code"], r["rolled_back"], mine.read_text(), mine.is_symlink()], [False, "write_failed", True, was, False], f"{theirs_kind} {r}")
+            seen[0].stays("before it's used")
+        # cut short: what's noted and is still that very file goes; another by its name stays, whether it can be undone or it's set aside
+        for how in ("undone", "aside", "alone"):
+            a, where, mine, theirs = behind("file")
+            halfway(a, 1)
+            left = [Path(t) for t in json.loads(m._journal(a).read_text())["temps"] if Path(t).exists()]
+            eq(len(left), 1)
+            left[0].unlink()
+            s = Theirs(left[0], theirs_kind)
+            if how == "aside":
+                turn(where, theirs, "file")
+            m.filesafe.recover(m._journal(a)) if how == "alone" else m._recover(a)
+            s.stays(how)
+            eq(mine.read_text(), WROTE if how == "aside" else VIDEO)
+    for how in ("undone", "aside"):
+        a, where, mine, theirs = behind("file")
+        halfway(a, 1)
+        left = [Path(t) for t in json.loads(m._journal(a).read_text())["temps"] if Path(t).exists()]
+        if how == "aside":
+            turn(where, theirs, "file")
+        m._recover(a)
+        eq([len(left), [p.exists() for p in left]], [1, [False]], how)
+
+
+@test
+def an_inode_given_again_isnt_the_same_file():
+    """A disk gives the inode of what's deleted to the next file: another one by that name, with that inode, isn't SweetSpot's. Cut short before its change
+    was noted, it's known by holding exactly what was to be written; half written, it isn't known."""
+    fs, d = m.filesafe, Path(tempfile.mkdtemp(dir=OWN))
+    t = fs.Temps()
+    f = t.make(d / "a.ini", b"mine")
+    dev, ino, changed, holds = t.own[str(f)]
+    st = os.lstat(f)
+    eq([dev, ino, changed, holds], [st.st_dev, st.st_ino, st.st_ctime_ns, fs._digest(b"mine")])
+    for ident, ok in (([dev, ino, changed, holds], True), ([dev, ino, changed + 1, holds], False), ([dev, ino, None, holds], True), ([dev, ino, None, fs._digest(b"half")], False), ([dev, ino + 1, None, holds], False),
+                      ([dev + 1, ino, changed, holds], False), (None, False), ([], False)):
+        eq(fs._is_own(f, ident), ok, str(ident))
+    (d / "l").symlink_to(f)
+    eq(fs._is_own(d / "l", [os.lstat(d / "l").st_dev, os.lstat(d / "l").st_ino, os.lstat(d / "l").st_ctime_ns, holds]), False)
+    f.write_bytes(b"mine")  # somebody else wrote it, though it says the same
+    t.clean()
+    assert f.exists()
+    f.unlink()
+
+
+@test
+def a_journal_that_says_anything_of_them_removes_nothing():
+    for bad in (3, [], {"x": 3}, {"x": [1]}, {"x": ["a", "b", None, "c"]}, {"x": [True, 1, 1, "c"]}, {"x": [1, 2]}, {"x": [1, 2, 3, None]}):
+        a, where, mine, theirs = behind("plain")
+        halfway(a, 1)
+        s = Theirs(old_names(mine)[0], "file")
+        d = json.loads(m._journal(a).read_text())
+        d["temps"] = {str(s.at): v for v in bad.values()} if isinstance(bad, dict) else bad
+        m._journal(a).write_text(json.dumps(d))
+        r = m._recover(a)
+        s.stays(str(bad))
+        eq([r["rolled_back"], r["clean"], mine.read_text(), len(m._stamps(a))], [True, True, VIDEO, 0], f"{bad}: the game's files go back all the same")
+
+
+@test
+def learning_leaves_them_too():
+    fs = m.filesafe
+
+    def begin(a):
+        m.LEARN_DIR.mkdir(parents=True, exist_ok=True)
+        p = user(a) / "Docs/a.ini"
+        m._learn_backup(a, p)
+        return p, {"format": "ini"}
+    for kind in ("file", "folder", "plain"):
+        for theirs_kind in Theirs.KINDS:
+            a, where, mine, _ = behind(kind)
+            sentinels = [Theirs(p, theirs_kind) for p in old_names(mine)]
+            p, spec = begin(a)
+            m._learn_write(a, p, spec, S, "2", False)
+            eq(mine.read_text(), WROTE)
+            assert m._learn_restore(a) and mine.read_text() == VIDEO and not mine.is_symlink()
+            for s in sentinels:
+                s.stays(kind)
+            eq(ours_left(mine.parent), [])
+    # cut short as it was to take the file's place: it's noted with the original, and goes if it's still that one
+    for swapped in (None, *Theirs.KINDS):
+        a, where, mine, _ = behind("file")
+        p, spec = begin(a)
+        real, t = fs.IO.replace, []
+
+        def stop(x, y):
+            if str(x).endswith(TMP_END):
+                t.append(Path(x))
+                raise Stop
+            real(x, y)
+        fs.IO.replace, clean = staticmethod(stop), fs.Temps.clean
+        fs.Temps.clean = lambda self: None  # (the console is off: nobody cleans)
+        try:
+            m._learn_write(a, p, spec, S, "2", False)
+        except Stop:
+            pass
+        finally:
+            fs.IO.replace, fs.Temps.clean = staticmethod(real), clean
+        eq([len(t), t[0].exists(), mine.read_text()], [1, True, VIDEO])
+        s = None
+        if swapped:
+            t[0].unlink()
+            s = Theirs(t[0], swapped)
+        assert m._learn_restore(a) and mine.read_text() == VIDEO
+        s.stays("learning") if s else eq(t[0].exists(), False)
 
 
 # ---------------------------------------------------------------- Unreal's second place
