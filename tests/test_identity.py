@@ -83,6 +83,20 @@ def only_whole_sessions_are_whole():
 
 
 @test
+def a_session_in_parts_proves_nothing():
+    t = tokens()
+    a = I.opened(I.launch_of(BOOT, 1), token=t)
+    b, c = I.opened(a["launch"], a, True, t), I.opened(I.launch_of(BOOT, 9), token=t)
+    first, second, other = row("2026-12-23 10:00", id=a), row("2026-12-23 10:40", id=b), row("2026-12-23 12:00", id=c)
+    eq(I.whole(first), True, "by itself it doesn't know")
+    eq(I.proving([first, second, other]), [2])
+    eq(I.proving([first, other]), [0, 1], "till the other part is there")
+    old = {k: v for k, v in other.items() if k != "id"}
+    eq(I.proving([old, other, first, second]), [1], "saved twice: once, and the one that says more")
+    eq(I.proving([row(id=I.opened(None, None, True, t))]), [])
+
+
+@test
 def records_of_one_session_are_one():
     t = tokens()
     a = I.opened(I.launch_of(BOOT, 1), token=t)
@@ -128,8 +142,14 @@ def any_setting_that_matters_makes_it_another():
     for k, v in {"Video/ShadowQuality": "2", "Video/ReflectionQuality": "1", "Video/ResolutionWidth": "1280", "Video/FSRMode": "Performance", "Video/FrameGeneration": "true"}.items():
         state, diff = I.compared(ref, of({k: v}))
         eq([state, len(diff)], ["other", 1], f"{k}, whoever writes it")
-    for k, v in {"Audio/MusicVolume": "10", "Video/WindowPosX": "300", "Other/Tweak": "2"}.items():
+    for k, v in {"Audio/MusicVolume": "10", "Video/WindowPosX": "300"}.items():
         eq(I.compared(ref, of({k: v})), ("same", []), f"{k} has nothing to do with it")
+    eq(I.compared(ref, of({"Other/Tweak": "2"})), (None, []), "nobody knows what it does: not the same, nor another")
+    eq(I.compared(ref, of(more=[{"file": "a.ini", "key": "Audio/Enabled", "name": "Audio/Enabled", "value": "1"}]))[0], "same", "its section says it")
+    big = [("1048576", "1048580"), ("2147483648", "2147480000"), ("0.1234567", "0.1234568")]
+    eq([I.compared(of({"Video/ShadowQuality": x}), of({"Video/ShadowQuality": y}))[0] for x, y in big], ["other"] * 3, "to the last figure")
+    for x in ("inf", "1e999", "nan", "-Infinity", "1e-999"):
+        eq(I.compared(of({"Video/ShadowQuality": x}), of({"Video/ShadowQuality": x}))[0], "same", x)
     eq(I.compared(ref, of({"Video/ShadowQuality": 3})), ("same", []), "by what it says")
     eq(I.compared(of({"Video/ShadowQuality": "High"}), of({"Video/ShadowQuality": '"high"'}))[0], "same")
     eq([I.compared(of({"Video/ShadowQuality": a}), of({"Video/ShadowQuality": b}))[0] for a, b in (("true", "1"), ("0.5", "0.50"), ("0.5", "0.6"))], ["other", "same", "other"])
@@ -158,6 +178,9 @@ def what_isnt_known_is_never_the_same():
         eq([x["print"], x["why"], I.compared(ref, x)[0], I.compared(x, x)[0]], [None, name, None, None], name)
     eq(of(more=[{"file": "a.ini", "key": "Video/FSRMode", "name": "Video/FSRMode", "value": "quality"}])["why"], None, "the same twice")
     eq(of(more=[{"file": "b.ini", "key": "Video/FSRMode", "name": "Video/FSRMode", "value": "Performance"}])["why"], None, "another file's is another setting")
+    m = {"Video/ShadowQuality": ["Video/ShadowCopy"]}
+    two = [{"file": f, "key": k, "name": k, "value": v} for f, k, v in (("a.ini", "Video/ShadowCopy", "3"), ("b.ini", "Video/ShadowQuality", "1"), ("b.ini", "Video/ShadowCopy", "1"))]
+    eq([of(more=two, mirrors=m)["why"], of(more=[*two[:2], {**two[2], "value": "2"}], mirrors=m)["why"]], [None, "split"], "each file's with its own mirror")
     eq(I.compared(ref, of(drop=["Video/FSRMode"]))[0], None, "not over the same settings")
     eq(I.compared(ref, {**of(), "v": 0})[0], None, "by other rules")
     eq([I.compared(ref, x)[0] for x in (None, {})], [None, None])
@@ -197,10 +220,14 @@ def what_differs_has_to_be_the_change_and_nothing_else():
 
 @test
 def names_that_matter():
-    yes = "ShadowQuality ResolutionSizeX ScreenWidth sg.ResolutionQuality FSRMode FrameGeneration/Enabled XeSSFGMode FullscreenMode bUseVSync MotionBlur TextureQuality DynamicResolution setting.defaultres"
-    no = "MusicVolume Language MouseSensitivity SubtitleSize HUDScale WindowPosX LastPlayed ShadowVersion BenchmarkAverageFPS MonitorIndex Audio/Enabled"
+    yes = "ShadowQuality ResolutionSizeX ScreenWidth sg.ResolutionQuality FSRMode FrameGeneration/Enabled XeSSFGMode FullscreenMode bUseVSync MotionBlur TextureQuality DynamicResolution setting.defaultres " \
+          "r.ScreenPercentage r.Nanite r.Streaming.PoolSize setting.gpu_level setting.cpu_level setting.mem_level setting.csm_enabled r_multiSamples r_mode RayReconstruction UseDX12 " \
+          "FieldOfView MaxDynamicDecals NPCCount FSRVersion DLSSVersion UpscalerVersion CompositionQuality AverageLuminanceQuality " \
+          "LastUserConfirmedResolutionSizeX PlayerShadowQuality ScreenPositionQuality InputResolutionScale"
+    no = "MusicVolume Language MouseSensitivity SubtitleSize HUDScale WindowPosX LastPlayed BenchmarkAverageFPS MonitorIndex Audio/Enabled ParticleEffectsVolume PlayerName SaveVersion"
     eq([n for n in yes.split() if not I.matters(n)], [])
-    eq([n for n in no.split() if I.matters(n)], [])
+    eq([n for n in no.split() if I.matters(n) is not False], [])
+    eq([I.matters(n) for n in ("Tweak", "Other/Enabled")], [None, None])
 
 
 @test

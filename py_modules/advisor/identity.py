@@ -11,14 +11,22 @@ import hashlib
 import json
 import re
 import secrets
+from decimal import Decimal, InvalidOperation
 
 from . import discovery, evidence, optimal, rendering
 
 V = 1  # the marks' rules: others can't be compared with these
 SIZE = re.compile(r"(resolution|screen|window|display).*(width|height|size|mode)|^(width|height)$|(size|res)_?[xy]$|defaultres|fullscreen|borderless|dynamic_?res", re.I)
 
-# they go by names of graphics and change by themselves, or are about something else
-ASIDE = re.compile(r"window_?(pos|left|top|x$|y$)|(^|_)pos_?[xy]$|position|version|benchmark|average|score|timestamp|(^|_)last_?(played|run|used)|monitor|adapter|device_?id", re.I)
+# of the image or its cost, by names discovery.py doesn't need to know (it only looks for what SweetSpot could write)
+COSTS = re.compile(r"screen_?percent|nanite|lumen|streaming|pool_?size|(gpu|cpu|mem|csm)_?(level|enabled|quality)|csm|multi_?sampl|ray_?recon|^use_?dx|dx1[12]|vulkan|"
+                   r"(graphics|render)\w*_?api|field_?of_?view|fov|decal|npc_?count|crowd|^r_mode$|vram|video_?mem|half_?res|hdr", re.I)
+# about something else, by whole words: they may change by themselves, or by the player, and the image is the same
+ELSE = {"volume", "audio", "sound", "music", "voice", "speech", "speaker", "language", "locale", "subtitle", "subtitles", "mouse", "sensitivity", "key", "keys", "bind", "binding",
+        "bindings", "controller", "gamepad", "vibration", "rumble", "hud", "ui", "crosshair", "tutorial", "save", "slot", "score", "played", "playtime", "launches",
+        "timestamp", "account", "benchmark", "difficulty", "chat"}
+# these only when nothing else in the name is of the image: LastUserConfirmedResolutionSizeX, PlayerShadowQuality
+MAYBE = {"input", "player", "name", "path", "monitor", "adapter", "color", "colour", "invert", "version", "pos", "position", "last"}
 
 
 # ---------------------------------------------------------------- the session
@@ -50,7 +58,8 @@ def opened(launch: str | None, kept: dict | None = None, late: bool = False, tok
 
 
 def whole(rec: dict) -> bool:
-    """Seen from its start to its end, as far as its identity says. An older record says nothing, and nobody knows of any doubt."""
+    """Seen from its start to its end, as far as its own record says. An older one says nothing, and nobody knows of any doubt. The first
+    part of a session cut later doesn't know it either: ask it of all of them (proving)."""
     i = rec.get("id")
     return not isinstance(i, dict) or i.get("doubt") is None and i.get("part") in (None, 1)
 
@@ -79,6 +88,17 @@ def observations(rows: list) -> list:
     return sorted((g[0] for g in groups), key=lambda g: g[0])
 
 
+def proving(rows: list) -> list:
+    """The records that may prove something, one of each session: [index]. A session seen in parts proves nothing, not by its first one
+    either. Of one saved twice, the one that says more."""
+    out = []
+    for g in observations(rows):
+        parts = {(i.get("part") or 1) if isinstance(i := rows[n].get("id"), dict) else None for n in g} - {None}
+        if len(parts) <= 1 and all(whole(rows[n]) for n in g):
+            out.append(max(g, key=lambda n: (sum(v is not None for v in rows[n].values()), -n)))
+    return sorted(out)
+
+
 # ---------------------------------------------------------------- its graphics
 
 def classic(entries: list) -> str | None:
@@ -88,17 +108,31 @@ def classic(entries: list) -> str | None:
     return hashlib.sha256(json.dumps(sorted([str(f), str(k), str(v)] for f, k, v in entries)).encode()).hexdigest()[:16]
 
 
-def matters(name: str) -> bool:
-    """A setting of the image or its cost, by its name (with its section, if it's in one: "Section/Name")."""
+def matters(name: str) -> bool | None:
+    """Whether a setting is of the image or its cost, by its name (with its section, if it's in one: "Section/Name"). None: its name
+    doesn't say it isn't."""
     own = str(name).rpartition("/")[2]
-    return not ASIDE.search(own) and bool(discovery.is_gfx(own) or SIZE.search(own) or rendering.is_upscaler(own) or rendering.about(name)[1] or optimal.category(own))
+    ws = set(re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", own).lower()))
+    if rendering.is_upscaler(own) or rendering.about(name)[1]:
+        return True  # (its version is what it is)
+    if ws & ELSE or re.search(r"window_?(pos|left|top)", own, re.I):
+        return False
+    if COSTS.search(own) or SIZE.search(own) or discovery.is_gfx(own) or optimal.category(own) and not discovery.NOT_GFX.search(own):
+        return True
+    if ws & MAYBE:
+        return False
+    section = set(re.findall(r"[a-z]+", str(name).rpartition("/")[0].lower()))
+    return False if section & ELSE else None
 
 
 def _means(v) -> str:
-    """A value by what it says: 2, "2" and 2.0 are the same, and so are "High" and "high"."""
-    n = optimal._num(v) if not isinstance(v, bool) else None
+    """A value by what it says: 2, "2" and 2.0 are the same, and so are "High" and "high". To its last figure."""
     s = optimal._norm(v).lower()
-    return f"n:{n:g}" if n is not None and s not in ("true", "false", "on", "off", "yes", "no", "enabled", "disabled") else f"s:{s}"
+    try:
+        n = None if isinstance(v, bool) else Decimal(s)
+    except InvalidOperation:
+        n = None
+    return f"n:{n.normalize():f}" if n is not None and n.is_finite() and abs(n.adjusted()) < 40 else f"s:{s}"
 
 
 def _short(*x) -> str:
@@ -109,18 +143,22 @@ def graphics(rows: list, change=(), mirrors: dict | None = None) -> dict:
     """What a session was played with. rows: [{"file", "key", "name", "value" (None: it can't be read), "mine": the priority writes it,
     "game": the game sets it by itself}], every setting its files have, as many times as they say it. change: the keys being tried, that
     count though their name says nothing. mirrors: {key: [keys that say the same setting]}.
-    → {"v", "print" (None: it can't be told), "marks": {setting: value} in short hashes, "game": [settings it sets itself], "why": None |
-    "nothing" | "unread" | "twice" | "split"}. twice: one key with two values; split: two places of one setting that don't agree."""
+    → {"v", "print" (None: it can't be told), "marks": {setting: value} in short hashes, "loose": one hash of what may matter and nobody
+    knows by its name, "game": [settings it sets itself], "why": None | "nothing" | "unread" | "twice" | "split"}. twice: one key with two
+    values; split: two places of one setting, in one file, that don't agree."""
     change, group = set(change), {}
     for k, also in (mirrors or {}).items():
         for x in (k, *also):
             group.setdefault(x, set()).update((k, *also))
     keep = change | {x for k in change for x in group.get(k, ())}
-    keep |= {r["key"] for r in rows if r.get("mine") or matters(r.get("name") or r["key"])}
+    known = {r["key"]: matters(r.get("name") or r["key"]) for r in rows}
+    keep |= {r["key"] for r in rows if r.get("mine") or known[r["key"]]}
     keep |= {x for k in list(keep) for x in group.get(k, ())}
-    marks, said, game, why = {}, {}, set(), None
+    marks, said, loose, game, why = {}, {}, [], set(), None
     for r in rows:
         if r["key"] not in keep:
+            if known[r["key"]] is None and not r.get("game"):
+                loose.append([str(r.get("file")), r["key"], _means(r.get("value"))])
             continue
         me = _short("key", r.get("file"), r["key"])
         if r.get("game"):
@@ -132,24 +170,27 @@ def graphics(rows: list, change=(), mirrors: dict | None = None) -> dict:
         v = _means(r["value"])
         if marks.setdefault(me, _short("value", me, v)) != _short("value", me, v):
             why = "twice"
-        said.setdefault(r["key"], set()).add(v)
+        said.setdefault((r.get("file"), r["key"]), set()).add(v)
     if not {k for k in change} <= {r["key"] for r in rows}:
         why = why or "unread"  # what's being tried isn't in the file
-    for k in {k for k in said if group.get(k)}:
-        if len(set().union(*(said.get(x, set()) for x in group[k]))) > 1:
+    for f, k in {x for x in said if group.get(x[1])}:
+        if len(set().union(*(said.get((f, x), set()) for x in group[k]))) > 1:
             why = "split"
     if not marks:
         why = why or "nothing"
-    return {"v": V, "print": None if why else hashlib.sha256(json.dumps(sorted(marks.items())).encode()).hexdigest()[:16], "marks": marks, "game": sorted(game), "why": why}
+    return {"v": V, "print": None if why else hashlib.sha256(json.dumps(sorted(marks.items())).encode()).hexdigest()[:16], "marks": marks,
+            "loose": _short("loose", json.dumps(sorted(loose))), "game": sorted(game), "why": why}
 
 
 def compared(a: dict | None, b: dict | None) -> tuple:
     """Two sessions' graphics → ("same" | "other" | None, [settings that differ]). None: they can't be compared: one of them isn't
-    known, was marked by other rules, or they don't go over the same settings."""
+    known, was marked by other rules, they don't go over the same settings, or something nobody knows by its name is another."""
     if not a or not b or a.get("v") != b.get("v") or a.get("why") or b.get("why") or not a.get("print") or not b.get("print"):
         return None, []
     if set(a["marks"]) != set(b["marks"]) or a.get("game") != b.get("game"):
         return None, sorted(set(a["marks"]) ^ set(b["marks"]))
+    if a.get("loose") != b.get("loose"):
+        return None, []
     diff = sorted(k for k in a["marks"] if a["marks"][k] != b["marks"][k])
     return ("other" if diff else "same"), diff
 
