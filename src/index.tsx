@@ -2797,7 +2797,9 @@ const CSS = UPDATE_CSS + `
 .aa-foot{font-size:10.5px;color:#8b929a;text-align:center;padding:0 4px}
 `;
 
-async function pushPendingTdp(appid: number) {
+const pushing = O.once(); // a game's, one at a time
+const pushPendingTdp = (appid: number) => pushing(appid, () => pushTdp(appid));
+async function pushTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const r = await O.pushWaiting({
     waiting: async (id) => { // (one accepted for another priority isn't there)
@@ -2960,6 +2962,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } as any);
     return;
   }
+  if (kind === "tdp_pending") return void pushPendingTdp(appid); // it waited to know where the game is being played
   if (kind === "started") {
     pushPendingTdp(appid);
     sampleSession(appid);

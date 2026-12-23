@@ -5478,7 +5478,7 @@ class Plugin:
                     _queue_end(appid, qid)
                     decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, accepted for something else")
                     return another()
-                if r.get("code") == "proposal_changed" and not _context_known():
+                if r.get("code") == "context_unknown":
                     _set_last(appid, gfx_waits=True)  # it can't be told whether it's still right: kept, to be looked at again
                     return
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
@@ -5625,22 +5625,32 @@ class Plugin:
                 return {"ok": False, "code": "superseded"}
             if _moved_on(appid, asked) or _accepted_for(appid) != accepted:
                 return {"ok": False, "code": "moved_on", "error": tr("err.proposalChanged")}
-            at = [_screen_now(), _plugged_now()]  # what may change the proposal by itself, with nobody choosing anything
-            if quick:
-                if at != stood.get("at"):
-                    return {"ok": False, "code": "proposal_changed", "error": tr("err.proposalChanged")}
-                return None
-            stood["at"] = at
-            if _proposal(_load_profile(appid), preset) != want:
-                return {"ok": False, "code": "proposal_changed", "error": tr("err.proposalChanged")}
-            return None
+            # The screen and the charger may change the proposal by themselves, with nobody choosing anything. One that can't be
+            # read for a moment looks like a change too: it's believed when it's seen twice, with both readable all along
+            seen_changed = 0
+            for _ in range(1 if quick else 5):
+                at = [_screen_now(), _plugged_now()]
+                if quick:
+                    if at == stood.get("at"):
+                        return None
+                    seen_changed = 2 if None not in [*at, *stood.get("at", [])] else 0
+                    break
+                now = _load_profile(appid)
+                if _proposal(now, preset) == want:
+                    stood.update(at=at, profile=now)
+                    return None
+                seen_changed += None not in at and at == [_screen_now(), _plugged_now()]
+                if seen_changed == 2:
+                    break
+            return {"ok": False, "code": "proposal_changed" if seen_changed == 2 else "context_unknown", "error": tr("err.proposalChanged")}
         if (no := lapsed()):
             return no
         if not await self._wait_closed(appid):
             return {"ok": False, "code": "running", "error": tr("err.closeGameToApply")}
         if (no := lapsed()):
             return no
-        profile = _load_profile(appid)  # as it is now: closing, the game may have written its window or resolution
+        # As it is now: closing, the game may have written its window or resolution. The very one that was looked at
+        profile = stood["profile"]
         r = await asyncio.to_thread(_recover, appid)
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
@@ -5918,6 +5928,8 @@ class Plugin:
                 e = v if isinstance(v, dict) else {}
                 if a.isdigit() and _undecided(int(a), e.get("for"), e.get("watts"), e.get("fps")):
                     out[a] = {**e, "undecided": True}  # it goes on waiting, and isn't to be written yet
+                    if int(a) in getattr(self, "_sessions", {}):
+                        self.__dict__.setdefault("_undecided", set()).add(int(a))
                 elif not (a.isdigit() and (_not_its_turn(int(a)) or _limit_obsolete(int(a), "watts", e.get("for"), e.get("watts"), e.get("fps")))):
                     out[a] = v
             return out
@@ -6673,6 +6685,8 @@ class Plugin:
         """The limits that waited, now that it's known where the game is being played: written if they're still right."""
         try:
             self._drop_obsolete(appid)
+            if _panel_active() and (loop := getattr(self, "_loop", None)) is not None:  # (Power Control's is the panel's to write)
+                asyncio.run_coroutine_threadsafe(decky.emit("ally_event", "tdp_pending", int(appid), ""), loop)
             self._steam_sync(appid)
             w = _native_get().get(str(appid))
             if w and self._power_backend() == "helper" and self._limit_waits(appid, "watts"):

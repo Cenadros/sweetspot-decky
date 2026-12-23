@@ -2572,12 +2572,52 @@ async def block03(p, FILES):
             there(A[0])
             await p._apply_queued(a, goal)
             H["graphics"] += [json.loads(f.read_bytes())[k1], m._get_last(a).get("gfx_pending"), list(notes)]
+            # and one single failed read, at any point of the write
+            real_now, bad = m._plugged_now, []
+            for n in range(60):
+                f.write_bytes(start)
+                m._set_last(a, gfx_waits=None)
+                p._sessions = {a: {"fps": []}}
+                await p.queue_graphics(a, goal)
+                p._sessions = {}
+                left = [n]
+
+                def once(b=None):
+                    left[0] -= 1
+                    return None if left[0] == -1 else real_now(b)
+                m._plugged_now = once
+                try:
+                    await p._apply_queued(a, goal)
+                finally:
+                    m._plugged_now = real_now
+                got = (json.loads(f.read_bytes())[k1], m._get_last(a).get("gfx_pending"))
+                if got not in (("Ultra", None), ("Medium", goal)):
+                    bad.append([n, *got])
+                if left[0] >= 0:
+                    break  # (more than it reads)
+            H["one_failed_read"] = [bad, n > 5, left[0] >= 0]
             # Power Control's list, and Steam's profile
             await p.set_tdp_pending(a, "k", 13)
             there(dark)
             p._drop_obsolete(a)
             H["panel"] = [(await p.get_tdp_pending())[str(a)].get("undecided"), (await p.tdp_pending_entry(a))["watts"]]
-            there(A[0])
+            real_active, told, real_emit_ = m._panel_active, [], m.decky.emit
+
+            async def tell(*x):
+                told.append(x[1:3])
+            m._panel_active, m.decky.emit = (lambda: True), tell
+            try:
+                p._sessions = {a: {"fps": [], "ctx0": {}, "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME)}}
+                await p.get_tdp_pending()
+                p._loop = asyncio.get_running_loop()
+                p._sample_power({a})
+                there(A[0])
+                for _ in range(2):
+                    p._sample_power({a})
+                await asyncio.sleep(0.05)
+                H["panel_told"] = [x[0] for x in told if x[1] == a and x[0] == "tdp_pending"]
+            finally:
+                m._panel_active, m.decky.emit, p._sessions = real_active, real_emit_, {}
             H["panel"].append((await p.get_tdp_pending())[str(a)].get("undecided"))
             there(A[1])
             H["panel"].append(str(a) in await p.get_tdp_pending())

@@ -1077,6 +1077,8 @@ def what_was_accepted_waits_while_it_is_not_known_where_it_is_played():
     for (dev, var), res in R.items():
         h, tag = res["block03"]["held"], f"{dev}/{var} "
         eq(h["graphics"], [True, "bateria", [], "Ultra", None, ["gfx_applied"]], tag + "neither written, lost nor said to fail; written once it's known")
+        eq(h["one_failed_read"], [[], True, True], tag + "one failed read, wherever it falls: written as accepted, or kept")
+        eq(h["panel_told"], ["tdp_pending"], tag + "the panel is told once it's known, once")
         eq(h["panel"], [True, 13, None, False], tag + "Power Control's: waits, stands on battery, doesn't docked")
         eq((h["steam"], h["steam_docked"]), ([False, 13, [13], True, 13], [False, 13, [], False, None]), tag + "Steam's")
         eq((h["helper"], h["helper_docked"]), ([[], 13, [13], 13], [[], 13, [], None]), tag + "the helper's")
