@@ -1,7 +1,23 @@
 # Block 06 · Connecting what each setting is worth: design
 
-**Status: a proposal. Nothing here is built.** It says how `gains.py` (#89, pure) would live with sessions and today's learning. What the
-player sees needs its own design, validated before any code.
+**Status: a design, with the owner's decisions in it. Nothing here is built.** It says how `gains.py` (#89, pure) would live with
+sessions and today's learning. What the player sees needs its own design, validated before any code.
+
+## Decided by the owner (Dec 23)
+
+1. **The power stays fixed for the experiment, and isn't forced on the player.** If a limit or the context changes, the comparison is
+   **paused**, what was measured is kept, and nothing is written over.
+2. **With Power Control there will be fewer comparable sessions.** It says why and what to do. The power is never inferred, and nobody
+   has to install it.
+3. **A weak conclusion is only a hint, said as such, to play it again.** Never verified; by itself it doesn't spend margin, change the
+   recommendation nor count as an improvement.
+4. **What doesn't make up for it, or makes it worse, offers the last valid state**, with an explicit action and keeping what was edited
+   later. Never by itself. More image with no measurable cost that keeps the target can be a benefit.
+5. **Real sessions wait for the owner's express permission, with them there**, and start by watching without applying anything. Until
+   then, only simulation.
+
+Accepted too: a random identity for each session, careful with reloads and older records; a fingerprint of every setting that matters,
+the one that changes and its mirrors included; one experiment in each game.
 
 ## What the code has today
 
@@ -18,6 +34,9 @@ player sees needs its own design, validated before any code.
   Random, so it says nothing of the player or the console.
 - `evidence.sid` stays as it is: the panel and the controlled trial use it. Older rows go by it, and `gains.names_of` already looks at
   both, so a new row and an old copy of it are one session.
+- **A reload of the plugin with the game open** isn't another session: if the same launch can be told (the console's boot and when the
+  game started), it goes on under its `sid`, as another part of it. All the parts are one observation, and with a gap in between it's no
+  evidence. If it can't be told, it gets a new `sid` and is marked as doubtful: neither counts together with the one before.
 - Two names for one session, or one name with two stories: nothing is concluded from any of them.
 - Data brought from another console brings its sessions with their `sid`; the context already tells them apart.
 
@@ -31,11 +50,15 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 | `context` | `gains.context`: version, console, screen, resolution, charger, priority, target, FPS limit, power limit and who sets it |
 | `key`, `keys`, `from`, `to`, `dir` | the one change, with the keys that move with it |
 | `reference`, `candidate` | each one's values, its `print`, and its sessions (copies of what's compared, so the history may let go of them) |
-| `state` | `offered` → `accepted` → `applied` → `playing` → `kept`, `back`, `unclear` or `dropped`, with why |
+| `state` | `offered` → `accepted` → `applied` → `playing` ⇄ `paused` → `kept`, `back`, `unclear` or `dropped`, with why |
 
-- **One fingerprint for both.** A single function makes the `print` of a set of entries, for `_gfx_now` and for the experiment. Both
-  prints go over the same keys: the priority's and the ones that change. If the reference's sessions were played without the changed
-  key in their print, they aren't a reference: two new ones are asked for.
+- **One fingerprint for both sides, besides today's.** Today's `print` stays as it is: the history and `evidence.json` go by it. Next to
+  it, each new session notes a whole one, made by the same function for the session and for the experiment. It goes over **every setting that matters to the image or its cost**: the priority's, the one that changes and its mirrors, and the rest
+  of the graphics the file has (resolution, scale, upscaling and frame generation too), whoever writes them. What the game sets by
+  itself is told apart. Two prints over different settings aren't "other graphics": they can't be compared. If the reference's sessions
+  don't have it, they aren't a reference, and two new ones are asked for.
+- **What changed between them has to be the change proposed**, and nothing else: each setting's own mark is kept (a short hash, no value
+  nor name), so it can be told which one moved. Two places of one setting that don't agree are no evidence.
 - **Which sessions are the reference's**: the last ones of the same context and print from before it was applied, 3 at most. Never
   picked by how they went.
 - **Which are the candidate's**: only those opened after the write was confirmed, with the candidate's print at both ends. The first
@@ -44,17 +67,34 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 ## Its life with today's learning
 
-- **One hand on the graphics.** With an experiment open, `_learn_from` goes on classifying sessions and moves nothing: neither graphics
-  nor watts, that have to stay still. `_check_session` is this same thing for the first step only, and goes away once this is in. One
-  already open when updating ends by its own rules.
+- **One hand on the graphics.** With an experiment open, `_learn_from` goes on classifying sessions and recommends nothing new: neither
+  graphics nor watts. The player goes on doing what they want with both. `_check_session` is this same thing for the first step only, and
+  goes away once this is in. One already open when updating ends by its own rules.
 - **Who starts one**: the same two agreeing sessions as today (`gpu`: down; `spare`, in Balanced and Quality: up). `gains.propose`
   chooses the setting instead of the first of the cost order.
-- **Who ends it**: `gains.compare`, then `gains.after`. `kept` goes to `tune.json` as any learned value, so everything that reads it
-  works as it does; `back` offers the reference's values.
-- **What drops it** (`dropped`, and the reference is offered back if it was applied): the game's version, priority, target, power or FPS
-  limit, screen or charger changing for good; the player editing or capturing one of its keys; a Restore; another game taking the
-  shortcut's id; frame generation turned on.
-- A session that's no evidence (short, changed half way, another charger that day) neither counts nor drops it.
+- **What pauses it**: the power or FPS limit, priority, target, screen, resolution or charger being another. Its sessions are kept and it
+  says what's different; back to how it was, it goes on where it was left. A pause changes no limit, file nor recommendation.
+- **What drops it**: another version of the game; the player editing, capturing or restoring one of its keys; another game taking the
+  shortcut's id. What they did stays as they left it.
+- **Who ends it**: `gains.compare`, then `gains.after`, and how sure it is decides what it may do:
+
+| Conclusion | Strong | Weak |
+|---|---|---|
+| better, or more image with no measurable cost and the target held | a benefit: it may go to `tune.json` as any learned value once the player keeps it | "it seems to": play it again to know. Nothing changes |
+| same or worse | offers the last valid state | "it doesn't seem to": play it again, and going back is there if the player wants it |
+| unclear | said, with why, after two tries | the same |
+
+- Before that, `gains.after` and `gains.propose` have to look at how sure a conclusion is, which they don't yet: a weak one is no reason
+  to keep, to go back, nor to put a setting before another.
+- **Going back** is a button, for the keys of the experiment and no others. A key edited since keeps the player's value, and it's said.
+  The last valid state is the reference's, as noted, never worked out again.
+- A session that's no evidence (short, changed half way, frame generation) neither counts nor drops it.
+
+### With Power Control
+
+Its limit is only known when it was looked at. A session without it at both ends says: "I don't know which power limit it was played
+with, so I can't compare it. Open SweetSpot with the game running, at the start and before closing it." It's still in the history. The
+wording is for its design; the watts measured are never taken for a limit.
 
 ## Where it's kept
 
@@ -65,30 +105,23 @@ over, and it goes along with a shortcut's game when it changes hands. Notes: the
 ## What it would write, and when
 
 The game's files only through `apply_graphics`, asked for by the player and with the fingerprint of what they saw, as today. No experiment
-starts, goes on or goes back by itself. Closing the plugin half way leaves it as it was noted.
+starts, goes back or is kept by itself. Closing the plugin half way leaves it as it was noted.
 
 ## In steps, each its own PR
 
-1. **Identity and fingerprint**: `sid` in new sessions, one `print` function. No behaviour changes; the prints of what's already in the
-   history have to come out the same.
-2. **In the shade**: with every closed session, what would be offered and concluded is worked out and noted in the log, next to what
-   `learn.decide` does. Nothing shown nor moved. This is where the thresholds meet real sessions, for block 09.
+1. **Identity and fingerprint**: pure and apart first; then `sid` and the whole print in new sessions. No behaviour changes, and today's
+   prints come out the same.
+2. **Watching, simulated**: with every closed session of made-up games, what would be offered and concluded is worked out next to what
+   `learn.decide` does. Nothing shown nor moved.
 3. **The screens**, designed and validated.
-4. **Connected**, with one hand on the graphics.
-
-## To be decided by the owner
-
-1. **Watts stay still while an experiment is open** (up to three sessions a side). Proposed: yes; it's what makes it say something.
-2. **Power Control's limit is only known if the panel was opened**: most of its sessions couldn't be compared. Either it's accepted, or
-   reading its limit without the panel is looked into. Proposed: accept it, and say it.
-3. **Where nobody names the scene, the confidence is weak.** Proposed: a weak conclusion may be offered, said as such, and never counts as
-   verified.
-4. **Something that gives nothing for its image** goes back by offering it. Proposed: only offered.
-5. **Step 2 needs real sessions**: it's the first one that has to be installed. When, is yours to say.
+4. **Connected**, with one hand on the graphics, on made-up games.
+5. **Real sessions**, only with the owner's express permission and with them there: first watching, without applying anything; then one
+   experiment, step by step. This is where the thresholds are looked at, in block 09.
 
 ## Tests it needs
 
-On made-up games through the backend: shadows and reflections from the first offer to the third session; the plugin stopped at each
-state; the clock going back; a session saved twice; the history letting go of the reference; every way of dropping it; an edit or a
-capture half way; a setting said in two places; a shortcut changing hands; data from before, with an experiment of `_check_session` open;
-going back to an earlier version and coming again.
+On made-up games through the backend: shadows and reflections from the first offer to the third session; the plugin stopped and
+reloaded at each state; the clock going back; a session saved twice; the history letting go of the reference; every way of pausing and
+dropping it; going back with one of its keys edited since; a weak conclusion changing nothing; an edit or a capture half way; a setting
+said in two places; a shortcut changing hands; data from before, with an experiment of `_check_session` open; going back to an earlier
+version and coming again.
