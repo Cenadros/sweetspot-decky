@@ -551,13 +551,17 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     except OSError as e:
         code = _code(e, "write_failed")
         # the last one failed: os.replace and unlink either happen or not, it holds what it had (or what was written, if the disk said no after doing it)
-        replaced = started if started and started[-1] in made and temps.took(made[started[-1]], lands[started[-1]]) else started[:-1]
+        last = started[-1] if started else None
+        did = last is not None and (temps.took(made[last], lands[last]) if last in made else not os.path.lexists(lands[last]))
+        replaced = started if did else started[:-1]
         r = put_back(replaced, bdir, real=noted, note=note) if replaced else {}
         back = not (r.get("failed") or r.get("missing") or isinstance(e, Swapped))  # (what's in that one now is somebody else's)
         temps.clean()
         if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
         promote(bdir)  # some file may hold the new contents: the copy is the way back
+        if isinstance(e, Swapped):  # no later recovery goes by what's in there: it may hold the very same, and it's still somebody else's
+            set_aside(journal, "swapped")
         raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) may hold the new contents",
                      rolled_back=False) from e
     except BaseException:

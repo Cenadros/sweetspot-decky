@@ -1297,6 +1297,26 @@ def a_disk_that_says_no_after_doing_it():
         finally:
             fs.IO.replace = staticmethod(real)
         eq([r["ok"], r["rolled_back"], mine.read_text(), other.read_text(), m._stamps(a)], [False, True, VIDEO, VIDEO, []], f"{at} {r}")
+    # the same as one is removed: going back to a copy that says it wasn't there
+    a = game({"Docs/a.ini": VIDEO, "Plain/b.ini": VIDEO}, [entry(S, "2", "Docs/a.ini")])
+    one, gone = user(a) / "Docs/a.ini", user(a) / "Plain/b.ini"
+    gone.unlink()
+    stamp = m._snapshot(a, {one: None, gone: None}, "optimize", GOAL)
+    fs.promote(m.BACKUP_DIR / str(a) / stamp)
+    one.write_text(WROTE)
+    gone.write_text("made since")
+    real = fs.IO.unlink
+
+    def then_no(x):
+        real(x)
+        if x == gone:
+            raise OSError(5, "made up")
+    fs.IO.unlink = staticmethod(then_no)
+    try:
+        r = run(m.Plugin().restore_backup(a, stamp))
+    finally:
+        fs.IO.unlink = staticmethod(real)
+    eq([r["ok"], r["rolled_back"], one.read_text(), gone.exists() and gone.read_text()], [False, True, WROTE, "made since"], str(r))
 
 
 @test
@@ -1319,14 +1339,18 @@ def changed_in_the_very_instant_it_isnt_called_right():
     """Between the last look and the replacement there's no telling. What somebody put there is left where it ended, it isn't said to be undone, and the
     copy stays."""
     fs = m.filesafe
-    for kind in ("file", "link"):
+    for kind in ("file", "link", "same"):
         a, where, mine, _ = behind("file")
         real, seen = fs.IO.replace, []
 
         def swap(x, y):
             if str(x).endswith(TMP_END) and not seen:
+                held = Path(x).read_bytes()
                 Path(x).unlink()
-                seen.append(Theirs(Path(x), kind))
+                seen.append(Theirs(Path(x), "file" if kind == "same" else kind))
+                if kind == "same":  # theirs, holding exactly what was to be written
+                    Path(x).write_bytes(held)
+                    seen[0].was = seen[0].now()
             return real(x, y)
         fs.IO.replace = staticmethod(swap)
         try:
@@ -1336,6 +1360,8 @@ def changed_in_the_very_instant_it_isnt_called_right():
         eq([r["ok"], r["code"], r["rolled_back"], len(m._stamps(a))], [False, "partial", False, 1], str(r))
         seen[0].at = mine
         seen[0].stays("where it ended")
+        eq([m._recover(a), m._journal(a).exists(), len(m._stamps(a))], [None, False, 1], "nor does a later recovery take it for its own")
+        seen[0].stays("afterwards")
 
 @test
 def one_with_the_very_same_bytes_stays():

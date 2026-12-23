@@ -100,8 +100,8 @@ and the settings became the link**. Reproduced, made up, with Optimize saying it
   no nameless files, one cut short in the instant between its being named and its change being noted, one that had no room to be noted, and any after a
   restart that gives the drive another number. They're hidden and small, and nothing reads them.
 
-**What's left**: between the last look and the replacement there's an instant. A file put by that very name then takes the place of the settings: it's seen
-right after, it isn't called right nor undone, what was put is left there, and the copy stays.
+**What's left**: between the last look and the replacement, or the removal, there's an instant. A file put by that very name then takes the place of the settings: it's seen
+right after, it isn't called right nor undone, what was put is left there, whatever it holds, by later recoveries too, and the copy stays.
 
 The ones in SweetSpot's own folder (its records, copies and journals) go on as they were: nobody else writes there.
 
