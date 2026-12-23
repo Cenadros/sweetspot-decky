@@ -3,6 +3,7 @@ keeps of it, made by the real projection (proofs.sample, through proofs.add) fro
 Usage: python3 tests/test_one_session.py"""
 import itertools
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -160,6 +161,32 @@ def a_copy_with_other_figures_is_still_of_that_minute():
         deck[k]["where"]["device"] = "steam_deck_lcd"
     for rows in orders([r, deck, c]):
         eq(sorted(rows[n]["fps"] for n in I.proving(rows)), sorted([33, r["fps"]]))
+    # each with its own copy, that share the minute and nothing else
+    mine, other_ = kept(r), kept(deck)
+    for rows in orders([r, deck, mine, other_]):  # (24)
+        eq([len(I.sessions(rows)), [s["why"] for s in I.sessions(rows)]], [2, [None, None]])
+        eq(sorted(rows[n]["fps"] for n in I.proving(rows)), sorted([33, r["fps"]]))
+        assert all(rows[n] in (r, deck) for n in I.proving(rows)), "the whole ones"
+    twice = [r, deck, mine, other_, saved(mine), saved(other_), saved(r)]
+    for rows in [random.Random(i).sample(twice, len(twice)) for i in range(200)]:
+        eq([len(I.sessions(rows)), sorted(rows[n]["fps"] for n in I.proving(rows))], [2, sorted([33, r["fps"]])], "each once, however many times it's there")
+    # the other's whole one is gone: its copy isn't this one's, that has its own, nor is it worth a session of its own
+    for rows in orders([r, mine, other_]):
+        eq([[rows[n] for n in I.proving(rows)], sorted(str(s["why"]) for s in I.sessions(rows))], [[r], ["None", "identity_in_doubt"]])
+    for rows in orders([r, other_]) + orders([mine, other_]) + orders([again, mine, other_]):
+        eq(I.proving(rows), [], "it may be this one with other figures: neither counts, and never two")
+    noname = {k: v for k, v in mine.items() if k != "sid"} | {"fps": 51}
+    for rows in orders([r, deck, mine, other_, noname]):
+        eq(sorted(rows[n]["fps"] for n in I.proving(rows)), sorted([33, r["fps"]]), "one more, of nobody knows which")
+    for bad in ({**mine, "w": 3}, {**other_, "sid": mine["sid"]}):  # it says whose it is, and doesn't agree
+        for rows in orders([r, deck, bad, other_]):
+            got = [rows[n]["fps"] for n in I.proving(rows)]
+            assert r["fps"] not in got and len(got) <= 1, (bad, got)
+    eq(I.proving([{"at": ["x"]}, {"at": ["x"], "fps": 1}, r]), [2], "a damaged date breaks nothing")
+    a, b = sides()
+    for ref in orders([*a, kept(a[0]), {**kept(deck), "at": a[0]["at"]}]):
+        x = G.compare(ref, b)
+        eq([x["state"], x["sessions"]], ["better", [2, 2]], "the comparison doesn't lose it either")
     stray = {**{k: v for k, v in c.items() if k != "sid"}, "fps": 50}
     for rows in orders([r, deck, stray]):
         eq(sorted(rows[n]["fps"] for n in I.proving(rows)), sorted([33, r["fps"]]), "it may be either's: it proves nothing, and takes nothing from them")

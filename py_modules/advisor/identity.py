@@ -91,45 +91,53 @@ def whole(rec: dict) -> bool:
         and type(i["part"]) is int and i["part"] == 1 and i["doubt"] is None
 
 
+def _where(rec: dict):
+    return ((rec.get("ctx0") or {}).get("where") or {}).get("device")
+
+
 def names(rec: dict) -> set:
     """Every name a session may go by: two records that share one are the same session. Its own; its launch, that all its parts share;
-    the minute it ended on its console (no two do); and what evidence.sid makes of an older one."""
+    the minute it ended on its console, if it says which (no two do); and what evidence.sid makes of an older one."""
     i, out = rec.get("id") if isinstance(rec.get("id"), dict) else {}, set()
     for kind, x in (("sid", i.get("sid") or rec.get("sid")), ("launch", i.get("launch"))):
         if x not in (None, ""):
             out.add(f"{kind}:{x}")
     if rec.get("at"):
-        out |= {f"at:{rec['at']} on {((rec.get('ctx0') or {}).get('where') or {}).get('device')}", f"sid:{evidence.sid(rec)}"}
+        out.add(f"sid:{evidence.sid(rec)}")
+        if _where(rec) is not None:
+            out.add(f"at:{rec['at']} on {_where(rec)}")
     return out or {"all:" + hashlib.sha256(json.dumps(rec, sort_keys=True, default=str).encode()).hexdigest()[:16]}
 
 
 def _grouped(rows: list) -> list:
-    """[(indexes, names, adrift)]. adrift: it ended in the same minute as several others and nothing in it says which of them it is."""
+    """[(indexes, adrift)]. First by the names that tell a session for sure. Only then, the ones that say when they ended and not on which
+    console: with one session of that minute that has no copy yet, it's that one's; with several, or if it has its own, nobody knows whose
+    it is (adrift); and with none, they may be all the same one."""
     groups: list = []
-
-    def join(near: list, idx: list, mine: set) -> tuple:
-        for g in near:
-            groups.remove(g)
-        groups.append((sorted([*idx, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near))))
-        return groups[-1]
     for n, r in enumerate(rows):
         mine = names(r)
-        join([g for g in groups if g[1] & mine], [n], mine)
-    adrift = []
-    for g in list(groups):  # (once all are together: a copy that shares a name with one isn't another's)
-        ends = {x.rpartition(" on ")[::2] for x in g[1] if x.startswith("at:")}
-        if ends and all(where == "None" for _, where in ends):
-            near = [o for o in groups if o is not g and any(x.startswith(tuple(at + " on " for at, _ in ends)) for x in o[1])]
-            if len(near) == 1:
-                join([g, *near], [], set())
-            elif near:
-                adrift.append(g[0])
-    return sorted(((g[0], g[1], g[0] in adrift) for g in groups), key=lambda g: g[0])
+        near = [g for g in groups if g[1] & mine]
+        groups = [g for g in groups if g not in near] + [(sorted([n, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near)))]
+    idx = [g[0] for g in groups]
+    known = [g for g in idx if any(_where(rows[n]) is not None for n in g)]
+    lost = [g for g in idx if g not in known and any(rows[n].get("at") for n in g)]
+    ends = lambda g: {str(rows[n]["at"]) for n in g if rows[n].get("at")}  # noqa: E731
+    out, adrift, alone = {id(g): list(g) for g in idx if g not in lost}, [], []
+    for g in lost:  # (each by what there was before any was joined: it doesn't depend on which comes first)
+        near = [k for k in known if ends(k) & ends(g)]
+        if len(near) == 1 and all(_where(rows[n]) is not None for n in near[0]):
+            out[id(near[0])] += g
+        elif near:
+            adrift.append(g)
+        else:
+            same = [a for a in alone if ends(a) & ends(g)]
+            alone = [a for a in alone if a not in same] + [sorted([*g, *(n for a in same for n in a)])]
+    return sorted([(sorted(g), False) for g in (*out.values(), *alone)] + [(g, True) for g in adrift])
 
 
 def observations(rows: list) -> list:
     """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too. One
-    that ended in the same minute as another, with nothing in it saying on which console, is that one's."""
+    that ended in the same minute as another, with nothing in it saying on which console, is that one's if it can be no other's."""
     return [g[0] for g in _grouped(rows)]
 
 
@@ -175,7 +183,7 @@ def sessions(rows: list) -> list:
         r = rows[n]
         return r.get("ctx0") is not None, len(_says(r)), r.get("w") is not None and bool(r.get("apu_n")), sum(v is not None for v in r.values()), _text_of(r), -n
     out = []
-    for g, _, adrift in _grouped(rows):
+    for g, adrift in _grouped(rows):
         said, why = {n: _says(rows[n]) for n in g}, None
         if adrift or not all(whole(rows[n]) for n in g):
             why = "identity_in_doubt"
