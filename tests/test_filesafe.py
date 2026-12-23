@@ -319,7 +319,7 @@ def a_failure_on_any_file_rolls_back_the_others():
         filesafe.backup(bdir, list(targets), {})
         seen = []
         orig = filesafe.put_back
-        filesafe.put_back = lambda paths, b, _o=orig: seen.append(len(paths)) or _o(paths, b)
+        filesafe.put_back = lambda paths, b, _o=orig, **k: seen.append(len(paths)) or _o(paths, b, **k)
         try:
             with Fail(op_name, n=n):
                 filesafe.commit(targets, bdir, d / "journal.json")

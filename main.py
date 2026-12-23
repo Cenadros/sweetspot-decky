@@ -1020,20 +1020,17 @@ def _plain(root: Path) -> Path:
         return root
 
 
-def _knows_content(appid: int, root: Path) -> bool:
-    """A settings file in this folder holds what one of the game's copies holds, or what SweetSpot wrote then."""
-    for stamp in _stamps(appid):
-        for x, w in (_manifest(appid, stamp).get("where") or {}).items():
-            if Path(x).is_relative_to(root) and _sha(Path(x)) in (w.get("sha") or []):
-                return True
-    return False
+def _opened_at(appid: int, kind: str, real: Path) -> bool:
+    """Steam has been seen opening this game with its folder there: what says that's where it is now, whatever its files hold."""
+    was = (_install_note(appid).get("roots") or {}).get(kind) or {}
+    return was.get("by") == "session" and was.get("real") == str(real) and installs.still_marks(was.get("marks"), installs.marks(real))
 
 
 def _trusted_root(appid: int, kind: str, root: Path, real: Path, played: bool = False) -> bool:
     """The game's install folder or prefix leads where it led when it was first seen. If a link takes it elsewhere,
-    something must show it's still this game's: the same folder by its inodes, or a settings file as SweetSpot knows
-    it. Its name shows nothing, nor do its programs (two games may ship one engine). A session does (played): Steam
-    opened the game there. A place Steam itself names, with no link, needs no proof."""
+    something must show it's still this game's: the same folder by its inodes. Its name shows nothing, nor do its programs
+    (two games may ship one engine), nor what its files hold (another game's may be the same). A session does (played): Steam
+    opened the game there, and that's noted ("by"). A place Steam itself names, with no link, needs no proof."""
     if kind == "home":
         return True  # (never through a link: ludusavi.home_folder)
     with _INSTALLS_LOCK:
@@ -1043,9 +1040,11 @@ def _trusted_root(appid: int, kind: str, root: Path, real: Path, played: bool = 
         if not now["marks"]:
             return plain  # not there (not installed, or its drive isn't mounted)
         steams = plain and (kind == "prefix" or int(appid) < STEAM_SHORTCUT_MIN)
-        ok = not was or played or steams or was["real"] == now["real"] or installs.same_marks(was.get("marks"), now["marks"]) \
-            or _knows_content(appid, root)
-        if ok and was != now:
+        ok = not was or played or steams or was["real"] == now["real"] or installs.same_marks(was.get("marks"), now["marks"])
+        if played or was and was.get("by") == "session" and was["real"] == now["real"] and installs.still_marks(was.get("marks"), now["marks"]):
+            now["by"] = "session"
+        # (noted again only when it says something else: the game writes in its folder all the time)
+        if ok and was != now and not (was and was["real"] == now["real"] and was.get("by") == now.get("by") and installs.same_marks(was.get("marks"), now["marks"])):
             try:
                 _install_note(appid, roots={**notes, kind: now})
             except OSError as e:  # a full drive: looking at a game never fails for this
@@ -1067,11 +1066,18 @@ def _disputed_name(appid: int, folder: Path) -> bool:
                and name & installs.identities({r["name"], installs.program_name(Path(r["exe"]).name)}) for a, r in rows.items())
 
 
-def _target_ok(appid: int, path, was: dict | None = None) -> bool:
+def _still_there(was: dict) -> bool:
+    """The very file a copy was taken from is where it was, by its own name and through no link (one left in place of a moved folder isn't it)."""
+    x = Path(was.get("real") or "/") / (was.get("rel") or "")
+    return bool(was.get("real")) and x.is_file() and os.path.realpath(x) == str(x)
+
+
+def _target_ok(appid: int, path, was: dict | None = None, moved: bool = True) -> bool:
     """Writing this file changes this install's own and nobody else's. was: what a copy recorded about it
     (_whereabouts, with "marks", and "sha": what SweetSpot wrote and what the copy holds). It must lead where it led
     then; when the folder leads elsewhere now, the file itself must be shown to be the same one: by the inodes down to
-    its folder, or by holding what SweetSpot knows. A name, or the same program, isn't enough to put a copy back."""
+    its folder, unchanged since by the disk's own word; or, copied to another drive, by Steam having opened the game there, with nothing left where it was and the
+    file holding what SweetSpot knows. Holding it isn't enough by itself: another game's may be the same. moved False: nowhere but where it led. A name, or the same program, isn't enough to put a copy back."""
     path = Path(path)
     if _unknown_owner(appid) or _other_program(appid):
         return False
@@ -1094,14 +1100,18 @@ def _target_ok(appid: int, path, was: dict | None = None) -> bool:
         return False
     if now["kind"] == "home" and _disputed_name(appid, root) and _sha(path) not in (was.get("sha") or []):
         return False  # two installs answer to the folder's name, and the file isn't as SweetSpot left it
-    return was["real"] == now["real"] or _sha(path) in (was.get("sha") or []) \
-        or installs.same_marks(was.get("marks"), installs.marks(real, path.resolve().parent))
+    if was["real"] == now["real"]:
+        return True
+    if not moved:
+        return False
+    return installs.same_marks(was.get("marks"), installs.marks(real, path.resolve().parent)) \
+        or _opened_at(appid, now["kind"], real) and not _still_there(was) and _sha(path) in (was.get("sha") or [])
 
 
 def _copy_where(appid: int, stamp: str) -> dict:
     """{path: what the copy recorded about it}. Copies from before this was recorded: the file must be where its path
     says, with no link inside its folder; and if the folder is behind a link, the link must be older than the copy."""
-    man = _manifest(appid, stamp)
+    man = _manifest(appid, stamp, provisional=True)  # an operation cut short is judged by what it noted, too
     rec = man.get("where") if isinstance(man.get("where"), dict) else {}
     try:
         at = time.mktime(time.strptime(stamp[:15], "%Y%m%d-%H%M%S"))
@@ -1127,16 +1137,30 @@ def _root_is_its_own(appid: int, kind: str, root: Path, played: bool) -> bool:
     return not (real != _plain(root) and _anothers(appid, root, real, played)) and _trusted_root(appid, kind, root, real, played)
 
 
-def _search_scope(appid: int, played: bool = False, opened_there: bool = False) -> dict:
+def _root_leads(appid: int) -> dict:
+    """{"prefix" | "install": [where it leads, the folder that is]}, as it is now: what a session was opened with, and what it's closed with."""
+    out = {}
+    for k, r in _roots(appid).items():
+        try:
+            real = r and r.resolve(strict=True)
+            st = real and real.stat()
+        except (OSError, RuntimeError):
+            continue
+        if real:
+            out[k] = [str(real), st.st_dev, st.st_ino]
+    return out
+
+
+def _search_scope(appid: int, played: bool = False, opened_there: dict | None = None) -> dict:
     """Where this install's settings may be: the same answer when it's looked at, opened, closed, in Learn and before
-    writing. opened_there: a session has just ended (Steam opened the game in those folders). played: it has just been
+    writing. opened_there: {folder: where it leads} of a session that has just ended (Steam opened the game there, and closed it there). played: it has just been
     open. Proton always makes a prefix, so a game played without one is native;
     before that, a folder that doesn't say its platform isn't searched (only the places the index names), and
     neither is a Windows game never opened (what its folder has then are the files it ships)."""
     loc = _find_app(appid)
     prefix = Path(loc["prefix"])
     untrusted = {k for k, r in (("prefix", prefix), ("install", Path(loc["install_dir"] or "/nonexistent")))
-                 if r.exists() and not _root_is_its_own(appid, k, r, opened_there)}
+                 if r.exists() and not _root_is_its_own(appid, k, r, str(r.resolve()) == (opened_there or {}).get(k))}
     if untrusted:  # it leads to a folder nothing shows to be this game's: not looked into until it's played there
         loc = {"install_dir": None if "install" in untrusted else loc["install_dir"],
                "prefix": str(prefix.with_name("pfx-elsewhere")) if "prefix" in untrusted else loc["prefix"]}
@@ -1477,6 +1501,20 @@ def _baseline(appid: int, spec: dict) -> dict:
     return values
 
 
+def _second_places(files: list) -> dict:
+    """{the second place where Unreal keeps a quality group (CustomScalabilityGroupSettings): the entry of the group's own (sg.*)}, by _gkey.
+    They go by the label both have, in one file, and only when it says which: not with none, nor with one that several share."""
+    own, second = {}, {}
+    for f in files or []:
+        lab, key = f.get("label"), str(f.get("key"))
+        if not isinstance(lab, str) or not lab.strip():
+            continue
+        side = second if "CustomScalabilityGroupSettings" in key else own if key.rpartition("/")[2].startswith("sg.") else None
+        if side is not None:
+            side.setdefault((f.get("file"), lab), {})[_gkey(f)] = f
+    return {c: next(iter(own[at].values())) for at, cs in second.items() for c in cs if len(cs) == 1 and len(own.get(at) or ()) == 1}
+
+
 def _unreal_optimal(appid: int, spec: dict, data: dict, pr: dict, preset: str):
     """Unreal games whose quality groups' values are known (the game's own presets or a checked profile): each
     group takes the optimal value for the goal, the same one the panel's "Optimal" column shows (advisor/optimal.py),
@@ -1487,7 +1525,7 @@ def _unreal_optimal(appid: int, spec: dict, data: dict, pr: dict, preset: str):
     except Exception as e:
         decky.logger.error(f"Unreal optimal {appid}: {e}")
         return
-    by_label = {}
+    moved = {}
     for f in pr.get("files") or []:
         sc = scales.get(f["key"])
         if "CustomScalabilityGroupSettings" in f["key"] or not sc or sc.get("source") not in ("presets", "profile"):
@@ -1498,10 +1536,11 @@ def _unreal_optimal(appid: int, spec: dict, data: dict, pr: dict, preset: str):
         if n is not None:
             n = int(n) if float(n).is_integer() else n  # quality levels are whole; a learned scale may not be
             f["value"] = n
-            by_label[f.get("label")] = n
+            moved[_gkey(f)] = n
+    pairs = _second_places(pr.get("files"))
     for f in pr.get("files") or []:
-        if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in by_label:
-            f["value"] = by_label[f["label"]]
+        if (group := pairs.get(_gkey(f))) and _gkey(group) in moved:
+            f["value"] = moved[_gkey(group)]
 
 
 # what an Unreal goal takes from how the game's file is right now (its window, its resolution), not from the recommendation
@@ -2911,6 +2950,8 @@ def _learn_stale_mark(appid: int, path: Path):
     if not mark.exists():
         return
     orig = json.loads(mark.read_text())
+    if orig.get("where") and not _target_ok(appid, path, orig["where"]):
+        raise OSError("the file it was taken from isn't what its path leads to now")  # (nor does the date of another one say anything)
     if path.exists() and path.stat().st_mtime > orig.get("at", 0) + 3600:
         decky.logger.info(f"Learning {appid}: dropping an old backup, the game was played since")
         mark.unlink()
@@ -2919,13 +2960,14 @@ def _learn_stale_mark(appid: int, path: Path):
 
 
 def _learn_write(appid: int, path: Path, spec: dict, pk: str, word: str, quoted: bool):
-    if not _target_ok(appid, path):
-        raise OSError(f"{path.name}: outside the game's folder")
     orig = json.loads((LEARN_DIR / f"{appid}.orig.json").read_text())
+    dest = Path(filesafe.landings([path])[path])  # before it's checked, and what's written
+    if not _target_ok(appid, path) or orig.get("where") and not _target_ok(appid, path, orig["where"]):
+        raise OSError(f"{path.name}: outside the game's folder")
     raw = bytes.fromhex(orig["hex"]).decode("utf-8", errors="surrogateescape")
     nl = "\r\n" if "\r\n" in raw else "\n"
     text = SETTERS[spec["format"]](raw.replace("\r\n", "\n"), pk, f'"{word}"' if quoted else word)
-    _write_atomic(path, text.replace("\n", nl) if nl != "\n" else text)
+    _write_atomic(dest, text.replace("\n", nl) if nl != "\n" else text)  # (a link goes on being one)
 
 
 def _learn_restore(appid: int) -> bool:
@@ -2935,10 +2977,12 @@ def _learn_restore(appid: int) -> bool:
         return True
     orig = json.loads(mark.read_text())
     path = Path(orig["path"])
+    dest = Path(filesafe.landings([path])[path])
     if not _target_ok(appid, path, orig.get("where")):
         decky.logger.error(f"Learning {appid}: the original isn't put back, its folder isn't this install's now")
         return False
     data = bytes.fromhex(orig["hex"])
+    path = dest  # (it leads where it led: that's what was just checked)
     tmp = path.with_name(path.name + ".sweetspot-tmp")
     tmp.write_bytes(data)
     if orig.get("mode") is not None:
@@ -3070,9 +3114,11 @@ def _stamps(appid: int) -> list:
     return sorted(p.name for p in root.glob("*") if (p / "manifest.json").exists()) if root.exists() else []
 
 
-def _manifest(appid: int, stamp: str) -> dict:
+def _manifest(appid: int, stamp: str, provisional: bool = False) -> dict:
+    """provisional: also one not confirmed yet, that an operation cut short left (never one to choose for Restore)."""
+    d = BACKUP_DIR / str(appid) / stamp
     try:
-        return json.loads((BACKUP_DIR / str(appid) / stamp / "manifest.json").read_text())
+        return json.loads((filesafe._manifest_of(d) if provisional else d / "manifest.json").read_text())
     except (OSError, ValueError):
         return {}
 
@@ -3133,6 +3179,28 @@ def _journal(appid: int) -> Path:
     return BACKUP_DIR / str(appid) / "journal.json"
 
 
+def _elsewhere_now(appid: int, where: dict) -> str:
+    """Why a copy isn't put back, to be said: its folder leads to another place that nothing shows to be the game's, a link inside it does, or neither."""
+    for p, was in where.items():
+        now, root = _whereabouts(appid, p), was.get("root")
+        if root and was.get("real") and os.path.realpath(root) != was["real"]:
+            return "err.restore.other" if _opened_at(appid, was.get("kind"), Path(os.path.realpath(root))) else "err.restore.moved"
+        if was.get("rel") and (now or {}).get("rel") != was["rel"]:
+            return "err.restore.turned"
+    return "err.write.outside"
+
+
+def _parted(files: list, where: dict) -> bool:
+    """Two of an operation's paths were one file when its copy was taken, and they don't lead to one now (a link was redirected, or leads
+    nowhere): which of them is still the game's isn't known, and neither is touched."""
+    was: dict = {}
+    for p in files:
+        w = where.get(p) or {}
+        if w.get("real"):
+            was.setdefault((w["real"], w.get("rel")), []).append(p)
+    return any(len(ps) > 1 and [len(g) for g in filesafe.one_file(ps)] != [len(ps)] for ps in was.values())
+
+
 def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
@@ -3143,13 +3211,15 @@ def _recover(appid: int) -> dict | None:
             data = json.loads(j.read_text())
             where = _copy_where(appid, Path(data["copy"]).name)
             # (a file whose folder is gone, on a card not mounted yet, is only waited for: filesafe writes none there)
-            if all(not Path(p).parent.is_dir() or _target_ok(appid, p, where.get(p)) for p in data["files"]):
+            # (and nobody asked for this: it's never taken to a new place, moved or not. The copy stays, for Restore)
+            if all(not Path(p).parent.is_dir() or _target_ok(appid, p, where.get(p), moved=False) for p in data["files"]) and not _parted(data["files"], where):
                 continue
         except (OSError, ValueError, KeyError, TypeError):
             continue  # nothing there, or not as written: filesafe's own verdict
         if _changed_since(appid):  # it waits, as it is, for its own game and until it's known that this is it
             return {"rolled_back": False, "waiting": True, "clean": False, "own_copy": False, "copy": None}
         decky.logger.error(f"Interrupted write of {appid} left as it is: its folder isn't this install's now")
+        filesafe.sweep(data.get("real"))
         filesafe.set_aside(j, "outside")
         filesafe.promote(folder / Path(data["copy"]).name)
         found.append({"rolled_back": False, "waiting": False, "clean": False, "own_copy": False, "copy": None})
@@ -3195,6 +3265,8 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
+    lands = filesafe.landings(targets)  # before it's checked: what's checked is what's written, and nothing a link is made to lead to later
+
     def ours():
         return all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets)
     if not ours():
@@ -3216,7 +3288,7 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
             if lapsed and lapsed(True):
                 raise filesafe.Failed("lapsed", "no longer what was accepted")
             filesafe.commit(targets, bdir, journal, own_copy=own, meta={str(k): v for k, v in before.items()},
-                            finish=False)
+                            finish=False, real=lands)
     except (filesafe.Failed, OSError) as f:
         if not isinstance(f, filesafe.Failed):  # not filesafe's own verdict: the files may have changed
             f = filesafe.Failed("partial", str(f), rolled_back=False)
@@ -4017,7 +4089,7 @@ def _apply_tune(appid: int, data: dict):
             continue  # the player's own captured settings are never changed
         if pr.get("like"):
             pr["like_why"] = "adapted"  # learned on top of another priority's graphics: they aren't the ones measured any more
-        labels, before = {}, [dict(f) for f in pr.get("files") or []]
+        moved, before = {}, [dict(f) for f in pr.get("files") or []]
         mine = _load_overrides(appid).get(goal) or {}  # the player's own values stand, set before or after it was learned
         have = {f["key"] for f in pr.get("files") or []}
         for k, v in g.items():
@@ -4030,8 +4102,10 @@ def _apply_tune(appid: int, data: dict):
             e = {**tpl, "value": v} if tpl else _tune_entry(data.get("capture"), k, v)
             if e:
                 pr["files"].append(e)
+        pairs = _second_places(pr.get("files"))
+        held = {c for c, group in pairs.items() if group["key"] in mine}  # the player set the group: its second place isn't moved from under it
         for f in pr.get("files") or []:
-            if f["key"] in g and f["key"] not in mine:
+            if f["key"] in g and f["key"] not in mine and _gkey(f) not in held:
                 v = g[f["key"]]
                 if isinstance(f.get("value"), bool):
                     v = str(v).strip().lower() in ("true", "1", "on", "yes", "enabled")
@@ -4040,10 +4114,10 @@ def _apply_tune(appid: int, data: dict):
                     v = int(n) if float(n).is_integer() else n
                 f["value"] = v
                 f["tuned_new"] = f["key"] in new
-                labels[f.get("label")] = v
+                moved[_gkey(f)] = v
         for f in pr.get("files") or []:  # Unreal's mirror of the sg.* groups follows them
-            if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in labels:
-                f["value"] = labels[f["label"]]
+            if f["key"] not in mine and (group := pairs.get(_gkey(f))) and _gkey(group) in moved:  # (what the player set there stays)
+                f["value"] = moved[_gkey(group)]
         # everything put together: a setting that would end up turning frame generation on goes back whole, in all its places
         on = {f.get("label") or f["key"] for f in pr.get("files") or [] if f["key"] not in mine and _generates(f, data.get("menus"))}
         if on:
@@ -4090,7 +4164,7 @@ def _note_measures(ses: dict):
 
 
 # What an Optimize left unapplied ({component: reason}): shown until that part is applied, or a Restore
-OP_ATTENTION = ("file_missing", "template", "outside", "identity", "interrupted", "prepare_failed", "unexpected")
+OP_ATTENTION = ("file_missing", "same_file", "template", "outside", "identity", "interrupted", "prepare_failed", "unexpected")
 
 
 # Its own file, outside the game's records: a failed write leaves those exactly as they were (plan block 00B).
@@ -4139,10 +4213,11 @@ def _graphics_parts(appid: int, spec: dict, data: dict) -> dict | None:
     if not now:
         return None
     files = {g: [f for f in ((data.get("presets") or {}).get(g) or {}).get("files") or []] for g in optimal.GOALS}
-    options, groups = _menus(data), {}
-    for f in (f for g in files.values() for f in g):
-        if "CustomScalabilityGroupSettings" in f["key"] or "/sg." in f["key"]:
-            groups.setdefault(f.get("label"), set()).add(f["key"])  # Unreal says each group twice
+    options = _menus(data)
+    # Unreal says each group twice: told from every priority's entries together, so what's unclear in one is in all
+    every = [f for g in files.values() for f in g]
+    second, by = _second_places(every), {_gkey(f): f["key"] for f in every}
+    twice = [sorted((by[c], group["key"])) for c, group in second.items()]
     takes = {k: list(o) for k, o in options.items()}
     if data.get("adapter_verified"):  # checked: what it writes for any priority is something the file takes
         for f in (f for g in files.values() for f in g):
@@ -4150,7 +4225,7 @@ def _graphics_parts(appid: int, spec: dict, data: dict) -> dict | None:
     return {"sets": {g: {f["key"]: f["value"] for f in fs} for g, fs in files.items()}, "now": now, "scales": _scales(appid, spec, now, data),
             "names": {k: autoprofile._base_name(spec["format"], k) or k for k in now}, "options": takes, "texts": options,
             "paths": {k: _setting_path(spec["format"], k) for k in now},
-            "hidden": tuple(data.get("not_in_menu") or ()), "mirrors": {ks[0]: ks[1:] for s in groups.values() if len(ks := sorted(s)) > 1}}
+            "hidden": tuple(data.get("not_in_menu") or ()), "mirrors": {a: [b] for a, b in twice}}
 
 
 def _here_refs(refs: dict) -> dict:
@@ -6460,6 +6535,9 @@ class Plugin:
         by_file: dict[Path, list] = {}
         for c in changes:
             by_file.setdefault(_expand(c["file"], appid), []).append(c)
+        if await asyncio.to_thread(filesafe.one_file, by_file):
+            # each path's contents would be worked out from the same text, apart: one would undo the other
+            return {"ok": False, "code": "same_file", "rolled_back": True, "error": tr("err.write.same_file")}
         new_contents = {}
         try:
             for path, cs in by_file.items():
@@ -6559,8 +6637,9 @@ class Plugin:
                    for e in _manifest(appid, stamp).get("files", [])}
         where = _copy_where(appid, stamp)
         if not all(_target_ok(appid, p, where[str(p)]) for p in targets):  # its folder leads elsewhere now
-            return _not_its_turn(appid) or {"ok": False, "code": "outside", "rolled_back": True,
-                                            "error": tr("err.write.outside")}
+            return _not_its_turn(appid) or {"ok": False, "code": "outside", "rolled_back": True, "error": tr(_elsewhere_now(appid, where))}
+        # a copy that names one file by two paths (taken before that was refused, or linked since): put back once if it's the same
+        targets = await asyncio.to_thread(filesafe.once, targets)
         # pressing twice adds no duplicate: the newest copy already holds the current files
         same = await asyncio.to_thread(_same_as_copy, appid, stamps[-1], list(targets))
         try:
@@ -8383,6 +8462,10 @@ class Plugin:
         self._sessions[appid] = {"who": _tenant(_who(appid)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid), "version": _version_now(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
+        try:
+            self._sessions[appid]["roots"] = _root_leads(appid)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Where {appid} was opened: {e}")
         try:  # the priority and FPS target at launch: a session whose context is missing still knows them
             g0 = _game_goal(appid)
             self._sessions[appid].update(goal0=g0, target0=_game_fps(appid, g0))
@@ -8513,7 +8596,10 @@ class Plugin:
                 patience = not _unknown_owner(appid)  # (still cut after a wait: the rest of the close doesn't wait again)
             return bool(_changed_since(appid, owner))
         if ses and ses.get("m0") and time.monotonic() - ses["m0"] >= SHORT_S:
-            await asyncio.to_thread(_search_scope, appid, True, True)
+            # (only what led to the same folder as it was opened and as it's closed: a link turned meanwhile says nothing of where it was played, nor
+            # does a game that was already open when the plugin loaded)
+            now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
+            await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
         if getattr(self, "_power_dirty", 0):
             self._power_dirty = 0
             POWER_LOG.write_text(json.dumps(self._power_log))

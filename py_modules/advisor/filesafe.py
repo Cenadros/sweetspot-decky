@@ -14,7 +14,14 @@ One operation (an Optimize, a restore) changes one or more files:
    still hold what the operation wrote (a file the player changed since is left alone). A journal that can't be
    recovered is set aside (journal.failed.json), so it never blocks the game: the copy stays for Restore.
 
-Every failure is raised as Failed(code): "permission", "no_space", "backup_failed", "write_failed" or "partial" (it
+Two paths that lead to one file (a linked folder, a link to the file, two names of it) are never written in one
+operation: each would be written from its own contents, and one would undo the other. It's refused before anything else.
+
+A path that is itself a link is never replaced: the file it led to when the operation was checked is (landings()). That's
+noted in the journal, and only that very file is written or put back. A link that leads elsewhere since, or nowhere, is left as
+it is, and so is what it leads to.
+
+Every failure is raised as Failed(code): "same_file", "permission", "no_space", "backup_failed", "write_failed" or "partial" (it
 failed and the files couldn't all be put back: the copy stays, so Restore can do it). Pure: paths in, files out.
 """
 import base64
@@ -112,8 +119,76 @@ def _size(src) -> int:
     return len(src) if isinstance(src, (bytes, bytearray)) else Path(src).stat().st_size
 
 
+def _file_of(path: Path):
+    """Which file a path leads to, links followed: the file itself if it's there, or where it would be."""
+    path = Path(path)
+    try:
+        st = os.stat(path)
+        if st.st_ino:  # (0: that disk doesn't number its files)
+            return st.st_dev, st.st_ino
+    except (OSError, ValueError):
+        pass
+    return os.path.realpath(path)  # one that isn't there yet, too: its folder may be reached by two paths
+
+
+def one_file(paths) -> list:
+    """The paths that lead to one same file, each group in the order given: [[path, path...]]. [] when each leads to its own."""
+    by: dict = {}
+    for p in dict.fromkeys(map(Path, paths)):
+        by.setdefault(_file_of(p), []).append(p)
+    return [g for g in by.values() if len(g) > 1]
+
+
+def landing(path: Path) -> Path:
+    """The file that's replaced for a path: itself, or the one it leads to if it's a link."""
+    return Path(os.path.realpath(path)) if Path(path).is_symlink() else Path(path)
+
+
+def landings(paths) -> dict:
+    """{path: the file that would be replaced for it, with every link followed}, as it is now: taken before an operation is checked, and
+    asked for again before writing."""
+    return {Path(p): _seat(p) for p in paths}
+
+
+def _seat(path: Path) -> str:
+    """The very name in the very folder that would be replaced, folders' links followed."""
+    dest = landing(path)
+    return os.path.join(os.path.realpath(dest.parent), dest.name)
+
+
+def _firm(dest: Path):
+    """The name still is the file's own, with no link in it: a folder may have been put behind one just now."""
+    if _seat(dest) != str(dest):
+        raise OSError(errno.ESTALE, "it leads elsewhere now", str(dest))
+
+
+def _alike(targets: dict, group: list) -> bool:
+    return len({_digest(targets[p]) for p in group}) == 1
+
+
+def once(targets: dict) -> dict:
+    """The targets with each file once, when all the paths that lead to it ask for the very same contents (a copy taken through
+    two paths). Those that ask for different ones stay as they are, to be refused."""
+    out = dict(targets)
+    for group in one_file(targets):
+        done = set()
+        for p in group if _alike(targets, group) else ():
+            if _seat(p) in done:
+                del out[p]
+            done.add(_seat(p))
+    return out
+
+
+def _each_its_own(targets: dict):
+    """No file asked to hold two things, nor written twice in one place. (Two names of one file that are to hold the same are each put back.)"""
+    for group in one_file(targets):
+        if not _alike(targets, group) or len({_seat(p) for p in group}) < len(group):
+            raise Failed("same_file", " and ".join(str(p) for p in group))
+
+
 def preflight(targets: dict):
     """targets: {path: bytes, a file to copy (Path) or None (remove it)}."""
+    _each_its_own(targets)
     for path, src in targets.items():
         folder = path.parent
         while not folder.exists() and folder != folder.parent:
@@ -167,7 +242,7 @@ def _write_journal(journal: Path, data: dict):
 
 
 def _stage(path: Path, src, create_dirs: bool = True):
-    """Write the new contents next to the target; the target's permissions are kept."""
+    """Write the new contents next to the target (a landing, never a link); the target's permissions are kept."""
     if create_dirs:
         path.parent.mkdir(parents=True, exist_ok=True)
     t = tmp_of(path)
@@ -180,12 +255,15 @@ def _stage(path: Path, src, create_dirs: bool = True):
     return t
 
 
-def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
+def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None = None) -> dict:
     """The files as the copy in bdir has them (a file the copy says didn't exist is removed). Never raises.
     written: {path: fingerprint of what the operation wrote}; a file holding anything else is left as it is.
     → {"restored": [...], "as_copy": [...] (already as in the copy), "changed": [...] (the player or the game
        changed it since), "missing": [...] (its folder is gone: uninstalled, or a card not mounted yet), "failed": [...]}.
-    A folder that's gone is never made again."""
+    A folder that's gone is never made again.
+    real: {path: the file the operation replaced for it, every link followed}. A path that leads elsewhere now is "failed": neither the link
+    nor what it leads to is touched, and it isn't said to be undone. Without it (an earlier version's journal, that replaced links): one that's still a link wasn't written, nor is it now.
+    Paths that lead to one file whose copies don't agree: nobody knows which is right, and they're all "failed"."""
     out = {"restored": [], "as_copy": [], "changed": [], "missing": [], "failed": []}
     try:
         man = json.loads(_manifest_of(bdir).read_text())
@@ -193,8 +271,18 @@ def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
         out["failed"] = [str(p) for p in paths]
         return out
     entries = {e["path"]: e for e in man.get("files") or []}
-    for path in paths:
-        e = entries.get(str(path))
+    unsure = set()
+    for group in one_file(paths):
+        try:
+            if len({_digest(bdir / entries[str(p)]["backup"]) if entries[str(p)].get("existed") else None for p in group}) > 1:
+                unsure |= set(group)
+        except (OSError, KeyError):
+            unsure |= set(group)
+    for path in map(Path, paths):
+        e, dest = entries.get(str(path)), None
+        if path in unsure:
+            out["failed"].append(str(path))
+            continue
         try:
             if e is None:
                 out["failed"].append(str(path))
@@ -202,30 +290,52 @@ def put_back(paths, bdir: Path, written: dict | None = None) -> dict:
             existed = bool(e.get("existed"))
             if not path.parent.is_dir():
                 # a file the operation created, in a folder now gone, is as the copy says: not there
-                out["missing" if existed else "as_copy"].append(str(path))
+                # (its folder is a link that leads nowhere now, and the file is where it led: that isn't undone)
+                out["missing" if existed else "failed" if _elsewhere(path, real) else "as_copy"].append(str(path))
                 continue
             old = _digest(bdir / e["backup"]) if existed else None
             cur = _current(path)
             if cur == "unreadable":
                 out["failed"].append(str(path))
+            elif _elsewhere(path, real):
+                out["failed"].append(str(path))  # what the operation replaced isn't what's here: it may still hold what was written
             elif cur == old:
                 out["as_copy"].append(str(path))
             elif written is not None and cur != written.get(str(path)):
                 out["changed"].append(str(path))  # not what the operation wrote: nothing of it to undo here
             else:
+                dest = Path(_seat(path))
                 if existed:
-                    IO.replace(_stage(path, bdir / e["backup"], create_dirs=False), path)
+                    t = _stage(dest, bdir / e["backup"], create_dirs=False)
+                    _firm(dest)
+                    IO.replace(t, dest)
                 else:
-                    IO.unlink(path)
+                    _firm(dest)
+                    IO.unlink(dest)
                 out["restored"].append(str(path))
         except OSError:
             out["failed"].append(str(path))
         finally:
-            try:
-                tmp_of(path).unlink(missing_ok=True)
-            except OSError:
-                pass
+            for x in {path, dest, Path((real or {}).get(str(path)) or path)} - {None}:
+                try:
+                    tmp_of(x).unlink(missing_ok=True)
+                except OSError:
+                    pass
     return out
+
+
+def _elsewhere(path: Path, real: dict | None) -> bool:
+    """The path doesn't lead to the file the operation replaced for it, or it isn't known that it does."""
+    if real is None or str(path) not in real:
+        return path.is_symlink()
+    return _seat(path) != real[str(path)]
+
+
+def sweep(real: dict | None):
+    """The temporary files an operation cut short left beside the files it was to replace, where they still are what they were."""
+    for d in (real or {}).values():
+        if _seat(Path(d)) == d:
+            _quiet(tmp_of(Path(d)).unlink, True)
 
 
 def _owner() -> dict:
@@ -266,38 +376,47 @@ def _quiet(fn, *a):
 
 
 def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta: dict | None = None,
-           finish: bool = True):
+           finish: bool = True, real: dict | None = None):
     """Write targets ({path: bytes, Path to copy, or None to remove}) all or none. bdir: the copy of their current
     state (backup()). own_copy: bdir was taken for this operation (recover() may remove it once rolled back).
     Raises only Failed: rolled_back True means every file is as before (the copy can go), False that some file may
     hold what was written (the copy must stay).
     meta: {path: bytes or None (absent)} of the caller's records as they were before the operation: put back by
     recover() with the files, so files and records always tell the same story.
+    real: landings() of the targets as they were checked: only those files are written. Not so any more: refused ("outside").
     finish False: once written the journal stays, for the caller to record the operation and then call done(); a
     stop in between is undone by recover(), records included."""
+    _each_its_own(targets)  # again: a folder may have become a link while the copy was made
+    if real is not None and landings(targets) != real:
+        raise Failed("outside", "a path leads elsewhere since it was checked")
+    # written by those names, with no link left in them: one made to lead elsewhere from now on takes nothing with it
+    lands = {p: Path(d) for p, d in (real or landings(targets)).items()}
     paths = list(targets)
+    noted = {str(p): str(d) for p, d in lands.items()}
     started = []
     try:
         record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths], "owner": _owner(),
-                  "written": {str(p): _digest(src) for p, src in targets.items()},
+                  "written": {str(p): _digest(src) for p, src in targets.items()}, "real": noted,
                   "meta": _b64(meta)}
         _write_journal(journal, {**record, "state": "staging"})
         for path, src in targets.items():
             if src is not None:
-                _stage(path, src)
+                _firm(lands[path])
+                _stage(lands[path], src)
         _write_journal(journal, {**record, "state": "replacing"})
         for path, src in targets.items():
             started.append(path)
+            _firm(lands[path])
             if src is not None:
-                IO.replace(tmp_of(path), path)
-            elif path.exists():
-                IO.unlink(path)
+                IO.replace(tmp_of(lands[path]), lands[path])
+            elif lands[path].exists():
+                IO.unlink(lands[path])
     except OSError as e:
         code = _code(e, "write_failed")
         replaced = started[:-1]  # the last one failed: os.replace and unlink either happen or not, it holds what it had
-        r = put_back(replaced, bdir) if replaced else {}
+        r = put_back(replaced, bdir, real=noted) if replaced else {}
         back = not (r.get("failed") or r.get("missing"))
-        for p in paths:
+        for p in lands.values():
             _quiet(tmp_of(p).unlink, True)
         if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
@@ -311,7 +430,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     if done(bdir, journal):
         return
     # the copy can't be confirmed or the journal can't go: a later recovery would undo it. Undone now if possible.
-    r = put_back(paths, bdir)
+    r = put_back(paths, bdir, real=noted)
     if not (r["failed"] or r["missing"]) and _quiet(journal.unlink, True):
         raise Failed("write_failed", "the copy or the journal couldn't be recorded; the change was undone")
     promote(bdir)
@@ -474,8 +593,8 @@ def recover(journal: Path) -> dict | None:
         paths = [Path(p) for p in j["files"]]
         bdir = Path(j["copy"])
         written = j.get("written")
-        meta, meta_after = j.get("meta") or {}, j.get("meta_after")
-        for d in (written, meta, meta_after):  # a journal not as written: never acted on
+        meta, meta_after, real = j.get("meta") or {}, j.get("meta_after"), j.get("real")
+        for d in (written, meta, meta_after, real):  # a journal not as written: never acted on
             if d is not None and not (isinstance(d, dict) and all(
                     isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in d.items())):
                 raise TypeError("malformed journal")
@@ -484,10 +603,10 @@ def recover(journal: Path) -> dict | None:
         return {"copy": None, "own_copy": False, "rolled_back": False, "clean": False, "waiting": False,
                 "state": "unreadable", "result": {}}
     if j.get("state") == "replacing":
-        r = put_back(paths, bdir, written)
+        r = put_back(paths, bdir, written, real)
     else:  # interrupted while writing its temporary files: no file was replaced
         r = {"restored": [], "as_copy": [str(p) for p in paths], "changed": [], "missing": [], "failed": []}
-        for p in paths:
+        for p in {*paths, *map(Path, (real or {}).values())}:
             _quiet(tmp_of(p).unlink, True)
     # the records go back once the files are back (or the player's): never while a file still holds what was
     # written and can't be put back, so files and records keep telling the same story

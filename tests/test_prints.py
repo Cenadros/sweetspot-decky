@@ -268,8 +268,20 @@ def mirrors_go_together_or_not_at_all():
     g = Game({"a.ini": ue}, [entry(a, "3", label="Sombras"), entry(b, "3", label="Sombras")])
     eq(P.after(g.look(), IO, [move(a, "3", "2")])["why"], "mirror_left_out")
     same_as_main(g, [move(a, "3", "2"), move(b, "3", "2")])
+    # the player set one of the two: the second place isn't moved from under its group, and the group by itself is
+    es = [entry(a, "3", label="Sombras"), entry(b, "3", label="Sombras")]
+    g = Game({"a.ini": ue}, [dict(e) for e in es], fixed=[a])
+    eq([P.after(g.look(), IO, [move(b, "3", "2")], half=h)["why"] for h in (False, True)], ["fixed"] * 2)
+    was = g.gfx()
+    g.write({b: "2"})
+    eq(g.gfx(), was, "nor does the plugin")
+    g = Game({"a.ini": ue}, [dict(e) for e in es], fixed=[b])
+    eq(P.after(g.look(), IO, [move(a, "3", "2")])["why"], "mirror_left_out", "a test never moves half")
+    p = P.after(g.look(), IO, [move(a, "3", "2")], half=True)["print"]
+    g.write({a: "2"})
+    eq([p, m._get_ini((g.dir / "a.ini").read_text(), b)], [g.gfx()["print"], "3"])
     g = Game({"a.ini": ue}, [entry(a, "3", label=None), entry(b, "3", label=None)])
-    eq(P.after(g.look(), IO, [move(a, "3", "2")])["why"], "mirror_left_out", "with no label they're moved along as well")
+    eq(P.after(g.look(), IO, [move(a, "3", "2")])["why"], "mirror_left_out", "with no label nobody says they're one")
     same_as_main(g, [move(a, "3", "2"), move(b, "3", "2")])
 
 

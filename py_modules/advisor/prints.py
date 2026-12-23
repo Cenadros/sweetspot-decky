@@ -165,10 +165,14 @@ def _after(look: dict, io: dict, moves: list, half: bool) -> dict:
     fixed = set(look.get("fixed") or ())
     if keys & fixed:
         return no("fixed")
+    # what's learned doesn't move Unreal's second place from under a group the player set (main.py's _apply_tune)
+    own = {(_place(look, e["file"]), e.get("label")) for e in look["entries"] if e["key"] in fixed and e["key"].rpartition("/")[2].startswith("sg.")}
+    if any(UE_COPY in e["key"] and e["key"] in keys and e.get("label") and (_place(look, e["file"]), e["label"]) in own for e in look["entries"]):
+        return no("fixed")
     left = fixed if half else set()
     whole = set().union(*(_group(look, k) for k in keys))
-    labels = {e.get("label") for e in look["entries"] if e["key"] in keys}  # (with none too: main.py doesn't tell them apart)
-    if whole - keys - left or any(UE_COPY in e["key"] and e.get("label") in labels and e["key"] not in keys for e in look["entries"]):
+    labels = {e.get("label") for e in look["entries"] if e["key"] in keys}  # (with none, or one that several have, main.py doesn't move it: which would be left isn't told either)
+    if whole - keys - left or any(UE_COPY in e["key"] and e.get("label") in labels and e["key"] not in keys | left for e in look["entries"]):
         return no("mirror_left_out")
     here = {(_place(look, e["file"]), e["key"]): v for e, v in read}
     for at, m in to.items():

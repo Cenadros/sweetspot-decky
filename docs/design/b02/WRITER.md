@@ -1,0 +1,112 @@
+# What Optimize writes, whole: one file by two paths, and Unreal's second place
+
+A correction of blocks 00B (the files' integrity) and 02 (nothing said to be done that isn't). No screen changes. It goes by what the files are, never by
+a game: made-up games only, `tests/test_writer.py`. Not tried on a console.
+
+## Two paths that lead to one file
+
+A priority's entries say their file by a path. Two of them may end in one file: through a linked folder, a link to the file, or two names of it
+(hard links). `apply_graphics` worked out each path's contents apart, from the same text:
+
+| | Before | Now |
+|---|---|---|
+| a linked folder | both used one temporary file: the write failed half way and was undone. The player read "The settings file couldn't be written" | refused before the copy and the write, and it says why |
+| a link to the file, or another name of it | **it said it went well**: one of the changes was lost, and the link was replaced by a file | the same |
+
+- **`filesafe.one_file`** tells it: by the disk's own number for each file, links followed; one that isn't there yet, by its path with its links followed. Two ways
+  of writing one path (`{user}`, `{prefix}`) were already one, and go on being.
+- **Refused as `same_file`**, with `rolled_back`: kept as the game's incomplete application, as any other failure that needs the player.
+- **Again as it's written** (`filesafe.preflight` and `commit`): a folder may become a link meanwhile. Nothing is left half done.
+- **Restore is never closed for it.** An earlier copy may name one file twice. If both parts hold the same, the file goes back once, to the file
+  itself; if they don't, none is chosen, the files stay and so does the copy. A folder that leads elsewhere since the copy was
+  made is refused as before (`outside`), and restoring works again once it's back. A journal left half way by an earlier version, with both paths, is undone.
+
+## A path that is a link
+
+Found on the way, in 00B's own guarantees: with the settings file being a link, Optimize put a file in the link's place, the game's own stayed as it
+was, and **Restore then refused to go back**, for the path no longer led where the copy said.
+
+- **The link is never replaced.** What's written is the file it leads to, within the game's folders as always (`_target_ok`).
+- **What it leads to is taken before it's checked** (`filesafe.landings`), with every link followed, its folders' and its prefix's too; asked for again
+  right before writing; and noted in the journal. **It's written and put back by that very name, with no link left in it**: a link turned at any moment
+  takes nothing with it. Turned before the write, it's `outside`, with nothing written nor kept.
+- **What can't be put back isn't said to be undone**: a path that leads elsewhere is a failure, and the copy stays.
+- **Led elsewhere since the copy, or nowhere**: Restore touches neither the link, what it leads to now, the game's other files, nor the copy, though the
+  other file holds the very text SweetSpot wrote or the copy's. Led back, it can be restored. The same with a folder or the whole prefix (below).
+- **An operation cut short is judged the same way.** `_recover` looked for what the copy had noted of each file and didn't find it, for that copy isn't
+  confirmed yet: it judged by today's path alone. It reads it now. If any of its files can't be shown to be the one it was, none is put back, the
+  journal is set aside and the copy becomes one Restore can go back to. `filesafe` by itself doesn't write through a link that leads elsewhere either.
+- **Two copies of one file that don't agree**, or two paths that were one file and aren't now: nobody knows which is right, and none is touched.
+
+- **Learning the presets** writes and puts back the game's file by its own way, and does the same. The original it keeps isn't let go for the date of another file.
+
+**What stays closed**: a copy an earlier version took through a link, and whose link it replaced. The path isn't the one it was, so it can't be shown
+to be the same file, and Restore goes on refusing it. The copy is kept. The same if its
+operation was cut short, and if it's the game that puts a file in the link's place as it saves. Hard links are still parted as one is written, as before: each name
+ends with the right contents, and they're no longer one file.
+
+## A game's folder that leads somewhere else
+
+A provisional design decision, taken under delegated supervision (Dec 23): **that a file holds the same isn't a proof that its folder was moved**. Another
+install may have the very same settings. It takes something of the install, and of the way to the file:
+
+| | Restore, that's asked for | An operation cut short, that nobody asks for |
+|---|---|---|
+| it leads where it led | yes | yes |
+| the same folder, renamed or moved within its drive | yes: its inodes agree and one of them hasn't changed since | no: it's never taken to a new place. The copy stays, for Restore |
+| copied to another drive, the first one gone | once Steam has opened the game there (a session), the file is the one SweetSpot knows, and the way inside is the same | no |
+| the same contents and nothing else, or with the first one still there | no, and it says why. The copy stays | no |
+
+Optimize goes by the same: it doesn't write there till the folder is shown to be the game's.
+
+**A session counts for where the game was opened**: a minute at least, with its folder leading to the very same one as it was opened and as it was
+closed. A link turned while it's played says nothing, nor does a game that was already open when the plugin was loaded,
+nor another folder put later by that very name. A prefix that Proton makes in the new place while it's played counts from the next session. Once it has been opened
+there and the copy still can't go back, it isn't sent to be opened again: it says that the file isn't the one, or that the first one is still there.
+
+**Inodes alone show nothing.** A disk gives those of what was deleted to what's made afterwards: some of them, or all. Reproduced in main, made up: with
+one of the two entries looked at the same, Restore and Optimize wrote another's file. Nor is more than half any better, for a folder may hold only one, nor
+can half be refused, for writing the settings renews one of two. So one of them has to be **unchanged by the disk's own word** (`st_ctime`, `installs.marks`):
+
+- nobody can set it, a copy with every date of its contents kept has its own, and what's inside a renamed folder keeps it. The contents' dates
+  (`st_mtime`) aren't looked at: a copy brings them along;
+- only on disks that note it by themselves (ext4, btrfs and the like). On a card in exFAT or a network folder it may be the contents' date, so there it isn't
+  noted, and it takes a session. Nor does it say anything after a restart that gives the drive another number.
+- A snapshot of a disk keeps all of it. Only the drive's number tells it from the folder it was taken of: with that one deleted and the number given
+  to the snapshot after a restart, it'd be taken for it.
+
+**What it costs.** A game that was really moved may have to be opened from Steam once before its copy goes back, and if it changes its settings then, that
+copy isn't restored by SweetSpot: with its owner or its permissions changed all along (`chown -R`) while it was renamed, copied to another drive, or renamed with a copy
+of an earlier version, that didn't note any of this. A copy from before `where` was noted doesn't go through a link made since, as ever. In all of
+them the copy is kept.
+
+**What's left**: for an instant between the last look and the removal of a file an operation had created, a folder put behind a link would take it to
+another's with that very name. A folder renamed while its temporary file was in it keeps that file (`.name.sweetspot-tmp`).
+
+## Unreal's second place for its quality groups
+
+Some Unreal games say each group twice: `sg.ShadowQuality` and one of `CustomScalabilityGroupSettings[n]`. The second one follows the first. They were
+put together by their label alone, whatever it was, and over what the player had set there.
+
+- **They're a pair only when the label says which** (`_second_places`): both have one, that isn't blank; in the same file; and only one group and one
+  second place have it. Any other setting with that label (`ResolutionScaling`, a share, next to a percentage) isn't its group.
+- **What the player set stays**, in either place. Learning doesn't move the second place they set. And if what they set is the group, learning doesn't move
+  its second place from under it.
+- **With no pair, each goes on as its own entry says.** What's learned of the group is still written, and its second place isn't.
+
+Where that value goes along, all by the same rule now:
+
+| | |
+|---|---|
+| `_apply_tune` | what was learned |
+| `_unreal_optimal` | what a priority starts from. What the player set goes on top of it afterwards |
+| `_graphics_parts` | the pairs `candidates` moves together, to start from a lighter priority's |
+
+Looked at, and left as they are: `_optimal_table` leaves the second places out of its table, so they aren't in what's learned as "also";
+`_diff_rows` and `_menus` go by the label to show, and write nothing; `_start_lighter` writes what `candidates` gives, and what the player set goes on top.
+
+**Not touched**: what the player sets for the group isn't taken to its second place, nor the other way round. In a game that works out one from the
+other as it starts, setting only one may not be enough. The editor shows both. A group's entry that only comes from what was
+learned (`_tune_entry`, for a profile that doesn't write it) may carry another label than its second place, and then they aren't a pair.
+
+`prints.py`, that foretells what Optimize would write and isn't connected, follows the same rule.
