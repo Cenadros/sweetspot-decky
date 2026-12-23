@@ -9,7 +9,7 @@ Watts here are the processor's (APU). The battery's drain is another measurement
 import hashlib
 import json
 
-from . import candidates, evidence, optimal, performance
+from . import candidates, evidence, identity, optimal, performance
 
 # Hypotheses, to be looked at with real sessions (block 09): under these, two sessions of the same thing may differ
 FLOOR = {"fps": 0.03, "low": 0.05, "w": 0.03}
@@ -108,41 +108,11 @@ def power_fixed(rec: dict) -> bool:
                for p in ends) and ends[0]["limit"] == ends[1]["limit"]
 
 
-def names_of(rec: dict) -> list:
-    """Every name a session goes by: the one it was given; when it ended, and on which console (no two do in the same minute: a figure
-    worked out again doesn't make it another); and what evidence.sid makes of it. All it says, if it has neither name nor date."""
-    out = [str(rec["sid"])] if rec.get("sid") not in (None, "") else []
-    if rec.get("at"):
-        out += [f"{rec['at']} on {((rec.get('ctx0') or {}).get('where') or {}).get('device')}", evidence.sid(rec)]
-    return out or [json.dumps(rec, sort_keys=True, default=str)]
-
-
 def id_of(rec: dict) -> str:
-    return names_of(rec)[0]
-
-
-# what a session says of how it went and what it was played with: two with one name have to say the same (a note on it is no matter)
-SAID = ("at", "min", "fps", "w", "temp", "target", "build", "mixed", "varied", "lost", "power_user", "trial", "ctx0", "ctx1", "perf")
-
-
-def _says(rec: dict) -> dict:
-    return {k: json.dumps(rec[k], sort_keys=True, default=str) for k in SAID if rec.get(k) is not None}
-
-
-def _clash(ref: list, cand: list) -> str | None:
-    """Why these can't be told to be different sessions: one's on both sides, or one name says two things."""
-    a, b = ({n for r in s for n in names_of(r)} for s in (ref, cand))
-    if a & b:
-        return "session_on_both_sides"
-    said: dict = {}
-    for r in [*ref, *cand]:
-        me = _says(r)
-        for n in names_of(r):
-            was = said.setdefault(n, {})
-            if any(was.get(k, v) != v for k, v in me.items()):
-                return "identity_conflict"
-            was.update(me)  # (one that says less isn't another story)
-    return None
+    """The name a session is noted with: its own, or when it ended and on which console; which records are one session, identity.py says."""
+    i = rec.get("id") if isinstance(rec.get("id"), dict) else {}
+    own = i.get("sid") or rec.get("sid")
+    return str(own) if own not in (None, "") else f"{rec['at']} on {((rec.get('ctx0') or {}).get('where') or {}).get('device')}" if rec.get("at") else min(identity.names(rec))
 
 
 def unstable(rec: dict) -> str | None:
@@ -159,17 +129,36 @@ def unstable(rec: dict) -> str | None:
     return None
 
 
-def _usable(side: list) -> tuple:
-    """(the sessions that may be compared, each once; why the others may not)."""
-    out, why, been = [], None, set()
-    for i, r in sorted(enumerate(side), key=lambda x: -len(_says(x[1]))):  # (of one saved twice, the one that says more)
+def _once(ref: list, cand: list) -> tuple:
+    """(why they can't be told to be different sessions: one's on both sides, or one name says two things; [ref, cand] with each session
+    once, by the record that says more; why some are left out: a session in doubt proves nothing, by none of its parts)."""
+    out, doubt = ([], []), [None, None]
+    for s in identity.sessions([*ref, *cand]):
+        sides = {n >= len(ref) for n in s["rows"]}
+        if len(sides) > 1:
+            return "session_on_both_sides", out, doubt
+        if s["why"] == "identity_conflict":
+            return s["why"], out, doubt
+        side = int(sides.pop())
+        if s["why"]:
+            doubt[side] = s["why"]
+        else:
+            out[side].append(s["best"])
+    every = [*ref, *cand]
+    return None, tuple([every[n] for n in sorted(side)] for side in out), doubt
+
+
+def _usable(side: list, why: str | None = None) -> tuple:
+    """(the sessions that may be compared; why the others may not). Each comes once: the one that says more is the one that's judged, and
+    if it won't do, another copy that keeps quiet about it won't either."""
+    out = []
+    for r in side:
         w = "context_unknown" if context(r) is None else "not_the_same_throughout" if unstable(r) else "power_not_fixed" if not power_fixed(r) \
             else "no_verdict" if performance.verdict(r)["state"] == "unknown" else None
         why = why or w
-        if not w and not been & set(names_of(r)):
-            been.update(names_of(r))
-            out.append(i)
-    return [side[i] for i in sorted(out)], why
+        if not w:
+            out.append(r)
+    return out, why
 
 
 def _less(a, b) -> str:
@@ -194,9 +183,10 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     it less than every one of the reference, whatever else it gives is no improvement ("target_lost"; or "smoothness_unknown", if nobody could see how smooth it was); if only some, it asks again. Worse: it loses FPS or lows, or takes more watts for nothing.
     By itself, holding it or not is no change when nothing moved more than the noise."""
     given = len(ref) + len(cand)
-    if (why := _clash(ref, cand)):
+    why, (ref, cand), doubt = _once(ref, cand)
+    if why:
         return {"state": "incomparable", "why": why, "left_out": given}
-    (ref, no_a), (cand, no_b) = _usable(ref), _usable(cand)
+    (ref, no_a), (cand, no_b) = _usable(ref, doubt[0]), _usable(cand, doubt[1])
     left = {"left_out": given - len(ref) - len(cand)}
     if no_a and not ref or no_b and not cand:
         return {"state": "incomparable", "why": no_a if no_a and not ref else no_b, **left}

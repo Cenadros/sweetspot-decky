@@ -1,5 +1,5 @@
-"""Which session it is, and which graphics it was played with (plan block 06, docs/design/b06/INTEGRATION.md). Pure: nothing calls it yet,
-and it reads and writes nothing.
+"""Which session it is, and which graphics it was played with (plan block 06, docs/design/b06/INTEGRATION.md). Pure: it
+reads and writes nothing, and only gains.py uses it, that nothing calls yet.
 
 A session has a random name of its own. When the plugin is reloaded with the game open, it's still that session if the launch can be
 told; if it can't, nobody says it's another one. An older record goes by when it ended, on which console and its figures.
@@ -91,47 +91,112 @@ def whole(rec: dict) -> bool:
         and type(i["part"]) is int and i["part"] == 1 and i["doubt"] is None
 
 
+def _where(rec: dict):
+    return ((rec.get("ctx0") or {}).get("where") or {}).get("device")
+
+
 def names(rec: dict) -> set:
     """Every name a session may go by: two records that share one are the same session. Its own; its launch, that all its parts share;
-    the minute it ended on its console (no two do); and what evidence.sid makes of an older one."""
+    the minute it ended on its console, if it says which (no two do); and what evidence.sid makes of an older one."""
     i, out = rec.get("id") if isinstance(rec.get("id"), dict) else {}, set()
     for kind, x in (("sid", i.get("sid") or rec.get("sid")), ("launch", i.get("launch"))):
         if x not in (None, ""):
             out.add(f"{kind}:{x}")
     if rec.get("at"):
-        out |= {f"at:{rec['at']} on {((rec.get('ctx0') or {}).get('where') or {}).get('device')}", f"sid:{evidence.sid(rec)}"}
+        out.add(f"sid:{evidence.sid(rec)}")
+        if _where(rec) is not None:
+            out.add(f"at:{rec['at']} on {_where(rec)}")
     return out or {"all:" + hashlib.sha256(json.dumps(rec, sort_keys=True, default=str).encode()).hexdigest()[:16]}
 
 
-def observations(rows: list) -> list:
-    """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too."""
+def _grouped(rows: list) -> list:
+    """[(indexes, adrift)]. First by the names that tell a session for sure. Only then, the ones that say when they ended and not on which
+    console: with one session of that minute that has no copy yet, it's that one's; with several, or if it has its own, nobody knows whose
+    it is (adrift); and with none, they may be all the same one."""
     groups: list = []
     for n, r in enumerate(rows):
         mine = names(r)
         near = [g for g in groups if g[1] & mine]
-        for g in near:
-            groups.remove(g)
-        groups.append((sorted([n, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near))))
-    return sorted((g[0] for g in groups), key=lambda g: g[0])
+        groups = [g for g in groups if g not in near] + [(sorted([n, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near)))]
+    idx = [g[0] for g in groups]
+    known = [g for g in idx if any(_where(rows[n]) is not None for n in g)]
+    lost = [g for g in idx if g not in known and any(rows[n].get("at") for n in g)]
+    ends = lambda g: {str(rows[n]["at"]) for n in g if rows[n].get("at")}  # noqa: E731
+    out, adrift, alone = {id(g): list(g) for g in idx if g not in lost}, [], []
+    for g in lost:  # (each by what there was before any was joined: it doesn't depend on which comes first)
+        near = [k for k in known if ends(k) & ends(g)]
+        if len(near) == 1 and all(_where(rows[n]) is not None for n in near[0]):
+            out[id(near[0])] += g
+        elif near:
+            adrift.append(g)
+        else:
+            same = [a for a in alone if ends(a) & ends(g)]
+            alone = [a for a in alone if a not in same] + [sorted([*g, *(n for a in same for n in a)])]
+    return sorted([(sorted(g), False) for g in (*out.values(), *alone)] + [(g, True) for g in adrift])
+
+
+def observations(rows: list) -> list:
+    """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too. One
+    that ended in the same minute as another, with nothing in it saying on which console, is that one's if it can be no other's."""
+    return [g[0] for g in _grouped(rows)]
 
 
 # what a session says of how it went and what it was played with
-SAID = ("at", "min", "fps", "low", "w", "temp", "target", "goal", "build", "mixed", "varied", "trial", "ctx0", "ctx1", "perf")
+SAID = ("at", "min", "fps", "low", "w", "fps_n", "apu_n", "temp", "target", "goal", "build", "mixed", "varied", "warm", "lost", "power_user", "trial", "ctx0", "ctx1", "perf")
+# noted only when they happened: one that says what it was played with and not this, says it didn't
+ONLY_IF = ("mixed", "varied", "warm", "lost", "power_user")
 
 
-def _contradict(recs: list) -> bool:
-    """Records of one session that say two things of it. One that says less isn't another story."""
-    return any(len({json.dumps(r[k], sort_keys=True, default=str) for r in recs if r.get(k) is not None}) > 1 for k in SAID)
+def _plain(v):
+    """The same number is the same, written as 60 or as 60.0."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def _text_of(v) -> str:
+    return json.dumps(_plain(v), sort_keys=True, default=str)
+
+
+def _says(rec: dict) -> dict:
+    """What a record says, to be compared with another's: nothing of what it doesn't have. The copy in evidence.json (proofs.sample) has
+    no context, and keeps part of the verdict: each part is told by itself."""
+    out = {k: rec[k] for k in SAID if rec.get(k) is not None and k != "perf"}
+    if rec.get("ctx0") is not None:
+        out.update({k: rec.get(k) or False for k in ONLY_IF})
+    perf = rec.get("perf")
+    if isinstance(perf, dict):
+        out.update({"perf": {}, **{f"perf.{k}": v for k, v in perf.items() if v is not None}})
+    elif perf is not None:
+        out["perf"] = perf  # damaged: it isn't a verdict that says less
+    return {k: _text_of(v) for k, v in out.items()}
+
+
+def sessions(rows: list) -> list:
+    """Each session once → [{"rows": its records' indexes, "best": the one that says more (None: it proves nothing), "why": None |
+    "identity_in_doubt" (seen in parts, damaged, its start wasn't seen, or it may be
+    any of several) | "identity_conflict" (one name, two stories)}]. Nothing is put
+    together from several: it's one of them as it is, whatever order they come in."""
+    def worth(n: int) -> tuple:  # by what's in it, down to its text: never by which came first
+        r = rows[n]
+        return r.get("ctx0") is not None, len(_says(r)), r.get("w") is not None and bool(r.get("apu_n")), sum(v is not None for v in r.values()), _text_of(r), -n
+    out = []
+    for g, adrift in _grouped(rows):
+        said, why = {n: _says(rows[n]) for n in g}, None
+        if adrift or not all(whole(rows[n]) for n in g):
+            why = "identity_in_doubt"
+        elif any(len({s[k] for s in said.values() if k in s}) > 1 for k in set().union(*said.values())):
+            why = "identity_conflict"
+        out.append({"rows": g, "why": why, "best": None if why else max(g, key=worth)})
+    return out
 
 
 def proving(rows: list) -> list:
     """The records that may prove something, one of each session: [index]. A session seen in parts proves nothing, not by its first one
-    either, nor one name with two stories. Of one saved twice, the one that says more."""
-    out = []
-    for g in observations(rows):
-        if all(whole(rows[n]) for n in g) and not _contradict([rows[n] for n in g]):
-            out.append(max(g, key=lambda n: (sum(v is not None for v in rows[n].values()), -n)))
-    return sorted(out)
+    either, nor one name with two stories. Of one saved twice, or next to its copy in evidence.json, the one that says more."""
+    return sorted(s["best"] for s in sessions(rows) if s["best"] is not None)
 
 
 # ---------------------------------------------------------------- its graphics
