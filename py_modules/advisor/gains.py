@@ -310,6 +310,11 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
     return out
 
 
+def _unproved(step: str, x: dict) -> bool:
+    """More image that got no worse, without its target held, or with nobody knowing."""
+    return step.split(":")[0] == "up" and x["state"] in ("better", "same") and x.get("held") != HOLDS["met"]
+
+
 def _worth(known: dict | None, step: str) -> tuple:
     """How soon to try a step, from what's known of its setting: one that gave something first, the most first; then what nobody has
     tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice.
@@ -317,15 +322,15 @@ def _worth(known: dict | None, step: str) -> tuple:
     then is no reason to raise it, nor any other of its steps, before the rest."""
     known = {s: x for s, x in (known or {}).items() if sure(x)}
     me, way = known.get(step), step.split(":")[0]
-    unproved = lambda x: way == "up" and x["state"] in ("better", "same") and x.get("held") != HOLDS["met"]  # noqa: E731
-    if me and unproved(me):
+    if me and _unproved(step, me):
         return (2, 0)
     if me and (me["state"] in ("same", "worse") or me["state"] == "unclear" and me.get("tries", 1) >= TRIES):
         return (3, 0)
     said = [x for s, x in known.items() if s.split(":")[0] == way]
+    held = [x for s, x in known.items() if s.split(":")[0] == way and not _unproved(s, x)]
     # (each as a share of where it was: watts and FPS aren't added up nor compared as they are)
     gains = [max((x.get(m) or {}).get("rel", 0) * w for m, w in (("fps", 1), ("low", 1), ("w", -1)) if ((x.get(m) or {}).get("way") or 0) * w > 0)
-             for x in said if x["state"] == "better" and not unproved(x) and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
+             for x in held if x["state"] == "better" and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
     return (0, -max(gains)) if gains else (2, 0) if said else (1, 0)
 
 
@@ -365,6 +370,8 @@ def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down",
             continue
         new, step = {**values, **{x: to for x in keys}}, _step(dir, values[r["key"]], to)
         w, old = _worth(known.get(r["key"]), step), _worth(before.get(r["key"]), step)
+        if dir == "up" and any(sure(x) and _unproved(s, x) for s, x in (known.get(r["key"]) or {}).items()):
+            old = (1, 0)  # it fell short in this version: what it gave in another is no reason any more
         if fingerprint(new) in seen or w[0] == 3:
             continue
         out.append(((*w, old[0], old[1], -i if dir == "up" else i),

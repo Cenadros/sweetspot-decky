@@ -611,6 +611,14 @@ def a_raise_that_measures_better_needs_the_target_too():
     eq(G.propose(ROWS[1:2], low, notes, new, dir="up")["hypothesis"], "cost", "nor is it told as a gain in another version")
     sure_ = G.conclude({}, up, there, ctx)
     eq([G.propose(ROWS, later, sure_, ctx, dir="up")[k] for k in ("key", "hypothesis")], [R, "gave"], "one that held it is")
+    # what it gave in another version is no reason either, once it fell short in this one
+    e = G.propose(ROWS[1:2], low, sure_, new, dir="up")
+    eq(e["hypothesis"], "gave_before")
+    both = G.conclude(sure_, e, far, new)
+    for v in ({**low, S: "1"}, later):
+        eq(G.propose(ROWS[1:2], v, both, new, dir="up")["hypothesis"], "cost")
+        eq(G.propose(ROWS, v, both, new, dir="up")["key"], S)
+    eq(G.propose(ROWS[1:2], later, G.conclude(sure_, e, there, new), new, dir="up")["hypothesis"], "gave", "and if it held it in this one too, it is")
     # lowering goes on by its own
     eq(G.propose(ROWS, TOP, notes, ctx)["key"], S)
 
