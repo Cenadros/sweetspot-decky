@@ -1315,6 +1315,18 @@ def the_optimal_column_is_what_optimize_writes():
     S_, F_, R_, T_ = (f"Video/{k}Quality" for k in ("Shadow", "Foliage", "Reflection", "Texture"))
     for (dev, var), res in R.items():
         c, tag = dict(res["effective_column"]), f"{dev}/{var} "
+        sizes = c.pop("sizes")
+        full, X, Y, LX, LY = "1920×1080", "ResolutionSizeX", "ResolutionSizeY", "LastUserConfirmedResolutionSizeX", "LastUserConfirmedResolutionSizeY"
+        eq({n: x["row"] for n, x in sizes.items()}, {
+            "one_of_a_pair": [f"{full} / 1600×1080", full, True], "turned": ["1080×1920", full, True], "as_it_is": [full, full, False], "crossed": ["1920×720 / 1280×1080", full, True],
+            "only_the_width": ["1280×—", "1920×—", True], "not_there": ["1920×—", full, True], "the_games_height": ["1280×720", "1920×720", True], "the_games_pair": ["1280×1080", full, True],
+            "all_the_games": ["1280×720", "1280×720", False], "no_axis": ["ResolutionIndex: 3", "ResolutionIndex: 5", True],
+            "no_axis_besides": [f"{full} / ResolutionIndex: 3", f"{full} / ResolutionIndex: 5", True], "both_in_one": ["1280×720", full, True], "two_files": [f"{full} / 1280×720", full, True]}, tag + "each width with its own height")
+        for n, x in sizes.items():
+            eq([x["same"], x["ok"], x["after"]], [True, n != "all_the_games", [x["row"][1], True]], tag + n + ": the answer is the preview, and afterwards the file is what it said")
+        eq([sizes[n]["file"] for n in ("one_of_a_pair", "turned", "only_the_width", "the_games_height", "the_games_pair", "no_axis", "both_in_one", "two_files")],
+           [{X: "1920", Y: "1080", LX: "1920", LY: "1080"}, {X: "1920", Y: "1080"}, {X: "1920", Y: "720"}, {X: "1920", Y: "720"}, {X: "1920", Y: "1080", LX: "1600", LY: "900"},
+            {"ResolutionIndex": "5"}, {"ScreenResolution": "1920x1080"}, [{X: "1920", Y: "1080"}] * 2], tag + "read back from the file")
         eq(c.pop("unreal_before"), [None, None, "calidad", "calidad"], tag + "Unreal: not Quality's while how much is drawn isn't")
         said = {"100": "100 %", "1920": "1920×1080", "1080": "1920×1080", "false": "No", "False": "No"}
         for n, x in c.items():
@@ -1340,7 +1352,7 @@ def the_optimal_column_is_what_optimize_writes():
         eq([[r[1:] for r in c[n]["rows"]] for n in ("the_game_sets_one_of_two", "two_files", "opposite_switches")],
            [[["Ultra", "Medio", False]], [["Ultra / Bajo", "Medio / Alto", False]], [["Sí", "No", False]]], tag + "only what's written; each file's; two switches that say one thing")
         eq([c[n]["rows"][0][1:] for n in ("opposite_switches_turned", "fraction", "a_width", "half_a_size")],
-           [["Sí", "No", False], ["100 %", "67 %", False], ["1280", "1920", False], ["1280", "1920", False]], tag + "whichever comes first; a fraction; no width is a percentage; the half that's written")
+           [["Sí", "No", False], ["100 %", "67 %", False], ["1280×—", "1920×—", False], ["1280×720", "1920×720", False]], tag + "whichever comes first; a fraction; no width is a percentage; the half that's written")
         eq([r[1:] for r in c["unreal_share"]["rows"] if "ResolutionQuality" in r[0]], [["25 %", "100 %", False]], tag + "how much is drawn has its own row")
         eq(len(c["unreal"]["rows"]), 14, tag + "Unreal's")
         eq(c["unreal"]["reference"]["ScalabilityGroups/sg.ReflectionQuality"], "1", tag)

@@ -115,6 +115,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   measured but the target isn't taken as checked.
 - In Unreal games, the internal resolution has its own row in the graphics table and counts: before, it was written but not shown
   nor compared. A game that looked optimized may have it still to apply.
+- The resolution row compares each width and each height: before, it could say nothing changed when one of them did, or take
+  1080×1920 for 1920×1080.
 - The graphics table shows every value of a setting the game keeps in several places when they aren't the same, instead of only
   the first one.
 
@@ -228,6 +230,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   pero no doy el objetivo por comprobado.
 - En juegos de Unreal, la resolución interna tiene su propia fila en la tabla de gráficos y cuenta: antes se escribía sin enseñarla
   ni compararla. Un juego que parecía optimizado puede tenerla aún por aplicar.
+- La fila de resolución compara cada ancho y cada alto: antes podía decir que no cambiaba nada cuando sí, o tomar 1080×1920 por
+  1920×1080.
 - La tabla de gráficos enseña todos los valores de un ajuste que el juego guarda en varios sitios cuando no son iguales, en lugar
   de solo el primero.
 

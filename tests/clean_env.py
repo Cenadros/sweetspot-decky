@@ -4670,6 +4670,45 @@ async def effective_column(p, FILES):
         ship(size)
         m._set_last(a, game_sets=[m._gkey(size[1])])
         await look("half_a_size")
+        # sizes: each width with its own height, whatever the others say
+        S = out["sizes"] = {}
+        gs, second = "Video/", f.with_name("second.ini")
+
+        async def sized(name, start, want, theirs=(), other=None):
+            """start, want: {key: value}. → [now, new, to do] as the preview and the answer say, [now, new] read from the file, what's left"""
+            reset(text=body + "".join(f"{k}={v}\n" for k, v in start.items()))
+            fs = [{**entry(gs + k, v, "Resolución"), "options": {}} for k, v in want.items()]
+            if other:
+                second.write_text("[Video]\n" + "".join(f"{k}={v}\n" for k, v in other[0].items()))
+                fs += [{**entry(gs + k, v, "Resolución"), "options": {}, "file": str(spec["file"]).replace(f.name, second.name)} for k, v in other[1].items()]
+            ship(fs)
+            m._set_last(a, game_sets=[m._gkey(x) for x in fs if x["key"][len(gs):] in theirs])
+            G, t = await p.get_game(a), await p.get_optimal(a, g)
+            row = next(d for d in G["diffs"][g] if d["label"] == "Resolución")
+            col = next(x for x in t["rows"] if x["label"] == "Resolución")
+            r_ = await p.apply_graphics(a, g, G["proposals"].get(g))
+            got = {k: m.GETTERS["ini"](f.read_text(), gs + k) for k in {**start, **want}}
+            if other:
+                got = [got, {k: m.GETTERS["ini"](second.read_text(), gs + k) for k in other[1]}]
+            after = await p.get_optimal(a, g)
+            S[name] = {"row": [row["now"], row["new"], row["changed"]], "same": [col["yours_text"], col["optimal_text"], not col["ok"]] == [row["now"], row["new"], row["changed"]],
+                       "ok": r_.get("ok"), "file": got, "after": [[x["yours_text"], x["ok"]] for x in after["rows"] if x["label"] == "Resolución"][0]}
+            second.unlink(missing_ok=True)
+        X, Y, LX, LY = "ResolutionSizeX", "ResolutionSizeY", "LastUserConfirmedResolutionSizeX", "LastUserConfirmedResolutionSizeY"
+        full = {X: "1920", Y: "1080", LX: "1920", LY: "1080"}
+        await sized("one_of_a_pair", {**full, LX: "1600"}, full)
+        await sized("turned", {X: "1080", Y: "1920"}, {X: "1920", Y: "1080"})
+        await sized("as_it_is", full, full)
+        await sized("crossed", {X: "1920", Y: "720", LX: "1280", LY: "1080"}, full)
+        await sized("only_the_width", {X: "1280", Y: "720"}, {X: "1920"})
+        await sized("not_there", {X: "1920"}, {X: "1920", Y: "1080"})
+        await sized("the_games_height", {X: "1280", Y: "720"}, {X: "1920", Y: "1080"}, theirs=(Y,))
+        await sized("the_games_pair", {**full, X: "1280", LX: "1600", LY: "900"}, full, theirs=(LX, LY))
+        await sized("all_the_games", {X: "1280", Y: "720"}, {X: "1920", Y: "1080"}, theirs=(X, Y))
+        await sized("no_axis", {"ResolutionIndex": "3"}, {"ResolutionIndex": "5"})
+        await sized("no_axis_besides", {X: "1920", Y: "1080", "ResolutionIndex": "3"}, {X: "1920", Y: "1080", "ResolutionIndex": "5"})
+        await sized("both_in_one", {"ScreenResolution": "1280x720"}, {"ScreenResolution": "1920x1080"})
+        await sized("two_files", {X: "1920", Y: "1080"}, {X: "1920", Y: "1080"}, other=({X: "1280", Y: "720"}, {X: "1920", Y: "1080"}))
         # automatic: no profile, words in an INI and a JSON's, and Unreal's groups said twice
         (dir_ / f"{a}.json").unlink()
         reset(text=TEXT)

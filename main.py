@@ -1647,6 +1647,45 @@ def _is_render_scale(f: dict, label: str) -> bool:
     return (n is None or n < 360) and ("interna" in label or n is not None and bool(autoprofile.SCALE_KEY.search(name) or "resolutionquality" in name))
 
 
+def _axis(f: dict) -> tuple:
+    """("x" | "y" | None, what it's the width or the height of): two keys of one file that only differ in that are one size. None: its
+    name doesn't say."""
+    name = re.sub(r"[\s_\-.]", "", discovery.key_name(f.get("format") or "", str(f["key"]))).lower()
+    m = re.search(r"width|height", name) or re.search(r"(?<=size)[xy]$|(?<=resolution)[xy]$|(?<=res)[xy]$", name)
+    if not m:
+        return None, name
+    return "x" if m[0] in ("width", "x") else "y", (f.get("file"), str(f["key"]).rpartition("/")[0] if f.get("format") == "ini" else "", name[:m.start()] + "#" + name[m.end():])
+
+
+def _sizes_text(items: list, aside: list) -> tuple:
+    """(now, new) of a resolution row, from [(entry, the file's value)]: "1920×1080", each size once. Half a size that isn't written
+    but is known (aside: the game sets it) stays as it is on both sides; one nobody says is "—", never taken from another. What isn't
+    known to be a width nor a height is said by its name."""
+    def said(v):
+        n = autoprofile.Val(v).num if v is not None else None
+        return "—" if v is None else f"{n:g}" if n is not None else str(v).strip('"')
+    sizes, rest = {}, ([], [])
+    for f, now, new in [*((f, n, f["value"]) for f, n in items), *((f, n, n) for f, n in aside)]:
+        axis, of = _axis(f)
+        if axis:
+            while axis in sizes.get(of, {}):
+                of = (of, "again")  # said twice: neither is lost, nor lends its other half
+            sizes.setdefault(of, {}).setdefault(axis, (now, new, any(f is x for x, _ in items)))
+        elif any(f is x for x, _ in items):
+            whole = re.fullmatch(r"\s*(\d+)\s*[x×*,]\s*(\d+)\s*", said(new))
+            for out, v in zip(rest, (now, new)):
+                m = re.fullmatch(r"\s*(\d+)\s*[x×*,]\s*(\d+)\s*", said(v))
+                out.append(f"{m[1]}×{m[2]}" if m else said(v) if whole else f"{discovery.key_name(f.get('format') or '', str(f['key']))}: {said(v)}")
+    texts = ([], [])
+    for pair in sizes.values():
+        if not any(x[2] for x in pair.values()):
+            continue  # the game's, whole
+        for i, out in enumerate(texts):
+            x, y = (said(pair[a][i]) if a in pair else "—" for a in "xy")
+            out.append("—" if x == y == "—" else f"{x}×{y}")
+    return tuple(" / ".join(dict.fromkeys([*a, *b])) for a, b in zip(texts, rest))
+
+
 def _share_text(f: dict, v, among: list) -> str:
     """How much is drawn, as a percentage: said as one, or as a fraction (0.67, when any of its row's is). A small whole number may be
     a menu's position: as it is."""
@@ -1696,14 +1735,12 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
     for label, items in groups.items():
         # what the game sets by itself isn't written: it says nothing of the row, unless there's nothing else in it
         theirs = all(f["_gk"] in game_sets for f, _ in items)
+        aside = [] if theirs else [x for x in items if x[0]["_gk"] in game_sets]
         items = items if theirs else [x for x in items if x[0]["_gk"] not in game_sets]
         if label == "Resolución":
-            def wh(vals):
-                nums = [autoprofile.Val(v).num for v in vals]
-                nums = [int(n) for n in nums if n is not None and n >= 360]
-                return f"{max(nums)}×{min(nums)}" if len(nums) >= 2 else str(nums[0]) if nums else None  # (one of them may be the game's)
-            now_t, new_t = wh([n for _, n in items]), wh([f["value"] for f, _ in items])
-            changed = now_t != new_t
+            # each width with its own height, by the key they share; compared one by one, like any other
+            now_t, new_t = _sizes_text(items, aside)
+            changed = any(n is None or not _same(n, f["value"]) for f, n in items)
         else:
             def said(vals):
                 """One text for a row of several keys: the value they share, or each one in turn when they aren't the same."""
