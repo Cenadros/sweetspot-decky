@@ -32,8 +32,8 @@ export type Plan = {
 
 export type Held = { watts: number | null; fps: number | null; waiting?: boolean } | null;
 export type PowerDeps = {
-  /** true: taken by whoever sets it; "later": saved for the game's launch; false: refused. */
-  write: (appid: number, watts: number, fps: number | null) => Promise<boolean | "later">;
+  /** As Sent, or "later": saved for the game's launch. */
+  write: (appid: number, watts: number, fps: number | null) => Promise<Sent | "later">;
   /** The game's own limit in force, read again. null: it can't be read. */
   read: (appid: number) => Promise<Held>;
   sleep: (ms: number) => Promise<void>;
@@ -53,18 +53,19 @@ export type Deps = {
   record: (appid: number, r: Record<string, { ok: boolean; reason?: string }>) => Promise<unknown>;
 };
 
-const CHANGED = "proposal_changed";
+const CHANGED = "proposal_changed", NO_ANSWER = "no_answer";
 
 export async function savePower(d: PowerDeps, appid: number, watts: number, fps: number | null): Promise<Result> {
   const part = "power" as const;
-  let took: boolean | "later";
+  let took: Sent | "later";
   try {
     took = await d.write(appid, watts, fps);
   } catch (e) {
     return { part, state: "failed", reason: "error", error: String(e) };
   }
   if (took === "later") return { part, state: "pending", when: "open" };
-  if (took !== true) return { part, state: "failed", reason: "rejected" };
+  if (took === "unknown") return { part, state: "pending", when: "confirm" }; // sent and not answered: it may be there or not
+  if (took !== true) return { part, state: "failed", reason: took === "unsent" ? NO_ANSWER : "rejected" };
   return (await confirmPower(d, appid, watts, fps))!;
 }
 
@@ -73,12 +74,13 @@ async function confirmPower(d: Pick<PowerDeps, "read" | "sleep">, appid: number,
   still?: () => Promise<boolean>): Promise<Result | null> {
   const part = "power" as const;
   for (let t = 0; ; t += CONFIRM_STEP_MS) {
-    const h = await d.read(appid).catch(() => null);
+    const h = await within(d.read(appid), LATE).catch(() => null);
     if (still && !(await still())) return null;
     // with an Auto-TDP the watts move by themselves: its target is what was asked
-    if (h && !h.waiting && (h.fps ?? null) === (fps ?? null) && (fps != null || h.watts === watts)) return { part, state: "applied" };
+    if (h === LATE) t += READ_MS;
+    else if (h && !h.waiting && (h.fps ?? null) === (fps ?? null) && (fps != null || h.watts === watts)) return { part, state: "applied" };
     // it can be read, nothing is on its way, and it's another value: not taken (or only in part)
-    if (t >= CONFIRM_WAIT_MS) return h && !h.waiting ? { part, state: "failed", reason: "not_taken" } : { part, state: "pending", when: "confirm" };
+    if (t >= CONFIRM_WAIT_MS) return h && h !== LATE && !h.waiting ? { part, state: "failed", reason: "not_taken" } : { part, state: "pending", when: "confirm" };
     await d.sleep(CONFIRM_STEP_MS);
   }
 }
@@ -185,7 +187,8 @@ export type PushDeps = {
   /** Power Control is there. Gone, what waits for it stays as it is: it's never anyone else's to write. */
   here: () => boolean;
   running: (appid: number) => boolean;
-  write: (w: Waiting) => Promise<boolean>;
+  /** live: asked before each step; false, its time is over and nothing more may be sent. */
+  write: (w: Waiting, live: () => boolean) => Promise<boolean | "unknown">;
   read: (appid: number) => Promise<Held>;
   /** Over, only if it's still that very one (the backend compares and removes it in one go). */
   done: (appid: number, w: Waiting) => Promise<boolean>;
@@ -196,64 +199,134 @@ export type PushDeps = {
 };
 const same = (a: Waiting | null, b: Waiting | null) => {
   const flat = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
-  return flat(a) === flat(b);
+  const order = (x: Waiting | null) => x && { ...x, tried: undefined }; // a note on it, not another order
+  return flat(order(a)) === flat(order(b));
 };
-let turn: Promise<unknown> = Promise.resolve();
 export const TURN_MS = 15000;
-/** Power writes one after another: an older one under way can't land on top of a newer one. One that never answers (its
- * plugin was reloaded) holds the rest up to TURN_MS, not for ever. */
-function inTurn<T>(f: () => Promise<T>): Promise<T> {
-  const before = turn;
-  let over = () => {};
-  turn = new Promise<void>((r) => { over = r; });
-  return before.then(() => {
-    const limit = setTimeout(over, TURN_MS);
-    return f().finally(() => { clearTimeout(limit); over(); });
+/** How a write ended for whoever asked: true, taken; false, refused; "unsent", surely never sent (its turn didn't come or
+ * was over first); "unknown", sent and never answered: it may still land. */
+export type Sent = boolean | "unsent" | "unknown";
+type Turn = { live: () => boolean; send: (write: () => Promise<boolean | "unknown">) => Promise<Sent> };
+let busy = false;
+const line: (() => void)[] = [];
+/** Power writes one at a time. A turn lasts TURN_MS and then it's over for good: whatever it was waiting for may still
+ * answer, but it can't send any more. If something was already sent, nobody can say it was cancelled: whoever asked is
+ * told so, and the next write waits for that answer, never alongside. None waits its turn longer than TURN_MS either, so
+ * an answer that never comes leaves writes unsent (and said so) instead of someone waiting for ever. */
+async function inTurn(f: (t: Turn) => Promise<Sent>): Promise<Sent> {
+  if (busy) {
+    const mine = await new Promise<boolean>((res) => {
+      const go = () => { clearTimeout(limit); res(true); };
+      const limit = setTimeout(() => {
+        const i = line.indexOf(go);
+        if (i >= 0) { line.splice(i, 1); res(false); }
+      }, TURN_MS);
+      line.push(go);
+    });
+    if (!mine) return "unsent";
+  }
+  busy = true;
+  return new Promise<Sent>((res, rej) => {
+    let live = true, flying = false, left = false;
+    const leave = () => {
+      if (left) return;
+      left = true;
+      const next = line.shift();
+      if (next) next(); // (still busy: it's theirs now)
+      else busy = false;
+    };
+    const limit = setTimeout(() => {
+      if (!live) return;
+      live = false;
+      res(flying ? "unknown" : "unsent");
+      if (!flying) leave();
+    }, TURN_MS);
+    const send: Turn["send"] = async (write) => {
+      if (!live) return "unsent";
+      flying = true;
+      try {
+        return await write();
+      } finally {
+        flying = false;
+        if (!live) leave();
+      }
+    };
+    f({ live: () => live, send }).then(res, rej).finally(() => {
+      clearTimeout(limit);
+      live = false;
+      leave();
+    });
+  });
+}
+export const READ_MS = 5000;
+const LATE = Symbol("late");
+/** A look that may never be answered, up to READ_MS. */
+export function within<T, L>(look: Promise<T>, late: L): Promise<T | L> {
+  return new Promise((res, rej) => {
+    const limit = setTimeout(() => res(late), READ_MS);
+    look.then(res, rej).finally(() => clearTimeout(limit));
   });
 }
 /** A limit written at once, instead of the one that waited until now. One accepted while it's written isn't touched. */
-export const writeNow = (d: { entry: (appid: number) => Promise<Waiting | null>; done: PushDeps["done"] }, appid: number, write: () => Promise<boolean>) =>
-  inTurn(async () => {
+export const writeNow = (d: { entry: (appid: number) => Promise<Waiting | null>; done: PushDeps["done"] }, appid: number,
+  write: (live: () => boolean) => Promise<boolean | "unknown">): Promise<Sent> =>
+  inTurn(async (turn) => {
     const old = await d.entry(appid).catch(() => null);
-    if (!(await write())) return false;
-    if (old) await d.done(appid, old).catch(() => false);
-    return true;
+    const took = await turn.send(() => write(turn.live));
+    // (taken after its turn was over, this still holds: that very older one is what it replaced, never one accepted since)
+    if (took === true && old) await within(d.done(appid, old), false).catch(() => false);
+    return took;
   });
 /** Power saved for the launch, handed to Power Control once it knows the game (a few seconds after it opens). It's over
  * only when Power Control is read holding it; taken and not seen, it stays for the next launch. Looked at again all along:
  * changed or dropped meanwhile, the old one is neither written nor said to be, and the new one isn't touched by it.
  * → how the last one written ended, or null (nothing was). */
 export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promise<{ w: Waiting; result: Result } | null> {
-  const now = () => d.waiting(appid).catch(() => null);
+  const now = () => within(d.waiting(appid), LATE).catch(() => null);
+  const is = async (w: Waiting, unread = false) => { const x = await now(); return x === LATE ? unread : same(w, x); };
   const gone = () => !d.here() || !d.running(appid);
-  let last: { w: Waiting; result: Result } | null = null, no: Waiting | null = null;
+  const tried = (w: Waiting) => within(d.tried(appid, w), null).catch(() => {});
+  let last: { w: Waiting; result: Result } | null = null, no: Waiting | null = null, why = "";
   for (let i = 0; i < tries; i++) {
     const w = await now();
     if (!w) return last;
     await d.sleep(2000);
     if (gone()) return last;
-    if (!(await inTurn(async () => !gone() && same(w, await now()) && (await d.write(w))).catch(() => false))) {
-      no = w;
+    if (w === LATE) continue;
+    const took = await inTurn(async (turn) =>
+      !gone() && (await is(w)) && !gone() ? turn.send(() => d.write(w, () => turn.live() && !gone())) : false).catch(() => false);
+    if (took === "unknown") { // it may still land: neither tried again on top of it nor said to be there
+      await tried(w);
+      return { w, result: { part: "power", state: "pending", when: "confirm" } };
+    }
+    if (took !== true) {
+      [no, why] = [w, took === "unsent" ? NO_ANSWER : "not_taken"];
       continue;
     }
     no = null;
-    const result = await confirmPower({ read: d.read, sleep: d.sleep }, appid, w.watts, w.fps ?? null, async () => !gone() && same(w, await now()));
+    const result = await confirmPower({ read: d.read, sleep: d.sleep }, appid, w.watts, w.fps ?? null, async () => !gone() && (await is(w, true)));
     if (result === null) {
       if (gone()) return { w, result: { part: "power", state: "pending", when: "confirm" } };
       continue; // another one took its place while this was being confirmed: that's the one that counts
     }
     if (result.state !== "applied") {
-      await d.tried(appid, w).catch(() => {});
+      await tried(w);
       return { w, result };
     }
     last = { w, result };
-    if (await d.done(appid, w).catch(() => false)) return last;
-    if (same(w, await now())) return last; // it couldn't be removed: written again at the next launch, with the same value
+    if (await within(d.done(appid, w), false).catch(() => false)) return last;
+    if (await is(w, true)) return last; // it couldn't be removed: written again at the next launch, with the same value
     last = null; // replaced at the very last moment
   }
-  if (no && !gone() && same(no, await now())) { // refused every time: said, and no longer on its way
-    await d.tried(appid, no).catch(() => {});
-    return { w: no, result: { part: "power", state: "failed", reason: "not_taken" } };
+  // Refused or not answered every time: said, and no longer on its way. In its turn: one being written now may replace it
+  const w = no;
+  if (w && (await inTurn(async () => !gone() && (await is(w)) && (await tried(w), true)).catch(() => false)) === true) {
+    return { w, result: { part: "power", state: "failed", reason: why } };
   }
   return last;
 }
+
+/** The FPS target on screen: the player's number; else the priority's Automatic FPS (auto, null without the device's data);
+ * else the backend's own for this priority. null: nobody knows, and no FPS limit is asked for. */
+export const fpsTarget = (user: number | null, auto: number | null, goal: string, backend: { goal?: string; fps?: number | null } | null): number | null =>
+  user ?? auto ?? (backend?.goal === goal ? backend.fps ?? null : null);

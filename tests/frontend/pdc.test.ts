@@ -26,9 +26,9 @@ const good = { [AUTO]: (on: boolean) => ({ auto_tdp: on }), [CONF]: { appid: "7"
 
 await test("taken: every step, in Panel's order", async () => {
   let c = backend(good);
-  eq([await pdcWriteTdp("7", 10), c], [true, [STATE, AUTO, WATTS]]);
+  eq([await pdcWriteTdp("7", 10), c], [true, [STATE, AUTO, STATE, WATTS, STATE]]);
   c = backend(good);
-  eq([await pdcWriteAuto("7", 40, 10), c], [true, [STATE, CONF, AUTO]]);
+  eq([await pdcWriteAuto("7", 40, 10), c], [true, [STATE, CONF, STATE, AUTO, STATE]]);
 });
 
 await test("refused at any step: false, and the next one isn't tried", async () => {
@@ -37,7 +37,7 @@ await test("refused at any step: false, and the next one isn't tried", async () 
     for (const [write, steps] of [[() => pdcWriteTdp("7", 10), [AUTO, WATTS]], [() => pdcWriteAuto("7", 40, 10), [CONF, AUTO]]] as const)
       for (let i = 0; i < steps.length; i++) {
         const c = backend({ ...good, [steps[i]]: x });
-        eq([await write(), c], [false, [STATE, ...steps.slice(0, i + 1)]], `${steps[i]} ${String(x)}`);
+        eq([await write(), c], [false, [STATE, steps[0], STATE, steps[1]].slice(0, 2 * i + 2)], `${steps[i]} ${String(x)}`);
       }
   }
 });
@@ -53,6 +53,33 @@ await test("another game in Panel, or no state: nothing is written", async () =>
   for (const x of [{ appid: "8" }, { appid: null }, false, null]) {
     const c = backend({ ...good, [STATE]: x });
     eq([await pdcWriteTdp("7", 10), await pdcWriteAuto("7", 40, 10), c], [false, false, [STATE, STATE]]);
+  }
+});
+
+await test("the game changes between steps: what's left isn't sent, and it isn't called done", async () => {
+  // at: how many times Panel still says it's this game
+  const run = async (at: number, write: () => Promise<any>) => {
+    let n = 0;
+    const c = backend({ ...good, [STATE]: () => ({ appid: n++ < at ? "7" : "8" }) });
+    return [await write(), c.filter((x) => x !== STATE)];
+  };
+  const fixed = () => pdcWriteTdp("7", 10), auto = () => pdcWriteAuto("7", 40, 10);
+  eq([await run(0, fixed), await run(1, fixed), await run(2, fixed)], [[false, []], [false, [AUTO]], ["unknown", [AUTO, WATTS]]]);
+  eq([await run(0, auto), await run(1, auto), await run(2, auto)], [[false, []], [false, [CONF]], ["unknown", [CONF, AUTO]]]);
+  // it ignored the order because the game had just changed: it answers with the other one's state
+  const c = backend({ ...good, [CONF]: { appid: "8" } });
+  eq([await auto(), c], [false, [STATE, CONF]]);
+});
+
+await test("the turn of whoever asked ends between steps: what's left isn't sent", async () => {
+  for (const [write, first] of [[(l: any) => pdcWriteTdp("7", 10, l), AUTO], [(l: any) => pdcWriteAuto("7", 40, 10, l), CONF]] as const) {
+    let live = true;
+    const over = (r: any) => () => { live = false; return r; };
+    let c = backend({ ...good, [first]: over({ appid: "7", auto_tdp: false }) });
+    eq([await write(() => live), c.filter((x) => x !== STATE)], [false, [first]]);
+    live = true;
+    c = backend({ ...good, [STATE]: over({ appid: "7" }) });
+    eq([await write(() => live), c], [false, [STATE]], "while it was asked which game it is");
   }
 });
 

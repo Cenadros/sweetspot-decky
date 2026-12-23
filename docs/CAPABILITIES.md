@@ -146,7 +146,12 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
   stays for the next launch and it says so, once; with the game open the power limit is offered again (`tried`). It's removed only if it's still that very request (`tdp_pending_done`, compared
   whole). Without Power Control it stays too: it's never written as SweetSpot's own limit instead.
 - **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
-  otherwise. Power writes go one after another, so an older one can't land on top of a newer one.
+  otherwise. Before each one, Panel must still have that game as its active one, and whoever asked still have their turn.
+- **Power writes go one at a time, and a turn that's over is over**: after 15 s it can't send anything, whatever it was
+  waiting for answers later. If something was already sent and not answered, nobody can say it was cancelled: it's "not
+  confirmed yet", and the next write waits for that answer, never alongside. Nobody waits for ever: a write that can't
+  get its turn in 15 s isn't sent, and says "not applied". If the answer never comes (the other plugin was reloaded
+  halfway), that lasts until SweetSpot's panel is loaded again.
 - **Each order says what it's for**, and is refused if the player has moved on by the time it arrives: confirming one part
   can take seconds.
 - A limit the console doesn't take whole (25 of 30 W, unplugged) isn't waiting: it's in force as written, and not applied

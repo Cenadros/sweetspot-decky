@@ -2317,7 +2317,8 @@ async def block02(p, FILES):
             m._panel_active = panel_was
             p._sessions = {}
         out["tried"] = tried
-        out["pending_done"] = r + [await p.tdp_pending_done(a, e2), await p.tdp_pending_entry(a)]
+        # (named as it was before it was noted: the same one)
+        out["pending_done"] = r + [await p.tdp_pending_done(a, {k: v for k, v in e2.items() if k != "tried"}), await p.tdp_pending_entry(a)]
 
         # The blind review of block 02
         async def check(d):

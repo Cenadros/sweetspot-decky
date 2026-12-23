@@ -282,17 +282,151 @@ await test("written at once: only the one that waited until then goes, and an ol
   free();
   await Promise.all([now, old]);
   eq([order, c.w.q], [[10, 20], null]);
-  // one that never answers doesn't hold the rest for ever
-  const real = globalThis.setTimeout, waits: [() => void, number][] = [];
-  (globalThis as any).setTimeout = (f: () => void, ms: number) => { waits.push([f, ms]); return 0; };
+});
+
+/** Timers in the test's hands: only the ones it fires go off. */
+async function timers(f: (fire: (ms: number, n?: number) => void, tick: () => Promise<void>, on: (ms: number) => number) => Promise<void>) {
+  const set = globalThis.setTimeout, clear = globalThis.clearTimeout;
+  const on = new Map<number, [() => void, number]>();
+  let id = 0;
+  (globalThis as any).setTimeout = (g: () => void, ms: number) => { on.set(++id, [g, ms]); return id; };
+  (globalThis as any).clearTimeout = (x: number) => { on.delete(x); };
+  const tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
   try {
-    void O.writeNow(D, 7, () => new Promise(() => {}));
-    const next = O.writeNow(D, 7, async () => true);
-    await new Promise((r) => setImmediate(r));
-    eq(waits.map((x) => x[1]), [O.TURN_MS]);
-    waits[0][0]();
-    eq(await next, true);
-  } finally { globalThis.setTimeout = real; }
+    await f((ms, n = 0) => {
+      const [k, [g]] = [...on].filter(([, x]) => x[1] === ms)[n];
+      on.delete(k);
+      g();
+    }, tick, (ms) => [...on.values()].filter((x) => x[1] === ms).length);
+  } finally { globalThis.setTimeout = set; globalThis.clearTimeout = clear; }
+}
+const later = <T,>() => { let go!: (v: T) => void; const p = new Promise<T>((r) => { go = r; }); return { p, go }; };
+/** 18 W written at once, on the console of pushed(). */
+const now18 = (c: ReturnType<typeof pushed>) => O.writeNow({ entry: c.deps.waiting, done: c.deps.done }, 7, async () => { c.w.wrote.push(18); return true; });
+
+await test("a turn that's over sends nothing, whatever it was waiting for answers later", () => timers(async (fire, tick) => {
+  // the owner's: the waiting order, held in its second look
+  const c = pushed({ q: { key: "7", watts: 10, req: "old" } }), look = later<O.Waiting | null>(), waiting = c.deps.waiting;
+  let n = 0;
+  c.deps.waiting = async (a) => { if (++n !== 2) return waiting(a); const seen = await waiting(a); await look.p; return seen; };
+  const tried: unknown[] = [], old_tried = c.deps.tried;
+  c.deps.tried = async (a, x) => { tried.push(x); return old_tried(a, x); };
+  const old = O.pushWaiting(c.deps, 7, 1);
+  await tick();
+  const now = now18(c);
+  await tick();
+  eq(c.w.wrote, [], "one at a time");
+  fire(O.TURN_MS);
+  eq(await now, true);
+  eq([c.w.wrote, c.w.q], [[18], null]);
+  look.go(null);
+  await tick();
+  eq([await old, c.w.wrote, tried], [null, [18], []], "never written, nor anything marked");
+  // the same with an order accepted meanwhile: neither written over nor marked
+  const d = pushed({ q: Q(10) }), look2 = later<void>(), w2 = d.deps.waiting;
+  let m = 0;
+  d.deps.waiting = async (a) => { const seen = await w2(a); if (++m === 2) await look2.p; return seen; };
+  const old2 = O.pushWaiting(d.deps, 7, 1);
+  await tick();
+  d.w.q = Q(18, null, "b");
+  fire(O.TURN_MS);
+  look2.go();
+  eq([await old2, d.w.wrote, d.w.q], [null, [], Q(18, null, "b")]);
+}));
+
+await test("noted as tried while another is written instead of it: it still goes", async () => {
+  const c = pushed({ q: Q(10) });
+  c.deps.done = async (_a, x) => { const flat = (y: any) => JSON.stringify({ ...y, tried: undefined }), it = flat(x) === flat(c.w.q); if (it) c.w.q = null; return it; };
+  eq(await O.writeNow({ entry: c.deps.waiting, done: c.deps.done }, 7, async () => { await c.deps.tried(7, Q(10)); return true; }), true);
+  eq(c.w.q, null);
+  // and one noted while it's being confirmed isn't taken for another
+  const d = pushed({ q: Q(10), during: (w) => { w.q = { ...w.q, tried: true }; } });
+  d.deps.done = async () => { d.w.q = null; return true; };
+  eq([end(await d.go()), d.w.wrote], [[10, "applied", null], [10]]);
+});
+
+await test("the same for one written at once, held while it looks at what waited", () => timers(async (fire, tick) => {
+  const c = pushed({ q: Q(10) }), look = later<void>(), order: number[] = [];
+  let done = 0;
+  const D = { entry: async (a: number) => { const e = await c.deps.waiting(a); await look.p; return e; }, done: async (a: number, x: O.Waiting) => { done++; return c.deps.done(a, x); } };
+  const old = O.writeNow(D, 7, async () => { order.push(10); return true; });
+  const now = O.writeNow({ entry: c.deps.waiting, done: c.deps.done }, 7, async () => { order.push(18); return true; });
+  await tick();
+  fire(O.TURN_MS);
+  eq([await old, await now], ["unsent", true], "whoever asked is told, without waiting for the answer");
+  look.go();
+  await tick();
+  eq([order, done], [[18], 0]);
+}));
+
+await test("sent and never answered: said to be unknown, and nothing is written alongside", () => timers(async (fire, tick, on) => {
+  const c = pushed({ q: null }), rpc = later<boolean>(), D = { entry: c.deps.waiting, done: c.deps.done }, order: string[] = [];
+  let live!: () => boolean;
+  const old = O.writeNow(D, 7, async (l) => { live = l; order.push("sent 10"); await rpc.p; order.push(l() ? "next step" : "stops"); return true; });
+  const now = O.writeNow(D, 7, async () => { order.push("18"); return true; });
+  await tick();
+  eq(live(), true);
+  fire(O.TURN_MS);
+  eq([await old, live()], ["unknown", false]);
+  await tick();
+  eq(order, ["sent 10"], "it may still land: the next one waits for it");
+  fire(O.TURN_MS);
+  eq([await now, order], ["unsent", ["sent 10"]], "but not for ever");
+  const after = O.writeNow(D, 7, async () => { order.push("20"); return true; });
+  await tick();
+  rpc.go(true);
+  eq([await after, order], [true, ["sent 10", "stops", "20"]], "answered at last: the way is clear, one at a time");
+  await tick();
+  eq(on(O.TURN_MS), 0, "no timer left");
+}));
+
+await test("not answered, on each side: waiting to be confirmed, not a failure nor in force", () => timers(async (fire, tick) => {
+  const c = pushed({ q: Q(10) }), rpc = later<boolean>();
+  c.deps.write = () => rpc.p;
+  const push = O.pushWaiting(c.deps, 7, 5);
+  await tick();
+  fire(O.TURN_MS);
+  eq([end(await push), c.w.q], [[10, "pending", "confirm"], { ...Q(10), tried: true }], "sent once, not again on top");
+  rpc.go(true);
+  await tick();
+  const P = (took: any) => O.savePower({ write: async () => took, read: async () => ({ watts: 10, fps: null }), sleep: async () => {} }, 7, 10, null);
+  eq(await P("unknown"), { part: "power", state: "pending", when: "confirm" });
+  eq(await P("unsent"), { part: "power", state: "failed", reason: "no_answer" });
+}));
+
+await test("looks that never answer don't hold whoever asked either", () => timers(async (fire, tick) => {
+  const never = () => new Promise<any>(() => {});
+  let r: O.Result | undefined;
+  void O.savePower({ write: async () => true, read: never, sleep: async () => {} }, 7, 10, null).then((x) => { r = x; });
+  for (let i = 0; i < 5 && !r; i++) { await tick(); if (!r) fire(O.READ_MS); await tick(); }
+  eq(r, { part: "power", state: "pending", when: "confirm" });
+  for (const k of ["waiting", "done", "tried"] as const) {
+    const c = pushed({ q: Q(10), take: k !== "tried" });
+    c.deps[k] = never;
+    let over = false;
+    void O.pushWaiting(c.deps, 7, 1).then(() => { over = true; });
+    for (let i = 0; i < 5 && !over; i++) { await tick(); if (!over) fire(O.READ_MS); await tick(); }
+    eq(over, true, k);
+  }
+}));
+
+await test("another game opens while it's written: the steps left aren't sent", async () => {
+  const c = pushed({ q: Q(10) }), seen: boolean[] = [];
+  let on = true;
+  c.deps.running = () => on;
+  c.deps.write = async (_w, live) => { seen.push(live()); on = false; seen.push(live()); return false; };
+  eq([await c.go(), seen, c.w.q], [null, [true, false], Q(10)], "it stays for its game's next launch");
+});
+
+await test("the FPS target without the console's data: the backend's own, or no limit at all, never a guess", async () => {
+  const B = { goal: "bateria", fps: 40 };
+  eq([O.fpsTarget(50, 30, "bateria", B), O.fpsTarget(50, null, "bateria", B)], [50, 50], "the player's number");
+  eq(O.fpsTarget(null, 60, "calidad", B), 60, "with the data");
+  eq(O.fpsTarget(null, null, "bateria", B), 40);
+  eq([O.fpsTarget(null, null, "calidad", B), O.fpsTarget(null, null, "bateria", null), O.fpsTarget(null, null, "bateria", { goal: "bateria" })], [null, null, null],
+    "for another priority, or it doesn't know either");
+  const c = con(), rs = await O.runOptimize(c.deps, plan({ fps: null, target: null, parts: ["graphics", "fps_limit"] }));
+  eq([states(rs), c.log.some((x) => x.startsWith("fps")), c.rec], [{ graphics: "applied", fps_limit: "unsupported" }, false, []], "and none is written");
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

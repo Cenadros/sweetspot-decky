@@ -618,9 +618,7 @@ function Content() {
   // The game's FPS target: the player's number, or with Automatic FPS the priority's
   const fpsUser: number | null = (info as any).fps_target ?? null;
   const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
-  // (without the device's data that would be a guess: the backend's own, or no FPS limit is asked for)
-  const known = dev || fpsUser != null, theirs = (ev as any)?.goal === preset ? (ev as any)?.config?.fps_limit?.recommended : null;
-  const recFps: number | null = known ? fpsFor(preset) : theirs ?? null;
+  const recFps = O.fpsTarget(fpsUser, dev ? goalFps(preset, dev) : null, preset, ev && { goal: (ev as any).goal, fps: (ev as any).config?.fps_limit?.recommended });
   Object.assign(onScreen, { appid, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
@@ -696,15 +694,16 @@ function Content() {
     let native = false; // whose it was written to: read back from the same, never from whoever is there afterwards
     return {
     write: async (id, w, fps) => {
-      const now = await pdcTdp(id); // as it is now: the game may have opened or closed since the panel looked
+      const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
       native = !!now.native;
       if (!now.running && !now.native) {
-        return (await setTdpPending(id, now.key, w, fps, asked)) === false ? false : "later";
+        const kept = await O.within(setTdpPending(id, now.key, w, fps, asked), "unknown" as const);
+        return kept === "unknown" ? kept : kept === false ? false : "later";
       }
-      const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async () =>
-        native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w) : await pdcWriteTdp(now.key, w));
-      if (!took) return false;
+      const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async (live) =>
+        native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w, live) : await pdcWriteTdp(now.key, w, live));
+      if (took !== true) return took;
       return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
     },
     read: async (id) => {
@@ -2792,7 +2791,7 @@ async function pushPendingTdp(appid: number) {
     waiting: async (id) => (await getTdpPending())[String(id)] ?? null, // (one accepted for another priority isn't there)
     here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
-    write: (w) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts)),
+    write: (w, live) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts, live) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts, live)),
     read: async (id) => {
       const now = await pdcTdp(id);
       return !now || now.native ? null : now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };

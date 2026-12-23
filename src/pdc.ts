@@ -114,15 +114,25 @@ export async function nativeWriteTdp(appid: number, watts: number, asked?: { goa
  * without an error: when that state says otherwise, `is` tells.) */
 const refused = (r: any, is?: (r: any) => boolean) => r == null || r === false || r?.ok === false || (is ? !is(r) : false);
 
-/** Panel's steps in order, only with Panel there and this game as its active one; the first refused stops the rest. */
-async function panelSteps(key: string, steps: (() => Promise<boolean>)[]): Promise<boolean> {
+/** As within (src/optimize.ts), which a module with no imports of its own can't take from there. */
+const LOOK_MS = 5000;
+const within = <T,>(look: Promise<T>, late: null): Promise<T | null> =>
+  new Promise((res, rej) => {
+    const limit = setTimeout(() => res(late), LOOK_MS);
+    look.then(res, rej).finally(() => clearTimeout(limit));
+  });
+
+/** Panel's steps in order; the first refused stops the rest. Before each one, Panel is there with this game as its active
+ * one and live() (whoever asked still has their turn): any of it can change while the one before is answered. "unknown":
+ * all were taken, but the game was another one by the end, and Panel may have answered about that one. */
+async function panelSteps(key: string, live: () => boolean, steps: (() => Promise<boolean>)[]): Promise<boolean | "unknown"> {
+  const ours = async () => pdcInstalled() && (await within(call<any>("get_tdp_state"), null))?.appid === key;
   try {
-    if (!pdcInstalled() || (await call<any>("get_tdp_state"))?.appid !== key) return false;
-    for (const s of steps) if (!pdcInstalled() || !(await s())) return false;
-    return true;
+    for (const s of steps) if (!live() || !(await ours()) || !live() || !(await s())) return false;
   } catch {
     return false;
   }
+  return (await ours().catch(() => false)) ? true : "unknown";
 }
 
 /** Panel's Auto-TDP on or off for a game: its answer says how it's left. */
@@ -131,15 +141,18 @@ const setAuto = (key: string, on: boolean) => async () =>
 
 /** A fixed limit in the game's Panel profile. Only works with the game running (Panel requires it), and only with Panel:
  * without it nothing else is written instead. true: Panel took it, which isn't yet that it's in force. */
-export const pdcWriteTdp = (key: string, watts: number): Promise<boolean> =>
-  panelSteps(key, [
+export const pdcWriteTdp = (key: string, watts: number, live = () => true): Promise<boolean | "unknown"> =>
+  panelSteps(key, live, [
     setAuto(key, false), // a fixed TDP excludes Auto-TDP (same as Panel does)
     async () => !refused(await call<any>("set_tdp_watts", watts, "game", key, key)),
   ]);
 
 /** Auto-TDP with an FPS target for the running game (Panel adjusts the watts by itself). true: as pdcWriteTdp. */
-export const pdcWriteAuto = (key: string, fps: number, initial: number): Promise<boolean> =>
-  panelSteps(key, [async () => !refused(await call<any>("set_auto_tdp_config", fps, initial, "game", key, key)), setAuto(key, true)]);
+export const pdcWriteAuto = (key: string, fps: number, initial: number, live = () => true): Promise<boolean | "unknown"> =>
+  panelSteps(key, live, [
+    async () => !refused(await call<any>("set_auto_tdp_config", fps, initial, "game", key, key), (r) => r?.appid === undefined || r.appid === key),
+    setAuto(key, true),
+  ]);
 
 /** Launch options added by Panel (upscalers, Mako): to keep and show them. */
 export async function pdcLaunchTokens(appid: number): Promise<string[]> {

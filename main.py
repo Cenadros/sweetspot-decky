@@ -5589,12 +5589,19 @@ class Plugin:
         """What waits for Power Control for this game, whatever it was accepted for, to be named in tdp_pending_done."""
         return self._pdc_read().get(str(appid))
 
+    @staticmethod
+    def _same_order(a, b) -> bool:
+        """The very same request, whole ("tried" is a note on it: noted meanwhile, it's still that one)."""
+        def order(x):
+            return {k: v for k, v in x.items() if k != "tried"} if isinstance(x, dict) and x else None
+        return order(a) is not None and order(a) == order(b)
+
     async def tdp_pending_done(self, appid: int, entry: dict) -> bool:
         """That very request is over (written and read back, or replaced by one written at once). One accepted since isn't
         touched. → whether it was still the one waiting."""
         with _PDC_LOCK:
             d = self._pdc_read()
-            if not entry or d.get(str(appid)) != entry:
+            if not self._same_order(d.get(str(appid)), entry):
                 return False
             _obs_stale(int(appid))  # written to Panel de Control: the limit seen before is old
             d.pop(str(appid))
@@ -5606,7 +5613,7 @@ class Plugin:
         the power limit is offered again."""
         with _PDC_LOCK:
             d = self._pdc_read()
-            if not entry or d.get(str(appid)) != entry:
+            if not self._same_order(d.get(str(appid)), entry):
                 return False
             d[str(appid)] = {**entry, "tried": True}
             self._pdc_write(d)
