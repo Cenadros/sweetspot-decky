@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 import zipfile
 from pathlib import Path
@@ -148,24 +149,28 @@ def bundled_profiles_say_where_they_come_from():
         assert not A.OWNER_CLAIM.search(json.dumps(p, ensure_ascii=False)), f.name
 
 
+# The minute both runs save their sessions in (tests/clean_env.py). It was the wall clock's, and they failed now and then in CI: started together, one
+# saved a session at 14:09 and the other at 14:10. To see it again, take it out of env below, run tests/clean_env.py rog_ally_x dist twice, a minute
+# apart, and compare them: "evidence", "measure_view" and "trial_flow" differ, by the hour of their sessions.
+MINUTE = "2031-05-06 07:08"
+
+
 def _stable(x, key=None):
-    """Without what changes from run to run: trial ids, timestamps and minute dates (as test_clean_install does)."""
+    """Without what's made up in each run: a trial's random ids and its timestamps. Nothing else: both runs share their minute (MINUTE)."""
     if isinstance(x, dict):
         return {k: _stable(v, k) for k, v in x.items()}
     if isinstance(x, list):
         return [_stable(v, key) for v in x]
-    if key in ("id", "sid", "trial") and isinstance(x, str):
+    if key in ("id", "trial") and isinstance(x, str):
         return key.upper()
     if key in ("expires", "created") and isinstance(x, (int, float)):
         return "TS"
-    if isinstance(x, str) and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", x):
-        return "DATE"
     return x
 
 
 def _norm(text: str) -> dict:
     d = json.loads(re.sub(r"/tmp/sweetspot-[\w-]+", "TMP", text))
-    for k in ("trial_flow", "evidence"):  # (two processes at once: a session may be saved in the next minute in one of them)
+    for k in ("trial_flow", "evidence"):
         d[k] = _stable(d.get(k))
     return d
 
@@ -174,7 +179,8 @@ def _norm(text: str) -> dict:
 def installed_package_behaves_like_the_clone():
     """The backend imported from the staged package (not the clone): same answers, nothing reached outside."""
     pkg = stage("run") / "sweetspot"
-    env = {k: v for k, v in os.environ.items() if k != "SWEETSPOT_PLUGIN_DIR"}
+    env = {**{k: v for k, v in os.environ.items() if k != "SWEETSPOT_PLUGIN_DIR"}, "SWEETSPOT_TEST_MINUTE": MINUTE}
+    start = time.time()
     cmd = [sys.executable, str(REPO / "tests/clean_env.py"), "rog_ally_x", "dist"]
     procs = [subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True),
              subprocess.Popen(cmd, env={**env, "SWEETSPOT_PLUGIN_DIR": str(pkg)}, stdout=subprocess.PIPE,
@@ -183,6 +189,9 @@ def installed_package_behaves_like_the_clone():
     for p in procs:
         o, e = p.communicate(timeout=600)
         assert p.returncode == 0, e[-2000:]
+        assert MINUTE in o, "its sessions say the minute they were given"
+        real = {time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) for t in range(int(start), int(time.time()) + 60, 30)}
+        eq([x for x in real if x in o], [], "and none the wall clock's")
         outs.append(_norm(o))
     clone, package = outs
     eq(package["blocked"], clone["blocked"], "no other process or connection")
