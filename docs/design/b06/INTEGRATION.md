@@ -97,8 +97,15 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 - Before that, `gains.after`, `gains.propose` and `gains.conclude` have to look at how sure a conclusion is, which they don't yet: a weak
   one is no reason to keep, to go back, to put a setting before another, nor to take that set for seen: it has to be playable again.
-- **Going back** is a button, for the keys of the experiment and no others. A key edited since keeps the player's value, and it's said.
-  The last valid state is the reference's, as noted, never worked out again.
+- **Going back** is a button, for the keys of the experiment and no others. The keys that move together are one setting: if one was
+  edited since, or has another value, all of them stay as they are, it's said, and there's nothing to go back to nor to keep. Half of a
+  pair is nobody's choice. The last valid state is the reference's, as noted, never worked out again.
+- **The player may stop it at any time.** It ends as any other, with learning free at once.
+- **An edit to one of its keys while it's only offered withdraws the offer**: it was made for other values.
+- **Its time is looked at before applying the change**, and not only afterwards. If it was up in between, it's over, and as the change is
+  in the file, going back is offered.
+- **A session that counted and later turns out to be half of one, or to tell another story, stops counting.**
+- **A damaged note is as if there were none.** One whose time can't be counted would hold learning for ever.
 - A session that's no evidence (short, changed half way, frame generation) neither counts nor drops it.
 
 ### When it ends
@@ -156,10 +163,10 @@ starts, goes back or is kept by itself. Closing the plugin half way leaves it as
 When accepting, the player may name one ("the harbour, same route") or go on without it. With one, after each session they're asked
 whether it was played there: yes, no or no answer, and only yes counts. The name of the experiment is no answer, nor is the one of the
 session before. The answer goes in a field of its own, apart from the controlled comparison's `trial.scene`, that belongs to its trial;
-`gains` is given it as the scene, and never the other one. The reference's sessions from before it was named have none, and aren't given it: with a place, **both sides are
-played from then on**, the reference first and the change applied afterwards, and the three of each side are counted from there. One
-session not confirmed is enough for it to end as a hint. Without a place, the reference's sessions from before count. Its screens are for
-the design.
+`gains` is given it as the scene, and never the other one. The reference's sessions from before it was named have none, and aren't
+given it: with a place, **both sides are played from then on**, the reference first and the change applied afterwards, and the three of
+each side are counted from there. One session not confirmed is enough for it to end as a hint. Without a place, the reference's
+sessions from before count. Its screens are for the design.
 
 ## Tests it needs
 
