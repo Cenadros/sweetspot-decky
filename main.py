@@ -3990,8 +3990,8 @@ def _obs_valid(obs: dict, backend: str | None, ctx: dict) -> dict:
     return {"power": pw}
 
 
-def _obs_ctx(appid: int, goal: str, last: dict) -> dict:
-    w = _learned_watts(appid, goal)  # (another on this screen or charger: what the panel saw recommended isn't today's)
+def _obs_ctx(appid: int, goal: str, last: dict, tune: dict | None = None) -> dict:
+    w = _learned_watts(appid, goal) if tune is None else tune.get("watts")  # (another on this screen or charger: what the panel saw recommended isn't today's)
     return {"goal": goal, "fps": _game_fps(appid, goal), "epoch": int(last.get("obs_epoch") or 0), **({"w": w} if w else {})}
 
 
@@ -4078,8 +4078,9 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     appid = int(appid)
     last = _get_last(appid) or {}
     goal = _game_goal(appid)
-    obs = _obs_valid(last.get("obs") or {}, backend, _obs_ctx(appid, goal, last))
     profile = _load_profile(appid) or {}
+    tune = _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile))
+    obs = _obs_valid(last.get("obs") or {}, backend, _obs_ctx(appid, goal, last, tune))
     spec = profile.get("capture")
     pr = (profile.get("presets") or {}).get(goal) or {}
     shortcut = appid >= STEAM_SHORTCUT_MIN
@@ -4160,7 +4161,7 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     sessions = len(here)
     met, lacking = _goal_met(appid, goal, rec_fps, backend, here)
     op = _op_get(appid)
-    st = capabilities.evaluate(caps, cfg, op=op, improve=bool((tune := _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile))).get("new")),
+    st = capabilities.evaluate(caps, cfg, op=op, improve=bool(tune.get("new")),
                                verdict=met, lacking=lacking, estimate=_estimated(tune),
                                sessions=sessions, target=None if shortcut else rec_fps)
     return {"goal": goal, "caps": caps, "config": cfg, "state": st, "folded": capabilities.folded(caps),
