@@ -1130,10 +1130,11 @@ def the_first_watts_go_with_the_fps_they_were_said_for():
 def updating_moves_no_target_in_use():
     k = R[("rog_ally_x", "dist")]["block05"]
     eq(k["migration"], {"fresh": 45, "chosen": 45, "other": 45, "applied": 60, "queued": 60, "waits": 60, "limit": 60, "noted": 60, "asked_other": 45,
-                        "explicit": 50, "played": 60, "played_other": 45, "learned": 60}, "only what was in use keeps the ladder's, and nothing is written")
+                        "explicit": 50, "played": 60, "played_other": 45, "learned": 60, "nobodys": 60, "situation": 60, "order": 60, "order_other": 45,
+                        "moved": [40, 40, 45], "moved_no_preset": [40, 40, 45]}, "only what was in use keeps the ladder's, and nothing is written")
     eq(k["held"], {"starts": 45, "later": 45, "explicit": 60, "back": 45, "elsewhere": 50, "not_the_players": 50}, "used from now on")
     d = R[("steam_deck_lcd", "dist")]["block05"]["migration"]
-    eq({n: f for n, f in d.items() if f != 40}, {"explicit": 50}, "another console's reference is no target here")
+    eq({n: f for n, f in d.items() if f != 40}, {"explicit": 50, "moved": [30, 30, 40], "moved_no_preset": [30, 30, 40]}, "another console's reference is no target here")
 
 
 @test
@@ -1145,6 +1146,21 @@ def updating_undoes_no_limit():
         eq(w["waits"], [old, old], f"{dev}: accepted, and still handed over")
         eq(w["gone"][1], new, f"{dev}: with none left, today's")
         eq([w["theirs"], w["learned"]], ["player_limit", [old - 1, "learned", None]], dev)
+
+
+@test
+def what_was_applied_since_is_no_earlier_version_s():
+    """The reference applied, then another target: 17 W at 60 aren't the 17 of 40, waiting or in force; nor is what waited for 60 handed over at 40."""
+    q = R[("rog_ally_x", "dist")]["block05"]["watts"]["since"]
+    battery = [[30, 12, "ref_fps", True], [40, 14, "ref_fps", True], [60, 17, None, False], [90, 22, "ref_fps", True], [60, 17, None, False]]
+    quality = [[30, 22, "ref_fps", True], [40, 26, "ref_fps", True], [60, 30, "ref_top", True], [90, 30, "ref_top", True], [45, 28, None, False]]
+    eq(q["battery_on"], [[60, 17], *battery, [45, 28]], "and Quality, chosen after it, starts at its own reference")
+    eq(q["quality_on"], [[45, 28], *quality, [60, 17]])
+    eq(q["battery_waits"], [[60, 17], *battery, None, [45, 28]])
+    eq(q["quality_waits"], [[45, 28], *quality, None, [60, 17]])
+    for dev, old in (("rog_ally_x", 17), ("steam_deck_lcd", 15)):
+        w = R[(dev, "dist")]["block05"]["watts"]["since"]
+        eq([w["again"], w["again_on"]], [[old, "estimated", "kept"]] * 2, f"{dev}: accepted again, it doesn't become another")
 
 
 @test

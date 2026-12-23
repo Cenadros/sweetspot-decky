@@ -31,15 +31,19 @@ An AI's proposal isn't a documented target.
 
 ## Updating
 
-Nothing is written on updating. A priority is in use with the ladder's target if it was applied, waits, has a limit of SweetSpot's or
-was played or learned at that target; one only chosen isn't. From the first thing applied or played on, the target is noted
-(`auto_fps`, with its console) and doesn't move if a later profile says another.
+Nothing is written on updating. A priority is in use with the ladder's target if it was applied, waits (in Steam's profile or for
+Power Control), or was played or learned at that target; limits that don't say what they're for are the priority's the game is at. One
+only chosen isn't in use. From the first thing applied or played on, the target is noted (`auto_fps`, with its console) and doesn't
+move if a later profile says another; choosing another priority notes the one before.
 
-A limit SweetSpot left, or one accepted and waiting, for that same priority and target is recognised by its number (`before()`, what
-earlier versions asked for) and goes on being what's proposed: updating neither offers to undo it nor drops it. It says it's kept,
-and what the reference is. Learning goes before it; once restored, today's number is proposed.
+A limit an earlier version left, or accepted and waiting, for that same priority and target is recognised by its number (`before()`)
+and goes on being what's proposed: updating neither offers to undo it nor drops it. It says it's kept, and what the reference is.
+Every limit asked for since is marked with what it's for (`watts_for`), so the same number applied now at 60 is never "kept" at 40.
+Learning goes before it; once restored, today's number is proposed.
 
-Going back to an earlier version: it doesn't read `auto_fps` and goes by the ladder.
+Data brought from another console counts as use: its target stays rather than move on a guess.
+
+Going back to an earlier version: it doesn't read `auto_fps` nor `watts_for` and goes by the ladder.
 
 ## The same game at 30, 40, 60 and 90 FPS
 
@@ -64,7 +68,7 @@ the FPS: a hypothesis, not a measurement. "The most" may not be enough, and it's
 
 - Under Automatic FPS: "45 FPS, this game's reference" instead of "from the priority", when it's that.
 - Under the state, one line when the watts are an estimate from a reference, the most this console is asked for, kept from before,
-  another console's, or none because it isn't known.
+  another console's, or none because it isn't known. A target held from before that is nobody's now: "the ones this game already uses".
 
 ## Not in this part
 

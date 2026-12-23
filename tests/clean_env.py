@@ -4231,6 +4231,7 @@ async def block05(p, FILES):
         for name, last in {"fresh": {}, "chosen": {"goal_key": g}, "other": {"preset": "bateria", "goal_key": g}, "applied": {"preset": g, "goal_key": g},
                            "queued": {"gfx_pending": g, "goal_key": g}, "waits": {"goal_key": g, "steam_pending": {"fps": 60}}, "limit": {"goal_key": g, "steam": {"watts": 28}},
                            "noted": {"limits_for": {"watts": {"goal": g, "target": ladder}}}, "asked_other": {"limits_for": {"watts": {"goal": g, "target": 33}}},
+                           "nobodys": {"steam": {"watts": 28, "fps": 60}, "fps_cap": 60}, "situation": {"preset": "bateria", "goal_key": "bateria", "situ": {"cable": g}},
                            "explicit": {"preset": g, "goal_key": g, "fps_target": 50}}.items():
             clean(a, **last)
             was = m._last_file(a).read_bytes() if last else None
@@ -4242,6 +4243,18 @@ async def block05(p, FILES):
             clean(a)
             played(a, g, at)
             M[name] = m._game_fps(a, g)
+        for name, for_ in (("order", {"goal": g, "target": ladder, "w": 28}), ("order_other", {"goal": "bateria", "target": 33})):  # only there
+            clean(a, goal_key=g if name == "order" else "bateria")
+            pdc = p._pdc_read()
+            p._pdc_write({**pdc, str(a): {"key": str(a), "watts": 28, "fps": ladder, "for": for_}})
+            M[name] = m._game_fps(a, g)
+            p._pdc_write(pdc)
+        # with limits there, another priority chosen: what they were for stays as it was, and the new one starts where a new one does
+        for name, last in (("moved", {"preset": "bateria", "goal_key": "bateria", "steam": {"watts": 17, "fps": 40}}), ("moved_no_preset", {"goal_key": "bateria", "steam": {"watts": 17}})):
+            clean(a, **last)
+            was = m._game_fps(a, "bateria")
+            await p.set_game_goal(a, g)
+            M[name] = [was, m._game_fps(a, "bateria"), m._game_fps(a, g)]
         clean(a)
         m._update_tune(a, g, lambda x: x.update(watts=21), ladder)
         M["learned"] = m._game_fps(a, g)
@@ -4288,6 +4301,41 @@ async def block05(p, FILES):
         has(a, old)
         m._update_tune(a, b, lambda x: x.update(watts=old - 1), m._goal_fps(b))
         W["learned"] = (await said(a, b))[1:4]
+        # since this block, all through the panel's own calls: the reference applied, and then another target or priority
+        ok_ = p._native_ok
+        p._native_ok = lambda: True
+        try:
+            Q = W["since"] = {}
+            for name, goal in (("battery", b), ("quality", g)):
+                for asleep in (True, False):  # still waiting for the game to open; and once Steam has it
+                    clean(a)
+                    await p.set_game_goal(a, goal)
+                    first = (await said(a, goal))[:2]
+                    await p.set_native_tdp(a, first[1])
+                    if not asleep:
+                        m._set_last(a, steam={"watts": first[1]}, steam_pending={}, limits_for={})
+                    row = Q[f"{name}_{'waits' if asleep else 'on'}"] = [first]
+                    for f in (30, 40, 60, 90, None):
+                        await p.set_fps_target(a, f)
+                        x = m._power_part(a, goal, "steamos-manager")
+                        row.append([m._game_fps(a, goal), x["value"], x["basis"]["why"], x["differs"]])
+                    await p.set_fps_target(a, 40)
+                    if asleep:
+                        p._drop_obsolete(a)
+                        row.append(m._native_get().get(str(a)))
+                    await p.set_fps_target(a, None)
+                    other = g if goal == b else b
+                    await p.set_game_goal(a, other)
+                    row.append((await said(a, other))[:2])
+            # one an earlier version left waiting, accepted once more: it goes on being that one
+            clean(a, goal_key=b, preset=b, steam_pending={"watts": old}, limits_for={"watts": {"goal": b, "target": m._goal_fps(b), "w": old}})
+            has(a, old)
+            await p.set_native_tdp(a, old)
+            Q["again"] = (await said(a, b))[1:4]
+            m._set_last(a, steam={"watts": old}, steam_pending={}, limits_for={})
+            Q["again_on"] = (await said(a, b))[1:4]
+        finally:
+            p._native_ok = ok_
         out["watts"] = W
 
         # a console nobody knows

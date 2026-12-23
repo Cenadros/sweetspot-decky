@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
-from advisor import device, firstguess as F  # noqa: E402
+from advisor import device, firstguess as F, learn  # noqa: E402
 
 
 def _dev(i):
@@ -54,7 +54,7 @@ def the_automatic_target():
     eq(F.automatic(ALLY, 60, ref), (45, "reference"))
     eq(F.automatic(ALLY, 60, ref, held=60), (60, "priority"), "in use")
     eq(F.automatic(ALLY, 60, ref, used=True), (60, "priority"), "in use, from before")
-    eq(F.automatic(ALLY, 60, made(50), held=45), (45, "priority"), "in use, and the profile says another now")
+    eq(F.automatic(ALLY, 60, made(50), held=45), (45, "held"), "in use, and the profile says another now")
     eq(F.automatic(ALLY, 60, None), (60, "priority"))
     for bad in (made(45, None), made(None), made(45, source="ai_research"), made(45, dev="rog_ally"), made(45, dev=None), made(144)):
         eq(F.automatic(ALLY, 60, bad), (60, "priority"), str(bad))
@@ -75,6 +75,7 @@ def watts_for_another_target():
     eq(F.watts(ALLY, 40, 12, made(), 60), {"watts": 17, "sure": "documented", "why": None, "at": {"fps": 60, "watts": 17, "measured": False}})
     eq([(x := F.watts(ALLY, 40, 12, made(), f))["watts"] for f in (30, 40, 90)] + [x["sure"], x["why"]], [12, 14, 22, "estimate", "ref_fps"])
     eq(F.watts(ALLY, 60, 22, made(45, 28), 60)["why"], "ref_top", "more than this console is asked for")
+    eq([(x := F.watts(ALLY, 40, 12, made(60, 7), f))["watts"] for f in (40, 60, 90)] + [x["sure"], x["why"]], [8, 8, 8, "estimate", "ref_low"], "under the least")
     eq(F.watts(DECK, 30, 6, made(), 30)["why"], "other_device")
     eq(F.watts(DECK, 30, 6, made(), 60)["sure"], "estimate", "its very FPS, and still another console's")
     eq(F.watts(ODD, 30, 12, made(dev="generic"), 60)["watts"], None)
@@ -100,10 +101,18 @@ def what_was_asked_for_before():
 
 
 @test
+def not_knowing_the_most_isnt_having_reached_it():
+    at = {"limit": 15, "step_w": 2, "rows": [], "fps_lower": 45}
+    for power in (True, False):
+        eq(learn.decide(["gpu", "gpu"], {**at, "min_w": None, "max_w": None, "power": power}), None, "a device whose limits nobody knows")
+    eq(learn.decide(["gpu", "gpu"], {**at, "min_w": 8, "max_w": 15})["kind"], "cant_reach", "one that is at its most")
+
+
+@test
 def every_reason_has_its_words():
     code = (ROOT / "main.py").read_text()
-    said = {*__import__("re").search(r'first.get\("why"\) in \(([^)]*)\)', code).group(1).replace('"', "").split(", "), "unknown_kept"}
-    assert "ref_fps" in said and len(said) == 6, said
+    said = {*__import__("re").search(r'first.get\("why"\) in \(([^)]*)\)', code).group(1).replace('"', "").split(", "), "unknown_kept", "kept_other"}
+    assert "ref_fps" in said and len(said) == 8, said
     for lang in ("es", "en"):
         words = (ROOT / "src" / "i18n" / f"{lang}.ts").read_text()
         eq([w for w in sorted(said) if f'"caps.line.first.{w}"' not in words], [], lang)

@@ -35,7 +35,7 @@ def automatic(dev: dict, ladder: int, ref: dict | None = None, held=None, used: 
     only knew the ladder. Neither moves because a profile says something else now."""
     documented = here(ref, dev) and ref["documented"] and ref["fps"] <= dev["max_hz"]
     fps = _n(held) or (ladder if used or not documented else ref["fps"])
-    return int(fps), "reference" if documented and fps == ref["fps"] and fps != ladder else "priority"
+    return int(fps), "priority" if fps == ladder else "reference" if documented and fps == ref["fps"] else "held"
 
 
 def _step(dev: dict) -> int:
@@ -60,15 +60,17 @@ def scale(watts, measured_at, fps, dev: dict) -> int:
 def watts(dev: dict, ladder: int, default, ref: dict | None, fps: int) -> dict:
     """→ {"watts" (None: none can be said), "sure": "measured" | "documented" | "estimate" | None, "why", "at": the FPS and watts
     it starts from}. why: None (the reference as it is), "ref_fps" (another target), "ref_top"
-    (the same, and it would take more than the most this device is asked for), "no_fps" (it doesn't say at what FPS), "other_device" (a seed, not validated here),
+    (the same, and it would take more than the most this device is asked for), "ref_low" (it's under
+    the least), "no_fps" (it doesn't say at what FPS), "other_device" (a seed, not validated here),
     "device" (no reference: the device's own), "unknown_device". ladder, default: the priority's FPS and watts on this device."""
     if not dev.get("known", True):
         return {"watts": None, "sure": None, "why": "unknown_device", "at": None}  # its range isn't known: it would be made up
     if ref and ref["watts"]:
         at = ref["fps"] or ladder  # one that doesn't say its FPS was written for the priority's
-        same, mine = fps == at and bool(ref["fps"]), here(ref, dev) or not ref["device"]
+        low = ref["watts"] < dev["tdp_range"][0]
+        same, mine = fps == at and bool(ref["fps"]) and not low, here(ref, dev) or not ref["device"]
         return {"watts": scale(ref["watts"], at, fps, dev), "sure": "estimate" if not mine or not same else "measured" if ref["measured"] else "documented",
-                "why": "other_device" if not mine else None if same else "no_fps" if not ref["fps"]
+                "why": "other_device" if not mine else None if same else "no_fps" if not ref["fps"] else "ref_low" if low
                 else "ref_top" if _needs(ref["watts"], at, fps, dev) > dev["tdp_range"][1] else "ref_fps", "at": {"fps": int(at), "watts": ref["watts"], "measured": ref["measured"]}}
     w = _n(default)
     return {"watts": scale(w, ladder, fps, dev) if w else None, "sure": "estimate" if w else None, "why": "device", "at": None}

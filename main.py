@@ -3511,7 +3511,7 @@ def _game_fps(appid: int, goal: str) -> int:
 
 
 def _auto_fps(appid: int, goal: str) -> tuple:
-    """(FPS, "reference" | "priority") with Automatic FPS (firstguess.automatic): a documented reference's is where a game starts;
+    """(FPS, "reference" | "priority" | "held") with Automatic FPS (firstguess.automatic): a documented reference's is where a game starts;
     one already applied, waiting or played with keeps its own. Reading it writes nothing."""
     goal, dev = optimal.GOAL_OF_PRESET.get(goal, goal), device.detect()
     ladder, ref = _goal_fps(goal), firstguess.reference(_read_profile_file(appid), goal)
@@ -3529,11 +3529,16 @@ def _used_before(appid: int, goal: str, ladder: int) -> bool:
     def of(g):
         return bool(g) and optimal.GOAL_OF_PRESET.get(g, g) == goal
     last, key = _get_last(appid) or {}, str(appid)
-    notes = [last.get("gfx_for"), *(last.get("limits_for") or {}).values()]
-    if of(last.get("preset")) or of(last.get("gfx_pending")) \
+    order = _pending_tdp(appid)
+    notes = [last.get("gfx_for"), *(last.get("limits_for") or {}).values(), (order or {}).get("for")]
+    if of(last.get("preset")) or of(last.get("gfx_pending")) or any(of(g) for g in (last.get("situ") or {}).values()) \
             or any(isinstance(n, dict) and of(n.get("goal")) and n.get("target") in (None, ladder) for n in notes):
         return True
-    if of(last.get("goal_key")) and (any(last.get(k) for k in ("steam", "steam_pending", "fps_cap", "panel_left")) or _native_get().get(key)):
+    # limits that don't say what they're for are the priority's it's at (none chosen: any's), till one is noted (_hold_auto): from
+    # then on those in use are, and this one was only chosen
+    mine = of(last["goal_key"]) if last.get("goal_key") else not last.get("preset")
+    noted = any(isinstance(h, dict) and h.get("device") == device.detect()["id"] for h in (last.get("auto_fps") or {}).values())
+    if mine and not noted and (order or any(last.get(k) for k in ("steam", "steam_pending", "fps_cap", "panel_left")) or _native_get().get(key)):
         return True
     rows = _sessions_all().get(key)
     if any(isinstance(r, dict) and _rec_goal(r) == goal and _rec_target(r, goal) == ladder for r in (rows if isinstance(rows, list) else [])):
@@ -3543,6 +3548,25 @@ def _used_before(appid: int, goal: str, ladder: int) -> bool:
            if isinstance(w, dict) and isinstance(w.get("as"), list)):
         return True
     return any(k.split("|")[0] in (f"{goal}@={ladder}", f"{goal}@{_fps_stop(ladder)}") for k in _load_tune().get(key, {}))
+
+
+def _choose_goal(appid: int, goal: str):
+    """The player's priority from now on. The one before, if it was in use, keeps its target: the limits there are were its."""
+    with _LAST_LOCK:
+        old = (_get_last(appid) or {}).get("goal_key")
+        if old and old != goal and _used_before(appid, optimal.GOAL_OF_PRESET.get(old, old), _goal_fps(optimal.GOAL_OF_PRESET.get(old, old))):
+            _hold_auto(appid, old)
+        _set_last(appid, goal_key=goal)
+
+
+def _mark_watts(appid: int, watts):
+    """A limit asked for since block 05, and what for: one with no mark is an earlier version's (_power_part, "kept")."""
+    goal, last = _game_goal(appid), _get_last(appid) or {}
+    now = {"watts": watts, "goal": optimal.GOAL_OF_PRESET.get(goal, goal), "target": _game_fps(appid, goal)}
+    old = last.get("watts_for") or {}
+    if {k: old.get(k) for k in now} != now:
+        p = _power_part(appid, goal)
+        _set_last(appid, watts_for={**now, "kept": p.get("value") == watts and (p.get("basis") or {}).get("why") == "kept"})
 
 
 def _hold_auto(appid: int, goal: str | None):
@@ -3950,9 +3974,17 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
     first, why, old = pr.get("tdp_profile", pr.get("tdp_w")), pr.get("tdp_first") or {}, pr.get("tdp_before")
     if old and old != first:
         # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it
-        waits = [last.get("steam_pending"), _pending_tdp(appid), {"watts": (last.get("gfx_for") or {}).get("w")} if last.get("gfx_pending") else None]
-        if (limit or {}).get("by") == "sweetspot" and not limit.get("auto") and limit["watts"] == old or any((w or {}).get("watts") == old for w in waits):
-            first, why = old, {**why, "sure": "estimate", "why": "kept"}
+        here, mark = {"goal": goal, "target": _game_fps(appid, goal)}, last.get("watts_for") or {}
+
+        def same(note):
+            return not note or all(note.get(k) in (None, v) for k, v in here.items())
+        order, note = _pending_tdp(appid) or {}, (last.get("limits_for") or {}).get("watts")
+        left = (limit or {}).get("by") == "sweetspot" and not limit.get("auto") and limit["watts"] == old
+        waits = (last.get("steam_pending") or {}).get("watts") == old
+        # (one asked for since then isn't an earlier version's, though it's the same number, unless it was this very one again)
+        if (mark.get("watts") != old or mark.get("kept") and same(mark)) \
+                and ((left or waits) and same(note) or order.get("watts") == old and same(order.get("for"))):
+            first, why = old, {**why, "sure": "estimate", "why": "kept", "elsewhere": why.get("why") == "other_device"}
     return recommendation.power(_game_fps(appid, goal), first, tune, lab if isinstance(lab, dict) else None,
                                 limit, suggest, proven, auto, seen, why)
 
@@ -4437,9 +4469,9 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         st["lines"].append({"code": "suggestion", "watts": low})
     first = part.get("basis") or {}
     if caps["power"]["status"] in capabilities.CHANGEABLE and part["blocked"] != "player_limit" and met != "meets" \
-            and first.get("why") in ("ref_fps", "ref_top", "kept", "other_device", "unknown_device"):
+            and first.get("why") in ("ref_fps", "ref_top", "ref_low", "kept", "other_device", "unknown_device"):
         at = first.get("at") or {}  # why these watts are only a place to start, or there are none
-        st["lines"].append({"code": "first", "from": first["why"] if at or first["why"] != "kept" else "unknown_kept",
+        st["lines"].append({"code": "first", "from": first["why"] if first["why"] != "kept" else "unknown_kept" if not at else "kept_other" if first.get("elsewhere") else "kept",
                             "watts": part["value"], "fps": rec_fps, "at": at or None})
     every = {} if light else {"proposal": {g: _propose(appid, g, backend, pobs, profile) for g in optimal.GOALS}}
     if every and met == "meets" and not part["blocked"] and part["differs"] is False:
@@ -5562,6 +5594,8 @@ class Plugin:
         """What SweetSpot wrote in Power Control's profile of the game, once it's been read there: a limit there is SweetSpot's only
         while it's this one."""
         _hold_auto(int(appid), _game_goal(int(appid)))
+        if limit.get("fps") is None:
+            _mark_watts(int(appid), limit.get("watts"))
         _set_last(int(appid), panel_left={"watts": limit.get("watts"), "fps": limit.get("fps")})
         _obs_stale(int(appid))  # what the panel saw there before is old
         return True
@@ -5602,7 +5636,7 @@ class Plugin:
         """The player's goal for this game (Battery, Balanced or Quality). Remembered; changes nothing by itself."""
         if goal not in PRESETS:
             return False
-        _set_last(appid, goal_key=goal)
+        _choose_goal(appid, goal)
         return True
 
     async def queue_graphics(self, appid: int, preset, seen: str | None = None, asked: dict | None = None):
@@ -5627,7 +5661,7 @@ class Plugin:
                 if asked.get("goal") != preset or _moved_on(appid, asked):
                     return "changed"
             elif _accepted_for(appid)["goal"] != preset:
-                _set_last(appid, goal_key=preset)  # asked for by itself: it's this priority's, said before anything's awaited
+                _choose_goal(appid, preset)  # asked for by itself: it's this priority's, said before anything's awaited
             accepted = _accepted_for(appid)
             now = _proposal(await asyncio.to_thread(_load_profile, appid), preset)
             # reading the profile took a moment: the player's latest choice stands, never put back
@@ -6297,6 +6331,9 @@ class Plugin:
 
     def _set_tdp_pending(self, appid: int, key, watts, fps, over=None) -> dict:
         d = self._pdc_read()
+        if watts is not None:
+            _hold_auto(int(appid), _game_goal(int(appid)))
+            _mark_watts(int(appid), int(watts))
         if watts is None:
             if str(appid) in d:
                 _obs_stale(int(appid))  # written to Panel de Control (or dropped): the limit seen before is old
@@ -6840,6 +6877,8 @@ class Plugin:
         value None (a Restore): there's nothing to go out of date."""
         if value:
             _hold_auto(appid, _game_goal(appid))
+            if part == "watts":
+                _mark_watts(appid, value)
         notes = dict((_get_last(appid) or {}).get("limits_for") or {})
         old = notes.pop(part, None)
         if value:

@@ -1126,7 +1126,7 @@ function Content() {
             <ToggleField
               label={t("v9.fps.auto")}
               description={
-                fpsShown == null ? t(autoOf?.from === "reference" ? "v9.fps.autoRef" : "v9.fps.autoOn", { fps: autoFps ?? goalFps(preset, dev) }) : t("v9.fps.autoOff")
+                fpsShown == null ? t(autoOf?.from === "reference" ? "v9.fps.autoRef" : autoOf?.from === "held" ? "v9.fps.autoHeld" : "v9.fps.autoOn", { fps: autoFps ?? goalFps(preset, dev) }) : t("v9.fps.autoOff")
               }
               checked={fpsShown == null}
               onChange={(v) => doFpsTarget(v ? null : recFps ?? autoFps ?? goalFps(preset, dev))}
