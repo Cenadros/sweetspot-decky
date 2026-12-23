@@ -26,7 +26,7 @@ APU_SLACK = 0.10     # the whole can't drain less than one of its parts; they're
 
 
 def _num(v) -> bool:
-    return performance._num(v)
+    return performance._num(v) and abs(v) < 1e9  # (no figure here is anywhere near; one that is can't even be worked with)
 
 
 def _part(d: dict, k: str) -> dict:
@@ -36,7 +36,9 @@ def _part(d: dict, k: str) -> dict:
 def _sound(rec) -> bool:
     """A record whose parts are what they should be. A damaged one says nothing, and breaks nothing."""
     return isinstance(rec, dict) and all(rec.get(k) is None or isinstance(rec[k], dict) for k in ("ctx0", "ctx1", "trial", "perf")) \
-        and all((rec.get(c) or {}).get(k) is None or isinstance(rec[c][k], dict) for c in ("ctx0", "ctx1") for k in ("power", "gfx", "where", "fps_limit"))
+        and all((rec.get(c) or {}).get(k) is None or isinstance(rec[c][k], dict) for c in ("ctx0", "ctx1") for k in ("power", "gfx", "where", "fps_limit")) \
+        and all(rec.get(k) is None or isinstance(rec[k], list) and all(isinstance(x, str) for x in rec[k]) for k in ("varied", "lost")) and (rec.get("apu_n") is None or _num(rec["apu_n"])) \
+        and not any(isinstance(v, (list, dict)) for v in (rec.get("build"), rec.get("v0"), *((rec.get(c) or {}).get("version") for c in ("ctx0", "ctx1"))))
 
 
 def _range(v, lo: float, hi: float) -> list | None:
@@ -72,7 +74,7 @@ def drained(rec: dict) -> dict:
         return {"why": "not_discharging"}
     if b["slept"]:
         return {"why": "slept"}
-    if not _num(a.get("t")) or not _num(z.get("t")) or z["t"] <= a["t"]:
+    if not _num(a.get("t")) or not _num(z.get("t")) or not 0 <= a["t"] < z["t"]:
         return {"why": "no_time"}
     secs, r, whole = z["t"] - a["t"], _part(b, "readings"), rec["min"] * 60 if _num(rec.get("min")) else 0
     if secs < MIN_S:
@@ -96,8 +98,11 @@ def drained(rec: dict) -> dict:
             return {"why": "invalid_draw"}
         if _num(r.get("n")) and r["n"] >= MIN_READINGS and _num(r.get("secs")) and COVER * secs <= r["secs"] <= secs * 1.05:
             mean = r["w"]
-    if drop is not None and mean is not None and abs(drop - mean * secs / 3600) > max(MIN_WH, AGREE * max(drop, mean * secs / 3600)):
-        return {"why": "readings_disagree"}  # (looked at first: a battery that doesn't move says something too)
+    if drop is not None and mean is not None:
+        # (looked at before a small drop is let go: a battery that doesn't move says something too; there, its rounding is allowed for)
+        drew = mean * secs / 3600
+        if abs(drop - drew) > (AGREE * max(drop, drew) if drop >= MIN_WH else max(MIN_WH, AGREE * drew)):
+            return {"why": "readings_disagree"}
     drop = drop if drop is not None and drop >= MIN_WH else None
     if drop is None and mean is None:
         return {"why": bad or "too_little"}

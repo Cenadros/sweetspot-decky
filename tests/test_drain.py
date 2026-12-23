@@ -68,6 +68,10 @@ def a_session_drains_what_its_battery_says():
     # a battery that didn't move, and a draw that says it should have
     still = end(r, "end", now_wh=60.0)
     eq([D.drained(still), D.drained({**changed(still, readings={"w": 0.8, "n": 60, "secs": 1800}), "w": None})["by"]], [{"why": "readings_disagree"}, "readings"])
+    for w, drop in ((10, 1.2), (7, 0.67), (5, 0.5)):
+        short = {**on_battery(w, secs=600)[0], "w": None}
+        eq(D.drained(end(short, "end", now_wh=60 - drop)), {"why": "readings_disagree"}, f"{w} W and {drop} Wh in ten minutes")
+        eq(D.drained(short)["w"], w)
     # of the whole session, or of nobody knows which part
     eq([D.drained({**r, "min": m}).get("why") for m in (32, 30, 36, 37, 39, 29, 28, 120, 5, None, "x")], [None, None, None, None, "not_the_whole_session", None, "not_the_whole_session", *["not_the_whole_session"] * 4])
     # worked out from a charge by the voltage of the moment, or nobody knows how: only its draw is taken
@@ -237,13 +241,37 @@ def what_isnt_known_or_didnt_hold_still_is_left_out():
 @test
 def a_damaged_record_breaks_nothing():
     good, now, bat = on_battery(20, 2), on_battery(20)[0], {"now_wh": 40.0, "full_wh": 80.0, "status": "Discharging", "from": "energy"}
-    for k in ({"ctx0": "x"}, {"ctx1": 3}, {"trial": "x"}, {"perf": [1]}, {"ctx0": {**good[0]["ctx0"], "power": "x"}}, {"ctx0": {**good[0]["ctx0"], "gfx": 1}}, {"ctx1": {**good[0]["ctx1"], "where": "x"}}):
+    for k in ({"ctx0": "x"}, {"ctx1": 3}, {"trial": "x"}, {"perf": [1]}, {"ctx0": {**good[0]["ctx0"], "power": "x"}}, {"ctx0": {**good[0]["ctx0"], "gfx": 1}}, {"ctx1": {**good[0]["ctx1"], "where": "x"}},
+              {"varied": -1}, {"varied": [[1]]}, {"lost": "plugged"}, {"apu_n": "40"}, {"build": ["1"]}, {"v0": {}}, {"ctx0": {**good[0]["ctx0"], "version": [1]}}):
         bad = {**on_battery(20)[0], **k}
         eq([D.drained(bad), D.played(bad)], [{"why": "damaged"}, (None, "damaged")], str(k)[:60])
         eq([D.usable([bad, *good])[1], len(D.usable([bad, *good])[0])], [{"damaged": 1}, 2])
         x = D.compare([bad, *good], on_battery(18, 2, limit=13), "limit")
         eq([x["state"], x["left_out"]], ["less", {"damaged": 1}])
         eq([D.lasts([bad, *good], now, bat)["full"]["hours"], D.lasts(good, bad, bat)["why"]], [4.0, "damaged"])
+
+
+@test
+def nor_does_any_field_of_it():
+    """Each field, whatever's put in it, in each of the ways in."""
+    good, other, now = on_battery(20, 2), on_battery(18, 2, limit=13), on_battery(20)[0]
+    bat = {"now_wh": 40.0, "full_wh": 80.0, "status": "Discharging", "from": "energy"}
+
+    def paths(d, p=()):
+        for k, v in d.items():
+            yield (*p, k)
+            if isinstance(v, dict):
+                yield from paths(v, (*p, k))
+    for p in paths(good[0]):
+        for v in (None, -1, "x", [], {}, [1], {"a": 1}, True, float("nan"), float("inf"), 10 ** 400):
+            r = copy.deepcopy(good[0])
+            t = r
+            for k in p[:-1]:
+                t = t[k]
+            t[p[-1]] = v
+            for x in (D.drained(r), D.compare([r, *good], other, "limit"), D.lasts([r, *good], now, bat), D.lasts(good, r, bat)):
+                assert isinstance(x, dict), (p, v)
+            assert "why" in D.drained(r) or D.drained(r)["w"] == 20, (p, v, D.drained(r))
 
 
 @test
