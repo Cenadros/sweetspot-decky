@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, performance, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, performance, proofs, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -256,6 +256,7 @@ SHORT_S = 60      # shorter than this: "closed right away"
 STABLE_S = 600    # 10 min without failures: that Proton version works
 SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS and watts per session and profile
 TRIALS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "trials.json"  # controlled trials (block U2.2): one per game
+EVIDENCE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "evidence.json"  # what was measured, by how it was played (proofs.py)
 TUNE_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "tune.json"  # learned from sessions, per game and goal
 MIN_SESSION_S = 300
 WARMUP_S = performance.WARMUP_S  # title screen, menus and loading: not representative of the game
@@ -809,7 +810,7 @@ def _stores() -> tuple:
     """Everything kept under an app id: ({name: folder with "<app id>.*" files}, [JSON files keyed by app id])."""
     return ({"captures": CAPTURES_DIR, "overrides": OVERRIDES_DIR, "presets_seen": PRESETS_SEEN_DIR, "seen": SEEN_DIR,
              "applied": APPLIED_DIR, "discovered": DISCOVERED_DIR, "learn": LEARN_DIR, "profiles": USER_PROFILES_DIR},
-            [SESSIONS, TUNE_FILE, LAB_FILE, CRASHES, POWER_LOG, PDC_PENDING, NATIVE_TDP])
+            [SESSIONS, EVIDENCE, TUNE_FILE, LAB_FILE, CRASHES, POWER_LOG, PDC_PENDING, NATIVE_TDP])
 
 
 # what the panel and the search write on their own, without the player having done anything with the game
@@ -920,7 +921,7 @@ def _change_hands(appid: int, fresh: bool = False):
     now had, if it did before, comes back. Nothing crosses: copies, records, queued changes, captures, edits, learned
     values, history and AI proposals. Finished on the next call if cut short.
     fresh: the player asked to start over with the options it has now."""
-    with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK:
+    with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
         now, note = _who(appid), _owner(appid)
         dirs, shared = _stores()
         copies = BACKUP_DIR / str(appid)
@@ -2209,26 +2210,19 @@ def _screen_now() -> str | None:
     return own
 
 
+_SIZE_KEYS = (re.compile(r'(?im)^[\s"]*(?:resolution_?(?:size_?x|width)|screen_?width)"?\s*[=:]\s*"?(\d{3,5})\b(?!\s*[.%])'),
+              re.compile(r'(?im)^[\s"]*(?:resolution_?(?:size_?y|height)|screen_?height)"?\s*[=:]\s*"?(\d{3,5})\b(?!\s*[.%])'))
+
+
 def _size_set(appid: int) -> list | None:
-    """The resolution the game's own settings ask for, when its file says it in a way SweetSpot reads. None: not known (a
-    percentage, an index of a list, a binary file…)."""
-    spec = ((_load_profile(appid) or {}).get("capture")) or {}
-    if not spec.get("file") or spec.get("format") not in GETTERS:
+    """The resolution the game's own settings ask for, when its file says it by a known name and only once. None: not known (a
+    percentage, a place in a list, two that differ, a binary file…)."""
+    file = ((_load_profile(appid) or {}).get("capture") or {}).get("file")
+    if not file:
         return None
-    path = _expand(spec["file"], appid)
-    text = _read_raw(path).replace("\r\n", "\n")
-    got = {}
-    for k in spec.get("keys") or []:
-        name = re.sub(r"[^a-z]", "", str(k).rsplit("/", 1)[-1].lower())
-        axis = {"resolutionsizex": 0, "resolutionwidth": 0, "screenwidth": 0, "resolutionsizey": 1, "resolutionheight": 1,
-                "screenheight": 1}.get(name)
-        if axis is None:
-            continue
-        v = optimal._num(GETTERS[spec["format"]](text, k))
-        if v is None or not 200 <= v <= 16000:
-            return None
-        got[axis] = int(v)
-    return [got[0], got[1]] if len(got) == 2 else None
+    text = _read_raw(_expand(file, appid)).replace("\r\n", "\n")
+    got = [set(k.findall(text)) for k in _SIZE_KEYS]
+    return [int(*x) for x in got] if all(len(x) == 1 for x in got) else None
 
 
 def _where_now(appid: int) -> dict:
@@ -3230,6 +3224,33 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
 _TUNE_LOCK = threading.Lock()
 
 
+def _aside(path: Path, why) -> None:
+    """A file of the player's data that makes no sense is kept whole under another name, never written over."""
+    to = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+    n = 0
+    while to.exists():
+        n += 1
+        to = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+    os.replace(path, to)
+    decky.logger.error(f"{path.name} can't be read ({why}): kept in {to.name}")
+
+
+def _to_change(path: Path) -> dict:
+    """A file of data kept by app id, read to be written again: a damaged one is set aside first. Raises OSError when it can't be
+    read now: nothing is written over it."""
+    try:
+        d = json.loads(path.read_text())
+        if isinstance(d, dict):
+            return d
+        why = "not a list of games"
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        why = e
+    _aside(path, why)
+    return {}
+
+
 def _load_tune() -> dict:
     """What sessions taught, per game and goal: {appid: {goal: {gfx: {key: value}, watts, votes, new, note,
     settled}}} (docs/USER_JOURNEY.md, "Learning from sessions")."""
@@ -3237,6 +3258,7 @@ def _load_tune() -> dict:
         d = json.loads(TUNE_FILE.read_text())
     except (OSError, ValueError):
         return {}
+    d = {a: g for a, g in d.items() if isinstance(g, dict)} if isinstance(d, dict) else {}
     for game in d.values():  # before Dec 17 learning was kept per goal: the goal at its old FPS stop
         for k in [k for k in game if "@" not in k]:
             g = optimal.GOAL_OF_PRESET.get(k, k)
@@ -3246,20 +3268,24 @@ def _load_tune() -> dict:
 
 
 def _update_tune(appid: int, goal: str, fn, fps=None):
-    """fn(the entry of the goal at its FPS stop) changes it in place, under a lock; returns what fn returns. A stop
-    learned for the first time starts from what it inherits."""
+    """fn(the entry of the goal at its FPS) changes it in place, under a lock; returns what fn returns. An FPS target
+    learned for the first time starts from what it inherits. None, and nothing written, if the file can't be read now."""
     with _TUNE_LOCK:
+        try:
+            _to_change(TUNE_FILE)
+        except OSError as e:
+            decky.logger.error(f"Learning {appid}: {e}")
+            return None
         d = _load_tune()
         goal = optimal.GOAL_OF_PRESET.get(goal, goal)
-        stop = _fps_stop(fps or _game_fps(appid, goal))
+        exact = int(fps or _game_fps(appid, goal))
         game = d.setdefault(str(appid), {})
-        key = f"{goal}@{stop}"
+        key = f"{goal}@{exact}"
         if key not in game:
-            game[key] = _tune_inherit(game, goal, stop)
+            game[key] = _tune_inherit(_ours(game), goal, exact)
         gt = game[key]
         gt.pop("inherited", None)
-        if not gt.get("cpu_limited") and (mark := _tune_mark(game, goal, stop, gt.get("build"))):
-            gt["cpu_limited"] = mark
+        gt["fps"] = exact  # its own (one without it is from when 46 and 60 were kept together)
         out = fn(gt)
         _write_atomic(TUNE_FILE, json.dumps(d))
         return out
@@ -3416,17 +3442,20 @@ def _stops(d: dict, goal: str) -> list:
     return sorted(out, key=lambda x: x[0])
 
 
-def _tune_mark(d: dict, goal: str, stop: int, build=None):
-    """The processor mark found at a lower stop of the goal: it holds at that stop and those above (not across a
-    game update: a mark learned on another build doesn't count)."""
-    return next((v["cpu_limited"] for s, v in reversed(_stops(d, goal)) if s < stop and v.get("cpu_limited")
-                 and (not build or not v.get("build") or v["build"] == build)), None)
+def _ours(game: dict) -> dict:
+    """A game's learned entries, but for those learned on another console (its data was brought over)."""
+    return {k: v for k, v in game.items()
+            if isinstance(v, dict) and (v.get("place") or [None])[0] in (None, device.detect()["id"])}
 
 
 def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
-    """A stop not learned yet: the graphics and (scaled) watts of the nearest learned stop above (what held more FPS
-    holds this), and the processor mark found at a stop below."""
+    """An FPS target not learned yet: an estimate, from the graphics and (scaled) watts of the nearest one learned above (what
+    held more FPS holds this). Nothing found out there comes along: no votes, no mark of what limits it, nothing settled."""
     out = {"inherited": True}
+    old = d.get(f"{goal}@{_fps_stop(stop)}")
+    if isinstance(old, dict) and "fps" not in old and _fps_stop(stop) != stop:
+        # from before block 03: 46 was learned as 60, and it can't be told at which of them. As it was being used, no more
+        return {**out, **{k: json.loads(json.dumps(old[k])) for k in ("gfx", "watts", "lowered", "spent", "build", "place") if old.get(k)}}
     for s, v in _stops(d, goal):
         if s > stop and (v.get("gfx") or v.get("watts")):
             if v.get("gfx"):
@@ -3439,25 +3468,21 @@ def _tune_inherit(d: dict, goal: str, stop: int) -> dict:
                     top = max(_scale_watts(v["lowered"][-1], s, stop), out["watts"] + _tdp_step())
                     if (top := min(top, device.detect()["tdp_range"][1])) > out["watts"]:
                         out["lowered"], out["spent"] = [top], "watts"
-            if v.get("build"):
-                out["build"] = v["build"]
+            for k in ("build", "place"):
+                if v.get(k):
+                    out[k] = v[k]
             break
-    mark = _tune_mark(d, goal, stop)
-    if mark:
-        out["cpu_limited"] = mark
     return out
 
 
 def _tune_get(appid: int, goal: str, fps=None) -> dict:
-    """What learning holds for the game's goal at its FPS stop (inherited when the stop hasn't been learned)."""
+    """What learning holds for the game's goal at its exact FPS target; not learned there yet, an estimate ("inherited").
+    Learned on another console (its data was brought over): nothing of it is this one's."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
-    stop = _fps_stop(fps or _game_fps(appid, goal))
-    d = _load_tune().get(str(appid), {})
-    gt = d.get(f"{goal}@{stop}")
-    if gt is None:
-        return _tune_inherit(d, goal, stop)
-    mark = not gt.get("cpu_limited") and _tune_mark(d, goal, stop, gt.get("build"))
-    return {**gt, "cpu_limited": mark} if mark else gt
+    exact = int(fps or _game_fps(appid, goal))
+    d = _ours(_load_tune().get(str(appid), {}))
+    gt = d.get(f"{goal}@{exact}")
+    return _tune_inherit(d, goal, exact) if gt is None else gt
 
 
 def _tdp_step() -> int:
@@ -3791,11 +3816,58 @@ def _power_now(appid: int, backend: str | None) -> dict:
     return {"source": "none", "limit": None, "pending": False}
 
 
+_PROOFS_SEEN: dict = {}
+_HISTORY_LOCK = threading.RLock()  # sessions.json and evidence.json: always the last one taken
+
+
 def _sessions_all() -> dict:
     try:
-        return json.loads(SESSIONS.read_text())
+        d = json.loads(SESSIONS.read_text())
     except (OSError, ValueError):
         return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _proofs() -> dict:
+    """evidence.json to be read. Not there yet, or not to be read: what the history alone says, nothing written."""
+    def mark(f):
+        try:
+            st = f.stat()
+            return [st.st_ino, st.st_mtime_ns, st.st_size]
+        except OSError:
+            return None
+    seen = [mark(EVIDENCE), mark(SESSIONS)]
+    if _PROOFS_SEEN.get("at") == seen:  # (the list of games asks for every one)
+        return _PROOFS_SEEN["d"]
+    try:
+        d = json.loads(EVIDENCE.read_text())
+    except (OSError, ValueError):
+        d = None
+    if not proofs.readable(d):
+        d = proofs.empty() if isinstance(d, dict) and "_v" in d else proofs.rebuild(_sessions_all())
+    _PROOFS_SEEN.update(at=seen, d=d)
+    return d
+
+
+def _file_session(appid: int, rec: dict):
+    """A session goes into the history and, if it's proof of something, into evidence.json. Each file written whole or not at
+    all; one that can't be read is never written over, and one failing doesn't take the other with it."""
+    with _HISTORY_LOCK:
+        d = _to_change(SESSIONS)
+        rows = d.get(str(appid))
+        d[str(appid)] = [*(rows if isinstance(rows, list) else []), rec][-30:]
+        _write_atomic(SESSIONS, json.dumps(d))
+        try:
+            e = _to_change(EVIDENCE)
+            if "_v" in e and not proofs.readable(e):
+                return  # a newer SweetSpot's: left as it is
+            if not proofs.readable(e):  # the first time, or it was damaged: from the history, this session included
+                # (a shortcut's data may have been brought back into it meanwhile: that stays)
+                e = {**proofs.rebuild(d), **{k: v for k, v in e.items() if k.isdigit() and isinstance(v, dict)}}
+            proofs.add(e, appid, rec)
+            _write_atomic(EVIDENCE, json.dumps(e))
+        except (OSError, ValueError, TypeError, KeyError) as err:
+            decky.logger.error(f"Evidence of {appid}: {err}")
 
 
 OBS_VALUES = ("recommended", "current", "own", "auto")  # what the panel saw of the power limit's values
@@ -3998,26 +4070,33 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
 
 
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) -> tuple:
-    """performance.goal() over the sessions played as the game is set up right now: its build, FPS limit, power limit and
-    graphics. Any other way of playing it is history, not proof. rows: its sessions at this goal and target."""
+    """performance.goal() over the sessions played as the game is set up right now: its version, console, screen, FPS and
+    power limits and graphics. Any other way of playing it is history, not proof. rows: its sessions at this goal and target;
+    evidence.json adds the ones played this way that the history no longer has."""
     try:
-        if sum(1 for r in rows if performance.verdict(r)["state"] != "unknown") < 2:
-            return performance.goal([performance.verdict(r) for r in rows])  # nothing to decide: no need to look closer
         judged = [r for r in rows if performance.verdict(r)["state"] != "unknown"]
+        kept = _proofs()
+        if len(judged) < 2 and not kept.get(str(appid)):
+            return performance.goal([performance.verdict(r) for r in rows])  # nothing to decide: no need to look closer
         # with no limit of its own that SweetSpot knows of, the watts it was last played with: read while it ran, and not
         # to be asked of the console now, that may have another game on
-        last_w = (judged[-1].get("ctx0") or {}).get("watts_on")
+        last_w = (judged[-1].get("ctx0") or {}).get("watts_on") if judged else None
         now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": last_w,
             "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_now(appid, backend),
             "gfx": _gfx_now(appid, goal), "where": _where_now(appid)}}, plug=False)
         if now is None:  # its settings can't be read (or the file isn't there), or Power Control's limit hasn't been
             # looked at since the game was last closed
+            if len(judged) < 2:
+                return performance.goal([performance.verdict(r) for r in rows])
             return None, "graphics_unknown" if not _gfx_now(appid, goal).get("print") else "power_unknown"
-        same = [r for r in judged if evidence.same_config(r)
+        here = [(evidence.same_config(r), r) for r in judged if evidence.same_config(r)
                 and evidence.same_config(r, plug=False) == now]
-        if same:  # on battery and plugged in don't confirm each other: the way it was last played
-            same = [r for r in same if evidence.same_config(r) == evidence.same_config(same[-1])]
-        return performance.goal([performance.verdict(r) for r in same])
+        listed = {evidence.sid(r) for r in rows}
+        same = sorted([(cfg, s) for cfg, s in proofs.like(kept, appid, now, evidence.PLUG) if s.get("sid") not in listed] + here,
+                      key=lambda x: str(x[1].get("at")))
+        # on battery and plugged in don't confirm each other: the way it was last played
+        same = [performance.verdict(r) for cfg, r in same if cfg == same[-1][0]]
+        return performance.goal(same)
     except Exception as e:  # noqa: BLE001
         decky.logger.error(f"Goal evidence {appid}: {e}")
         return None, None
@@ -6656,8 +6735,16 @@ class Plugin:
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
-            if rec.get("build") and gt.get("build") != rec["build"]:
-                gt["votes"], gt["build"] = [], rec["build"]  # an update can change how the game runs: start over
+            ver, at = evidence.version(rec), evidence.place(rec)
+            if gt.get("place") and at and gt["place"][0] != at[0]:
+                for k in [k for k in gt if k != "fps"]:
+                    del gt[k]  # another console's: nothing of it is this one's
+            moved = bool(gt.get("place") and at and gt["place"] != at)
+            if at:
+                gt["place"] = at
+            if moved or ver and gt.get("build") != ver:
+                # an update, another screen or resolution can change how the game runs: start over
+                gt["votes"], gt["build"] = [], ver or gt.get("build")
                 # (not what was raised or lowered: it's still in place, and if the update makes it too much, the way back)
                 for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent"):
                     gt.pop(k, None)
@@ -6853,10 +6940,6 @@ class Plugin:
                 and ses.get("bat0") and b1["pct"] is not None:
             rec["bat"] = round(ses["bat0"] - b1["pct"])  # % of battery used during the session
         try:
-            d = json.loads(SESSIONS.read_text())
-        except Exception:
-            d = {}
-        try:
             rec["perf"] = self._perf(ses, rec, rt)
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session verdict {appid}: {e}")
@@ -6871,10 +6954,11 @@ class Plugin:
                 rec["trial"]["why"] = self._trial_out[appid].get("why")
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Trial session {appid}: {e}")
-        lst = d.setdefault(str(appid), [])
-        lst.append(rec)
-        d[str(appid)] = lst[-30:]
-        SESSIONS.write_text(json.dumps(d))
+        try:
+            _file_session(appid, rec)
+        except OSError as e:
+            decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
+            return rec
         decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
 

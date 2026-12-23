@@ -250,12 +250,12 @@ def held(rec: dict, target=None) -> bool | None:
 
 
 def perf_block(rec: dict) -> str | None:
-    """Why a session's readings can't be about one configuration, or None: what it's played at, its power limit or its
-    graphics changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither, and
+    """Why a session's readings can't be about one configuration, or None: what it's played at, its power limit, its
+    graphics or its screen changed while playing, or it isn't known that they didn't. (Plugged in or out by itself changes neither, and
     Power Control's limit seen for the first time isn't a change.)"""
     if rec.get("mixed"):
         return "mixed"
-    ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx"))
+    ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx", "where"))
     if "power" in ch and not {"watts", "steam_watts", "panel"} & set(rec.get("varied") or []):
         a, b = ((rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1"))
         if a.get("source") == b.get("source") == "panel" and None in (a.get("limit"), b.get("limit")):
@@ -263,7 +263,7 @@ def perf_block(rec: dict) -> str | None:
     return "changed:" + ",".join(ch) if ch else None
 
 
-OLD_CONFIG = 10  # what same_config said before block 03: without the console, the screen nor a shortcut's program
+PLUG = 4  # where same_config says whether it was plugged in
 
 
 def place(rec: dict) -> list | None:

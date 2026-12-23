@@ -338,14 +338,14 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
   30). Below 30 there's no stop: the note shows without a button.
 
-**FPS stops: what learning is kept by.** Learning (tune.json: learned watts and graphics, the check of the first step,
-the "processor" mark, "settled"), the lab and the battery hours are kept per priority and **FPS stop**: the ladder
-value at or above the target (30 · 40 · 45 · 60 · 90 · 120), e.g. 50 → "equilibrado@60". What held 60 holds 50, so
-moving the target by a few FPS keeps what was learned; at most six stops per priority. A stop learned for the first
-time starts from the nearest learned stop above it of the same priority (its graphics and, scaled, its watts), else
-from the defaults. The "processor" mark found at one stop applies at that stop and those above it. Sessions record
-the exact target and count for their stop. Battery hours show the stop's measurement, or the nearest one labelled
-"measured at 60".
+**What learning is kept by: the exact FPS target** (block 03; before it, the ladder value at or above it, so 46 and 60
+were one). Learning (tune.json: learned watts and graphics, the check of the first step, what limits it, "settled") is kept
+per priority and exact target, e.g. "equilibrado@46". A target learned for the first time starts from an estimate: the
+nearest one learned above it of the same priority (its graphics and, scaled, its watts), else the defaults. Nothing else
+comes along: no votes, no mark of what limits it, nothing settled. What was learned before block 03 under a stop goes on
+being used by the targets that used it, as an estimate, until each learns its own. The ladder (30 · 40 · 45 · 60 · 90 ·
+120) is still what lower targets are offered from. The lab's old results and the battery hours are read as they were.
+An update of the game, another screen or resolution starts the learning over; another console's isn't used.
 
 **Starting watts.** The device's value for the priority (Steam Deck: 6 / 9 / 12 W; ROG Ally X: 12 / 18 / 22 W) is for
 its Auto target; another target scales the part above the device's lowest: W = lowest + (W₀ − lowest) × target /

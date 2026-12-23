@@ -89,6 +89,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   open or close is no longer written. If you go back before then, it is.
 - If something fails halfway, SweetSpot still tells you what was applied, what wasn't and what waits. Two quick presses
   count as one.
+- What was measured is kept by how it was played: the game's version, console, screen, resolution when the game says it,
+  charger, priority, exact FPS, limits and graphics. Changing any of them starts measuring that way, going back finds what
+  was measured, and playing at another priority no longer pushes it out. 46 and 60 FPS no longer share what was learned.
+  Earlier sessions stay as history: an "Optimized" game says "Applied · not checked" until it's played twice more.
+- A damaged history or learning file is kept aside and never written over.
 
 ### Novedades
 
@@ -174,6 +179,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   abriera o cerrara el juego ya no se escribe. Si vuelves atrás antes, sí.
 - Si algo falla a medias, SweetSpot te dice igualmente qué se aplicó, qué no y qué espera. Dos pulsaciones seguidas
   cuentan como una.
+- Lo medido se guarda según cómo se jugó: versión del juego, consola, pantalla, resolución cuando el juego la dice,
+  cargador, prioridad, FPS exactos, límites y gráficos. Si cambia algo se mide de nuevo, al volver atrás se recupera lo
+  medido, y jugar con otra prioridad ya no lo borra. 46 y 60 FPS ya no comparten lo aprendido. Las partidas anteriores
+  quedan como historial: un juego «Optimizado» pasa a «Aplicado · sin comprobar» hasta jugarlo dos veces más.
+- Un archivo de historial o de aprendizaje dañado se aparta entero y nunca se escribe encima.
 
 ## [0.1.6] - 2026-12-20
 

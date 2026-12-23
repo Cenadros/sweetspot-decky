@@ -1018,6 +1018,35 @@ def graphics_belong_to_the_very_request_until_they_are_written():
 
 
 @test
+def a_verification_is_tied_to_all_it_was_measured_with():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"], f"{dev}/{var} "
+        eq((b["one"], b["two"]), (None, "meets"), tag)
+        eq(len(b["each"]), 11, tag)
+        for k, v in b["each"].items():
+            eq(v, [None, "meets"], tag + k + ": breaks it, and going back finds it")
+        eq((b["plugged_once"], b["unplugged_again"]), (None, "meets"), tag + "the charger")
+        eq(b["docked"], [["screen"], "unknown", True, "changed:where", "meets"], tag + "docked half way: of neither screen, and no proof against")
+        eq(b["pushed_out"], "meets", tag + "thirty sessions at another priority don't take the proof with them")
+        eq(b["private"], [], tag)
+
+
+@test
+def evidence_survives_what_happens_to_files():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"], f"{dev}/{var} "
+        u = b["file"]
+        eq((u["missing"], u["same"]), (["meets", False], True), tag + "made from the history, and the same if made twice")
+        eq(u["damaged"], ["meets", "meets", ['{"_v": 1, "7": {"cut'], 3], tag + "damaged: kept whole aside, and made again")
+        eq(u["newer"], [True, "meets"], tag + "a newer SweetSpot's isn't touched")
+        eq((u["cut_evidence"], u["cut_sessions"]), ([True, 1, "meets"], [True, 0, "meets"]), tag + "a write that fails leaves what there was")
+        eq(u["history"], [[True], 1, "meets"], tag + "a damaged history is kept whole aside")
+        eq(b["before"], [None, True, 1, True], tag + "from before block 03: history, not proof; and the player's own values stay")
+        eq(b["brought"], [None, None, True], tag + "learned on another console")
+        eq(b["size"], [None, None, [1280, 720], None], tag + "a resolution said once, or not known")
+
+
+@test
 def what_waits_for_power_control_is_never_taken_for_empty():
     for (dev, var), res in R.items():
         u, tag = res["block02"]["unreadable"], f"{dev}/{var} "

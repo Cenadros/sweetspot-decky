@@ -874,6 +874,8 @@ export const es = {
   "r.changed.target.next": "déjalo igual toda la partida.",
   "r.changed.gfx": "los ajustes gráficos cambiaron durante la partida",
   "r.changed.gfx.next": "no los toques mientras juegas.",
+  "r.changed.where": "cambiaste de pantalla durante la partida",
+  "r.changed.where.next": "toda la partida en la misma pantalla.",
   "r.limit_pending": "el límite de potencia aún no estaba aplicado",
   "r.limit_pending.next": "espera a que Steam lo aplique (lo ves en Optimizar).",
   "r.fps_limit_pending": "el límite de FPS aún no estaba aplicado",

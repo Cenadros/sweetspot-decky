@@ -126,6 +126,33 @@ What can't be seen: a graphics setting changed in the game's menu and back; a cu
 (readings of it count); a game whose settings file changes by itself all the time and can't be interpreted never gets a
 verdict (its graphics aren't known to have stayed the same).
 
+## What a verification is tied to (block 03)
+
+Two sessions prove the same thing only if all of this is the same and known (`evidence.same_config`): the game's version,
+the console, its own screen or an external one, the game's resolution, the charger, the priority, the exact FPS target, the
+FPS limit, who sets the power and its limit, and the graphics' fingerprint. Any of them changing means starting to measure
+that way; going back finds what was measured.
+
+| | Where from | Not known |
+|---|---|---|
+| Version | Steam's build; for a non-Steam game, its program's size and date | no proof |
+| Console | the device's model | always known (`generic` for any unknown one) |
+| Screen | whether one is connected outside | no proof |
+| Resolution | the game's settings, when they say it by a known name and once | goes only with others not known: see below |
+| Graphics, limits | as before | no proof |
+
+- **A resolution nobody can read** is the usual case. Asking for it would leave most games with nothing ever verified, so it
+  counts as "not known", which matches no known one. The graphics' fingerprint covers the settings SweetSpot reads.
+- Docking half way makes a session of neither screen: it's history.
+- **`evidence.json`** (`proofs.py`, `"_v": 1`) keeps what was measured by the way it was played: the last six sessions, the
+  counts and the best result of each way, up to 40 ways a game. `sessions.json` holds the last 30 of a game whatever they
+  were at, so playing at another priority used to push the proof out. It holds no paths, names or text.
+- It's made from the history when it isn't there. A damaged file is kept whole aside (`….damaged-<date>`) and made again,
+  a newer version's is never touched, and one that can't be read now is never written over. The same goes for
+  `sessions.json` and `tune.json`. An older SweetSpot ignores it.
+- **Sessions from before block 03 don't say where they were played**: they stay in Measure as history and prove nothing.
+  A game that was "Optimized" says "Applied · not checked" until it's played twice more.
+
 ## Comparing energy
 
 `evidence.compare(a, b)` compares two sessions that may both be compared and share everything but the power limit:

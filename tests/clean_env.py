@@ -1804,6 +1804,7 @@ async def u2_review(p):
         d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
         d[str(appid)] = rows
         m.SESSIONS.write_text(json.dumps(d))
+        m.EVIDENCE.unlink(missing_ok=True)  # (made again from this history)
     base = {"preset": "sin_perfil", "goal": "bateria", "target": 40, "fps": 40.0, "low": 35.0, "at": "2026-12-21 10:00"}
     nw = {**base, "min": 10, "w": None}
     ww = {**base, "min": 30, "w": 12.0, "at": "2026-12-21 11:00"}
@@ -1937,6 +1938,7 @@ async def measure_view(p):
         d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
         d[str(appid)] = rows
         m.SESSIONS.write_text(json.dumps(d))
+        m.EVIDENCE.unlink(missing_ok=True)  # (made again from this history)
 
     def view(g, e):
         grp = g["group"] or {}
@@ -2083,6 +2085,173 @@ async def measure_view(p):
     # 7. The panel asks for one game, then another quickly: each answer names its own
     g1, g2 = await asyncio.gather(p.get_sessions(a, "equilibrado", 60), p.get_sessions(sc, "equilibrado", tg))
     out["switch"] = [[g1["appid"], len(g1["history"])], [g2["appid"], len(g2["history"])]]
+    return out
+
+
+async def block03(p, FILES):
+    """Plan block 03: what a verification is tied to, with sessions closed by the backend, on made-up files."""
+    a, goal = IDS["JSON"], "bateria"
+    f = FILES["JSON"]
+    await p.set_fps_target(a, None)
+    await p.clear_overrides(a, goal)
+    await p.set_game_goal(a, goal)
+    await p.apply_graphics(a, goal)
+    tg = m._game_fps(a, goal)
+    await p.set_fps_cap(a, tg)
+    await steam_answer(p, a, {"fps": tg})
+    olds = m._power_now, m._battery, m._buildid, m.device.detect, m._screen_now, m._size_set
+    now = {"limit": 15, "source": "steam", "build": "1", "plug": False, "device": None, "screen": "own", "size": None}
+    m._power_now = lambda appid, backend: {"source": now["source"], "limit": now["limit"], "pending": False}
+    m._battery = lambda: {**olds[1](), "status": "Charging" if now["plug"] else "Discharging"}
+    m._buildid = lambda appid: now["build"]
+    m.device.detect = lambda *x: {**olds[3](*x), **({"id": now["device"]} if now["device"] else {})}
+    m._screen_now = lambda: now["screen"]
+    m._size_set = lambda appid: now["size"]
+    count, real_time = [0], time.strftime
+
+    def clock(fmt, *x):  # each session at a minute of its own, as sessions that last five are
+        return f"2026-12-22 {8 + count[0] // 60:02d}:{count[0] % 60:02d}" if fmt == "%Y-%m-%d %H:%M" else real_time(fmt, *x)
+    time.strftime = clock
+
+    def wipe():
+        d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
+        d[str(a)] = []
+        m.SESSIONS.write_text(json.dumps(d))
+        m.EVIDENCE.unlink(missing_ok=True)
+        m._update_tune(a, goal, lambda g: g.clear(), tg)
+
+    async def play(n=1, fps=1.0, change=None):
+        for _ in range(n):
+            count[0] += 1
+            t_ = m._game_fps(a, m._game_goal(a))
+            fake_session(p, a, round(t_ * fps, 1), round(t_ * fps * 0.96, 1), 95, 14 - count[0] * 0.1, plugged=now["plug"])
+            if change:
+                change()
+            rec = await close(p, a)
+        return rec
+
+    async def says():
+        return (await p.game_status(a))["eval"]["perf"]["verdict"]
+    out = {}
+    try:
+        wipe()
+        await play()
+        out["one"] = await says()
+        await play()
+        out["two"] = await says()
+        each = out["each"] = {}
+        for k, v in (("limit", 17), ("source", "helper"), ("build", "2"), ("build", None), ("device", "another"), ("screen", "external"),
+                     ("screen", None), ("size", [1280, 720])):
+            was, now[k] = now[k], v
+            each[f"{k}={v}"] = [await says()]
+            now[k] = was
+            each[f"{k}={v}"].append(await says())
+        raw = f.read_bytes()
+        cfg = json.loads(raw)
+        k_ = next(k for k in cfg if k.endswith("Quality"))
+        f.write_text(json.dumps({**cfg, k_: "Ultra" if cfg[k_] != "Ultra" else "Low"}))
+        each["graphics"] = [await says()]
+        f.write_bytes(raw)
+        each["graphics"].append(await says())
+        await p.set_fps_target(a, tg + 6)
+        each["fps"] = [await says()]
+        await p.set_fps_target(a, None)
+        each["fps"].append(await says())
+        await p.set_game_goal(a, "calidad")
+        each["goal"] = [await says()]
+        await p.set_game_goal(a, goal)
+        each["goal"].append(await says())
+        # the charger, and docking half way
+        now["plug"] = True
+        await play()
+        out["plugged_once"] = await says()
+        now["plug"] = False
+        await play()
+        out["unplugged_again"] = await says()
+        rec = await play(fps=0.7, change=lambda: (p._note_ctx(a, screen="own"), p._note_ctx(a, screen="external")))
+        out["docked"] = [rec.get("varied"), rec["perf"]["state"], rec["ev"]["fps"]["ok"], rec["ev"]["graphics"]["why"], await says()]
+        # thirty sessions at another priority push these out of the history: the proof stays
+        d = json.loads(m.SESSIONS.read_text())
+        d[str(a)] = [{"goal": "calidad", "target": 60, "min": 12, "fps": 60, "at": f"2026-12-22 10:{n:02d}"} for n in range(30)]
+        m.SESSIONS.write_text(json.dumps(d))
+        out["pushed_out"] = await says()
+        # the file: made from the history the first time and the same if made twice; damaged; cut while written; a newer one's
+        wipe()
+        await play(2)
+        one = json.loads(m.EVIDENCE.read_text())
+        m.EVIDENCE.unlink()
+        F = out["file"] = {"missing": [await says(), m.EVIDENCE.exists()]}
+        F["same"] = m.proofs.rebuild(m._sessions_all()).get(str(a)) == one[str(a)]
+        m.EVIDENCE.write_text('{"_v": 1, "7": {"cut')
+        F["damaged"] = [await says()]
+        await play()
+        aside = list(m.EVIDENCE.parent.glob("evidence.json.damaged-*"))
+        F["damaged"] += [await says(), [x.read_text() for x in aside], next(iter(json.loads(m.EVIDENCE.read_text())[str(a)].values()))["n"]]
+        for x in aside:
+            x.unlink()
+        newer = json.dumps({"_v": 99, "x": 1})
+        m.EVIDENCE.write_text(newer)
+        await play()
+        F["newer"] = [m.EVIDENCE.read_text() == newer, await says()]
+        m.EVIDENCE.unlink()
+        await play()
+        for name, path in (("evidence", m.EVIDENCE), ("sessions", m.SESSIONS)):
+            keep, n, real = path.read_bytes(), len(m._sessions_all()[str(a)]), os.replace
+
+            def cut(src, dst, *x, **k):
+                if Path(dst) == path:
+                    raise OSError(5, "made up")
+                return real(src, dst, *x, **k)
+            os.replace = cut
+            try:
+                await play()
+            finally:
+                os.replace = real
+            F["cut_" + name] = [path.read_bytes() == keep, len(m._sessions_all()[str(a)]) - n, await says()]
+        text = m.SESSIONS.read_text()
+        m.SESSIONS.write_text(text[:-20])
+        await play()
+        aside = list(m.SESSIONS.parent.glob("sessions.json.damaged-*"))
+        F["history"] = [[x.read_text() == text[:-20] for x in aside], len(m._sessions_all()[str(a)]), await says()]
+        for x in aside:
+            x.unlink()
+        # from before block 03: history, not proof; nothing of the player's is touched
+        d = json.loads(text)
+        for r in d[str(a)]:
+            for c in ("ctx0", "ctx1"):
+                (r.get(c) or {}).pop("where", None)
+        m.SESSIONS.write_text(json.dumps(d))
+        m.EVIDENCE.unlink(missing_ok=True)
+        await p.set_override(a, goal, k_, "Ultra")
+        mine = m._load_overrides(a)
+        out["before"] = [await says(), len(m._sessions_all()[str(a)]) == len(d[str(a)])]
+        await play()
+        out["before"] += [len(m._sessions_all()[str(a)]) - len(d[str(a)]), m._load_overrides(a) == mine]
+        await p.clear_overrides(a, goal)
+        # what the file says of the player: nothing but fingerprints
+        out["private"] = [x for x in (str(m.HOME), str(m.STEAM), "Users", "steamuser", ".json") if x in json.dumps(one)]
+        # another console's: brought over with the settings, it isn't this one's
+        wipe()
+        now["limit"] = 20
+        m._update_tune(a, goal, lambda g: g.update(watts=9, place=["another", "own", None], votes=[1]), tg)
+        out["brought"] = m._tune_get(a, goal, tg).get("watts")
+        await play()
+        t_ = m._tune_get(a, goal, tg)
+        out["brought"] = [out["brought"], t_.get("watts"), (t_.get("place") or [None])[0] == m.device.detect()["id"]]
+        # the size its settings ask for
+        m._size_set = olds[5]
+        u, fu = IDS["Unreal"], FILES["Unreal"]
+        raw = fu.read_text()
+        out["size"] = [m._size_set(a), m._size_set(u)]
+        fu.write_text(raw.replace("[/Script/Engine.GameUserSettings]\n", "[/Script/Engine.GameUserSettings]\nResolutionSizeX=1280\nResolutionSizeY=720\n", 1))
+        out["size"].append(m._size_set(u))
+        fu.write_text(fu.read_text() + "ResolutionSizeX=1920\n")
+        out["size"].append(m._size_set(u))
+        fu.write_text(raw)
+    finally:
+        time.strftime = real_time
+        m._power_now, m._battery, m._buildid, m.device.detect, m._screen_now, m._size_set = olds
+        wipe()
     return out
 
 
@@ -2630,6 +2799,7 @@ async def block01(p, FILES):
         d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
         d[str(a)] = []
         m.SESSIONS.write_text(json.dumps(d))
+        m.EVIDENCE.unlink(missing_ok=True)  # (made again from this history)
         w["limit"] = 15
 
     async def play(fps=1.0, low=0.95, gpu=60, n=1, **kw):
@@ -2942,6 +3112,7 @@ async def context_changes(p):
             d = json.loads(m.SESSIONS.read_text()) if m.SESSIONS.exists() else {}
             d[str(a)] = []
             m.SESSIONS.write_text(json.dumps(d))
+            m.EVIDENCE.unlink(missing_ok=True)  # (made again from this history)
             recs = []
             for _ in range(2):
                 bat["status"] = "Charging" if plugged else "Discharging"
@@ -3156,6 +3327,7 @@ async def trial_flow(p):
                               ("no_verdict", [r1, pend])):
                 d[str(x)] = lst
                 m.SESSIONS.write_text(json.dumps(d))
+                m.EVIDENCE.unlink(missing_ok=True)  # (made again from this history)
                 ev = await p.energy_evidence(x, goal, tg)
                 gs = await p.get_sessions(x, goal, tg)
                 res4[name] = {"observed": len(ev.get("observed") or []), "n_cmp": (gs.get("group") or {}).get("n_cmp")}
@@ -3197,6 +3369,7 @@ async def run():
     res["measure_view"] = await measure_view(p)
     res["block01"] = await block01(p, FILES)
     res["block02"] = await block02(p, FILES)
+    res["block03"] = await block03(p, FILES)
     res["trial_flow"] = await trial_flow(p)
     res["blocked"] = sorted(set(BLOCKED))
     return res

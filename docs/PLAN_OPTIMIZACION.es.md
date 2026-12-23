@@ -167,6 +167,12 @@ Fase intermedia decidida tras 00: corrige antes de U1 los defectos que afectan a
 
 **Salida** · cambiar cada dimensión de contexto aisladamente rompe la verificación. Simular migración doble, escritura interrumpida, archivo corrupto, arranque sin historial, downgrade y sesión mixta. Ningún ajuste manual se pierde.
 
+**Estado (23-dic-2026)** · hecho en simulación, en rama propia ([EVIDENCE.md](EVIDENCE.md#what-a-verification-is-tied-to-block-03)). **Sin validar en consola**. A revisar por el propietario:
+
+- Una resolución que el juego no declara cuenta como desconocida y solo coincide con otras desconocidas. Exigirla dejaría casi todos los juegos sin verificar nunca.
+- Las partidas anteriores a este bloque pasan a historial: hacen falta dos nuevas para volver a verificar.
+- `lab.json` se sigue leyendo como antes, sin migrarlo.
+
 ## 04 · Una sola propuesta para mostrar, aplicar y comprobar
 
 **Dónde** · nuevo `py_modules/advisor/recommendation.py`, `main.py` en `_load_profile`, `_optimal_table`, `_diff_rows`; `src/index.tsx` en `labFor`, `keepMine`, `recTdp`. Adaptar `src/pdc.ts` y `src/steamperf.ts` sin mover las llamadas exclusivas de Steam fuera del cliente.
