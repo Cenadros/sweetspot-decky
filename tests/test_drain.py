@@ -67,7 +67,7 @@ def a_session_drains_what_its_battery_says():
     eq(D.drained(changed(r, readings={"w": 21, "n": 60, "secs": 1800}))["w"], 20)
     # a battery that didn't move, and a draw that says it should have
     still = end(r, "end", now_wh=60.0)
-    eq([D.drained(still), D.drained({**changed(still, readings={"w": 0.8, "n": 60, "secs": 1800}), "w": None})["by"]], [{"why": "readings_disagree"}, "readings"])
+    eq([D.drained(still), D.drained({**changed(still, readings={"w": 1.0, "n": 60, "secs": 1800}), "w": None})["by"]], [{"why": "readings_disagree"}, "readings"])
     for w, drop in ((10, 1.2), (7, 0.67), (5, 0.5)):
         short = {**on_battery(w, secs=600)[0], "w": None}
         eq(D.drained(end(short, "end", now_wh=60 - drop)), {"why": "readings_disagree"}, f"{w} W and {drop} Wh in ten minutes")
@@ -296,6 +296,76 @@ def how_long_it_would_last_is_always_an_estimate():
     for n in (None, "x", {}, {"config": None}, {"config": None, "scene": "lake", "hz": 60, "light": [0.5, 0.5]}, {**D.played(now)[0], "light": None}):
         y = D.lasts(rows, n, bat)
         assert y["why"] and y["left"] is None and y["full"] is None and y["drain"] is None, n
+
+
+BAT = {"now_wh": 40.0, "full_wh": 80.0, "status": "Discharging", "from": "energy"}
+
+
+@test
+def a_reading_that_isnt_one_is_left_out_before_anything_is_worked_out():
+    for w in (0.001, 0.0049, 0.01, 0.3, 0.49):
+        rows = on_battery(w, 2, apu=None)
+        eq([D.drained(r) for r in rows], [{"why": "too_little"}] * 2, str(w))
+        x = D.lasts(rows, rows[0], BAT)
+        eq([x["why"], x["left_out"], x["left"], x["full"]], ["need_more", {"too_little": 2}, None, None])
+        eq(D.compare(rows, on_battery(w, 2, limit=13, apu=None), "limit")["state"], "need_more")
+        # nor in a very long one, that adds up to something
+        eq(D.drained({**on_battery(w, secs=400000 if w > 0.01 else 9000000, start=79, apu=None)[0]})["why"] in ("too_little", "invalid_energy"), True, str(w))
+    rows = on_battery(1, 2, apu=None)
+    eq([D.drained(rows[0])["w"], D.lasts(rows, rows[0], BAT)["full"]["hours"]], [1, 80.0], "the least that's taken")
+
+
+@test
+def the_copies_of_a_session_have_to_agree_on_its_battery():
+    a, b = on_battery(20, 2)
+    side = on_battery(17, 2, limit=13)
+    says = {"battery": on_battery(30)[0]["battery"], "brightness": [0.2, 0.2], "hz": [40, 40], "slept": True, "plugged_any": True, "from": "charge", "readings": {**a["battery"]["readings"], "w": 21}, "end": {**a["battery"]["end"], "now_wh": 49}}
+    for k, v in says.items():
+        c = {**a, "battery": v} if k == "battery" else changed(a, **{k: v})
+        for rows in itertools.permutations([a, b, c]):
+            for back in (list, saved):
+                rows = back(rows)
+                eq([len(D.usable(rows)[0]), D.usable(rows)[1]], [1, {"battery_conflict": 1}], k)
+                eq([D.lasts(rows, b, BAT)[n] for n in ("why", "left", "full")], ["need_more", None, None])
+                for x in (D.compare(rows, side, "limit"), D.compare(side, rows, "limit")):
+                    eq([x["state"], x["left_out"]], ["need_more", {"battery_conflict": 1}])
+        eq(D.lasts([a, b, c, *on_battery(20, 2)], a, BAT)["why"], "battery_conflict", "nor is it known how it's played now, if that's the one")
+    # one that keeps quiet isn't against it: with no battery, with half of it, or evidence.json's own copy
+    from advisor import proofs
+    quiet = [{k: v for k, v in a.items() if k != "battery"}, {**a, "battery": None}, changed(a, readings=None), {**a, "battery": {"slept": False, "brightness": [0.5, 0.5]}}, end(a, "end", now_wh=None), saved(proofs.sample(a)),
+             changed(a, hz=[60.0, 60.0]), {**{k: v for k, v in a.items() if k != "battery"}, "more": 1, "notes": 2, "gpu_n": 3}]
+    whole = D.lasts([a, b], b, BAT)
+    for c in quiet:
+        for rows in itertools.permutations([a, b, c]):
+            rows = saved(rows)
+            eq([D.lasts(rows, b, BAT), D.usable(rows)[1]], [whole, {}])
+            eq(D.compare(rows, side, "limit")["state"], "less")
+    # one that says it all and not how it was played doesn't take the place of the one that does
+    poor = {k: v for k, v in a.items() if k not in ("ctx0", "ctx1")}
+    for rows in ([changed(a, readings=None), poor], [poor, changed(a, readings=None)]):
+        eq([D.usable(rows)[0][0][1]["by"], D.usable(rows)[1]], ["energy", {}])
+    for rows in ([a, b, {**a, "battery": "x"}], [{**a, "battery": [1]}, a, b]):
+        eq(D.usable(rows)[1], {"battery_conflict": 1}, "a damaged one isn't one that keeps quiet")
+    # two halves aren't put together
+    one, two = changed(a, readings=None, brightness=None), changed(a, hz=None)
+    eq(D.usable([one, two])[0], [])
+
+
+@test
+def the_light_is_the_same_among_all_of_them_and_now():
+    def at(*lights, now=0.5):
+        rows = [on_battery(20, light=x)[0] for x in lights]
+        out = [D.lasts(saved(r), on_battery(20, light=now)[0], BAT) for r in (rows, rows[::-1])]
+        eq(out[0], out[1])
+        return [out[0]["why"], out[0]["full"] and out[0]["full"]["hours"]]
+    eq(at(0.48, 0.52), ["differs:brightness", None])
+    for lights in ((0.5, 0.5), (0.48, 0.5), (0.5, 0.52), (0.49, 0.51), (0.48, 0.49), (0.51, 0.52)):
+        eq(at(*lights), [None, 4.0], str(lights))
+    eq(at(0.48, 0.505), ["differs:brightness", None])
+    eq([at(0.47, 0.47), at(0.47, 0.5), at(0.47, 0.5, 0.5)], [["need_more", None], ["need_more", None], [None, 4.0]], "one that isn't like now isn't asked")
+    # as compare does, with a light that moved within what's allowed too
+    r = [changed(on_battery(20)[0], brightness=x) for x in ([0.49, 0.5], [0.5, 0.515])]
+    eq([D.lasts(r, on_battery(20)[0], BAT)["why"], D.compare(r, on_battery(17, 2, limit=13), "limit")["why"]], ["differs:brightness"] * 2)
 
 
 @test

@@ -24,6 +24,12 @@ Some batteries say their charge (Ah) and not their energy. `sensors.battery()` m
 that of the moment, that falls as it empties: enough to add a fifth to a drain. Those Wh aren't taken, nor any of nobody knows where from:
 only its own draw.
 
+Less than 0.5 W isn't a console being played: it's left out before anything is worked out from it.
+
+**One session told by several records**: they have to agree on its battery, its light, its refresh, the charger and whether it slept
+(`battery_conflict`), whichever comes first. `identity.py` looks at all the rest and knows nothing of these. A copy that doesn't have them, or
+has some, keeps quiet and isn't against it. The one that says more of its battery is looked at, as it is: they aren't put together.
+
 ## Comparing (`compare`)
 
 Two sessions of each side at least, each counted once. **Everything has to be the same but the one thing that's told to be another** (the limit
@@ -34,7 +40,7 @@ session. Less than the noise is no difference. Draining less by not holding the 
 
 **Always an estimate, and it says so**: the energy there is, or what it holds when full, over what was measured in two sessions at least
 played as now. With from and to. What's left is only told while it's discharging. If they weren't played as now, or don't agree, there's
-none.
+none. The light has to be the same (2 %) among all of them and now's, as when comparing.
 
 ## What's missing today
 

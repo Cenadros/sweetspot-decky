@@ -15,6 +15,7 @@ from . import evidence, gains, identity, performance
 
 MIN_S = 600          # shorter than this, a drain is mostly the battery's own rounding
 MIN_WH = 0.5         # and so is a smaller drop
+MIN_W = 0.5          # no console being played drains less: it's a reading that isn't one
 MIN_READINGS = 20    # of the battery's draw
 COVER = 0.8          # and how much of the session they have to cover
 AGREE = 0.15         # how far apart both ways of measuring one session may be
@@ -108,6 +109,8 @@ def drained(rec: dict) -> dict:
         return {"why": bad or "too_little"}
     by_drop = drop * 3600 / secs if drop is not None else None
     w = by_drop if by_drop is not None else mean
+    if w < MIN_W:
+        return {"why": "too_little"}
     if _num(rec.get("w")) and (rec.get("apu_n") or 0) >= evidence.MIN_APU_SAMPLES and w < rec["w"] * (1 - APU_SLACK):
         return {"why": "below_the_apu"}  # the APU's watts say it can't be right; they never say how much it is
     return {"w": round(w, 2), "wh": round(w * secs / 3600, 2), "hours": round(secs / 3600, 2), "by": "both" if by_drop is not None and mean is not None else "energy" if by_drop is not None else "readings"}
@@ -163,19 +166,40 @@ def _side(rows: list) -> dict:
             "apu_w": round(sum(apu) / len(apu), 1) if len(apu) == len(rows) else None, "limit": sorted({p["config"][evidence.WATTS] for _, _, p in rows})}
 
 
+def _tells(rec: dict) -> dict:
+    """What a record says of its battery, part by part: nothing of what it doesn't have. A copy without them, or without any, keeps quiet."""
+    b = rec.get("battery")
+    if not isinstance(b, dict):
+        return {} if b is None else {"battery": "damaged"}
+    out = {"battery": "whole"}
+    for k, v in b.items():
+        out.update({f"{k}.{n}": x for n, x in v.items()} if isinstance(v, dict) else {k: v})
+    return {k: [float(x) if _num(x) else repr(x) for x in (v if isinstance(v, (list, tuple)) else [v])] for k, v in out.items() if v is not None}
+
+
+def _two_stories(recs: list) -> bool:
+    """One session, told by several records that don't agree on its battery, its light, its refresh or whether it slept. identity.py looks at all
+    the rest, and knows nothing of these."""
+    said: dict = {}
+    return any(said.setdefault(k, v) != v for r in recs for k, v in _tells(r).items())
+
+
 def usable(rows: list) -> tuple:
-    """([(session, its drain, how it was played)], each session once; {why: how many were left out})."""
+    """([(session, its drain, how it was played)], each session once; {why: how many were left out}). Of one saved several times, all of them
+    have to agree, whichever comes first; and it's the one that says more of its battery that's looked at, as it is."""
     out, left = [], {}
     if (bad := sum(not _sound(r) for r in rows)):
         left["damaged"], rows = bad, [r for r in rows if _sound(r)]
     for s in identity.sessions(rows):
-        r = rows[s["best"]] if s["best"] is not None else None
-        d = drained(r) if r is not None else {"why": s["why"]}
+        why = s["why"] or ("battery_conflict" if _two_stories([rows[n] for n in s["rows"]]) else None)
+        best = None if why else max(s["rows"], key=lambda n: (rows[n].get("ctx0") is not None, len(_tells(rows[n])), n == s["best"]))
+        r = None if why else rows[best]
+        d = drained(r) if r is not None else {"why": why}
         p, why = played(r) if r is not None and "w" in d else (None, d.get("why"))
         if why:
             left[why] = left.get(why, 0) + 1
         else:
-            out.append((s["best"], r, d, p))
+            out.append((best, r, d, p))
     return [x[1:] for x in sorted(out, key=lambda x: x[0])], left
 
 
@@ -224,6 +248,8 @@ def lasts(rows: list, now: dict, battery: dict) -> dict:
         how, why = (now, None) if isinstance(now["config"], list) and _range(now["light"], 0, 1) else (None, "damaged")
     else:
         how, why = played(now)
+        if how and _two_stories([r for r in rows if _sound(r) and identity.names(r) & identity.names(now)] + [now]):
+            how, why = None, "battery_conflict"
     if how is None:
         return {**out, "why": why}
     xs, out["left_out"] = usable(rows)
@@ -233,6 +259,9 @@ def lasts(rows: list, now: dict, battery: dict) -> dict:
         out["left_out"] = {**out["left_out"], "another_context": len(xs) - len(near)}
     if len(near) < NEED:
         return {**out, "why": "need_more"}
+    lights = [x[2]["light"] for x in near]
+    if max(x[1] for x in lights) - min(x[0] for x in lights) > SAME_LIGHT + 1e-9:
+        return {**out, "why": "differs:brightness"}  # each is near to now's, and not to another: as in compare
     side = _side(near)
     if side["to"] - side["from"] > max(FLOOR_W, AGREE * side["w"]):
         return {**out, "why": "they_disagree"}
