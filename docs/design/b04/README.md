@@ -50,10 +50,11 @@ isn't known. If there turns out to be nothing to write, a profile turned on for 
 return go by the same rule.
 
 **Steam's slider** is the player's when they move it in the game's own profile, also where SweetSpot only set the FPS limit or
-nothing yet, and when that profile already had a limit that isn't SweetSpot's nor the copy Steam makes of everybody's (told by
-being the same as it was just before turning it on). A trial's isn't
-taken for theirs. **With only an FPS limit left by an earlier SweetSpot, a power limit there counts as theirs too**: that version
-didn't note Steam's copy. Turning off the game's own profile, or its power limit, frees it. One set
+nothing yet. **A limit found in it is SweetSpot's only if SweetSpot has a record of leaving it there** (confirmed by Steam). Any
+other counts as the player's. When a game's profile is turned on for the first time Steam copies the general settings into it,
+the power limit too, and nothing tells that copy from a profile that was already there: being the same watts proves nothing. So
+**with a general power limit set in Steam, SweetSpot leaves the power of a game alone until that limit is taken off in the
+game's own profile**. Its FPS limit and graphics go on. A trial's isn't taken for the player's. Turning off the game's own profile, or its power limit, frees it. One set
 for every game isn't this one's: SweetSpot's goes in the game's own profile, as ever.
 
 An Auto-TDP is kept as one: everybody's becomes one of the game's own at its FPS target; the player's isn't touched, but for "Lower
@@ -70,8 +71,8 @@ proves a change: with anything unread it waits (`context_unknown`).
 | Where | Text |
 |---|---|
 | The game's state, its own limit in Power Control | "This game already has its own power limit in Panel de Control: I leave it alone." |
-| A limit in the game's own Steam profile that SweetSpot found there (it may be off) | "This game's own profile in Steam has a power limit of yours: I leave it alone." |
-| The same, and for Steam's slider | "I'd use {w} W: remove yours if you want me to set it." |
+| A limit in the game's own Steam profile that SweetSpot found there (it may be off) | "This game's own profile in Steam has a power limit that I didn't set: I leave it alone." |
+| The same, and for Steam's slider | "I'd use {w} W: remove that one if you want me to set it." |
 | Power Control suggests less | "Panel de Control thinks {w} W could be enough. It isn't checked, so I don't apply it." |
 | Power row, "Optimal" | "your setting", when it's the player's (an existing text) |
 

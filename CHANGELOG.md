@@ -100,7 +100,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - The power limit you see is exactly the one Optimize writes: it's decided in one place, also when the panel hasn't been
   opened. A limit you set yourself, in Panel de Control or on Steam's slider, is never changed: SweetSpot says what it would
   use. **A limit a game already had in Panel de Control or in its own Steam profile counts as yours**, also if an earlier
-  SweetSpot left it: remove it there to have SweetSpot set it again.
+  SweetSpot left it: remove it there to have SweetSpot set it again. With a general power limit in Steam, Steam copies it
+  into each game's profile and it can't be told from one of yours: that game's power is left alone until you remove it in
+  its profile. Its FPS limit and graphics aren't affected.
 - Panel de Control's suggestion to lower the watts is shown and no longer applied by itself, as nobody checked it. Results
   of the old lab are only a starting estimate.
 
@@ -199,7 +201,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - El límite de potencia que ves es exactamente el que escribe Optimizar: se decide en un solo sitio, también si no has
   abierto el panel. Un límite que pongas tú, en Panel de Control o en el control de Steam, no se cambia nunca: SweetSpot dice
   cuál usaría. **El límite que un juego ya tuviera en Panel de Control o en su propio perfil de Steam cuenta como tuyo**,
-  aunque lo dejara un SweetSpot anterior: quítalo allí para que lo vuelva a poner SweetSpot.
+  aunque lo dejara un SweetSpot anterior: quítalo allí para que lo vuelva a poner SweetSpot. Con un límite de potencia general en Steam, Steam lo copia
+  en el perfil de cada juego y no se distingue de uno tuyo: la potencia de ese juego no se toca hasta que lo quites en su
+  perfil. Su límite de FPS y sus gráficos siguen igual.
 - La sugerencia de Panel de Control de bajar vatios se muestra y ya no se aplica sola, porque nadie la ha comprobado. Los
   resultados del laboratorio antiguo son solo una estimación de partida.
 

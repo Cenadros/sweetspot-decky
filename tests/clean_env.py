@@ -2319,9 +2319,10 @@ async def block04(p, FILES):
         m._set_last(a, steam={}, steam_player={})
         m.NATIVE_TDP.write_text("{}")
         # moved where SweetSpot had no watts of its own: in a game it never wrote to, in one with only its FPS limit, or from before
-        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_base=None, steam_was=None, fps_cap=None, limits_for={})
+        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_was=None, fps_cap=None, limits_for={})
         real_ok, p._native_ok = p._native_ok, lambda: True
         ask = {"goal": goal, "target": tg, "w": base}
+        k0, file_was = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"]), f.read_bytes()
         try:
             for name, st_, d_ in (("never", {}, {"own": True}), ("only_fps", {"fps": tg}, {}), ("everybodys", {}, {"own": False})):
                 m._set_last(a, **{**clean_, "steam": st_})
@@ -2333,9 +2334,9 @@ async def block04(p, FILES):
                 await p.steam_written(a, json.dumps({"watts": 0, "player": True, **d_}))
                 S_[name].append(said(await p.game_state(a, {}))[3])
             for name, there, more in (("before", {"own": True, "watts": 9}, {}), ("before_shared", {"own": False, "watts": 9}, {}),
-                                      ("copied", {"own": True, "watts": 9, "shared": 9}, {}), ("loaded_other", {"own": True, "watts": 9, "shared": 20}, {}), ("back_with_ours", {"own": True, "watts": 9, "shared": 20}, {"steam_was": 9}), ("copy_known", {"own": True, "watts": 9}, {"steam_base": 9, "steam": {"fps": tg}}),
+                                      ("back_with_ours", {"own": True, "watts": 9}, {"steam_was": 9}), ("confirmed_ours", {"own": True, "watts": 9}, {"steam": {"watts": 9}}),
                                       ("from_main", {"own": True, "watts": 15}, {"steam": {"fps": tg}}), ("taken_off", {"own": True, "watts": 9}, {"steam": {"watts": 0, "fps": tg}}),
-                                      ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
+                                      ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam": {"watts": 20, "fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
                 m._set_last(a, **{**clean_, **more})
                 await p.set_native_tdp(a, base, ask)
                 p._trial_on = (lambda x: True) if name == "trial" else type(p)._trial_on.__get__(p)
@@ -2349,15 +2350,19 @@ async def block04(p, FILES):
             pend_ = dict(m._get_last(a)["steam_pending"])
             S_["old_order"] = [await p.steam_perf_check(a, json.dumps({**pend_, "there": {"own": True, "watts": 9}})), m._native_get().get(str(a))]
             m.NATIVE_TDP.write_text("{}")
-            # only an FPS limit first: what's found is the player's all the same, and isn't taken for Steam's copy
-            for name, made in (("fps_first", False), ("fps_made", True)):
-                m._set_last(a, **clean_)
-                await p.set_fps_cap(a, tg)
-                pend_ = dict(m._get_last(a)["steam_pending"])
-                there = {"there": {"own": True, "watts": 9, **({"shared": 9} if made else {})}}
-                ok_ = await p.steam_perf_check(a, json.dumps({**pend_, **there}))
-                await p.steam_written(a, json.dumps({"fps": tg, "req": pend_["req"]}))
-                S_[name] = [ok_, m._get_last(a).get("steam_base"), said(await p.game_state(a, {}))[3]]
+            # power and FPS in one order, over a limit that isn't known to be SweetSpot's: the FPS limit goes on, and the graphics too
+            m._set_last(a, **clean_)
+            f.write_bytes(json.dumps({**json.loads(f.read_bytes()), k0: "Medium"}).encode())
+            await p.set_fps_cap(a, tg)
+            await p.set_native_tdp(a, base, ask)
+            pend_, there = dict(m._get_last(a)["steam_pending"]), {"there": {"own": True, "watts": 20}}
+            S_["mixed"] = [sorted(k for k in pend_ if k in ("watts", "fps")), await p.steam_perf_check(a, json.dumps({**pend_, **there}))]
+            left_ = dict(m._get_last(a)["steam_pending"])
+            S_["mixed"] += [sorted(k for k in left_ if k in ("watts", "fps")), await p.steam_perf_check(a, json.dumps({**left_, **there}))]
+            await p.steam_written(a, json.dumps({"fps": tg, "req": left_["req"]}))
+            ev = await p.game_state(a, {})
+            S_["mixed"] += [said(ev)[3], ev["config"]["fps_limit"]["applied"], next((x["parts"] for x in ev["state"]["actions"] if x["id"] == "optimize"), [])]
+            m.NATIVE_TDP.write_text("{}")
             # the game's own profile turned off: it has no limit of its own any more; nor does everybody's slider make one
             m._set_last(a, **clean_)
             await p.steam_written(a, json.dumps({"watts": 9, "player": True, "own": True}))
@@ -2390,6 +2395,7 @@ async def block04(p, FILES):
             p._native_ok = real_ok
             m._set_last(a, **clean_)
             m.NATIVE_TDP.write_text("{}")
+            f.write_bytes(file_was)
         # what's shown for a goal is what's written for it, graphics too
         k1 = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"])
         g = await p.get_game(a)

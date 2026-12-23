@@ -61,13 +61,13 @@ const wanted = new Map<number, Want>();
 let stands: Want | null = null; // the request the backend has just said still stands, with this game on screen
 let asking: Want | null = null;
 const TURN_ON_MS = 5000, TURN_ON_TRIES = 3;
-/** The game's own profile being turned on: asked for, and not confirmed by Steam yet. shared: the power limit in everybody's. */
-let turning: { appid: number; tries: number; shared: number; timer?: ReturnType<typeof setTimeout>; gaveUp?: boolean } | null = null;
+/** The game's own profile being turned on: asked for, and not confirmed by Steam yet. */
+let turning: { appid: number; tries: number; timer?: ReturnType<typeof setTimeout>; gaveUp?: boolean } | null = null;
 let unread: { appid: number; tries: number; timer?: ReturnType<typeof setTimeout> } | null = null; // its power limit can't be read
 let backTimer: ReturnType<typeof setTimeout> | undefined; // a profile turned on for nothing, to be turned off again
 let stopped = false;
 let put = 0; // the game SweetSpot has written something in, in this session
-let copied: { appid: number; shared: number } | null = null; // turned on by SweetSpot in this session, and loaded
+let turnedOn = 0; // the game whose own profile SweetSpot turned on in this session, and is loaded
 let offTimer: ReturnType<typeof setTimeout> | undefined;
 let ownProfile = 0; // the game whose own performance profile is in use (0: everybody's)
 let current = 0; // the game whose profile Steam has loaded (0: none)
@@ -140,7 +140,7 @@ const tdpNow = () => (settings.get(F_TDP_ON) === 1 ? settings.get(F_TDP) ?? 0 : 
  * before, it would land in everybody's. Steam not saying it leaves everything waiting, however long it takes. */
 function ownReady(appid: number): boolean {
   if (ownProfile === appid) return true;
-  if (!turning || turning.appid !== appid) turning = { appid, tries: 0, shared: tdpNow() };
+  if (!turning || turning.appid !== appid) turning = { appid, tries: 0 };
   const mine = turning;
   if (mine.timer || mine.gaveUp) return false;
   const ask = () => {
@@ -215,7 +215,7 @@ function flush() {
     wanted.delete(appid);
     perGameProfile(appid, false);
     ownProfile = 0; // by SweetSpot: not something the player did. The next write turns it on again, and waits
-    copied = null;
+    turnedOn = 0;
     stopTurning();
     ours = new Map();
     steamWritten(appid, JSON.stringify({ off: true })).catch(() => {});
@@ -255,9 +255,8 @@ async function check(appid: number, w: Want) {
   }
   unread = null;
   try {
-    // and the power limit that's really in the profile in use: in the game's own it may be the player's. shared: what everybody's had
-    // when SweetSpot turned this one on
-    const there = { own: ownProfile === appid, watts: tdpNow(), ...(copied?.appid === appid ? { shared: copied.shared } : {}) };
+    // and the power limit that's really in the profile in use: in the game's own, one that SweetSpot didn't leave is the player's
+    const there = { own: ownProfile === appid, watts: tdpNow() };
     ok = (await steamPerfCheck(appid, JSON.stringify({ ...w, there }))) === true;
   } catch {
     ok = null; // it can't say: not written; it stays for the next time the game comes on screen, or the next request
@@ -272,13 +271,13 @@ async function check(appid: number, w: Want) {
   if (ok) stands = w;
   else {
     wanted.delete(appid);
-    if (copied?.appid === appid && put !== appid)
+    if (turnedOn === appid && put !== appid)
       // turned on for this, and there's nothing to write after all: back as the player had it (unless something else is left to do)
       backTimer = setTimeout(() => {
-        if (stopped || current !== appid || copied?.appid !== appid || put === appid || wanted.has(appid) || trials.pending().some(([a]) => a === appid)) return;
+        if (stopped || current !== appid || turnedOn !== appid || put === appid || wanted.has(appid) || trials.pending().some(([a]) => a === appid)) return;
         perGameProfile(appid, false);
         ownProfile = 0;
-        copied = null;
+        turnedOn = 0;
       }, 3000);
   }
   flush();
@@ -371,7 +370,7 @@ function onSettings(buf: ArrayBuffer) {
     ours.set(F_FPS, fpsNow);
     d.fps = fpsNow >= (settings.get(F_REFRESH) ?? Infinity) ? 0 : fpsNow; // at the refresh rate: no limit
   }
-  if (Object.keys(d).length) clearTimeout(backTimer), (copied = null); // the player is using it: it's not SweetSpot's to turn off
+  if (Object.keys(d).length) clearTimeout(backTimer), (turnedOn = 0); // the player is using it: it's not SweetSpot's to turn off
   if (Object.keys(d).length) steamWritten(current, JSON.stringify({ ...d, player: true, own: ownProfile === current })).catch(() => {});
 }
 
@@ -386,12 +385,12 @@ function onPerfState(buf: ArrayBuffer) {
     stands = null;
     if (ownProfile === game) {
       // The game's own profile is in use, asked for by SweetSpot or not: its settings come now, and they're looked at before anything
-      if (turning?.appid === game) copied = { appid: game, shared: turning.shared };
+      if (turning?.appid === game) turnedOn = game;
       stopTurning();
       wait(3000);
     } else if (was === game) {
       // "Use per-game profile" turned off with the game on screen. Still off a moment later: nothing in it is in force any more
-      copied = null;
+      turnedOn = 0;
       wait(3000);
       clearTimeout(offTimer);
       offTimer = setTimeout(() => {
@@ -403,7 +402,7 @@ function onPerfState(buf: ArrayBuffer) {
   current = game;
   stands = null;
   ours = new Map();
-  copied = null;
+  turnedOn = 0;
   put = 0;
   clearTimeout(unread?.timer);
   unread = null;

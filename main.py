@@ -6899,11 +6899,10 @@ class Plugin:
             return False
         there, last = d.get("there") or {}, _get_last(appid) or {}
         if there.get("own") and there.get("watts") and not self._trial_on(appid):
-            if there.get("shared") == there["watts"]:
-                _set_last(appid, steam_base=there["watts"])  # SweetSpot has just turned it on, and it has what everybody's had: Steam's copy
-            elif there["watts"] not in ((last.get("steam") or {}).get("watts"), last.get("steam_base"), last.get("steam_was")):
-                # the game's own profile has a limit that SweetSpot didn't write, nor is it that copy: the player's, from before
-                # SweetSpot or set while it wasn't looking. Not known whose: theirs too
+            if there["watts"] not in ((last.get("steam") or {}).get("watts"), last.get("steam_was")):
+                # SweetSpot has no record of leaving that limit in the game's own profile: it counts as the player's. It may be the copy of
+                # the general one that Steam makes for a new profile, but nothing tells a new one from one that was there, and being
+                # the same watts proves nothing. Only the power is left alone: the FPS limit goes on
                 _set_last(appid, player_watts=there["watts"])
         await asyncio.to_thread(self._drop_obsolete, appid)
         if d.get("watts") and self._watts_undecided(appid):
@@ -6958,7 +6957,7 @@ class Plugin:
                 # (the watts SweetSpot had in it: Steam may bring them back when it's turned on again, and they aren't the player's)
                 kept = w if w and not (was.get("steam_player") or {}).get("watts") else was.get("steam_was")
                 _set_last(appid, steam_was=kept)
-                _set_last(appid, steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_base=None, fps_cap=None,
+                _set_last(appid, steam={}, steam_player={}, steam_pending={}, player_watts=None, fps_cap=None,
                           limits_for=notes)
                 decky.logger.info(f"Steam profile {appid}: turned off by the player")
                 return True
