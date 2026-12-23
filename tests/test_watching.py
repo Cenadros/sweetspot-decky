@@ -312,6 +312,20 @@ def todays_answer_is_the_plugins_own():
 
 
 @test
+def an_update_starts_over_in_both():
+    for builds in ("121", "1212", "1122", "11211"):
+        real, seen = Real(), None
+        try:
+            for i, b in enumerate(builds):
+                rec = close(TOP, 97, {}, build=b)
+                want = real.session(rec, TOP, "equilibrado")
+                seen, r = W.look(seen, rec, game(TOP), i)
+                eq([r["today"], bool(r["offer"])], [want, bool(want)], f"{builds} {i}")
+        finally:
+            real.leave()
+
+
+@test
 def each_way_of_playing_has_its_own_votes():
     def run(*how, **k):
         seen, out = None, []
