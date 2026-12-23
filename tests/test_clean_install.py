@@ -1089,7 +1089,8 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
         eq(f["writing"], [22, None, 22], tag + "not ended by its own value while it's being written")
         for k in ("before", "while_away", "from_main", "taken_off", "loaded_other"):
             eq(s[k], [False, "player_limit", None], tag + k + ": found there, and not written over")
-        for k in ("before_shared", "copied", "copy_known", "nothing"):
+        eq((s["was_ours"], s["was"]), (12, None), tag + "what SweetSpot had in a profile that's turned off is remembered; the player's, not as its own")
+        for k in ("before_shared", "copied", "copy_known", "nothing", "back_with_ours"):
             eq(s[k], [True, None, w], tag + k)
         eq(list(s["fps_after"]), ["fps"], tag + "an FPS limit doesn't take the player's watts away")
 

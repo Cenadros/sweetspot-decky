@@ -29,7 +29,8 @@ Nothing there says who set it. Two things are kept apart:
   being written from being ended by its own value, for a minute at most.
 - **What's SweetSpot's** (`panel_left`): one limit, noted once it's written *and read there*, when nothing else explains it
   (`proves` in src/power.ts): it changed from what was there, and it's what was asked (or what Power Control's own range makes of
-  it, 25 of 30 W), or what its first accepted step leaves. Cancelled, refused, never answered or never seen, what was its own
+  it, 25 of 30 W), or what its first accepted step leaves. Power Control keeps a value before applying it, so a
+  "no" after an accepted step may have left it there: it's looked at all the same. Cancelled, refused, never answered or never seen, what was its own
   before goes on being so, and a value the player sets afterwards is theirs, also the very one that was asked for.
 
 A limit there is SweetSpot's only if it's of the same kind and has the same watts, or for an Auto-TDP the same target, known. **Any
@@ -43,7 +44,9 @@ written.
 **Steam's profile**: nothing is written until Steam says that the one in use is this game's own (`active_profile_game_id` is the
 game on screen: what Steam's own "Use per-game profile" switch shows). It's asked for up to three times, 5 s apart; without an
 answer nothing is written, it says "not applied" and it goes on waiting, for as long as the game is on screen and the next
-times. Once it's on, the power limit that Steam really loaded is looked at before writing. A comparison's temporary limit and its
+times. Right before writing, Steam is asked for its settings as they are (it sends them to whoever subscribes; there's no other way), so a
+limit that loaded late isn't taken for the one from before. If it doesn't answer, no power limit is written over one that
+isn't known. If there turns out to be nothing to write, a profile turned on for it is turned off again. A comparison's temporary limit and its
 return go by the same rule.
 
 **Steam's slider** is the player's when they move it in the game's own profile, also where SweetSpot only set the FPS limit or

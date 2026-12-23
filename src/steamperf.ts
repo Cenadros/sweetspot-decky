@@ -21,6 +21,7 @@ const F_FPS_OFF = 21004; // gamescope_disable_framelimit
 const F_REFRESH = 21005; // gamescope_display_refresh_rate
 const F_TDP_ON = 22001; // steamos_tdp_limit_enabled
 const F_TDP = 22002; // steamos_tdp_limit
+const FIELDS = [F_FPS, F_FPS_ON, F_FPS_OFF, F_REFRESH, F_TDP_ON, F_TDP];
 const STEAM_UI = 769; // current_game_id with no game on screen
 
 /** watts / fps: write them (watts 0 = power limit off, fps 0 = no limit); off: back to the profile every game
@@ -42,7 +43,8 @@ const trials = trialQueue({
     return ownReady(appid); // the game's own profile, not everybody's
   },
   check: (appid, w) => steamTrialCheck(appid, JSON.stringify(w)),
-  write: (_appid, w) => {
+  write: (appid, w) => {
+    put = appid;
     const before = { on: settings.get(F_TDP_ON), tdp: settings.get(F_TDP) };
     setSetting(F_TDP_ON, 1);
     setSetting(F_TDP, w.watts);
@@ -60,6 +62,8 @@ let asking: Want | null = null;
 const TURN_ON_MS = 5000, TURN_ON_TRIES = 3;
 /** The game's own profile being turned on: asked for, and not confirmed by Steam yet. shared: the power limit in everybody's. */
 let turning: { appid: number; tries: number; shared: number; timer?: ReturnType<typeof setTimeout>; gaveUp?: boolean } | null = null;
+let unread: { appid: number; tries: number; timer?: ReturnType<typeof setTimeout> } | null = null; // its power limit can't be read
+let put = 0; // the game SweetSpot has written something in, in this session
 let copied: { appid: number; shared: number } | null = null; // turned on by SweetSpot in this session, and loaded
 let offTimer: ReturnType<typeof setTimeout> | undefined;
 let ownProfile = 0; // the game whose own performance profile is in use (0: everybody's)
@@ -156,6 +160,42 @@ function stopTurning() {
   clearTimeout(turning?.timer);
   turning = null;
 }
+/** Steam's settings as they are right now: it sends them to whoever subscribes, and there's no other way to ask. false: no answer. */
+function fresh(): Promise<boolean> {
+  return new Promise((res) => {
+    let h: { unregister(): void } | undefined, done = false;
+    const end = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(limit);
+      setTimeout(() => { try { h?.unregister(); } catch { /* already gone */ } }, 0);
+      res(ok);
+    };
+    const limit = setTimeout(() => end(false), 2000);
+    try {
+      h = SteamClient.Settings.RegisterForSettingsArrayChanges((b: ArrayBuffer) => {
+        const ints = parseInts(b);
+        if (done || !ints.has(F_TDP_ON)) return; // (a change of something else isn't the answer)
+        // what there is, whoever put it there: not a change of the player's (those come by themselves; one missed is told by its value)
+        for (const f of FIELDS) if (ints.has(f)) settings.set(f, ints.get(f)!);
+        end(true);
+      });
+    } catch {
+      end(false);
+    }
+  });
+}
+/** The power limit in force isn't known: nothing is written over it. Asked again a few times, and then when Steam says something. */
+function waitUnread(appid: number, w: Want) {
+  if (unread?.appid !== appid) unread = { appid, tries: 0 };
+  const mine = unread;
+  if (mine.timer) return;
+  if (++mine.tries > TURN_ON_TRIES) {
+    if (mine.tries === TURN_ON_TRIES + 1) steamWritten(appid, JSON.stringify({ failed: true, req: w.req, ...values(w) })).catch(() => {});
+    return;
+  }
+  mine.timer = setTimeout(() => { mine.timer = undefined; if (unread === mine) flush(); }, TURN_ON_MS);
+}
 const values = (w: Want) => Object.fromEntries((["watts", "fps", "refresh"] as const).filter((k) => w[k] != null).map((k) => [k, w[k]]));
 
 function flush() {
@@ -197,6 +237,18 @@ async function check(appid: number, w: Want) {
   if (asking === w) return;
   asking = w;
   let ok: boolean | null;
+  const known = await fresh();
+  if (wanted.get(appid) !== w || current !== appid || loading) {
+    if (asking === w) asking = null;
+    flush(); // replaced, dropped, or another profile on its way in meanwhile
+    return;
+  }
+  if (!known && w.watts) {
+    asking = null;
+    waitUnread(appid, w);
+    return;
+  }
+  unread = null;
   try {
     // and the power limit that's really in the profile in use: in the game's own it may be the player's. shared: what everybody's had
     // when SweetSpot turned this one on
@@ -213,7 +265,17 @@ async function check(appid: number, w: Want) {
   if (ok === null) return;
   if (current !== appid || loading) return; // left the screen, or loading again: asked again then
   if (ok) stands = w;
-  else wanted.delete(appid);
+  else {
+    wanted.delete(appid);
+    if (copied?.appid === appid && put !== appid)
+      // turned on for this, and there's nothing to write after all: back as the player had it (unless something else is left to do)
+      setTimeout(() => {
+        if (current !== appid || copied?.appid !== appid || put === appid || wanted.has(appid) || trials.pending().some(([a]) => a === appid)) return;
+        perGameProfile(appid, false);
+        ownProfile = 0;
+        copied = null;
+      }, 3000);
+  }
   flush();
 }
 
@@ -229,6 +291,7 @@ export function steamPerfTrial(appid: number, want: TrialWant) {
 }
 
 function write(appid: number, w: Want) {
+  put = appid;
   const done: Record<string, any> = {};
   if (w.watts != null) {
     if (w.watts === 0) setSetting(F_TDP_ON, 0);
@@ -260,6 +323,7 @@ function write(appid: number, w: Want) {
 export function steamPerfWant(appid: number, want: Want) {
   wanted.set(appid, want);
   if (turning?.gaveUp) turning = null;
+  if (!unread?.timer) unread = null;
   flush();
 }
 
@@ -267,7 +331,7 @@ function onSettings(buf: ArrayBuffer) {
   seen.settings++;
   const ints = parseInts(buf);
   const changed: number[] = [];
-  for (const f of [F_FPS, F_FPS_ON, F_FPS_OFF, F_REFRESH, F_TDP_ON, F_TDP]) {
+  for (const f of FIELDS) {
     if (ints.has(f) && settings.get(f) !== ints.get(f)) {
       settings.set(f, ints.get(f)!);
       changed.push(f);
@@ -280,6 +344,10 @@ function onSettings(buf: ArrayBuffer) {
     clearTimeout(loadTimer);
     flush();
     return;
+  }
+  if (unread && !unread.timer && wanted.has(current)) {
+    unread = null;
+    setTimeout(flush, 0); // it answers again
   }
   // Steam's sliders moved while a game is on screen: the player's value stays in its profile (the backend keeps
   // it only for games whose profile SweetSpot wrote)
@@ -321,7 +389,7 @@ function onPerfState(buf: ArrayBuffer) {
       wait(3000);
       clearTimeout(offTimer);
       offTimer = setTimeout(() => {
-        if (current === game && ownProfile !== game && !turning) steamWritten(game, JSON.stringify({ player: true, off: true, own: false, profile: true })).catch(() => {});
+        if (current === game && ownProfile !== game && !turning && !wanted.has(game)) steamWritten(game, JSON.stringify({ player: true, off: true, own: false, profile: true })).catch(() => {});
       }, 3000);
     }
     return;
@@ -330,6 +398,9 @@ function onPerfState(buf: ArrayBuffer) {
   stands = null;
   ours = new Map();
   copied = null;
+  put = 0;
+  clearTimeout(unread?.timer);
+  unread = null;
   stopTurning();
   // Steam sends the game's settings right after this; written before them, ours would land in the previous ones
   wait(3000);

@@ -137,6 +137,15 @@ await test("half written: only what its first step leaves; something else there 
   eq([await c.make(15, null).write(), c.w.noted, c.ours()], [false, [L(9)], true], "its Auto-TDP off, at the watts it had");
   const none = control(["half"], { start: { own: false, watts: 20 }, left: null });
   eq([await none.make(22, null).write(), none.w.noted, none.ours()], [false, [L(20)], true], "a profile of its own, just made with everybody's watts");
+  // Power Control keeps it and then can't apply it: "no", and it's there all the same
+  const k = control([]);
+  const op_ = (c_: any, watts: number, fps: number | null, to: any) => claim({ ...deps(c_), write: async (accepted: () => void) => { accepted(); c_.w.pc = { ...c_.w.pc, own: true, ...to }; return false; } }, watts, fps);
+  const deps = (c_: any) => ({ intend: async () => true, own: async (l: any) => { c_.w.left = l; return true; }, read: async () => ({ ...c_.w.pc }), live: () => true, sleep: async () => {} });
+  eq([await op_(k, 22, null, { watts: 22 }).write(), k.w.left, k.ours()], [false, L(22), true]);
+  const a40 = control([], { start: { auto: true, watts: 9, targetFps: 60 }, left: L(9, 60) });
+  eq([await op_(a40, 15, 40, { targetFps: 40 }).write(), a40.w.left, a40.ours()], [false, L(9, 40), true], "its Auto-TDP, already at the new target");
+  const odd = control([]);
+  eq([await op_(odd, 22, null, { watts: 18 }).write(), odd.ours()], [false, false], "anything else is the player's");
   const h = { own: true, auto: false, targetFps: null, min: 7, max: 25, maxAc: 30 };
   for (const watts of [18, 21, 29]) { // the player moves it just then
     const p = control([watts]);
@@ -144,6 +153,24 @@ await test("half written: only what its first step leaves; something else there 
   }
   const m = control([22]), op = m.make(22, null);
   eq(await op.seen({ ...h, watts: 22 }), false, "nothing proves anything before it's written");
+});
+
+await test("whoever asked leaves while it's still being looked at: what it proves counts", async () => {
+  let go = () => {};
+  const c = control([]), slow = new Promise<void>((x) => { go = x; });
+  let n = 0;
+  const op = claim({
+    intend: async (l) => { c.w.intent = l; return true; }, own: async (l) => { c.w.left = l; return true; }, live: () => true, sleep: async () => {},
+    read: async () => { if (++n === 2) await slow; return { ...c.w.pc }; }, write: async (accepted) => { accepted(); c.w.pc = { ...c.w.pc, watts: 22 }; return true; },
+  }, 22, null);
+  const w = op.write();
+  for (let i = 0; i < 5; i++) await new Promise((x) => setImmediate(x));
+  await op.end();
+  eq(c.w.intent, L(22), "not over yet");
+  go();
+  eq([await w, c.w.left, c.ours()], [true, L(22), true]);
+  await new Promise((x) => setImmediate(x));
+  eq(c.w.intent, null);
 });
 
 await test("never answered: no right over anything; what was there goes on being whose it was", async () => {

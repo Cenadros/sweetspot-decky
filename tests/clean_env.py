@@ -2319,7 +2319,7 @@ async def block04(p, FILES):
         m._set_last(a, steam={}, steam_player={})
         m.NATIVE_TDP.write_text("{}")
         # moved where SweetSpot had no watts of its own: in a game it never wrote to, in one with only its FPS limit, or from before
-        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_base=None, fps_cap=None, limits_for={})
+        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_base=None, steam_was=None, fps_cap=None, limits_for={})
         real_ok, p._native_ok = p._native_ok, lambda: True
         ask = {"goal": goal, "target": tg, "w": base}
         try:
@@ -2331,7 +2331,7 @@ async def block04(p, FILES):
                 await p.steam_written(a, json.dumps({"watts": 0, "player": True, **d_}))
                 S_[name].append(said(await p.game_state(a, {}))[3])
             for name, there, more in (("before", {"own": True, "watts": 9}, {}), ("before_shared", {"own": False, "watts": 9}, {}),
-                                      ("copied", {"own": True, "watts": 9, "shared": 9}, {}), ("loaded_other", {"own": True, "watts": 9, "shared": 20}, {}), ("copy_known", {"own": True, "watts": 9}, {"steam_base": 9, "steam": {"fps": tg}}),
+                                      ("copied", {"own": True, "watts": 9, "shared": 9}, {}), ("loaded_other", {"own": True, "watts": 9, "shared": 20}, {}), ("back_with_ours", {"own": True, "watts": 9, "shared": 20}, {"steam_was": 9}), ("copy_known", {"own": True, "watts": 9}, {"steam_base": 9, "steam": {"fps": tg}}),
                                       ("from_main", {"own": True, "watts": 15}, {"steam": {"fps": tg}}), ("taken_off", {"own": True, "watts": 9}, {"steam": {"watts": 0, "fps": tg}}),
                                       ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
                 m._set_last(a, **{**clean_, **more})
@@ -2364,11 +2364,15 @@ async def block04(p, FILES):
             m._set_last(a, **{**clean_, "steam": {"fps": tg}})
             await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
             S_["profile_off"].append(said(await p.game_state(a, {}))[3])
+            m._set_last(a, **{**clean_, "steam": {"watts": 12}})
+            await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
+            S_["was_ours"] = m._get_last(a).get("steam_was")
             m._set_last(a, **{**clean_, "steam": {"watts": 9, "fps": tg}, "steam_player": {"watts": True}, "fps_cap": tg})
             m.NATIVE_TDP.write_text(json.dumps({str(a): base}))  # SweetSpot's, moved by the player, and then the whole profile off
             await p.steam_written(a, json.dumps({"player": True, "off": True, "own": False, "profile": True}))
             await p.steam_written(a, json.dumps({"watts": 15, "player": True, "own": False}))
             ev = await p.game_state(a, {})
+            S_["was"] = m._get_last(a).get("steam_was")
             S_["all_off"] = [said(ev), m._get_last(a).get("fps_cap"), await p.set_native_tdp(a, base, ask), m._get_last(a)["steam_pending"].get("enable")]
             for name, be in (("off_helper", lambda: "helper"), ("off_steam", lambda: "steamos-manager")):
                 p._power_backend = be

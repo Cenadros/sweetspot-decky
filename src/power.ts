@@ -61,12 +61,11 @@ const alike = (a: NonNullable<Read>, b: NonNullable<Read>) =>
  * that leaves a fixed limit at the watts it already had. Anything else may be the player's. */
 export function proves(was: NonNullable<Read>, now: Read, watts: number, fps: number | null, took: boolean, steps: number): Left | null {
   if (!now || now.native || !now.own || alike(was, now)) return null;
-  if (took) {
-    if (fps != null) return now.auto && now.targetFps === fps ? kind(now) : null;
-    const within = (top?: number) => (whole(top) ? Math.max(now.min ?? 0, Math.min(watts, top)) : watts);
-    return !now.auto && [watts, within(now.max), within(now.maxAc)].includes(now.watts) ? kind(now) : null;
-  }
-  return steps > 0 && !now.auto && now.watts === was.watts ? kind(now) : null;
+  if (!took && !steps) return null; // refused before anything was accepted
+  const within = (top?: number) => (whole(top) ? Math.max(now.min ?? 0, Math.min(watts, top)) : watts);
+  // (Power Control keeps the value and only then applies it: "no" to applying it may leave it there all the same)
+  if (fps != null ? now.auto && now.targetFps === fps : !now.auto && [watts, within(now.max), within(now.maxAc)].includes(now.watts)) return kind(now);
+  return !took && !now.auto && now.watts === was.watts ? kind(now) : null;
 }
 
 /** Writes a limit that will be SweetSpot's, and claims it only once it's read there (`own`, kept for good by the backend). Until
@@ -76,28 +75,35 @@ export function claim(d: {
   intend: (l: Left | null) => Promise<boolean>; own: (l: Left) => Promise<boolean>; read: () => Promise<Read>;
   write: (accepted: () => void) => Promise<boolean | "unknown">; live: () => boolean; sleep: (ms: number) => Promise<void>;
 }, watts: number, fps: number | null) {
-  let was: Read = null, took: boolean | "unknown" | null = null, steps = 0, over = false;
-  const end = async () => { if (!over) { over = true; await d.intend(null); } };
+  let was: Read = null, took: boolean | "unknown" | null = null, steps = 0, over = false, writing: Promise<unknown> | null = null;
+  const finish = async () => { if (!over) { over = true; await d.intend(null); } };
+  /** Whoever asked is done with it. A write still under way ends it by itself, once it has looked at what it left. */
+  const end = async () => { if (writing) void writing.then(finish, finish); else await finish(); };
   const seen = async (h: Read): Promise<boolean> => {
     if (over || !was || took === null) return false;
     const left = proves(was, h, watts, fps, took !== false, steps);
     if (!left || (await d.own(left)) !== true) return false;
-    await end();
+    await finish();
     return true;
   };
-  const write = async (): Promise<boolean | "unknown"> => {
+  const go = async (): Promise<boolean | "unknown"> => {
     was = await d.read();
     if (!was || !d.live()) return false;
     if ((await d.intend({ watts, fps })) !== true) return false;
-    if (!d.live()) { await end(); return false; }
+    if (!d.live()) { await finish(); return false; }
     took = await d.write(() => { steps++; });
     // refused before anything was accepted: nothing was written. Else, what it left: Power Control may take a moment to say it
     for (let i = 0; took !== false || steps; i++) {
       if ((await seen(await d.read())) || i >= (took === false ? 1 : 3)) break;
       await d.sleep(500);
     }
-    if (took === false) await end();
+    if (took === false) await finish();
     return took;
+  };
+  const write = () => {
+    const w = go();
+    writing = w.finally(() => { writing = null; }).catch(() => {});
+    return w;
   };
   return { write, seen, end };
 }

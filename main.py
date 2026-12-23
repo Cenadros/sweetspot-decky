@@ -6900,7 +6900,7 @@ class Plugin:
         if there.get("own") and there.get("watts") and not self._trial_on(appid):
             if there.get("shared") == there["watts"]:
                 _set_last(appid, steam_base=there["watts"])  # SweetSpot has just turned it on, and it has what everybody's had: Steam's copy
-            elif there["watts"] not in ((last.get("steam") or {}).get("watts"), last.get("steam_base")):
+            elif there["watts"] not in ((last.get("steam") or {}).get("watts"), last.get("steam_base"), last.get("steam_was")):
                 # the game's own profile has a limit that SweetSpot didn't write, nor is it that copy: the player's, from before
                 # SweetSpot or set while it wasn't looking. Not known whose: theirs too
                 _set_last(appid, player_watts=there["watts"])
@@ -6953,6 +6953,10 @@ class Plugin:
                     saved.pop(str(appid), None)
                     notes.pop("watts", None)
                     NATIVE_TDP.write_text(json.dumps(saved))
+                w = (was.get("steam") or {}).get("watts")
+                # (the watts SweetSpot had in it: Steam may bring them back when it's turned on again, and they aren't the player's)
+                kept = w if w and not (was.get("steam_player") or {}).get("watts") else was.get("steam_was")
+                _set_last(appid, steam_was=kept)
                 _set_last(appid, steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_base=None, fps_cap=None,
                           limits_for=notes)
                 decky.logger.info(f"Steam profile {appid}: turned off by the player")
@@ -7003,7 +7007,7 @@ class Plugin:
             if k in confirmed:
                 _op_set(appid, part, None)  # this very request is in Steam's profile: an earlier failure is over
                 if k == "watts":
-                    _set_last(appid, player_watts=None)
+                    _set_last(appid, player_watts=None, steam_was=None)
                 notes = {x: v for x, v in ((_get_last(appid) or {}).get("limits_for") or {}).items() if x != k}
                 _set_last(appid, limits_for=notes)  # written: from now on it's what there is
         who = dict(last.get("steam_player") or {})
