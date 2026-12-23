@@ -109,6 +109,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   (45 in Quality instead of 60, for example). Games you already use keep their target and their limits.
 - The starting watts go with the FPS of their reference. For other FPS they're an estimate, and it says where it comes from. On a
   console I don't know, I don't propose watts without data of its own.
+- If you ask for more FPS than a priority's graphics give, and a lighter one was measured at those FPS on your same console, I start
+  from its graphics and its watts, and say so. Your priority, your own settings and what you already use don't change.
+- Frame generation no longer counts as the game's performance: with it on, or when I don't know whether it is, you see the FPS
+  measured but the target isn't taken as checked.
 
 ### Novedades
 
@@ -214,6 +218,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   consola (por ejemplo, 45 en Calidad en lugar de 60). Los juegos que ya usas conservan su objetivo y sus límites.
 - Los vatios de partida corresponden a los FPS de su referencia. Para otros FPS son una estimación, y te digo de dónde sale. En
   una consola que no conozco no propongo vatios sin datos suyos.
+- Si pides más FPS de los que dan los gráficos de una prioridad y otra más ligera se midió a esos FPS en tu misma consola, parto de
+  sus gráficos y sus vatios, y te lo digo. Tu prioridad, tus ajustes y lo que ya usas no cambian.
+- La generación de fotogramas ya no cuenta como rendimiento del juego: con ella activada, o si no sé si lo está, ves los FPS medidos
+  pero no doy el objetivo por comprobado.
 
 ## [0.1.6] - 2026-12-20
 

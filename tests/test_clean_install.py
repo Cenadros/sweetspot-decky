@@ -1169,6 +1169,147 @@ def what_was_applied_since_is_no_earlier_version_s():
 
 
 @test
+def the_graphics_to_start_with_come_from_the_games_own_file():
+    """[which, why, how sure, what it draws, frame generation]: every candidate, to look at. It's on in that file: nothing is told as measured."""
+    full, own = [1920, 1080], [1280, 720]
+    for (dev, var), res in R.items():
+        k, tag = res["graphics_start"], f"{dev}/{var} "
+        want = {"30": ["own", "room_not_measured", "estimate", own, "on"], "40": ["own", "room_not_measured", "estimate", own, "on"],
+                "45": ["own", "its_reference", "estimate", own, "on"], "60": ["lighter:equilibrado", "measured_there", "estimate", [1129, 635], "on"],
+                "90": ["own", "no_measured_lighter", "estimate", own, "on"]}
+        eq(k["fps"], want if dev == "rog_ally_x" else {f: ["own", "no_reference", "estimate", own, "on"] for f in want}, tag + "another console's reference says nothing here")
+        eq(k["made"], ["now", "own", "lighter:equilibrado", "lighter:bateria", "richer"], tag)
+        eq([k["now"][x] for x in ("internal", "why")] + [k["now"]["upscaler"]["on"], k["now"]["percent"]["value"], k["now"]["framegen"]["state"]], [full, [], False, 1.0, "on"], tag + "three things apart")
+        eq(k["bad"], [], tag + "written and read back as meant, the rest as it was")
+        eq(k["in_use"], ["in_use", "no_measured_lighter" if dev == "rog_ally_x" else "no_reference", "its_reference" if dev == "rog_ally_x" else "no_reference"],
+           tag + "applied at that target; played with other graphics isn't using these")
+        eq(k["untouched"], True, tag + "looking changes nothing")
+        eq([x[0] for x in k["unreal"][:-1]], ["now", "own", "lighter:equilibrado", "lighter:bateria", "richer"], tag)
+        eq({(x[1], tuple(x[2])) for x in k["unreal"][:-1]}, {(None, ("unsaid",))}, tag + "what the file doesn't say isn't full size")
+        eq([k["unreal"][-1]["why"], k["none"]], ["no_reference", None], tag)
+
+
+OWN, BALANCED = ["2", "2", "2", "1"], ["1", "2", "2", "2"]
+
+
+@test
+def more_fps_start_from_the_priority_measured_at_them():
+    """[priority and target, graphics, watts, how sure, what's said]"""
+    for (dev, var), res in R.items():
+        k, tag = res["graphics_start"]["flow"], f"{dev}/{var} "
+        if dev != "rog_ally_x":
+            eq({x[1] == OWN and x[4] == [] for x in k["walk"].values()}, {True}, tag + "measured on another console: nothing changes")
+            continue
+        said = {"from": "equilibrado", "goal": "calidad", "fps": 60, "why": None, "watts": 25}
+        eq(k["walk"], {"30": [["calidad", 30], OWN, 22, "estimated", []], "40": [["calidad", 40], OWN, 26, "estimated", []], "45": [["calidad", 45], OWN, 28, "documented", []],
+                       "60": [["calidad", 60], BALANCED, 25, "measured", [said]], "90": [["calidad", 90], OWN, 30, "estimated", []], "None": [["calidad", 45], OWN, 28, "documented", []]},
+           tag + "only where it was measured; the image isn't raised at fewer; the priority and the target are the player's")
+        eq(k["table"], {"Video/ShadowQuality": "1", "Video/FoliageQuality": "2", "Video/TextureQuality": "2"}, tag + "the table says what's written")
+        eq(k["applied"], [True, True, BALANCED, 25, [BALANCED, 25], "calidad", 60], tag + "shown, asked for, written, and still that one")
+        eq([k["profile_later"], k["there"], k["and_back"]], [[BALANCED, [{**said, "why": "unmeasured"}]], OWN, BALANCED], tag + "in use at 60, whatever the profile says later")
+        eq(k["learned_on_it"], [["1", "1", "2", "2"], [{**said, "why": "adapted"}]], tag + "what's learned goes on top, and then it isn't the measured one")
+        eq(k["queued"], [True, BALANCED], tag)
+        eq(k["restored"], [True, "equilibrado", BALANCED], tag + "put back: it starts where a new one does")
+        eq(k["taken_back"], [[True, "1"], [True, "1"], [False, "2"]], tag + "an offer from before frame generation was looked at")
+        eq(k["failed"], [False, None], tag + "a write that fails notes nothing")
+        eq(k["called_off"], [[BALANCED, "equilibrado"], None, None], tag + "nor a queue called off")
+        eq(k["ceiling"], [True, False], tag + "Balanced may still be raised to Quality's own")
+
+
+@test
+def no_set_raises_textures_nor_turns_frame_generation_on():
+    """Shown, asked for and written are the same, and the file's own stays where nobody can answer for more."""
+    for (dev, var), res in R.items():
+        x, tag = res["graphics_start"]["flow"]["raises"], f"{dev}/{var} "
+        for n, v in x.items():
+            if n != "edited":
+                eq([v["ok"], v["same"], v["after"], v["keys"]], [True, True, True, []], tag + n + ": the same everywhere, and frame generation isn't written")
+        eq(x["edited"], ["1"], tag + "what the player set for it is theirs")
+        eq([x["switch"]["file"][4], x["option"]["file"][4], x["both_options"]["file"][4], x["switched_on_by_player"]["file"][4]], ["off", None, None, "on"], tag + "as it was")
+        if dev != "rog_ally_x":
+            continue
+        t = x["textures"]
+        eq([t["asked"], t["file"][:4], t["text"], t["power"], t["why"]], [["1", "2", "0", "2"]] * 2 + ["Bajo", [25, "estimated"], [["equilibrado", "adapted"]]], tag + "Balanced's, with the file's textures, and no longer the measured one")
+        # Balanced's 60 came with frames nobody drew: they aren't a measurement to start from, and Battery's are
+        eq([x["switch"]["why"], x["switch"]["asked"][2], x["switch"]["power"]], [[["bateria", "adapted"]], "0", [17, "estimated"]], tag + "by its switch")
+        eq([x["option"]["why"], x["option"]["power"]], [[["bateria", None]], [17, "measured"]], tag + "by an option")
+        assert "4" not in [x[n][w][3] for n in ("option", "both_options") for w in ("asked", "file")], tag + "the option that comes with it isn't written"
+        eq([x["switched_on_by_player"]["why"], x["switched_on_by_player"]["power"]], [[["equilibrado", "fg"]], [25, "estimated"]], tag + "on already: the player's, and an estimate")
+
+
+@test
+def an_option_that_comes_with_frame_generation_is_read_and_never_brought_in():
+    U, twin, shadow = "Graphics/Upscaler", "Graphics/UpscalerCopy", "Video/ShadowQuality"
+    for (dev, var), res in R.items():
+        o, tag = res["graphics_start"]["flow"]["option"], f"{dev}/{var} "
+        for n, writes in (("only_entry", []), ("another_says_it", [])):
+            eq(o[n], ["on", "on", writes, True, "4", ["fg_on", None, "fg_on", 0, False, 0]], tag + n + ": it isn't written, and the file still says it's on: nothing is verified, learned nor proven")
+        eq([o["without_it"][0], o["without_it"][1], o["without_it"][2][:2], o["without_it"][2][5]], [None, True, [None, "meets"], 1], tag + "with the other option, as always")
+        for n in ("own", "elsewhere", "higher", "older"):
+            x = o[n]
+            eq([x["asked"], x["on"], x["offered"], x["wrote"], x["fg"], x["kept"]], [{shadow: "2", U: "1"}, False, None, [True, "1", "1", "2"], None, True], tag + n + ": learned with it, and not brought in")
+        for n in ("mirrors", "only_the_copy", "last_check"):
+            x = o[n]
+            eq([x["asked"], x["on"], x["wrote"], x["fg"], x["kept"]], [{shadow: "1", U: "1", twin: "1"}, False, [True, "1", "1", "1"], None, True], tag + n + ": in neither place, and the rest of what was learned is")
+        eq(o["one_label"], [[U, shadow], False], tag + "another setting with the same label has its own values")
+        eq(o["reads"], 1, tag + "48 learned entries")
+        for n in ("edited", "captured"):
+            eq(o[n], [["4"], True, "4", "on"], tag + n + ": the player's own")
+
+
+@test
+def a_setting_said_twice_verifies_nothing():
+    """[state, FPS shown, verdict, learned or voted, proofs, the file as it was, the same file]"""
+    for (dev, var), res in R.items():
+        d, tag = res["graphics_start"]["flow"]["twice"], f"{dev}/{var} "
+        for n in ("0_1", "1_0", "sections"):
+            eq(d[n], ["ambiguous", 45, None, False, 0, True, True], tag + n)
+        eq(d["compact"], ["on", 45, None, False, 0, True, True], tag)
+        for n in ("same", "compact_off"):
+            eq(d[n], ["off", 45, "meets", True, 1, True, True], tag + n)
+
+
+@test
+def what_was_in_use_stays_with_its_own_graphics():
+    for (dev, var), res in R.items():
+        s, tag, moved = res["graphics_start"]["flow"]["stays"], f"{dev}/{var} ", BALANCED if dev == "rog_ally_x" else OWN
+        for n in ("applied", "applied_unsaid", "waits", "cant_be_written", "not_measured", *(f"no_reference_{f}" for f in (30, 40, 60, 90))):
+            eq(s[n], OWN, tag + n)
+        eq([s["applied_at_45"], s["waits_other"]], [moved] * 2, tag + "in use at another target isn't at this one")
+        eq([s["by_target"], s["by_priority"], s["by_slider"]], [[True, OWN], [True, OWN], OWN], tag + "from before it was noted: there and back, and with Steam's slider moved by the player")
+        eq(s["by_history"], [OWN, OWN], tag + "though the session that said so is gone")
+        eq(s["learned"], ["0", "2", "2", "1"], tag + "learned on its own graphics")
+        eq(s["captured"], ["3", "3", "3", "0"], tag + "the player's capture")
+        eq(s["edited"][0], ["3", *moved[1:]], tag + "the player's edit, over whichever")
+        if dev == "rog_ally_x":
+            eq([s["edited"][1][0], s["edited"][1][1][0]["why"]], ["estimated", "adapted"], tag + "and then it's an estimate")
+
+
+@test
+def frames_nobody_drew_verify_nothing():
+    for (dev, var), res in R.items():
+        k, tag = res["graphics_start"]["flow"], f"{dev}/{var} "
+        for n, why in (("none", None), ("off", None), ("on", "fg_on"), ("ambiguous", "fg_ambiguous")):
+            x = k["fg"][n]
+            eq([x["state"], x["written"]], [None if n == "none" else n, True if n == "none" else 1], tag + n + ": read, and never touched")
+            shown = 45
+            eq(x["shown"], shown, tag + n + ": what was seen is kept")
+            if why:
+                eq([x["session"], x["verdict"], x["votes"], x["learned"], x["proofs"]], [["unknown", why, why], [None, why], 0, [None, None], 0], tag + n + ": no verdict, no vote, no margin, no proof")
+                eq([x["why"][1], x["trial"]], [[why], why], tag + n + ": and it's said")
+            else:
+                eq([x["session"][:2], x["verdict"], x["proofs"]], [["met", None], ["meets", None], 1], tag + n + ": as always")
+                assert x["trial"] not in ("fg_on", "fg_ambiguous") and x["learned"] != [None, None], tag + str(x)
+        eq([k["fg"]["none"][f"then_{t}"] for t in ("none", "off", "on")], ["meets", None, None], tag + "not knowing of any isn't having it off")
+        eq([k["fg"]["off"][f"then_{t}"] for t in ("none", "off", "on")], [None, "meets", None], tag)
+        eq(k["json"], ["on", "off", "ambiguous", None, "on"], tag + "in a list; cut short, naming it and not")
+        eq([k["cost"], k["rewritten"], k["unreadable"], k["gone"]], [[True, 0, True], "off", "ambiguous", None], tag + "read once each time it's written; there and not to be read isn't no hint")
+        eq(k["averages"], [[4, 51.0, 2], [1, 110.0, 1]], tag + "never averaged together; with nothing else, what was seen")
+        if dev == "rog_ally_x":
+            eq([k["with_fg"][0], k["with_fg"][1][0], k["with_fg"][1][1][0]["why"]], [BALANCED, "estimated", "fg"], tag + "with it on, the measured set is an estimate")
+
+
+@test
 def watts_that_cant_be_this_console_s_are_never_proposed():
     """[watts, source, what was dropped, shown = asked for = handed over]. Battery at 30 FPS: 12 W from the reference on the Ally X, 10 on the Deck."""
     a, d = (R[(dev, "dist")]["block05"]["sources"] for dev in DEVICES) if DEVICES[0] == "rog_ally_x" else (R[(dev, "dist")]["block05"]["sources"] for dev in DEVICES[::-1])

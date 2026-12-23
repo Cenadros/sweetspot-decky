@@ -101,6 +101,8 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 
 `tests/test_firstguess.py` checks the numbers; "block05" in `tests/clean_env.py` goes through the backend with made-up games: 30, 40, 60 and
 90 FPS, what an earlier version left, watts that can't be the console's in every place they're kept, and a device nobody knows.
+`tests/test_graphics_start.py` and "graphics_start" do the same for how the image is drawn, the
+graphics to start with and frame generation.
 
 ### Block 05: physical validation (pending)
 
@@ -110,6 +112,8 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 | S2 | The same, with a limit accepted and the game not opened yet | it's written when the game opens |
 | S3 | A game with a profile, never optimized, in Quality | Automatic says the reference's FPS, and Optimize sets that limit |
 | S4 | Its Battery at 40 FPS | the watts are an estimate and it says from what; whether they hold 40 is what's to be measured |
+| S5 | A game with a lighter priority measured at 60, never optimized in Quality, at 60 FPS | it says it starts from that one's graphics and watts, and Optimize writes them |
+| S6 | A game with frame generation, played with it off, on and in "Auto" | only the first may verify; the other two show their FPS and say why not |
 
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |

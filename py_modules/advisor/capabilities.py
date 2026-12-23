@@ -132,7 +132,7 @@ def evidence(verdict: str | None, lacking: str | None, sessions: int) -> str:
         return "verified" if verdict == "meets" else "below"
     if lacking == "unstable":
         return "unstable"
-    if lacking in ("power_unknown", "graphics_unknown", "stability_unknown", "resolution_unknown"):
+    if lacking in ("power_unknown", "graphics_unknown", "stability_unknown", "resolution_unknown", "fg_on", "fg_ambiguous"):
         return "unknown"
     return "measuring" if sessions and lacking == "not_enough_sessions" else "unmeasured"
 
@@ -242,7 +242,7 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
         lines.append({"code": "already_matched"})
     if code in ("applied", "configured"):
         lines.append({"code": "not_checked", "sessions": sessions, "fps": target,
-                      **({"why": lacking} if lacking == "resolution_unknown" and sessions else {})})
+                      **({"why": lacking} if lacking in ("resolution_unknown", "fg_on", "fg_ambiguous") and sessions else {})})
     if estimate and counted:
         lines.append({"code": "estimate", "from": estimate})
 

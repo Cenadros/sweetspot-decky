@@ -90,7 +90,7 @@ the FPS: a hypothesis, not a measurement. "The most" may not be enough, and it's
 - Under the state, one line when the watts are an estimate from a reference, the most this console is asked for, kept from before,
   another console's, or none because it isn't known. A target held from before that is nobody's now: "the ones this game already uses".
 
-## Not in this part
+## Not in this part ([GRAPHICS.md](GRAPHICS.md))
 
 - Candidates for the graphics from the file's legal values, chosen by the FPS asked for.
 - Internal resolution, upscaling mode and frame generation told apart; generated FPS aren't rendered ones.

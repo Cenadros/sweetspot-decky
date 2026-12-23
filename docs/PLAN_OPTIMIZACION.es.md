@@ -211,7 +211,7 @@ Queda fuera, para no mezclarlo con un cambio de recomendación: sacar sesiones y
 - Forza Batería, 60 FPS a 17 W; Calidad, 45 FPS. A otros FPS los vatios son una estimación, con su motivo.
 - En un equipo desconocido no se proponen vatios sin base fiable.
 
-Solo Batería y Equilibrado de Forza están medidos; el resto de referencias son documentales y no se presentan como medición. **Falta la segunda parte**: candidatos gráficos según los FPS pedidos, y separar resolución interna, reescalado y generación de frames.
+Solo Batería y Equilibrado de Forza están medidos; el resto de referencias son documentales y no se presentan como medición. **Segunda parte**, hecha en simulación en su propia rama ([diseño](design/b05/GRAPHICS.md)): gráficos de partida según los FPS pedidos, solo desde otra prioridad medida a ese objetivo; resolución interna, reescalado y generación de fotogramas por separado; con esta última activada o dudosa no se verifica nada.
 
 ## 06 · Aprender qué ajustes merecen la pena
 

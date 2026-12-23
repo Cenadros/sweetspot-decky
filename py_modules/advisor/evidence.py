@@ -27,6 +27,18 @@ def _same(a: dict | None, b: dict | None) -> bool:
     return (a or {}) == (b or {})
 
 
+def frames(rec: dict) -> str | None:
+    """Frame generation while it was played (rendering.frames, noted at both ends): "on", "off", "ambiguous" (also when the ends don't
+    say the same), or None: nothing hinted at it, or it's from before it was looked at."""
+    s = [(rec.get(k) or {}).get("fg") for k in ("ctx0", "ctx1") if rec.get(k)]
+    return "on" if "on" in s else "ambiguous" if "ambiguous" in s or len(set(s)) > 1 else s[0] if s else None
+
+
+def generated(rec: dict) -> str | None:
+    """Why its FPS aren't the ones the game drew: the ones shown may have generated ones among them. None: no reason to think so."""
+    return {"on": "fg_on", "ambiguous": "fg_ambiguous"}.get(frames(rec))
+
+
 def fps_ok(rec: dict) -> tuple[bool, str | None]:
     if rec.get("mixed"):
         return False, "mixed"  # its FPS target or limit changed mid-game
@@ -40,6 +52,8 @@ def fps_ok(rec: dict) -> tuple[bool, str | None]:
         return False, "no_fps"
     if not rec.get("target"):
         return False, "no_target"
+    if (why := generated(rec)):
+        return False, why  # what's shown is kept and told; it proves nothing of a target the game has to draw
     return True, None
 
 
@@ -274,9 +288,10 @@ def perf_block(rec: dict) -> str | None:
         a, b = ((rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1"))
         if a.get("source") == b.get("source") == "panel" and None in (a.get("limit"), b.get("limit")):
             ch.remove("power")
-    return "changed:" + ",".join(ch) if ch else None
+    return "changed:" + ",".join(ch) if ch else generated(rec)
 
 
+FG_OFF = "fg:off"  # at the end of same_config and regression_key, when it was known to be off
 IN_FORCE = ": in force"  # after who sets the power: nobody's limit for this game
 PLUG, WATTS, SIZE = 4, 6, 12  # where same_config says whether it was plugged in, the power limit and the resolution
 
@@ -332,9 +347,13 @@ def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None
     at = place(rec)
     if at is None or "ctx1" in rec and "where" in _changed(rec, ("where",)) or build and version(rec) is None:
         return None  # history: it says how it went, not that it's still so here
+    if generated(rec):
+        return None
     return [rec.get("build") if build else None, c.get("goal"), c.get("target"), fl.get("value"),
             c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id"),
-            *at, version(rec) if build else None]
+            *at, version(rec) if build else None,
+            # known to be off, where there is one: not the same as nobody having looked, or no hint of any (as it's always been)
+            *([FG_OFF] if frames(rec) == "off" else [])]
 
 
 def sid(rec: dict) -> str:
@@ -392,11 +411,11 @@ def regression_key(rec: dict):
     c0, c1 = rec.get("ctx0"), rec.get("ctx1")
     if not c0 and not c1:
         return ("legacy",)
-    if not c0 or not c1 or _changed(rec) or not plug_known(rec):
+    if not c0 or not c1 or _changed(rec) or not plug_known(rec) or generated(rec):
         return None
     fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
     if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
             or (pw.get("source") == "panel" and pw.get("auto") is None):
         return None
     return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
-            pw.get("limit"), g.get("state"), g.get("print"), *(place(rec) or ("before",)))
+            pw.get("limit"), g.get("state"), g.get("print"), *(place(rec) or ("before",)), *([FG_OFF] if frames(rec) else []))
