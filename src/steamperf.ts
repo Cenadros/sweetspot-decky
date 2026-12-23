@@ -65,6 +65,7 @@ const settings = new Map<number, number>();
 const wanted = new Map<number, Want>();
 let stands: Want | null = null; // the request the backend has just said still stands, with this game on screen
 let asking: Want | null = null;
+let ownProfile = 0; // the game whose own performance profile is in use (0: everybody's)
 let current = 0; // the game whose profile Steam has loaded (0: none)
 let loading = false; // Steam said which game is on screen but hasn't sent its settings yet
 let loadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -177,7 +178,9 @@ async function check(appid: number, w: Want) {
   asking = w;
   let ok: boolean | null;
   try {
-    ok = (await steamPerfCheck(appid, JSON.stringify(w))) === true;
+    // and the limit that's already in the game's own profile, unless SweetSpot has just made it: it may be the player's
+    const there = enabled === appid ? undefined : { own: ownProfile === appid, watts: settings.get(F_TDP_ON) === 1 ? settings.get(F_TDP) ?? 0 : 0 };
+    ok = (await steamPerfCheck(appid, JSON.stringify({ ...w, there }))) === true;
   } catch {
     ok = null; // it can't say: not written; it stays for the next time the game comes on screen, or the next request
   }
@@ -227,6 +230,7 @@ function write(appid: number, w: Want) {
     setSetting(F_FPS, w.fps || w.refresh || settings.get(F_REFRESH) || 60);
     done.fps = w.fps;
   }
+  done.there = settings.get(F_TDP_ON) === 1 ? settings.get(F_TDP) ?? 0 : 0; // the power limit the profile is left with, whoever's
   if (w.req != null) done.req = w.req; // which request this answers: an older answer never confirms a newer one
   steamWritten(appid, JSON.stringify(done)).catch(() => {});
 }
@@ -272,12 +276,13 @@ function onSettings(buf: ArrayBuffer) {
     ours.set(F_FPS, fpsNow);
     d.fps = fpsNow >= (settings.get(F_REFRESH) ?? Infinity) ? 0 : fpsNow; // at the refresh rate: no limit
   }
-  if (Object.keys(d).length) steamWritten(current, JSON.stringify({ ...d, player: true })).catch(() => {});
+  if (Object.keys(d).length) steamWritten(current, JSON.stringify({ ...d, player: true, own: ownProfile === current })).catch(() => {});
 }
 
 function onPerfState(buf: ArrayBuffer) {
   seen.perf++;
-  const g = parseInts(buf).get(3) ?? 0; // current_game_id
+  const ints = parseInts(buf), g = ints.get(3) ?? 0; // current_game_id
+  ownProfile = ints.get(4) ?? 0; // active_profile_game_id
   const game = g > 0 && g !== STEAM_UI ? g : 0;
   if (game === current) return;
   current = game;

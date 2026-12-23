@@ -23,10 +23,19 @@ Power Control's suggestion of fewer watts never decides: it's margin nobody veri
 
 ## Whose the limit in Power Control is
 
-Nothing there says who set it. SweetSpot notes what it's about to leave (`panel_left`), before writing, and what Power Control
-made of it (25 of 30 W). It's SweetSpot's only while it's still one of those. **Any other is the player's, one from before this
+Nothing there says who set it. SweetSpot notes what it's about to leave (`panel_left`), before writing and on top of what it had
+left before: if it's refused or half written, what's there is still its own. Once read back, only what's really there (25 of
+30 W, too). It's SweetSpot's only while it's one of those. **Any other is the player's, one from before this
 was noted too**: those games stop being offered a power change until that limit is taken off in Power Control. If it can't be
 noted, it isn't written.
+
+What waits for the launch is decided whole by the backend right before it's written (`tdp_pending_now`), with one look and the
+limit that's there: the player's ends the order; something that can't be read makes it wait; one that's no longer right isn't
+written.
+
+**Steam's slider** is the player's when they move it in the game's own profile, also where SweetSpot only set the FPS limit or
+nothing yet, and when that profile already had a limit that isn't SweetSpot's nor the copy Steam makes when it's turned on. One set
+for every game isn't this one's: SweetSpot's goes in the game's own profile, as ever.
 
 An Auto-TDP is kept as one: everybody's becomes one of the game's own at its FPS target; the player's isn't touched, but for "Lower
 to N FPS", when they ask to move it, and it goes on being theirs.

@@ -22,7 +22,7 @@ def _w(x) -> int | float | None:
 
 def _pick(said: list) -> tuple:
     """[(source, value, why)] in order of who wins → (the winner or None, the ones that said something else)."""
-    said = [s for s in said if s[1] is not None]
+    said = [(s, round(v), w) for s, v, w in said if v is not None]  # (whole watts: what can be asked for)
     if not said:
         return None, []
     return said[0], [{"source": s, "value": v, "why": w} for s, v, w in said[1:] if v != said[0][1]]
@@ -45,12 +45,12 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
             ("profile", _w(profile), "profile")]
     said.sort(key=lambda s: SOURCES.index(s[0]))
     best, others = _pick(said)
-    if (s := _w(suggest)) is not None and best and s != best[1]:
+    if (s := _w(suggest)) is not None and best and s < best[1]:
         others.append({"source": "power_control", "value": s, "why": "not_verified"})
     now = _w(limit.get("watts"))
     # with an Auto-TDP the watts move by themselves: its target is what's compared
     same = best is not None and has and (limit.get("fps") == fps if auto else now == best[1])
-    out = {"now": now if has else None, "own": has, "auto": auto, "fps": fps if auto else None}
+    out = {"now": now if has else None, "own": has, "by": (limit.get("by") or "player") if has else None, "auto": auto, "fps": fps if auto else None}
     if has and limit.get("by") != "sweetspot" and not same:
         # what SweetSpot would use is said, and it's the player who changes it
         if best:

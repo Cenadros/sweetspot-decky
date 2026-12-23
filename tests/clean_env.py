@@ -2196,6 +2196,56 @@ async def block04(p, FILES):
         out["waits"] = [await p.asked_stands(a, e["for"], dict(pc)), await p.asked_stands(a, e["for"], {**pc, "own": True, "current": 19}),
                         await p.asked_stands(a, e["for"], {**pc, "own": True, "current": base})]
         await p.set_tdp_pending(a, None, None)
+        # decided whole, right before it's written
+        N_ = out["now"] = {}
+        free, theirs = dict(pc), {**pc, "own": True, "current": 19}
+
+        async def now_(live):
+            r_ = await p.tdp_pending_now(a, live)
+            return [(r_["order"] or {}).get("watts"), r_.get("why"), (await p.tdp_pending_entry(a) or {}).get("watts")]
+        N_["none"] = await now_(free)
+        await p.set_tdp_pending(a, "k", base)
+        N_["stands"] = await now_(free)
+        N_["theirs"] = await now_(theirs)
+        wants(a, 15, goal, other)  # two priorities that share watts and FPS: accepted for one, played at the other
+        await p.set_fps_target(a, 45)
+        wants(a, 15, goal, other)
+        await p.set_tdp_pending(a, "k", 15)
+        await p.set_game_goal(a, other)
+        N_["shared"] = await now_(free)
+        d_ = p._pdc_read()  # an order from before this block: noted without watts learned
+        d_[str(a)]["for"]["w"] = None
+        p._pdc_write(d_)
+        N_["older"] = await now_(free)
+        wants(a, 16, goal, other)
+        N_["obsolete"] = await now_(free)
+        await p.set_tdp_pending(a, None, None)
+        await p.set_fps_target(a, None)
+        await p.set_game_goal(a, goal)
+        wants(a, None, goal, other)
+        m._update_tune(a, goal, lambda g: g.update(watts=17), tg, m._tune_ctx(a, goal)[:2] + [True])
+        m._update_tune(a, goal, lambda g: g.update(watts=10), tg, m._tune_ctx(a, goal)[:2] + [False])
+        await p.set_tdp_pending(a, "k", 10)
+        ask = {"goal": goal, "target": tg, "w": 10}
+        for name, plug in (("read", False), ("unread", None), ("read_again", False), ("plugged", True)):
+            here["plugged"] = plug
+            N_[name] = [await now_(free), await p.asked_stands(a, ask, free)]
+        here["plugged"] = False
+        await p.set_tdp_pending(a, None, None)
+        forget(a)
+        # noted on top of what was left before; once it's read back, only that
+        await p.panel_left(a, [{"watts": 12, "fps": None}], True)
+        await p.panel_left(a, [{"watts": 22, "fps": None}])
+        N_["left"] = [[x["watts"] for x in m._get_last(a)["panel_left"]]]
+        await p.panel_left(a, [{"watts": 22, "fps": None}], True)
+        N_["left"].append([x["watts"] for x in m._get_last(a)["panel_left"]])
+        N_["more"] = [x for x in (await see(suggest=base + 5))["state"]["lines"] if x["code"] == "suggestion"]
+        pc.update(own=True, current=19)  # the player's, and nobody has looked since it was closed
+        await see()
+        m._obs_stale(a)
+        N_["closed"] = said((await p.game_status(a)) and await p._eval_safe(a))
+        pc.update(own=False, current=20)
+        await see()
         # never looked at: nobody says it differs
         m._obs_stale(a)
         out["unseen"] = said(await p.game_state(a, {"power": {"backend": "panel", "writable": True}}))
@@ -2212,6 +2262,33 @@ async def block04(p, FILES):
         S_["switched_off"] = said((await p.game_state(a, {})))
         m._set_last(a, steam={}, steam_player={})
         m.NATIVE_TDP.write_text("{}")
+        # moved where SweetSpot had no watts of its own: in a game it never wrote to, in one with only its FPS limit, or from before
+        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_made=None, steam_base=None, fps_cap=None, limits_for={})
+        real_ok, p._native_ok = p._native_ok, lambda: True
+        ask = {"goal": goal, "target": tg, "w": base}
+        try:
+            for name, st_, d_ in (("never", {}, {"own": True}), ("only_fps", {"fps": tg}, {}), ("everybodys", {}, {"own": False})):
+                m._set_last(a, **{**clean_, "steam": st_})
+                await p.steam_written(a, json.dumps({"watts": 9, "player": True, **d_}))
+                S_[name] = [said(await p.game_state(a, {}))[2:4], await p.set_native_tdp(a, base, ask)]
+                await p.set_native_tdp(a, None)
+                await p.steam_written(a, json.dumps({"watts": 0, "player": True, **d_}))
+                S_[name].append(said(await p.game_state(a, {}))[3])
+            for name, there, more in (("before", {"own": True, "watts": 9}, {}), ("before_shared", {"own": False, "watts": 9}, {}),
+                                      ("copied", {"own": True, "watts": 9}, {"steam_made": True}), ("copy_known", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 9, "steam": {"fps": tg}}),
+                                      ("while_away", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
+                m._set_last(a, **{**clean_, **more})
+                await p.set_native_tdp(a, base, ask)
+                pend_ = dict(m._get_last(a)["steam_pending"])
+                S_[name] = [await p.steam_perf_check(a, json.dumps({**pend_, "there": there})), said(await p.game_state(a, {}))[3], m._native_get().get(str(a))]
+                m.NATIVE_TDP.write_text("{}")
+            m._set_last(a, **{**clean_, "steam": {"watts": 9}, "steam_player": {"watts": True}})
+            await p.set_fps_cap(a, tg)  # an FPS limit doesn't take the player's watts away
+            S_["fps_after"] = {k: v for k, v in m._get_last(a)["steam_pending"].items() if k in ("watts", "fps")}
+        finally:
+            p._native_ok = real_ok
+            m._set_last(a, **clean_)
+            m.NATIVE_TDP.write_text("{}")
         # what's shown for a goal is what's written for it, graphics too
         k1 = next(c["key"] for c in m._load_profile(a)["presets"][goal]["files"])
         g = await p.get_game(a)

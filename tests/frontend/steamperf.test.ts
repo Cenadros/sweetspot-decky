@@ -56,7 +56,7 @@ await test("handed over with the game closed: written when it's on screen, once 
   c.screen(7);
   await c.loaded();
   eq([c.wrote.includes(FPS), c.wrote.includes(TDP), c.asked.length], [true, true, 1]);
-  eq(c.told, [{ watts: 15, fps: 60, req: 3 }]);
+  eq(c.told, [{ watts: 15, fps: 60, there: 15, req: 3 }]);
   c.done();
 });
 
@@ -104,7 +104,7 @@ await test("left the screen, replaced or no answer while asking: not written on 
   c.m.steamPerfWant(7, { fps: 40, req: 4 });
   free(true);
   await tick(); await tick();
-  eq([c.asked[2], c.wrote], [{ fps: 40, req: 4 }, []], "the newer one is asked for itself");
+  eq([c.asked[2], c.wrote], [{ fps: 40, req: 4, there: { own: false, watts: 0 } }, []], "the newer one is asked for itself");
   free(true);
   await tick(); await tick();
   eq([c.wrote.includes("21002=40"), c.wrote.includes(FPS)], [true, false]);

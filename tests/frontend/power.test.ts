@@ -2,7 +2,7 @@
 // (fixtures/power_parts.json, made by tests/test_recommendation.py): node --experimental-strip-types tests/frontend/power.test.ts
 import { readFileSync } from "node:fs";
 import * as O from "../../src/optimize.ts";
-import { liveLimit, powerOrder, powerView } from "../../src/power.ts";
+import { claimed, liveLimit, powerOrder, powerView } from "../../src/power.ts";
 
 let passed = 0, failed = 0;
 const eq = (a: unknown, b: unknown, m = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -34,7 +34,7 @@ await test("each way of having the power", () => {
   eq(cases.map((c) => c.name).sort(), Object.keys(want).sort());
   for (const [n, w] of Object.entries(want)) eq(O_(n), w, n);
   eq([of("the player's").now, of("the player's").rec], [18, null], "theirs is shown, and it's the one there");
-  eq(powerView(null, null, null), { rec: null, auto: false, fps: null, now: null, todo: false, theirs: false }, "nothing arrived yet");
+  eq(powerView(null, null, null), { rec: null, auto: false, fps: null, now: null, todo: false, theirs: false, mine: false }, "nothing arrived yet");
 });
 
 await test("written, it's in place: pressing again writes nothing", () => {
@@ -50,6 +50,60 @@ await test("written, it's in place: pressing again writes nothing", () => {
 await test("the panel decides nothing about the watts on its own", () => {
   const src = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
   for (const x of ["tdp_tuned &&", "labFor", "keepMine", "measured.suggest <", "tdpMeasuredApplies"]) eq(src.includes(x), false, x);
+});
+
+await test("whose what's written will be: SweetSpot's, unless the one there is the player's, matching or not", () => {
+  const mine = Object.fromEntries(cases.map((c) => [c.name, powerView(c.part, c.live, c.pending).mine]));
+  for (const c of cases) eq(mine[c.name], !c.part.own || c.part.by === "sweetspot", c.name);
+  eq([mine["the player's"], mine["the player's, the same"], mine["the player's Auto-TDP"], mine["SweetSpot's, another"], mine["everybody's Auto-TDP"]],
+    [false, false, false, true, true]);
+});
+
+/** Power Control, and the backend's rule for whose a limit is. answers: what each write does ("no", "late": refused; a number: that's
+ * what it makes of it). */
+function control(answers: (string | number)[], o: { reads?: boolean[]; start?: any } = {}) {
+  const w: any = { pc: o.start ?? { own: true, watts: 12, auto: false, targetFps: null }, left: [{ watts: 12, fps: null }], wrote: [] as number[], said: [] as string[] };
+  const read = async () => ((o.reads?.shift() ?? true) ? { ...w.pc } : null);
+  const ours = () => !w.pc.own || w.left.some((x: any) => (w.pc.auto ? x.fps === w.pc.targetFps : x.fps == null && x.watts === w.pc.watts));
+  const write = (watts: number, fps: number | null, live = () => true) => claimed({
+    note: async (l, sure) => { w.left = sure ? l : [...w.left, ...l]; return true; }, read, live, sleep: async () => {},
+    write: async () => {
+      const a = answers.shift() ?? watts;
+      if (a === "auto_off") { w.pc = { ...w.pc, own: true, auto: false, targetFps: null }; return false; } // only its first step went through
+      if (typeof a === "string") return a === "unknown" ? "unknown" : false;
+      w.wrote.push(a); w.pc = { own: true, watts: a, auto: fps != null, targetFps: fps };
+      return true;
+    },
+  }, watts, fps);
+  return { w, write, ours };
+}
+
+await test("refused, or answered late: what SweetSpot had left there goes on being its own, and the order goes on", async () => {
+  for (const no of [["no"], ["no", "no", "no"], ["unknown"]]) {
+    const c = control([...no]);
+    let q: any = { key: "7", watts: 22, fps: null, req: "a" };
+    const r = await O.pushWaiting({
+      waiting: async () => { if (!q) return null; if (!c.ours()) { q = null; return null; } return q; }, // as tdp_pending_now
+      here: () => true, running: () => true, write: (x, live) => c.write(x.watts, x.fps ?? null, live), sleep: async () => {},
+      read: async () => ({ watts: c.w.pc.watts, fps: c.w.pc.targetFps }), done: async () => { q = null; return true; }, tried: async () => {},
+    }, 7, 20);
+    if (no[0] === "unknown") eq([r?.result.state, c.ours(), q?.watts], ["pending", true, 22], "not answered: it may land, and it's not lost");
+    else eq([r?.result.state, c.w.wrote, c.ours(), q, c.w.left], ["applied", [22], true, null, [{ watts: 22, fps: null }, { watts: 22, fps: null }]], no.join());
+  }
+});
+
+await test("only half written, taken in part, or not read back: still SweetSpot's", async () => {
+  let c = control(["auto_off"], { start: { own: true, watts: 9, auto: true, targetFps: 40 } });
+  c.w.left = [{ watts: 15, fps: 40 }];
+  eq([await c.write(15, null), c.w.pc.auto, c.ours()], [false, false, true], "its Auto-TDP off, and then refused");
+  c = control([25]);
+  eq([await c.write(30, null), c.ours(), c.w.left], [true, true, [{ watts: 30, fps: null }, { watts: 25, fps: null }]]);
+  c = control([25], { reads: [true, false, false, true] });
+  eq([await c.write(30, null), c.ours()], [true, true], "read back at the third look");
+  c = control([], { reads: [false] });
+  eq([await c.write(22, null), c.w.wrote], [false, []], "what's there can't be read: not written");
+  c = control([]);
+  eq([await c.write(22, null, () => false), c.w.wrote, c.ours()], [false, [], true], "its turn was over");
 });
 
 /** Power Control with an order waiting, that can't be told where it's played until `at` (the number of looks). */

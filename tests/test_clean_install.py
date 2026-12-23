@@ -1060,6 +1060,27 @@ def one_proposal_shown_written_and_compared():
 
 
 @test
+def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
+    """[the order to write, why not, what's left waiting]"""
+    for (dev, var), res in R.items():
+        n, s, w, tag = res["block04"]["now"], res["block04"]["steam"], res["block04"]["base"], f"{dev}/{var} "
+        eq((n["none"], n["stands"], n["theirs"]), ([None, None, None], [w, None, w], [None, "theirs", None]), tag + "only the player's own limit ends it")
+        eq((n["shared"], n["older"], n["obsolete"]), ([15, None, 15],) * 2 + ([None, None, 15],), tag + "two priorities that share it; noted by an older version; no longer right: not written, nor forgotten here")
+        eq((n["read"], n["unread"], n["read_again"], n["plugged"]),
+           ([[10, None, 10], True], [[None, "unknown", 10], "unknown"], [[10, None, 10], True], [[None, None, 10], False]), tag + "one failed reading ends nothing")
+        eq((n["left"], n["more"]), ([[12, 22], [22]], []), tag + "what was left before stays noted till it's read back; and more watts are no saving")
+        eq(n["closed"][2:4], ["player", "player_limit"], tag + "nobody has looked since it was closed: still theirs")
+        for k in ("never", "only_fps"):
+            eq(s[k], [["player", "player_limit"], False, None], tag + k + ": Steam's slider moved by the player, and then taken off")
+        eq(s["everybodys"], [["profile", None], True, None], tag + "moved for every game, it isn't this one's")
+        for k in ("before", "while_away"):
+            eq(s[k], [False, "player_limit", None], tag + k + ": found there, and not written over")
+        for k in ("before_shared", "copied", "copy_known", "nothing"):
+            eq(s[k], [True, None, w], tag + k)
+        eq(list(s["fps_after"]), ["fps"], tag + "an FPS limit doesn't take the player's watts away")
+
+
+@test
 def one_look_for_what_is_evaluated_and_written():
     for (dev, var), res in R.items():
         k, tag = res["block04"]["look"], f"{dev}/{var} "

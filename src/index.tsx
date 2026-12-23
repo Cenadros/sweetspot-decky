@@ -42,7 +42,7 @@ import {
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { readFps } from "./lab";
-import { liveLimit, powerOrder, powerView } from "./power";
+import { claimed, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome } from "./fpscap";
@@ -300,8 +300,10 @@ const setTdpPending = callable<[appid: number, key: string | null, watts: number
 const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
 const tdpPendingTried = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_tried");
 /** What the player accepted is still what's recommended (another screen or charger may change it with nobody choosing). */
-const panelLeft = callable<[appid: number, limits: { watts: number; fps: number | null }[]], boolean>("panel_left");
-const askedStands = callable<[appid: number, asked: Partial<O.Asked>, live: ReturnType<typeof liveLimit> | null], boolean>("asked_stands");
+const panelLeft = callable<[appid: number, limits: { watts: number; fps: number | null }[], sure: boolean], boolean>("panel_left");
+const askedStands = callable<[appid: number, asked: Partial<O.Asked>, live: ReturnType<typeof liveLimit> | null], boolean | "unknown">("asked_stands");
+/** What waits, to be written now over the limit that's there; decided whole by the backend, with one look. */
+const tdpPendingNow = callable<[appid: number, live: ReturnType<typeof liveLimit>], { order: O.Waiting | null; why?: "unknown" | "theirs" }>("tdp_pending_now");
 const tdpPendingDone = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_done");
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
 const listCustomTools = callable<[], string[]>("list_custom_tools");
@@ -665,7 +667,7 @@ function Content() {
     write: async (id, w, fps) => {
       const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
-      if (asked.w !== undefined || asked.over) {
+      {
         const stands = await O.within(askedStands(id, asked, now.native ? null : liveLimit(now)), null).catch(() => null);
         if (stands !== true) return stands === false ? "changed" : "unsent"; // not known isn't "yes"
       }
@@ -766,7 +768,7 @@ function Content() {
       const asked: O.Asked = { goal: preset, target: fps };
       // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
       const on = () => onScreen.appid !== appid || (onScreen.preset === preset && fpsSeq.current === seq);
-      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(power.theirs ? { ...asked, over: liveLimit(pdc) } : asked, on, !power.theirs), appid, pdc.watts, fps));
+      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(power.mine ? asked : { ...asked, over: liveLimit(pdc) }, on, power.mine), appid, pdc.watts, fps));
       if (capOk) {
         const o = await doFpsCap(fps, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
         if (o === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });
@@ -2767,32 +2769,26 @@ const CSS = UPDATE_CSS + `
 
 /** A game's, one at a time: asked for again while it runs (it's known at last where it's played), it runs once more. */
 const pushPendingTdp = O.oneMore((appid: number) => pushTdp(appid));
-/** Power Control's limit for a game, noted as SweetSpot's before it's written: unnoted, it would look like the player's from then on.
- * What Power Control made of it (25 of 30 W, unplugged) is noted too. */
-async function writePanel(id: number, key: string, w: number, fps: number | null, live: () => boolean, claim = true): Promise<boolean | "unknown"> {
-  const note = (l: { watts: number; fps: number | null }[]) => O.within(panelLeft(id, l), false).catch(() => false);
-  if (claim && (await note([{ watts: w, fps }])) !== true) return false;
-  if (!live()) return false;
-  const took = fps ? await pdcWriteAuto(key, fps, w, live) : await pdcWriteTdp(key, w, live);
-  if (claim && took) {
-    const h = await O.within(pdcTdp(id), null).catch(() => null);
-    if (h && !h.native && h.own && (h.auto ? h.targetFps !== fps : fps != null || h.watts !== w))
-      await note([{ watts: w, fps }, { watts: h.watts, fps: h.auto ? h.targetFps : null }]);
-  }
-  return took;
-}
+/** Power Control's limit for a game, noted as SweetSpot's before it's written: unnoted, it would look like the player's from then on
+ * (src/power.ts, claimed). claim: it's SweetSpot's to note; not an Auto-TDP of the player's that they asked to move. */
+const writePanel = (id: number, key: string, w: number, fps: number | null, live: () => boolean, claim = true) => {
+  const write = () => (fps ? pdcWriteAuto(key, fps, w, live) : pdcWriteTdp(key, w, live));
+  if (!claim) return write();
+  return claimed({
+    note: (l, sure) => O.within(panelLeft(id, l, sure), false).catch(() => false),
+    read: () => O.within(pdcTdp(id), null).catch(() => null),
+    write, live, sleep: pause,
+  }, w, fps);
+};
 async function pushTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const r = await O.pushWaiting({
-    waiting: async (id) => { // (one accepted for another priority isn't there)
-      const w = (await getTdpPending())[String(id)] ?? null;
-      if (w?.undecided) throw new Error("the screen or the charger can't be read"); // asked again: not nothing, nor to be written
-      if (!w) return null;
+    waiting: async (id) => { // (one accepted for another priority isn't there; one the player's own limit ended, neither)
       const now = await pdcTdp(id);
       if (!now || now.native) throw new Error("Power Control doesn't answer");
-      if (await askedStands(id, w.for ?? {}, liveLimit(now))) return w;
-      await tdpPendingDone(id, w); // the player set a limit of their own since: theirs stays, and this is over
-      return null;
+      const r = await tdpPendingNow(id, liveLimit(now));
+      if (r?.why === "unknown") throw new Error("the screen or the charger can't be read"); // not nothing, nor to be written
+      return r?.order ?? null;
     },
     here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
