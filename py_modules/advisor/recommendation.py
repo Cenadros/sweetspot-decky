@@ -1,5 +1,5 @@
 """One proposal to show, apply and check (plan block 04, docs/design/b04). Pure: no files, no console; whoever calls it brings
-what each source says. Nothing reads it yet: it's step 1, to be compared with what the panel decides on its own.
+what each source says (main.py, _propose). The panel shows and writes what comes out of here; it decides nothing.
 
 Who wins, first that has something to say:
   "player"    a value of the player's own (set here, captured, or their limit in Power Control or Steam). Never written over
@@ -29,14 +29,16 @@ def _pick(said: list) -> tuple:
 
 
 def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = None, limit: dict | None = None,
-          suggest=None, proven: bool = False) -> dict:
+          suggest=None, proven: bool = False, auto: bool = False, seen: bool = True) -> dict:
     """The power limit. tune: what learning holds ({"watts", "inherited"}); lab: the old lab's result ({"best", "target"}), only
-    an estimate and only at its FPS target; limit: the one in force ({"watts", "auto", "fps", "by": "player" | "sweetspot" |
-    None}), None when the game has none of its own. A limit nobody knows who set is the player's: it's never written over on a
-    guess. suggest: Power Control's."""
+    an estimate and only at its FPS target; limit: the game's own one in force ({"watts", "auto", "fps", "by": "player" |
+    "sweetspot" | None}), None when it has none. A limit nobody knows who set is the player's: it's never written over on a guess.
+    suggest: Power Control's. auto: Power Control runs an Auto-TDP for this game (its own, SweetSpot's, or everybody's): it's kept,
+    with the FPS target, and the watts are where it starts. seen: the limit in force is known; if not, nobody can say it differs.
+    → "value" and "auto"/"fps" are what's shown and what's written, or "blocked" says why nothing is."""
     tune, limit = tune or {}, limit or {}
     has = limit.get("watts") not in (None, 0) or bool(limit.get("auto"))  # (one that makes no sense is one, all the same)
-    theirs = has and limit.get("by") != "sweetspot"
+    auto = bool(limit.get("auto")) if has else auto
     learned = _w(tune.get("watts"))
     said = [("estimate" if tune.get("inherited") else "local", learned, tune.get("inherited") or "sessions"),
             ("estimate", _w((lab or {}).get("best")) if (lab or {}).get("target") == fps else None, "lab"),
@@ -45,23 +47,26 @@ def power(fps: int, profile=None, tune: dict | None = None, lab: dict | None = N
     best, others = _pick(said)
     if (s := _w(suggest)) is not None and best and s != best[1]:
         others.append({"source": "power_control", "value": s, "why": "not_verified"})
-    now = None if limit.get("auto") else _w(limit.get("watts"))
-    if theirs and not (best and not limit.get("auto") and now == best[1]):
+    now = _w(limit.get("watts"))
+    # with an Auto-TDP the watts move by themselves: its target is what's compared
+    same = best is not None and has and (limit.get("fps") == fps if auto else now == best[1])
+    out = {"now": now if has else None, "own": has, "auto": auto, "fps": fps if auto else None}
+    if has and limit.get("by") != "sweetspot" and not same:
         # what SweetSpot would use is said, and it's the player who changes it
         if best:
             others.insert(0, {"source": best[0], "value": best[1], "why": best[2]})
-        return {"value": now, "auto": bool(limit.get("auto")), "now": now, "source": "player", "why": "own_limit", "confidence": "own",
+        return {**out, "value": now, "fps": limit.get("fps") if auto else None, "source": "player", "why": "own_limit", "confidence": "own",
                 "blocked": "player_limit", "differs": False, "disagree": others}
     if best is None:
-        return {"value": None, "auto": False, "now": now, "source": None, "why": None, "confidence": None, "blocked": "no_recommendation",
-                "differs": None, "disagree": others}
-    return {"value": best[1], "auto": False, "now": now, "source": best[0], "why": best[2],
-            "confidence": "proven" if proven and best[1] == now else CONFIDENCE[best[0]], "blocked": None,
-            "differs": now != best[1] or bool(limit.get("auto")), "disagree": others}
+        return {**out, "value": None, "source": None, "why": None, "confidence": None, "blocked": "no_recommendation", "differs": None,
+                "disagree": others}
+    return {**out, "value": best[1], "source": best[0], "why": best[2],
+            "confidence": "proven" if proven and same else CONFIDENCE[best[0]], "blocked": None,
+            "differs": (not same) if seen else None, "disagree": others}
 
 
 def fingerprint(ctx: dict, parts: dict) -> str:
     """The proposal's identity: what it's for, and what it would leave written. Not what's there now, nor what others say: that
     changing doesn't make it another one."""
-    raw = {"ctx": ctx, "parts": {k: [p.get("value"), p.get("auto"), p.get("blocked")] for k, p in sorted(parts.items())}}
+    raw = {"ctx": ctx, "parts": {k: [p.get("value"), p.get("auto"), p.get("fps"), p.get("blocked")] for k, p in sorted(parts.items())}}
     return hashlib.sha256(json.dumps(raw, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]

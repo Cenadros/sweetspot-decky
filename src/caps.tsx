@@ -11,7 +11,8 @@ export type StateCode =
   | "incomplete" | "analysing" | "no_functions" | "goal_missed" | "improve" | "not_optimized" | "apply_pending"
   | "measure_only" | "measure_pending" | "applied" | "configured" | "optimized";
 export type Line = { code: string; parts?: Part[]; part?: Part; when?: "open" | "close" | "confirm"; reason?: string | null;
-  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null; why?: string; from?: "context" | "before" | "fps" };
+  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null; why?: string; from?: "context" | "before" | "fps";
+  now?: number | null; would?: number | null; watts?: number };
 export type Action = { id: string; parts?: Part[]; secondary?: boolean };
 export type Eval = {
   obs_epoch?: number;
@@ -55,7 +56,9 @@ export function stateLines(e: Eval): string[] {
       out.push([t("caps.line.notApplied", { parts: partList(l.parts) }), ...why, why.length ? t("caps.line.restoreHint") : ""]
         .filter(Boolean).join(" "));
     }
-    else if (l.code === "external" && l.part) out.push(t(("caps.line.external." + l.reason) as any));
+    else if (l.code === "external" && l.part)
+      out.push(t(("caps.line.external." + l.reason) as any) + (l.would != null ? ` ${t("caps.line.would", { w: l.would })}` : ""));
+    else if (l.code === "suggestion") out.push(t("caps.line.suggestion", { w: l.watts ?? "" }));
     else if (l.code === "pending" && l.part === "graphics") out.push(t("caps.line.gfxPending"));
     else if (l.code === "read_only" && l.part === "graphics") out.push(t(l.reason === "manual" ? "caps.line.gfxManual" : "caps.line.gfxToLearn"));
     else if (l.code === "already_matched") out.push(t("caps.line.alreadyMatched"));
@@ -80,7 +83,7 @@ export function optimizeLabel(e: Eval): string | null {
 
 function word(part: string, c: Cap): string {
   if (c.status === "read_only") return t(c.reason === "manual" ? "caps.st.manual" : "caps.st.toLearn");
-  if (c.status === "external") return t(c.reason === "player_owns" ? "caps.st.yours" : "caps.st.otherPlugin");
+  if (c.status === "external") return t(c.reason === "player_owns" || c.reason === "has_limit" ? "caps.st.yours" : "caps.st.otherPlugin");
   if (c.status === "unknown") return t(part === "measure" ? "caps.st.afterPlaying" : "caps.st.checking");
   return t(("caps.st." + c.status) as any);
 }

@@ -41,7 +41,8 @@ import {
   nativeWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
-import { LabResult, readFps } from "./lab";
+import { readFps } from "./lab";
+import { liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome } from "./fpscap";
@@ -175,7 +176,7 @@ const setPanelState = callable<[appid: number, state: PanelState], boolean>("set
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
 // Values, never conclusions: the backend compares them and stamps them with the goal and FPS target they belong to
 type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null;
-  recommended?: number | null; current?: number | null; own?: boolean; auto?: boolean } };
+  current?: number | null; own?: boolean; auto?: boolean; fps?: number | null; suggest?: number | null } };
 const gameStateCall = callable<[appid: number, obs: Obs], Eval | null>("game_state");
 // What the panel applied itself (power and FPS limits): a failure stays shown until that part is applied
 const recordApply = callable<[appid: number, results: Record<string, { ok: boolean; reason?: string }>], boolean>("record_apply");
@@ -212,7 +213,6 @@ type Battery = {
   measured: Record<string, { w: number; min: number }>;
 };
 const getBattery = callable<[appid: number], Battery>("get_battery");
-const getLab = callable<[appid: number], Record<string, LabResult>>("get_lab");
 type SesAgg = { min: number; n: number; fps: number; low: number; w: number };
 type HistItem = {
   kind: "ses" | "crash";
@@ -291,7 +291,7 @@ function fmtHours(h: number): string {
   return hh ? `${hh} h${mm ? ` ${mm} min` : ""}` : `${mm} min`;
 }
 
-type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean; undecided?: boolean };
+type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean; undecided?: boolean; for?: Partial<O.Asked> };
 const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending");
 const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
@@ -300,7 +300,8 @@ const setTdpPending = callable<[appid: number, key: string | null, watts: number
 const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
 const tdpPendingTried = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_tried");
 /** What the player accepted is still what's recommended (another screen or charger may change it with nobody choosing). */
-const askedStands = callable<[appid: number, asked: O.Asked], boolean>("asked_stands");
+const panelLeft = callable<[appid: number, limits: { watts: number; fps: number | null }[]], boolean>("panel_left");
+const askedStands = callable<[appid: number, asked: Partial<O.Asked>, live: ReturnType<typeof liveLimit> | null], boolean>("asked_stands");
 const tdpPendingDone = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_done");
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
 const listCustomTools = callable<[], string[]>("list_custom_tools");
@@ -466,7 +467,6 @@ function Content() {
   const [pdcPending, setPdcPending] = useState<TdpPending | null>(null);
   const [measured, setMeasured] = useState<PdcMeasured | null>(null);
   const [battery, setBattery] = useState<Battery | null>(null);
-  const [lab, setLab] = useState<Record<string, LabResult>>({});
   const [ses, setSes] = useState<Sessions | null>(null);
   const [crashes, setCrashes] = useState<Crashes | null>(null);
   const [tab, setTabState] = useState<TabKey>(lastTab);
@@ -474,7 +474,6 @@ function Content() {
     lastTab = t;
     setTabState(t);
   };
-  const [autoMode, setAutoMode] = useState<boolean | null>(null);
   const [dev, setDev] = useState<Device | null>(deviceCache);
   useEffect(() => {
     if (deviceCache) return;
@@ -499,10 +498,9 @@ function Content() {
 
   const reloadPdc = async (id: number) => {
     const [t, pend, toks] = await Promise.all([pdcTdp(id), getTdpPending().catch(() => ({})), pdcLaunchTokens(id)]);
-    const [m, b, l, se, cr] = await Promise.all([
+    const [m, b, se, cr] = await Promise.all([
       t ? pdcMeasured(id, t.min) : Promise.resolve(null),
       getBattery(id).catch(() => null),
-      getLab(id).catch(() => ({})),
       getSessions(id).catch(() => null),
       getCrashes(id).catch(() => null),
     ]);
@@ -513,7 +511,6 @@ function Content() {
     setPdcTokens(toks);
     setMeasured(m);
     setBattery(b);
-    setLab(l as any);
     setSes((prev) => (se && !se.group && prev?.group ? { ...se, group: prev.group } : se));
     setCrashes(cr);
   };
@@ -578,14 +575,12 @@ function Content() {
       setInfo(null);
       setNUnknown(0);
       setTdpDraft(null);
-      setAutoMode(null);
       setUserPicked(false); // the profile choice belonged to the previous game
       // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
       setPdc(null);
       setPdcLoaded(null);
       setPdcPending(null);
       setMeasured(null);
-      setLab({});
       setSes(null);
       setCrashes(null);
     }
@@ -619,7 +614,6 @@ function Content() {
   const pr = p?.presets?.[preset];
   // The game's FPS target: the player's number, or with Automatic FPS the priority's
   const fpsUser: number | null = (info as any).fps_target ?? null;
-  const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
   const recFps = O.fpsTarget(fpsUser, dev ? goalFps(preset, dev) : null, preset, ev && { goal: (ev as any).goal, fps: (ev as any).config?.fps_limit?.recommended });
   Object.assign(onScreen, { appid, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
@@ -634,37 +628,9 @@ function Content() {
   ].filter((x) => x.trim());
   const launchOk = launchMerge.contains(details.launch, recLaunch);
 
-  // Lab result valid for each profile's current target
-  const labFor = (k: PresetKey) => {
-    const l = lab[k];
-    return l && l.target === fpsFor(k) ? l : undefined;
-  };
-  // Recommended TDP: the one the lab measured; otherwise the profile's (or less if Panel saw it has power to spare)
-  const tdpMeasuredApplies =
-    !!measured?.suggest && !!pr?.tdp_w && measured.suggest < pr.tdp_w && (preset === "bateria" || preset === "equilibrado");
-  // Your Panel TDP, measured while playing with this profile: it is respected (only lowered if Panel saw power to spare).
-  // Not while different watts chosen here wait for the game to open: Panel's are then the old ones, not the player's
-  // choice (pending equal to Panel's, as when a lab try is undone before its first step, still counts as theirs).
-  const lastK = info?.last_applied?.preset;
-  const pendOther = !!pdcPending && (!!pdcPending.fps || pdcPending.watts !== pdc?.watts);
-  const keepMine =
-    !labFor(preset)?.best && !pendOther && !!pdc?.own && !pdc.auto && measured?.pl1 === pdc.watts &&
-    (!lastK || lastK === preset);
-  const recTdp: number | null = pr?.tdp_tuned && pr.tdp_w ? pr.tdp_w : // learned from sessions: newer than the lab
-    labFor(preset)?.best ??
-    (keepMine ? measured!.suggest ?? pdc!.watts : pr?.tdp_w ? (tdpMeasuredApplies ? measured!.suggest! : pr.tdp_w) : null);
-
-  const useAuto = !pdc?.native && (autoMode ?? !!pdc?.auto);
-  const tdpOk =
-    !pdc ||
-    !recTdp ||
-    (pdcPending && !(pdcPending.tried && pdc.running) // tried with the game open: what's in force counts
-      ? pdcPending.watts === recTdp && (useAuto ? pdcPending.fps === recFps : !pdcPending.fps)
-      : pdc.own && (useAuto ? pdc.auto && pdc.targetFps === recFps : !pdc.auto && pdc.watts === recTdp));
-  const tdpTodo = !!pdc && pdc.writable && !!recTdp && !tdpOk && (!useAuto || !!recFps);
-
-  const curW = pdcPending?.watts ?? (pdc?.own ? pdc.watts : null);
-
+  // The power limit: decided by the backend (one proposal), shown and written from here on as it comes (src/power.ts)
+  const power = powerView(((ev as any)?.proposal ?? (info as any).proposal)?.[preset]?.parts.power, pdc, pdcPending);
+  const { rec: recTdp, auto: useAuto, now: curW, todo: tdpTodo } = power;
 
   // Applies a profile's graphics (if the game is closed) and TDP in one step
   // The game's FPS limit = its target (null removes it)
@@ -692,14 +658,15 @@ function Content() {
   // still: the game's page may have changed (the order is still for its own game), but not its priority or FPS target
   const still = (goal: PresetKey, fps: number | null) => () =>
     onScreen.appid !== appid || (onScreen.preset === goal && onScreen.fps === fps && !onScreen.draft);
-  const powerDeps = (asked: O.Asked, on: () => boolean): O.PowerDeps => {
+  // claim: what's written becomes SweetSpot's. Not when the player only moves the target of an Auto-TDP of theirs
+  const powerDeps = (asked: O.Asked, on: () => boolean, claim = true): O.PowerDeps => {
     let native = false; // whose it was written to: read back from the same, never from whoever is there afterwards
     return {
     write: async (id, w, fps) => {
       const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
       if (!now) return false;
-      if (asked.w !== undefined) {
-        const stands = await O.within(askedStands(id, asked), null).catch(() => null);
+      if (asked.w !== undefined || asked.over) {
+        const stands = await O.within(askedStands(id, asked, now.native ? null : liveLimit(now)), null).catch(() => null);
         if (stands !== true) return stands === false ? "changed" : "unsent"; // not known isn't "yes"
       }
       native = !!now.native;
@@ -711,7 +678,7 @@ function Content() {
         // its turn may have taken a while to come: what the player left since isn't written
         const live = () => turn() && on();
         if (!live()) return false;
-        return native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w, live) : await pdcWriteTdp(now.key, w, live);
+        return native ? !fps && (await nativeWriteTdp(id, w, asked)) : writePanel(id, now.key, w, fps, live, claim);
       });
       if (took !== true) return took;
       return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
@@ -740,7 +707,7 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
-    const asked: O.Asked = { goal: preset, target: recFps, w: info.tune?.[preset]?.watts ?? null };
+    const asked: O.Asked = { goal: preset, target: recFps, w: recTdp };
     try {
       const rs = await O.runOptimize({
         setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked, still(preset, recFps)), still: still(preset, recFps),
@@ -748,7 +715,7 @@ function Content() {
       }, {
         appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
         graphics: !!info.can_apply_graphics && nChanged > 0,
-        power: tdpTodo && recTdp ? { watts: recTdp, fps: useAuto ? recFps : null } : null,
+        power: powerOrder(power),
         fps: capOk ? recFps : null,
       });
       sayResult(rs, appName(appid));
@@ -799,7 +766,7 @@ function Content() {
       const asked: O.Asked = { goal: preset, target: fps };
       // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
       const on = () => onScreen.appid !== appid || (onScreen.preset === preset && fpsSeq.current === seq);
-      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(asked, on), appid, pdc.watts, fps));
+      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(power.theirs ? { ...asked, over: liveLimit(pdc) } : asked, on, !power.theirs), appid, pdc.watts, fps));
       if (capOk) {
         const o = await doFpsCap(fps, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
         if (o === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });
@@ -1088,7 +1055,8 @@ function Content() {
           ? { backend: null }
           : { backend: pdc.native ? pdc.backend ?? "helper" : "panel", writable: pdc.writable,
               owner: !pdc.native && !pdc.writable ? "panel" : null,
-              recommended: recTdp ?? null, current: pdc.watts ?? null, own: !!pdc.own, auto: !!pdc.auto } }),
+              current: pdc.watts ?? null, own: !!pdc.own, auto: !!pdc.auto, fps: pdc.auto ? pdc.targetFps : null,
+              suggest: measured?.suggest ?? null } }),
   };
   // sent again when the backend's epoch moves: what the panel saw before is old (the power limit may have changed)
   const epoch = ev?.obs_epoch ?? 0;
@@ -1375,7 +1343,7 @@ function Content() {
               <span>{t("diff.now")}</span>
               <span>{t("v8.col.optimal")}</span>
             </div>
-            {recTdp != null && (
+            {(recTdp != null || power.theirs) && (
               <div className={"aa-diff" + (pdc && !tdpTodo ? " aa-ok" : " aa-chg")}>
                 <span className="aa-diff-k">
                   {pdc && !tdpTodo ? <FaCheck size={11} className="aa-ico" /> : <span className="aa-ico aa-ico-bad" />}
@@ -1383,7 +1351,7 @@ function Content() {
                 </span>
                 <span className="aa-diff-now">{curW != null ? `${curW} W` : "—"}</span>
                 <span className="aa-diff-new">
-                  {useAuto && recFps ? `Auto · ${recFps} FPS` : `${recTdp} W`}
+                  {power.theirs ? t("caps.st.yours") : useAuto ? `Auto · ${power.fps} FPS` : `${recTdp} W`}
                   {pr?.tdp_new && tdpTodo && <span className="aa-later"> · {t("v8.new")}</span>}
                 </span>
               </div>
@@ -1407,7 +1375,7 @@ function Content() {
                   : t("energy.noPdc", { w: recTdp })}
               </div>
             )}
-            {recTdp == null && <div className="aa-note">{t("v8.power.unknown")}</div>}
+            {recTdp == null && !power.theirs && <div className="aa-note">{t("v8.power.unknown")}</div>}
           </div>
 
           {ev?.state.actions.some((a) => a.id === "recheck") && (
@@ -2797,19 +2765,38 @@ const CSS = UPDATE_CSS + `
 .aa-foot{font-size:10.5px;color:#8b929a;text-align:center;padding:0 4px}
 `;
 
-const pushing = O.once(); // a game's, one at a time
-const pushPendingTdp = (appid: number) => pushing(appid, () => pushTdp(appid));
+/** A game's, one at a time: asked for again while it runs (it's known at last where it's played), it runs once more. */
+const pushPendingTdp = O.oneMore((appid: number) => pushTdp(appid));
+/** Power Control's limit for a game, noted as SweetSpot's before it's written: unnoted, it would look like the player's from then on.
+ * What Power Control made of it (25 of 30 W, unplugged) is noted too. */
+async function writePanel(id: number, key: string, w: number, fps: number | null, live: () => boolean, claim = true): Promise<boolean | "unknown"> {
+  const note = (l: { watts: number; fps: number | null }[]) => O.within(panelLeft(id, l), false).catch(() => false);
+  if (claim && (await note([{ watts: w, fps }])) !== true) return false;
+  if (!live()) return false;
+  const took = fps ? await pdcWriteAuto(key, fps, w, live) : await pdcWriteTdp(key, w, live);
+  if (claim && took) {
+    const h = await O.within(pdcTdp(id), null).catch(() => null);
+    if (h && !h.native && h.own && (h.auto ? h.targetFps !== fps : fps != null || h.watts !== w))
+      await note([{ watts: w, fps }, { watts: h.watts, fps: h.auto ? h.targetFps : null }]);
+  }
+  return took;
+}
 async function pushTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const r = await O.pushWaiting({
     waiting: async (id) => { // (one accepted for another priority isn't there)
       const w = (await getTdpPending())[String(id)] ?? null;
       if (w?.undecided) throw new Error("the screen or the charger can't be read"); // asked again: not nothing, nor to be written
-      return w;
+      if (!w) return null;
+      const now = await pdcTdp(id);
+      if (!now || now.native) throw new Error("Power Control doesn't answer");
+      if (await askedStands(id, w.for ?? {}, liveLimit(now))) return w;
+      await tdpPendingDone(id, w); // the player set a limit of their own since: theirs stays, and this is over
+      return null;
     },
     here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
-    write: (w, live) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts, live) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts, live)),
+    write: (w, live) => writePanel(appid, pdcKey(appid) || w.key, w.watts, w.fps ?? null, live, !(w.for as Partial<O.Asked> | undefined)?.over),
     read: async (id) => {
       const now = await pdcTdp(id);
       return !now || now.native ? null : now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };

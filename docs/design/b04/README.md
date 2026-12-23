@@ -1,78 +1,56 @@
-# Block 04 · One proposal to show, apply and check: technical design
+# Block 04 · One proposal to show, apply and check
 
-**Status: step 1 started.** `recommendation.power()` exists with its tests; nothing reads it yet, and no screen changes. What
-today's code decides is pinned by
-`tests/frontend/recommendation-today.test.ts`, that runs the panel's own expressions.
+**Built in simulation. Not run on a device.** No new screen; the new texts are below.
 
-## Today: the watts are decided twice
+## Who decides
 
-| Who | From what | Where |
+`py_modules/advisor/recommendation.py`, pure, from what `main.py` (`_propose`, `_power_part`) brings. The panel sends what only it
+sees (Power Control's limit, its Auto-TDP and its suggestion) and shows and writes what comes back (`src/power.ts`). It used to
+decide the watts on its own, so the backend had nothing to compare when it hadn't been opened.
+
+First that has something to say:
+
+| Source | What | |
 |---|---|---|
-| Backend | the profile's watts for the goal, scaled to the FPS target, then what was learned or estimated here (block 03) | `_load_profile`, `_apply_tune` |
-| Panel | the backend's if learned; else the old lab's best; else Power Control's own limit if it was measured with it; else the lower of the profile's and Power Control's suggestion | `labFor`, `keepMine`, `recTdp` in `src/index.tsx` |
+| `player` | a limit of theirs in Power Control or on Steam's slider | never written over |
+| `local` | learned as it's played now | |
+| `estimate` | learned elsewhere or before block 03, and the old lab at its own FPS target | |
+| `profile` | the game's profile or the goal's own | |
 
-The backend learns the panel's answer only as an observation (`obs.power.recommended`), so:
+Power Control's suggestion of fewer watts never decides: it's margin nobody verified. It's told, and not applied.
 
-1. With the panel never opened, the state, the label and the list have no recommended watts to compare.
-2. The optimal table and the profile's watts may differ from what Optimize writes.
-3. An old lab result (`lab.json`) wins over the profile with only its FPS target checked: it doesn't say its screen, resolution
-   nor charger, that block 03 asks of everything else.
-4. Power Control's suggestion lowers the watts for Battery and Balanced, with no session of SweetSpot's behind: it spends
-   margin nobody verified. Block 03 doesn't let learning do that.
+`{"id", "ctx", "parts": {"graphics", "power", "fps_limit"}}`: `id` is where it's for and what it would leave written.
 
-## The function
+## Whose the limit in Power Control is
 
-`py_modules/advisor/recommendation.py`, pure (no files, no console):
+Nothing there says who set it. SweetSpot notes what it's about to leave (`panel_left`), before writing, and what Power Control
+made of it (25 of 30 W). It's SweetSpot's only while it's still one of those. **Any other is the player's, one from before this
+was noted too**: those games stop being offered a power change until that limit is taken off in Power Control. If it can't be
+noted, it isn't written.
 
-```
-propose(ctx, caps, now, prefs, evidence) -> {
-  "id":     fingerprint of everything below (replaces _proposal and "w"),
-  "ctx":    goal, exact FPS, screen, resolution, charger, version,
-  "parts":  {"graphics" | "power" | "fps_limit": {"value", "now", "differs", "source", "why", "confidence",
-                                                   "blocked": why not | None, "needs": "close" | "open" | None}},
-  "disagree": [{"part", "source", "value"}]   what other sources said, and lost
-}
-```
+An Auto-TDP is kept as one: everybody's becomes one of the game's own at its FPS target; the player's isn't touched, but for "Lower
+to N FPS", when they ask to move it, and it goes on being theirs.
 
-- `evidence`: what was learned here (`_tune_get`, with "inherited"), what's proven (`proofs.like`), the old lab, Power
-  Control's measurement. The panel only sends what it alone sees (Power Control's limit, its Auto-TDP, its suggestion).
-- `source`, first that has a value: `player` (own values, captures) · `local` (learned here) · `estimate` (block 03) ·
-  `profile` · `device`. Another plugin's or the player's limit isn't written over: it's `blocked`, and shown.
-- `confidence`: `proven` (verified as it's played now) · `learned` · `estimated` · `reference`.
+## One look
 
-## Steps, each on its own
+The screen and the charger are read once for each evaluation (`_one_look`) and once for each check of a write; the profile written is
+the one that was checked with that look. So two readings that disagree never make a third place up, and a failed one never
+proves a change: with anything unread it waits (`context_unknown`).
 
-1. **Side by side, read only**: the backend computes it and compares it with the panel's answer (`obs`). Differences go to
-   the log, with no game names. Nothing is shown nor written from it.
-2. The table, the preview, the operation and the check after it all take their values from `parts`.
-3. `id` replaces `seen`, `target` and `w` in what's accepted (`O.Asked`), so there's one way to be out of date.
-4. `recTdp`, `labFor` and `keepMine` go.
+## Texts (same places as today)
 
-`main.py` keeps its Decky methods and their answers all along. Moving sessions and storage out of it, and splitting the panel,
-come after, without mixing them with a change of what's recommended.
+| Where | Text |
+|---|---|
+| The game's state, its own limit in Power Control | "This game already has its own power limit in Panel de Control: I leave it alone." |
+| The same, and for Steam's slider | "I'd use {w} W: remove yours if you want me to set it." |
+| Power Control suggests less | "Panel de Control thinks {w} W could be enough. It isn't checked, so I don't apply it." |
+| Power row, "Optimal" | "your setting", when it's the player's (an existing text) |
 
-## Decided by the owner (23 December 2026)
+## Proposed, not built
 
-1. **The old lab's results are only an estimate**, at their own FPS target.
-2. **Power Control's suggestion to lower the watts only informs**: it's margin nobody verified, so it isn't applied.
-3. **The player's own limit is always respected**, measured or not.
+A button to hand that limit over to SweetSpot, for the games from before. It needs its screen drawn and approved first.
 
-## What the third one needs, and isn't there yet
+## Not in this block
 
-A limit in Power Control's profile of the game may be the player's or the one SweetSpot left with an earlier Optimize, and
-nothing says which. Taken as the player's, SweetSpot would never improve its own; taken as SweetSpot's, it would write over the
-player's. So:
-
-- SweetSpot notes what it left there once it's read back (`{"watts", "fps"}`, per game), and it's its own only while that's what
-  Power Control still holds. Any other value is the player's from then on.
-- **One from before that note is the player's**: nobody's limit is written over on a guess. Those games stop being offered a
-  power change until the player removes that limit or asks SweetSpot to take it over.
-- That way of handing it over is a new thing on screen: **a proposal to be drawn and approved, not built**. Until then, removing
-  it in Power Control does it. With the limit equal to what's recommended there's nothing to hand over.
-
-## Tests
-
-- `tests/recommendation_cases.json`: made-up cases with what each source says and what should win. Now it pins the panel's
-  answers of today ("today"); "proposed" is what this design would answer, to be confirmed with the decisions above.
-- To add with step 1: the same cases through `propose()`; without Power Control, with it fixed and with Auto-TDP; each value
-  shown is the one written or says why not; the proposal changing between accepting and writing.
+Moving sessions and storage out of `main.py`, and splitting the panel: apart, so they aren't mixed with a change of what's
+recommended.

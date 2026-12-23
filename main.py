@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, performance, proofs, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -2307,7 +2307,7 @@ def _where_now(appid: int) -> dict:
         size = _size_set(appid)
     except Exception as e:  # noqa: BLE001
         decky.logger.info(f"Resolution of {appid}: {e}")
-    return {"device": device.detect()["id"], "screen": _screen_now(), "size": size}
+    return {"device": device.detect()["id"], "screen": _here()["screen"], "size": size}
 
 
 def _situation() -> str:
@@ -3522,12 +3522,35 @@ def _plugged_now(b: dict | None = None) -> bool | None:
     return sensors.plugged((b or _battery())["status"])
 
 
+_HERE = contextvars.ContextVar("sweetspot_here", default=None)  # the look everything in an evaluation or a write goes by
+
+
+def _here() -> dict:
+    """{"screen", "plugged"}: where it's being played. Inside _one_look, always the same answer."""
+    return _HERE.get() or {"screen": _screen_now(), "plugged": _plugged_now()}
+
+
+@contextlib.contextmanager
+def _one_look(at: dict | None = None):
+    """All that's worked out inside goes by one single look at the screen and the charger: two readings in between may not say the
+    same, and a proposal put together from both would be nobody's. at: a look taken before. Inside another, that one's kept."""
+    if at is None and _HERE.get():
+        yield _HERE.get()
+        return
+    at = at or {"screen": _screen_now(), "plugged": _plugged_now()}
+    token = _HERE.set(at)
+    try:
+        yield at
+    finally:
+        _HERE.reset(token)
+
+
 CONTEXT_WAIT = 20  # seconds a queued write waits for the screen and the charger to be readable
 
 
 def _context_known() -> bool:
     """The screen and the charger can be told now. If not, what's recommended here is only a guess of where "here" is."""
-    return _screen_now() is not None and _plugged_now() is not None
+    return None not in _here().values()
 
 
 def _tune_ctx(appid: int, goal: str, data: dict | None = None) -> list:
@@ -3539,7 +3562,8 @@ def _tune_ctx(appid: int, goal: str, data: dict | None = None) -> list:
         size = _size_set(appid, data.get("capture"), ((data.get("presets") or {}).get(goal) or {}).get("files"))
     except Exception as e:  # noqa: BLE001
         decky.logger.info(f"Resolution of {appid}: {e}")
-    return [_screen_now(), size, _plugged_now()]
+    at = _here()
+    return [at["screen"], size, at["plugged"]]
 
 
 def _tune_key(goal: str, fps: int, ctx: list) -> str:
@@ -3680,6 +3704,7 @@ def _apply_tune(appid: int, data: dict):
             continue
         new = set(gt.get("new") or [])
         if gt.get("watts"):
+            pr["tdp_profile"] = pr.get("tdp_w")  # what it said before anything was learned
             pr["tdp_w"], pr["tdp_tuned"], pr["tdp_new"] = gt["watts"], True, "watts" in new
             pr["tdp_estimate"] = gt.get("inherited")
         g = gt.get("gfx") or {}
@@ -3804,20 +3829,62 @@ def _accepted_for(appid: int) -> dict:
     return {"goal": goal, "target": _game_fps(appid, goal) if goal else last.get("fps_target")}
 
 
-def _learned_watts(appid: int, goal: str) -> int | None:
-    """The watts learned (or estimated from what was) for a goal as it would be played now. None: the profile's own."""
+def _panel_limit(appid: int, look: dict | None) -> dict | None:
+    """Power Control's own limit for a game as power() takes it, and whose it is: SweetSpot's only while it's still what SweetSpot
+    left there (panel_left). Any other, one from before that was noted too, is the player's."""
+    if not look or not look.get("own"):
+        return None
+    auto, fps = bool(look.get("auto")), look.get("fps") if look.get("auto") else None
+    left = (_get_last(appid) or {}).get("panel_left") or []
+    ours = any((x.get("fps") == fps if auto else x.get("fps") is None and x.get("watts") == look.get("current")) for x in left if isinstance(x, dict))
+    return {"watts": look.get("current"), "auto": auto, "fps": fps, "by": "sweetspot" if ours else None}
+
+
+def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | None = None, profile: dict | None = None,
+                live: dict | None = None, proven: bool = False) -> dict:
+    """The proposal for the power limit (advisor/recommendation.py), from what each source says now. pobs: the panel's last look,
+    while it holds; live: one taken right now ({"own", "current", "auto", "fps"})."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    last = _get_last(appid) or {}
+    profile = profile if profile is not None else _load_profile(appid) or {}
+    pr = (profile.get("presets") or {}).get(goal) or {}
     try:
-        return _tune_get(appid, goal).get("watts") if goal in PRESETS else None
+        lab = (json.loads(LAB_FILE.read_text()).get(str(appid)) or {}).get(goal)
+    except (OSError, ValueError, AttributeError):
+        lab = None
+    tune = {"watts": pr.get("tdp_w"), "inherited": pr.get("tdp_estimate")} if pr.get("tdp_tuned") else None
+    limit, auto, seen, suggest = None, False, True, None
+    if _panel_active():
+        if live is None:
+            pobs = pobs if pobs is not None else _obs_valid(last.get("obs") or {}, backend, _obs_ctx(last)).get("power") or {}
+        look = live if live is not None else pobs
+        seen = "own" in look
+        limit, auto, suggest = _panel_limit(appid, look), bool(look.get("auto")), (look or {}).get("suggest")
+    else:
+        st, saved = last.get("steam") or {}, _native_get().get(str(appid))
+        if (last.get("steam_player") or {}).get("watts") and st.get("watts"):
+            limit = {"watts": st["watts"], "by": "player"}  # moved on Steam's own slider
+        elif w := _steam_or_saved(appid, backend or ("steamos-manager" if "steam" in last or "steam_pending" in last else "helper")):
+            limit = {"watts": w, "by": "sweetspot"}  # (SweetSpot only knows of the ones it asked for)
+    return recommendation.power(_game_fps(appid, goal), pr.get("tdp_profile", pr.get("tdp_w")), tune, lab if isinstance(lab, dict) else None,
+                                limit, suggest, proven, auto, seen)
+
+
+def _proposed_watts(appid: int, goal: str, live: dict | None = None) -> int | float | None:
+    """The watts proposed for a goal as it would be played now; None: none, or the limit is the player's."""
+    try:
+        p = _power_part(appid, goal, live=live) if goal in PRESETS else {}
+        return None if p.get("blocked") else p.get("value")
     except Exception as e:  # noqa: BLE001
-        decky.logger.error(f"Learned watts of {appid}: {e}")
+        decky.logger.error(f"Watts for {appid}: {e}")
         return None
 
 
 def _accepted_watts(appid: int) -> dict:
-    """_accepted_for, and the learned watts it was accepted with: docked, unplugged or after another session they may be
-    others, and then what waits isn't today's proposal."""
+    """_accepted_for, and the watts proposed then: docked, unplugged, after another session or with a limit of the player's since,
+    they may be others, and then what waits isn't today's proposal."""
     a = _accepted_for(appid)
-    return {**a, "w": _learned_watts(appid, a["goal"])}
+    return {**a, "w": _proposed_watts(appid, a["goal"])}
 
 
 def _queue_id(last: dict | None):
@@ -3844,21 +3911,14 @@ def _moved_on(appid: int, asked: dict | None) -> bool:
     """The player chose another priority or FPS target after pressing, before this part's turn came."""
     now = _accepted_for(appid)
     return bool(asked) and (asked.get("goal") != now["goal"] or asked.get("target") not in (None, now["target"])
-                            or "w" in asked and asked["w"] != _learned_watts(appid, asked.get("goal")))
+                            or "w" in asked and asked["w"] != _proposed_watts(appid, asked.get("goal")))
 
 
 def _obsolete(appid: int, asked: dict | None) -> bool:
     """A change still to be written was accepted for another priority or FPS target than the game's now: not what the
     player wants any more, unless they go back to it before it's written. Without a note (an earlier version's): no."""
     return bool(asked) and ({k: asked.get(k) for k in ("goal", "target")} != _accepted_for(appid)
-                            or "w" in asked and asked["w"] != _learned_watts(appid, asked.get("goal")))
-
-
-def _power_wanted(appid: int) -> int | None:
-    """The watts recommended for the game as it's set up now, by the panel's last look while it holds. None: not known."""
-    last = _get_last(appid) or {}
-    pw = (last.get("obs") or {}).get("power") or {}
-    return pw.get("recommended") if pw.get("ctx") == _obs_ctx(appid, _game_goal(appid), last) else None
+                            or "w" in asked and asked["w"] != _proposed_watts(appid, asked.get("goal")))
 
 
 def _limit_obsolete(appid: int, part: str, asked: dict | None, value, fps=None) -> bool:
@@ -3869,7 +3929,7 @@ def _limit_obsolete(appid: int, part: str, asked: dict | None, value, fps=None) 
     target = _game_fps(appid, _game_goal(appid))
     if part == "fps":
         return int(value) != target
-    return int(value) not in (_power_wanted(appid), _learned_watts(appid, _game_goal(appid))) or fps is not None and int(fps) != target
+    return value != _proposed_watts(appid, _game_goal(appid)) or fps is not None and int(fps) != target
 
 
 def _undecided(appid: int, asked: dict | None, value, fps=None) -> bool:
@@ -3995,7 +4055,7 @@ def _power_now(appid: int, backend: str | None) -> dict:
         # only an observation still valid (U1's contract: same goal, FPS target and epoch, Panel de Control on);
         # an old one says nothing about the limit or Auto-TDP now
         goal = _game_goal(appid)
-        pw = (_obs_valid(last.get("obs") or {}, backend, _obs_ctx(appid, goal, last)).get("power") or {})
+        pw = (_obs_valid(last.get("obs") or {}, backend, _obs_ctx(last)).get("power") or {})
         if pw.get("backend") != "panel" or pw.get("current") is None:
             return {"source": "panel", "limit": None, "auto": None, "pending": False}
         return {"source": "panel", "limit": pw.get("current"), "auto": pw.get("auto"), "pending": False}
@@ -4067,14 +4127,13 @@ def _file_session(appid: int, rec: dict):
             decky.logger.error(f"Evidence of {appid}: {err}")
 
 
-OBS_VALUES = ("recommended", "current", "own", "auto")  # what the panel saw of the power limit's values
+OBS_VALUES = ("current", "own", "auto", "fps", "suggest")  # what the panel saw of Power Control's limit: it recommends nothing
 
 
 def _obs_valid(obs: dict, backend: str | None, ctx: dict) -> dict:
     """The panel's last power observation, while it still describes this console and this game's setup: dropped when
     Panel de Control was turned on or off or the console's power backend changed (then the backend's own reading is
-    used); its values (recommended, current watts) also when the goal, the FPS target or anything they depend on
-    changed since (ctx: goal, fps, epoch), so an old comparison is never reused as today's."""
+    used); its values also once the limit may have been changed since (ctx: epoch), so an old one is never taken for today's."""
     pw = obs.get("power")
     if not isinstance(pw, dict) or "backend" not in pw:
         return {}
@@ -4087,9 +4146,8 @@ def _obs_valid(obs: dict, backend: str | None, ctx: dict) -> dict:
     return {"power": pw}
 
 
-def _obs_ctx(appid: int, goal: str, last: dict, tune: dict | None = None) -> dict:
-    w = _learned_watts(appid, goal) if tune is None else tune.get("watts")  # (another on this screen or charger: what the panel saw recommended isn't today's)
-    return {"goal": goal, "fps": _game_fps(appid, goal), "epoch": int(last.get("obs_epoch") or 0), **({"w": w} if w else {})}
+def _obs_ctx(last: dict) -> dict:
+    return {"epoch": int(last.get("obs_epoch") or 0)}
 
 
 def _fps_config(appid: int, last: dict, rec: int, running: bool) -> dict:
@@ -4117,35 +4175,29 @@ def _fps_config(appid: int, last: dict, rec: int, running: bool) -> dict:
     return out  # no limit of SweetSpot's: the recommended one isn't set
 
 
-def _power_config(appid: int, pobs: dict, backend: str | None, running: bool) -> dict | None:
-    """The power limit against the recommended watts. The panel sees the recommendation (from Panel de Control's and
-    the lab's measurements in U1) and, with Panel de Control, the limit it holds; with SweetSpot's own backends the
-    limit is read here. A limit saved for the game's launch is waiting."""
-    if "recommended" not in pobs:
-        return None  # nothing observed for this setup: not compared
-    rec = pobs.get("recommended")
-    if rec is None:
-        return {"no_recommendation": True}  # no watts known for this goal yet: nothing to compare
-    b = pobs.get("backend")
-    out = {"recommended": rec}
+def _power_config(appid: int, part: dict, b: str | None, running: bool) -> dict:
+    """The power limit against what's proposed (part: _power_part). b: who sets it. A limit saved for the game's launch is
+    waiting."""
+    rec = part.get("value")
+    if part.get("blocked") or rec is None:
+        return {"no_recommendation": True}  # no watts known for this goal yet, or it's the player's: nothing to compare
+    out = {"recommended": rec, **({"fps": part["fps"]} if part.get("auto") else {})}
     if b == "panel":
-        pend = None
         try:
             allp = json.loads(PDC_PENDING.read_text())
             pend = allp.get(str(appid)) if isinstance(allp, dict) else None
         except (OSError, ValueError):
-            pass
+            pend = None
         if pend is not None and (not isinstance(pend, dict) or _limit_obsolete(appid, "watts", pend.get("for"), pend.get("watts"), pend.get("fps"))):
             pend = None
         if pend:
-            if pend.get("watts") is not None and int(pend["watts"]) == int(rec):
+            if pend.get("watts") == rec and (pend.get("fps") or None) == part.get("fps"):
                 if not (running and pend.get("tried")):  # tried in this session and not in force: it can be asked for again
                     out["wait"] = "open"  # Panel de Control saves it when the game starts
             return {**out, "matches": False, "applied": False}
-        cur = pobs.get("current")
-        out["current"] = cur
-        out["matches"] = None if cur is None else int(cur) == int(rec)
-        out["applied"] = bool(out["matches"] and pobs.get("own"))
+        out["current"] = part.get("now")
+        out["matches"] = None if part.get("differs") is None else not part["differs"]
+        out["applied"] = bool(out["matches"] and part.get("own"))
         return out
     saved = _native_get().get(str(appid))
     last = _get_last(appid) or {}
@@ -4163,12 +4215,30 @@ def _power_config(appid: int, pobs: dict, backend: str | None, running: bool) ->
         return {**out, "current": None, "matches": False, "applied": False}
     cur = _steam_or_saved(appid, b)
     out["current"] = cur
-    out["matches"] = cur is not None and int(cur) == int(rec)
+    out["matches"] = cur is not None and cur == rec
     out["applied"] = bool(out["matches"] and saved and not (last.get("steam_player") or {}).get("watts"))
     return out
 
 
+def _propose(appid: int, goal: str, backend: str | None = None, pobs: dict | None = None, profile: dict | None = None) -> dict:
+    """The one proposal for a goal (plan block 04): what's shown, what Optimize writes and what's compared afterwards. "id" is what
+    it would leave written and where it's for: another one, and it has to be looked at again."""
+    with _one_look():
+        profile = profile if profile is not None else _load_profile(appid) or {}
+        fps = _game_fps(appid, goal)
+        parts = {"power": _power_part(appid, goal, backend, pobs, profile), "graphics": {"value": _proposal(profile, goal)},
+                 "fps_limit": {"value": fps}}
+        ctx = [goal, fps, *_tune_ctx(appid, goal, profile), _version_now(appid)]
+        return {"id": recommendation.fingerprint(ctx, parts), "ctx": ctx, "parts": parts}
+
+
 def _game_eval(appid: int, backend: str | None, running: bool, light: bool = False, sessions_all: dict | None = None) -> dict:
+    """_eval_here, by one single look at where it's being played."""
+    with _one_look():
+        return _eval_here(appid, backend, running, light, sessions_all)
+
+
+def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sessions_all: dict | None) -> dict:
     """The game's capabilities, configuration and state, from what the backend knows plus what the panel last
     observed (power, which only it sees with Panel de Control). The same for every surface: light is kept for the
     callers, and slow looks are reused through _probe instead."""
@@ -4177,7 +4247,7 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     goal = _game_goal(appid)
     profile = _load_profile(appid) or {}
     tune = _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile))
-    obs = _obs_valid(last.get("obs") or {}, backend, _obs_ctx(appid, goal, last, tune))
+    obs = _obs_valid(last.get("obs") or {}, backend, _obs_ctx(last))
     spec = profile.get("capture")
     pr = (profile.get("presets") or {}).get(goal) or {}
     shortcut = appid >= STEAM_SHORTCUT_MIN
@@ -4221,6 +4291,9 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     pobs = obs.get("power")
     if pobs is None:
         pobs = {"backend": "panel"} if _panel_active() else {"backend": backend, "writable": backend is not None}
+    part = _power_part(appid, goal, backend, pobs, profile)
+    if part["blocked"] == "player_limit":  # theirs in Steam, or one in Power Control that SweetSpot didn't leave there
+        pobs = {**pobs, "owner": pobs.get("owner") or ("player" if pobs.get("backend") != "panel" else "game")}
     caps = {"graphics": g_cap, "power": capabilities.power(pobs, shortcut), "fps_limit": capabilities.fps_limit(shortcut),
             "measure": capabilities.measures(_measure_seen())}
 
@@ -4237,9 +4310,7 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
                            "applied": last.get("preset") == goal and not todo,
                            **({"wait": "close"} if queued else {})}
     if caps["power"]["status"] in capabilities.CHANGEABLE:
-        pc = _power_config(appid, pobs, backend, running)
-        if pc is not None:
-            cfg["power"] = pc
+        cfg["power"] = _power_config(appid, part, pobs.get("backend"), running)
     rec_fps = _game_fps(appid, goal)
     if not shortcut:
         cfg["fps_limit"] = _fps_config(appid, last, rec_fps, running)
@@ -4261,7 +4332,14 @@ def _game_eval(appid: int, backend: str | None, running: bool, light: bool = Fal
     st = capabilities.evaluate(caps, cfg, op=op, improve=bool(tune.get("new")),
                                verdict=met, lacking=lacking, estimate=None if met == "meets" else _estimated(tune),
                                sessions=sessions, target=None if shortcut else rec_fps)
+    said = next((d["value"] for d in part["disagree"] if d["source"] != "power_control"), None) if part["blocked"] else None
+    for x in st["lines"]:
+        if x["code"] == "external" and x["part"] == "power" and x["reason"] in ("player_owns", "has_limit"):
+            x.update(now=part["now"], fps=part["fps"], would=said)
+    if (low := next((d["value"] for d in part["disagree"] if d["source"] == "power_control"), None)) is not None:
+        st["lines"].append({"code": "suggestion", "watts": low})
     return {"goal": goal, "caps": caps, "config": cfg, "state": st, "folded": capabilities.folded(caps),
+            **({} if light else {"proposal": {g: _propose(appid, g, backend, pobs, profile) for g in optimal.GOALS}}),
             "perf": {"sessions": sessions, "target": rec_fps, "verdict": met, "evidence": lacking,
                      "proof": capabilities.evidence(met, lacking, sessions)},
             # the panel looks again when this changes (its last power observation went old)
@@ -4282,7 +4360,7 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
         power = _power_now(appid, backend)
         now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": 0,  # (only looked at when it has no limit of its own)
             "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": power,
-            "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "plugged": _plugged_now(),
+            "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "plugged": _here()["plugged"],
             "version": _version_now(appid)}})
         if now is not None and not evidence.certain(now):
             # how it did is shown; that two sessions were drawn at the same resolution isn't known, so nothing is proven
@@ -4732,7 +4810,7 @@ class Plugin:
             keep["power"] = {k: pw.get(k) for k in ("backend", "writable", "owner", *OBS_VALUES) if k in pw}
             if any(k in keep["power"] for k in OBS_VALUES):
                 last = _get_last(appid) or {}
-                keep["power"]["ctx"] = _obs_ctx(appid, _game_goal(appid), last)
+                keep["power"]["ctx"] = _obs_ctx(last)
         if (_get_last(appid) or {}).get("obs") != keep:
             _set_last(appid, obs=keep)
         kp = keep.get("power") or {}
@@ -5317,9 +5395,23 @@ class Plugin:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
 
-    async def asked_stands(self, appid: int, asked: dict) -> bool:
-        """What the panel is about to write itself (Power Control's limit) is still today's proposal."""
-        return not _moved_on(int(appid), asked)
+    async def asked_stands(self, appid: int, asked: dict, live: dict | None = None) -> bool:
+        """What the panel is about to write itself (Power Control's limit) is still today's proposal, and the limit there right now
+        (live: {"own", "current", "auto", "fps"}) isn't the player's."""
+        asked = asked or {}
+        with _one_look():
+            if _moved_on(int(appid), {k: v for k, v in asked.items() if k != "w"} or None):
+                return False
+            part = _power_part(int(appid), asked.get("goal") or _game_goal(int(appid)), live=live)
+            if asked.get("over"):  # the player's own Auto-TDP, that they asked to move: while it's still that one
+                return bool(live) and (live == asked["over"] or not part["blocked"])
+            return not part["blocked"] and ("w" not in asked or part["value"] == asked["w"])
+
+    async def panel_left(self, appid: int, limits: list) -> bool:
+        """What SweetSpot is leaving in Power Control's profile of the game ([{"watts", "fps"}]: what it asks for, and what Power
+        Control made of it), noted before it's written: a limit there is SweetSpot's only while it's one of these."""
+        _set_last(int(appid), panel_left=[{"watts": x.get("watts"), "fps": x.get("fps")} for x in limits if isinstance(x, dict)][-2:])
+        return True
 
     async def set_fps_cap(self, appid: int, fps, asked: dict | None = None) -> bool:
         """FPS limit for this game, kept in Steam's per-game profile: written now if the game is on screen, else
@@ -5625,24 +5717,24 @@ class Plugin:
                 return {"ok": False, "code": "superseded"}
             if _moved_on(appid, asked) or _accepted_for(appid) != accepted:
                 return {"ok": False, "code": "moved_on", "error": tr("err.proposalChanged")}
-            # The screen and the charger may change the proposal by themselves, with nobody choosing anything. One that can't be
-            # read for a moment looks like a change too: it's believed when it's seen twice, with both readable all along
-            seen_changed = 0
+            # The screen and the charger may change the proposal by themselves, with nobody choosing anything. What's compared
+            # goes by one look (so what's written does too). A look with something unread proves no change: it waits
+            code = "context_unknown"
             for _ in range(1 if quick else 5):
-                at = [_screen_now(), _plugged_now()]
-                if quick:
-                    if at == stood.get("at"):
-                        return None
-                    seen_changed = 2 if None not in [*at, *stood.get("at", [])] else 0
-                    break
-                now = _load_profile(appid)
-                if _proposal(now, preset) == want:
-                    stood.update(at=at, profile=now)
+                with _one_look({"screen": _screen_now(), "plugged": _plugged_now()}) as at:
+                    if quick:
+                        same = at == stood.get("at")
+                    else:
+                        now = _load_profile(appid)
+                        same = _proposal(now, preset) == want
+                if same:
+                    if not quick:
+                        stood.update(at=at, profile=now)
                     return None
-                seen_changed += None not in at and at == [_screen_now(), _plugged_now()]
-                if seen_changed == 2:
+                if None not in at.values() and (not quick or None not in stood["at"].values()):
+                    code = "proposal_changed"
                     break
-            return {"ok": False, "code": "proposal_changed" if seen_changed == 2 else "context_unknown", "error": tr("err.proposalChanged")}
+            return {"ok": False, "code": code, "error": tr("err.proposalChanged")}
         if (no := lapsed()):
             return no
         if not await self._wait_closed(appid):
@@ -5943,7 +6035,7 @@ class Plugin:
             return False
         try:
             with _PDC_LOCK:
-                d = self._set_tdp_pending(appid, key, watts, fps)
+                d = self._set_tdp_pending(appid, key, watts, fps, (asked or {}).get("over"))
                 return d if _PDC_DISK["safe"] else "unknown"  # it's there, and a power cut could still undo it
         except (OSError, ValueError) as e:
             decky.logger.error(f"What waits for Power Control, {appid}: {e}")
@@ -6047,7 +6139,7 @@ class Plugin:
             self._pdc_write(d)
             return True
 
-    def _set_tdp_pending(self, appid: int, key, watts, fps) -> dict:
+    def _set_tdp_pending(self, appid: int, key, watts, fps, over=None) -> dict:
         d = self._pdc_read()
         if watts is None:
             if str(appid) in d:
@@ -6055,7 +6147,7 @@ class Plugin:
             d.pop(str(appid), None)
         else:
             d[str(appid)] = {"key": key or str(appid), "watts": int(watts), "fps": int(fps) if fps else None,
-                              "for": _accepted_watts(int(appid)), "req": secrets.token_hex(8)}
+                              "for": {**_accepted_watts(int(appid)), **({"over": over} if over else {})}, "req": secrets.token_hex(8)}
         self._pdc_write(d)
         return d
 
@@ -6907,7 +6999,7 @@ class Plugin:
         plugged in, and the graphics' state and fingerprint."""
         goal = _game_goal(appid)
         return {"goal": goal, "target": _game_fps(appid, goal), "fps_limit": _fps_limit_now(appid),
-                "plugged": _plugged_now(), "power": _power_now(appid, self._power_backend()),
+                "plugged": _here()["plugged"], "power": _power_now(appid, self._power_backend()),
                 "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "version": _version_now(appid)}
 
     def _played_ctx(self, appid: int) -> dict:

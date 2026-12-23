@@ -186,6 +186,14 @@ Limitaciones: muchos juegos no declaran su resolución de forma legible y quedan
 
 **Salida** · en fixtures manuales, automáticos y aprendidos, cada valor mostrado coincide con el escrito o indica su incompatibilidad. Probar sin Panel, con Panel fijo y con Auto-TDP. No mezclar una refactorización de interfaz con un cambio de umbral.
 
+**Estado (23-dic-2026)** · hecho en simulación ([diseño](design/b04/README.md)). **Sin validar en consola**. Acordado con el propietario:
+
+- El laboratorio antiguo es solo una estimación, a sus propios FPS.
+- La sugerencia de Panel de bajar vatios informa y no se aplica: nadie ha verificado ese margen.
+- El límite manual se respeta siempre. Uno anterior a este bloque cuenta como del jugador, porque no se sabe quién lo puso.
+
+Queda fuera, para no mezclarlo con un cambio de recomendación: sacar sesiones y persistencia de `main.py` y dividir el cliente. Pendiente de diseño: un botón para ceder a SweetSpot el límite de Panel.
+
 ## 05 · Ajustar la primera recomendación al juego y al dispositivo
 
 **Dónde** · `optimal.py`, `autoprofile.py`, `engines.py`, `device.py`, `_fit_device`, `_goal_fps`, `_scale_watts`, `profiles/`.
