@@ -25,7 +25,8 @@ SNAPSHOTS = "migrations"
 KEEP_SNAPSHOTS = 3
 # Not copied into a snapshot: the graphics backups (copies already), the downloadable settings-location index
 # and older snapshots
-SKIP = {"backups", SNAPSHOTS, "ludusavi.json.gz", "install_mark"}  # (the last one: this installation's mark never leaves it)
+SKIP = {"backups", SNAPSHOTS, "ludusavi.json.gz"}
+NEVER = "install_mark"  # nor what starts like this: this installation's mark, or one half made, never leaves it
 
 
 def read_version(settings: Path) -> int | None:
@@ -73,7 +74,7 @@ def snapshot(settings: Path, runtime: Path, tag: str) -> Path:
                     continue
                 for p in sorted(d.rglob("*")):
                     rel = p.relative_to(d)
-                    if rel.parts[0] in SKIP or p.is_dir() and not p.is_symlink():
+                    if rel.parts[0] in SKIP or rel.parts[0].startswith(NEVER) or p.is_dir() and not p.is_symlink():
                         continue
                     try:
                         tar.add(p, arcname=f"{name}/{rel}", recursive=False)

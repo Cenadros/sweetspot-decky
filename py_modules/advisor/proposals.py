@@ -68,9 +68,11 @@ def answer(log, p: dict, how: str) -> dict:
 class _Seen:
     """The sessions, looked at once: the ones played as it is now, and which sets of graphics and limit were already played there."""
 
-    def __init__(self, rows: list, now: list | None):
+    def __init__(self, rows: list, now: list | None, mark: str | None = None):
         self.where, self.alike, by, here = place(now), [], {}, {}
-        for n in identity.proving(rows):
+        for n in identity.proving(rows):  # (of all of them: one that isn't this console's, or a copy, may be what puts another in doubt)
+            if not identity.ours(rows[n], mark):
+                continue
             cfg = evidence.same_config(rows[n])
             if cfg is None or self.where is None or place(cfg) != self.where:
                 continue
@@ -430,7 +432,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
         out["edited"] = sorted(mine - set(x["edited"]))
         x = experiment.edited(x, mine)
         open_ = experiment.holds_learning(x)
-    seen = _Seen([r for r in rows if identity.ours(r, game.get("mark"))], now)
+    seen = _Seen(rows, now, game.get("mark"))
     c = _Choice(seen, game, log, _sound(notes, seen, game), asked, now, apart)
     c.look(rows, now)
     out.update(why=None, said=c.said, target=_target(seen.alike), passed=c.passed)

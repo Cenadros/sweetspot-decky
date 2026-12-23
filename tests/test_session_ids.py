@@ -466,7 +466,7 @@ def the_mark_cant_be_kept_or_is_damaged():
             a = game()
             run(play(plugin(), a))
             assert I.ours(rows(a)[0], m.INSTALL_MARK.read_text())
-            eq([p.read_text() for p in m.INSTALL_MARK.parent.glob("install_mark.damaged-*")], [text], "set aside")
+            eq([p.name for p in m.INSTALL_MARK.parent.glob("install_mark*")], ["install_mark"], "nothing of the damaged one is left")
         forget()
         m.INSTALL_MARK.write_bytes(b"\xff\xfe")
         assert I.is_mark(m._install_mark())
@@ -482,6 +482,17 @@ def the_mark_cant_be_kept_or_is_damaged():
         finally:
             os.link = real
         eq([len(rows(a)), rows(a)[0]["id"]["doubt"], "install" in rows(a)[0]["id"], list(m.INSTALL_MARK.parent.glob("install_mark*"))], [1, None, False, []])
+        # it can't be read: no seal, and it isn't written over
+        forget()
+        mark = m._install_mark()
+        m.INSTALL_MARK.chmod(0)
+        if not os.access(m.INSTALL_MARK, os.R_OK):
+            a = game()
+            run(play(plugin(), a))
+            eq(["install" in rows(a)[0]["id"], rows(a)[0]["id"]["doubt"]], [False, None])
+        m.INSTALL_MARK.chmod(0o600)
+        eq(m._install_mark(), mark)
+        forget()
         # another backend made it at the same time: that one is
 
         def first(tmp, to):
@@ -504,6 +515,7 @@ def the_mark_isnt_taken_anywhere():
         a = game()
         run(play(plugin(), a))
         mark = m.INSTALL_MARK.read_text()
+        m.INSTALL_MARK.with_name("install_mark.12ab.tmp").write_text(mark)  # (the console went off as it was made)
         out = m.datastore.snapshot(m.SESSIONS.parent, m.INSTALL_MARK.parent, "test")
         with tarfile.open(out) as t:
             assert not any("install_mark" in n for n in t.getnames()) and any("sessions.json" in n for n in t.getnames())

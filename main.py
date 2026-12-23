@@ -4750,35 +4750,30 @@ def _open_sessions() -> dict | None:
 
 
 def _install_mark() -> str | None:
-    """This installation's mark, made the first time it's needed. None: it can't be read or kept, and nothing's claimed. A damaged one is set aside and another is
-    made: what was sealed with it is no longer told to be this one's."""
-    for _ in range(2):
-        try:
-            mark = INSTALL_MARK.read_text().strip()
-            if identity.is_mark(mark):
-                return mark
-            _aside(INSTALL_MARK, "not a mark")
-        except FileNotFoundError:
-            pass
-        except UnicodeDecodeError as e:
-            _aside(INSTALL_MARK, type(e).__name__)
-        INSTALL_MARK.parent.mkdir(parents=True, exist_ok=True)
-        tmp = INSTALL_MARK.with_name(f"{INSTALL_MARK.name}.{secrets.token_hex(4)}.tmp")
-        try:
-            with open(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
-                f.write(identity.new_mark())
-                f.flush()
-                os.fsync(f.fileno())
-            os.link(tmp, INSTALL_MARK)  # (another backend's, if it was there first, is the one)
-        except FileExistsError:
-            pass
-        finally:
-            tmp.unlink(missing_ok=True)
+    """This installation's mark, made the first time it's needed. None: it can't be read or kept, and nothing's claimed. A damaged one goes (it's random: nothing
+    of the player's) and another is made: what was sealed with it is no longer told to be this one's."""
+    def read() -> str | None:
+        mark = INSTALL_MARK.read_bytes().decode("ascii", "replace").strip()
+        return mark if identity.is_mark(mark) else None
     try:
-        mark = INSTALL_MARK.read_text().strip()
-    except UnicodeDecodeError:
-        return None
-    return mark if identity.is_mark(mark) else None
+        if mark := read() or read():  # (twice: another backend may be putting it right)
+            return mark
+        INSTALL_MARK.unlink()
+    except FileNotFoundError:
+        pass
+    INSTALL_MARK.parent.mkdir(parents=True, exist_ok=True)
+    tmp = INSTALL_MARK.with_name(f"{INSTALL_MARK.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with open(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
+            f.write(identity.new_mark())
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(tmp, INSTALL_MARK)  # (another backend's, if it was there first, is the one)
+    except FileExistsError:
+        pass
+    finally:
+        tmp.unlink(missing_ok=True)
+    return read()
 
 
 def _open_session(appid: int, start: int | None, late: bool) -> dict:

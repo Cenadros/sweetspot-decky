@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P  # noqa: E402
 from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
 from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
+from test_one_session import kept_now  # noqa: E402
 from test_watching import close  # noqa: E402
 
 TESTS, R2 = [], "Reflections2"
@@ -150,6 +151,20 @@ def an_unknown_consoles_by_this_installations_mark():
         rows = at(gpu(), seal)
         o = choose(rows, game(rows, mark=has))
         eq([says(o), o["why"]], [want, None if want else "not_enough"], f"{seal} {has}")
+
+
+@test
+def what_puts_a_session_in_doubt_is_seen_before_whose_it_is():
+    """On a known console too: the copies in evidence.json don't say where they were played, and one that tells another story counts against its session."""
+    rows = gpu()
+    assert says(choose(rows)), "without them, it's proposed"
+    for change in ({"fps": 7}, {"id": {**rows[0]["id"], "part": 2, "doubt": "resumed"}}):
+        o = choose([*rows, *({**kept_now(r), **change, **({"id": {**r["id"], **{k: v for k, v in change["id"].items() if k != "sid"}}} if "id" in change else {})} for r in rows)], game(rows))
+        eq([says(o), o["why"]], [None, "not_enough"], str(change)[:30])
+    mark = "a" * 32
+    mine = at(gpu(), mark)
+    halves = [{**saved(r), "at": "2026-12-30 10:0" + str(n), "id": {k: v for k, v in {**r["id"], "part": 2, "doubt": "resumed"}.items() if k != "install"}} for n, r in enumerate(mine)]
+    eq(says(choose([*mine, *halves], game(mine, mark=mark))), None, "their other half had no seal: they're halves all the same")
 
 
 # ---------------------------------------------------------------- getting it back comes first

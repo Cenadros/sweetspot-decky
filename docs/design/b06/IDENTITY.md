@@ -41,13 +41,14 @@ its seal (`id.install`: a hash of the mark and the session's own name).
 
 - **Only on `generic`**, made the first time a game opens there. A known console has none: it says which it is.
 - **It says nothing**: it doesn't come from the hardware, the account nor the date. It's in one file (`install_mark`, readable only by its user) with the plugin's working files,
-  not with the settings, so it doesn't go along with a copy of these; nor is it in the copy made before an update, in the log or in what the panel's told. Nothing sends it.
+  not with the settings, so it doesn't go along with a copy of these; nor is it (or one half made) in the copy made before an update, in the log or in what the panel's told. Nothing sends it.
 - **The seal is another in each session**: two of them seen elsewhere don't even say that they're of one installation.
 - **Whose it is** (`identity.ours`): with this installation's mark, its own. **Not** the ones from before there was a mark, another installation's, or this one's if its mark is lost or
-  damaged (another is made): they stay in the history, and are no reference nor candidate. Nothing's migrated nor sealed afterwards.
+  damaged (another is made), or couldn't be read when they were played: they stay in the history, and are no reference nor candidate. Nothing's migrated nor sealed afterwards.
 - `experiment`, `watching` and `proposals` are given the mark and go by it; without one, no `generic` session counts for them. They're still not connected. `powersearch` and `drain`
   aren't given it: whoever connects them has to leave out what isn't `ours` first.
 - **Today's decisions go on as they were**: learning, proofs and the panel don't look at it.
+- **Another's that ended in the very same minute** as one of its own puts that one in doubt: both say `generic`, and `identity.names` goes by that too.
 - **What it can't tell**: somebody who copies the plugin's working files too takes the mark with them.
 
 ## What it says of the player
