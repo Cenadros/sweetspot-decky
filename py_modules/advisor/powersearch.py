@@ -195,9 +195,12 @@ def _conclude(res: dict, levels: dict, steps: list, now: dict):
     if odd and (doubtful or not any(k > max(bad) for k in those("holds"))):
         # less was enough and more wasn't: the one with fewer sessions is seen again, and the higher one if they're even
         res["state"] = "contradiction"
-        again = [k for k in (min(good), max(bad)) if count(k) < MOST]
+        again = [k for k in (min(good), max(bad)) if count(k) < MOST or k == here and levels[k]["state"] == "mixed"]
+        up = next((s for s in steps if here is not None and s > here), None)
         if again:
             ask(here if doubtful and here in again else min(again, key=lambda k: (count(k), -k)), "contradiction")
+        elif up is not None and levels.get(here, {}).get("state") == "fails" and levels[here]["cause"] == "power":
+            ask(up, "higher")  # neither is asked for any more, and where it's played it goes on falling short
         else:
             res["why"] = "unclear"
         return
@@ -237,7 +240,10 @@ def _conclude(res: dict, levels: dict, steps: list, now: dict):
     above = [s for s in steps if s > fell]
     if levels[fell]["state"] == "failed_once":
         # one isn't enough to ask for more: it's seen again, or where it's played now, if that's higher
-        ask(here if here in above and here not in levels else fell, "confirm")
+        if here in above and here in levels:
+            res["why"] = levels[here]["state"]  # it isn't sent back to one that fell short
+        else:
+            ask(here if here in above else fell, "confirm")
         return
     res["state"] = "short"
     if steps and not above:

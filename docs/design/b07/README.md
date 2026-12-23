@@ -28,7 +28,7 @@ sessions: trying limits while playing isn't here.
 |---|---|
 | stable | it holds, and the step right under it falls short: **the lowest stable** |
 | measured | it holds, and under it nobody knows, or it fell short only once: **the lowest measured**, and no more than that |
-| contradiction | less was enough and more wasn't, and nothing above both holds: one of them is seen again, and nothing is concluded till then |
+| contradiction | less was enough and more wasn't, and nothing above both holds: one of them is seen again, and nothing is concluded till then. After five each, if where it's played goes on falling short for want of power, the step above is offered |
 | short, out of reach | those played fall short; so does the most the console takes |
 | unconfirmed | nothing holds for sure yet |
 | unverified | nobody knows the resolution or the graphics: what was seen of each limit is told, and it proves nothing. Nothing is recommended nor asked for |
@@ -46,7 +46,7 @@ further away.
   (`cause_unclear`), if neither had (`not_the_power`) or if one can't tell (`no_watts`), more isn't proposed. That it fell short is known all
   the same: one thing is missing the target, and another knowing why. One session alone asks for nothing more.
 - Nobody is sent back to a limit that fell short only to be surer of it: with 17 W holding and 15 W short once, it stays at 17, as measured.
-  **It costs watts**: in 60 made-up games where one session in ten goes the other way, none ended under what was needed, and 20 ended two
+  **It costs watts**: in 60 made-up games where one session in ten goes the other way, none ended under what was needed, and 22 ended two
   steps or more above.
 - **In other hands, nothing**: an Auto-TDP, Power Control, a limit the player set, no way to set it, or no known steps. What's known is
   told all the same.

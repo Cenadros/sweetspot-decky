@@ -211,7 +211,7 @@ def sessions_that_dont_agree():
             eq(find(at(17, n=6) + more + above + at(15, n=2), limit=17)["lowest_measured"], 15)
     eq(find(at(17, n=6) + at(21, n=2) + at(19, False, 2), limit=17)["recommend"], 21)
     eq(find(at(17, n=6) + at(19, False), limit=19)["next"], {"limit": 19, "why": "contradiction"}, "being there, it's seen again there")
-    x = find(at(15, n=5) + at(17, False, 5), limit=17)
+    x = find(at(15, n=5) + at(17, False, 5), limit=15)
     eq(says(x), ["contradiction", None, None, None, None, "unclear"], "it isn't asked for ever")
     x = find(at(15, n=2) + at(17, False) + at(17, n=2), limit=15)
     eq(says(x)[:2], ["measured", 15], "seen again, and it did hold")
@@ -222,6 +222,13 @@ def sessions_that_dont_agree():
     eq([x["limits"][0]["cause"], x["why"]], ["they_differ", "cause_unclear"])
     eq(says(find(at(15, False), limit=17)), ["unconfirmed", None, None, None, {"limit": 17, "why": "confirm"}, None], "and from anywhere else it isn't sent back to it")
     eq(find(at(17, n=2) + at(19, n=2) + at(19, False), limit=19)["next"], {"limit": 19, "why": "contradiction"}, "where it's played, though the other has fewer")
+    for lower in (1, 2, 5):
+        eq(find(at(15, n=lower) + at(17, n=10) + at(17, False), limit=17)["next"]["limit"], 17, "an odd one after many is seen again there")
+    # five each, and where it's played it goes on falling short for want of power: it isn't left there
+    x = find(at(15, n=5) + at(17, False, 9), limit=17)
+    eq(says(x), ["contradiction", None, None, None, {"limit": 19, "why": "higher"}, None])
+    eq(says(find(at(15, n=5) + at(17, False, 9, w=8), limit=17))[4:], [None, "unclear"])
+    eq(says(find(at(27, n=5) + at(29, False, 9), limit=29))[4:], [None, "unclear"], "nor is there more to give")
     x = find(at(15) + at(17, False, 2) + at(15, False, 2), limit=17)
     eq(says(x), ["short", None, None, None, {"limit": 19, "why": "higher"}, None])
 
@@ -239,6 +246,7 @@ def what_wasnt_measured_says_nothing():
         eq([x["lowest_stable"], x["limits"][0]["limit"], sum(x["left_out"].values())], [None, 17, 2], k)
     # it got there, and nobody saw how smoothly: it neither holds nor falls short
     rough = [{**r, "perf": {**r["perf"], "state": "reached"}} for r in at(17, n=3)]
+    eq(says(find(at(15, False) + rough, limit=17))[4:], [None, "smoothness_unknown"])
     eq(says(find(rough, limit=17)), ["unconfirmed", None, None, None, None, "smoothness_unknown"])
     eq(says(find(at(19, n=2) + rough, limit=19)), ["measured", 19, None, 19, None, "smoothness_unknown"])
     eq(says(find(at(15, False, 2) + rough, limit=15)), ["short", None, None, None, None, "smoothness_unknown"])
@@ -341,6 +349,8 @@ def what_isnt_clear_didnt_fall_short():
         eq(says(find(at(15, False, 2) + seq(17, s), limit=17)), ["short", None, None, None, None, "unclear"], "with 15 short")
         eq(says(find(at(15, False, 2) + seq(17, s), limit=15)), ["short", None, None, None, {"limit": 17, "why": "higher"}, None], "from 15 it's 15 that asks for it: nobody stays where it falls short")
         eq(says(find(at(15, False, 2, w=8) + seq(17, s), limit=15))[4:], [None, "not_the_power"])
+        x = find(at(15, False) + seq(17, s), limit=17)
+        eq(says(x), ["unconfirmed", None, None, None, None, "unclear"], "nor sent down to one that fell short")
         # another that holds above isn't gone up to because of it
         x = find(at(15, n=5) + at(19, n=2) + seq(17, s), limit=17)
         eq(says(x), ["contradiction", None, None, None, None, "unclear"])
