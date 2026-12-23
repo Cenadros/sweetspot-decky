@@ -1047,7 +1047,7 @@ def one_proposal_shown_written_and_compared():
         eq(q["theirs"], [[w + 7, None, "player", "player_limit", None, False], False, w + 7,
                          [{"code": "external", "part": "power", "reason": "has_limit", "now": w + 7, "fps": None, "would": w + 2}]], tag + "the player's isn't, and it's said")
         eq((q["theirs_asked"], q["off_again"]), (False, [w + 2, None, "local", None, False, True]), tag + "nor by an order from before; once off, it's offered again")
-        eq(q["clamped"], [True, [30, None, "estimate", None, False, True]], tag + "taken in part: SweetSpot's all the same")
+        eq(q["clamped"], [True, [30 if dev == "rog_ally_x" else 15, None, "estimate", None, False, True]], tag + "taken in part: SweetSpot's all the same")
         eq(q["from_before"][3:], ["player_limit", None, False], tag + "one from before it was noted is the player's")
         auto = [w, tg, "profile", None, True, False]
         eq((u["first"], u["wrote"], u["after"], u["moved"]), ([w, tg, "profile", None, False, True], True, auto, auto), tag + "everybody's Auto-TDP: one of the game's own, at its target")
@@ -1077,17 +1077,17 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
             eq(s[k], [["player", "player_limit"], False, None], tag + k + ": Steam's slider moved by the player, and then taken off")
             eq(s[k + "_said"], [["in_profile", w]], tag + "said for what it is: in the game's own profile, in force or not")
         eq(s["everybodys"], [["profile", None], True, None], tag + "moved for every game, it isn't this one's")
-        f = res["block04"]["launch"]
-        eq((f["before"], f["refused"], f["written"]), ([22, None, 22],) * 3, tag + "SweetSpot's own there, another order waits: it's that one till it's over, refused in between or not")
+        f, v22 = res["block04"]["launch"], 22 if dev == "rog_ally_x" else 14  # (a Deck takes no more than 15)
+        eq((f["before"], f["refused"], f["written"]), ([v22, None, v22],) * 3, tag + "SweetSpot's own there, another order waits: it's that one till it's over, refused in between or not")
         eq((f["list"], f["done"], f["list_after"], f["other_look"]), (None, True, None, None), tag + "and nobody calls it the player's meanwhile")
-        eq(f["seen"], [22, None, "estimate", None, True, False], tag)
+        eq(f["seen"], [v22, None, "estimate", None, True, False], tag)
         eq((s["old_order"], s["profile_off"]), ([False, None], [None, None]), tag + "Steam's")
         eq(f["over_goal"], [17, None], tag + "the target they asked for is the game's, at any priority")
         eq((s["off_helper"], s["off_steam"]), ([w, None, ["watts"]], [None, None, []]), tag + "only what was in Steam's profile goes with it")
         eq(f["over"], [[17, None], [17, None], [None, "theirs"]], tag + "the player's Auto-TDP, moved by them")
         eq(s["all_off"], [[w, None, "profile", None, False, True], None, True, True], tag + "the game's own profile turned off: nothing in it is in force, and SweetSpot's goes in a new one")
         eq(s["trial"], [True, None, w], tag + "what a comparison left there is its own")
-        eq(f["writing"], [22, None, 22], tag + "not ended by its own value while it's being written")
+        eq(f["writing"], [v22, None, v22], tag + "not ended by its own value while it's being written")
         for k in ("before", "while_away", "from_main", "taken_off"):
             eq(s[k], [False, "player_limit", None], tag + k + ": found there, and not written over")
         eq((s["was_ours"], s["was"]), (12, None), tag + "what SweetSpot had in a profile that's turned off is remembered; the player's, not as its own")
@@ -1103,8 +1103,8 @@ def the_first_watts_go_with_the_fps_they_were_said_for():
     """30, 40, 60 and 90 FPS on made-up games: with a reference, with none, with half of one and with an AI's."""
     x = R[("rog_ally_x", "dist")]["block05"]["matrix"]
     ref = x["ref"]
-    eq({g: ref[g]["None"][:4] for g in ref}, {"bateria": [60, 17, "reference", None], "equilibrado": [60, 25, "reference", None],
-                                             "calidad": [45, 28, "reference", None]}, "Automatic starts at the reference, whole")
+    eq({g: ref[g]["None"][:4] for g in ref}, {"bateria": [60, 17, "measured", None], "equilibrado": [60, 25, "documented", "documented"],
+                                             "calidad": [45, 28, "documented", "documented"]}, "Automatic starts at the reference, whole")
     eq([ref["bateria"][f][:2] for f in ("30", "40", "60", "90")], [[30, 12], [40, 14], [60, 17], [90, 22]], "the player's FPS, always")
     eq(ref["bateria"]["40"][2:], ["estimated", "ref_fps", [["ref_fps", 14, 40, [60, 17]]]], "40: an estimate, and from what")
     eq(ref["bateria"]["60"][4], [], "the reference itself needs no excuse")
@@ -1112,7 +1112,7 @@ def the_first_watts_go_with_the_fps_they_were_said_for():
        [[22, "estimated", "ref_fps"], [26, "estimated", "ref_fps"], [30, "estimated", "ref_top"], [30, "estimated", "ref_top"]], "as far as this console goes, and said")
     eq([x["half"]["bateria"]["None"][:4], x["half"]["bateria"]["None"][4]], [[40, 17, "estimated", "no_fps"], []], "watts for no FPS in particular")
     eq(x["half"]["calidad"]["None"][:4], [60, 22, "estimated", "device"], "FPS with no watts: no reference")
-    eq(x["ai"]["calidad"]["None"][:2], [60, 30], "an AI's isn't a documented target; its watts still go with its FPS")
+    eq(x["ai"]["calidad"]["None"][:4], [60, 30, "estimated", "external"], "an AI's isn't a documented target; its watts still go with its FPS")
     eq({g: v["None"][:4] for g, v in x["plain"].items()}, {"bateria": [40, 12, "estimated", "device"], "equilibrado": [60, 18, "estimated", "device"],
                                                            "calidad": [60, 22, "estimated", "device"]}, "a game nobody knows")
     d = R[("steam_deck_lcd", "dist")]["block05"]["matrix"]
@@ -1153,7 +1153,7 @@ def what_was_applied_since_is_no_earlier_version_s():
     """The reference applied, then another target: 17 W at 60 aren't the 17 of 40, waiting or in force; nor is what waited for 60 handed over at 40."""
     q = R[("rog_ally_x", "dist")]["block05"]["watts"]["since"]
     battery = [[30, 12, "ref_fps", True], [40, 14, "ref_fps", True], [60, 17, None, False], [90, 22, "ref_fps", True], [60, 17, None, False]]
-    quality = [[30, 22, "ref_fps", True], [40, 26, "ref_fps", True], [60, 30, "ref_top", True], [90, 30, "ref_top", True], [45, 28, None, False]]
+    quality = [[30, 22, "ref_fps", True], [40, 26, "ref_fps", True], [60, 30, "ref_top", True], [90, 30, "ref_top", True], [45, 28, "documented", False]]
     eq(q["battery_on"], [[60, 17], *battery, [45, 28]], "and Quality, chosen after it, starts at its own reference")
     eq(q["quality_on"], [[45, 28], *quality, [60, 17]])
     eq(q["battery_waits"], [[60, 17], *battery, None, [45, 28]])
@@ -1166,6 +1166,48 @@ def what_was_applied_since_is_no_earlier_version_s():
     for name in ("steam", "helper"):
         eq(q[f"dropped_{name}"], [14, 17, 14, "ref_fps"], f"{name}: another accepted and never written")
     eq(q["panel"], [14, 14, "ref_fps", 14], "Power Control: what was accepted is what's handed over")
+
+
+@test
+def watts_that_cant_be_this_console_s_are_never_proposed():
+    """[watts, source, what was dropped, shown = asked for = handed over]. Battery at 30 FPS: 12 W from the reference on the Ally X, 10 on the Deck."""
+    a, d = (R[(dev, "dist")]["block05"]["sources"] for dev in DEVICES) if DEVICES[0] == "rog_ally_x" else (R[(dev, "dist")]["block05"]["sources"] for dev in DEVICES[::-1])
+    seed = [10, "profile", [], True]
+    eq(d["none"], seed)
+    eq(d["lab"], [10, "profile", [["lab", 28, "out_of_range"]], True], "Deck: the old lab's 28")
+    for k in ("own", "elsewhere", "higher", "older", "older_higher", "played_elsewhere"):
+        eq(d[k], seed, f"Deck, {k}: neither as it was nor cut to 15")
+    eq(d["elsewhere_margin"], [11, "estimate", [], True], "Deck: what it was lowered from can't be, what's left can")
+    eq(d["own_then_lab"], [11, "estimate", [], True], "Deck: the next one that can be")
+    eq(d["learned_over"], {"value": 10, "kept": 28}, "Deck: nor written down as learned here; what there was stays in its file")
+    eq(d["not_new"], None, "nor is it an improvement on offer")
+    eq(d["graphics_stay"], [*seed, {"A/B": "1"}], "Deck: the graphics learned with it stay")
+    eq([a[k][:2] for k in ("lab", "own", "elsewhere", "older")], [[28, "estimate"], [28, "local"], [28, "estimate"], [28, "estimate"]], "the Ally X takes them")
+    for name, x in (("ally", a), ("deck", d)):
+        eq([x[k][:2] for k in ("lab_good", "own_good", "older_good", "nameless")], [[11, "estimate"], [11, "local"], [11, "estimate"], [11, "local"]], name)
+        eq(x["played"], [33, "local", [], True], f"{name}: past the model's range, and played here")
+        eq(x["theirs"], [29, "player_limit", 29], f"{name}: the player's limit is theirs")
+        eq([x["order_good_lab"], x["order_good_tune"]], [11, 11], name)
+        eq({k: v for k, v in x.items() if isinstance(v, list) and k not in ("theirs", "graphics_stay", "not_new") and v[3:] != [True]}, {}, f"{name}: shown, asked for and handed over")
+    eq(a["played_elsewhere"][:2], [12, "profile"], "on another console: it says nothing of this one")
+    eq([d["order_lab"], d["order_tune"], a["order_lab"], a["order_tune"]], [None, None, 28, 28], "an order this console can't take isn't handed over; the good ones are")
+
+
+@test
+def a_console_nobody_knows_trusts_only_what_is_its_own():
+    for dev in DEVICES:
+        for name in ("sources", "sources_range"):
+            u, tag = R[(dev, "dist")]["block05"]["unknown"][name], f"{dev} {name} "
+            for k in ("none", "lab", "lab_good", "older", "older_good", "older_higher", "nameless"):
+                eq([u[k][:2], u[k][3:]], [[None, None], [True]], tag + k + ": nobody says where it was measured")
+            eq(u["lab_good"][2], [["lab", 11, "nameless"]], tag)
+            eq(u["own_good"], [11, "local", [], True], tag + "learned here")
+            eq(u["played"][:2], [33, "local"], tag + "and played here")
+            eq(u["theirs"], [29, "player_limit", 29], tag)
+            eq([u["order_good_lab"], u["order_good_tune"]], [11, 11], tag + "accepted before updating: handed over, whatever it came from")
+        x = R[(dev, "dist")]["block05"]["unknown"]
+        eq([x[n]["own"][:2] for n in ("sources", "sources_range")], [[28, "local"], [None, None]], "learned here, unless the system says it takes less")
+        eq([x[n]["order_lab"] for n in ("sources", "sources_range")], [28, None], "the same for an order")
 
 
 @test
@@ -1201,7 +1243,7 @@ def a_launch_says_how_the_game_is_once():
 def one_look_for_what_is_evaluated_and_written():
     for (dev, var), res in R.items():
         k, tag = res["block04"]["look"], f"{dev}/{var} "
-        eq({(p[0], p[2]) for p in k["places"]}, {("own", 13), ("external", 17)}, tag + f"readings that change by turns: {k['places']}")
+        eq({(p[0], p[2]) for p in k["places"]}, {("own", 13), ("external", 17 if dev == "rog_ally_x" else 14)}, tag + f"readings that change by turns: {k['places']}")
         eq(k["queue"], [True, True, []], tag + "every two failed readings, together or apart: written once as accepted, never lost")
         eq(k["changed"], [], tag)
 
@@ -1220,7 +1262,7 @@ def each_screen_resolution_and_charger_learns_its_own():
         assert all(x[1] for x in c["after"][1:]), tag + f"and it's learned there: {c['after']}"
         eq((c["back"], c["shown"]), ([w, None, 11], [w, None]), tag + "back: as it was left")
         eq(c["line"], [{"code": "estimate", "from": "context"}], tag + "and it's said")
-        eq(c["proven"], ["meets", [], [17]], tag + "verified there: no longer said to be an estimate")
+        eq(c["proven"], ["meets", [], [17 if dev == "rog_ally_x" else 14]], tag + "verified there: no longer said to be an estimate")
         eq(c["first"], [True, False, "context", True, 1, 2], tag + "played there first with nothing to learn: it still starts from it, and its votes add up")
         eq(c["half_way"], None, tag + "changed half way: nobody's lesson")
 
@@ -1340,9 +1382,10 @@ def what_the_blind_review_of_block_02_found():
         eq(q["stale_accepted"], True, tag + ": 5, accepted again")
         eq(q["unreal"], [True, True, True, True], tag + ": 6, its window isn't the recommendation; a setting is")
         eq(q["late"], [False, False, False, None, None, True], tag + ": 7, and a removal is never late")
-        eq(q["clamped"], [25, False, False, True], tag + ": 8")
-        eq(q["clamped_state"], [[25, {"current": 25, "matches": False, "applied": False}, True, None],
-                                [25, {"current": 30, "matches": True, "applied": True}, False, {}]],
+        v25, v30 = (25, 30) if dev == "rog_ally_x" else (13, 15)
+        eq(q["clamped"], [v25, False, False, True], tag + ": 8")
+        eq(q["clamped_state"], [[v25, {"current": v25, "matches": False, "applied": False}, True, None],
+                                [v25, {"current": v30, "matches": True, "applied": True}, False, {}]],
            tag + ": 25 of 30 W isn't what's recommended, and is offered again; whole, the failure is over")
         back = {"fps": 0, "refresh": 60} if dev == "steam_deck_lcd" else {"fps": 0}
         eq(q["removal_screen"], [back, back], tag + ": the screen's refresh rate goes back with the limit")

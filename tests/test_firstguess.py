@@ -32,8 +32,8 @@ def eq(a, b, msg=""):
 
 
 def made(fps=60, w=17, dev="rog_ally_x", source="bundled", **k):
-    pr = {n: v for n, v in {"target_fps": fps, "tdp_w": w, **k}.items() if v is not None}
-    return F.reference({"device": dev, "provenance": {"source": source}, "presets": {"bateria": pr}}, "bateria")
+    pr = {n: v for n, v in {"target_fps": fps, "tdp_w": w, **k}.items() if v is not None and n != "_file"}
+    return F.reference({"device": dev, "_source": k.pop("_file", "incluido"), "provenance": {"source": source}, "presets": {"bateria": pr}}, "bateria")
 
 
 @test
@@ -45,7 +45,27 @@ def measured_is_only_what_was():
     for f, d in SHIPPED.items():
         for g, pr in d["presets"].items():
             if "measured" in pr:
-                eq(F.reference(d, g)["measured"], True, f"{f} {g}: what was measured is what's proposed")
+                eq(F.reference({**d, "_source": "incluido"}, g)["measured"], True, f"{f} {g}: what was measured is what's proposed")
+
+
+@test
+def nothing_but_the_very_measurement_is_told_as_measured():
+    small = {**ALLY, "tdp_range": [3, 15]}
+
+    def of(on, fps, w, at=None, **k):
+        x = F.watts(on, 40, 12, made(fps, w, measured={"fps": fps, "watts": w}, **k), at or fps)
+        return [x["watts"], x["sure"], x["why"]]
+    eq(of(ALLY, 45, 28), [28, "measured", None])
+    eq(of(small, 45, 28), [15, "estimate", "ref_top"], "cut to what it takes")
+    eq(of({**small, "tdp_range": [10, 15]}, 45, 7), [10, "estimate", "ref_low"])
+    eq(of(ALLY, 45, 17.5), [18, "estimate", "ref_round"])
+    eq(of(ALLY, 45, 28, at=40)[1:], ["estimate", "ref_fps"])
+    eq(of(ALLY, 45, 28, dev=None), [28, "estimate", "no_device"], "it doesn't say whose")
+    eq(of(ALLY, 45, 28, dev="rog_ally"), [28, "estimate", "other_device"])
+    eq(of(ALLY, 45, 28, source="ai_research"), [28, "estimate", "external"])
+    eq(of(ALLY, 45, 28, _file="usuario"), [28, "estimate", "external"], "a file outside saying it comes with the plugin")
+    eq(F.automatic(ALLY, 60, made(45, 28, _file="usuario")), (60, "priority"), "nor does it set the target")
+    eq(F.reference({"device": "rog_ally_x", "_source": "incluido", "provenance": "bundled", "presets": {"bateria": {"tdp_w": 5, "target_fps": 60}}}, "bateria")["documented"], False)
 
 
 @test
@@ -72,7 +92,8 @@ def half_a_reference():
 
 @test
 def watts_for_another_target():
-    eq(F.watts(ALLY, 40, 12, made(), 60), {"watts": 17, "sure": "documented", "why": None, "at": {"fps": 60, "watts": 17, "measured": False}})
+    eq(F.watts(ALLY, 40, 12, made(), 60), {"watts": 17, "sure": "documented", "why": "documented", "at": {"fps": 60, "watts": 17, "measured": False}})
+    eq([(x := F.watts(ALLY, 40, 12, made(measured={"fps": 60, "watts": 17}), 60))["sure"], x["why"]], ["measured", None])
     eq([(x := F.watts(ALLY, 40, 12, made(), f))["watts"] for f in (30, 40, 90)] + [x["sure"], x["why"]], [12, 14, 22, "estimate", "ref_fps"])
     eq(F.watts(ALLY, 60, 22, made(45, 28), 60)["why"], "ref_top", "more than this console is asked for")
     eq([(x := F.watts(ALLY, 40, 12, made(60, 7), f))["watts"] for f in (40, 60, 90)] + [x["sure"], x["why"]], [8, 8, 8, "estimate", "ref_low"], "under the least")
@@ -87,7 +108,7 @@ def every_bundled_profile_in_order_and_in_range():
     for f, d in SHIPPED.items():
         for dev in (ALLY, DECK):
             for g in GOALS:
-                ref, ladder = F.reference(d, g), LADDER[dev["id"]][g]
+                ref, ladder = F.reference({**d, "_source": "incluido"}, g), LADDER[dev["id"]][g]
                 ws = [F.watts(dev, ladder, 12, ref, x)["watts"] for x in (30, 40, 60, 90)]
                 assert ws == sorted(ws) and dev["tdp_range"][0] <= ws[0] <= ws[-1] <= dev["tdp_range"][1], (f, dev["id"], g, ws)
 
@@ -112,7 +133,7 @@ def not_knowing_the_most_isnt_having_reached_it():
 def every_reason_has_its_words():
     code = (ROOT / "main.py").read_text()
     said = {*__import__("re").search(r'first.get\("why"\) in \(([^)]*)\)', code).group(1).replace('"', "").split(", "), "unknown_kept", "kept_other"}
-    assert "ref_fps" in said and len(said) == 8, said
+    assert "ref_fps" in said and len(said) == 12, said
     for lang in ("es", "en"):
         words = (ROOT / "src" / "i18n" / f"{lang}.ts").read_text()
         eq([w for w in sorted(said) if f'"caps.line.first.{w}"' not in words], [], lang)

@@ -137,6 +137,24 @@ def an_auto_tdp_goes_by_its_target():
     eq(R.power(40, 15, seen=False)["differs"], None, "the limit there not seen: nobody can say")
 
 
+@test
+def watts_this_device_cant_take_dont_speak():
+    lab, deck = {"best": 28, "target": 60}, (3, 15)
+
+    def of(*a, **k):
+        p = R.power(60, *a, span=deck, **k)
+        return [p["value"], p["source"], [(d["source"], d["why"]) for d in p.get("dropped") or []]]
+    eq(of(12, lab=lab), [12, "profile", [("lab", "out_of_range")]], "the next one does")
+    eq(of(12, {"watts": 28}, {"best": 11, "target": 60}), [11, "estimate", [("local", "out_of_range")]])
+    eq(of(28, {"watts": 28}, lab), [None, None, [("local", "out_of_range"), ("lab", "out_of_range"), ("profile", "out_of_range")]], "or nobody: none is proposed")
+    eq(of(12, {"watts": 28, "played": (28, 30)})[:2], [28, "local"], "played here at it")
+    eq(of(12, {"watts": 15.4})[0], 12, "nor rounded into it")
+    eq(of(12, lab={"best": 11, "target": 60}, nameless=False), [12, "profile", [("lab", "nameless")]])
+    eq(of(12, lab={"best": 28, "target": 45}), [12, "profile", []], "one that has nothing to say isn't dropped")
+    p = R.power(60, 12, lab=lab, limit={"watts": 28, "by": "player"}, span=deck)
+    eq((p["value"], p["blocked"], p["now"]), (28, "player_limit", 28), "the player's limit isn't judged")
+
+
 def main():
     bad = 0
     for f in TESTS:

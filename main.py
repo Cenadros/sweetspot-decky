@@ -3356,7 +3356,7 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         key = _tune_key(goal, exact, ctx)
         ours = _ours(game)
         kept = ours.get(key)
-        gt = _with_estimate(ours, kept, goal, exact, ctx)
+        gt = _with_estimate(_sound(appid, ours), kept, goal, exact, ctx)
         est = json.loads(json.dumps(gt))
         out = fn(gt)
         if json.loads(json.dumps(gt)) == est:
@@ -3683,6 +3683,60 @@ def _before_margin(v: dict) -> dict:
     return json.loads(json.dumps(out))
 
 
+_SYS_RANGE = {"at": -1e9, "rng": None}
+
+
+def _span() -> tuple | None:
+    """The watts this device takes: a known one's range; on another, only what the system says (looked at once a minute). None: not known."""
+    dev = device.detect()
+    if dev["known"]:
+        return tuple(dev["tdp_range"])
+    if time.monotonic() - _SYS_RANGE["at"] > 60:
+        lo, hi = _som_get("TdpLimitMin"), _som_get("TdpLimitMax")
+        _SYS_RANGE.update(at=time.monotonic(), rng=(lo, hi) if lo is not None and hi is not None and 0 < lo <= hi else None)
+    return _SYS_RANGE["rng"]
+
+
+def _played_span(appid: int) -> tuple | None:
+    """The power limits a game was really played at on this very console: what the player sets may go past the model's range."""
+    rows, dev = _sessions_all().get(str(appid)), device.detect()["id"]
+    ws = [r["limit"] for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict) and isinstance(r.get("limit"), (int, float))
+          and not isinstance(r["limit"], bool) and (evidence.place(r) or [None])[0] == dev]
+    return (min(ws), max(ws)) if ws else None
+
+
+def _sound(appid: int, d: dict) -> dict:
+    """What was learned of a game, without the watts that can't be this device's: out of what it takes and of what was played here, or,
+    on a device nobody knows, with nothing saying where they were learned. Before anything's worked out from them: scaled or cut to
+    the range they'd look like good ones. The graphics learned stay, and the file too."""
+    named, span, played = not device.detect()["known"], _span(), []
+
+    def good(w):
+        if isinstance(w, bool) or not isinstance(w, (int, float)):
+            return False
+        if recommendation.within(w, span):
+            return True
+        if not played:
+            played.append(_played_span(appid))
+        return played[0] is not None and recommendation.within(w, played[0])
+
+    def strip(e):
+        lost = bool(e.get("watts")) and not (good(e["watts"]) and (not named or bool(e.get("place"))))
+        out = {**e, "lowered": [w for w in e.get("lowered") or [] if good(w)]} if e.get("lowered") else dict(e)
+        if lost:
+            for k in ("watts", "lowered", "floor", "unspent"):
+                out.pop(k, None)
+            if "watts" in (out.get("new") or []):
+                out["new"] = [k for k in out["new"] if k != "watts"]
+                out.pop("dir", None)
+            if out.get("spent") == "watts":
+                out.pop("spent")
+        elif isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and not good(was["watts"]):
+            out["unspent"] = {**un, "was": {k: v for k, v in was.items() if k not in ("watts", "lowered", "spent")}}
+        return {k: v for k, v in out.items() if v != [] or e.get(k) == []}
+    return {k: strip(v) if isinstance(v, dict) else v for k, v in d.items()}
+
+
 def _tune_inherit(d: dict, goal: str, fps: int, ctx: list) -> dict:
     """Not learned with this FPS target, screen, resolution and charger yet: an estimate, and it says from where ("inherited"):
       "context"  the same target elsewhere: the likest place (screen first, then resolution, then charger);
@@ -3742,16 +3796,17 @@ def _estimated(gt: dict) -> str | None:
     return gt.get("inherited") if gt.get("watts") or gt.get("gfx") else None
 
 
-def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None) -> dict:
+def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: bool = False) -> dict:
     """What learning holds for the game's goal at its exact FPS target on this screen, resolution and charger (ctx: another, as
     evidence.context). Not learned there yet, an estimate ("inherited": _tune_inherit). Learned on another console (its data
-    was brought over): nothing of it is this one's."""
+    was brought over): nothing of it is this one's; nor watts that can't be (_sound; raw: them too, to know an old limit by)."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     exact = int(fps or _game_fps(appid, goal))
     d = _ours(_load_tune().get(str(appid), {}))
     if not d:
         return {}
     ctx = ctx or _tune_ctx(appid, goal)
+    d = d if raw else _sound(appid, d)
     return _with_estimate(d, d.get(_tune_key(goal, exact, ctx)), goal, exact, ctx)
 
 
@@ -3974,10 +4029,14 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
             limit = {"watts": last["player_watts"], "by": "player"}  # the same, where SweetSpot had no watts of its own
         elif w := _steam_or_saved(appid, backend or ("steamos-manager" if "steam" in last or "steam_pending" in last else "helper")):
             limit = {"watts": w, "by": "sweetspot"}  # (SweetSpot only knows of the ones it asked for)
-    first, why, old = pr.get("tdp_profile", pr.get("tdp_w")), pr.get("tdp_first") or {}, pr.get("tdp_before")
-    if old and old != first:
-        # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it
-        here, mark = {"goal": goal, "target": _game_fps(appid, goal)}, (last.get("watts_for") or {}).get(str(old))
+    first, why, fps = pr.get("tdp_profile", pr.get("tdp_w")), pr.get("tdp_first") or {}, _game_fps(appid, goal)
+    span, lab, known = _span(), lab if isinstance(lab, dict) else {}, device.detect()["known"]
+    # what an earlier version left, or left waiting, for this same priority and target: updating doesn't undo it, whatever it came from
+    raw = None if known or tune else _tune_get(appid, goal, None, _tune_ctx(appid, goal, profile), raw=True).get("watts")
+    for old in dict.fromkeys((pr.get("tdp_before"), None if known or lab.get("target") != fps else lab.get("best"), raw)):
+        if not old or old == pr.get("tdp_profile", pr.get("tdp_w")) or not recommendation.within(old, span):
+            continue
+        here, mark = {"goal": goal, "target": fps}, (last.get("watts_for") or {}).get(str(old))
 
         def same(note):
             return not note or all(note.get(k) in (None, v) for k, v in here.items())
@@ -3988,8 +4047,10 @@ def _power_part(appid: int, goal: str, backend: str | None = None, pobs: dict | 
         if (not mark or mark.get("kept") and same(mark)) \
                 and ((left or waits) and same(note) or order.get("watts") == old and same(order.get("for"))):
             first, why = old, {**why, "sure": "estimate", "why": "kept", "elsewhere": why.get("why") == "other_device"}
-    return recommendation.power(_game_fps(appid, goal), first, tune, lab if isinstance(lab, dict) else None,
-                                limit, suggest, proven, auto, seen, why)
+            break
+    if tune and not recommendation.within(tune["watts"], span):
+        tune["played"] = _played_span(appid)
+    return recommendation.power(fps, first, tune, lab, limit, suggest, proven, auto, seen, why, span, nameless=known)
 
 
 def _proposed_watts(appid: int, goal: str, live: dict | None = None) -> int | float | None:
@@ -4472,7 +4533,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         st["lines"].append({"code": "suggestion", "watts": low})
     first = part.get("basis") or {}
     if caps["power"]["status"] in capabilities.CHANGEABLE and part["blocked"] != "player_limit" and met != "meets" \
-            and first.get("why") in ("ref_fps", "ref_top", "ref_low", "kept", "other_device", "unknown_device"):
+            and first.get("why") in ("documented", "ref_fps", "ref_top", "ref_low", "ref_round", "kept", "other_device", "no_device", "external", "unknown_device"):
         at = first.get("at") or {}  # why these watts are only a place to start, or there are none
         st["lines"].append({"code": "first", "from": first["why"] if first["why"] != "kept" else "unknown_kept" if not at else "kept_other" if first.get("elsewhere") else "kept",
                             "watts": part["value"], "fps": rec_fps, "at": at or None})

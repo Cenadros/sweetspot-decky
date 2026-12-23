@@ -14,12 +14,29 @@ FPS were proposed for 60, and 17 W measured at 60 for 40.
 |---|---|
 | Asked | the player's FPS: always kept |
 | Automatic | the one this game already uses; else a documented reference's; else the priority's, from the device's ladder |
-| Reference | the profile's FPS and watts, together. *Documented*: a bundled profile's for this very device. *Measured*: played there and held; `"measured"` in the profile says at what |
+| Reference | the profile's FPS and watts, together. *Documented*: the plugin ships it for this very device. *Measured*: played there and held too; `"measured"` in the profile says at what. A file outside the plugin is neither, whatever it says of its own origin |
 | Observed | what sessions gave: learning's, and it goes before any of these |
 
 Only Forza's Battery (60 FPS, 17 W) and Balanced (60 FPS, 25 W) are measured (docs/PLAN.md, Dec 14). Its Quality, 45 FPS at 28 W, is
 documented: "meant for 40–45". Most other profiles say they're extrapolated. They're a place to start, never told as a measurement.
 An AI's proposal isn't a documented target.
+
+"Measured" is only for the very number that was: cut or rounded to what the device takes, for other FPS, another device's, or from a
+profile that doesn't say whose it is, it's an estimate and says which of those.
+
+## Every source of watts, checked before choosing
+
+The old lab, what was learned (here, elsewhere, before block 03, or at a higher target) and the profile speak in that order only if
+their watts can be this device's; otherwise the next one does, or none (`_sound`, then `recommendation.power`; `dropped` tells):
+
+- **Out of what it takes.** A known device's range; on another, what the system reports. Checked before scaling or cutting, or 28 W
+  would look like a good 15. What was learned here may go as far as the limits it was really played at here.
+- **On a device nobody knows, with nothing saying where it was measured**: the old lab, and what was learned before block 03.
+
+The files stay as they are, and so do the graphics learned with those watts. The player's limit isn't judged. An order or a limit
+accepted from one of these goes on if the device can take it.
+
+Every device nobody knows has the same name (`generic`), so data brought from one to another can't be told from its own.
 
 ## Decided by the owner (Dec 23)
 

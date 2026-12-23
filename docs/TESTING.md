@@ -100,7 +100,7 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 ## Block 05: the first FPS and watts
 
 `tests/test_firstguess.py` checks the numbers; "block05" in `tests/clean_env.py` goes through the backend with made-up games: 30, 40, 60 and
-90 FPS, what an earlier version left, and a device nobody knows.
+90 FPS, what an earlier version left, watts that can't be the console's in every place they're kept, and a device nobody knows.
 
 ### Block 05: physical validation (pending)
 
