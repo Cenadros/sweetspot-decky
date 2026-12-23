@@ -16,7 +16,8 @@ FLOOR = {"fps": 0.03, "low": 0.05, "w": 0.03}
 FLOOR_W, FLOOR_TEMP = 0.3, 2.0  # watts, °C
 TRIES = 2  # an experiment that isn't clear, before it's left
 NEED, MOST = 2, 3  # sessions of each side; and with the one asked for when they don't agree
-IMAGE_FOR = 0.05  # Balanced: at least one more step of image is worth up to this much more power than the most efficient
+IMAGE_FOR = 0.05  # Balanced: at least one more step of image is worth up to this share more than the most efficient one's watts: all in
+# all, and not for each step
 NEVER_UP = {"raytracing", "camera", "vsync", "textures"}
 VERSION = 11  # where context() says it; Steam's build is also the first
 MEASURES = ("fps", "low", "w", "temp")
@@ -263,20 +264,23 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
 # ---------------------------------------------------------------- choosing among the ones that hold
 
 def frontier(cands: list) -> list:
-    """Those no other beats in both watts and image. cands: [{"w": APU watts, "noise", "image": ordinal, more is better, "holds"}];
-    only the ones that hold their target and were measured. By watts."""
-    ok = [c for c in cands if c.get("holds") and _num(c.get("w")) and _num(c.get("image"))]
+    """Those no other beats in both watts and image. cands: [{"w": watts, "metric": what they measure (the APU's, unless it says
+    another: those aren't compared), "noise", "image": ordinal, more is better, "holds"}]; only the ones that hold their target and were
+    measured. By watts."""
+    ok = [c for c in cands if c.get("holds") and c.get("metric", "apu_w") == "apu_w" and _num(c.get("w")) and _num(c.get("image"))]
     return sorted((c for c in ok if not any((o["w"] <= c["w"] and o["image"] >= c["image"]) and (o["w"] < c["w"] or o["image"] > c["image"]) for o in ok)), key=lambda c: c["w"])
 
 
 def pick(goal: str, cands: list) -> dict | None:
-    """Battery: the fewest watts. Quality: the best image. Balanced: from the most efficient, the next with more image if it takes up to
-    IMAGE_FOR more, or no more than the noise."""
+    """Battery: the fewest watts. Quality: the best image. Balanced: from the most efficient, one with at least a step more of image if it takes
+    up to IMAGE_FOR more than that one, however many steps it is. Where the noise is bigger than that share, or isn't known, nobody can
+    tell: the most efficient."""
     f = frontier(cands)
     if not f:
         return None
     if goal != "equilibrado":
         return f[0] if goal == "bateria" else f[-1]
     best = f[0]
-    ok = [c for c in f[1:] if c["image"] >= best["image"] + 1 and c["w"] - best["w"] <= max(IMAGE_FOR * best["w"], c.get("noise") or 0, best.get("noise") or 0) + 1e-9]
+    most = IMAGE_FOR * best["w"] + 1e-9
+    ok = [c for c in f[1:] if c["image"] >= best["image"] + 1 and c["w"] - best["w"] <= most and all(_num(x.get("noise")) and x["noise"] <= most for x in (c, best))]
     return min(ok, key=lambda c: c["w"]) if ok else best

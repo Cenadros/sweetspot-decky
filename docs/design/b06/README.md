@@ -29,8 +29,9 @@ first, and it's told as that.
 ## Choosing among those that hold (`frontier`, `pick`)
 
 Out go the ones another beats in both watts and image. Battery takes the fewest watts, Quality the best image, and Balanced, from the
-most efficient, the next with more image if it takes up to 5 % more, or no more than the noise. (The plan says one more level. If
-two more take no more watts than one, they're taken: otherwise a better option would lead to a worse choice.)
+most efficient, one with at least a step more of image if it takes up to 5 % more APU watts than that one. **Decided by the
+owner (Dec 23)**: at least one, among those no other beats; and the 5 % is the most in all, never for each step nor added up. Where the
+noise is bigger than that 5 %, nobody can tell, and it stays with the most efficient: with the floor of 0.3 W, that's so under 6 W.
 
 ## Hypotheses, for block 09
 

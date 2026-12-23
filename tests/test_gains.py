@@ -195,8 +195,20 @@ def balanced_takes_a_step_of_image_for_a_little_more():
     eq([x["w"] for x in G.frontier(cands)], [10, 10.4, 12], "none that another beats in both, nor one that doesn't hold")
     eq([G.pick(g, cands)["w"] for g in ("bateria", "equilibrado", "calidad")], [10, 10.4, 12])
     eq(G.pick("equilibrado", [c(10, 1), c(10.8, 2)])["w"], 10, "8 % for one step is too much")
-    eq(G.pick("equilibrado", [c(5, 1), c(5.29, 2)])["w"], 5.29, "nor is it more, under the noise")
+    # 5 % of the most efficient one, all in all: not for each step, nor from one to the next
+    eq(G.pick("equilibrado", [c(10, 1), c(11, 3)])["w"], 10, "two steps don't allow 10 %")
+    eq(G.pick("equilibrado", [c(10, 1), c(10.4, 2), c(10.8, 3), c(11.2, 4)])["w"], 10.4, "nor does each one start again")
+    eq([G.pick("equilibrado", [c(10, 1), c(x, 3)])["w"] for x in (10.5, 10.51)], [10.5, 10])
+    # nor does the noise make room for more: with more of it than that, nobody can tell
+    eq([G.pick("equilibrado", [c(10, 1, noise=a), c(10.4, 2, noise=b)])["w"] for a, b in ((0.5, 0.5), (0.3, 0.6), (0.6, 0.3), (None, 0.3), (2, 2))], [10.4, 10, 10, 10, 10])
+    eq(G.pick("equilibrado", [c(10, 1), c(10.8, 2, noise=1)])["w"], 10)
+    eq(G.pick("equilibrado", [c(10, 1), c(10.4, 2, holds=False)])["w"], 10, "one that doesn't hold isn't an image to take")
+    eq(G.pick("equilibrado", [c(10, 1), {**c(3, 5), "metric": "battery"}])["w"], 10, "another kind of watts isn't compared")
     eq(G.pick("equilibrado", [c(10, 1), c(10.4, 2), c(10.3, 3)])["w"], 10.3, "a better one never leads to a worse choice")
+    base = [c(10, 1), c(10.4, 2)]
+    for w in (9.8, 10, 10.1, 10.3, 10.4):  # wherever it falls: more image, for no more watts than what was taken
+        got = G.pick("equilibrado", [*base, c(w, 3)])
+        assert got["image"] >= 2 and got["w"] <= 10.4, (w, got)
     eq([G.pick("calidad", []), G.pick("bateria", [{"w": None, "image": 1, "holds": True}])], [None, None], "not measured isn't free")
 
 
