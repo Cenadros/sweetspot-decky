@@ -438,9 +438,21 @@ def a_session_isnt_on_both_sides_nor_two_things():
     copy = {**a[0], "sid": "another", "ctx0": b[0]["ctx0"], "ctx1": b[0]["ctx1"]}
     eq(G.compare(a, [copy, b[1]])["why"], "session_on_both_sides", "with another name and other graphics, it was still played then")
     eq(G.compare([{**r, "sid": "same"} for r in a], b)["why"], "identity_conflict", "one name, two sessions")
+    # one ended in one minute: the same with a figure worked out again isn't another
+    for k, v in {"fps": a[0]["fps"] + 0.1, "w": a[0]["w"] + 0.1, "fps_n": 41}.items():
+        copy = {**a[0], k: v}
+        eq(G.compare([a[0], copy], b)["state"] in ("incomparable", "need_more"), True, k)
+        eq(G.compare(a, [*b, {**copy, "ctx0": b[0]["ctx0"], "ctx1": b[0]["ctx1"]}])["why"], "session_on_both_sides", k)
+    other = {**a[0], "ctx0": {**a[0]["ctx0"], "where": {**a[0]["ctx0"]["where"], "device": "steam_deck_lcd"}}}
+    assert not set(G.names_of(a[0])[:1]) & set(G.names_of(other)[:1]), "another console may end in that minute"
+    # saved once with its verdict and once without: one session, and the one that says more
+    bare = {k: v for k, v in b[0].items() if k != "perf"}
+    for side in ([bare, b[0], b[1]], [b[0], bare, b[1]]):
+        x = G.compare(a, side)
+        eq([x["state"], x["left_out"], x["sessions"]], ["better", 1, [2, 2]])
     eq(G.compare(a, [*b, {**b[0], "ctx1": {**b[0]["ctx1"], "plugged": True}}])["why"], "identity_conflict", "nor two stories of one")
     ctx = G.context(a[0])
-    eq(G.conclude({}, G.propose(ROWS[:1], TOP, {}, ctx), x, ctx), {}, "nothing's remembered of it")
+    eq(G.conclude({}, G.propose(ROWS[:1], TOP, {}, ctx), G.compare(*named), ctx), {}, "nothing's remembered of it")
 
 
 @test
@@ -468,6 +480,10 @@ def what_changed_while_playing_proves_nothing_whatever_its_verdict():
     eq(G.compare(a, [{k: v for k, v in r.items() if k != "ctx1"} for r in b])["state"], "incomparable", "with no note of how it ended")
     old = [[{k: v for k, v in r.items() if k != "perf"} for r in s] for s in (a, b)]
     eq(G.compare(*old)["state"], "better", "an old one that didn't change is as good as it was")
+    # a priority by the name it had is the same one, there and in the notes
+    named = [[{**r, "goal": "bateria", **{c: {**r[c], "goal": g} for c in ("ctx0", "ctx1")}} for r in s] for s, g in ((a, "rendimiento"), (b, "bateria"))]
+    eq(G.compare(*named)["state"], "better")
+    eq(G.key_of(G.context(named[0][0])), G.key_of(G.context(named[1][0])))
     # one that changed doesn't spoil the ones that didn't
     c = play(exp["values"], 1, GAME, base=55, scene="lake", i0=4)[0]
     x = G.compare(a, [*b, {**c, "ctx1": {**c["ctx1"], "target": 30}}])

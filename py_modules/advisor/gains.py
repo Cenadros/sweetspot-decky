@@ -27,13 +27,17 @@ def _num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
 
 
+def _goal(g):
+    return optimal.GOAL_OF_PRESET.get(g, g)  # (a priority may go by the name it had)
+
+
 def context(rec: dict) -> list | None:
     """All a session was played with but its graphics (evidence.same_config). None: part of it isn't known, or its frames aren't all
     drawn by the game: it's compared with nothing."""
     cfg = evidence.same_config(rec)
     if cfg is None:
         return None
-    return [*cfg[:8], *cfg[10:]]  # (without the graphics' fingerprint nor the trial's id)
+    return [cfg[0], _goal(cfg[1]), *cfg[2:8], *cfg[10:]]  # (without the graphics' fingerprint nor the trial's id)
 
 
 def key_of(ctx: list | None) -> str | None:
@@ -105,11 +109,11 @@ def power_fixed(rec: dict) -> bool:
 
 
 def names_of(rec: dict) -> list:
-    """Every name a session goes by: the one it was given, and what tells it from any other (evidence.sid: when, how long, its
-    figures); all it says, if it has neither."""
+    """Every name a session goes by: the one it was given; when it ended, and on which console (no two do in the same minute: a figure
+    worked out again doesn't make it another); and what evidence.sid makes of it. All it says, if it has neither name nor date."""
     out = [str(rec["sid"])] if rec.get("sid") not in (None, "") else []
     if rec.get("at"):
-        out.append(evidence.sid(rec))
+        out += [f"{rec['at']} on {((rec.get('ctx0') or {}).get('where') or {}).get('device')}", evidence.sid(rec)]
     return out or [json.dumps(rec, sort_keys=True, default=str)]
 
 
@@ -121,6 +125,10 @@ def id_of(rec: dict) -> str:
 SAID = ("at", "min", "fps", "w", "temp", "target", "build", "mixed", "varied", "lost", "power_user", "trial", "ctx0", "ctx1", "perf")
 
 
+def _says(rec: dict) -> dict:
+    return {k: json.dumps(rec[k], sort_keys=True, default=str) for k in SAID if rec.get(k) is not None}
+
+
 def _clash(ref: list, cand: list) -> str | None:
     """Why these can't be told to be different sessions: one's on both sides, or one name says two things."""
     a, b = ({n for r in s for n in names_of(r)} for s in (ref, cand))
@@ -128,9 +136,12 @@ def _clash(ref: list, cand: list) -> str | None:
         return "session_on_both_sides"
     said: dict = {}
     for r in [*ref, *cand]:
-        me = json.dumps([r.get(k) for k in SAID], sort_keys=True, default=str)
-        if any(said.setdefault(n, me) != me for n in names_of(r)):
-            return "identity_conflict"
+        me = _says(r)
+        for n in names_of(r):
+            was = said.setdefault(n, {})
+            if any(was.get(k, v) != v for k, v in me.items()):
+                return "identity_conflict"
+            was.update(me)  # (one that says less isn't another story)
     return None
 
 
@@ -143,7 +154,7 @@ def unstable(rec: dict) -> str | None:
         return why
     c = rec.get("ctx0") or {}
     p = rec.get("perf") if isinstance(rec.get("perf"), dict) else {}
-    if any(x is not None and x != c.get("target") for x in (rec.get("target"), p.get("target"))) or rec.get("goal") not in (None, c.get("goal")):
+    if any(x is not None and x != c.get("target") for x in (rec.get("target"), p.get("target"))) or rec.get("goal") is not None and _goal(rec["goal"]) != _goal(c.get("goal")):
         return "changed:target"
     return None
 
@@ -151,14 +162,14 @@ def unstable(rec: dict) -> str | None:
 def _usable(side: list) -> tuple:
     """(the sessions that may be compared, each once; why the others may not)."""
     out, why, been = [], None, set()
-    for r in side:
+    for i, r in sorted(enumerate(side), key=lambda x: -len(_says(x[1]))):  # (of one saved twice, the one that says more)
         w = "context_unknown" if context(r) is None else "not_the_same_throughout" if unstable(r) else "power_not_fixed" if not power_fixed(r) \
             else "no_verdict" if performance.verdict(r)["state"] == "unknown" else None
         why = why or w
         if not w and not been & set(names_of(r)):
             been.update(names_of(r))
-            out.append(r)
-    return out, why
+            out.append(i)
+    return [side[i] for i in sorted(out)], why
 
 
 def _less(a, b) -> str:
