@@ -9,15 +9,15 @@ Watts here are the processor's (APU). The battery's drain is another measurement
 import hashlib
 import json
 
-from . import evidence, optimal, performance
+from . import evidence, optimal, performance, rendering
 
 # Hypotheses, to be looked at with real sessions (block 09): under these, two sessions of the same thing may differ
 FLOOR = {"fps": 0.03, "low": 0.05, "w": 0.03}
 FLOOR_W, FLOOR_TEMP = 0.3, 2.0  # watts, °C
 NEED, MOST = 2, 3  # sessions of each side; and with the one asked for when they don't agree
-IMAGE_FOR = 0.05  # Balanced: one more step of image is worth up to this much more power than the most efficient
+IMAGE_FOR = 0.05  # Balanced: at least one more step of image is worth up to this much more power than the most efficient
 NEVER_UP = {"raytracing", "camera", "vsync", "textures"}
-VERSION = 11  # where context() says the program's version (the build is the first)
+VERSION = 11  # where context() says it; Steam's build is also the first
 MEASURES = ("fps", "low", "w", "temp")
 
 
@@ -40,7 +40,8 @@ def key_of(ctx: list | None) -> str | None:
 
 
 def build_of(ctx: list | None):
-    return None if ctx is None else ctx[0]
+    """The version it was played at: Steam's build, or a shortcut's program."""
+    return None if ctx is None else ctx[VERSION]
 
 
 def fingerprint(values: dict) -> str:
@@ -65,9 +66,9 @@ def _figure(rec: dict, m: str):
 
 
 def _capped(recs: list) -> bool:
-    """They ran at their FPS limit: more room wouldn't show in the FPS."""
+    """All of them ran at their FPS limit: more room wouldn't show in the FPS. (One that fell under it does say something.)"""
     caps = [((r.get("ctx0") or {}).get("fps_limit") or {}).get("value") for r in recs]
-    return any(_num(c) and c > 0 and _num(_figure(r, "fps")) and performance.at_least(_figure(r, "fps"), performance.MEDIAN_PCT, c) for r, c in zip(recs, caps))
+    return all(_num(c) and c > 0 and _num(_figure(r, "fps")) and performance.at_least(_figure(r, "fps"), performance.MEDIAN_PCT, c) for r, c in zip(recs, caps))
 
 
 def noise(m: str, *sides: list) -> float | None:
@@ -86,68 +87,94 @@ def _way(d: float, n: float) -> int:
 HOLDS = {"below": 0, "unstable": 1, "reached": 2, "met": 3}
 
 
-def compare(ref: list, cand: list) -> dict:
-    """A candidate's sessions against the reference's, oldest first.
-    → {"state": "need_more" (which side, how many), "incomparable", "better", "worse", "same" or "unclear"; "why"; "confidence":
-    "strong" (all in one same scene, told by the player, and its resolution known) | "weak"; "capped": the FPS say nothing, they ran at
-    their limit; each measure: {"from", "to", "delta", "noise", "way": 1 up, -1 down, 0 nothing to tell from noise}}.
-    Better: more FPS, better lows, or fewer watts, and nothing worse. Worse: it holds its target less than before, or loses FPS or lows."""
+def print_of(rec: dict):
+    """The graphics a session was played with (its context's fingerprint of them)."""
+    return ((rec.get("ctx0") or {}).get("gfx") or {}).get("print")
+
+
+def _usable(side: list) -> tuple:
+    """(the sessions that may be compared, why the others may not)."""
+    out, why = [], None
+    for r in side:
+        w = "context_unknown" if context(r) is None else "no_verdict" if performance.verdict(r)["state"] == "unknown" else None
+        why = why or w
+        if not w:
+            out.append(r)
+    return out, why
+
+
+def _apart(side: list, mid: float, n: float) -> bool:
+    """The sessions of one side don't say the same of the other's middle: one's a change and another isn't, or it's the other way."""
+    return len({_way(x - mid, n) for x in side}) > 1
+
+
+def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
+    """A candidate's sessions against the reference's, oldest first; each side played with one set of graphics, and not the same.
+    prints: the two they should be, when they're known.
+    → {"state": "need_more" ("reference", "candidate": how many of each), "incomparable", "better", "worse", "same" or "unclear";
+    "why"; "left_out": sessions that say nothing; "confidence": "strong" (all in one same scene, told by the player, and its resolution
+    known) | "weak"; "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
+    where it was, "noise", "way": 1 up, -1 down, 0 nothing to tell from noise}}.
+    Better: more FPS, better lows, or fewer watts, and nothing worse. Worse: it loses FPS or lows, or takes more watts for nothing.
+    Holding its target or not is only said when one of them moved: a few tenths across the line are no change."""
+    given = len(ref) + len(cand)
+    (ref, no_a), (cand, no_b) = _usable(ref), _usable(cand)
+    left = {"left_out": given - len(ref) - len(cand)}
+    if no_a and not ref or no_b and not cand:
+        return {"state": "incomparable", "why": no_a if no_a and not ref else no_b, **left}
     every = [*ref, *cand]
-    ctxs = [context(r) for r in every]
-    if any(c is None for c in ctxs):
-        return {"state": "incomparable", "why": "context_unknown"}
-    if len({json.dumps(c) for c in ctxs}) > 1:
-        return {"state": "incomparable", "why": "context_differs"}
-    if any(performance.verdict(r)["state"] == "unknown" for r in every):
-        return {"state": "incomparable", "why": "no_verdict"}
+    if len({json.dumps(context(r)) for r in every}) > 1:
+        return {"state": "incomparable", "why": "context_differs", **left}
+    a, b = ({print_of(r) for r in s} for s in (ref, cand))
+    if len(a) > 1 or len(b) > 1:
+        return {"state": "incomparable", "why": "graphics_mixed", **left}
+    if a and a == b:
+        return {"state": "incomparable", "why": "graphics_same", **left}
+    if prints and (a and a != {prints[0]} or b and b != {prints[1]}):
+        return {"state": "incomparable", "why": "graphics_other", **left}
     if len(ref) < NEED or len(cand) < NEED:
-        return {"state": "need_more", "why": "two_of_each", "reference": max(0, NEED - len(ref)), "candidate": max(0, NEED - len(cand))}
+        return {"state": "need_more", "why": "two_of_each", "reference": max(0, NEED - len(ref)), "candidate": max(0, NEED - len(cand)), **left}
     ref, cand = ref[-MOST:], cand[-MOST:]
     scenes = {(r.get("trial") or {}).get("scene") for r in every}
     out = {"confidence": "strong" if len(scenes) == 1 and None not in scenes and evidence.certain(evidence.same_config(every[0])) else "weak",
-           "capped": _capped(ref) and _capped(cand), "sessions": [len(ref), len(cand)]}
-    said, apart = {}, []
+           "capped": _capped(ref) and _capped(cand), "sessions": [len(ref), len(cand)], **left}
+    apart = [False, False]
     for m in MEASURES:
         a, b = [_figure(r, m) for r in ref], [_figure(r, m) for r in cand]
         if None in a or None in b:
             continue  # not measured in one of them: it says nothing, and it isn't zero
-        mid, n = _median(a), noise(m, a)  # what the reference itself moves
-        ways = [_way(x - mid, n) for x in b]
-        if len(set(ways)) > 1:
-            apart.append(m)
-        n = noise(m, a, b)
-        d = _median(b) - mid
-        said[m] = {"from": round(mid, 1), "to": round(_median(b), 1), "delta": round(d, 1), "noise": round(n, 1), "way": _way(d, n)}
-    out.update(said)
-    held = [[HOLDS[performance.verdict(r)["state"]] for r in s] for s in (ref, cand)]
-    split = len(set(held[1])) > 1 or len(set(held[0])) > 1
-    telling = [m for m in apart if m != "temp" and not (m == "fps" and out["capped"])]
-    if (split or telling) and (len(cand) < MOST or len(ref) < NEED):
-        return {**out, "state": "need_more", "why": "they_disagree", "reference": 0, "candidate": 1}
-    lost = _median(held[1]) < _median(held[0])
-    down = [m for m in ("fps", "low") if said.get(m, {}).get("way") == -1 and not (m == "fps" and out["capped"])]
-    if lost or down:
-        return {**out, "state": "worse", "why": "holds_less" if lost else down[0]}
-    up = [m for m in ("fps", "low") if said.get(m, {}).get("way") == 1 and not (m == "fps" and out["capped"])]
-    less = said.get("w", {}).get("way") == -1
-    more = said.get("w", {}).get("way") == 1
-    gained = _median(held[1]) > _median(held[0])
-    if gained or up or less and not more:
-        return {**out, "state": "better", "why": "holds_more" if gained else up[0] if up else "w"}
-    if telling:
-        return {**out, "state": "unclear", "why": "they_disagree"}
-    if more:
-        return {**out, "state": "worse", "why": "w"}
-    if out["capped"] and "w" not in said:
+        mid, to, n = _median(a), _median(b), noise(m, a, b)
+        d = to - mid
+        out[m] = {"from": round(mid, 1), "to": round(to, 1), "delta": round(d, 1), "rel": round(d / mid, 4) if mid else 0, "noise": round(n, 1), "way": _way(d, n)}
+        if m != "temp":
+            apart = [apart[0] or _apart(a, to, noise(m, [to])), apart[1] or _apart(b, mid, noise(m, a))]
+    if any(apart):
+        ask = [int(x and len(s) < MOST) for x, s in zip(apart, (ref, cand))]
+        return {**out, "state": "need_more" if any(ask) else "unclear", "why": "they_disagree", **({"reference": ask[0], "candidate": ask[1]} if any(ask) else {})}
+    ways = {m: out[m]["way"] for m in MEASURES if m in out}
+    held = [_median([HOLDS[performance.verdict(r)["state"]] for r in s]) for s in (ref, cand)]
+    down, up = ([m for m in ("fps", "low") if ways.get(m) == w] for w in (-1, 1))
+    if down:
+        return {**out, "state": "worse", "why": "holds_less" if held[1] < held[0] else down[0]}
+    if up:
+        return {**out, "state": "better", "why": "holds_more" if held[1] > held[0] else up[0]}
+    if ways.get("w"):
+        return {**out, "state": "better" if ways["w"] == -1 else "worse", "why": "w"}
+    if out["capped"] and "w" not in out:
         return {**out, "state": "unclear", "why": "capped"}  # at the limit and with no watts: there's nothing left to see it by
     return {**out, "state": "same", "why": "noise"}
 
 
 # ---------------------------------------------------------------- what's known, and what to try
 
+def _step(dir: str, a, b) -> str:
+    return f"{dir}:{optimal._norm(a)}>{optimal._norm(b)}"
+
+
 def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
-    """notes with an experiment's conclusion in its context: {context: {"build", "keys": {setting: {...}}, "seen": {config: state}}}.
-    From another version of the game, what was known there is only kept as something to see again ("before"). A new dict."""
+    """notes with an experiment's conclusion in its context: {context: {"build", "keys": {setting: {step: {...}}}, "seen": {config:
+    state}}}. Each step of a setting, each way, has its own: one doesn't write over another. From another version of the game, what was
+    known there is only kept as something to see again ("before"). A new dict."""
     out = json.loads(json.dumps(notes or {}))
     k = key_of(ctx)
     if k is None or res["state"] not in ("better", "worse", "same", "unclear"):
@@ -155,50 +182,58 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
     here = out.setdefault(k, {"build": build_of(ctx), "keys": {}, "seen": {}})
     if here["build"] != build_of(ctx):
         here = out[k] = {"build": build_of(ctx), "keys": {}, "seen": {}, "before": here["keys"]}
-    here["seen"][exp["config"]] = res["state"]
     here["seen"].setdefault(exp["reference"], "reference")
-    here["keys"][exp["key"]] = {"dir": exp["dir"], "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "from": exp["from"], "to": exp["to"],
-                                "steps": exp["steps"], **{m: res[m]["delta"] for m in MEASURES if m in res}, "sessions": res.get("sessions")}
+    if res["state"] != "unclear":
+        here["seen"][exp["config"]] = res["state"]
+    here["keys"].setdefault(exp["key"], {})[_step(exp["dir"], exp["from"], exp["to"])] = {
+        "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "sessions": res.get("sessions"),
+        **{m: {n: res[m][n] for n in ("delta", "rel", "way")} for m in MEASURES if m in res}}
     return out
 
 
-def _worth(known: dict | None) -> tuple:
-    """How soon to try a setting: what gave something first, the most first; then what nobody has tried; never what gave nothing."""
-    if not known:
-        return (1, 0)
-    if known["state"] != "better" or known["dir"] != "down":
-        return (2, 0)
-    gain = max(known.get("fps") or 0, known.get("low") or 0, -(known.get("w") or 0))
-    return (0, -gain)
+def _worth(known: dict | None, step: str) -> tuple:
+    """How soon to try a step, from what's known of its setting: one that gave something first, the most first; then what nobody has
+    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing."""
+    known = known or {}
+    me, way = known.get(step), step.split(":")[0]
+    if me and me["state"] in ("same", "worse"):
+        return (3, 0)
+    said = [x for s, x in known.items() if s.split(":")[0] == way]
+    # (each as a share of where it was: watts and FPS aren't added up nor compared as they are)
+    gains = [max((x.get(m) or {}).get("rel", 0) * w for m, w in (("fps", 1), ("low", 1), ("w", -1)) if ((x.get(m) or {}).get("way") or 0) * w > 0)
+             for x in said if x["state"] == "better" and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
+    return (0, -max(gains)) if gains else (2, 0) if said else (1, 0)
+
+
+def _generates(r: dict, v) -> bool:
+    """A value that says something of frame generation: no experiment moves it."""
+    texts = {optimal._norm(k): x for k, x in ((r.get("scale") or {}).get("texts") or {}).items()}
+    return rendering.about(r["key"])[1] or rendering.picks(texts.get(optimal._norm(v)), v) is not None
 
 
 def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down", fixed=(), limit=None) -> dict | None:
     """The one change to try next → an experiment: {"key", "keys": [every key that moves with it], "from", "to", "dir", "steps",
     "category", "values": the whole candidate, "reference", "config", "limit", "hypothesis": "gave" | "gave_before" | "cost"}, or None.
     rows: [{"key", "category", "scale", "also": the keys its engine keeps with it}]. fixed: what the player set: never moved. limit: the
-    power limit, that stays. It never goes to a set of values already seen here (A → B → A), nor up in what nobody can answer for."""
-    k = key_of(ctx)
-    here = (notes or {}).get(k) or {}
+    power limit, that stays. It never goes to a set of values already seen here (A → B → A), nor up in what nobody can answer for, nor
+    moves a setting of no known kind, or said in two places that don't agree."""
+    here = (notes or {}).get(key_of(ctx)) or {}
     same = here.get("build") == build_of(ctx)
-    known, before = (here.get("keys") or {}) if same else {}, (here.get("before") or {}) if same else here.get("keys") or {}
-    seen = {*(here.get("seen") or {})} if same else set()
-    ref = fingerprint(values)
-    out = []
-    for i, r in enumerate(sorted(rows, key=lambda r: optimal.COST_ORDER.index(r["category"]) if r["category"] in optimal.COST_ORDER else 99)):
+    known, before = (here.get("keys") or {}, here.get("before") or {}) if same else ({}, here.get("keys") or {})
+    seen, ref, out = {*(here.get("seen") or {})} if same else set(), fingerprint(values), []
+    for i, r in enumerate(sorted((r for r in rows if r["category"] in optimal.COST_ORDER), key=lambda r: optimal.COST_ORDER.index(r["category"]))):
         keys = [r["key"], *(r.get("also") or [])]
-        if set(keys) & set(fixed) or any(x not in values for x in keys) or dir == "up" and r["category"] in NEVER_UP:
+        if set(keys) & set(fixed) or any(x not in values for x in keys) or dir == "up" and r["category"] in NEVER_UP \
+                or len({optimal._norm(values[x]) for x in keys}) > 1:
             continue
         to = optimal.shift(r.get("scale"), values[r["key"]], -1 if dir == "down" else 1)
-        if to is None or optimal._norm(to) == optimal._norm(values[r["key"]]):
+        if to is None or optimal._norm(to) == optimal._norm(values[r["key"]]) or _generates(r, to) or _generates(r, values[r["key"]]):
             continue
-        new = {**values, **{x: to for x in keys}}
-        if fingerprint(new) in seen:
+        new, step = {**values, **{x: to for x in keys}}, _step(dir, values[r["key"]], to)
+        w, old = _worth(known.get(r["key"]), step), _worth(before.get(r["key"]), step)
+        if fingerprint(new) in seen or w[0] == 3:
             continue
-        w = _worth(known.get(r["key"])) if dir == "down" else (1, 0)
-        if w[0] == 2:
-            continue
-        old = _worth(before.get(r["key"]))
-        out.append(((w[0], w[1], 0 if old[0] == 0 else 1 if old[0] == 1 else 2, -i if dir == "up" else i),
+        out.append(((*w, old[0], old[1], -i if dir == "up" else i),
                     {"key": r["key"], "keys": keys, "from": values[r["key"]], "to": to, "dir": dir, "steps": 1, "category": r["category"], "values": new, "reference": ref,
                      "config": fingerprint(new), "limit": limit, "hypothesis": "gave" if w[0] == 0 else "gave_before" if old[0] == 0 else "cost"}))
     return min(out, key=lambda x: x[0])[1] if out else None
@@ -226,7 +261,7 @@ def frontier(cands: list) -> list:
 
 
 def pick(goal: str, cands: list) -> dict | None:
-    """Battery: the fewest watts. Quality: the best image. Balanced: from the most efficient, one more step of image if it takes up to
+    """Battery: the fewest watts. Quality: the best image. Balanced: from the most efficient, the next with more image if it takes up to
     IMAGE_FOR more, or no more than the noise."""
     f = frontier(cands)
     if not f:
@@ -234,5 +269,5 @@ def pick(goal: str, cands: list) -> dict | None:
     if goal != "equilibrado":
         return f[0] if goal == "bateria" else f[-1]
     best = f[0]
-    ok = [c for c in f[1:] if c["image"] == best["image"] + 1 and c["w"] - best["w"] <= max(IMAGE_FOR * best["w"], c.get("noise") or 0, best.get("noise") or 0) + 1e-9]
+    ok = [c for c in f[1:] if c["image"] >= best["image"] + 1 and c["w"] - best["w"] <= max(IMAGE_FOR * best["w"], c.get("noise") or 0, best.get("noise") or 0) + 1e-9]
     return min(ok, key=lambda c: c["w"]) if ok else best

@@ -89,14 +89,14 @@ def another_version_of_the_game_forgets_till_it_is_seen_again():
     for key, state in ((S, "same"), (R, "better")):
         e = next(x for x in (G.propose([r], TOP, {}, old) for r in ROWS) if x["key"] == key)
         notes = G.conclude(notes, e, try_(TOP, e, GAME), old)
-        eq(notes[G.key_of(old)]["keys"][key]["state"], state)
+        eq([x["state"] for x in notes[G.key_of(old)]["keys"][key].values()], [state])
     x = G.propose(ROWS, TOP, notes, new)
     eq([x["key"], x["hypothesis"]], [R, "gave_before"], "worth seeing first, and told as something to see")
     # it gives nothing any more: in the new version that's what counts
     flat = {S: NOTHING, R: NOTHING}
     after = G.conclude(notes, x, try_(TOP, x, flat, build="2"), new)
     here = after[G.key_of(new)]
-    eq([here["build"], here["keys"][R]["state"], sorted(here["before"])], ["2", "same", [R, S]])
+    eq([here["build"], here["keys"][R]["down:3>2"]["state"], sorted(here["before"])], ["2", "same", [R, S]])
     eq(G.propose(ROWS, TOP, after, new)["key"], T, "nor does it come first; and what gave nothing before comes last")
     eq(G.propose(ROWS[:2], TOP, after, new)["key"], S, "though it may be seen again")
     eq(notes[G.key_of(old)]["build"], "1", "the ones given aren't changed")
@@ -126,6 +126,10 @@ def at_the_fps_limit_only_the_watts_say_it():
     dark = [{**x, "w": None, "apu_n": 0} for x in play(low, 2, GAME, base=62, cap=60, i0=2)]
     r = G.compare(play(TOP, 2, GAME, base=62, cap=60), dark)
     eq([r["state"], r["why"], "w" in r], ["unclear", "capped", False], "with no watts, no gain is made up")
+    fell = G.compare(play(TOP, 2, GAME, base=62, cap=60), [*play(low, 1, GAME, base=62, cap=60, i0=2), *play(low, 1, {}, base=50, cap=60, i0=3)])
+    eq([fell["state"], fell["candidate"], fell["capped"]], ["need_more", 1, False], "one of them fell under the limit: that's something to see")
+    fell = G.compare(play(TOP, 2, GAME, base=62, cap=60), play(low, 2, {}, base=50, cap=60, i0=2))
+    eq([fell["state"], fell["why"]], ["worse", "holds_less"])
     # the battery's drain is no watts
     r = G.compare(play(TOP, 2, GAME, base=62, cap=60, bat=20), [{**x, "bat": 5} for x in dark])
     eq([r["state"], "bat" in r], ["unclear", False])
@@ -177,7 +181,8 @@ def the_noise_is_what_playing_the_same_twice_gives():
     eq([G.noise("w", [5, 5.1]), G.noise("temp", [70, 71])], [0.3, 2.0])
     eq(G.noise("w", [], [5]), None)
     wild = [*play(TOP, 1, GAME), *play(TOP, 1, GAME, base=48)]
-    eq(G.compare(wild, play({**TOP, R: "2"}, 2, GAME, i0=2))["fps"]["way"], 0, "a gain smaller than what it moves by itself isn't one")
+    r = G.compare(wild, play({**TOP, R: "2"}, 2, GAME, i0=2))
+    eq([r["state"], r["reference"], r["candidate"], r["fps"]["way"]], ["need_more", 1, 0, 0], "a gain smaller than what it moves by itself isn't one, and it's the reference that isn't settled")
 
 
 @test
@@ -189,8 +194,105 @@ def balanced_takes_a_step_of_image_for_a_little_more():
     eq([G.pick(g, cands)["w"] for g in ("bateria", "equilibrado", "calidad")], [10, 10.4, 12])
     eq(G.pick("equilibrado", [c(10, 1), c(10.8, 2)])["w"], 10, "8 % for one step is too much")
     eq(G.pick("equilibrado", [c(5, 1), c(5.29, 2)])["w"], 5.29, "nor is it more, under the noise")
-    eq(G.pick("equilibrado", [c(10, 1), c(10.2, 3)])["w"], 10, "one step, not two")
+    eq(G.pick("equilibrado", [c(10, 1), c(10.4, 2), c(10.3, 3)])["w"], 10.3, "a better one never leads to a worse choice")
     eq([G.pick("calidad", []), G.pick("bateria", [{"w": None, "image": 1, "holds": True}])], [None, None], "not measured isn't free")
+
+
+@test
+def each_side_is_one_set_of_graphics_and_not_the_same():
+    e = {**TOP, R: "2", "Reflections2": "2"}
+    a, b, other = play(TOP, 2, GAME), play(e, 2, GAME, i0=2), play({**TOP, S: "1"}, 1, GAME)
+    eq([G.compare(x, y)["why"] for x, y in (([a[0], *other], b), (a, [b[0], *other]), (a, play(TOP, 2, GAME, i0=2)))], ["graphics_mixed", "graphics_mixed", "graphics_same"])
+    want = (G.fingerprint(TOP), G.fingerprint(e))
+    eq([G.compare(a, b, want)["state"], G.compare(a, play({**e, S: "1"}, 2, GAME, i0=2), want)["why"]], ["better", "graphics_other"], "two settings at once aren't the one proposed")
+
+
+@test
+def a_few_tenths_across_the_line_are_no_change():
+    e, flat = {**TOP, S: "2"}, {}
+    for one, two in ((58.6, 58.9), (58.9, 58.6)):
+        x = G.compare(play(TOP, 2, flat, base=one), play(e, 2, flat, base=two, i0=2))
+        eq([x["state"], x["fps"]["way"]], ["same", 0], f"{one} → {two} of 60")
+
+
+@test
+def it_asks_the_side_that_isnt_settled():
+    e, flat = {**TOP, S: "2"}, {}
+    odd, sure = [*play(TOP, 1, flat, base=50), *play(TOP, 1, flat, base=60)], play(e, 3, flat, base=60, i0=2)
+    x = G.compare(odd, sure[:2])
+    eq([x["state"], x["reference"], x["candidate"]], ["need_more", 1, 0])
+    eq(G.compare(odd, sure)["reference"], 1, "more of the other doesn't settle it")
+    eq(G.compare([*odd, *play(TOP, 1, flat, base=50)], sure)["state"], "unclear")
+    x = G.compare(odd, [*play(e, 1, flat, base=50), *play(e, 1, flat, base=60)])
+    eq([x["state"], x["reference"] + x["candidate"] > 0], ["need_more", True])
+
+
+@test
+def one_step_known_doesnt_write_over_another():
+    ctx = G.context(play(TOP, 1, GAME)[0])
+
+    def said(state, w=1):
+        return {"state": state, "why": "x", "fps": {"delta": 5 * w, "rel": 0.1 * w, "way": w}}
+    at = {n: {**TOP, R: str(n), "Reflections2": str(n)} for n in range(4)}
+    one = [ROWS[1]]
+    a = G.propose(one, at[3], {}, ctx)
+    notes = G.conclude({}, a, said("better"), ctx)
+    b = G.propose(one, at[2], notes, ctx)
+    eq([b["from"], b["to"], b["hypothesis"]], ["2", "1", "gave"])
+    notes = G.conclude(notes, b, said("same", 0), ctx)
+    eq(sorted(notes[G.key_of(ctx)]["keys"][R]), ["down:2>1", "down:3>2"])
+    eq(G.propose(one, {**at[3], S: "1"}, notes, ctx)["hypothesis"], "gave", "3 → 2 is as good as it was")
+    eq(G.propose(one, {**at[2], S: "1"}, notes, ctx), None, "and 2 → 1 as useless")
+    notes = G.conclude(notes, {**a, "dir": "up", "from": "2", "to": "3"}, said("worse", -1), ctx)
+    eq(G.propose(one, {**at[3], S: "1"}, notes, ctx)["hypothesis"], "gave", "raising it made it worse: lowering it is still good")
+    dim = G.conclude({}, G.propose(ROWS[:1], TOP, {}, ctx), {"state": "unclear", "why": "capped"}, ctx)
+    eq([G.propose(ROWS, TOP, dim, ctx)["key"], G.propose(ROWS[:1], TOP, dim, ctx)["key"]], [R, S], "not clear: behind the others, and not ruled out")
+    big = {S: {"down:3>2": {**said("better"), "fps": {}, "w": {"delta": -3, "rel": -0.02, "way": -1}}}, R: {"down:3>2": {**said("better"), "fps": {"delta": 2, "rel": 0.05, "way": 1}}}}
+    eq(G.propose(ROWS, {**TOP, T: "1"}, {G.key_of(ctx): {"build": "1", "keys": big, "seen": {}}}, ctx)["key"], R, "5 % of FPS before 2 % of watts, though it's 2 against 3")
+
+
+@test
+def it_never_goes_round_in_circles():
+    ctx, costs = G.context(play(TOP, 1, GAME)[0]), {S: 5.0, R: 5.0}
+    values, notes, been = dict(TOP), {}, [G.fingerprint(TOP)]
+    for i in range(20):  # whichever way it's asked to go
+        e = G.propose(ROWS, values, notes, ctx, dir="down" if i % 2 == 0 else "up")
+        if not e:
+            continue
+        assert e["config"] not in been, (i, e["key"], e["from"], e["to"])
+        been.append(e["config"])
+        res = try_(values, e, costs)
+        notes, values = G.conclude(notes, e, res, ctx), G.after(e, res, values)["values"]
+    assert len(been) > 3, been
+
+
+@test
+def a_shortcut_forgets_too():
+    old, new = ([None, *G.context(play(TOP, 1, GAME, build=b)[0])[1:]] for b in "12")
+    e = G.propose(ROWS[1:2], TOP, {}, old)
+    notes = G.conclude({}, e, {"state": "better", "why": "fps", "fps": {"delta": 5, "rel": 0.1, "way": 1}}, old)
+    eq([G.propose(ROWS, {**TOP, T: "1"}, notes, c)["hypothesis"] for c in (old, new)], ["gave", "gave_before"])
+
+
+@test
+def what_isnt_moved():
+    ctx = G.context(play(TOP, 1, GAME)[0])
+    eq(G.propose(ROWS[1:2], {**TOP, "Reflections2": "1"}, {}, ctx), None, "two places that don't agree: lowering one would raise the other")
+    eq(G.propose([{"key": "Upscaler", "category": None, "scale": FOUR}], {"Upscaler": "2"}, {}, ctx), None, "of no known kind")
+    fg = {"kind": "scale", "order": ["0", "1", "2"], "labels": {}, "source": "profile", "texts": {"0": "Off", "1": "On", "2": "On + Frame Generation"}}
+    for v, d in (("1", "up"), ("2", "down")):
+        eq(G.propose([{"key": "Post", "category": "post", "scale": fg}], {"Post": v}, {}, ctx, dir=d), None, "nor in or out of frame generation")
+    eq(G.propose([{"key": "Post", "category": "post", "scale": fg}], {"Post": "1"}, {}, ctx)["to"], "0")
+
+
+@test
+def a_session_that_says_nothing_doesnt_spoil_the_rest():
+    e = {**TOP, R: "2", "Reflections2": "2"}
+    dud = {**play(e, 1, GAME)[0], "perf": {"state": "unknown", "reasons": ["few_readings"]}}
+    x = G.compare(play(TOP, 2, GAME), [*play(e, 2, GAME, i0=2), dud])
+    eq([x["state"], x["left_out"], x["sessions"]], ["better", 1, [2, 2]])
+    x = G.compare(play(TOP, 2, GAME), [play(e, 1, GAME)[0], dud])
+    eq([x["state"], x["candidate"], x["left_out"]], ["need_more", 1, 1])
 
 
 def main():
