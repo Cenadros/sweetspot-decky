@@ -118,12 +118,13 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 With a strong conclusion, when it's reached. Without one, at whichever comes first:
 
-- **three comparable sessions of each side**; or
+- **three comparable sessions with the change**, and two or three before it: once it's applied the ones before can't grow, so waiting for
+  their third would only be waiting for the 14 days. Without a confirmed place it always takes the third, though the first two agree; or
 - **14 days with no comparable progress**, since it was accepted or since the last session that counted.
 
 | | |
 |---|---|
-| What's progress | a session that counts for one side: whole, comparable, not in doubt, not one already counted, **and of a side that hasn't got its three**. One thrown out isn't, though it's kept and says why. With only two of the reference, a third of the candidate is the last that counts: playing on doesn't keep it open |
+| What's progress | a session that counts for one side: whole, comparable, not in doubt, not one already counted, **and of a side that hasn't got its three**. One thrown out isn't, though it's kept and says why. With only two of the reference, the third of the candidate ends it: playing on doesn't keep it open |
 | While it's paused | the 14 days go on: a context that never comes back doesn't leave it open. Coming back isn't progress by itself; a session that counts is |
 | The clock going back | what's noted is the time gone by so far and the last date seen. A date before that one adds nothing and is the new one to count from: what went by isn't given back, and going back doesn't lengthen it for ever |
 | The clock jumping ahead, or weeks away | they count as they come. A wrong clock may end it early, and that costs nothing: nothing is written, the hint stays and it may be tried again. The other way round, learning would stay stopped |
@@ -134,7 +135,8 @@ be tried again when the player asks for it.
 
 **Learning only looks at sessions played with the priority's own graphics** (`at_goal`, in `_learn_context`). With the change still in the
 file it's free to go on and has nothing to go by. So what's offered at the end is two things: going back, or keeping it as the player's
-own choice, as any edit made by hand. Until they choose, it says that the game isn't learning and why. Neither is chosen for them.
+own choice, as any edit made by hand. Until then it says that the test holds nothing back any more, and that
+sessions played with that setting undecided may teach nothing. Neither is chosen for them.
 
 ### With Power Control
 
@@ -170,7 +172,7 @@ When accepting, the player may name one ("the harbour, same route") or go on wit
 whether it was played there: yes, no or no answer, and only yes counts. The name of the experiment is no answer, nor is the one of the
 session before. The answer goes in a field of its own, apart from the controlled comparison's `trial.scene`, that belongs to its trial;
 `gains` is given it as the scene, and never the other one. The reference's sessions from before it was named have none, and aren't
-given it: with a place, **both sides are played from then on**, the reference first and the change applied afterwards, and the three of
+given it: with a place, **both sides are played from then on**, the reference first and the change applied afterwards, and the ones of
 each side are counted from there. One session not confirmed is enough for it to end as a hint. Without a place, the reference's
 sessions from before count. Its screens are for the design.
 
