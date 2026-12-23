@@ -2,7 +2,7 @@
 // (fixtures/power_parts.json, made by tests/test_recommendation.py): node --experimental-strip-types tests/frontend/power.test.ts
 import { readFileSync } from "node:fs";
 import * as O from "../../src/optimize.ts";
-import { claimed, liveLimit, powerOrder, powerView } from "../../src/power.ts";
+import { claim, liveLimit, powerOrder, powerView } from "../../src/power.ts";
 
 let passed = 0, failed = 0;
 const eq = (a: unknown, b: unknown, m = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -59,51 +59,115 @@ await test("whose what's written will be: SweetSpot's, unless the one there is t
     [false, false, false, true, true]);
 });
 
-/** Power Control, and the backend's rule for whose a limit is. answers: what each write does ("no", "late": refused; a number: that's
- * what it makes of it). */
-function control(answers: (string | number)[], o: { reads?: boolean[]; start?: any } = {}) {
-  const w: any = { pc: o.start ?? { own: true, watts: 12, auto: false, targetFps: null }, left: [{ watts: 12, fps: null }], wrote: [] as number[], said: [] as string[] };
-  const read = async () => ((o.reads?.shift() ?? true) ? { ...w.pc } : null);
-  const ours = () => !w.pc.own || w.left.some((x: any) => (w.pc.auto ? x.fps === w.pc.targetFps : x.fps == null && x.watts === w.pc.watts));
-  const write = (watts: number, fps: number | null, live = () => true) => claimed({
-    note: async (l, sure) => { w.left = sure ? l : [...w.left, ...l]; return true; }, read, live, sleep: async () => {},
-    write: async () => {
-      const a = answers.shift() ?? watts;
-      if (a === "auto_off") { w.pc = { ...w.pc, own: true, auto: false, targetFps: null }; return false; } // only its first step went through
-      if (typeof a === "string") return a === "unknown" ? "unknown" : false;
-      w.wrote.push(a); w.pc = { own: true, watts: a, auto: fps != null, targetFps: fps };
+/** Power Control, and the backend's rule for whose a limit is (main.py, _same_limit). answers: what each write does: "no", refused at
+ * once; "half", its first step taken and then refused; "never", not answered; "late", answered true and not to be read for a while;
+ * a number, taken and left at that. reads: whether each look is answered. */
+function control(answers: (string | number)[], o: { start?: any; left?: any; reads?: boolean[]; lateFor?: number } = {}) {
+  const w: any = {
+    pc: { own: true, watts: 15, auto: false, targetFps: null, min: 7, max: 25, maxAc: 30, ...o.start },
+    left: o.left === undefined ? { watts: 15, fps: null } : o.left, intent: null, wrote: [] as number[], noted: [] as any[], then: null as any, in: 0,
+  };
+  const read = async () => {
+    if (w.then && w.in-- <= 0) { w.pc = w.then; w.then = null; }
+    return (o.reads?.shift() ?? true) ? { ...w.pc } : null;
+  };
+  const same = (l: any, h: any) => !!l && (h.auto ? l.fps > 0 && l.fps === h.targetFps : l.fps == null && l.watts === h.watts);
+  const ours = () => w.pc.own && same(w.left, w.pc);
+  const make = (watts: number, fps: number | null, live = () => true) => claim({
+    intend: async (l) => { w.intent = l; return true; }, own: async (l) => { w.left = l; w.noted.push(l); return true; }, read, live, sleep: async () => {},
+    write: async (accepted) => {
+      const a = answers.shift() ?? watts, was = w.pc;
+      if (a === "never") return new Promise<boolean>(() => {});
+      if (a === "no") return false;
+      if (a === "half") { accepted(); w.pc = { ...was, own: true, auto: false, targetFps: null }; return false; }
+      const to = { ...was, own: true, watts: a === "late" ? watts : a, auto: fps != null, targetFps: fps };
+      accepted(); accepted();
+      w.wrote.push(to.watts);
+      if (a === "late") { w.then = to; w.in = o.lateFor ?? 2; } else w.pc = to;
       return true;
     },
   }, watts, fps);
-  return { w, write, ours };
+  /** The player sets a limit of their own afterwards. */
+  const player = (watts: number, fps: number | null = null) => { w.pc = { ...w.pc, own: true, watts, auto: fps != null, targetFps: fps }; return ours(); };
+  return { w, make, ours, player, same };
 }
+const L = (watts: number, fps: number | null = null) => ({ watts, fps });
 
-await test("refused, or answered late: what SweetSpot had left there goes on being its own, and the order goes on", async () => {
-  for (const no of [["no"], ["no", "no", "no"], ["unknown"]]) {
-    const c = control([...no]);
-    let q: any = { key: "7", watts: 22, fps: null, req: "a" };
-    const r = await O.pushWaiting({
-      waiting: async () => { if (!q) return null; if (!c.ours()) { q = null; return null; } return q; }, // as tdp_pending_now
-      here: () => true, running: () => true, write: (x, live) => c.write(x.watts, x.fps ?? null, live), sleep: async () => {},
-      read: async () => ({ watts: c.w.pc.watts, fps: c.w.pc.targetFps }), done: async () => { q = null; return true; }, tried: async () => {},
-    }, 7, 20);
-    if (no[0] === "unknown") eq([r?.result.state, c.ours(), q?.watts], ["pending", true, 22], "not answered: it may land, and it's not lost");
-    else eq([r?.result.state, c.w.wrote, c.ours(), q, c.w.left], ["applied", [22], true, null, [{ watts: 22, fps: null }, { watts: 22, fps: null }]], no.join());
+await test("never written: what was asked for isn't SweetSpot's, and what it had left still is", async () => {
+  let looks = 0;
+  const cases: [string, any, () => boolean][] = [
+    ["cancelled before", control([]), () => false], ["cancelled once noted", control([]), () => ++looks < 2], ["refused", control(["no"]), () => true],
+  ];
+  for (const [name, c, live] of cases) {
+    eq([await c.make(22, null, live).write(), c.w.wrote, c.w.left, c.w.intent, c.ours()], [false, [], L(15), null, true], name);
+    eq([c.player(22), c.player(18), c.player(15)], [false, false, true], name + ": the player's own 22 afterwards is theirs");
   }
+  const c = control([], { reads: [false] });
+  eq([await c.make(22, null).write(), c.w.left], [false, L(15)], "what's there can't be read: not written");
+  const none = control(["no"], { start: { own: false, watts: 20 }, left: null });
+  eq([await none.make(22, null).write(), none.w.left, none.player(22)], [false, null, false]);
 });
 
-await test("only half written, taken in part, or not read back: still SweetSpot's", async () => {
-  let c = control(["auto_off"], { start: { own: true, watts: 9, auto: true, targetFps: 40 } });
-  c.w.left = [{ watts: 15, fps: 40 }];
-  eq([await c.write(15, null), c.w.pc.auto, c.ours()], [false, false, true], "its Auto-TDP off, and then refused");
-  c = control([25]);
-  eq([await c.write(30, null), c.ours(), c.w.left], [true, true, [{ watts: 30, fps: null }, { watts: 25, fps: null }]]);
-  c = control([25], { reads: [true, false, false, true] });
-  eq([await c.write(30, null), c.ours()], [true, true], "read back at the third look");
-  c = control([], { reads: [false] });
-  eq([await c.write(22, null), c.w.wrote], [false, []], "what's there can't be read: not written");
-  c = control([]);
-  eq([await c.write(22, null, () => false), c.w.wrote, c.ours()], [false, [], true], "its turn was over");
+await test("written and read there: that one and no other", async () => {
+  const c = control([]);
+  eq([await c.make(22, null).write(), c.w.noted, c.ours(), c.w.intent], [true, [L(22)], true, null]);
+  eq([c.player(15), c.player(22)], [false, true], "the one from before isn't its own any more");
+  const part = control([25]);
+  eq([await part.make(30, null).write(), part.w.noted, part.ours()], [true, [L(25)], true], "25 of 30, unplugged: what Power Control keeps");
+  const auto = control([9], { left: L(15), start: {} });
+  eq([await auto.make(9, 40).write(), auto.w.noted, auto.player(12, 40), auto.player(12, 60)], [true, [L(9, 40)], true, false], "by its target");
+});
+
+await test("an old look after it's taken proves nothing, and doesn't keep both", async () => {
+  const c = control(["late"], { lateFor: 3 }), op = c.make(22, null);
+  eq([await op.write(), c.w.noted, c.ours()], [true, [L(22)], true], "read a moment later");
+  const d = control(["late"], { lateFor: 99 }), late = d.make(22, null);
+  eq([await late.write(), d.w.left, d.w.intent], [true, L(15), L(22)], "not seen: still only an intention");
+  d.w.pc = { ...d.w.pc, watts: 22 };
+  eq([await late.seen({ ...d.w.pc }), d.w.left, d.w.intent], [true, L(22), null], "seen while it's being confirmed");
+  const e = control(["late"], { lateFor: 99 }), over = e.make(22, null);
+  await over.write();
+  await over.end();
+  e.w.then = null;
+  eq([e.player(22), await over.seen({ ...e.w.pc }), e.w.left], [false, false, L(15)], "over: a 22 from then on is the player's");
+});
+
+await test("half written: only what its first step leaves; something else there is the player's", async () => {
+  const c = control(["half"], { start: { auto: true, watts: 9, targetFps: 40 }, left: L(9, 40) });
+  eq([await c.make(15, null).write(), c.w.noted, c.ours()], [false, [L(9)], true], "its Auto-TDP off, at the watts it had");
+  const none = control(["half"], { start: { own: false, watts: 20 }, left: null });
+  eq([await none.make(22, null).write(), none.w.noted, none.ours()], [false, [L(20)], true], "a profile of its own, just made with everybody's watts");
+  const h = { own: true, auto: false, targetFps: null, min: 7, max: 25, maxAc: 30 };
+  for (const watts of [18, 21, 29]) { // the player moves it just then
+    const p = control([watts]);
+    eq([await p.make(22, null).write(), p.w.left, p.ours()], [true, L(15), false], `${watts}`);
+  }
+  const m = control([22]), op = m.make(22, null);
+  eq(await op.seen({ ...h, watts: 22 }), false, "nothing proves anything before it's written");
+});
+
+await test("never answered: no right over anything; what was there goes on being whose it was", async () => {
+  const c = control(["never"]), op = c.make(22, null);
+  let r: any = "waiting";
+  void op.write().then((x) => { r = x; });
+  for (let i = 0; i < 10; i++) await new Promise((x) => setImmediate(x));
+  eq([r, c.w.left, c.ours()], ["waiting", L(15), true]);
+  eq([await op.seen({ ...c.w.pc, watts: 22 }), c.player(22)], [false, false], "a 22 there may be the player's");
+});
+
+await test("refused and then taken, with an order waiting: written once, its own all along", async () => {
+  for (const no of [["no"], ["no", "no", "no"], ["late"]]) {
+    const c = control([...no], { lateFor: 5 });
+    let q: any = { key: "7", watts: 22, fps: null, req: "a" }, op: any;
+    const r = await O.pushWaiting({
+      // as tdp_pending_now: the player's limit ends it, unless it's this very order being written
+      waiting: async () => { const h = c.w.pc; if (q && h.own && !c.ours() && !(c.same(c.w.intent, h) && h.watts === q.watts)) q = null; return q; },
+      here: () => true, running: () => true, write: (x, live) => (op = c.make(x.watts, x.fps ?? null, live)).write(), sleep: async () => {},
+      read: async () => { const h = c.w.then && c.w.in-- <= 0 ? (c.w.pc = c.w.then, c.w.then = null, c.w.pc) : c.w.pc; await op?.seen({ ...h }); return { watts: h.watts, fps: h.targetFps }; },
+      done: async () => { q = null; return true; }, tried: async () => {},
+    }, 7, 20);
+    eq([r?.result.state, c.w.wrote, c.ours(), q, c.w.left], ["applied", [22], true, null, L(22)], no.join());
+  }
 });
 
 /** Power Control with an order waiting, that can't be told where it's played until `at` (the number of looks). */

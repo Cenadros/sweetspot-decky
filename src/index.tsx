@@ -42,7 +42,7 @@ import {
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { readFps } from "./lab";
-import { claimed, liveLimit, powerOrder, powerView } from "./power";
+import { claim, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome } from "./fpscap";
@@ -300,7 +300,8 @@ const setTdpPending = callable<[appid: number, key: string | null, watts: number
 const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
 const tdpPendingTried = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_tried");
 /** What the player accepted is still what's recommended (another screen or charger may change it with nobody choosing). */
-const panelLeft = callable<[appid: number, limits: { watts: number; fps: number | null }[], sure: boolean], boolean>("panel_left");
+const panelLeft = callable<[appid: number, limit: { watts: number; fps: number | null }], boolean>("panel_left");
+const panelIntent = callable<[appid: number, limit: { watts: number; fps: number | null } | null], boolean>("panel_intent");
 const askedStands = callable<[appid: number, asked: Partial<O.Asked>, live: ReturnType<typeof liveLimit> | null], boolean | "unknown">("asked_stands");
 /** What waits, to be written now over the limit that's there; decided whole by the backend, with one look. */
 const tdpPendingNow = callable<[appid: number, live: ReturnType<typeof liveLimit>], { order: O.Waiting | null; why?: "unknown" | "theirs" }>("tdp_pending_now");
@@ -661,9 +662,9 @@ function Content() {
   // still: the game's page may have changed (the order is still for its own game), but not its priority or FPS target
   const still = (goal: PresetKey, fps: number | null) => () =>
     onScreen.appid !== appid || (onScreen.preset === goal && onScreen.fps === fps && !onScreen.draft);
-  // claim: what's written becomes SweetSpot's. Not when the player only moves the target of an Auto-TDP of theirs
-  const powerDeps = (asked: O.Asked, on: () => boolean, claim = true): O.PowerDeps => {
-    let native = false; // whose it was written to: read back from the same, never from whoever is there afterwards
+  // mine: what's written becomes SweetSpot's. Not when the player only moves the target of an Auto-TDP of theirs
+  const powerDeps = (asked: O.Asked, on: () => boolean, mine = true): O.PowerDeps => {
+    let native = false, op: ReturnType<typeof panelWrite> | null = null; // whose it was written to: read back from the same, never from whoever is there afterwards
     return {
     write: async (id, w, fps) => {
       const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
@@ -681,7 +682,7 @@ function Content() {
         // its turn may have taken a while to come: what the player left since isn't written
         const live = () => turn() && on();
         if (!live()) return false;
-        return native ? !fps && (await nativeWriteTdp(id, w, asked)) : writePanel(id, now.key, w, fps, live, claim);
+        return native ? !fps && (await nativeWriteTdp(id, w, asked)) : (op = panelWrite(id, now.key, w, fps, live, mine)).write();
       });
       if (took !== true) return took;
       return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
@@ -689,6 +690,7 @@ function Content() {
     read: async (id) => {
       const now = await pdcTdp(id);
       if (!now || !!now.native !== native) return null;
+      await op?.seen(now);
       if (now.native) return { watts: now.held ?? null, fps: null, waiting: !!now.waiting };
       return now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
     },
@@ -2771,18 +2773,19 @@ const CSS = UPDATE_CSS + `
 
 /** A game's, one at a time: asked for again while it runs (it's known at last where it's played), it runs once more. */
 const pushPendingTdp = O.oneMore((appid: number) => pushTdp(appid));
-/** Power Control's limit for a game, noted as SweetSpot's before it's written: unnoted, it would look like the player's from then on
- * (src/power.ts, claimed). claim: it's SweetSpot's to note; not an Auto-TDP of the player's that they asked to move. */
-const writePanel = (id: number, key: string, w: number, fps: number | null, live: () => boolean, claim = true) => {
-  const write = () => (fps ? pdcWriteAuto(key, fps, w, live) : pdcWriteTdp(key, w, live));
-  if (!claim) return write();
-  return claimed({
-    note: (l, sure) => O.within(panelLeft(id, l, sure), false).catch(() => false),
-    read: () => O.within(pdcTdp(id), null).catch(() => null),
-    write, live, sleep: pause,
+/** A write of Power Control's limit for a game (src/power.ts, claim). mine: it will be SweetSpot's; not an Auto-TDP of the player's
+ * that they asked to move. */
+const panelWrite = (id: number, key: string, w: number, fps: number | null, live: () => boolean, mine = true) => {
+  const write = (accepted = () => {}) => (fps ? pdcWriteAuto(key, fps, w, live, accepted) : pdcWriteTdp(key, w, live, accepted));
+  if (!mine) return { write: () => write(), seen: async () => false, end: async () => {} };
+  const kept = (p: Promise<boolean>) => O.within(p, false).catch(() => false);
+  return claim({
+    intend: (l) => kept(panelIntent(id, l)), own: (l) => kept(panelLeft(id, l)),
+    read: () => O.within(pdcTdp(id), null).catch(() => null), write, live, sleep: pause,
   }, w, fps);
 };
 async function pushTdp(appid: number) {
+  let op: ReturnType<typeof panelWrite> | null = null;
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
   const r = await O.pushWaiting({
     waiting: async (id) => { // (one accepted for another priority isn't there; one the player's own limit ended, neither)
@@ -2794,15 +2797,17 @@ async function pushTdp(appid: number) {
     },
     here: pdcInstalled,
     running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
-    write: (w, live) => writePanel(appid, pdcKey(appid) || w.key, w.watts, w.fps ?? null, live, !(w.for as Partial<O.Asked> | undefined)?.over),
+    write: (w, live) => (op = panelWrite(appid, pdcKey(appid) || w.key, w.watts, w.fps ?? null, live, !(w.for as Partial<O.Asked> | undefined)?.over)).write(),
     read: async (id) => {
       const now = await pdcTdp(id);
+      await op?.seen(now);
       return !now || now.native ? null : now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
     },
     done: tdpPendingDone,
     tried: tdpPendingTried,
     sleep: pause,
   }, appid);
+  await (op as ReturnType<typeof panelWrite> | null)?.end();
   if (!r) return;
   const { w, result } = r;
   if (result.state !== "applied" && w.tried) return; // said the first time; the panel shows it

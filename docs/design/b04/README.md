@@ -23,18 +23,32 @@ Power Control's suggestion of fewer watts never decides: it's margin nobody veri
 
 ## Whose the limit in Power Control is
 
-Nothing there says who set it. SweetSpot notes what it's about to leave (`panel_left`), before writing and on top of what it had
-left before: if it's refused or half written, what's there is still its own. Once read back, only what's really there (25 of
-30 W, too). It's SweetSpot's only while it's one of those. **Any other is the player's, one from before this
-was noted too**: those games stop being offered a power change until that limit is taken off in Power Control. If it can't be
-noted, it isn't written.
+Nothing there says who set it. Two things are kept apart:
+
+- **An intention** (`panel_intent`): what's about to be written. It gives no right over anything; it only keeps an order that's
+  being written from being ended by its own value, for a minute at most.
+- **What's SweetSpot's** (`panel_left`): one limit, noted once it's written *and read there*, when nothing else explains it
+  (`proves` in src/power.ts): it changed from what was there, and it's what was asked (or what Power Control's own range makes of
+  it, 25 of 30 W), or what its first accepted step leaves. Cancelled, refused, never answered or never seen, what was its own
+  before goes on being so, and a value the player sets afterwards is theirs, also the very one that was asked for.
+
+A limit there is SweetSpot's only if it's of the same kind and has the same watts, or for an Auto-TDP the same target, known. **Any
+other is the player's, one from before this was noted too**: those games stop being offered a power change until that limit is
+taken off in Power Control. A write that's never answered and lands later is the player's as far as SweetSpot can tell.
 
 What waits for the launch is decided whole by the backend right before it's written (`tdp_pending_now`), with one look and the
 limit that's there: the player's ends the order; something that can't be read makes it wait; one that's no longer right isn't
 written.
 
+**Steam's profile**: nothing is written until Steam says that the one in use is this game's own (`active_profile_game_id` is the
+game on screen: what Steam's own "Use per-game profile" switch shows). It's asked for up to three times, 5 s apart; without an
+answer nothing is written, it says "not applied" and it goes on waiting, for as long as the game is on screen and the next
+times. Once it's on, the power limit that Steam really loaded is looked at before writing. A comparison's temporary limit and its
+return go by the same rule.
+
 **Steam's slider** is the player's when they move it in the game's own profile, also where SweetSpot only set the FPS limit or
-nothing yet, and when that profile already had a limit that isn't SweetSpot's nor the copy Steam makes when it's turned on. A trial's isn't
+nothing yet, and when that profile already had a limit that isn't SweetSpot's nor the copy Steam makes of everybody's (told by
+being the same as it was just before turning it on). A trial's isn't
 taken for theirs. **With only an FPS limit left by an earlier SweetSpot, a power limit there counts as theirs too**: that version
 didn't note Steam's copy. Turning off the game's own profile, or its power limit, frees it. One set
 for every game isn't this one's: SweetSpot's goes in the game's own profile, as ever.

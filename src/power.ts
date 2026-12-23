@@ -50,26 +50,54 @@ export const powerOrder = (v: PowerView) => (v.todo && v.rec != null ? { watts: 
 export const liveLimit = (p: Limit) => ({ own: p.own, current: p.watts, auto: p.auto, fps: p.targetFps });
 
 type Left = { watts: number; fps: number | null };
-type Read = { native?: boolean; own: boolean; watts: number; auto: boolean; targetFps: number | null } | null;
-/** Writes a limit that will be SweetSpot's. Noted first, on top of what it had left before: refused, or not answered, that one is still
- * there and still its own; so is what Power Control keeps when only its Auto-TDP was turned off. Once it's read back, only what's
- * really there (25 of 30 W, unplugged, too). false: not noted, so not written; or refused. */
-export async function claimed(d: {
-  note: (l: Left[], sure: boolean) => Promise<boolean>; read: () => Promise<Read>; write: () => Promise<boolean | "unknown">; live: () => boolean;
-  sleep: (ms: number) => Promise<void>;
-}, watts: number, fps: number | null): Promise<boolean | "unknown"> {
-  const was = await d.read(), asked = { watts, fps };
-  if (!was || (await d.note([...(was.own && !was.auto ? [] : [{ watts: was.watts, fps: null }]), asked], false)) !== true || !d.live()) return false;
-  const took = await d.write();
-  if (took !== true) return took;
-  for (let i = 0; i < 4; i++) {
-    const h = await d.read();
-    if (h && !h.native && h.own) {
-      const there = { watts: h.watts, fps: h.auto ? h.targetFps : null };
-      await d.note([asked, there], true);
-      return true;
-    }
-    await d.sleep(500);
+type Read = { native?: boolean; own: boolean; watts: number; auto: boolean; targetFps: number | null; min?: number; max?: number; maxAc?: number } | null;
+const whole = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x > 0;
+const kind = (h: NonNullable<Read>): Left => ({ watts: h.watts, fps: h.auto ? h.targetFps : null });
+const alike = (a: NonNullable<Read>, b: NonNullable<Read>) =>
+  a.own === b.own && a.auto === b.auto && (a.auto ? a.targetFps === b.targetFps : a.watts === b.watts);
+
+/** What's there now is what this write left, and nothing else explains it: it changed from what was there, and it's what was asked
+ * (Power Control keeps the watts within its limits: 25 of 30, unplugged), or only its first step (steps: how many it accepted),
+ * that leaves a fixed limit at the watts it already had. Anything else may be the player's. */
+export function proves(was: NonNullable<Read>, now: Read, watts: number, fps: number | null, took: boolean, steps: number): Left | null {
+  if (!now || now.native || !now.own || alike(was, now)) return null;
+  if (took) {
+    if (fps != null) return now.auto && now.targetFps === fps ? kind(now) : null;
+    const within = (top?: number) => (whole(top) ? Math.max(now.min ?? 0, Math.min(watts, top)) : watts);
+    return !now.auto && [watts, within(now.max), within(now.maxAc)].includes(now.watts) ? kind(now) : null;
   }
-  return true; // taken and not read back: what was noted before stands
+  return steps > 0 && !now.auto && now.watts === was.watts ? kind(now) : null;
+}
+
+/** Writes a limit that will be SweetSpot's, and claims it only once it's read there (`own`, kept for good by the backend). Until
+ * then it's no more than an intention (`intend`, that gives no right over it): cancelled, refused or never seen, what was
+ * SweetSpot's before goes on being so, and nothing else is. seen: a later look of the same operation may be the one that proves it. */
+export function claim(d: {
+  intend: (l: Left | null) => Promise<boolean>; own: (l: Left) => Promise<boolean>; read: () => Promise<Read>;
+  write: (accepted: () => void) => Promise<boolean | "unknown">; live: () => boolean; sleep: (ms: number) => Promise<void>;
+}, watts: number, fps: number | null) {
+  let was: Read = null, took: boolean | "unknown" | null = null, steps = 0, over = false;
+  const end = async () => { if (!over) { over = true; await d.intend(null); } };
+  const seen = async (h: Read): Promise<boolean> => {
+    if (over || !was || took === null) return false;
+    const left = proves(was, h, watts, fps, took !== false, steps);
+    if (!left || (await d.own(left)) !== true) return false;
+    await end();
+    return true;
+  };
+  const write = async (): Promise<boolean | "unknown"> => {
+    was = await d.read();
+    if (!was || !d.live()) return false;
+    if ((await d.intend({ watts, fps })) !== true) return false;
+    if (!d.live()) { await end(); return false; }
+    took = await d.write(() => { steps++; });
+    // refused before anything was accepted: nothing was written. Else, what it left: Power Control may take a moment to say it
+    for (let i = 0; took !== false || steps; i++) {
+      if ((await seen(await d.read())) || i >= (took === false ? 1 : 3)) break;
+      await d.sleep(500);
+    }
+    if (took === false) await end();
+    return took;
+  };
+  return { write, seen, end };
 }

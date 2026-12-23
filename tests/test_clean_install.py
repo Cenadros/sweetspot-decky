@@ -1068,7 +1068,10 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
         eq((n["shared"], n["older"], n["obsolete"]), ([15, None, 15],) * 2 + ([None, None, 15],), tag + "two priorities that share it; noted by an older version; no longer right: not written, nor forgotten here")
         eq((n["read"], n["unread"], n["read_again"], n["plugged"]),
            ([[10, None, 10], True], [[None, "unknown", 10], "unknown"], [[10, None, 10], True], [[None, None, 10], False]), tag + "one failed reading ends nothing")
-        eq((n["left"], n["more"]), ([[12, 22], [22]], []), tag + "what was left before stays noted till it's read back; and more watts are no saving")
+        s_ = "sweetspot"
+        eq(n["left"], [s_, None, None, None, None, None, None, s_], tag + "the same kind at the same watts; an Auto-TDP with no target known, or only an intention, isn't")
+        eq(n["left_auto"], [s_, s_, None, None, None, None, None, None, None], tag + "an Auto-TDP by its target, if it's a number")
+        eq((n["old_intent"], n["more"]), ("theirs", []), tag + "a write from long ago explains nothing; and more watts are no saving")
         eq(n["closed"][2:4], ["player", "player_limit"], tag + "nobody has looked since it was closed: still theirs")
         for k in ("never", "only_fps"):
             eq(s[k], [["player", "player_limit"], False, None], tag + k + ": Steam's slider moved by the player, and then taken off")
@@ -1083,7 +1086,8 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
         eq(f["over"], [[17, None], [17, None], [None, "theirs"]], tag + "the player's Auto-TDP, moved by them")
         eq(s["all_off"], [[w, None, "profile", None, False, True], None, True, True], tag + "the game's own profile turned off: nothing in it is in force, and SweetSpot's goes in a new one")
         eq(s["trial"], [True, None, w], tag + "what a comparison left there is its own")
-        for k in ("before", "while_away", "from_main", "taken_off"):
+        eq(f["writing"], [22, None, 22], tag + "not ended by its own value while it's being written")
+        for k in ("before", "while_away", "from_main", "taken_off", "loaded_other"):
             eq(s[k], [False, "player_limit", None], tag + k + ": found there, and not written over")
         for k in ("before_shared", "copied", "copy_known", "nothing"):
             eq(s[k], [True, None, w], tag + k)

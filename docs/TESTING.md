@@ -84,6 +84,7 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 
 | | What | Expected |
 |---|---|---|
+| R0 | First Optimize of a game with Steam's power, "Use per-game profile" off | Steam turns it on and says so within 5 s, and only then are the limits written. **If it never says so, SweetSpot writes nothing**: do this one first |
 | R1 | Suspend and resume with a game open and SweetSpot's limits on | they stay: Steam doesn't report the game's profile as off for more than 3 s |
 | R2 | Close the game, with those limits | the same |
 | R3 | Move Steam's power slider in the game's own profile, then in everybody's | the first is the player's and isn't written over; the second isn't this game's |

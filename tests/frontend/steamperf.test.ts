@@ -17,7 +17,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 /** A fresh copy of the module, on a made-up console. stands: what the backend answers right before each write. */
 async function con(stands: (d: any) => any) {
   const wrote: string[] = [], asked: any[] = [], told: any[] = [], timers: (() => void)[] = [];
-  let onState: (b: Uint8Array) => void = () => {};
+  let onState: (b: Uint8Array) => void = () => {}, onSettings: (b: Uint8Array) => void = () => {};
   const g = globalThis as any;
   g.__callable = (m: string) => async (_a: number, d: string) => {
     if (m === "steam_perf_check") { asked.push(JSON.parse(d)); return stands(JSON.parse(d)); }
@@ -28,21 +28,27 @@ async function con(stands: (d: any) => any) {
   const bytes = (b64: string) => [...atob(b64)].map((c) => c.charCodeAt(0));
   const ints = (b: number[]) => { const o: number[] = []; let i = 0; while (i < b.length) { let r = 0, s = 1, c; do { c = b[i++]; r += (c & 127) * s; s *= 128; } while (c & 128); o.push(r); } return o; };
   g.SteamClient = {
-    Settings: { SetSetting: (x: string) => { const [k, v] = ints(bytes(x)); wrote.push(`${k / 8}=${v}`); }, RegisterForSettingsArrayChanges: () => ({ unregister() {} }) },
+    Settings: { SetSetting: (x: string) => { const [k, v] = ints(bytes(x)); wrote.push(`${k / 8}=${v}`); }, RegisterForSettingsArrayChanges: (f: any) => { onSettings = f; return { unregister() {} }; } },
     System: { Perf: { UpdateSettings: () => wrote.push("profile"), RegisterForStateChanges: (f: any) => { onState = f; return { unregister() {} }; } } },
   };
-  const real = globalThis.setTimeout;
-  g.setTimeout = (f: () => void) => { timers.push(f); return timers.length; };
+  const real = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  let ids = 0;
+  const gone = new Set<number>();
+  g.setTimeout = (f: () => void) => { const id = ++ids; timers.push(() => { if (!gone.has(id)) f(); }); return id; };
+  g.clearTimeout = (id: number) => { gone.add(id); };
   const f = join(dir, `m${n++}.ts`);
   writeFileSync(f, readFileSync(SRC + "steamperf.ts", "utf8").replace('import { callable } from "@decky/api";', "const callable: any = (globalThis as any).__callable;")
     .replace('"./trialqueue"', JSON.stringify(pathToFileURL(SRC + "trialqueue.ts").href)));
   const m = await import(pathToFileURL(f).href);
   m.steamPerfStart();
-  const num = (key: number, x: number) => { const o = [key]; let v = x; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 128; o.push(b); } while (v); return o; };
+  const vint = (x: number) => { const o: number[] = []; let v = x; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 128; o.push(b); } while (v); return o; };
+  const num = (key: number, x: number) => [...vint(key), ...vint(x)];
   /** The game on screen, and the one whose own profile is in use (0: everybody's). */
   const screen = (app: number, own = app) => onState(new Uint8Array([...num(24, app), ...num(32, own)]));
+  /** What Steam says its settings are now. */
+  const settings = (o: Record<number, number>) => onSettings(new Uint8Array(Object.entries(o).flatMap(([k, v]) => [...num(Number(k) * 8, v)])));
   const loaded = async () => { timers.splice(0).forEach((x) => x()); await tick(); await tick(); };
-  return { m, wrote, asked, told, screen, loaded, done: () => { g.setTimeout = real; } };
+  return { m, wrote, asked, told, screen, settings, loaded, done: () => { g.setTimeout = real; g.clearTimeout = realClear; } };
 }
 async function test(name: string, f: () => Promise<void>) {
   try { await f(); passed++; console.log(`ok    ${name}`); } catch (e) { failed++; console.log(`FAIL  ${name}\n${(e as Error).stack}`); }
@@ -58,7 +64,7 @@ await test("handed over with the game closed: written when it's on screen, once 
   c.screen(7);
   await c.loaded();
   eq([c.wrote.includes(FPS), c.wrote.includes(TDP), c.asked.length], [true, true, 1]);
-  eq(c.told, [{ watts: 15, fps: 60, made: false, there: 15, req: 3 }]);
+  eq(c.told, [{ watts: 15, fps: 60, req: 3 }]);
   c.done();
 });
 
@@ -77,16 +83,99 @@ await test("the player no longer wants it: what the panel kept is never written,
   c.done();
 });
 
-await test("a first write: asked again once Steam has loaded the profile it turned on", async () => {
+const own = (c: any) => c.asked.at(-1).there;
+
+await test("a first write: turned on, and asked again once Steam says it's on and has loaded it", async () => {
   const answers = [true, false];
   const c = await con(() => answers.shift());
   c.m.steamPerfWant(7, { ...W, enable: true });
-  c.screen(7);
+  c.screen(7, 0);
   await c.loaded();
   eq(c.wrote, ["profile"]);
+  c.screen(7, 7);
   await c.loaded();
-  eq([c.wrote, c.asked.length], [["profile"], 2], "the player changed their mind in those 5 s");
+  eq([c.wrote, c.asked.length], [["profile"], 2], "the player changed their mind in the meantime");
   c.done();
+});
+
+await test("Steam never says it's on: nothing is written, it's said once and it goes on waiting", async () => {
+  for (const other of [0, 99]) { // everybody's, or another game's
+    const c = await con(() => true);
+    c.m.steamPerfWant(7, { ...W, enable: true });
+    c.screen(7, other);
+    for (let i = 0; i < 12; i++) await c.loaded();
+    eq([c.wrote, c.told], [["profile", "profile", "profile"], [{ failed: true, req: 3, watts: 15, fps: 60 }]], `other ${other}: asked three times`);
+    c.screen(7, 7); // at last
+    await c.loaded();
+    eq([c.wrote.includes(TDP), c.wrote.includes(FPS), c.told.length], [true, true, 2], "it was still waiting");
+    c.done();
+  }
+});
+
+await test("late, at any of the tries: written after it, never before", async () => {
+  for (let late = 0; late < 6; late++) {
+    const c = await con(() => true);
+    c.m.steamPerfWant(7, { ...W, enable: true });
+    c.screen(7, 0);
+    for (let i = 0; i <= late; i++) await c.loaded();
+    eq(c.wrote.filter((x) => x !== "profile"), [], `late ${late}`);
+    c.screen(7, 7);
+    eq(c.wrote.filter((x) => x !== "profile"), [], "nor before Steam sends what's in it");
+    await c.loaded();
+    eq(c.wrote.includes(TDP), true, `late ${late}`);
+    c.done();
+  }
+});
+
+await test("what Steam really loaded is what the backend is asked about: a copy of everybody's, or a limit that was there", async () => {
+  for (const [shared, there] of [[20, 20], [20, 9], [0, 9], [0, 0]]) {
+    const c = await con((d) => !(d.there.own && d.there.watts && d.there.watts !== d.there.shared)); // (the backend's rule)
+    c.m.steamPerfWant(7, { ...W, enable: true });
+    c.screen(7, 0);
+    c.settings({ 22001: shared ? 1 : 0, 22002: shared || 15 });
+    await c.loaded();
+    eq(own(c), { own: false, watts: shared });
+    c.screen(7, 7);
+    c.settings({ 22001: there ? 1 : 0, 22002: there || 15 });
+    await c.loaded();
+    eq(own(c), { own: true, watts: there, shared }, `${shared} ${there}`);
+    eq(c.wrote.includes("21002=60"), there === shared, "a limit of the player's in it: not written");
+    eq(c.told.some((x) => x.player), false, "Steam loading it isn't the player moving it");
+    c.done();
+  }
+});
+
+await test("another game comes on screen while it's being turned on: nothing for either, and asked anew", async () => {
+  const c = await con(() => true);
+  c.m.steamPerfWant(7, { ...W, enable: true });
+  c.screen(7, 0);
+  await c.loaded();
+  c.screen(8, 0);
+  c.screen(8, 7); // the one that was asked for, at last, with another game on screen
+  for (let i = 0; i < 8; i++) await c.loaded();
+  eq([c.wrote, c.told], [["profile"], []], "8 has nothing to write, and 7 isn't there");
+  c.screen(7, 0);
+  await c.loaded();
+  eq(c.wrote, ["profile", "profile"]);
+  c.screen(7, 7);
+  await c.loaded();
+  eq([c.wrote.includes(TDP), own(c).own], [true, true]);
+  c.done();
+});
+
+await test("a comparison's temporary limit, and its return: the same rule", async () => {
+  for (const restore of [false, true]) {
+    const c = await con(() => true);
+    c.screen(7, 0);
+    await c.loaded();
+    c.m.steamPerfTrial(7, { tid: "t", req: 1, watts: 13, restore });
+    for (let i = 0; i < 8; i++) await c.loaded();
+    eq(c.wrote, ["profile", "profile", "profile"], "never in everybody's");
+    c.screen(7, 7);
+    await c.loaded(); await c.loaded();
+    eq(c.wrote.includes("22002=13"), true, "it went on waiting");
+    c.done();
+  }
 });
 
 await test("left the screen, replaced or no answer while asking: not written on that answer", async () => {
@@ -138,49 +227,23 @@ await test("the game's own profile turned off with it on screen: said, once", as
   c.done();
 });
 
-await test("turned off by the player or by SweetSpot, a new write in the same session turns it on and waits: never in everybody's", async () => {
+await test("turned off by the player or by SweetSpot, a new write in the same session turns it on and waits for Steam to say so", async () => {
   for (const who of ["player", "sweetspot"]) {
     const c = await con(() => true);
-    c.m.steamPerfWant(7, { ...W, enable: true });
-    c.screen(7, 0);
-    await c.loaded();
+    c.m.steamPerfWant(7, { ...W });
     c.screen(7, 7);
     await c.loaded();
-    if (who === "player") c.screen(7, 0); else c.m.steamPerfWant(7, { off: true });
-    await tick();
+    eq(c.wrote.includes(TDP), true);
+    if (who === "sweetspot") c.m.steamPerfWant(7, { off: true });
+    c.screen(7, 0);
+    await c.loaded();
     c.wrote.length = 0;
-    c.m.steamPerfWant(7, { watts: 12, req: 9, enable: true });
-    await tick(); await tick();
-    eq(c.wrote, ["profile"], who + ": only turned on, for now");
+    c.m.steamPerfWant(7, { watts: 12, req: 9 }); // (the backend may not know yet that it's off)
+    for (let i = 0; i < 3; i++) await c.loaded();
+    eq(c.wrote.filter((x) => x !== "profile"), [], who);
+    c.screen(7, 7);
     await c.loaded();
-    eq([c.wrote.includes("22002=12"), c.told.at(-1).made], [true, true], who);
-    c.done();
-  }
-});
-
-await test("its profile is off and the backend doesn't know: turned on and waited for all the same, once", async () => {
-  const c = await con(() => true);
-  c.m.steamPerfWant(7, { watts: 18, req: 4 });
-  c.screen(7, 0); // turned off while SweetSpot wasn't running
-  await c.loaded();
-  eq(c.wrote, ["profile"], "nothing of the game's goes in everybody's");
-  await c.loaded();
-  eq([c.wrote.includes("22002=18"), c.told.map((x) => [x.watts, x.made])], [true, [[18, false]]]);
-  c.wrote.length = 0;
-  c.m.steamPerfWant(7, { watts: 12, req: 5 });
-  await tick(); await tick();
-  eq(c.wrote.includes("22002=12"), true, "Steam not saying it's on doesn't hold the next ones");
-  c.done();
-});
-
-await test("what's in a profile SweetSpot has just turned on is Steam's copy; in one that was on, it isn't", async () => {
-  for (const own of [0, 7]) {
-    const c = await con(() => true);
-    c.m.steamPerfWant(7, { fps: 40, req: 1, enable: true });
-    c.screen(7, own);
-    await c.loaded();
-    await c.loaded();
-    eq(c.told.map((x) => x.made), [own === 0], `own ${own}`);
+    eq(c.wrote.includes("22002=12"), true, who);
     c.done();
   }
 });

@@ -1593,7 +1593,7 @@ async def sequences(p):
     try:
         out["panel_silent"] = (await p.game_state(i, {}))["caps"]["power"]["status"]
         wants(i, 12, goal2)
-        await p.panel_left(i, [{"watts": 12, "fps": None}])
+        await p.panel_left(i, {"watts": 12, "fps": None})
         ev = await p.game_state(i, {"power": {"backend": "panel", "writable": True, "current": 12, "own": True}})
         out["panel_match"] = _detail(ev)["power"]
         await p.set_game_goal(i, goal)
@@ -2145,10 +2145,10 @@ async def block04(p, FILES):
         asked = {"goal": goal, "target": tg, "w": x["value"]}
         if x["blocked"] or not await p.asked_stands(a, asked, dict(pc)):
             return False
-        await p.panel_left(a, [{"watts": x["value"], "fps": x["fps"]}])
+        await p.panel_intent(a, {"watts": x["value"], "fps": x["fps"]})
         pc.update(own=True, current=clamp or x["value"], auto=x["auto"], fps=x["fps"])
-        if clamp:
-            await p.panel_left(a, [{"watts": x["value"], "fps": x["fps"]}, {"watts": clamp, "fps": x["fps"]}])
+        await p.panel_left(a, {"watts": pc["current"], "fps": x["fps"]})  # read back
+        await p.panel_intent(a, None)
         await p.record_apply(a, {"power": {"ok": True}})
         return True
     try:
@@ -2235,16 +2235,20 @@ async def block04(p, FILES):
         forget(a)
         # the ordinary second time: something of SweetSpot's there and seen, another order waits, and it's written at the launch
         F_ = out["launch"] = {}
-        await p.panel_left(a, [{"watts": 12, "fps": None}], True)
+        await p.panel_left(a, {"watts": 12, "fps": None})
         pc.update(own=True, current=12)
         await see()
         wants(a, 22, goal)
         await p.set_tdp_pending(a, "k", 22)
         F_["before"] = await now_(dict(pc))
-        await p.panel_left(a, [{"watts": 22, "fps": None}])  # refused once
+        await p.panel_intent(a, {"watts": 22, "fps": None})  # refused once
+        await p.panel_intent(a, None)
         F_["refused"] = await now_(dict(pc))
+        await p.panel_intent(a, {"watts": 22, "fps": None})
         pc.update(current=22)
-        await p.panel_left(a, [{"watts": 22, "fps": None}], True)  # and then written, and read back
+        F_["writing"] = await now_(dict(pc))  # written, and not read back yet: it isn't ended by its own value
+        await p.panel_left(a, {"watts": 22, "fps": None})
+        await p.panel_intent(a, None)
         F_["written"] = await now_(dict(pc))
         F_["list"] = said(await p._eval_safe(a))[3]
         F_["done"] = await p.tdp_pending_done(a, await p.tdp_pending_entry(a))
@@ -2274,11 +2278,23 @@ async def block04(p, FILES):
         pc.update(own=False, current=20)
         await see()
         # noted on top of what was left before; once it's read back, only that
-        await p.panel_left(a, [{"watts": 12, "fps": None}], True)
-        await p.panel_left(a, [{"watts": 22, "fps": None}])
-        N_["left"] = [[x["watts"] for x in m._get_last(a)["panel_left"]]]
-        await p.panel_left(a, [{"watts": 22, "fps": None}], True)
-        N_["left"].append([x["watts"] for x in m._get_last(a)["panel_left"]])
+        await p.panel_left(a, {"watts": 15, "fps": None})
+        by = lambda **k: (m._panel_limit(a, {"own": True, "current": 15, "auto": False, "fps": None, **k}) or {}).get("by")  # noqa: E731
+        N_["left"] = [by(), by(current=22), by(current=16, auto=True), by(auto=True, fps=40), by(current=None), by(current=None, auto=True)]
+        await p.panel_intent(a, {"watts": 22, "fps": None})
+        N_["left"] += [by(current=22), by()]  # only an intention: no right over a 22 there
+        await p.panel_intent(a, None)
+        await p.panel_left(a, {"watts": 9, "fps": 40})
+        N_["left_auto"] = [by(current=c_, auto=True, fps=f_) for c_, f_ in ((9, 40), (14, 40), (9, 60), (9, None), (9, 0), (9, True))] + [by(current=9)]
+        m._set_last(a, panel_left={"watts": 9, "fps": 0})
+        N_["left_auto"] += [by(current=9, auto=True, fps=0), by(current=9)]
+        m._set_last(a, panel_left=None)
+        # somebody else's 22 with an order for 22 waiting: only while it's being written is it that order
+        await p.set_tdp_pending(a, "k", 22)
+        await p.panel_intent(a, {"watts": 22, "fps": None})
+        p._panel_intents[a]["at"] -= 61
+        N_["old_intent"] = (await now_({**pc, "own": True, "current": 22}))[1]
+        await p.panel_intent(a, None)
         N_["more"] = [x for x in (await see(suggest=base + 5))["state"]["lines"] if x["code"] == "suggestion"]
         pc.update(own=True, current=19)  # the player's, and nobody has looked since it was closed
         await see()
@@ -2303,7 +2319,7 @@ async def block04(p, FILES):
         m._set_last(a, steam={}, steam_player={})
         m.NATIVE_TDP.write_text("{}")
         # moved where SweetSpot had no watts of its own: in a game it never wrote to, in one with only its FPS limit, or from before
-        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_made=None, steam_base=None, fps_cap=None, limits_for={})
+        clean_ = dict(steam={}, steam_player={}, steam_pending={}, player_watts=None, steam_base=None, fps_cap=None, limits_for={})
         real_ok, p._native_ok = p._native_ok, lambda: True
         ask = {"goal": goal, "target": tg, "w": base}
         try:
@@ -2315,9 +2331,9 @@ async def block04(p, FILES):
                 await p.steam_written(a, json.dumps({"watts": 0, "player": True, **d_}))
                 S_[name].append(said(await p.game_state(a, {}))[3])
             for name, there, more in (("before", {"own": True, "watts": 9}, {}), ("before_shared", {"own": False, "watts": 9}, {}),
-                                      ("copied", {"own": True, "watts": 9}, {"steam_made": True}), ("copy_known", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 9, "steam": {"fps": tg}}),
-                                      ("from_main", {"own": True, "watts": 15}, {"steam": {"fps": tg}}), ("taken_off", {"own": True, "watts": 9}, {"steam_made": True, "steam": {"watts": 0, "fps": tg}}),
-                                      ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam_made": True, "steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
+                                      ("copied", {"own": True, "watts": 9, "shared": 9}, {}), ("loaded_other", {"own": True, "watts": 9, "shared": 20}, {}), ("copy_known", {"own": True, "watts": 9}, {"steam_base": 9, "steam": {"fps": tg}}),
+                                      ("from_main", {"own": True, "watts": 15}, {"steam": {"fps": tg}}), ("taken_off", {"own": True, "watts": 9}, {"steam": {"watts": 0, "fps": tg}}),
+                                      ("trial", {"own": True, "watts": 9}, {}), ("while_away", {"own": True, "watts": 9}, {"steam_base": 20, "steam": {"fps": tg}}), ("nothing", {"own": True, "watts": 0}, {})):
                 m._set_last(a, **{**clean_, **more})
                 await p.set_native_tdp(a, base, ask)
                 p._trial_on = (lambda x: True) if name == "trial" else type(p)._trial_on.__get__(p)
@@ -2336,9 +2352,9 @@ async def block04(p, FILES):
                 m._set_last(a, **clean_)
                 await p.set_fps_cap(a, tg)
                 pend_ = dict(m._get_last(a)["steam_pending"])
-                there = {} if made else {"there": {"own": True, "watts": 9}}
+                there = {"there": {"own": True, "watts": 9, **({"shared": 9} if made else {})}}
                 ok_ = await p.steam_perf_check(a, json.dumps({**pend_, **there}))
-                await p.steam_written(a, json.dumps({"fps": tg, "req": pend_["req"], "there": 9, "made": made}))
+                await p.steam_written(a, json.dumps({"fps": tg, "req": pend_["req"]}))
                 S_[name] = [ok_, m._get_last(a).get("steam_base"), said(await p.game_state(a, {}))[3]]
             # the game's own profile turned off: it has no limit of its own any more; nor does everybody's slider make one
             m._set_last(a, **clean_)
@@ -3351,7 +3367,7 @@ async def block02(p, FILES):
                             m._get_last(a).get("gfx_pending")]
         # 2: what waits for Power Control ends by itself only if it's still that very request
         wants(a, 10, low)
-        await p.panel_left(a, [{"watts": 7, "fps": None}])
+        await p.panel_left(a, {"watts": 7, "fps": None})
         await p.set_tdp_pending(a, "k", 10)
         e1 = await p.tdp_pending_entry(a)
         shown = (await p.get_tdp_pending())[str(a)] == e1
