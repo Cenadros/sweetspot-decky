@@ -92,7 +92,7 @@ def _num(v):
     try:
         f = float(s)
         return int(f) if f == int(f) else f
-    except ValueError:
+    except (ValueError, OverflowError):  # (nan; inf, or too big for a number: 1e999)
         return None
 
 
