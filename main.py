@@ -1670,15 +1670,22 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
             now_t, new_t = wh([n for _, n in items]), wh([f["value"] for f, _ in items])
             changed = now_t != new_t
         else:
-            f0, now0 = items[0]
-            now_t = _value_text(f0, now0) if now0 is not None else None
-            new_t = _value_text(f0, f0["value"])
+            def said(vals):
+                """One text for a row of several keys: the value they share, or each one in turn when they aren't the same."""
+                out = []
+                for f, v in vals:
+                    if not any(v is None and w is None or None not in (v, w) and _same_value(v, w) for _, w in out):
+                        out.append((f, v))
+                texts = list(dict.fromkeys("—" if v is None else _value_text(f, v) for f, v in out))
+                return " / ".join(texts) if texts != ["—"] else None
+            now_t, new_t = said([(f, n) for f, n in items]), said([(f, f["value"]) for f, _ in items])
             changed = any(n is None or not _same(n, f["value"]) for f, n in items)
+        what = {"keys": [f["key"] for f, _ in items], "values": {f["key"]: f["value"] for f, _ in items}}
         if all(f["_gk"] in game_sets for f, _ in items):
-            rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True})
+            rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True, **what})
             continue
         rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed,
-                     "tuned": any(f.get("tuned_new") for f, _ in items),  # just learned from sessions
+                     **what, "tuned": any(f.get("tuned_new") for f, _ in items),  # just learned from sessions
                      "ai": bool(ai) and not pr.get("captured_at") and all(f["key"] in ai for f, _ in items)})
     # The game's own words for settings and values, when the profile has them (checked in its Spanish menu)
     names = ((_read_profile_file(appid) or {}).get("menu_names") or {}) if i18n.get_lang() == "es" else {}
@@ -3230,9 +3237,11 @@ def _backup_list(appid: int) -> list:
     return out
 
 
-def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = False) -> dict:
-    """get_optimal's table, with each row's scale under "scales" (learning moves settings along them). The
-    "Optimal" column includes what was learned from sessions (tune.json); rows it just changed carry "new"."""
+def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
+    """The reference: where each kind of setting should be for a priority (advisor/optimal.py), with its scale under "scales". Learning
+    moves settings along them, starting from what Optimize writes, and caps Balanced with Quality's. It isn't what's proposed: a
+    checked profile, a capture, an edit or another priority's graphics may say otherwise (_effective_table). It includes what was
+    learned from sessions (tune.json); rows it just changed carry "new"."""
     profile = _load_profile(appid) or {}
     spec = profile.get("capture")
     if not spec or spec.get("format") not in GETTERS:
@@ -3252,13 +3261,6 @@ def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = Fals
     all_names = names
     res = optimal.rows(names, scales, current, goal, skip=skip)
     gt = _tune_get(appid, goal) if learned else {}
-    like = (profile.get("presets") or {}).get(goal) or {}
-    if like.get("like") and not own:  # it starts from another priority's graphics: what's written is what's shown, and what learning moves
-        put = {f["key"]: f["value"] for f in like["files"]}
-        for r in res["rows"]:
-            if r["key"] in put:
-                v = put[r["key"]]
-                r.update(optimal=v, optimal_text=optimal.text(scales.get(r["key"]), v), ok=_same_value(v, current.get(r["key"])))
     for r in res["rows"]:
         if r["key"] in (gt.get("gfx") or {}):
             v = gt["gfx"][r["key"]]
@@ -3309,6 +3311,40 @@ def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = Fals
     return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
             "to_change": len([r for r in res["rows"] if not r["ok"]]), "tune": tune,
             "scales": {r["key"]: scales.get(r["key"]) for r in res["rows"]}}
+
+
+def _effective_table(appid: int, goal: str) -> dict:
+    """get_optimal's answer: the graphics Optimize would write for a priority, next to the game's. The same rows as the preview
+    (_diff_rows), because they come from the same entries. The reference only adds the kind of setting, the order, and what's left
+    alone: "untouched", that it can't read or tell which is better, and "not_applied", that it could tell and Optimize doesn't write
+    (the profile leaves it out, or there's no way to write it). "can_apply": Optimize can write them at all."""
+    ref = _optimal_table(appid, goal)
+    profile = _load_profile(appid) or {}
+    pr = (profile.get("presets") or {}).get(goal) or {}
+    scales = ref.pop("scales", None)
+    if not ref["ok"] and not pr.get("files"):
+        return ref
+    of = {k: x for x in ref["rows"] for k in (x["key"], *(x.get("also") or []))}
+    rows, put = [], set()
+    for d in _diff_rows(appid, pr):
+        if d.get("manual"):
+            continue
+        put.update(d["keys"])
+        kind = next((of[k] for k in d["keys"] if k in of), None)
+        rows.append({"key": d["keys"][0], **({"also": d["keys"][1:]} if d["keys"][1:] else {}), "label": d["label"], "category": kind and kind["category"],
+                     "yours_text": d["now"], "optimal_text": d["new"], "ok": not d["changed"], "optimal": d["values"][d["keys"][0]], "values": d["values"],
+                     **({"new": True} if d.get("tuned") else {}), **({"game": True} if d.get("game") else {})})
+    order = {id(x): i for i, x in enumerate(ref["rows"])}
+    rows.sort(key=lambda x: min((order[id(of[k])] for k in (x["key"], *(x.get("also") or [])) if k in of), default=len(order)))
+    left = [{"key": x["key"], "label": x["label"], "category": x["category"], "yours_text": x["yours_text"]}
+            for x in ref["rows"] if not {x["key"], *(x.get("also") or [])} & put]
+    return {**ref, "ok": True, "goal": goal, "rows": rows, "not_applied": left, "known": len(rows), "total": len(rows) + len(left) + len(ref["unknown"]),
+            "to_change": sum(1 for x in rows if not x["ok"]), "can_apply": _writable(appid, profile, pr)}
+
+
+def _writable(appid: int, profile: dict, pr: dict) -> bool:
+    """Optimize can write this priority's graphics: somebody checked how, or the player captured them, and its files are there."""
+    return bool(pr.get("files") and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto")) and _files_there(appid, pr))
 
 
 _TUNE_LOCK = threading.Lock()
@@ -4727,8 +4763,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             gf["file_exists"] = _expand(spec["file"], appid).exists()
         except Exception:
             gf["file_exists"] = None
-        gf["writable"] = bool(pr.get("files") and (profile.get("adapter_verified") or pr.get("captured_at")
-                                                   or pr.get("engine_auto")) and _files_there(appid, pr))
+        gf["writable"] = _writable(appid, profile, pr)
         if gf["file_exists"] and pr.get("files") and not _files_there(appid, pr):
             gf["file_exists"] = False  # the goal writes another file, not there yet
         gf["template"] = bool(spec.get("template") and not profile.get("adapter_verified") and not _seen_in_use(spec))
@@ -5170,11 +5205,9 @@ class Plugin:
                 pass
 
     async def get_optimal(self, appid: int, goal: str = "bateria") -> dict:
-        """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most
-        expensive first, plus the settings SweetSpot doesn't know how to optimize yet. Read-only."""
-        res = await asyncio.to_thread(_optimal_table, appid, goal)
-        res.pop("scales", None)
-        return res
+        """The graphics rows of the "Yours / Optimal" table for a goal (bateria, equilibrado, calidad), most expensive first: what
+        Optimize would write, plus what it leaves alone (_effective_table). Read-only."""
+        return await asyncio.to_thread(_effective_table, appid, goal)
 
 
     async def get_game(self, appid: int, fresh: bool = False) -> dict:
@@ -7689,7 +7722,7 @@ class Plugin:
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
-            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False, True)).get("rows") or []}
+            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False)).get("rows") or []}
             for r in rows:
                 if r["key"] in cal:
                     r["cap"] = not _below(scales.get(r["key"]), r["optimal"], cal[r["key"]])

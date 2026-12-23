@@ -1204,7 +1204,7 @@ def more_fps_start_from_the_priority_measured_at_them():
         eq(k["walk"], {"30": [["calidad", 30], OWN, 22, "estimated", []], "40": [["calidad", 40], OWN, 26, "estimated", []], "45": [["calidad", 45], OWN, 28, "documented", []],
                        "60": [["calidad", 60], BALANCED, 25, "measured", [said]], "90": [["calidad", 90], OWN, 30, "estimated", []], "None": [["calidad", 45], OWN, 28, "documented", []]},
            tag + "only where it was measured; the image isn't raised at fewer; the priority and the target are the player's")
-        eq(k["table"], {"Video/ShadowQuality": "1", "Video/FoliageQuality": "2", "Video/TextureQuality": "2"}, tag + "the table says what's written")
+        eq(k["table"], {"Video/ShadowQuality": "1", "Video/FoliageQuality": "2", "Video/TextureQuality": "2", "Video/FSRMode": "2"}, tag + "the table says what's written, all of it")
         eq(k["applied"], [True, True, BALANCED, 25, [BALANCED, 25], "calidad", 60], tag + "shown, asked for, written, and still that one")
         eq([k["profile_later"], k["there"], k["and_back"]], [[BALANCED, [{**said, "why": "unmeasured"}]], OWN, BALANCED], tag + "in use at 60, whatever the profile says later")
         eq(k["learned_on_it"], [["1", "1", "2", "2"], [{**said, "why": "adapted"}]], tag + "what's learned goes on top, and then it isn't the measured one")
@@ -1287,6 +1287,33 @@ def frames_nobody_drew_verify_nothing():
         eq(k["averages"], [[4, 51.0, 2], [1, 110.0, 1]], tag + "never averaged together; with nothing else, what was seen")
         if dev == "rog_ally_x":
             eq([k["with_fg"][0], k["with_fg"][1][0], k["with_fg"][1][1][0]["why"]], [BALANCED, "estimated", "fg"], tag + "with it on, the measured set is an estimate")
+
+
+@test
+def the_optimal_column_is_what_optimize_writes():
+    """The column, the preview and the file, for every kind of proposal. [setting, yours, optimal, as it is]"""
+    S_, F_, R_, T_ = (f"Video/{k}Quality" for k in ("Shadow", "Foliage", "Reflection", "Texture"))
+    for (dev, var), res in R.items():
+        c, tag = res["effective_column"], f"{dev}/{var} "
+        for n, x in c.items():
+            eq(x["same"], [True, True, True], tag + n + ": the column is the preview, and the values that are written; looking changes nothing")
+            can = n != "not_checked"
+            eq(x["applied"], [can, can], tag + n)
+            eq([x["wrote"], x["left_to_do"]], [n != "the_game_sets_it", 0] if can else [False, None], tag + n + ": written as said, and then nothing is left to do")
+        eq(c["not_checked"]["untouched_file"], True, tag + "what can't be applied isn't")
+        eq(c["verified"]["rows"], [[S_, "Ultra", "Alto", False], [F_, "Bajo", "Alto", False]], tag + "the profile's, not the reference's")
+        eq([c[n]["rows"][0][1:] for n in ("one_label_two_values", "mirrors_apart")], [["Ultra / Bajo", "Alto / Medio", False], ["Alto / Bajo", "Alto", False]], tag + "one row for two keys says both, when they aren't the same")
+        eq([[r[0], r[2]] for r in c["captured"]["rows"]], [[S_, "Bajo"], [T_, "Ultra"]], tag + "the player's capture")
+        eq([[r[0], r[2]] for r in c["edited"]["rows"]], [[S_, "Bajo"], [F_, "Alto"]], tag + "the player's edit")
+        eq([[r[0], r[2]] for r in c["learned"]["rows"]], [[S_, "Alto"], [F_, "Ultra"], [R_, "1"]], tag + "what was learned, from the profile's")
+        eq([[r[0], r[2]] for r in c["borrowed"]["rows"]], [[S_, "Medio"], [F_, "Bajo"]] if dev == "rog_ally_x" else [[S_, "Alto"], [F_, "Alto"]], tag + "another priority's")
+        eq([c["the_game_sets_it"]["rows"][1][1:], c["the_game_sets_it"]["file"][F_]], [["Bajo", "Bajo", True], "0"], tag + "the game's own")
+        eq([c["left_out"]["not_applied"], c["left_out"]["file"][R_], [r[0] for r in c["left_out"]["rows"]], c["left_out"]["counts"]], [[R_], "High", [S_, F_], [2, 2, 5]],
+           tag + "known, and not written: said apart, and not as something to do")
+        for n in ("verified", "edited", "borrowed", "the_game_sets_it"):
+            eq(c[n]["reference"], {S_: "1", F_: "1"}, tag + n + ": learning's reference is as it was")
+        eq(len(c["unreal"]["rows"]), 13, tag + "Unreal's")
+        eq(c["unreal"]["reference"]["ScalabilityGroups/sg.ReflectionQuality"], "1", tag)
 
 
 @test
