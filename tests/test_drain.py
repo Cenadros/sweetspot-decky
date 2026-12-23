@@ -1,0 +1,284 @@
+"""What the whole console drains and how long that'd last (advisor/drain.py, plan block 07, point 3), on made-up sessions and batteries. Pure.
+Usage: python3 tests/test_drain.py"""
+import ast
+import copy
+import itertools
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py_modules"))
+sys.path.insert(0, str(ROOT / "tests"))
+from advisor import drain as D, identity as I, sensors  # noqa: E402
+from test_gains import R, TOP, play  # noqa: E402
+
+TESTS, N = [], itertools.count()
+FULL = 80.0
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def eq(a, b, msg=""):
+    assert a == b, f"{msg}: {a!r} != {b!r}"
+
+
+def saved(x):
+    return json.loads(json.dumps(x))
+
+
+def on_battery(w, n=1, secs=1800, apu=10, start=60.0, light=0.5, hz=60, scene="lake", battery=None, plugged=False, base=62, values=TOP, **k):
+    """n sessions that drain w watts, the whole console, as they'd be noted."""
+    out = play(values, n, {}, base=base, scene=scene, **k)
+    for r in out:
+        i = next(N)
+        r.update(at=f"2026-{1 + i // 40000 % 12:02d}-{1 + i // 1440 % 28:02d} {i // 60 % 24:02d}:{i % 60:02d}", w=apu, id=I.opened(I.launch_of("boot", 1000 + i)))
+        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "plugged": plugged}
+        end = start - w * secs / 3600
+        r["battery"] = {"start": {"t": 120, "now_wh": start, "full_wh": FULL, "status": "Discharging"}, "end": {"t": 120 + secs, "now_wh": end, "full_wh": FULL, "status": "Discharging"},
+                        "readings": {"w": w, "n": secs // 30, "secs": secs}, "plugged_any": False, "slept": False, "brightness": [light, light], "hz": [hz, hz], **(battery or {})}
+    return out
+
+
+def changed(r, **k):
+    return {**r, "battery": {**r["battery"], **k}}
+
+
+def end(r, which, **k):
+    return changed(r, **{which: {**r["battery"][which], **k}})
+
+
+@test
+def a_session_drains_what_its_battery_says():
+    r = on_battery(20)[0]
+    eq(D.drained(r), {"w": 20, "wh": 10, "hours": 0.5, "by": "both"})
+    eq(D.drained(changed(r, readings=None)), {"w": 20, "wh": 10, "hours": 0.5, "by": "energy"})
+    gone = end(end(r, "start", now_wh=None), "end", now_wh=None)
+    eq(D.drained(gone), {"w": 20, "wh": 10, "hours": 0.5, "by": "readings"})
+    # each way has to be enough by itself
+    for few in ({"w": 20, "n": 3, "secs": 1800}, {"w": 20, "n": 60, "secs": 600}, {"w": 20, "n": 60}, {"w": 20, "n": 60, "secs": 9000}, "x"):
+        eq([D.drained(changed(r, readings=few))["by"], D.drained({**gone, "battery": {**gone["battery"], "readings": few}})], ["energy", {"why": "no_energy"}], str(few))
+    eq(D.drained(changed(end(r, "end", now_wh=59.8), readings=None)), {"why": "too_little"}, "a drop as small as its rounding")
+    # and they have to agree
+    eq(D.drained(changed(r, readings={"w": 27, "n": 60, "secs": 1800})), {"why": "readings_disagree"})
+    eq(D.drained(changed(r, readings={"w": 21, "n": 60, "secs": 1800}))["w"], 20)
+    before = saved(r)
+    D.drained(r)
+    eq(saved(r), before)
+
+
+@test
+def the_four_things_arent_each_other():
+    r = on_battery(20)[0]
+    # another limit, or other APU watts: the drain is the same
+    for k in ({"w": 5}, {"w": 19}, {"w": None}):
+        eq(D.drained({**r, **k})["w"], 20)
+    eq(D.drained(on_battery(20, limit=25)[0])["w"], 20)
+    # with nothing of the battery there's no drain, whatever else is known
+    bare = {k: v for k, v in r.items() if k != "battery"}
+    eq([D.drained(bare), D.drained({**bare, "w": 15})], [{"why": "no_battery"}] * 2)
+    # the APU can't draw more than the whole: that says it's wrong, and not how much it is
+    eq(D.drained({**r, "w": 30}), {"why": "below_the_apu"})
+    eq(D.drained({**r, "w": 30, "apu_n": 2})["w"], 20, "with no readings to speak of, it says nothing")
+    # what there is and what it holds: none stands for the other, nor the factory's
+    for k in ({"full_wh": None}, {"now_wh": None}):
+        eq(D.drained(changed(end(r, "start", **k), readings=None)), {"why": "no_energy"}, str(k))
+    eq(D.lasts(on_battery(20, 2), r, {"now_wh": None, "full_wh": 80, "design_wh": 80, "status": "Discharging"})["why"], "no_energy")
+    eq(D.lasts(on_battery(20, 2), r, {"now_wh": 40, "full_wh": None, "design_wh": 80, "pct": 50, "status": "Discharging"})["full"], None)
+
+
+@test
+def only_unplugged_from_start_to_end():
+    r = on_battery(20)[0]
+    for x, why in ((changed(r, plugged_any=True), "plugged_in"), (on_battery(20, plugged=True)[0], "plugged_in"), ({**r, "ctx1": {**r["ctx1"], "plugged": True}}, "plugged_in"), ({**r, "varied": ["plugged"]}, "plugged_in"),
+                   ({**r, "lost": ["plugged"]}, "charger_unknown"), ({**r, "ctx0": {**r["ctx0"], "plugged": None}}, "charger_unknown"), (end(r, "start", status="Charging"), "not_discharging"), (end(r, "end", status="Full"), "not_discharging"),
+                   (end(r, "end", status="Unknown"), "not_discharging"), (end(r, "end", status=None), "not_discharging"), (end(r, "end", now_wh=61), "charged"), (changed(r, slept=True), "slept"),
+                   (changed(r, plugged_any=None), "incomplete"), (changed(r, slept=None), "incomplete")):
+        eq(D.drained(x), {"why": why})
+    # it charged half way and went down again: how much it had at each end looks right, and the charger was seen
+    eq(D.drained(changed(end(r, "end", now_wh=58), plugged_any=True, readings=None)), {"why": "plugged_in"})
+
+
+@test
+def what_isnt_right_says_nothing():
+    r, nan, inf = on_battery(20)[0], float("nan"), float("inf")
+    for k in ({"now_wh": -1}, {"now_wh": 90}, {"now_wh": nan}, {"now_wh": inf}, {"now_wh": "60"}, {"now_wh": True}, {"full_wh": 0}, {"full_wh": -80}, {"full_wh": nan}):
+        for which in ("start", "end"):
+            eq(D.drained(end(r, which, **k)), {"why": "invalid_energy"}, f"{which} {k}")
+    eq(D.drained(end(r, "end", full_wh=70)), {"why": "capacity_changed"})
+    for w in (0, -5, nan, inf, "20", True):
+        eq(D.drained(changed(r, readings={"w": w, "n": 60, "secs": 1800})), {"why": "invalid_draw"}, str(w))
+    for t in (None, nan, 120, 50, "x"):
+        eq(D.drained(end(r, "end", t=t)), {"why": "no_time"}, str(t))
+    eq(D.drained(on_battery(20, secs=300)[0]), {"why": "short"})
+    for b in ({}, [], "x", {"start": None}, {"start": 3, "end": 4}, {"plugged_any": False, "slept": False}, {"plugged_any": False, "slept": False, "start": [], "end": {}}):
+        assert "why" in D.drained({**r, "battery": b}), b
+
+
+@test
+def todays_sessions_dont_say_it():
+    """What the plugin notes today: a rounded share of the battery, and nothing of how much that is, the screen's light nor its refresh."""
+    olds = play(TOP, 3, {}, base=62, scene="lake", bat=12)
+    for r in olds:
+        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "plugged": False}
+    eq([D.drained(r) for r in olds], [{"why": "old_record"}] * 3)
+    x = D.compare(olds[:2], on_battery(20, 2))
+    eq([x["state"], x["why"], x["left_out"], x["a"]], ["need_more", "two_of_each", {"old_record": 2}, None])
+    x = D.lasts(olds, on_battery(20)[0], {"now_wh": 40, "full_wh": 80, "status": "Discharging"})
+    eq([x["why"], x["left"], x["full"], x["left_out"]], ["need_more", None, None, {"old_record": 3}])
+    # what the sensor does say today, by its own names
+    eq({"now_wh", "full_wh", "power_w", "status"} <= set(sensors.battery("/nowhere")), True)
+    eq(D.energy(sensors.battery("/nowhere")), "no_energy")
+    # half of a new one
+    whole = on_battery(20)[0]
+    for k in whole["battery"]:
+        r = {**whole, "battery": {a: b for a, b in whole["battery"].items() if a != k}}
+        assert k == "readings" or D.usable([r])[1], k
+
+
+@test
+def two_limits_compared():
+    a, b = on_battery(24, 2, limit=17, apu=15), on_battery(20, 2, limit=15, apu=13)
+    x = D.compare(a, b, "limit")
+    eq([x["state"], x["why"], x["delta_w"], x["a"], x["b"]], ["less", "measured", -4, {"w": 24, "from": 24, "to": 24, "sessions": 2, "held": True, "apu_w": 15, "limit": [17]}, {"w": 20, "from": 20, "to": 20, "sessions": 2, "held": True, "apu_w": 13, "limit": [15]}])
+    eq(D.compare(b, a, "limit")["state"], "more")
+    eq(saved(x), x)
+    # less limit and the same drain: the limit doesn't say what's drained
+    eq(D.compare(a, on_battery(24, 2, limit=15, apu=13), "limit")["state"], "same")
+    eq(D.compare(a, on_battery(26, 2, limit=15, apu=9), "limit")["state"], "more", "nor do the APU's watts")
+    # less, by not holding the target: it's told
+    x = D.compare(a, on_battery(20, 2, limit=15, base=50), "limit")
+    eq([x["state"], x["a"]["held"], x["b"]["held"]], ["less", True, False])
+    x = D.compare(on_battery(24, 2), on_battery(20, 2, values={**TOP, R: "1"}), "graphics")
+    eq([x["state"], x["a"]["limit"], x["b"]["limit"]], ["less", [15], [15]])
+
+
+@test
+def the_noise_and_the_sessions_that_dont_agree():
+    a = on_battery(20, 2)
+    low = lambda *ws: [on_battery(w, limit=13)[0] for w in ws]  # noqa: E731
+    for ws, state in (((19.6, 19.6), "same"), ((19, 19), "same"), ((18.9, 18.9), "less"), ((21.2, 21.2), "more"), ((16, 23), "unclear"), ((14, 17), "less"), ((17, 21), "unclear")):
+        eq(D.compare(a, low(*ws), "limit")["state"], state, str(ws))
+    for n in (0, 1):
+        x = D.compare(a, low(*[15] * n), "limit")
+        eq([x["state"], x["b"] and x["b"]["sessions"]], ["need_more", n or None])
+    # one session is one, and on one side only
+    one = low(15)[0]
+    x = D.compare(a, [one, one, {**one, "ev": 1}], "limit")
+    eq([x["state"], x["b"]["sessions"]], ["need_more", 1])
+    eq(D.compare(a, [a[0], one], "limit")["why"], "session_on_both_sides")
+    x = D.compare(a, [one, {**one, "fps": 1}, *low(15)], "limit")
+    eq([x["state"], x["left_out"]], ["need_more", {"identity_conflict": 1}])
+
+
+@test
+def everything_else_has_to_be_the_same():
+    a = on_battery(24, 2, limit=17)
+    same = {"limit": 15}
+    for k, v in {"light": 0.6, "hz": 40, "scene": "city", "target": 40, "screen": "external", "size": [1280, 720], "build": "2", "values": {**TOP, R: "1"}, "fg": "off", "source": "helper", "cap": 45}.items():
+        x = D.compare(a, on_battery(20, 2, **{**same, k: v}), "limit")
+        eq([x["state"], x["why"].split(":")[0], x["delta_w"]], ["incomparable", "differs", None], k)
+        x = D.compare(a, on_battery(20, 1, **same) + on_battery(20, 1, **{**same, k: v}), "limit")
+        eq([x["state"], x["why"] in ("side_mixed", "differs:brightness")], ["incomparable", True], f"{k}, in one of them")
+    eq(D.compare(a, on_battery(20, 2, **same, light=0.51), "limit")["state"], "less", "as near as a hand puts it")
+    # what's told to be another has to be, and only that
+    eq([D.compare(a, on_battery(20, 2, limit=17), "limit")["why"], D.compare(a, on_battery(20, 2, **same))["why"], D.compare(a, on_battery(20, 2, **same), "graphics")["why"]], ["nothing_differs", "differs:config", "differs:config"])
+    eq(D.compare(a, on_battery(20, 2, limit=17))["state"], "less", "the same thing in two moments: something nobody knows of")
+    try:
+        D.compare(a, a, "scene")
+        raise AssertionError("scene")
+    except ValueError:
+        pass
+
+
+@test
+def what_isnt_known_or_didnt_hold_still_is_left_out():
+    def why(f, **k):
+        rows = [f(r) for r in on_battery(20, 2, **k)]
+        used, left = D.usable(rows)
+        eq(used, [])
+        (w, n), = left.items()
+        eq(n, 2)
+        return w
+    same = lambda r: r  # noqa: E731
+
+    def both(**k):
+        def f(r):
+            c = {**r["ctx0"], **k}
+            return {**r, "ctx0": c, "ctx1": c}
+        return f
+    for got, want in ((why(lambda r: changed(r, brightness=None)), "brightness_unknown"), (why(lambda r: changed(r, brightness=[0.3, 0.7])), "brightness_changed"), (why(lambda r: changed(r, brightness=[50, 50])), "brightness_unknown"),
+                      (why(lambda r: changed(r, brightness=[0.7, 0.3])), "brightness_unknown"), (why(lambda r: changed(r, hz=None)), "refresh_unknown"), (why(lambda r: changed(r, hz=[40, 60])), "refresh_changed"),
+                      (why(lambda r: changed(r, hz=[60])), "refresh_unknown"), (why(same, scene=None), "scene_unknown"), (why(lambda r: {**r, "trial": {"scene": "lake", "confirmed": False}}), "scene_unknown"), (why(same, size=None), "resolution_unknown"), (why(lambda r: {**r, "varied": ["watts"]}), "changed_while_played"),
+                      (why(both(power={"source": "steam", "limit": 15, "auto": True})), "limit_not_fixed"), (why(both(power={"source": "steam", "limit": None})), "limit_not_fixed"), (why(both(gfx={"state": "opaque", "print": "x"})), "graphics_unknown"),
+                      (why(lambda r: {**r, "trial": {"id": "t", "scene": "lake"}}), "controlled_trial"), (why(lambda r: {**r, "id": I.opened(None, None, True)}), "identity_in_doubt"), (why(lambda r: {**r, "ctx1": {**r["ctx1"], "target": 40}}), "changed_while_played")):
+        eq(got, want)
+
+
+@test
+def how_long_it_would_last_is_always_an_estimate():
+    rows, now = on_battery(20, 1) + on_battery(21, 1), on_battery(5)[0]
+    bat = {"now_wh": 41.0, "full_wh": 82.0, "design_wh": 90.0, "power_w": 7, "pct": 50, "status": "Discharging"}
+    x = D.lasts(rows, now, bat)
+    eq(x, {"estimated": True, "why": None, "drain": {"w": 20.5, "from": 20, "to": 21, "sessions": 2}, "left": {"hours": 2.0, "from": 2.0, "to": 2.0, "wh": 41.0}, "full": {"hours": 4.0, "from": 3.9, "to": 4.1, "wh": 82.0}, "left_out": {}},
+       "by what was measured: neither what's read at this moment nor the factory's capacity")
+    eq(D.lasts(rows, D.played(now)[0], bat), x)
+    # plugged in, what's left isn't told; what it'd last when full is
+    for s in ("Charging", "Full", "Not charging", "Unknown", None):
+        y = D.lasts(rows, now, {**bat, "status": s})
+        eq([y["left"], y["full"], y["why"], y["estimated"]], [None, x["full"], "not_discharging", True])
+    for k in ({"now_wh": None}, {"full_wh": 0}, {"now_wh": 100}, {"now_wh": float("nan")}):
+        y = D.lasts(rows, now, {**bat, **k})
+        eq([y["left"], y["full"], y["drain"]["w"], y["why"] in ("no_energy", "invalid_energy")], [None, None, 20.5, True], str(k))
+    eq(D.lasts(rows, now, None)["why"], "no_energy")
+
+
+@test
+def and_it_abstains():
+    bat = {"now_wh": 40.0, "full_wh": 80.0, "status": "Discharging"}
+    rows, now = on_battery(20, 3), on_battery(20)[0]
+    for k in ({"light": 0.9}, {"hz": 40}, {"scene": "city"}, {"limit": 17}, {"target": 40}, {"values": {**TOP, R: "1"}}, {"build": "2"}):
+        x = D.lasts(rows, on_battery(20, **k)[0], bat)
+        eq([x["why"], x["left"], x["full"], x["left_out"]], ["need_more", None, None, {"another_context": 3}], str(k))
+    eq(D.lasts(rows[:1], now, bat)["why"], "need_more")
+    eq(D.lasts([rows[0]] * 3, now, bat)["why"], "need_more", "one, three times")
+    x = D.lasts(on_battery(14) + on_battery(24), now, bat)
+    eq([x["why"], x["left"], x["drain"]], ["they_disagree", None, None])
+    for f, why in ((lambda r: changed(r, brightness=None), "brightness_unknown"), (lambda r: {**r, "trial": {}}, "scene_unknown")):
+        eq(D.lasts(rows, f(now), bat)["why"], why, "nobody knows how it's played now")
+    # it's never said from what isn't the battery
+    apu_only = [{k: v for k, v in r.items() if k != "battery"} for r in rows]
+    eq([D.lasts(apu_only, now, bat)[k] for k in ("why", "left_out")], ["need_more", {"no_battery": 3}])
+
+
+@test
+def nobody_calls_it_and_it_reads_nothing():
+    src = (ROOT / "py_modules" / "advisor" / "drain.py").read_text()
+    names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    eq(names, {"evidence", "gains", "identity", "performance"}, "nor the sensors")
+    assert not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open" for n in ast.walk(ast.parse(src)))
+    assert not any("import drain" in p.read_text() or ", drain" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")])
+    rows = on_battery(20, 2)
+    before = copy.deepcopy(rows)
+    D.compare(rows, on_battery(18, 2, limit=13), "limit")
+    D.lasts(rows, rows[0], {"now_wh": 40.0, "full_wh": 80.0, "status": "Discharging"})
+    eq(rows, before)
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print("FAIL ", f.__name__, type(e).__name__, e)
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()
