@@ -95,7 +95,8 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
 
 | Conclusion | Strong | Weak |
 |---|---|---|
-| better, or more image with no measurable cost and the target held | a benefit: it may go to `tune.json` as any learned value once the player keeps it | "it seems to": play it again to know. Nothing changes |
+| less image and better; or more image, better or with no measurable cost, **and the target held smoothly in every session with it** | a benefit: it may go to `tune.json` as any learned value once the player keeps it | "it seems to": play it again to know. Nothing changes |
+| more image without the target held, or not known, whatever it gave | offers the last valid state, and says what it measured. The player may keep it as their own | the same as below |
 | same or worse | offers the last valid state | "it doesn't seem to": play it again, and going back is there if the player wants it |
 | unclear | said, with why, after two tries | the same |
 

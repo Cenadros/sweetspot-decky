@@ -292,7 +292,7 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
     if not sure(res):
         if (here.get("hints") or {}).get("build") != build_of(ctx):
             here["hints"] = {"build": build_of(ctx), "keys": {}}
-        here["hints"]["keys"].setdefault(exp["key"], {})[s] = {"state": res["state"], "why": res["why"], "confidence": "weak", "sessions": res.get("sessions")}
+        here["hints"]["keys"].setdefault(exp["key"], {})[s] = {"state": res["state"], "why": res["why"], "confidence": "weak", "sessions": res.get("sessions"), "held": _held(res)[1]}
         return out
     if here["build"] != build_of(ctx):
         here = out[k] = {"build": build_of(ctx), "keys": {}, "seen": {}, "before": here["keys"], **({"hints": here["hints"]} if here.get("hints") else {})}
@@ -313,17 +313,19 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
 def _worth(known: dict | None, step: str) -> tuple:
     """How soon to try a step, from what's known of its setting: one that gave something first, the most first; then what nobody has
     tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice.
-    More image that cost nothing and only lacked the target may be worth it with something else lowered: it goes behind, and isn't ruled out."""
+    More image that only lacked the target may be worth it with something else lowered: it goes behind, and isn't ruled out. What it gave
+    then is no reason to raise it, nor any other of its steps, before the rest."""
     known = {s: x for s, x in (known or {}).items() if sure(x)}
     me, way = known.get(step), step.split(":")[0]
-    if me and me["state"] == "same" and way == "up" and me.get("held") != HOLDS["met"]:
+    unproved = lambda x: way == "up" and x["state"] in ("better", "same") and x.get("held") != HOLDS["met"]  # noqa: E731
+    if me and unproved(me):
         return (2, 0)
     if me and (me["state"] in ("same", "worse") or me["state"] == "unclear" and me.get("tries", 1) >= TRIES):
         return (3, 0)
     said = [x for s, x in known.items() if s.split(":")[0] == way]
     # (each as a share of where it was: watts and FPS aren't added up nor compared as they are)
     gains = [max((x.get(m) or {}).get("rel", 0) * w for m, w in (("fps", 1), ("low", 1), ("w", -1)) if ((x.get(m) or {}).get("way") or 0) * w > 0)
-             for x in said if x["state"] == "better" and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
+             for x in said if x["state"] == "better" and not unproved(x) and any(((x.get(m) or {}).get("way") or 0) * w > 0 for m, w in (("fps", 1), ("low", 1), ("w", -1)))]
     return (0, -max(gains)) if gains else (2, 0) if said else (1, 0)
 
 
@@ -373,21 +375,24 @@ def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down",
 
 def after(exp: dict, res: dict, reference: dict) -> dict:
     """What to say when an experiment ends: "keep" it, "back" to the reference (the last that's known to be good: it got worse, or gave
-    nothing for what it costs to see), or "wait". More image that costs nothing is kept only if every session with it held the target, and smoothly. Offered, never done by itself. A weak result decides neither: "wait", with what it seems
+    nothing for what it costs to see), or "wait". More image is
+    kept only if every session with it held the target, and smoothly, whatever else it gave: if not, "back", with what it did give
+    ("measured"). Less image that gives FPS is kept though the target is still out of reach. Offered, never done by itself. A weak result decides neither: "wait", with what it seems
     to say ("hint"), to play it again."""
     if res["state"] in ("need_more", "incomparable"):
         return {"do": "wait", "values": exp["values"], "why": res["why"]}
     if not sure(res):
-        return {"do": "wait", "values": exp["values"], "why": "weak", "hint": {"state": res["state"], "why": res["why"]}}
+        return {"do": "wait", "values": exp["values"], "why": "weak", "hint": {"state": res["state"], "why": res["why"], "held": _held(res)[1]}}
+    a, b = _held(res)
+    if exp["dir"] == "up" and res["state"] in ("better", "same"):
+        gave = {"measured": res["why"]} if res["state"] == "better" else {}  # (what it measured is told, and it isn't room to spend)
+        if a is not None and b < a:
+            return {"do": "back", "values": reference, "why": _less(a, b), **gave}  # it held its target before
+        if b != HOLDS["met"]:
+            return {"do": "back", "values": reference, "why": {None: "target_unknown", HOLDS["reached"]: "smoothness_unknown"}.get(b, "target_not_held"), **gave}
+        return {"do": "keep", "values": exp["values"], "why": res["why"] if gave else "no_cost"}
     if res["state"] == "better":
         return {"do": "keep", "values": exp["values"], "why": res["why"]}
-    a, b = _held(res)
-    if exp["dir"] == "up" and res["state"] == "same" and b is not None and b < a:
-        return {"do": "back", "values": reference, "why": _less(a, b)}  # nothing to tell from noise, and it held its target before
-    if exp["dir"] == "up" and res["state"] == "same":  # more image, and nothing measured against it: it's only a gain with the target held
-        if b == HOLDS["met"]:
-            return {"do": "keep", "values": exp["values"], "why": "no_cost"}
-        return {"do": "back", "values": reference, "why": {None: "target_unknown", HOLDS["reached"]: "smoothness_unknown"}.get(b, "target_not_held")}
     return {"do": "back", "values": reference, "why": res["why"]}
 
 

@@ -28,9 +28,11 @@
   and concluding from the same ones again isn't another try.
 - **At the FPS limit** the FPS say nothing: watts do, and without them it's unclear. The battery's drain is never watts.
 - **Afterwards** (`after`): keep it, or go back to the reference if it got worse or gave nothing for what it takes from the image.
-  Offered, never done by itself. More image that costs nothing is only kept if
-  every session with it held the target, and smoothly: below it before and after, or if it can't be told, it isn't a gain. Lowering
-  something that does give FPS is one, though the target is still out of reach. A set of values already seen isn't proposed again, so there's no A → B → A; one that wasn't clear is tried twice.
+  Offered, never done by itself. **More image is only kept if every session with it
+  held the target, and smoothly**, also if it measures better (more FPS, fewer watts): below it, or if it can't be told, going back is
+  offered, with what it did give said as a measurement (`measured`), and not as room to spend. It's remembered as such: it's no reason to
+  try a raise before the rest, nor to rule it out with something else lowered. Lowering something that does give FPS is a gain though the
+  target is still out of reach. The player may keep any of them as their own. A set of values already seen isn't proposed again, so there's no A → B → A; one that wasn't clear is tried twice.
 
 ## What's remembered (`conclude`)
 
