@@ -92,11 +92,11 @@ and the settings became the link**. Reproduced, made up, with Optimize saying it
 - **Made with no name** (`O_TMPFILE`), noted in the journal, written, and only then given one that nobody has, of that operation's own. Where the disk
   can't, it's made with such a name only if nothing has it. Nothing there is ever opened, followed nor written over: it's refused (`write_failed`) and undone.
 - **Known by what it is, never by its name** (`filesafe._is_own`): its drive, its inode and when it last changed by the disk's own word. The inode alone
-  isn't enough, for the next file made may be given it. If the console went off before the last of them was noted, it has to hold exactly what was to be written.
+  isn't enough, for the next file made may be given it; nor does holding the very same make up for it. What isn't known for sure stays.
 - **Looked at again** before it takes a file's place and before it's removed, by Optimize, Restore, a rollback, a recovery, a journal that's set aside
   (`sweep`) and learning the presets, that notes it with the original it keeps.
-- **What isn't noted stays**: those of earlier versions, whose journals said nothing of them, and one left half written where the disk makes
-  no nameless files. They're hidden and small, and nothing reads them.
+- **What isn't noted stays**: those of earlier versions, whose journals said nothing of them, one left half written where the disk makes
+  no nameless files, and one cut short in the instant between its being named and its change being noted. They're hidden and small, and nothing reads them.
 
 The ones in SweetSpot's own folder (its records, copies and journals) go on as they were: nobody else writes there.
 

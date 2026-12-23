@@ -94,22 +94,20 @@ TMP_END = ".sweetspot-tmp"
 
 
 def _is_own(path, ident) -> bool:
-    """That name is the very file that was made. ident: [its drive, its inode, when it last changed by the disk's own word (None: it was cut short before
-    that was noted), the fingerprint of what was to be written in it]. The inode alone isn't enough: a disk gives that of what's deleted to the next
-    file made. Without its change, it has to hold exactly that as well. A link never is."""
+    """That name is the very file that was made. ident: [its drive, its inode, when it last changed by the disk's own word]. The inode alone isn't enough:
+    a disk gives that of what's deleted to the next file made. Nor does what it holds make up for it: with its change not noted (None: cut short
+    before it was), or another, it isn't known to be, and it stays. A link never is."""
     try:
         st = os.lstat(path)
-        dev, ino, changed, holds = ident
-        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (dev, ino):
-            return False
-        return st.st_ctime_ns == changed if changed is not None else _digest(path) == holds
+        dev, ino, changed = ident
+        return stat.S_ISREG(st.st_mode) and changed is not None and (st.st_dev, st.st_ino, st.st_ctime_ns) == (dev, ino, changed)
     except (OSError, ValueError, TypeError):
         return False
 
 
 def _idents(own) -> dict:
     """What a journal says of its temporary files, if it's as it's written: {} otherwise, and nothing is taken for its own."""
-    ok = isinstance(own, dict) and all(isinstance(v, list) and len(v) == 4 and all(type(n) is int for n in v[:2]) and (v[2] is None or type(v[2]) is int) and isinstance(v[3], str) for v in own.values())
+    ok = isinstance(own, dict) and all(isinstance(v, list) and len(v) == 3 and all(type(n) is int for n in v[:2]) and (v[2] is None or type(v[2]) is int) for v in own.values())
     return own if ok else {}
 
 
@@ -159,7 +157,7 @@ class Temps:
             copied = None if isinstance(src, (bytes, bytearray)) else os.stat(src)
             data = bytes(src) if copied is None else Path(src).read_bytes()
             st = os.fstat(fd)
-            self.own[str(t)] = [st.st_dev, st.st_ino, None, _digest(data)]
+            self.own[str(t)] = [st.st_dev, st.st_ino, None]
             if self.note:
                 self.note(self.own)
             IO.write_bytes(t, data, fd)
@@ -178,6 +176,8 @@ class Temps:
                 os.link(f"/proc/self/fd/{fd}", t, follow_symlinks=True)  # (refused if there's anything by that name)
                 there = True
             self.own[str(t)][2] = os.fstat(fd).st_ctime_ns
+            if self.note:
+                self.note(self.own)
         except Exception:
             self.own.pop(str(t), None)
             try:  # (still open: its inode can't be another's)

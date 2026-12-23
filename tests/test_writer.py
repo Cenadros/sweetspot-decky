@@ -565,6 +565,8 @@ def whatever_moment_a_link_is_turned_nothing_of_anothers_is_touched():
                                 r = optimize(a)
                             except Stop:
                                 r = None
+                        j = json.loads(m._journal(a).read_text()) if r is None and m._journal(a).exists() else {}
+                        unsure = [t for t, v in (j.get("temps") or {}).items() if v[2] is None]  # (cut short in the instant before its change was noted)
                         left = m._recover(a) if r is None else None
                         what = f"{kind} {text!r} {at}/{then}/{total} {how} {r} {left}"
                         eq([theirs.read_text(), where.is_symlink(), where.resolve() in (theirs, theirs.parent, theirs.parents[5])], [text, True, True], what)
@@ -573,7 +575,8 @@ def whatever_moment_a_link_is_turned_nothing_of_anothers_is_touched():
                             copies = [m.BACKUP_DIR / str(a) / s for s in m._stamps(a)]
                             assert any(b.read_text() == VIDEO for d in copies for b in d.glob("*.bak")), f"no way back: {what}"
                             assert not (r and r.get("rolled_back")) and not (left and left["rolled_back"]), f"said to be undone: {what}"
-                        eq([str(p) for d in {mine.parent if kind != "plain" else theirs.parent, theirs.parent} for p in d.glob(".*sweetspot-tmp")], [], what)
+                        stay = [str(p) for d in {mine.parent if kind != "plain" else theirs.parent, theirs.parent} for p in d.glob(".*sweetspot-tmp")]
+                        assert len(stay) <= 1 and set(stay) <= set(unsure), f"{what}: {stay} {unsure}"
                         done_with(a)
                         runs += 1
     assert runs > 200, runs
@@ -1185,19 +1188,18 @@ def one_that_cant_be_finished_leaves_nothing():
 
 @test
 def an_inode_given_again_isnt_the_same_file():
-    """A disk gives the inode of what's deleted to the next file: another one by that name, with that inode, isn't SweetSpot's. Cut short before its change
-    was noted, it's known by holding exactly what was to be written; half written, it isn't known."""
+    """A disk gives the inode of what's deleted to the next file: another one by that name, with that inode, isn't SweetSpot's,
+    though it holds the very same. Cut short before its change was noted, nobody knows, and it stays."""
     fs, d = m.filesafe, Path(tempfile.mkdtemp(dir=OWN))
     t = fs.Temps()
     f = t.make(d / "a.ini", b"mine")
-    dev, ino, changed, holds = t.own[str(f)]
+    dev, ino, changed = t.own[str(f)]
     st = os.lstat(f)
-    eq([dev, ino, changed, holds], [st.st_dev, st.st_ino, st.st_ctime_ns, fs._digest(b"mine")])
-    for ident, ok in (([dev, ino, changed, holds], True), ([dev, ino, changed + 1, holds], False), ([dev, ino, None, holds], True), ([dev, ino, None, fs._digest(b"half")], False), ([dev, ino + 1, None, holds], False),
-                      ([dev + 1, ino, changed, holds], False), (None, False), ([], False)):
+    eq([dev, ino, changed], [st.st_dev, st.st_ino, st.st_ctime_ns])
+    for ident, ok in (([dev, ino, changed], True), ([dev, ino, changed + 1], False), ([dev, ino, None], False), ([dev, ino + 1, changed], False), ([dev + 1, ino, changed], False), ([dev, ino], False), (None, False), ([], False)):
         eq(fs._is_own(f, ident), ok, str(ident))
     (d / "l").symlink_to(f)
-    eq(fs._is_own(d / "l", [os.lstat(d / "l").st_dev, os.lstat(d / "l").st_ino, os.lstat(d / "l").st_ctime_ns, holds]), False)
+    eq(fs._is_own(d / "l", [os.lstat(d / "l").st_dev, os.lstat(d / "l").st_ino, os.lstat(d / "l").st_ctime_ns]), False)
     f.write_bytes(b"mine")  # somebody else wrote it, though it says the same
     t.clean()
     assert f.exists()
@@ -1205,8 +1207,41 @@ def an_inode_given_again_isnt_the_same_file():
 
 
 @test
+def one_with_the_very_same_bytes_stays():
+    """After a cut, somebody else's by the same name, holding exactly what SweetSpot had written, and with the inode it had: made up in what was noted, so it
+    doesn't depend on the disk. With another change than the one noted, or with none noted, it isn't removed by any of the ways."""
+    fs = m.filesafe
+    for noted in ("another", "none"):
+        for how in ("undone", "aside", "alone", "learning"):
+            a, where, mine, theirs = behind("file")
+            if how == "learning":
+                m.LEARN_DIR.mkdir(parents=True, exist_ok=True)
+                m._learn_backup(a, user(a) / "Docs/a.ini")
+                t, keeps, held = mine.with_name(f".{mine.name}.0123-0{TMP_END}"), m.LEARN_DIR / f"{a}.orig.json", WROTE.encode()
+                d = json.loads(keeps.read_text())
+            else:
+                halfway(a, 1)
+                keeps = m._journal(a)
+                d = json.loads(keeps.read_text())
+                t = next(Path(x) for x in d["temps"] if Path(x).exists())
+                held = t.read_bytes()
+                eq(fs._digest(held), next(v for k, v in d["written"].items() if k.endswith("b.ini")), "what it was to write, whole")
+                t.unlink()
+            t.write_bytes(held)
+            st = os.lstat(t)
+            d["temps"] = {**(d.get("temps") or {}), str(t): [st.st_dev, st.st_ino, st.st_ctime_ns - 1 if noted == "another" else None]}
+            keeps.write_text(json.dumps(d))
+            if how == "aside":
+                turn(where, theirs, "file")
+            m._learn_restore(a) if how == "learning" else fs.recover(keeps) if how == "alone" else m._recover(a)
+            now = os.lstat(t)
+            eq([(now.st_ino, now.st_ctime_ns, now.st_mtime_ns), t.read_bytes()], [(st.st_ino, st.st_ctime_ns, st.st_mtime_ns), held], f"{noted} {how}")
+            eq(mine.read_text(), WROTE if how == "aside" else VIDEO, f"{noted} {how}: and the game's own goes back")
+
+
+@test
 def a_journal_that_says_anything_of_them_removes_nothing():
-    for bad in (3, [], {"x": 3}, {"x": [1]}, {"x": ["a", "b", None, "c"]}, {"x": [True, 1, 1, "c"]}, {"x": [1, 2]}, {"x": [1, 2, 3, None]}):
+    for bad in (3, [], {"x": 3}, {"x": [1]}, {"x": ["a", "b", None]}, {"x": [True, 1, 1]}, {"x": [1, 2]}, {"x": [1, 2, "3"]}):
         a, where, mine, theirs = behind("plain")
         halfway(a, 1)
         s = Theirs(old_names(mine)[0], "file")
