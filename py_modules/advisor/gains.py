@@ -121,6 +121,11 @@ def _usable(side: list) -> tuple:
     return out, why
 
 
+def _less(a, b) -> str:
+    """Why a side holds its target less than the other: it was seen, or its smoothness couldn't be."""
+    return "smoothness_unknown" if (a, b) == (HOLDS["met"], HOLDS["reached"]) else "target_lost"
+
+
 def _apart(side: list, mid: float, n: float) -> bool:
     """The sessions of one side don't say the same of the other's middle: one's a change and another isn't, or it's the other way."""
     return len({_way(x - mid, n) for x in side}) > 1
@@ -134,7 +139,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     known) | "weak"; "held": how each side held its target (HOLDS); "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
     where it was, "noise", "way": 1 up, -1 down, 0 nothing to tell from noise}}.
     Better: more FPS, better lows, or fewer watts, nothing worse, and the target held as it was: if every session of the candidate holds
-    it less than every one of the reference, whatever else it gives is no improvement ("target_lost"); if only some, it asks again. Worse: it loses FPS or lows, or takes more watts for nothing.
+    it less than every one of the reference, whatever else it gives is no improvement ("target_lost"; or "smoothness_unknown", if nobody could see how smooth it was); if only some, it asks again. Worse: it loses FPS or lows, or takes more watts for nothing.
     By itself, holding it or not is no change when nothing moved more than the noise."""
     given = len(ref) + len(cand)
     (ref, no_a), (cand, no_b) = _usable(ref), _usable(cand)
@@ -183,7 +188,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     def better(why, only_watts=False):
         """An improvement, unless the target is held less: then it isn't one, or it has to be seen again."""
         if lost:
-            return {**out, "state": "unclear", "why": "target_lost"}
+            return {**out, "state": "unclear", "why": _less(min(level[0]), max(level[1]))}
         if min(level[1]) < (max if only_watts else min)(level[0]):
             return again([len(set(x)) > 1 for x in level], "target_doubtful")
         return {**out, "state": "better", "why": why}
@@ -201,6 +206,8 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
         return better("w", only_watts=True) if ways["w"] == -1 else {**out, "state": "worse", "why": "w"}
     if out["capped"] and "w" not in out:
         return {**out, "state": "unclear", "why": "capped"}  # at the limit and with no watts: there's nothing left to see it by
+    if not lost and min(level[1]) < min(level[0]):
+        return again([len(set(x)) > 1 for x in level], "target_doubtful")  # one of them holds it less, with nothing else to see it by
     return {**out, "state": "same", "why": "noise"}
 
 
@@ -297,8 +304,9 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
         return {"do": "keep", "values": exp["values"], "why": res["why"]}
     if res["state"] in ("need_more", "incomparable"):
         return {"do": "wait", "values": exp["values"], "why": res["why"]}
-    if exp["dir"] == "up" and res["state"] == "same" and res.get("held", [0, 0])[1] < res.get("held", [0, 0])[0]:
-        return {"do": "back", "values": reference, "why": "holds_less"}  # nothing to tell from noise, and it held its target before
+    a, b = res.get("held") or (0, 0)
+    if exp["dir"] == "up" and res["state"] == "same" and b < a:
+        return {"do": "back", "values": reference, "why": _less(a, b)}  # nothing to tell from noise, and it held its target before
     if exp["dir"] == "up" and res["state"] == "same":
         return {"do": "keep", "values": exp["values"], "why": "no_cost"}  # more image, and nothing measured against it
     return {"do": "back", "values": reference, "why": res["why"]}

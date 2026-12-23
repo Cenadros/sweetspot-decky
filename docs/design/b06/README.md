@@ -16,7 +16,8 @@
   the target by a few tenths.
 - **The target comes first.** If every session of the candidate holds it less than every one of the reference, nothing else it gives
   (fewer watts, better lows) is an improvement: it isn't kept nor remembered as one (`target_lost`). If only some do, it's seen again
-  (`target_doubtful`), and if a third doesn't settle it, nobody knows.
+  (`target_doubtful`), with nothing else moving too, and if a third doesn't settle it, nobody knows. Smoothness that
+  couldn't be seen isn't the target lost: it's said apart (`smoothness_unknown`), and it's no improvement either.
 - **The power limit doesn't move**: one, known at both ends, and the same. An Auto-TDP, one that waits, one the player moved, one nobody
   set or one that can't be read may be measured, and proves nothing of the graphics (`power_not_fixed`).
 - **One session is one observation**, by its own identity: given twice, or looked at again with something noted on it, it counts once,

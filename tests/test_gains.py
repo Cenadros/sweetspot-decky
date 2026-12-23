@@ -229,7 +229,9 @@ def a_few_tenths_across_the_line_are_no_change():
     e, flat = {**TOP, S: "2"}, {}
     for one, two in ((58.6, 58.9), (58.9, 58.6)):
         x = G.compare(play(TOP, 2, flat, base=one), play(e, 2, flat, base=two, i0=2))
-        eq([x["state"], x["fps"]["way"]], ["same", 0], f"{one} → {two} of 60")
+        eq([x["state"] in ("same", "need_more"), x["fps"]["way"]], [True, 0], f"{one} → {two} of 60: neither better nor worse")
+    level = [{**v, "perf": {**v["perf"], "state": "met"}} for v in play(e, 2, flat, base=58.6, i0=2)]
+    eq(G.compare(play(TOP, 2, flat, base=58.9), level)["state"], "same")
 
 
 @test
@@ -355,8 +357,22 @@ def saving_power_is_no_improvement_if_the_target_is_lost():
     eq(G.compare(a, [one[1], third])["state"], "better", "held in both: then it is")
     x = G.compare([a[0], play(v, 1, GAME, base=58.2, scene="lake", i0=3)[0]], b)
     eq([x["state"], x["why"], x["reference"], x["candidate"]], ["need_more", "target_doubtful", 1, 0], "it's the reference that doesn't always hold")
+    # with nothing else moving, and more image: one that loses it is seen again too, and it isn't kept on a doubt
+    flat = {}
+    ok, dip = play(TOP, 3, flat, base=59.4, i0=3), play(TOP, 1, flat, base=59, i0=2)
+    x = G.compare(play(v, 2, flat, base=59.4), [ok[0], *dip])
+    eq([x["state"], x["why"], x["candidate"], G.after(up, x, v)["do"]], ["need_more", "target_doubtful", 1, "wait"])
+    x = G.compare(play(v, 2, flat, base=59.4), [ok[0], *dip, ok[1]])
+    eq([x["state"], x["why"], G.after(up, x, v)["do"]], ["unclear", "target_doubtful", "back"], "one of three")
+    eq(G.after(up, G.compare(play(v, 2, flat, base=59.4), ok[:2]), v)["do"], "keep")
+    # how smooth it was, not seen, isn't the target lost: and it's no improvement either
+    rough = [{**s, "perf": {**s["perf"], "state": "reached"}} for s in play(TOP, 2, flat, base=66)]
+    eq([G.compare(play(v, 2, flat, base=60), rough)[k] for k in ("state", "why")], ["unclear", "smoothness_unknown"])
+    near = [{**s, "perf": {**s["perf"], "state": "reached"}} for s in play(TOP, 2, flat, base=60)]
+    x = G.compare(play(v, 2, flat, base=60), near)
+    eq([x["state"], G.after(up, x, v)["why"]], ["same", "smoothness_unknown"])
     # by itself, with nothing else moving, a few tenths across the line are still no change
-    eq(G.compare(a, play(TOP, 2, GAME, base=58.4, scene="lake"))["state"], "same")
+    eq([G.compare(a, play(TOP, 2, GAME, base=b_, scene="lake"))["state"] for b_ in (58.2, 58.4)], ["same", "need_more"], "both under it; one on each side")
 
 
 @test
