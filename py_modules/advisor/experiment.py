@@ -47,19 +47,31 @@ def _why_not(x: dict, rec: dict, side: int) -> str | None:
         return "no_verdict"
     if gains.print_of(rec) != x["prints"][side]:
         return "other_graphics"
-    # today's print only knows of what the priority writes: the whole one says whether anything else moved (from start to end, unstable did)
-    whole = ((rec.get("ctx0") or {}).get("gfx") or {}).get("whole")
-    fits = {"same": True, "other": False, None: None}[identity.compared(x["whole"], whole)[0]] if side == 0 else identity.is_the_change(x["whole"], whole, x["moves"])[0]
+    # today's print only knows of what the priority writes: the whole one says whether anything else moved
+    start, end = ((rec.get(k) or {}).get("whole") for k in ("ctx0", "ctx1"))
+    held = identity.compared(start, end)[0]
+    if held != "same":
+        return "graphics_unknown" if held is None else "changed_while_played"
+    fits = {"same": True, "other": False, None: None}[identity.compared(x["whole"], start)[0]] if side == 0 else identity.is_the_change(x["whole"], start, x["moves"])[0]
     return None if fits else "graphics_unknown" if fits is None else "other_graphics"
 
 
-def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None, files: dict, context: list, history: list = ()) -> dict:
+def _sound(whole: dict | None, moves: list) -> bool:
+    """The reference's whole print can be compared, and has every key that moves with the value it moves from."""
+    return bool(moves) and identity.is_the_change(whole, whole, [{**m, "to": m["from"]} for m in moves]) == (False, "no_change")
+
+
+def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None, files: dict, context: list, history: list = ()) -> dict | None:
     """What's noted when it's offered. exp: gains.propose()'s. reference: {key: value} of the keys it moves, as they are now: the last valid
     state. prints: [the reference's, the candidate's]. whole: identity.graphics() of the reference; sessions carry theirs in
-    ctx0/ctx1.gfx.whole, and one without it is no evidence. files: {key: the file it's in}. history: earlier sessions, oldest first: the reference's are the last ones that
+    ctx0.whole and ctx1.whole (not in their gfx: today's verdicts compare all of it), and one without it is no evidence. None: with that
+    print no session could ever count, and it isn't offered. files: {key: the file it's in}. history: earlier sessions, oldest first: the reference's are the last ones that
     count, however they went."""
+    moves = [{"file": files.get(k), "key": k, "from": reference.get(k), "to": exp["to"]} for k in exp["keys"]]
+    if not _sound(whole, moves):
+        return None
     x = {"v": V, "id": id_, "state": "offered", "exp": copy.deepcopy(exp), "reference": {k: reference[k] for k in exp["keys"]}, "prints": list(prints), "whole": copy.deepcopy(whole),
-         "moves": [{"file": files.get(k), "key": k, "from": reference[k], "to": exp["to"]} for k in exp["keys"]], "context": list(context),
+         "moves": moves, "context": list(context),
          "sides": [[], []], "before": [], "counted": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": None, "edited": [], "end": None}
     for r in history:
         r = _with_scene(r, None)
@@ -111,14 +123,19 @@ def may_apply(x: dict, now: float) -> bool:
 
 
 def applied(x: dict, now: float) -> dict:
-    """The player applied the change, and it was read back from the file. If its time was up meanwhile it's over, but the change is in the
-    file all the same: going back has to be offered."""
+    """The player applied the change, and it was read back from the file. It's told, not asked (that's may_apply): paused meanwhile, with
+    its time up or with no reference left, the change is in the file all the same, and going back has to be offered."""
     if x["state"] != "accepted":
         return x
     y = tick(x, now)
     if y["state"] == "ended":
         return {**y, "end": {**y["end"], "applied": True}}
-    return _new(y, state="applied") if may_apply(y, now) else y
+    return _lost(_new(y, state="applied"))
+
+
+def _lost(x: dict) -> dict:
+    """With the change applied the reference isn't played any more: without the sessions it needs, it can't be concluded."""
+    return _finish(x, "no_reference") if x["state"] == "applied" and len(x["sides"][0]) < gains.NEED else x
 
 
 def stop(x: dict) -> dict:
@@ -157,6 +174,8 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
         if same and not identity.proving([*same, rec]):
             rows[:] = [r for r in rows if r not in same]
             x["thrown"].append({"names": sorted(set().union(*(identity.names(r) for r in same))), "why": "in_doubt_since"})
+    if _lost(x)["state"] == "ended":
+        return _lost(x)
     why = "opened_before" if not since else _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
     if why:
         x["thrown"] = [*x["thrown"], {"names": sorted(identity.names(rec)), "why": why}][-20:]  # it's kept in the history; here, only why
@@ -249,6 +268,14 @@ def read(d) -> dict | None:
             and _time(d["gone"]) and d["gone"] >= 0 and (_time(d["seen"]) or state == "offered" and d["seen"] is None)
         end = d["end"]
         ok = ok and (end is None if state != "ended" else isinstance(end["why"], str) and isinstance(end["applied"], bool) and all(end[k] is None or isinstance(end[k], dict) for k in ("result", "hint")))
-        return copy.deepcopy(d) if ok else None
+        if not ok or not _sound(d["whole"], d["moves"]) or end and end["result"] and end["result"]["confidence"] != "strong":
+            return None
+        # and all that's asked of it can be answered
+        gains.compare(*d["sides"], prints=tuple(d["prints"]))
+        for y in (d, _finish(d, "stopped")):
+            outcome(y, {k: exp["to"] for k in exp["keys"]})
+            remember({}, y)
+        gains.after(exp, {"state": "same", "why": None, "confidence": "strong"}, d["reference"])
+        return copy.deepcopy(d)
     except (KeyError, TypeError, IndexError, AttributeError, ValueError):
         return None

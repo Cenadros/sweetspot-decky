@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
-from advisor import experiment as X, gains as G, identity as I  # noqa: E402
+from advisor import evidence, experiment as X, gains as G, identity as I  # noqa: E402
 from test_gains import FOUR, R, S, T, TOP, play  # noqa: E402
 
 TESTS, DAY = [], 24 * 3600
@@ -41,7 +41,7 @@ def ses(values, n=1, costs=COSTS, id_=True, other=None, **k):
     out = play(values, n, costs, i0=next(N) % 6, **k)
     for r in out:
         i = next(N)
-        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "gfx": {**r["ctx0"]["gfx"], "whole": whole(values, **(other or {}))}}
+        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "whole": whole(values, **(other or {}))}
         r["at"] = f"2026-{1 + i // 40000 % 12:02d}-{1 + i // 1440 % 28:02d} {i // 60 % 24:02d}:{i % 60:02d}"
         if id_:
             r["id"] = I.opened(I.launch_of("boot", 1000 + i))
@@ -123,7 +123,8 @@ def strong_only_with_the_place_confirmed_in_every_session_of_both_sides():
 def the_place_isnt_given_to_what_was_played_before():
     x = X.accept(start(history=3), 0, "  the harbour ")
     eq([x["place"], len(x["sides"][0]), len(x["before"]), X.may_apply(x, 1)], ["the harbour", 0, 3, False], "both sides are played from then on")
-    eq(X.applied(x, 1)["state"], "accepted", "nor can it be applied before")
+    early = X.applied(x, 1)
+    eq([early["state"], early["end"]["why"], [o["do"] for o in X.outcome(early, LOW)["offers"]]], ["ended", "no_reference", ["back", "mine"]], "nor is it applied before: if it was, it's over and it can go back")
     assert not any("harbour" in json.dumps(r) for r in x["before"])
     x = X.session(X.session(x, ses(TOP)[0], 2, here=True), ses(TOP)[0], 3, here=True)
     eq(X.may_apply(x, 4), True)
@@ -193,7 +194,8 @@ def another_context_pauses_and_the_player_isnt_told_what_to_do():
     eq(X.session(y, ses(LOW)[0], 3)["paused"], None, "one that counts says it's back")
     eq(X.seen_context(x, None, 1)["paused"], ["unknown"])
     y = X.seen_context(X.accept(start(history=2), 0), G.context(ses(LOW, limit=12)[0]), 1)
-    eq([X.may_apply(y, 2), X.applied(y, 2)["state"]], [False, "accepted"], "nor is it applied while it's paused")
+    eq([X.may_apply(y, 2), X.applied(y, 2)["state"], X.applied(y, 2)["paused"]], [False, "applied", ["power_limit"]], "not to be applied while it's paused; if it paused meanwhile, it's in the file")
+    eq(X.outcome(X.stop(X.applied(y, 2)), LOW)["offers"][0]["do"], "back")
     y = X.seen_context(x, G.context(ses(LOW, build="2")[0]), 1)
     eq([y["state"], y["end"]["why"], y["end"]["hint"], y["end"]["result"]], ["ended", "another_version", None, None])
 
@@ -292,7 +294,20 @@ def one_that_turns_out_to_be_in_doubt_stops_counting():
     eq(len(X.session(x, {**first, "ev": 1}, 2)["sides"][1]), 1, "saved twice, it still counts")
     old = x["sides"][0][0]
     y = X.session(x, {**ses(TOP)[0], "id": I.opened(old["id"]["launch"], old["id"])}, 2)
-    eq([len(y["sides"][0]), len(y["sides"][1])], [1, 1], "of the reference too")
+    eq([len(y["sides"][0]), y["end"]["why"], X.holds_learning(y), X.outcome(y, LOW)["offers"][0]["do"]], [1, "no_reference", False, "back"], "of the reference too, and it can't be played again: it's over")
+    y = X.session(X.accept(start(), 0), {**ses(TOP)[0], "id": I.opened(None, None, True)}, 2)
+    eq(y["state"], "accepted")
+
+
+@test
+def one_that_could_never_get_anywhere_isnt_offered():
+    ctx = G.context(ses(TOP)[0])
+    e = G.propose(ROWS[:1], TOP, {}, ctx)
+    def of(w, files=FILES):
+        return X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], w, files, ctx, ses(TOP, 2))
+    eq(of(whole(TOP))["state"], "offered")
+    lost = whole({**TOP, T: None})
+    eq([of(None), of(lost), of(whole(TOP), {R: "a.ini"}), of(whole(TOP), {}), of(whole({**TOP, R: "2", "Reflections2": "2"})), of(whole({k: v for k, v in TOP.items() if k != "Reflections2"}))], [None] * 6)
 
 
 @test
@@ -303,8 +318,11 @@ def anything_else_that_moved_makes_it_another():
     half = ses(LOW)[0]
     half["ctx1"] = sky["ctx1"]
     none = ses(LOW)[0]
-    none["ctx0"] = none["ctx1"] = {**none["ctx0"], "gfx": {k: v for k, v in none["ctx0"]["gfx"].items() if k != "whole"}}
-    for rec, why in ((sky, "other_graphics"), (half, "changed_while_played"), (none, "graphics_unknown"), (ses(LOW, other={"Sky/Odd": "1"})[0], "graphics_unknown")):
+    none["ctx0"] = none["ctx1"] = {k: v for k, v in none["ctx0"].items() if k != "whole"}
+    shut = ses(LOW)[0]
+    shut["ctx1"] = {**shut["ctx1"], "whole": whole(LOW, **{"Sky/Odd": "1"})}
+    eq(evidence.perf_block(shut), None, "something nobody knows saved on closing: today's verdict is the same as ever")
+    for rec, why in ((shut, "graphics_unknown"), (sky, "other_graphics"), (half, "changed_while_played"), (none, "graphics_unknown"), (ses(LOW, other={"Sky/Odd": "1"})[0], "graphics_unknown")):
         y = X.session(x, rec, 1)
         eq([len(y["sides"][1]), y["thrown"][-1]["why"]], [0, why])
     y = X.session(X.accept(start(), 0), ses(TOP, other={"Sky/CloudQuality": "0"})[0], 1)
@@ -329,6 +347,13 @@ def damaged_notes_never_hold_learning():
     bad = [{"gone": v} for v in (nan, inf, -1e9, "1", None, True)] + [{"seen": v} for v in (None, "x", nan)] + [{"sides": v} for v in ([None, None], [[1], []], [[]], None)] \
         + [{"counted": [[1]]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
            {"exp": {**x["exp"], "keys": []}}, {"reference": {}}, {"end": {"why": "x"}}, {"state": "ended"}, {"state": []}]
+    done = through(X.applied(through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)[0], 1), ses(LOW, 2), 1, here=True)[0]
+    eq([done["end"]["why"], X.read(done)], ["concluded", done])
+    for k in ("state", "confidence"):
+        eq(X.read({**done, "end": {**done["end"], "result": {n: v for n, v in done["end"]["result"].items() if n != k}}}), None, k)
+    for k in ("dir", "to", "keys"):
+        eq(X.read({**done, "exp": {n: v for n, v in done["exp"].items() if n != k}}), None, k)
+    eq(X.read({**x, "whole": {n: v for n, v in x["whole"].items() if n != "marks"}}), None)
     for b in bad:
         eq(X.read({**x, **b}), None, str(b)[:80])
     for k in x:
