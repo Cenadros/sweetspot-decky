@@ -219,8 +219,9 @@ def sessions_that_dont_agree():
     eq(says(find(at(15, False), limit=15)), ["unconfirmed", None, None, None, {"limit": 15, "why": "confirm"}, None])
     eq(says(find(at(29, False), limit=15)), ["unconfirmed", None, None, None, {"limit": 29, "why": "confirm"}, None], "one isn't enough to say it can't")
     x = find([*at(15, False, w=14.9), *at(15, False, w=8)], limit=15)
-    eq([x["limits"][0]["cause"], x["why"]], ["gpu", "not_the_power"], "the last one's")
-    eq(says(find(at(15, False), limit=17)), ["unconfirmed", None, None, None, {"limit": 17, "why": "higher"}, None], "and from anywhere else it isn't sent back to it")
+    eq([x["limits"][0]["cause"], x["why"]], ["they_differ", "cause_unclear"])
+    eq(says(find(at(15, False), limit=17)), ["unconfirmed", None, None, None, {"limit": 17, "why": "confirm"}, None], "and from anywhere else it isn't sent back to it")
+    eq(find(at(17, n=2) + at(19, n=2) + at(19, False), limit=19)["next"], {"limit": 19, "why": "contradiction"}, "where it's played, though the other has fewer")
     x = find(at(15) + at(17, False, 2) + at(15, False, 2), limit=17)
     eq(says(x), ["short", None, None, None, {"limit": 19, "why": "higher"}, None])
 
@@ -294,11 +295,73 @@ def another_way_of_playing_is_another_search():
     eq(P.search(base + at(17, n=2), TWO, now(17), evidence.same_config(at(25)[0]))["lowest_stable"], 17, "whatever limit it has now")
     # nobody knows at which resolution: it's told, and no margin is spent on it
     x = find(at(17, n=2, size=None), limit=17)
-    eq(says(x), ["measured", 17, None, 17, None, "resolution_unknown"])
+    eq(says(x), ["unverified", None, None, None, None, "resolution_unknown"])
+    eq([(v["limit"], v["state"], v["met"]) for v in x["limits"]], [(17, "holds", 2)], "what was seen is told all the same")
+    # by no way at all: neither to go down, nor to stay, nor to see it again
+    for rows in (at(15, False, 2, size=None) + at(17, n=2, size=None), at(15, n=2, size=None), at(15, size=None), at(15, size=None) + at(15, False, size=None), at(15, False, 2, size=None), at(29, False, 2, size=None),
+                 at(17, n=2, size=None) + at(15, size=None), at(15, n=2, size=None) + at(17, False, 2, size=None)):
+        for limit in (7, 15, 17, 19, 29):
+            x = find(rows, limit=limit)
+            eq(says(x) + [x["highest_failed"]], ["unverified", None, None, None, None, "resolution_unknown", None])
+            eq(sum(v["sessions"] for v in x["limits"]), len(rows))
     hidden = at(17, n=2)
     for r in hidden:
         r["ctx0"] = r["ctx1"] = {**r["ctx0"], "gfx": {"state": "opaque", "print": "x"}}
-    eq(says(find(hidden, limit=17)), ["measured", 17, None, 17, None, "graphics_unknown"], "nor on settings nobody can read")
+    eq(says(find(hidden, limit=17)), ["unverified", None, None, None, None, "graphics_unknown"], "nor on settings nobody can read")
+    eq(says(find(hidden, limit=19)), ["unverified", None, None, None, None, "graphics_unknown"])
+
+
+@test
+def the_context_it_is_given_has_to_be_that_of_now():
+    theirs, ours = at(17, n=2, source="panel", auto=False), at(17, n=2)
+    for rows, cfg, who in ((theirs, theirs, "steam"), (ours, ours, "helper"), (theirs + ours, theirs, "steam"), (ours, ours, "panel")):
+        x = P.search(rows, TWO, now(19, who), evidence.same_config(cfg[-1]))
+        eq([x["state"], x["limits"], x["lowest_measured"], x["recommend"], x["next"]], ["nothing", [], None, None, None], who)
+        eq(x["why"], None if who == "panel" else "context_mismatch")
+    eq(P.search(ours, TWO, now(19), evidence.same_config(ours[-1]))["recommend"], 17)
+    eq(P.search(theirs, TWO, now(19, "panel"), evidence.same_config(theirs[-1]))["lowest_measured"], 17, "it's told, and nothing is proposed")
+    # with no limit of the game's yet, it's how it'd be played with one
+    free = at(15)[0]
+    free["ctx0"] = free["ctx1"] = {**free["ctx0"], "power": {"source": "steam", "limit": None}, "watts_on": 15}
+    cfg = evidence.same_config(free)
+    eq([cfg[evidence.PLUG + 1], P.search(ours, TWO, now(None), cfg)["recommend"]], ["steam: in force", 17])
+    for bad in ([], [1], "x", {}, [None] * 14):
+        eq([P.search(ours, TWO, now(19), bad)[k] for k in ("state", "why", "recommend")], ["nothing", "context_mismatch", None], str(bad))
+
+
+@test
+def what_isnt_clear_didnt_fall_short():
+    def seq(limit, s):
+        return [r for ok in s for r in at(limit, ok == "y")]
+    for s in ("ynyny", "nynyn", "yynyn"):
+        x = find(seq(29, s), limit=29)
+        eq(says(x) + [x["limits"][0]["state"]], ["unconfirmed", None, None, None, None, "unclear", "unclear"], "at the most it takes, it isn't said it can't")
+        for limit in (15, 17):
+            eq(says(find(seq(17, s), limit=limit)), ["unconfirmed", None, None, None, None, "unclear"], "nor are more watts asked for")
+        eq(says(find(at(15, False, 2) + seq(17, s), limit=17)), ["short", None, None, None, None, "unclear"], "with 15 short")
+        eq(says(find(at(15, False, 2) + seq(17, s), limit=15)), ["short", None, None, None, {"limit": 17, "why": "higher"}, None], "from 15 it's 15 that asks for it: nobody stays where it falls short")
+        eq(says(find(at(15, False, 2, w=8) + seq(17, s), limit=15))[4:], [None, "not_the_power"])
+        # another that holds above isn't gone up to because of it
+        x = find(at(15, n=5) + at(19, n=2) + seq(17, s), limit=17)
+        eq(says(x), ["contradiction", None, None, None, None, "unclear"])
+        eq(find(at(15, n=5) + at(19, n=2) + seq(17, s), limit=15)["recommend"], 15)
+        x = find(at(19, n=2) + seq(17, s), limit=19)
+        eq(says(x) + [x["highest_failed"]], ["measured", 19, None, 19, None, "unclear", None], "nor is 19 the least")
+
+
+@test
+def more_is_asked_for_only_if_they_agree_on_the_power():
+    full, room, blind = {}, {"w": 8}, {"w": "none"}
+    for one, two, cause, why in ((full, room, "they_differ", "cause_unclear"), (room, full, "they_differ", "cause_unclear"), (full, blind, "no_watts", "no_watts"), (blind, full, "no_watts", "no_watts"), (room, room, "gpu", "not_the_power"),
+                                 (room, blind, "no_watts", "no_watts")):
+        x = find(at(15, False, **one) + at(15, False, **two), limit=15)
+        eq([says(x), x["limits"][0]["state"], x["limits"][0]["cause"], x["highest_failed"]], [["short", None, None, None, None, why], "fails", cause, 15], "that it fell short is known all the same")
+    eq(find(at(15, False, 2), limit=15)["next"], {"limit": 17, "why": "higher"})
+    eq(find(at(15, False, w=8) + at(15, False, 2), limit=15)["next"], {"limit": 17, "why": "higher"}, "the last two, that are the ones that say it")
+    eq(find(at(15, False, w=8) + at(15, False) + at(17, n=2), limit=15)["lowest_stable"], 17, "and what's known to hold doesn't need a cause")
+    # one alone asks for nothing more
+    for limit in (7, 15):
+        eq(find(at(15, False), limit=limit)["next"], {"limit": 15, "why": "confirm"})
 
 
 @test

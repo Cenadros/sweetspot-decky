@@ -10,7 +10,8 @@ sessions: trying limits while playing isn't here.
 - **Whether a session held is block 01's verdict** (`performance.verdict`): median and smoothness. There with stutters falls short. There,
   with nobody knowing how smoothly, neither holds nor falls short.
 - **Played alike is `evidence.same_config`, but for the watts**: version, priority, target, FPS limit, charger, who sets the power, graphics,
-  console, screen and resolution. Another way of playing is another search.
+  console, screen and resolution. Another way of playing is another search. A context given from outside has to be in the same hands as the
+  power is now: if it says others, nothing is told of it (`context_mismatch`).
 - **One limit from start to end, and the game's own** (`gains.power_fixed`), and one session counted once (`identity`). What isn't, is left
   out and says why.
 
@@ -21,7 +22,7 @@ sessions: trying limits while playing isn't here.
 | holds, falls short | its last two sessions say so. An odd one before that is made up for if the last five say clearly the other thing |
 | held once, fell short once | there's only one |
 | mixed | the last one says something else than the rest: it's seen again, and an odd one alone undoes nothing nor asks for more watts |
-| unclear | nor after five |
+| unclear | nor after five. **It didn't fall short**: it's never a reason to ask for more watts, nor to say the console can't |
 
 | State | |
 |---|---|
@@ -30,6 +31,7 @@ sessions: trying limits while playing isn't here.
 | contradiction | less was enough and more wasn't, and nothing above both holds: one of them is seen again, and nothing is concluded till then |
 | short, out of reach | those played fall short; so does the most the console takes |
 | unconfirmed | nothing holds for sure yet |
+| unverified | nobody knows the resolution or the graphics: what was seen of each limit is told, and it proves nothing. Nothing is recommended nor asked for |
 
 At the least the console takes there's nothing under it to try: it's the lowest measured, not said to be the least the game needs.
 
@@ -38,11 +40,13 @@ At the least the console takes there's nothing under it to try: it's the lowest 
 Among the limits the console takes, as irregular as they are. Down or up, one step at a time; only seeing again one already played may be
 further away.
 
-- **Down** only from a limit that holds, being at it, and with the resolution and the graphics known. If the one under it held once and it's
+- **Down** only from a limit that holds, being at it. If the one under it held once and it's
   there, it's seen again there.
-- **Up** only if the sessions that fell short had drawn what they were allowed. If not, or if nobody knows, more watts aren't proposed.
+- **Up** only if the last two sessions that fell short had **both** drawn what they were allowed, whichever came first. If one hadn't
+  (`cause_unclear`), if neither had (`not_the_power`) or if one can't tell (`no_watts`), more isn't proposed. That it fell short is known all
+  the same: one thing is missing the target, and another knowing why. One session alone asks for nothing more.
 - Nobody is sent back to a limit that fell short only to be surer of it: with 17 W holding and 15 W short once, it stays at 17, as measured.
-  **It costs watts**: in 60 made-up games where one session in ten goes the other way, none ended under what was needed, and 26 ended two
+  **It costs watts**: in 60 made-up games where one session in ten goes the other way, none ended under what was needed, and 20 ended two
   steps or more above.
 - **In other hands, nothing**: an Auto-TDP, Power Control, a limit the player set, no way to set it, or no known steps. What's known is
   told all the same.
