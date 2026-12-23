@@ -88,6 +88,7 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 | R2 | Close the game, with those limits | the same |
 | R3 | Move Steam's power slider in the game's own profile, then in everybody's | the first is the player's and isn't written over; the second isn't this game's |
 | R4 | Turn "Use per-game profile" off with the game open, and Optimize again | the limits are forgotten; the new ones land in the game's profile, and another game's stay as they were |
+| R4b | The same with SweetSpot off while it's turned off: open the game and press Optimize | the same |
 | R5 | A limit set in Power Control before SweetSpot, and one SweetSpot leaves | only the second is changed later |
 | R6 | Optimize unplugged above what the console takes (25 of 30 W) | still SweetSpot's, and offered again plugged in |
 | R7 | Second Optimize with the game closed, Power Control on, and open it | written once, said once, and nothing left waiting |

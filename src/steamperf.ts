@@ -155,12 +155,13 @@ function flush() {
     void check(appid, w);
     return;
   }
-  if (w.enable && enabled !== appid) {
+  if ((w.enable || ownProfile !== appid) && enabled !== appid) {
+    // (also when the backend doesn't know that it's off: turned off a moment ago, or while SweetSpot wasn't running)
     // Turning it on makes Steam load the game's own profile (new: a copy of the shared one) a moment later;
     // written before that, our values would land in the shared one. Wait for those settings.
     perGameProfile(appid, true);
     enabled = appid;
-    if (ownProfile !== appid) turnedOn = appid;
+    if (w.enable && ownProfile !== appid) turnedOn = appid; // (one SweetSpot had written comes back with what it had)
     stands = null; // asked again after the wait
     wait(5000);
     return;

@@ -40,7 +40,7 @@ async function con(stands: (d: any) => any) {
   m.steamPerfStart();
   const num = (key: number, x: number) => { const o = [key]; let v = x; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 128; o.push(b); } while (v); return o; };
   /** The game on screen, and the one whose own profile is in use (0: everybody's). */
-  const screen = (app: number, own = 0) => onState(new Uint8Array([...num(24, app), ...num(32, own)]));
+  const screen = (app: number, own = app) => onState(new Uint8Array([...num(24, app), ...num(32, own)]));
   const loaded = async () => { timers.splice(0).forEach((x) => x()); await tick(); await tick(); };
   return { m, wrote, asked, told, screen, loaded, done: () => { g.setTimeout = real; } };
 }
@@ -106,7 +106,7 @@ await test("left the screen, replaced or no answer while asking: not written on 
   c.m.steamPerfWant(7, { fps: 40, req: 4 });
   free(true);
   await tick(); await tick();
-  eq([c.asked[2], c.wrote], [{ fps: 40, req: 4, there: { own: false, watts: 0 } }, []], "the newer one is asked for itself");
+  eq([c.asked[2], c.wrote], [{ fps: 40, req: 4, there: { own: true, watts: 0 } }, []], "the newer one is asked for itself");
   free(true);
   await tick(); await tick();
   eq([c.wrote.includes("21002=40"), c.wrote.includes(FPS)], [true, false]);
@@ -156,6 +156,21 @@ await test("turned off by the player or by SweetSpot, a new write in the same se
     eq([c.wrote.includes("22002=12"), c.told.at(-1).made], [true, true], who);
     c.done();
   }
+});
+
+await test("its profile is off and the backend doesn't know: turned on and waited for all the same, once", async () => {
+  const c = await con(() => true);
+  c.m.steamPerfWant(7, { watts: 18, req: 4 });
+  c.screen(7, 0); // turned off while SweetSpot wasn't running
+  await c.loaded();
+  eq(c.wrote, ["profile"], "nothing of the game's goes in everybody's");
+  await c.loaded();
+  eq([c.wrote.includes("22002=18"), c.told.map((x) => [x.watts, x.made])], [true, [[18, false]]]);
+  c.wrote.length = 0;
+  c.m.steamPerfWant(7, { watts: 12, req: 5 });
+  await tick(); await tick();
+  eq(c.wrote.includes("22002=12"), true, "Steam not saying it's on doesn't hold the next ones");
+  c.done();
 });
 
 await test("what's in a profile SweetSpot has just turned on is Steam's copy; in one that was on, it isn't", async () => {
