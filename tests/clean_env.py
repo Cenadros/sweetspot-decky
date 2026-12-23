@@ -2326,7 +2326,9 @@ async def block04(p, FILES):
             for name, st_, d_ in (("never", {}, {"own": True}), ("only_fps", {"fps": tg}, {}), ("everybodys", {}, {"own": False})):
                 m._set_last(a, **{**clean_, "steam": st_})
                 await p.steam_written(a, json.dumps({"watts": 9, "player": True, **d_}))
-                S_[name] = [said(await p.game_state(a, {}))[2:4], await p.set_native_tdp(a, base, ask)]
+                ev = await p.game_state(a, {})
+                S_[name] = [said(ev)[2:4], await p.set_native_tdp(a, base, ask)]
+                S_[name + "_said"] = [[x["reason"], x.get("would")] for x in ev["state"]["lines"] if x["code"] == "external"]
                 await p.set_native_tdp(a, None)
                 await p.steam_written(a, json.dumps({"watts": 0, "player": True, **d_}))
                 S_[name].append(said(await p.game_state(a, {}))[3])

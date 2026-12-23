@@ -22,6 +22,7 @@ const F_REFRESH = 21005; // gamescope_display_refresh_rate
 const F_TDP_ON = 22001; // steamos_tdp_limit_enabled
 const F_TDP = 22002; // steamos_tdp_limit
 const FIELDS = [F_FPS, F_FPS_ON, F_FPS_OFF, F_REFRESH, F_TDP_ON, F_TDP];
+const WHOLE = 12; // from how many settings on a message is all of them
 const STEAM_UI = 769; // current_game_id with no game on screen
 
 /** watts / fps: write them (watts 0 = power limit off, fps 0 = no limit); off: back to the profile every game
@@ -63,6 +64,8 @@ const TURN_ON_MS = 5000, TURN_ON_TRIES = 3;
 /** The game's own profile being turned on: asked for, and not confirmed by Steam yet. shared: the power limit in everybody's. */
 let turning: { appid: number; tries: number; shared: number; timer?: ReturnType<typeof setTimeout>; gaveUp?: boolean } | null = null;
 let unread: { appid: number; tries: number; timer?: ReturnType<typeof setTimeout> } | null = null; // its power limit can't be read
+let backTimer: ReturnType<typeof setTimeout> | undefined; // a profile turned on for nothing, to be turned off again
+let stopped = false;
 let put = 0; // the game SweetSpot has written something in, in this session
 let copied: { appid: number; shared: number } | null = null; // turned on by SweetSpot in this session, and loaded
 let offTimer: ReturnType<typeof setTimeout> | undefined;
@@ -175,7 +178,9 @@ function fresh(): Promise<boolean> {
     try {
       h = SteamClient.Settings.RegisterForSettingsArrayChanges((b: ArrayBuffer) => {
         const ints = parseInts(b);
-        if (done || !ints.has(F_TDP_ON)) return; // (a change of something else isn't the answer)
+        // The answer is all of them; a change of something else, just then, is one or two. A limit never used may not be among them
+        if (done || (!ints.has(F_TDP_ON) && ints.size < WHOLE)) return;
+        if (!ints.has(F_TDP_ON)) ints.set(F_TDP_ON, 0);
         // what there is, whoever put it there: not a change of the player's (those come by themselves; one missed is told by its value)
         for (const f of FIELDS) if (ints.has(f)) settings.set(f, ints.get(f)!);
         end(true);
@@ -199,7 +204,7 @@ function waitUnread(appid: number, w: Want) {
 const values = (w: Want) => Object.fromEntries((["watts", "fps", "refresh"] as const).filter((k) => w[k] != null).map((k) => [k, w[k]]));
 
 function flush() {
-  if (!current || loading) return;
+  if (stopped || !current || loading) return;
   const w = wanted.get(current);
   if (!w) {
     flushTrial();
@@ -269,8 +274,8 @@ async function check(appid: number, w: Want) {
     wanted.delete(appid);
     if (copied?.appid === appid && put !== appid)
       // turned on for this, and there's nothing to write after all: back as the player had it (unless something else is left to do)
-      setTimeout(() => {
-        if (current !== appid || copied?.appid !== appid || put === appid || wanted.has(appid) || trials.pending().some(([a]) => a === appid)) return;
+      backTimer = setTimeout(() => {
+        if (stopped || current !== appid || copied?.appid !== appid || put === appid || wanted.has(appid) || trials.pending().some(([a]) => a === appid)) return;
         perGameProfile(appid, false);
         ownProfile = 0;
         copied = null;
@@ -366,6 +371,7 @@ function onSettings(buf: ArrayBuffer) {
     ours.set(F_FPS, fpsNow);
     d.fps = fpsNow >= (settings.get(F_REFRESH) ?? Infinity) ? 0 : fpsNow; // at the refresh rate: no limit
   }
+  if (Object.keys(d).length) clearTimeout(backTimer), (copied = null); // the player is using it: it's not SweetSpot's to turn off
   if (Object.keys(d).length) steamWritten(current, JSON.stringify({ ...d, player: true, own: ownProfile === current })).catch(() => {});
 }
 
@@ -417,6 +423,7 @@ function wait(ms: number) {
 }
 
 export function steamPerfStart() {
+  stopped = false;
   // for tests over CDP: what this module knows
   (window as any).__sweetspotSteamPerf = () => ({ seen, current, loading, wanted: [...wanted], trial: trials.pending(), ours: [...ours], settings: [...settings] });
   const perf = SteamClient.System?.Perf;
@@ -438,7 +445,11 @@ export function steamPerfStart() {
 export function steamPerfStop() {
   clearTimeout(loadTimer);
   clearTimeout(offTimer);
+  clearTimeout(backTimer);
+  clearTimeout(unread?.timer);
   stopTurning();
+  stopped = true; // a newer copy of the plugin may be at it already
+  wanted.clear();
   for (const h of handles.splice(0)) {
     try {
       h.unregister();

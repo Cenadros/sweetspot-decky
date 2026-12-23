@@ -70,6 +70,7 @@ proves a change: with anything unread it waits (`context_unknown`).
 | Where | Text |
 |---|---|
 | The game's state, its own limit in Power Control | "This game already has its own power limit in Panel de Control: I leave it alone." |
+| A limit in the game's own Steam profile that SweetSpot found there (it may be off) | "This game's own profile in Steam has a power limit of yours: I leave it alone." |
 | The same, and for Steam's slider | "I'd use {w} W: remove yours if you want me to set it." |
 | Power Control suggests less | "Panel de Control thinks {w} W could be enough. It isn't checked, so I don't apply it." |
 | Power row, "Optimal" | "your setting", when it's the player's (an existing text) |

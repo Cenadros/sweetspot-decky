@@ -54,8 +54,10 @@ async function con(stands: (d: any) => any, o = { answers: true }) {
   const screen = (app: number, own = app) => onState(new Uint8Array([...num(24, app), ...num(32, own)]));
   /** What Steam says its settings are now. */
   const settings = (s: Record<number, number>, tell = true) => { Object.assign(has, s); if (tell) onSettings(new Uint8Array(Object.entries(s).flatMap(([k, v]) => [...num(Number(k) * 8, v)]))); };
+  /** Steam's answer leaves the power limit out, and has this many others. */
+  const only = (k: number) => { delete has[22001]; delete has[22002]; delete has[21002]; for (let i = 0; i < k; i++) has[1000 + i] = 1; };
   const loaded = async () => { await tick(); timers.splice(0).forEach((x) => x()); await tick(); await tick(); };
-  return { m, o, wrote, asked, told, screen, settings, loaded, done: () => { g.setTimeout = real; g.clearTimeout = realClear; } };
+  return { m, o, only, wrote, asked, told, screen, settings, loaded, done: () => { g.setTimeout = real; g.clearTimeout = realClear; } };
 }
 async function test(name: string, f: () => Promise<void>) {
   try { await f(); passed++; console.log(`ok    ${name}`); } catch (e) { failed++; console.log(`FAIL  ${name}\n${(e as Error).stack}`); }
@@ -184,6 +186,50 @@ await test("Steam's settings come late, or not at all: what's really there is as
   for (let i = 0; i < 3; i++) await c.loaded();
   eq(c.wrote.includes(FPS), true, "an FPS limit doesn't touch the power one");
   c.done();
+});
+
+await test("a setting never used isn't in Steam's answer: no limit. A change of something else isn't an answer", async () => {
+  for (const [n, writes] of [[20, true], [3, false]] as const) {
+    const c = await con(() => true);
+    c.only(n);
+    c.m.steamPerfWant(7, { ...W });
+    c.screen(7, 7);
+    for (let i = 0; i < 3; i++) await c.loaded();
+    eq(c.wrote.includes(TDP), writes, `${n} settings`);
+    if (writes) eq(own(c), { own: true, watts: 0 });
+    c.done();
+  }
+});
+
+await test("the player moves the slider in it meanwhile: it isn't turned off", async () => {
+  const c = await con((d) => !d.watts || !d.there.own);
+  c.m.steamPerfWant(7, { watts: 15, req: 1, enable: true });
+  c.screen(7, 0);
+  await c.loaded();
+  c.screen(7, 7);
+  await c.loaded();
+  await tick();
+  c.settings({ 22001: 1, 22002: 13 });
+  for (let i = 0; i < 3; i++) await c.loaded();
+  eq([c.wrote, c.told], [["profile"], [{ watts: 13, player: true, own: true }]]);
+  c.done();
+});
+
+await test("once the plugin stops, nothing of it goes on", async () => {
+  for (const answers of [true, false]) {
+    const c = await con((d) => !d.there.own, { answers });
+    c.m.steamPerfWant(7, { watts: 15, req: 1, enable: true });
+    c.screen(7, 0);
+    await c.loaded();
+    c.screen(7, 7);
+    await c.loaded();
+    const n = c.wrote.length;
+    c.m.steamPerfStop();
+    c.o.answers = true;
+    for (let i = 0; i < 4; i++) await c.loaded();
+    eq(c.wrote.length, n, `answers ${answers}`);
+    c.done();
+  }
 });
 
 await test("turned on and then nothing to write: back as the player had it; with something written, it stays", async () => {

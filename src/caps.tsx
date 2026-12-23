@@ -83,7 +83,7 @@ export function optimizeLabel(e: Eval): string | null {
 
 function word(part: string, c: Cap): string {
   if (c.status === "read_only") return t(c.reason === "manual" ? "caps.st.manual" : "caps.st.toLearn");
-  if (c.status === "external") return t(c.reason === "player_owns" || c.reason === "has_limit" ? "caps.st.yours" : "caps.st.otherPlugin");
+  if (c.status === "external") return t(["player_owns", "has_limit", "in_profile"].includes(c.reason ?? "") ? "caps.st.yours" : "caps.st.otherPlugin");
   if (c.status === "unknown") return t(part === "measure" ? "caps.st.afterPlaying" : "caps.st.checking");
   return t(("caps.st." + c.status) as any);
 }

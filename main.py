@@ -4324,7 +4324,8 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         pobs = {"backend": "panel"} if _panel_active() else {"backend": backend, "writable": backend is not None}
     part = _power_part(appid, goal, backend, pobs, profile)
     if part["blocked"] == "player_limit":  # theirs in Steam, or one in Power Control that SweetSpot didn't leave there
-        pobs = {**pobs, "owner": pobs.get("owner") or ("player" if pobs.get("backend") != "panel" else "game")}
+        kept = pobs.get("backend") != "panel" and last.get("player_watts") and not (last.get("steam_player") or {}).get("watts")
+        pobs = {**pobs, "owner": pobs.get("owner") or ("game" if pobs.get("backend") == "panel" else "profile" if kept else "player")}
     caps = {"graphics": g_cap, "power": capabilities.power(pobs, shortcut), "fps_limit": capabilities.fps_limit(shortcut),
             "measure": capabilities.measures(_measure_seen())}
 
@@ -4365,7 +4366,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
                                sessions=sessions, target=None if shortcut else rec_fps)
     said = next((d["value"] for d in part["disagree"] if d["source"] != "power_control"), None) if part["blocked"] else None
     for x in st["lines"]:
-        if x["code"] == "external" and x["part"] == "power" and x["reason"] in ("player_owns", "has_limit"):
+        if x["code"] == "external" and x["part"] == "power" and x["reason"] in ("player_owns", "has_limit", "in_profile"):
             x.update(now=part["now"], fps=part["fps"], would=said)
     if (low := next((d["value"] for d in part["disagree"] if d["source"] == "power_control"), None)) is not None:
         st["lines"].append({"code": "suggestion", "watts": low})

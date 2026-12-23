@@ -1075,6 +1075,7 @@ def the_players_limit_and_what_waits_are_told_apart_right_before_writing():
         eq(n["closed"][2:4], ["player", "player_limit"], tag + "nobody has looked since it was closed: still theirs")
         for k in ("never", "only_fps"):
             eq(s[k], [["player", "player_limit"], False, None], tag + k + ": Steam's slider moved by the player, and then taken off")
+            eq(s[k + "_said"], [["in_profile", w]], tag + "said for what it is: in the game's own profile, in force or not")
         eq(s["everybodys"], [["profile", None], True, None], tag + "moved for every game, it isn't this one's")
         f = res["block04"]["launch"]
         eq((f["before"], f["refused"], f["written"]), ([22, None, 22],) * 3, tag + "SweetSpot's own there, another order waits: it's that one till it's over, refused in between or not")
