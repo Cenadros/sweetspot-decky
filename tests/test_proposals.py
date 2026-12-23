@@ -246,6 +246,25 @@ def what_the_player_set_since_ends_the_test_though_its_note_doesnt_know():
         o = choose(rows + now, game(now, low, fixed=[S]), test=t, searching=True)
         eq([o["exits"], o["undecided"]], [[{"do": "stop"}], []], "that's the search's")
         eq(choose(rows + now, game(now, low, fixed=[S]), test=X.edited(X.read(saved(t)), [S]))["edited"], [], "it knows already")
+    # by its value, without fixing it: back to what it was, or to another one
+    for v in ("3", "0"):
+        other = {**TOP, S: v}
+        now2 = gpu(values=other)
+        o = choose(rows + now2, game(now2, other), test=x)
+        eq([bool(o["proposal"]), o["exits"], o["undecided"], o["edited"]], [True, [], [], [S]], v)
+        done = X.edited(x, o["edited"])
+        eq(X.outcome(done, other)["offers"], [])
+        for t in (x, done):
+            eq(choose(rows + now2, game(now2, other), test=t)["proposal"]["key"], R, "what they've just undone isn't offered again")
+        if v == "3":
+            eq(says(choose(rows + now2, game(now2, other), test=done, asked=ASK)), ("test", {S: "2"}), "but if they ask for it")
+    waits = tested()[2]
+    for v, over in (("3", []), ("2", []), ("1", [S])):  # (the test's own may be there already, just written)
+        other = {**TOP, S: v}
+        o = choose(rows, game(gpu(values=other), other), test=waits)
+        eq([o["edited"], o["exits"]], [over, [] if over else [{"do": "stop"}]], v)
+    gone = {k: v for k, v in low.items() if k != S}
+    eq([choose(rows, game(gpu(values=gone | {S: "2"}), gone), test=x)[k] for k in ("edited", "exits")], [[], [{"do": "stop"}]], "it isn't in the file: nobody knows, and there's nothing to go back over")
     # still waiting for its change, or only offered
     o = choose(rows, game(rows, fixed=[S]), test=tested()[2])
     eq([says(o), o["exits"], o["edited"]], [("test", {R: "2", R2: "2"}), [], [S]])
@@ -279,6 +298,7 @@ def nobody_skips_how_it_is_now():
             for limit in (9, None):
                 none(rows, game(rows, limits=limits, limit=limit), "limit_differs")
             none(rows, game(rows, values=MID, limits=limits), "graphics_differ")
+            none(rows, game(rows, goal="bateria", limits=limits), "goal_differs")
     rows = gpu(auto=True)
     none(rows, game(rows), "control_differs")
     # nobody says how it's played now: it isn't taken from the last session
@@ -320,6 +340,39 @@ def only_the_limits_there_are_now():
     eq(says(choose(rows, game(rows, limits={"last_lowered": 17}, steps=[7, 15]))), ("test", {S: "2"}))
     eq(says(choose(rows, game(rows, limits={"last_lowered": 17}, steps=[7, 15, 17]))), ("today", {"watts": 17}))
     eq(says(choose(rows, game(rows, limits={"last_lowered": 17}, steps=[7, 15, 17.0]))), ("today", {"watts": 17}))
+
+
+@test
+def within_what_the_console_takes():
+    rows = spare(limit=17) + power(limit=15)
+    for limits in ({"last_lowered": 17, "max_w": 16}, {"max_w": 16}):
+        for k in ({}, {"asked": {"kind": "power", "key": "watts", "dir": "up"}}, {"searching": True}):
+            assert "watts" not in ((choose(rows, game(rows, limits=limits), **k)["proposal"] or {}).get("moves") or {}), (limits, k)
+    rows = spare(limit=9)
+    eq([choose(rows, game(rows, limit=9, limits={"min_w": n}))["why"] for n in (7, 9)], [None, "nothing_left"])
+    eq(choose(rows, game(rows, limit=9, limits={"min_w": None, "max_w": None}))["proposal"]["moves"], {"watts": 7})
+
+
+@test
+def asking_opens_only_what_was_asked_for():
+    rows = power()
+    log = P.answer([], choose(rows)["proposal"], "refused")["log"]
+    for asked in (None, ASK, {"kind": "power", "key": "watts", "dir": "up"}):
+        o = choose(rows, log=log, asked=asked, searching=True)
+        eq([o["proposal"], o["why"]], [None, "search_open"], str(asked))
+    eq(says(choose(rows, log=log, asked={"kind": "power", "key": "watts", "dir": "up"})), ("limit", {"watts": 17}))
+    rows = spare(limit=17) + power(limit=15)
+    g = game(rows, limits={"last_lowered": 17})
+    log = P.answer([], choose(rows, g)["proposal"], "refused")["log"]
+    for asked in (None, ASK):
+        eq([n["kind"] for n in choose(rows, g, log, test=tested()[2], asked=asked)["notices"]], ["short"])
+
+
+@test
+def what_isnt_in_the_file_isnt_moved():
+    one = {k: v for k, v in {**TOP, S: "0"}.items() if k != R2}
+    rows = gpu(values=one)
+    eq(says(choose(rows, game(rows, one, fixed=[T]))), ("today", {R: "2"}))
 
 
 @test
@@ -534,8 +587,8 @@ def paused_it_still_waits_and_can_be_left():
     o = choose(rows + now, game(now, low, limit=12), test=y)
     eq([o["proposal"], o["why"], o["exits"], o["notices"]], [None, "test_paused", [{"do": "stop"}, {"do": "stop_and_back", "values": {S: "3"}}], [{"kind": "short", "cause": None}]])
     # edited by the player since: there's stopping it, and nothing to go back to
-    other = {**TOP, S: "0"}
-    eq(choose(rows + now, game(now, other, limit=12), test=y)["exits"], [{"do": "stop"}])
+    o = choose(rows + now, game(now, {**TOP, S: "0"}, limit=12), test=y)
+    eq([o["exits"], o["edited"], o["why"]], [[], [S], "graphics_differ"], "it's over: it's theirs")
 
 
 @test

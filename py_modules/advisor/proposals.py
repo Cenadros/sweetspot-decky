@@ -106,12 +106,14 @@ def _said(alike: list, max_w) -> tuple:
 
 
 def _apart(now: list | None, game: dict) -> str | None:
-    """Why the sessions said to be played like now weren't: who sets the power, its limit or the graphics in the file are others at the
-    moment. Nothing is concluded from them then, whoever asks."""
+    """Why the sessions said to be played like now weren't: the priority, who sets the power, its limit or the graphics in the file are others
+    at the moment. Nothing is concluded from them then, whoever asks."""
     if now is None:
         return None  # (nobody said how it's played now: there's no session like it)
     power, source, limit = game.get("power") or {}, now[evidence.PLUG + 1], now[evidence.WATTS]
     loose = isinstance(source, str) and source.endswith(evidence.IN_FORCE)  # nobody's limit for this game: it's the one in force
+    if gains._goal(now[1]) != gains._goal(game["goal"]):
+        return "goal_differs"  # it's what decides where the room to spare goes
     if power.get("source") != (source.removesuffix(evidence.IN_FORCE) if loose else source) or bool(power.get("auto")) != (limit == "auto"):
         return "control_differs"
     if limit != "auto" and power.get("limit") != limit and not (loose and power.get("limit") is None):
@@ -124,7 +126,7 @@ def _apart(now: list | None, game: dict) -> str | None:
 
 class _Choice:
     def __init__(self, seen: _Seen, game: dict, log: list, notes: dict, asked: dict | None, now: list | None, apart: str | None):
-        self.apart = apart
+        self.apart, self.asking = apart, False
         self.seen, self.game, self.notes, self.asked = seen, game, notes or {}, asked
         self.values, self.locked = game["values"], {*(game.get("fixed") or ()), *(game.get("hidden") or ())}
         self.limit, self.limits = (game.get("power") or {}).get("limit"), game.get("limits") or {}
@@ -141,8 +143,8 @@ class _Choice:
 
     def barred(self, p: dict) -> str | None:
         """Why it isn't offered by itself. What gets back what held is only barred by having been turned down."""
-        if self.asked is not None:
-            return None  # they asked for it
+        if self.asking:
+            return None  # it's what they asked for: only that, and not what a search nor a way back would say meanwhile
         for e in self.log:
             same = (e["kind"], e["key"], _norm(e["from"]), e["dir"]) == (p["kind"], p["key"], _norm(p["from"]), p["dir"])
             if same and e["said"] in (p["said"], None) and (e["how"] == "refused" or _norm(e["to"]) == _norm(p["to"]) and not self.returns(p)):
@@ -160,8 +162,13 @@ class _Choice:
         """Why nothing at all is worked out for now, asked for or not."""
         return "limit_pending" if (self.game.get("power") or {}).get("pending") else self.apart  # (one asked for isn't there yet: it isn't known how it's played now)
 
+    def takes(self, limit) -> bool:
+        """The console takes that very limit now. Never the nearest one."""
+        lo, hi = self.limits.get("min_w"), self.limits.get("max_w")
+        return limit in (self.game.get("steps") or []) and (lo is None or limit >= lo) and (hi is None or limit <= hi)
+
     def ok(self, p: dict | None) -> bool:
-        why = ("not_a_step" if p["kind"] == "power" and p["to"] not in (self.game.get("steps") or []) else self.barred(p)) if p else None  # (never the nearest one)
+        why = ("not_a_step" if p["kind"] == "power" and not self.takes(p["to"]) else self.barred(p)) if p else None
         if why:
             self.passed.append({"source": p["source"], "key": p["key"], "dir": p["dir"], "why": why})
         return bool(p) and not why
@@ -188,7 +195,7 @@ class _Choice:
                         return None
                     continue
             else:
-                moves = watching._moves(d, {**self.game, "fixed": self.locked})
+                moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked}).items() if k in self.values}  # (one that isn't in the file isn't written)
                 p = self.make("today", "gfx", d["key"], self.values[d["key"]], moves[d["key"]], moves, "up" if d["steps"] > 0 else "down", undo) if d["key"] in moves else None
             if self.ok(p):
                 return p
@@ -270,7 +277,9 @@ class _Choice:
             a = self.asked if isinstance(self.asked, dict) else {}
             if a.get("kind") not in ("gfx", "power") or a.get("dir") not in ("up", "down") or a["kind"] == "gfx" and not isinstance(a.get("key"), str):
                 return None, "cant_now"
+            self.asking = True
             p = self.watts(a["dir"]) if a["kind"] == "power" else self.test(a["dir"], a["key"])
+            self.asking = False
             return p, None if p else "cant_now"
         if self.said is None:
             return None, self.none
@@ -306,6 +315,21 @@ def _sound(notes, seen: _Seen, game: dict) -> dict:
         return notes
     except (KeyError, TypeError, AttributeError, ValueError, IndexError):
         return {}
+
+
+def _theirs(x: dict | None, game: dict) -> set:
+    """The keys of a test the player changed or fixed since, whether its note knows or not: fixed, at the very same value too; or with
+    another value than the test's, once its change is in the file, or than both before that."""
+    if not x:
+        return set()
+    keys, values = x["exp"]["keys"], game["values"]
+    out = set(keys) & set(game.get("fixed") or ())
+    if experiment.holds_learning(x):
+        mine = [_norm(x["exp"]["to"])]
+        for k in keys:
+            if k in values and _norm(values[k]) not in (mine if x["state"] == "applied" else [*mine, _norm(x["reference"][k])]):
+                out.add(k)
+    return out
 
 
 def _target(alike: list) -> dict | None:
@@ -370,9 +394,9 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
     now = game.get("context") if place(game.get("context")) else None
     apart = _apart(now, game)
     now = None if apart else now
-    mine = set(x["exp"]["keys"]) & set(game.get("fixed") or ()) if x else set()
+    mine = _theirs(x, game)
     if mine:
-        # the player set one of its keys, at the very same value or not, and the note doesn't know yet: it's over, and all of them are theirs
+        # it's over, and all of its keys are theirs
         out["edited"] = sorted(mine - set(x["edited"]))
         x = experiment.edited(x, mine)
         open_ = experiment.holds_learning(x)
@@ -384,7 +408,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
         out["notices"].append({"kind": "short", "cause": c.said if c.said in SHORT else None})
     if x and x["state"] == "ended":
         out["undecided"] = experiment.outcome(x, game["values"])["offers"]
-        if out["undecided"]:
+        if out["undecided"] or x["edited"] and asked is None:  # (undone by the player: it isn't offered again right away, unless they ask)
             c.locked |= set(x["exp"]["keys"])  # its own card is where that's decided: nothing else moves it meanwhile
     if not open_ and not searching:
         out["proposal"], out["why"] = c.pick()
