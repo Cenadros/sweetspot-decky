@@ -116,7 +116,8 @@ and the settings became the link**. Reproduced, made up, with Optimize saying it
   the writer's tests again as on a system with no `O_TMPFILE`, and in the CI the first run has to have it: both ways are gone through.
 
 **What's left**: between the last look and the replacement, or the removal, there's an instant. A file put by that very name then takes the place of the settings: it's seen
-right after, it isn't called right nor undone, what was put is left there, whatever it holds, by later recoveries too, and the copy stays.
+right after, it isn't called right nor undone, what was put is left there, whatever it holds, by later recoveries too, and the copy stays. And if it's the folder that's made
+to lead elsewhere in that very instant, and there's a file there by that random name, that one takes the place of its own neighbour: the same is said of it.
 
 The ones in SweetSpot's own folder (its records, copies and journals) go on as they were: nobody else writes there.
 

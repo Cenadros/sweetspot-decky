@@ -176,11 +176,21 @@ class Temps:
         name = dest.name if len(os.fsencode(dest.name)) < 150 else ""
         t = dest.with_name(f".{name}.{self.id}-{self.n}{TMP_END}")
         self.n += 1
+        try:  # the folder first, and the file in that very one (O_PATH: one that can be written and not listed will do)
+            folder = os.open(t.parent, getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_CLOEXEC)
+        except OSError:
+            if fd is not None:
+                os.close(fd)
+            raise
+        self.folders[str(t)] = folder
         if named:
-            fd = os.open(t, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+            try:
+                fd = os.open(t.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666, dir_fd=folder)
+            except OSError:
+                self._let_go(t)
+                raise
         self.open[str(t)] = fd
         try:
-            self.folders[str(t)] = os.open(t.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
             copied = None if isinstance(src, (bytes, bytearray)) else os.stat(src)
             data = bytes(src) if copied is None else Path(src).read_bytes()
             st = os.fstat(fd)

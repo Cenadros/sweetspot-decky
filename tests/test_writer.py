@@ -1326,6 +1326,49 @@ def the_same_as_it_goes_back():
 
 
 @test
+def a_folder_renamed_as_the_file_is_made():
+    """At each call that opens something, made with its name from the start: whatever comes of it, none of its own is left with the plugin still running,
+    nor is a descriptor. And a folder that can be written and not listed will do."""
+    fs, real, nameless = m.filesafe, os.open, m.filesafe._nameless
+    held = lambda: len(os.listdir("/proc/self/fd")) if Path("/proc/self/fd").exists() else 0  # noqa: E731
+    fs._nameless = lambda folder: None
+    try:
+        for at in (1, 2, 3):
+            for fails in (False, True):
+                d, n = Path(tempfile.mkdtemp(dir=OWN)), []
+                (d / "in").mkdir()
+                (d / "other").mkdir()
+
+                def opens(*x, **k):
+                    n.append(1)
+                    if len(n) == at:
+                        (d / "in").rename(d / "kept")
+                        (d / "in").symlink_to(d / "other")
+                        if fails:
+                            raise OSError(5, "made up")
+                    return real(*x, **k)
+                before, t, os.open = held(), fs.Temps(), opens
+                try:
+                    t.make(d / "in/a.ini", b"x")
+                except OSError:
+                    pass
+                finally:
+                    os.open = real
+                t.clean()
+                eq([[p.name for p in d.rglob(f".*{TMP_END}")], t.open, t.folders, held()], [[], {}, {}, before], f"{at} {fails}")
+        d = Path(tempfile.mkdtemp(dir=OWN))
+        d.chmod(0o300)
+        try:
+            if hasattr(os, "O_PATH"):
+                fs.put_one(d / "a.ini", b"x")
+                eq((d / "a.ini").read_bytes(), b"x")
+        finally:
+            d.chmod(0o700)
+    finally:
+        fs._nameless = nameless
+
+
+@test
 def a_removal_that_was_refused_isnt_done():
     """Its folder leads elsewhere just before: nothing was touched, and that's what's said."""
     fs = m.filesafe
