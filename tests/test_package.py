@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import traceback
 import zipfile
 from pathlib import Path
@@ -168,6 +167,15 @@ def _stable(x, key=None):
     return x
 
 
+def _saved_at(d: dict) -> dict:
+    """When the sessions played in the run itself (not the made-up histories, that bring their dates) say they were saved, wherever they come out."""
+    views = [v["trial"] for v in d["trial_flow"]["views"] if isinstance(v, dict) and v.get("trial")]
+    return {"evidence": [d["evidence"]["comparison"]["trace"][k] for k in "ab"],
+            **{f"measure_view.{k}": [r[1] for r in d["measure_view"][k]["rows"] if r[0] == "ses"] for k in ("no_profile", "shortcut")},
+            **{f"trial_flow.{k}": [v[k]["at"] for v in views if (v.get(k) or {}).get("at")] for k in ("session_a", "session_b")},
+            "trial_flow.result": [v["result"]["trace"][k] for v in views if v.get("result") for k in "ab"]}
+
+
 def _norm(text: str) -> dict:
     d = json.loads(re.sub(r"/tmp/sweetspot-[\w-]+", "TMP", text))
     for k in ("trial_flow", "evidence"):
@@ -180,7 +188,6 @@ def installed_package_behaves_like_the_clone():
     """The backend imported from the staged package (not the clone): same answers, nothing reached outside."""
     pkg = stage("run") / "sweetspot"
     env = {**{k: v for k, v in os.environ.items() if k != "SWEETSPOT_PLUGIN_DIR"}, "SWEETSPOT_TEST_MINUTE": MINUTE}
-    start = time.time()
     cmd = [sys.executable, str(REPO / "tests/clean_env.py"), "rog_ally_x", "dist"]
     procs = [subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True),
              subprocess.Popen(cmd, env={**env, "SWEETSPOT_PLUGIN_DIR": str(pkg)}, stdout=subprocess.PIPE,
@@ -189,9 +196,8 @@ def installed_package_behaves_like_the_clone():
     for p in procs:
         o, e = p.communicate(timeout=600)
         assert p.returncode == 0, e[-2000:]
-        assert MINUTE in o, "its sessions say the minute they were given"
-        real = {time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) for t in range(int(start), int(time.time()) + 60, 30)}
-        eq([x for x in real if x in o], [], "and none the wall clock's")
+        for where, dates in _saved_at(json.loads(o)).items():
+            eq([len(dates) > 0, set(dates)], [True, {MINUTE}], f"{where}: its sessions say the minute they were given")
         outs.append(_norm(o))
     clone, package = outs
     eq(package["blocked"], clone["blocked"], "no other process or connection")
