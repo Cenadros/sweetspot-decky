@@ -96,9 +96,23 @@ and the settings became the link**. Reproduced, made up, with Optimize saying it
 - **Kept open while it's in use**, so its inode can't be another's. With no room to note it, nothing new is written, and what has to be put back is all the same.
 - **Looked at again** before it takes a file's place and before it's removed, by Optimize, Restore, a rollback, a recovery, a journal that's set aside
   (`sweep`) and learning the presets, that notes it with the original it keeps.
-- **What isn't noted stays**: those of earlier versions, whose journals said nothing of them, one left half written where the disk makes
-  no nameless files, one cut short in the instant between its being named and its change being noted, one that had no room to be noted, and any after a
-  restart that gives the drive another number. They're hidden and small, and nothing reads them.
+- **What isn't noted stays**: those of earlier versions, whose journals said nothing of them, one that had no room to be noted, and any after a restart
+  that gives the drive another number. They're hidden and small, and nothing reads them.
+- **If the console goes off as one is being made, that one may stay**, for nobody could tell it from somebody else's later. One at the most, and only
+  the one being made; an error with the plugin still running removes it, for it's kept open,
+  unless it's the disk that won't. The settings go back all the same.
+
+  And if its folder is given another name in the middle of it, the one made there goes along with it and stays: its path isn't there any more.
+
+  | | Made with no name (Linux: ext4, btrfs) | With its name from the start (exFAT, NTFS, some network drives; macOS) |
+  |---|---|---|
+  | Before it's noted | goes by itself | **stays, empty** |
+  | Noted, being written | goes by itself | **stays, whole or not** |
+  | With its name, its last change not noted yet | **stays, whole** | (the same) |
+  | Its last change noted | recovery removes it | recovery removes it |
+
+  `tests/temps_made.py` tells it by the inode it was made with, so the tests take that very file and no other. `tests/test_named_temps.py` runs
+  the writer's tests again as on a system with no `O_TMPFILE`, and in the CI the first run has to have it: both ways are gone through.
 
 **What's left**: between the last look and the replacement, or the removal, there's an instant. A file put by that very name then takes the place of the settings: it's seen
 right after, it isn't called right nor undone, what was put is left there, whatever it holds, by later recoveries too, and the copy stays.

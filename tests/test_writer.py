@@ -34,6 +34,7 @@ for _k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
     os.environ.pop(_k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_device as t  # noqa: E402
+from temps_made import Made  # noqa: E402
 
 os.environ["SWEETSPOT_SYSROOT"] = str(t.ROOTS["rog_ally_x"])
 m = t.import_main()
@@ -493,15 +494,17 @@ class Calls:
 
     def __init__(self, at=0, do=None, then=0, how=None):
         self.n, self.at, self.do, self.then, self.how = 0, at, do, then, how
+        self.kept = []  # the temporary file that couldn't be removed, if that's what failed
 
     def __enter__(self):
         self.old = {k: getattr(m.filesafe.IO, k) for k in self.NAMES}
         for k, f in self.old.items():
-            def call(*x, _f=f):
+            def call(*x, _f=f, _k=k):
                 self.n += 1
                 if self.n == self.at:
                     self.do()
                 if self.n == self.then:
+                    self.kept = [str(x[0])] if _k == "unlink" and str(x[0]).endswith(TMP_END) else []
                     raise self.how
                 return _f(*x)
             setattr(m.filesafe.IO, k, staticmethod(call))
@@ -534,6 +537,11 @@ def behind(kind) -> tuple:
     return a, c, here / rel, theirs / rel
 
 
+def temps_by(*files) -> list:
+    """Every temporary file next to the settings, in the trees these are really in."""
+    return sorted({str(p) for f in files for d in {f.parent, f.parent.parent / "Plain"} for p in d.resolve().glob(f".*{TMP_END}")})
+
+
 def turn(at: Path, theirs: Path, kind: str):
     """The link leads to the other one now."""
     if kind == "plain":
@@ -560,13 +568,12 @@ def whatever_moment_a_link_is_turned_nothing_of_anothers_is_touched():
                     for how in (Stop, OSError(5, "made up")) if then else (None,):
                         a, where, mine, theirs = behind(kind)
                         theirs.write_text(text)
-                        with Calls(at, lambda: turn(where, theirs, kind), then, how):
+                        with Made(m.filesafe) as made, Calls(at, lambda: turn(where, theirs, kind), then, how) as calls:
                             try:
                                 r = optimize(a)
                             except Stop:
                                 r = None
-                        j = json.loads(m._journal(a).read_text()) if r is None and m._journal(a).exists() else {}
-                        unsure = [t for t, v in (j.get("temps") or {}).items() if v[2] is None]  # (cut short in the instant before its change was noted)
+                        unsure = made.unproved(m._journal(a)) if r is None else [t for t in made.there() if t in calls.kept]  # (cut short before it could be told whose it is)
                         left = m._recover(a) if r is None else None
                         what = f"{kind} {text!r} {at}/{then}/{total} {how} {r} {left}"
                         eq([theirs.read_text(), where.is_symlink(), where.resolve() in (theirs, theirs.parent, theirs.parents[5])], [text, True, True], what)
@@ -575,8 +582,12 @@ def whatever_moment_a_link_is_turned_nothing_of_anothers_is_touched():
                             copies = [m.BACKUP_DIR / str(a) / s for s in m._stamps(a)]
                             assert any(b.read_text() == VIDEO for d in copies for b in d.glob("*.bak")), f"no way back: {what}"
                             assert not (r and r.get("rolled_back")) and not (left and left["rolled_back"]), f"said to be undone: {what}"
-                        stay = [str(p) for d in {mine.parent if kind != "plain" else theirs.parent, theirs.parent} for p in d.glob(".*sweetspot-tmp")]
-                        assert len(stay) <= 1 and set(stay) <= set(unsure), f"{what}: {stay} {unsure}"
+                        stay = temps_by(mine, theirs)
+                        if kind == "plain":  # its folder has another name since: the one made in it went along, and that very one is there
+                            along = made.moved(where, mine.parent)
+                            assert len(along) <= 1, what
+                            unsure = sorted({t for t in unsure if Path(t).parent != where} | set(along))
+                        assert stay == unsure, f"{what}: {stay} {unsure}"
                         done_with(a)
                         runs += 1
     assert runs > 200, runs
@@ -591,17 +602,20 @@ def with_nothing_turned_each_failure_is_undone_as_ever():
             for how in (Stop, OSError(5, "made up")):
                 a, where, mine, theirs = behind(kind)
                 other = user(a) / "Plain/b.ini"
-                with Calls(0, None, then, how):
+                with Made(m.filesafe) as made, Calls(0, None, then, how):
                     try:
                         r = optimize(a)
                     except Stop:
                         r = None
+                unsure = made.unproved(m._journal(a)) if r is None else []
                 if r is None:
                     m._recover(a)
                 what = f"{kind} {then}/{c.n} {how} {r}"
                 if not (r and r["ok"]):
                     eq([mine.read_text(), other.read_text(), m._journal(a).exists(), m._stamps(a)], [VIDEO, VIDEO, False, []], what)
                 assert where.is_symlink() == (kind != "plain") and theirs.read_text() == VIDEO, what
+                stay = temps_by(mine, theirs)
+                eq([stay, made.there()], [unsure, unsure], what)
                 done_with(a)
 
 
@@ -1156,7 +1170,10 @@ def one_put_in_its_place_is_not_its_own():
 def one_that_cant_be_finished_leaves_nothing():
     """The disk fails as it's written, named or given its permissions, with and without files made with no name: nothing of it is left, and what was, is."""
     fs, real = m.filesafe, m.filesafe._nameless
-    for named in (False, True):
+    fd = real(OWN)
+    if fd is not None:
+        os.close(fd)
+    for named in (False, True) if fd is not None else (True,):  # (with a name from the start, there's no giving it one)
         for obj, name in ((fs.IO, "write_bytes"), (os, "fchmod"), (os, "link")):
             for restoring in (False, True):
                 if name == "link" and named:
@@ -1213,8 +1230,9 @@ def files_with_no_name_are_made_where_the_disk_can():
     """On every Python this runs with: the other way is only for the disks that can't."""
     fs, d = m.filesafe, Path(tempfile.mkdtemp(dir=OWN))
     fd = fs._nameless(d)
-    if fd is None:
-        return  # (this disk doesn't)
+    if fd is None:  # (this disk doesn't, or this system)
+        assert not (hasattr(os, "O_TMPFILE") and os.environ.get("CI")), "the CI has to go through both ways, and here it can't"
+        return
     os.close(fd)
     made, real = [], fs.Temps._make
     fs.Temps._make = lambda self, *x, **k: (made.append(k["named"]), real(self, *x, **k))[1]

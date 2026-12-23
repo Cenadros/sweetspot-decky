@@ -13,8 +13,9 @@ import time
 import traceback
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py_modules"))
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "py_modules"), str(Path(__file__).resolve().parent)]
 from advisor import discovery, filesafe  # noqa: E402
+from temps_made import Made  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="sweetspot-filesafe-"))
 TESTS = []
@@ -290,6 +291,14 @@ def op(d, targets):
     return bdir
 
 
+def nameless(d) -> bool:
+    """This disk makes files with no name."""
+    fd = filesafe._nameless(d)
+    if fd is not None:
+        os.close(fd)
+    return fd is not None
+
+
 def leftovers(d):
     return sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.name.endswith(".sweetspot-tmp")
                   or p.name == "journal.json")
@@ -368,16 +377,21 @@ def interrupted_anywhere_is_recovered():
         before = state()
         bdir = d / "copies/1"
         filesafe.backup(bdir, list(targets), {})
-        try:
-            with Fail(op_name, n=n, exc=Stop(), after=True, game=True):
-                filesafe.commit(targets, bdir, d / "journal.json")
-        except Stop:
-            pass
+        with Made(filesafe) as made:
+            try:
+                with Fail(op_name, n=n, exc=Stop(), after=True, game=True):
+                    filesafe.commit(targets, bdir, d / "journal.json")
+            except Stop:
+                pass
         assert (d / "journal.json").exists(), (op_name, n)
+        # the one just written, where it has a name from the start: when it changed wasn't noted yet, so it can't be told and it stays. Only that one
+        unsure = made.unproved(d / "journal.json")
+        eq(len(unsure), int(op_name == "write_bytes" and not nameless(d)), f"{op_name} {n}")
         r = filesafe.recover(d / "journal.json")
         eq(r["rolled_back"], True, f"{op_name} {n}")
         eq(state(), before, f"{op_name} {n}: as before the operation")
-        eq(leftovers(d), [], f"{op_name} {n}")
+        eq(leftovers(d), [str(Path(t).relative_to(d)) for t in unsure], f"{op_name} {n}")
+        eq(made.there(), unsure, "and it's the very same file")
         eq(filesafe.recover(d / "journal.json"), None, "nothing pending afterwards")
 
 
