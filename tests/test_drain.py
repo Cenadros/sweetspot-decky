@@ -254,7 +254,8 @@ def a_damaged_record_breaks_nothing():
 @test
 def nor_does_any_field_of_it():
     """Each field, whatever's put in it, in each of the ways in."""
-    good, other, now = on_battery(20, 2), on_battery(18, 2, limit=13), on_battery(20)[0]
+    good, other, now = on_battery(20, 2, fg="off"), on_battery(18, 2, limit=13, fg="off"), on_battery(20, fg="off")[0]
+    good[0] = {**good[0], "varied": [], "lost": [], "v0": "1"}  # (all the fields a session may have)
     bat = {"now_wh": 40.0, "full_wh": 80.0, "status": "Discharging", "from": "energy"}
 
     def paths(d, p=()):

@@ -38,7 +38,7 @@ def _sound(rec) -> bool:
     return isinstance(rec, dict) and all(rec.get(k) is None or isinstance(rec[k], dict) for k in ("ctx0", "ctx1", "trial", "perf")) \
         and all((rec.get(c) or {}).get(k) is None or isinstance(rec[c][k], dict) for c in ("ctx0", "ctx1") for k in ("power", "gfx", "where", "fps_limit")) \
         and all(rec.get(k) is None or isinstance(rec[k], list) and all(isinstance(x, str) for x in rec[k]) for k in ("varied", "lost")) and (rec.get("apu_n") is None or _num(rec["apu_n"])) \
-        and not any(isinstance(v, (list, dict)) for v in (rec.get("build"), rec.get("v0"), *((rec.get(c) or {}).get("version") for c in ("ctx0", "ctx1"))))
+        and not any(isinstance(v, (list, dict)) for v in (rec.get("build"), rec.get("v0"), *((rec.get(c) or {}).get(k) for c in ("ctx0", "ctx1") for k in ("version", "fg"))))
 
 
 def _range(v, lo: float, hi: float) -> list | None:
