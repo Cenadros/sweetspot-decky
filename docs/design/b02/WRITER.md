@@ -102,7 +102,8 @@ and the settings became the link**. Reproduced, made up, with Optimize saying it
   the one being made; an error with the plugin still running removes it, for it's kept open,
   unless it's the disk that won't. The settings go back all the same.
 
-  And if its folder is given another name in the middle of it, the one made there goes along with it and stays: its path isn't there any more.
+  And if its folder is given another name just before the cut, the one made there goes along with it and stays. (With the plugin still running it's
+  removed there too: the folder is kept open.) A second cut, during the recovery, may leave another.
 
   | | Made with no name (Linux: ext4, btrfs) | With its name from the start (exFAT, NTFS, some network drives; macOS) |
   |---|---|---|

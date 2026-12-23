@@ -139,6 +139,7 @@ class Temps:
     put back is all the same."""
     def __init__(self, note=None, must: bool = True):
         self.id, self.own, self.open, self.note, self.must, self.n = secrets.token_hex(8), {}, {}, note, must, 0
+        self.folders = {}  # {name: the folder it's in, open}: it's still that one if it's given another name meanwhile
 
     def _tell(self):
         try:
@@ -179,6 +180,7 @@ class Temps:
             fd = os.open(t, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
         self.open[str(t)] = fd
         try:
+            self.folders[str(t)] = os.open(t.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
             copied = None if isinstance(src, (bytes, bytearray)) else os.stat(src)
             data = bytes(src) if copied is None else Path(src).read_bytes()
             st = os.fstat(fd)
@@ -196,7 +198,7 @@ class Temps:
             if mode is not None:
                 os.fchmod(fd, stat.S_IMODE(mode))
             if not named:
-                self._name(fd, t)
+                self._name(fd, t, self.folders[str(t)])
             self.own[str(t)][2] = os.fstat(fd).st_ctime_ns
             self._tell()
         except Exception:
@@ -205,21 +207,31 @@ class Temps:
         return t
 
     @staticmethod
-    def _name(fd: int, t: Path):
+    def _name(fd: int, t: Path, folder: int):
         """Gives the open file a name, refused if there's anything by it. (With the folder open: without one, Python 3.11 takes /proc's own link for the file.)"""
-        folder = os.open(t.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-        try:
-            os.link(f"/proc/self/fd/{fd}", t.name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=True)
-        finally:
-            os.close(folder)
+        os.link(f"/proc/self/fd/{fd}", t.name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=True)
 
     def _drop(self, t):
         """Removes it if it's still there and still itself, and lets it go."""
         if self._still(t):
             _quiet(IO.unlink, t)
+        elif self._went_along(t):
+            _quiet(lambda: os.unlink(Path(t).name, dir_fd=self.folders[str(t)]))
         self.own.pop(str(t), None)
-        if (fd := self.open.pop(str(t), None)) is not None:
-            _quiet(os.close, fd)
+        self._let_go(t)
+
+    def _went_along(self, t) -> bool:
+        """Its folder has another name since, and it's in it, being itself."""
+        try:
+            a, b = os.fstat(self.open[str(t)]), os.stat(Path(t).name, dir_fd=self.folders[str(t)], follow_symlinks=False)
+        except (KeyError, OSError):
+            return False
+        return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+    def _let_go(self, t):
+        for held in (self.open, self.folders):
+            if (fd := held.pop(str(t), None)) is not None:
+                _quiet(os.close, fd)
 
     def put(self, t: Path, dest: Path):
         """Takes dest's place, being what was made, and dest a name with no link in it."""
@@ -455,8 +467,10 @@ def put_back(paths, bdir: Path, written: dict | None = None, real: dict | None =
                     _firm(dest)
                     IO.unlink(dest)
                 out["restored"].append(str(path))
-        except OSError:
+        except OSError as e:
             out["failed"].append(str(path))
+            if isinstance(e, Swapped):
+                out["swapped"] = True
         finally:
             temps.clean()
     return out
@@ -524,7 +538,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     lands = {p: Path(d) for p, d in (real or landings(targets)).items()}
     paths = list(targets)
     noted = {str(p): str(d) for p, d in lands.items()}
-    started, state = [], "staging"
+    started, state, removing = [], "staging", None
 
     def note(own: dict):
         _write_journal(journal, {**record, "state": state, "temps": {**record.get("temps", {}), **own}})
@@ -547,12 +561,13 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
             if src is not None:
                 temps.put(made[path], lands[path])
             elif lands[path].exists():
+                removing = path
                 IO.unlink(lands[path])
     except OSError as e:
         code = _code(e, "write_failed")
         # the last one failed: os.replace and unlink either happen or not, it holds what it had (or what was written, if the disk said no after doing it)
         last = started[-1] if started else None
-        did = last is not None and (temps.took(made[last], lands[last]) if last in made else not os.path.lexists(lands[last]))
+        did = last is not None and (temps.took(made[last], lands[last]) if last in made else last == removing and not os.path.lexists(lands[last]))
         replaced = started if did else started[:-1]
         r = put_back(replaced, bdir, real=noted, note=note) if replaced else {}
         back = not (r.get("failed") or r.get("missing") or isinstance(e, Swapped))  # (what's in that one now is somebody else's)
@@ -560,13 +575,13 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
         if back and _quiet(journal.unlink, True):
             raise Failed(code, str(e)) from e
         promote(bdir)  # some file may hold the new contents: the copy is the way back
-        if isinstance(e, Swapped):  # no later recovery goes by what's in there: it may hold the very same, and it's still somebody else's
+        if isinstance(e, Swapped) or r.get("swapped"):  # no later recovery goes by what's in there: it may hold the very same, and it's still somebody else's
             set_aside(journal, "swapped")
         raise Failed("partial", f"{code}: {e}; {len(replaced)} file(s) may hold the new contents",
                      rolled_back=False) from e
     except BaseException:
-        for fd in temps.open.values():
-            _quiet(os.close, fd)
+        for t in list(temps.open):
+            temps._let_go(t)
         raise
     temps.clean()
     if not finish:
@@ -580,6 +595,8 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     if not (r["failed"] or r["missing"]) and _quiet(journal.unlink, True):
         raise Failed("write_failed", "the copy or the journal couldn't be recorded; the change was undone")
     promote(bdir)
+    if r.get("swapped"):
+        set_aside(journal, "swapped")
     raise Failed("partial", "the copy or the journal couldn't be recorded", rolled_back=False)
 
 

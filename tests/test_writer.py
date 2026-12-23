@@ -585,7 +585,7 @@ def whatever_moment_a_link_is_turned_nothing_of_anothers_is_touched():
                         stay = temps_by(mine, theirs)
                         if kind == "plain":  # its folder has another name since: the one made in it went along, and that very one is there
                             along = made.moved(where, mine.parent)
-                            assert len(along) <= 1, what
+                            assert len(along) <= (r is None), f"{what}: {along}"
                             unsure = sorted({t for t in unsure if Path(t).parent != where} | set(along))
                         assert stay == unsure, f"{what}: {stay} {unsure}"
                         done_with(a)
@@ -1293,6 +1293,63 @@ def with_no_room_to_note_it_what_was_there_still_comes_back():
         assert m._learn_restore(a) and mine.read_text() == VIDEO
     finally:
         m._learn_note = note
+
+
+@test
+def the_same_as_it_goes_back():
+    """The second file can't be written, and as the first one goes back somebody takes the temporary file's name, with what the operation wrote."""
+    fs = m.filesafe
+    a, where, mine, _ = behind("file")
+    real, seen, n = fs.IO.replace, [], []
+
+    def swap(x, y):
+        if str(x).endswith(TMP_END):
+            n.append(1)
+            if len(n) == 2:
+                raise OSError(5, "made up")
+            if len(n) == 3:
+                Path(x).unlink()
+                seen.append(Theirs(Path(x), "file"))
+                Path(x).write_text(WROTE)
+                seen[0].was = seen[0].now()
+        return real(x, y)
+    fs.IO.replace = staticmethod(swap)
+    try:
+        r = optimize(a)
+    finally:
+        fs.IO.replace = staticmethod(real)
+    eq([r["ok"], r["code"], r["rolled_back"], len(m._stamps(a)), m._journal(a).exists()], [False, "partial", False, 1, False], str(r))
+    seen[0].at = mine
+    seen[0].stays("where it ended")
+    eq(m._recover(a), None)
+    seen[0].stays("afterwards")
+
+
+@test
+def a_removal_that_was_refused_isnt_done():
+    """Its folder leads elsewhere just before: nothing was touched, and that's what's said."""
+    fs = m.filesafe
+    d = Path(tempfile.mkdtemp(dir=OWN))
+    (d / "in").mkdir()
+    f = d / "in/a.ini"
+    f.write_text("x")
+    fs.backup(d / "copies/1", [f], {})
+    real, n = fs._firm, []
+
+    def firm(dest):
+        n.append(1)
+        (d / "in").rename(d / "kept")
+        (d / "in").symlink_to(d)
+        return real(dest)
+    fs._firm = firm
+    try:
+        fs.commit({f: None}, d / "copies/1", d / "journal.json")
+        raise AssertionError("it went on")
+    except fs.Failed as e:
+        eq([e.code, e.rolled_back, len(n)], ["write_failed", True, 1])
+    finally:
+        fs._firm = real
+    eq([(d / "kept/a.ini").read_text(), (d / "journal.json").exists()], ["x", False])
 
 
 @test

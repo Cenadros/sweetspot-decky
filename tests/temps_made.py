@@ -36,7 +36,7 @@ class Made:
         return sorted(t for t, ident in self.seen.items() if self._same(t, ident))
 
     def moved(self, was: Path, now: Path) -> list:
-        """The ones made in a folder that has another name since, where they are."""
+        """The ones made in a folder that has another name since, where they are. Only a cut leaves them: with the plugin still running it goes after them."""
         return sorted(str(now / Path(t).name) for t, ident in self.seen.items() if Path(t).parent == was and self._same(now / Path(t).name, ident))
 
     def unproved(self, journal: Path) -> list:
