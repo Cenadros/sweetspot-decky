@@ -68,6 +68,10 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
   (resolution, scale, upscaling and frame generation too), whoever writes them. What the game sets by itself is told apart. Two prints
   over different settings aren't "other graphics": they can't be compared. If the reference's sessions don't have it, they aren't a
   reference, and two new ones are asked for.
+- **It's kept in `ctx0.whole` and `ctx1.whole`, not in their `gfx`.** `evidence` compares all of `gfx` from start to end: a setting nobody
+  knows, saved by the game as it closes, would take today's verdict from a session that has it. Only the experiment looks at it, at both ends.
+- **It isn't offered unless it can get somewhere**: the reference's whole print has to be known, with each key that moves at the value it
+  moves from. Otherwise no session would ever count, and learning would be held for nothing.
 - **What changed between them has to be the change proposed**, and nothing else: each setting's own mark is kept (a short hash, no value
   nor name), so it can be told which one moved. Two places of one setting that don't agree are no evidence.
 - **Which sessions are the reference's**: the last ones of the same context and print from before it was applied, 3 at most. Never
@@ -102,9 +106,10 @@ An experiment is noted whole when it's **offered**, before anybody plays it:
   pair is nobody's choice. The last valid state is the reference's, as noted, never worked out again.
 - **The player may stop it at any time.** It ends as any other, with learning free at once.
 - **An edit to one of its keys while it's only offered withdraws the offer**: it was made for other values.
-- **Its time is looked at before applying the change**, and not only afterwards. If it was up in between, it's over, and as the change is
-  in the file, going back is offered.
-- **A session that counted and later turns out to be half of one, or to tell another story, stops counting.**
+- **Whether it may be applied is asked before writing** (its time, a pause, the reference's sessions). That it was applied is told
+  afterwards, and always noted: with a pause or its time up in between, the change is in the file all the same, and going back is offered.
+- **A session that counted and later turns out to be half of one, or to tell another story, stops counting.** If
+  that leaves the reference short with the change applied, it ends there: it isn't played again, so it couldn't be concluded.
 - **A damaged note is as if there were none.** One whose time can't be counted would hold learning for ever.
 - A session that's no evidence (short, changed half way, frame generation) neither counts nor drops it.
 
