@@ -1018,6 +1018,21 @@ def graphics_belong_to_the_very_request_until_they_are_written():
 
 
 @test
+def what_waits_for_power_control_is_never_taken_for_empty():
+    for (dev, var), res in R.items():
+        u, tag = res["block02"]["unreadable"], f"{dev}/{var} "
+        for k, e in (("read", "PermissionError"), ("cut", "JSONDecodeError"), ("list", "ValueError")):
+            eq(u[k], {**dict.fromkeys(("entry", "done", "tried", "list"), e), "set": False, "clear": False}, tag + k)
+            eq(u[k + "_kept"], True, tag + k + ": the other games' orders are as they were")
+        eq((u["write"], u["write_kept"]), ({"done": "OSError", "tried": "OSError", "set": False, "clear": False}, True), tag + "a full disk")
+        eq(u["folder"], [True, 18], tag + "kept, and said so")
+        eq(u["steam"], [[10, True, True, 10], [None, True, True, None], [10, True, True, 10]],
+           tag + "Steam's: as ever; without the watts when Power Control has the power; whatever that list says")
+        eq(u["healed"], [False, [True], None], tag + "cut halfway: set aside whole at the next start")
+        eq(u["restart"], [True, None, True], tag + "removed for good, and only this game's")
+
+
+@test
 def what_the_blind_review_of_block_02_found():
     for (dev, var), res in R.items():
         q, tag = res["block02"], f"{dev}/{var}"

@@ -260,30 +260,52 @@ async function inTurn(f: (t: Turn) => Promise<Sent>): Promise<Sent> {
   });
 }
 export const READ_MS = 5000;
-const LATE = Symbol("late");
+const LATE = "late";
 /** A look that may never be answered, up to READ_MS. */
-export function within<T, L>(look: Promise<T>, late: L): Promise<T | L> {
+export function within<T, const L>(look: Promise<T>, late: L): Promise<T | L> {
   return new Promise((res, rej) => {
     const limit = setTimeout(() => res(late), READ_MS);
     look.then(res, rej).finally(() => clearTimeout(limit));
   });
 }
-/** A limit written at once, instead of the one that waited until now. One accepted while it's written isn't touched. */
-export const writeNow = (d: { entry: (appid: number) => Promise<Waiting | null>; done: PushDeps["done"] }, appid: number,
-  write: (live: () => boolean) => Promise<boolean | "unknown">): Promise<Sent> =>
-  inTurn(async (turn) => {
-    const old = await d.entry(appid).catch(() => null);
-    const took = await turn.send(() => write(turn.live));
-    // (taken after its turn was over, this still holds: that very older one is what it replaced, never one accepted since)
-    if (took === true && old) await within(d.done(appid, old), false).catch(() => false);
-    return took;
+type Retire = Pick<PushDeps, "done"> & { entry: (appid: number) => Promise<Waiting | null> };
+/** What waits now; LATE when it can't be known after a few tries: that isn't "nothing". */
+async function whatWaits(d: Retire, appid: number): Promise<Waiting | null | typeof LATE> {
+  for (let i = 0; i < 3; i++) {
+    const w = await within(d.entry(appid), LATE).catch((): typeof LATE => LATE);
+    if (w !== LATE) return w;
+  }
+  return LATE;
+}
+/** That order is out of the way for good (removed where it's kept, so a restart doesn't bring it back): true only once it's
+ * known. Any other there was accepted later: it isn't touched, nor does it stand in the way. An answer that fails or
+ * doesn't come may have been obeyed or not, so it's looked at again. */
+async function retire(d: Retire, appid: number, old: Waiting, live: () => boolean): Promise<boolean> {
+  for (let i = 0; i < 3 && live(); i++) {
+    if ((await within(d.done(appid, old), false).catch(() => false)) === true) return true;
+    if (!live()) return false;
+    const w = await whatWaits(d, appid);
+    if (w !== LATE && !same(old, w)) return true;
+  }
+  return false;
+}
+/** A limit written at once, instead of the one that waited when it was asked for. That one goes first: written and then not
+ * removed, it would land on top at the next launch. If it can't be made sure of, the new one isn't sent. Refused
+ * afterwards, the old one doesn't come back: it's no longer what the player asked for. */
+export function writeNow(d: Retire, appid: number, write: (live: () => boolean) => Promise<boolean | "unknown">): Promise<Sent> {
+  const waited = whatWaits(d, appid); // (now, not when its turn comes: one accepted meanwhile is a later one)
+  return inTurn(async (turn) => {
+    const old = await waited;
+    if (old === LATE || !turn.live() || (old && !(await retire(d, appid, old, turn.live)))) return "unsent";
+    return turn.send(() => write(turn.live));
   });
+}
 /** Power saved for the launch, handed to Power Control once it knows the game (a few seconds after it opens). It's over
  * only when Power Control is read holding it; taken and not seen, it stays for the next launch. Looked at again all along:
  * changed or dropped meanwhile, the old one is neither written nor said to be, and the new one isn't touched by it.
  * → how the last one written ended, or null (nothing was). */
 export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promise<{ w: Waiting; result: Result } | null> {
-  const now = () => within(d.waiting(appid), LATE).catch(() => null);
+  const now = () => within(d.waiting(appid), LATE).catch((): typeof LATE => LATE); // (an error isn't "nothing waits")
   const is = async (w: Waiting, unread = false) => { const x = await now(); return x === LATE ? unread : same(w, x); };
   const gone = () => !d.here() || !d.running(appid);
   const tried = (w: Waiting) => within(d.tried(appid, w), null).catch(() => {});
@@ -316,8 +338,11 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
       return { w, result };
     }
     last = { w, result };
-    if (await within(d.done(appid, w), false).catch(() => false)) return last;
-    if (await is(w, true)) return last; // it couldn't be removed: written again at the next launch, with the same value
+    for (let k = 0; k < 3; k++) { // left there, it would be written again at the next launch, over what's chosen meanwhile
+      if (await within(d.done(appid, w), false).catch(() => false)) return last;
+      if (!(await is(w, true))) break;
+    }
+    if (await is(w, true)) return last;
     last = null; // replaced at the very last moment
   }
   // Refused every time or not answered: said, and no longer on its way. In its turn if there's one to be had: a write

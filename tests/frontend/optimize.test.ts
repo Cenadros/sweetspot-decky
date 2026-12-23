@@ -269,8 +269,7 @@ await test("changed, dropped, closed or without Power Control before it's writte
 await test("written at once: only the one that waited until then goes, and an older write can't land on top", async () => {
   const c = pushed({ q: Q(10) }), D = { entry: c.deps.waiting, done: c.deps.done };
   eq([await O.writeNow(D, 7, async () => { c.w.q = Q(18, null, "b"); return true; }), c.w.q], [true, Q(18, null, "b")], "accepted while it was written");
-  eq([await O.writeNow(D, 7, async () => false), c.w.q], [false, Q(18, null, "b")], "refused: what waited stays");
-  eq([await O.writeNow(D, 7, async () => true), c.w.q], [true, null]);
+  eq([await O.writeNow(D, 7, async () => false), c.w.q], [false, null], "refused: what waited isn't what the player asks for any more");
   // the old one is under way (slowly) when a new one is written at once
   c.w.q = Q(10);
   const order: number[] = [];
@@ -394,17 +393,107 @@ await test("not answered, on each side: waiting to be confirmed, not a failure n
   eq(await P("unsent"), { part: "power", state: "failed", reason: "no_answer" });
 }));
 
-await test("answered, and its time runs out while tidying up: what it answered is what's said", () => timers(async (fire, tick) => {
-  for (const took of [true, false, "unknown"] as const) {
-    const c = pushed({ q: Q(10) }), slow = later<boolean>();
-    const w = O.writeNow({ entry: c.deps.waiting, done: () => slow.p }, 7, async () => took);
-    await tick();
-    if (took === true) fire(O.TURN_MS);
-    eq(await w, took);
-    slow.go(true);
-    await tick();
+/** A backend that keeps what waits, as main.py does. bad: what each call does, in order: "no" fails before it's obeyed,
+ * "obeyed" fails after, "never" isn't answered; anything else (or nothing left) works. disk: what a restart finds. */
+function kept(q: O.Waiting | null, bad: { entry?: string[]; done?: string[] } = {}) {
+  const b = { disk: q, held: 15, wrote: [] as number[], when: [] as (O.Waiting | null)[], calls: [] as string[] };
+  const turn = async <T,>(k: "entry" | "done", f: () => T): Promise<T> => {
+    const how = bad[k]?.shift();
+    b.calls.push(k);
+    if (how === "never") return new Promise<T>(() => {});
+    if (how === "no") throw new Error("rpc");
+    const r = f();
+    if (how === "obeyed") throw new Error("rpc");
+    return r;
+  };
+  const D = {
+    entry: async (_a: number) => turn("entry", () => b.disk && structuredClone(b.disk)),
+    done: async (_a: number, x: O.Waiting) => turn("done", () => { const it = !!b.disk && b.disk.req === x.req; if (it) b.disk = null; return it; }),
+  };
+  const put = async (n: number) => { b.wrote.push(n); b.when.push(b.disk); b.held = n; return true; };
+  const read = async () => ({ watts: b.held, fps: null }), sleep = async () => {};
+  return {
+    b, D, put,
+    now: (n: number) => O.savePower({ write: () => O.writeNow(D, 7, () => put(n)), read, sleep }, 7, n, null),
+    /** The game opens again, with the panel loaded anew: only what's on the disk is left. */
+    launch: () => O.pushWaiting({ waiting: async () => b.disk, here: () => true, running: () => true, write: (w) => put(w.watts), read, sleep,
+      done: async (_a, x) => { const it = b.disk?.req === x.req; if (it) b.disk = null; return it; }, tried: async () => {} }, 7, 1),
+  };
+}
+const OLD = { key: "7", watts: 10, req: "old" };
+
+await test("the one that waited is out of the way before the new one is sent: it never lands on top, not after a restart either", async () => {
+  // the owner's: an answer that fails once, while it's looked at or while it's removed
+  for (const [name, bad] of [["none", {}], ["entry", { entry: ["no"] }], ["done", { done: ["no"] }], ["done, but obeyed", { done: ["obeyed"] }],
+    ["both", { entry: ["no", "no"], done: ["no", "no"] }]] as [string, any][]) {
+    const k = kept(OLD, structuredClone(bad)), r = await k.now(18);
+    eq(k.b.when, [null], name + ": what was left on the disk as it was sent");
+    await k.launch();
+    eq([r.state, k.b.wrote, k.b.disk], ["applied", [18], null], name);
   }
+});
+
+await test("it can't be known or removed: the new one isn't sent, and says so", async () => {
+  const no = ["no", "no", "no", "no", "no", "no", "no", "no", "no"];
+  for (const bad of [{ entry: no }, { done: no }]) {
+    const k = kept(OLD, structuredClone(bad));
+    eq([await k.now(18), k.b.wrote, k.b.disk], [{ part: "power", state: "failed", reason: "no_answer" }, [], OLD]);
+    await k.launch();
+    eq(k.b.wrote, [10], "what the player was told is what there is: only the one that waited");
+  }
+  const k = kept(null, { entry: [...no] });
+  eq([(await k.now(18)).reason, k.b.wrote], ["no_answer", []], "not known isn't nothing");
+});
+
+await test("its removal is never answered: not taken for done, and nothing is sent late", () => timers(async (fire, tick) => {
+  let k = kept(OLD, { done: ["never"] }), r: any;
+  void k.now(18).then((x) => { r = x; });
+  await tick();
+  eq(k.b.wrote, [], "not before it's known");
+  fire(O.READ_MS);
+  await tick();
+  eq([r?.state, k.b.wrote, k.b.disk], ["applied", [18], null], "asked again, and removed");
+  k = kept(OLD, { done: ["never", "never", "never"] });
+  r = undefined;
+  void k.now(18).then((x) => { r = x; });
+  for (let i = 0; i < 3; i++) { await tick(); fire(O.READ_MS); }
+  await tick();
+  eq([r, k.b.wrote, k.b.disk], [{ part: "power", state: "failed", reason: "no_answer" }, [], OLD]);
+  // its turn ends in the middle of it
+  k = kept(OLD, { done: ["never"] });
+  r = undefined;
+  void k.now(18).then((x) => { r = x; });
+  await tick();
+  fire(O.TURN_MS);
+  fire(O.READ_MS);
+  await tick();
+  eq([r?.reason, k.b.wrote, k.b.calls], ["no_answer", [], ["entry", "done"]], "nothing more is asked either");
 }));
+
+await test("one accepted after the button was pressed is kept, and is the one that ends up written", async () => {
+  const NEW = { key: "7", watts: 20, req: "new" };
+  // while the old one is being removed; and while waiting its turn, with nothing or the old one there before
+  let k = kept(OLD, { done: ["no"] });
+  const done = k.D.done;
+  k.D.done = async (a, x) => { k.b.disk = NEW; return done(a, x); };
+  eq([(await k.now(18)).state, k.b.disk], ["applied", NEW]);
+  await k.launch();
+  eq(k.b.wrote, [18, 20]);
+  for (const before of [null, OLD]) {
+    k = kept(before);
+    const first = later<boolean>(), one = O.writeNow({ entry: async () => null, done: async () => false }, 7, () => first.p);
+    const r = k.now(18);
+    await new Promise((x) => setImmediate(x));
+    k.b.disk = NEW;
+    first.go(true);
+    await one;
+    eq([(await r).state, k.b.disk], ["applied", NEW]);
+  }
+});
+
+await test("answered in time or not at all: whoever asked is told what it answered", async () => {
+  for (const took of [true, false, "unknown"] as const) eq(await O.writeNow(kept(null).D, 7, async () => took), took);
+});
 
 await test("the player moves on while it waits its turn: not written, and nothing broke", () => timers(async (_fire, tick) => {
   const c = pushed({ q: null }), D = { entry: c.deps.waiting, done: c.deps.done }, rpc = later<boolean>(), wrote: number[] = [];

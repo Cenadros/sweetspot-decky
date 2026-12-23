@@ -5558,8 +5558,10 @@ class Plugin:
 
     async def get_tdp_pending(self) -> dict:
         """TDPs chosen here, to be saved into Power Control when each game starts."""
+        with _PDC_LOCK:
+            d = self._pdc_read()  # (raises when it can't be read: the panel keeps going without it)
         try:
-            return {a: v for a, v in json.loads(PDC_PENDING.read_text()).items()
+            return {a: v for a, v in d.items()
                     if not (a.isdigit() and (_not_its_turn(int(a)) or _limit_obsolete(int(a), "watts", (v or {}).get("for"), (v or {}).get("watts"), (v or {}).get("fps"))))}
         except Exception:
             return {}
@@ -5569,25 +5571,63 @@ class Plugin:
         """fps != None → Auto-TDP with that target (watts = initial TDP); otherwise fixed TDP. asked: as set_fps_cap."""
         if watts is not None and _moved_on(int(appid), asked):
             return False
-        with _PDC_LOCK:
-            return self._set_tdp_pending(appid, key, watts, fps)
+        try:
+            with _PDC_LOCK:
+                return self._set_tdp_pending(appid, key, watts, fps)
+        except (OSError, ValueError) as e:
+            decky.logger.error(f"What waits for Power Control, {appid}: {e}")
+            return False  # not kept, and what every game had is as it was
 
     @staticmethod
     def _pdc_read() -> dict:
+        """What waits for Power Control, every game's. Only a file that isn't there is nothing waiting: one that can't be read
+        raises (OSError, ValueError), so nobody takes it for empty nor writes over the other games' orders."""
         try:
             d = json.loads(PDC_PENDING.read_text())
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return {}
-        return d if isinstance(d, dict) else {}
+        if not isinstance(d, dict):
+            raise ValueError("pdc_pending.json: not a list of games")
+        return d
 
     @staticmethod
     def _pdc_write(d: dict):
+        """On the disk when it returns: an order removed must not come back after a power cut."""
         PDC_PENDING.parent.mkdir(parents=True, exist_ok=True)
-        _write_atomic(PDC_PENDING, json.dumps(d, indent=2))
+        tmp = PDC_PENDING.with_name(PDC_PENDING.name + ".tmp")
+        with open(tmp, "w") as f:
+            f.write(json.dumps(d, indent=2))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, PDC_PENDING)
+        try:
+            fd = os.open(PDC_PENDING.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError as e:  # it's written already: whoever asked isn't told otherwise
+            decky.logger.error(f"pdc_pending.json is written, its folder couldn't be flushed: {e}")
+
+    @staticmethod
+    def _pdc_heal():
+        """At start: a file cut halfway by an earlier version (it wasn't written in one go) is set aside whole, or nothing could
+        wait for Power Control again. One that can't be read for another reason is left as it is."""
+        try:
+            with _PDC_LOCK:
+                Plugin._pdc_read()
+        except ValueError as e:
+            aside = PDC_PENDING.with_name(f"{PDC_PENDING.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+            os.replace(PDC_PENDING, aside)
+            decky.logger.error(f"What waited for Power Control can't be read ({e}): kept in {aside.name}")
+        except OSError as e:
+            decky.logger.error(f"What waits for Power Control: {e}")
 
     async def tdp_pending_entry(self, appid: int) -> dict | None:
-        """What waits for Power Control for this game, whatever it was accepted for, to be named in tdp_pending_done."""
-        return self._pdc_read().get(str(appid))
+        """What waits for Power Control for this game, whatever it was accepted for, to be named in tdp_pending_done. Raises
+        when it can't be read: that isn't "nothing"."""
+        with _PDC_LOCK:
+            return self._pdc_read().get(str(appid))
 
     @staticmethod
     def _same_order(a, b) -> bool:
@@ -5597,8 +5637,8 @@ class Plugin:
         return order(a) is not None and order(a) == order(b)
 
     async def tdp_pending_done(self, appid: int, entry: dict) -> bool:
-        """That very request is over (written and read back, or replaced by one written at once). One accepted since isn't
-        touched. → whether it was still the one waiting."""
+        """That very request is over (written and read back, or about to be replaced by one written at once). One accepted since
+        isn't touched. → whether it was still the one waiting. Raises if it couldn't be read or removed."""
         with _PDC_LOCK:
             d = self._pdc_read()
             if not self._same_order(d.get(str(appid)), entry):
@@ -6170,7 +6210,10 @@ class Plugin:
         last = _get_last(appid) or {}
         notes = dict(last.get("limits_for") or {})
         value = {"fps": last.get("fps_cap"), "watts": _native_get().get(str(appid))}
-        out = [k for k in ("watts", "fps") if self._limit_waits(appid, k) and _limit_obsolete(appid, k, notes.get(k), value[k])]
+        # (with Power Control there, the power is its: a limit of SweetSpot's own from before would land on top of what was
+        # accepted for it since. A removal isn't one)
+        out = [k for k in ("watts", "fps") if self._limit_waits(appid, k) and (
+            _limit_obsolete(appid, k, notes.get(k), value[k]) or k == "watts" and value[k] and _panel_active())]
         if out:
             pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in out}
             if "fps" in out:
@@ -6179,24 +6222,28 @@ class Plugin:
             if "watts" in out:
                 d = _native_get()
                 d.pop(str(appid), None)
-                if notes["watts"].get("was"):
+                if (notes.get("watts") or {}).get("was"):
                     d[str(appid)] = notes["watts"]["was"]
                 NATIVE_TDP.write_text(json.dumps(d))
             if not any(k in pend for k in ("watts", "fps", "refresh", "off")):
                 pend = {}
             _set_last(appid, steam_pending=pend, limits_for={k: v for k, v in notes.items() if k not in out})
-            if any(notes[k].get("off") for k in out):
+            if any((notes.get(k) or {}).get("off") for k in out):
                 # a removal was waiting when they were accepted: that's what's left to do
-                back = {k for k in out if notes[k].get("off")}
+                back = {k for k in out if (notes.get(k) or {}).get("off")}
                 self._steam_want(appid, **({"watts": 0} if "watts" in back else {}), **(self._fps_want(appid, None) if "fps" in back else {}))
-            decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target")
-        with _PDC_LOCK:
-            d = self._pdc_read()
-            e = d.get(str(appid))
-            gone = isinstance(e, dict) and _limit_obsolete(appid, "watts", e.get("for"), e.get("watts"), e.get("fps"))
-            if gone:
-                d.pop(str(appid))
-                self._pdc_write(d)
+            decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target, or Power Control has the power now")
+        gone = False
+        try:
+            with _PDC_LOCK:
+                d = self._pdc_read()
+                e = d.get(str(appid))
+                if isinstance(e, dict) and _limit_obsolete(appid, "watts", e.get("for"), e.get("watts"), e.get("fps")):
+                    d.pop(str(appid))
+                    self._pdc_write(d)
+                    gone = True
+        except (OSError, ValueError) as err:  # (Steam's limits don't depend on it, and nothing obsolete is handed over from it)
+            decky.logger.error(f"What waits for Power Control, {appid}: {err}")
         if gone:
             decky.logger.info(f"Power waiting for {appid} in Power Control: dropped, accepted for another priority or FPS target")
 
@@ -7279,6 +7326,10 @@ class Plugin:
             _migrate_data()
         except Exception as e:
             decky.logger.error(f"Migrating saved data: {e}")
+        try:
+            self._pdc_heal()
+        except OSError as e:
+            decky.logger.error(f"Setting aside what waited for Power Control: {e}")
         self._settle_installs()
         running = set()
         try:

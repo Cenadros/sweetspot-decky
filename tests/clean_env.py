@@ -2288,6 +2288,87 @@ async def block02(p, FILES):
         W["queueing"] = [r, m._get_last(a).get("goal_key"), m._get_last(a).get("gfx_pending")]
         await fresh()
 
+        # the owner's review of 4c3b6e7: a file that can't be read isn't an empty one, and nobody's orders are written over
+        async def said(x):
+            try:
+                return await x
+            except (OSError, ValueError) as e:
+                return type(e).__name__
+        F, other_ = m.PDC_PENDING, str(next(x for x in IDS.values() if x != a))
+        await p.set_tdp_pending(int(other_), "o", 12)
+        await p.set_tdp_pending(a, "k", 10)
+        mine, whole = await p.tdp_pending_entry(a), F.read_bytes()
+        ops = lambda: [("entry", p.tdp_pending_entry(a)), ("done", p.tdp_pending_done(a, mine)), ("tried", p.tdp_pending_tried(a, mine)),
+                       ("set", p.set_tdp_pending(a, "k", 18)), ("clear", p.set_tdp_pending(a, None, None)), ("list", p.get_tdp_pending())]
+        U = out["unreadable"] = {}
+        real_text, real_replace = Path.read_text, os.replace
+
+        def no_read(self, *x, **k):
+            if self == F:
+                raise PermissionError(13, "made up")
+            return real_text(self, *x, **k)
+
+        def no_replace(src, dst, *x, **k):
+            if Path(dst) == F:
+                raise OSError(28, "made up")
+            return real_replace(src, dst, *x, **k)
+        Path.read_text = no_read
+        try:
+            U["read"] = {k: await said(c) for k, c in ops()}
+            p._pdc_heal()
+        finally:
+            Path.read_text = real_text
+        U["read_kept"] = F.read_bytes() == whole
+        os.replace = no_replace
+        try:
+            U["write"] = {k: await said(c) for k, c in ops() if k in ("done", "tried", "set", "clear")}
+        finally:
+            os.replace = real_replace
+        U["write_kept"] = F.read_bytes() == whole
+        real_open = os.open
+
+        def no_folder(path, *x, **k):
+            if Path(path) == F.parent:
+                raise OSError(5, "made up")
+            return real_open(path, *x, **k)
+        os.open = no_folder
+        try:
+            U["folder"] = [bool(await said(p.set_tdp_pending(a, "k", 18))), (await p.tdp_pending_entry(a))["watts"]]
+        finally:
+            os.open = real_open
+        # Steam's limits don't depend on that list; and one of SweetSpot's own from before Power Control came isn't handed over
+        async def steam_(panel, bad=None):
+            await fresh()
+            await p.set_native_tdp(a, 10)
+            await p.set_fps_cap(a, m._game_fps(a, low))
+            was, m._panel_active = m._panel_active, lambda: panel
+            if bad:
+                F.write_bytes(bad)
+            sent.clear()
+            try:
+                await p._on_start(a)
+                d = next((x[1] for x in sent if x[1].get("fps") or x[1].get("watts")), {})
+                return [d.get("watts"), bool(d.get("fps")), await said(p.steam_perf_check(a, json.dumps(d))), m._native_get().get(str(a))]
+            finally:
+                m._panel_active = was
+                p._sessions = {}
+        U["steam"] = [await steam_(False), await steam_(True), await steam_(False, whole[:-9])]
+        F.unlink()
+        await fresh()
+        for name, bad in (("cut", whole[:-9]), ("list", b"[]")):
+            F.write_bytes(bad)
+            U[name] = {k: await said(c) for k, c in ops()}
+            U[name + "_kept"] = F.read_bytes() == bad
+        F.write_bytes(whole[:-9])
+        m.Plugin()._pdc_heal()  # (as _main does)
+        aside = list(F.parent.glob(F.name + ".damaged-*"))
+        U["healed"] = [F.exists(), [x.read_bytes() == whole[:-9] for x in aside], await said(p.tdp_pending_entry(a))]
+        for x in aside:
+            x.unlink()
+        # removed is removed, for whoever starts next; and only this game's
+        F.write_bytes(whole)
+        U["restart"] = [await p.tdp_pending_done(a, mine), await m.Plugin().tdp_pending_entry(a), await m.Plugin().tdp_pending_entry(int(other_)) is not None]
+        await p.set_tdp_pending(int(other_), None, None)
         await p.queue_graphics(a, low)
         q1 = m._queue_id(m._get_last(a))
         await p.queue_graphics(a, low)

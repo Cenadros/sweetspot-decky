@@ -145,6 +145,13 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
 - **What waited for Power Control ends when it's read holding it**, not when it took the order. Unconfirmed or not taken, it
   stays for the next launch and it says so, once; with the game open the power limit is offered again (`tried`). It's removed only if it's still that very request (`tdp_pending_done`, compared
   whole). Without Power Control it stays too: it's never written as SweetSpot's own limit instead.
+- **A limit written at once retires the one that waited before it's sent**, on the disk, so no restart brings it back. If
+  it can't be known what waits, or that it's gone, the new one isn't sent and it says "not applied". One accepted after the
+  button was pressed is a later one: it's kept. Refused afterwards, the old one doesn't come back.
+- **With Power Control there, the power is its**: a limit of SweetSpot's own that waited for Steam's profile from before isn't
+  handed over (the FPS limit is).
+- **A list that can't be read isn't an empty one**: nothing is written over it, so no other game loses its order. One an
+  earlier version left cut halfway is set aside whole (`pdc_pending.json.damaged-…`) at the next start.
 - **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
   otherwise. Before each one, Panel must still have that game as its active one, and whoever asked still have their turn.
 - **Power writes go one at a time, and a turn that's over is over**: after 15 s it can't send anything, whatever it was
