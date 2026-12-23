@@ -125,6 +125,8 @@ def may_apply(x: dict, now: float) -> bool:
 def applied(x: dict, now: float) -> dict:
     """The player applied the change, and it was read back from the file. It's told, not asked (that's may_apply): paused meanwhile, with
     its time up or with no reference left, the change is in the file all the same, and going back has to be offered."""
+    if x["state"] == "ended" and not x["end"]["applied"]:  # it ended while it was being written
+        return _new(x, end={**x["end"], "applied": True})
     if x["state"] != "accepted":
         return x
     y = tick(x, now)
@@ -275,7 +277,8 @@ def read(d) -> dict | None:
         for y in (d, _finish(d, "stopped")):
             outcome(y, {k: exp["to"] for k in exp["keys"]})
             remember({}, y)
+        gains.conclude({}, exp, {"state": "same", "why": None}, d["context"])
         gains.after(exp, {"state": "same", "why": None, "confidence": "strong"}, d["reference"])
         return copy.deepcopy(d)
-    except (KeyError, TypeError, IndexError, AttributeError, ValueError):
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError, OverflowError):
         return None

@@ -279,6 +279,11 @@ def its_time_is_looked_at_before_applying():
     y = X.applied(x, 20 * DAY)
     eq([y["state"], y["end"]["why"], X.holds_learning(y), X.outcome(y, LOW)["offers"][0]["do"]], ["ended", "idle", False, "back"], "it's in the file: there's something to go back from")
     eq(X.applied(y, 21 * DAY), y)
+    for end in (X.stop, lambda z: X.tick(z, 20 * DAY), lambda z: X.seen_context(z, G.context(ses(TOP, build="2")[0]), 1)):
+        z = end(x)
+        eq([z["end"]["applied"], X.outcome(z, LOW)["offers"]], [False, []])
+        eq([o["do"] for o in X.outcome(X.applied(z, 20 * DAY), LOW)["offers"]], ["back", "mine"], "it ended while it was being written")
+    eq(X.applied(start(), 1)["state"], "offered")
 
 
 @test
@@ -344,15 +349,16 @@ def damaged_notes_never_hold_learning():
     x = json.loads(json.dumps(X.session(X.applied(X.accept(start(), 0), 0), ses(LOW)[0], 1)))
     assert X.read(x) == x
     nan, inf = float("nan"), float("inf")
-    bad = [{"gone": v} for v in (nan, inf, -1e9, "1", None, True)] + [{"seen": v} for v in (None, "x", nan)] + [{"sides": v} for v in ([None, None], [[1], []], [[]], None)] \
+    bad = [{"gone": v} for v in (nan, inf, 10 ** 400, -1e9, "1", None, True)] + [{"seen": v} for v in (None, "x", nan, 10 ** 400)] + [{"sides": v} for v in ([None, None], [[1], []], [[]], None)] \
         + [{"counted": [[1]]}, {"before": [2]}, {"thrown": None}, {"edited": [1]}, {"paused": "x"}, {"place": 3}, {"whole": 1}, {"moves": []}, {"context": [1]}, {"prints": "ab"}, {"exp": {}},
            {"exp": {**x["exp"], "keys": []}}, {"reference": {}}, {"end": {"why": "x"}}, {"state": "ended"}, {"state": []}]
     done = through(X.applied(through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)[0], 1), ses(LOW, 2), 1, here=True)[0]
     eq([done["end"]["why"], X.read(done)], ["concluded", done])
     for k in ("state", "confidence"):
         eq(X.read({**done, "end": {**done["end"], "result": {n: v for n, v in done["end"]["result"].items() if n != k}}}), None, k)
-    for k in ("dir", "to", "keys"):
-        eq(X.read({**done, "exp": {n: v for n, v in done["exp"].items() if n != k}}), None, k)
+    for k in ("dir", "to", "keys", "key", "config", "from", "reference"):
+        for d in (done, x):
+            eq(X.read({**d, "exp": {n: v for n, v in d["exp"].items() if n != k}}), None, k)
     eq(X.read({**x, "whole": {n: v for n, v in x["whole"].items() if n != "marks"}}), None)
     for b in bad:
         eq(X.read({**x, **b}), None, str(b)[:80])
