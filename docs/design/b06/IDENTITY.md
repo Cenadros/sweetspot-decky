@@ -27,8 +27,10 @@ older versions of SweetSpot ignore them.
 - **Found when it had been open for over 30 s** (the watcher was busy), or when its processes can't be told: `unseen`.
 - **The console was turned off with it open**: another boot, seen from its start: no doubt.
 - Any doubt, and `identity.proving` counts it for nothing. It stays in the history, and today's learning goes on as it does with it.
-- **`generic`**: the row says it, and nothing says which console of all those it was. No mark of this installation is made up here: it'd be something new that
-  tells an installation from another, and has to be decided first. Till then, whoever uses these can't take one for this console's.
+- **The screen can't be told**, at an end or for a moment: the session is recorded with its identity and what was measured, says so (`lost`), and has no sample in
+  `evidence.json`: as before this.
+- **`generic`**: the row says it, and nothing says which console of all those it was. No mark of this installation is made here: it's decided (a random one,
+  local, only to tell references apart) and goes in a PR of its own. Till then, whoever uses these can't take one for this console's.
 - **A controlled trial's session** has `id` and no whole print: its context starts at its window, and the print wasn't read then.
 - **The whole print can't be told** (`why`): a file that can't be read or is over 512 KB (a registry, 4 MB), a setting said in two ways, or more than 100 that matter
   or 3000 of anything ("many": it'd take too much room in the history, or too long). The session is recorded all the same.

@@ -61,6 +61,11 @@ _real = {k: getattr(m, k) for k in ("_up_for", "_whole_now", "_open_session")}
 m.filesafe._owner = lambda: {"boot": BOOT[0], "pid": os.getpid()}
 m._up_for = lambda start: 3.0  # just opened
 m._apu_watts = lambda: 9.0
+# nothing of the machine this runs on: neither its screen nor its charger
+m._screen_now = lambda: "own"
+m._plugged_now = lambda b=None: False
+m._battery = lambda: {"status": "Discharging", "pct": 80, "power_w": None}
+m._apu_temp = m.sensors.gpu_busy = lambda *a, **k: None
 
 
 def test(fn):
@@ -366,6 +371,36 @@ def _env(d):
 
 
 @test
+def a_screen_that_cant_be_told():
+    """The session is still recorded, with its identity and what was measured, and it's proof of nothing: no sample, and it says the screen wasn't known.
+    With the new part taken out, the same."""
+    def one(on):
+        if not on:
+            m._open_session, m._whole_now = (lambda *x: None), (lambda *x: None)
+        a, known, m._screen_now = game(), m._screen_now, lambda: None
+        try:
+            run(play(plugin(), a))
+        finally:
+            m._screen_now, m._open_session, m._whole_now = known, _real["_open_session"], _real["_whole_now"]
+        return a, rows(a)
+    (a, (r,)), (b, (old,)) = one(True), one(False)
+    eq([r["id"]["doubt"], r["ctx0"]["whole"]["why"], r["fps"], r["w"], r["min"]], [None, None, 60, 9.0, 12], "what was seen is kept")
+    eq([r["lost"], r["ctx0"]["where"]["screen"], r["ctx1"]["where"]["screen"], m.evidence.same_config(r)], [["screen"], None, None, None])
+    eq([str(x) in json.loads(m.EVIDENCE.read_text()) for x in (a, b)], [False, False], "no sample is made up")
+    when = lambda x: {k: v for k, v in m.identity.bare(x).items() if k != "at"}  # noqa: E731
+    eq(when(r), when(old))
+    # not known for a moment only, while it was played: the same
+    a, p = game(), plugin()
+
+    def blinks(_):
+        known, m._screen_now = m._screen_now, lambda: None
+        p._sample_power({a})
+        m._screen_now = known
+    run(play(p, a, during=blinks))
+    eq([rows(a)[0]["lost"], str(a) in json.loads(m.EVIDENCE.read_text())], [["screen"], False])
+
+
+@test
 def an_unknown_console_says_nothing_more():
     """generic is the name of every console that isn't known: the session has its name and says it's there, and nothing tells whose it is."""
     detect = m.device.detect
@@ -537,6 +572,81 @@ def everything_else_comes_out_the_same():
     for name, x, y in zip(("returned", "rows", "proofs", "learned", "panel"), new, old):
         eq(x, y, name)
     assert "whole" not in json.dumps(new[4][:2]) and "launch" not in json.dumps(new[4][:2])
+
+
+async def trial_of_two(a):
+    """A controlled trial of two power limits, whole, through the backend: prepared, played, the second limit asked of a made-up Steam and answered, and
+    judged. → the trial as the panel is told it."""
+    p, sent, answered = plugin(), [], set()
+    lo, hi = m.device.detect()["tdp_range"]
+    con = {"game": 15, "on": False}
+    fps = m._game_fps(a, GOAL)
+    m._set_last(a, steam={"fps": fps, "watts": 15}, fps_cap=fps)
+    m._som_get = lambda prop="TdpLimit": {"TdpLimit": con["game"] if con["on"] else hi, "TdpLimitMin": lo, "TdpLimitMax": hi}.get(prop)
+    m._apu_watts = lambda: 11.0 if con["game"] == 15 else 9.5
+    m._panel_active = lambda: False
+    p._power_backend = lambda: "steamos-manager"
+
+    def emit(kind, appid, data):
+        if kind == "steam_trial" and not data.get("drop"):
+            sent.append(data)
+            if con["on"] and p._tr().check(appid, data):
+                con["game"] = data["watts"]
+    p._emit_threadsafe = emit
+    for n in (1, 2):
+        got = await p.trial_prepare(a)
+        assert got["ok"], got
+        p._starts = {a: LAUNCH[a] + n}
+        await p._on_start(a)
+        con["on"], p._running_now, ses = True, {a}, p._sessions[a]
+        for i in range(18 * 6):  # every 10 s of play
+            for k in ("m0", "boot0", "t0"):
+                ses[k] -= 10
+            p._sample_power({a})
+            if i % 6 == 5:
+                await p.add_fps(a, 40.0, 35.0, 8, "gamescope")
+            await asyncio.to_thread(p._trial_tick, {a})
+            if sent and sent[-1]["req"] not in answered:
+                d = sent[-1]
+                answered.add(d["req"])
+                assert await p.steam_trial_written(a, json.dumps({"tid": d["tid"], "req": d["req"], "watts": d["watts"], "before": {"on": 1, "tdp": 15}}))
+        con["on"], p._running_now = False, set()
+        await p._on_exit(a)
+    return (await p.trial_get(a))["trial"]
+
+
+@test
+def a_controlled_trial_from_end_to_end():
+    """Both sessions have their identity and neither has a whole print; and the trial is judged as with the new part taken out."""
+    kept = {k: getattr(m, k) for k in ("_som_get", "_apu_watts", "_panel_active")}
+
+    def one(on):
+        a = game()
+        if not on:
+            m._open_session, m._whole_now = (lambda *x: None), (lambda *x: None)
+        m.time.strftime = lambda f, *x: f"2026-01-03 10:{len(rows(a)):02d}" if f == "%Y-%m-%d %H:%M" and not x else _strftime(f, *x)
+        try:
+            t = run(trial_of_two(a))
+        finally:
+            m.time.strftime = _strftime
+            m._open_session, m._whole_now = _real["_open_session"], _real["_whole_now"]
+            for k, v in kept.items():
+                setattr(m, k, v)
+        return a, t, rows(a)
+    (a, t, new), (b, u, old) = one(True), one(False)
+    eq([[r["trial"]["n"], r["trial"]["ok"]] for r in new], [[1, True], [2, True]], "the two of them, and both valid")
+    eq([t["result"]["comparable"], u["result"]["comparable"]], [True, True])
+    eq([[r["id"]["doubt"], r["id"]["part"], m.identity.whole(r)] for r in new], [[None, 1, True]] * 2)
+    eq(len({r["id"]["sid"] for r in new}), 2)
+    assert not any("whole" in r[k] for r in new for k in ("ctx0", "ctx1")), "its context starts at its window, and the print wasn't read then"
+    assert not any("id" in r for r in old)
+    eq([str(x) in json.loads(m.EVIDENCE.read_text()) for x in (a, b)], [False, False], "a trial's are compared between them, and are no other's proof")
+
+    def same(x, app, tid):
+        x = {k: v for k, v in x.items() if k not in ("created", "expires")}
+        return json.loads(json.dumps(x, default=str).replace(tid, "TRIAL").replace(str(app), "1000000"))
+    eq([same(m.identity.bare(r), a, t["id"]) for r in new], [same(r, b, u["id"]) for r in old])
+    eq(same(t, a, t["id"]), same(u, b, u["id"]))
 
 
 @test
