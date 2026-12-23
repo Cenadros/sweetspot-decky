@@ -37,8 +37,8 @@ def sessions(n=6, **k):
     return out
 
 
-def game(state="applied", reason=None):
-    return {"state": state, "caps": {"graphics": C.cap("ready"), "power": C.cap("external", "panel_owns", None, "panel"), "fps_limit": C.fps_limit(False)}, "measures": C.measures({"fps": True, "gpu": False}), **({"why": reason} if reason else {})}
+def game(state="applied"):
+    return {"state": {"code": state, "tone": "ok"}, "caps": {"graphics": C.cap("ready"), "power": C.cap("external", "panel_owns", None, "panel"), "fps_limit": C.fps_limit(False), "measure": C.measures({"fps": True, "gpu": False})}}
 
 
 def facts(**k):
@@ -98,6 +98,36 @@ def why_sessions_prove_nothing_is_counted_by_its_code():
 
 
 @test
+def the_figures_are_of_what_the_game_drew():
+    for change, why in ((lambda r: r.update(fps=118, low=110, ctx0={**r["ctx0"], "fg": "on"}, ctx1={**r["ctx1"], "fg": "on"}, perf={"state": "unknown", "reasons": ["fg_on"]}), "fg_on"), (lambda r: r.update(mixed=True), "mixed"), (lambda r: r.update(min=1, bat=1), "short"),
+                        (lambda r: r.update(warm=True), "few_samples")):
+        rows = sessions()
+        for r in rows:
+            change(r)
+        d, _ = handed(facts(sessions=rows))
+        eq([d["metrics"][k]["n"] for k in ("fps_of_target_pct", "low_of_target_pct")] + [d["sessions"]["no_proof"][why]], [0, 0, 6], why)
+        eq([d["metrics"]["battery_pct_h"]["n"], d["left_out"]["unknown_codes"], d["sessions"]["verdict_reasons"]["fg_on"]], [0, 0, 6 if why == "fg_on" else 0], why)
+    rows = sessions()
+    for r in rows:
+        r.update(min=20, bat=10)
+    eq(handed(facts(sessions=rows))[0]["metrics"]["battery_pct_h"], {"n": 6, "p25": 30, "p50": 30, "p75": 30}, "10 % in 20 minutes")
+    eq(handed(facts(sessions=[{**r, "apu_n": 3} for r in rows]))[0]["metrics"]["apu_w"]["n"], 0, "with too few readings they're no watts")
+    # one thing that changed, noted at both ends and while it was played, is one
+    odd = [{**r, "varied": ["watts", "steam_watts", "panel"]} for r in rows]
+    eq(handed(facts(sessions=odd))[0]["sessions"]["changed"]["power"], 6)
+    eq(D._codes(["a:1", "a:2", "b"]), ["a", "b"])
+
+
+@test
+def as_main_has_them():
+    """The game's state and its measures in the very shape the plugin makes them."""
+    caps = {"graphics": C.graphics({"found": None}), "power": C.power({"backend": None}, False), "fps_limit": C.fps_limit(True), "measure": C.measures(None)}
+    d, _ = handed(facts(games=[{"state": C.evaluate(caps), "caps": caps}]))
+    eq([sum(d["games"]["states"].values()), d["left_out"]["unknown_codes"]], [1, 0])
+    eq([d["games"]["can"][k]["reason"][why] for k, why in (("power", "no_backend"), ("fps_limit", "shortcut"), ("fps", "no_session_yet"))], [1, 1, 1])
+
+
+@test
 def nothing_private_goes_out():
     """A mark in every place something private may come in: as a value, as a key, as a code, and inside a list."""
     clean = facts()
@@ -107,19 +137,19 @@ def nothing_private_goes_out():
         f.update({what: p, p: what, "steam_id": p, "launch_options": p})
         for g in f["games"]:
             g.update({"name": p, "appid": p, "path": p, p: p})
-            for c in (*g["caps"].values(), *g["measures"].values()):
+            for c in (*(g["caps"][k] for k in C.COMPONENTS), *g["caps"]["measure"].values(), g["state"], g["caps"], g["caps"]["measure"]):
                 c.update({"source": p, "next": p, p: p})
         for r in f["sessions"]:
             r.update({"tool": p, "launch": p, "preset": p, "appid": p, p: p, "trial": {"scene": p}, "ev": {"note": p}, "situ": p})
         d, t = handed(f)
         eq([t, MARK in t], [base, False], f"{what}: where it's of no use it isn't even looked at")
     # and where something of ours should be: left out, counted, and never told what it was
-    spots = [("plugin",), ("device",), ("games", 0, "state"), ("games", 0, "caps", "graphics", "status"), ("games", 0, "caps", "power", "reason"), ("games", 0, "measures", "fps", "reason"), ("sessions", 0, "perf", "state"),
+    spots = [("plugin",), ("device",), ("games", 0, "state"), ("games", 0, "caps", "graphics", "status"), ("games", 0, "caps", "power", "reason"), ("games", 0, "state", "code"), ("games", 0, "caps", "measure", "fps", "reason"), ("sessions", 0, "perf", "state"),
              ("sessions", 0, "perf", "reasons"), ("sessions", 0, "varied"), ("sessions", 0, "at"), ("sessions", 0, "sid"), ("sessions", 0, "build"), ("sessions", 0, "fps"), ("sessions", 0, "target"), ("sessions", 0, "w"), ("sessions", 0, "ctx0"),
-             ("games",), ("sessions",), ("games", 0), ("sessions", 0), ("games", 0, "caps"), ("games", 0, "measures")]
+             ("games",), ("sessions",), ("games", 0), ("sessions", 0), ("games", 0, "caps"), ("games", 0, "caps", "measure")]
     for spot in spots:
         for p in PRIVATE.values():
-            for v in (p, [p], {p: p}, [[p]], {"status": p, "reason": p, "state": p}):
+            for v in (p, [p], {p: p}, [[p]], {"status": p, "reason": p, "state": p, "code": p}):
                 f = copy.deepcopy(clean)
                 x = f
                 for k in spot[:-1]:
@@ -158,6 +188,9 @@ def the_lists_have_the_codes_the_plugin_gives():
     body = src["evidence"][src["evidence"].index("def fps_ok"):src["evidence"].index("def graphics_ok")]
     eq(set(re.findall(r'return False, "([a-z_]+)', body)) - set(D.SESSION_REASONS), set())
     body = src["performance"][src["performance"].index("def judge"):src["performance"].index("def cause")]
+    body += src["evidence"][src["evidence"].index("def generated"):src["evidence"].index("def fps_ok")]
+    eq(set(re.findall(r'"(fg_[a-z]+)"', body)), {"fg_on", "fg_ambiguous"})
+    eq({"fg_on", "fg_ambiguous"} - set(D.VERDICT_REASONS), set(), "evidence.perf_block's, that judge() takes as its own")
     said = set(re.findall(r'append\("([a-z_]+)"\)', body)) | set(re.findall(r'\["([a-z_]+)"\]', body)) - {"low", "at", "source", "fps", "state", "reasons", "poor", "stable"}
     eq(said - set(D.VERDICT_REASONS), set())
     eq(set(D.DEVICES), {*device.KNOWN, "generic"})
@@ -187,6 +220,8 @@ def its_size_has_an_end():
     d, t = handed(many)
     eq([d["games"]["total"], d["sessions"]["total"], d["left_out"]["too_many"]], [D.MAX_ROWS, D.MAX_ROWS, 6000])
     assert len(t) <= size and time.monotonic() - t0 < 20
+    late = [{**r, "sid": f"n{i}", "at": f"2026-01-{1 + i // 1440:02d} {i // 60 % 24:02d}:{i % 60:02d}", "gpu": 10 if i < 1000 else 90} for i, r in enumerate(sessions(1) * 2000)]
+    eq(D.build(facts(sessions=late))["metrics"]["gpu_pct"]["p25"], 90, "the last ones")
     # what's inside each isn't copied however big it is
     fat = facts()
     fat["sessions"][0].update(tool="x" * 10 ** 6, perf={**fat["sessions"][0]["perf"], "reasons": ["median"] * 10 ** 5})
@@ -224,6 +259,18 @@ def damaged_facts_break_nothing():
             x[p[-1]] = v
             d, _ = handed(g)
             assert d["games"]["total"] <= 1 and d["sessions"]["total"] <= 1, (p, v)
+    # what isn't looked at isn't read, however deep or big it is; where it is, it's one damaged
+    deep = 1
+    for _ in range(3000):
+        deep = [deep]
+    for k in ("junk", "tool", "ev"):
+        d, _ = handed(facts(sessions=[{**r, k: deep} for r in sessions()]))
+        eq([d["sessions"]["total"], d["left_out"]["damaged"]], [6, 0], k)
+        d, _ = handed(facts(sessions=[{**r, "ctx0": {**r["ctx0"], k: deep}} for r in sessions()]))
+        eq([d["sessions"]["total"], d["left_out"]["damaged"]], [6, 0], k)
+    for k in ("goal", "trial", "id", "build", "perf", "fps"):
+        d, _ = handed(facts(sessions=[*sessions(), {**sessions(1)[0], "at": "2026-11-01 10:00", k: deep}]))
+        assert d["sessions"]["total"] >= 6, k
     # the good ones are told all the same
     d, _ = handed(facts(sessions=[*sessions(), {"ctx0": "x"}, None, 3, {"varied": -1, "ctx0": {"goal": "x"}, "ctx1": {"goal": "x"}, "min": 30, "fps": 60, "target": 60, "w": 15, "apu_n": 40}]))
     eq([d["metrics"]["fps_of_target_pct"]["n"], d["left_out"]["damaged"]], [6, 3])
@@ -273,7 +320,7 @@ def random_facts_with_marks_never_let_one_out():
             return rnd.choice([rnd.choice(words), rnd.randint(-5, 200), None, rnd.random() * 100])
         if kind < 0.7:
             return [any_(depth + 1) for _ in range(rnd.randint(0, 4))]
-        return {rnd.choice([*words, "state", "caps", "graphics", "status", "reason", "perf", "reasons", "ctx0", "ctx1", "fps", "target", "min", "w", "at", "sid", "measures", "fps_n"]): any_(depth + 1) for _ in range(rnd.randint(0, 6))}
+        return {rnd.choice([*words, "state", "code", "caps", "graphics", "status", "reason", "perf", "reasons", "ctx0", "ctx1", "fps", "target", "min", "w", "at", "sid", "measure", "fps_n"]): any_(depth + 1) for _ in range(rnd.randint(0, 6))}
     for _ in range(1500):
         f = {"plugin": any_(), "device": any_(), "games": [any_() for _ in range(3)], "sessions": [rnd.choice([any_(), {**sessions(1)[0], rnd.choice(["perf", "varied", "goal", "build", "fps"]): any_()}]) for _ in range(6)], MARK: any_()}
         t = handed(f)[1]

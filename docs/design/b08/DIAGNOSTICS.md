@@ -18,6 +18,9 @@ it was.
 | `left_out` | codes nobody knows, damaged, too many, out of range: how many |
 
 - **With fewer than 5 sessions there's no middle value**: it'd be one session's.
+- **The FPS are those the game drew**: not with frame generation, two targets, too short nor cut by its menus (`evidence.fps_ok`). Those are in
+  `no_proof`. The battery's, from 5 minutes up.
+- **Only the fields that are used are looked at**, of each session and of how it was played. The rest isn't even read.
 - **Its size has an end.** Every list is fixed: at its fullest it's under 80 % of the 16 KiB it may take. It looks at the last 1000 games and
   sessions. One that didn't fit wouldn't be handed over, nor cut.
 - **It's checked twice.** `build` only puts in what's ours, and `text` asks `valid` again for exactly this schema before writing it.

@@ -24,7 +24,11 @@ SESSION_REASONS = ("mixed", "short", "few_samples", "no_fps", "no_target", "fg_o
                    "auto_tdp", "auto_unknown", "limit_unknown", "player_changed", "graphics_unknown", "changed", "same_name_two_stories", "in_doubt")
 CHANGES = (*evidence.SAME_KEYS, "unknown")
 # what decided a verdict (performance.judge)
-VERDICT_REASONS = ("median", "readings", "lows", "one_dip", "fps_limit", "lows_unknown", "few_readings", "short_span", "sources_disagree", "no_target", "mixed", "changed")
+VERDICT_REASONS = ("median", "readings", "lows", "one_dip", "fps_limit", "lows_unknown", "few_readings", "short_span", "sources_disagree", "no_target", "mixed", "changed",
+                   "fg_on", "fg_ambiguous")
+# all that's looked at of a session, and of how it was played: the rest isn't even read
+FIELDS = ("id", "sid", *identity.SAID, "gpu", "bat", "v0")
+PLAYED = (*evidence.SAME_KEYS, "fg")
 # each figure: the least and the most it can be, and how finely it's told
 METRICS = {"fps_of_target_pct": (0, 1000, 1), "low_of_target_pct": (0, 1000, 1), "apu_w": (0, 200, 0.5), "temp_c": (0, 150, 1), "gpu_pct": (0, 100, 1), "battery_pct_h": (0, 600, 1), "minutes": (0, 1440, 1)}
 PERCENTILES = {"p25": 0.25, "p50": 0.5, "p75": 0.75}
@@ -83,26 +87,37 @@ def _spread(name: str, values: list) -> dict:
     return out
 
 
+def _short(r: dict) -> dict:
+    """A session with only what's looked at."""
+    out = {k: r[k] for k in FIELDS if k in r}
+    for c in ("ctx0", "ctx1"):
+        if isinstance(out.get(c), dict):
+            out[c] = {k: out[c][k] for k in PLAYED if k in out[c]}
+    return out
+
+
 def _figures(r: dict) -> dict:
-    """A session's own figures, that only come out together with others'."""
+    """A session's own figures, that only come out together with others'. The FPS only if the game drew them, at one target and for long
+    enough (evidence.fps_ok): if not, "no_proof" says why."""
     target, mins = r.get("target"), r.get("min")
-    share = lambda v: 100 * v / target if _num(v) and _num(target) and target > 0 else None  # noqa: E731
+    drawn = evidence.fps_ok(r)[0]
+    share = lambda v: 100 * v / target if drawn and _num(v) and _num(target) and target > 0 else None  # noqa: E731
     return {"fps_of_target_pct": share(r.get("fps")), "low_of_target_pct": share(r.get("low")), "apu_w": r.get("w") if _num(r.get("apu_n")) and r["apu_n"] >= evidence.MIN_APU_SAMPLES else None,
-            "temp_c": r.get("temp"), "gpu_pct": r.get("gpu"), "battery_pct_h": r["bat"] * 60 / mins if _num(r.get("bat")) and _num(mins) and mins > 0 else None, "minutes": mins}
+            "temp_c": r.get("temp"), "gpu_pct": r.get("gpu"), "battery_pct_h": r["bat"] * 60 / mins if _num(r.get("bat")) and _num(mins) and mins >= evidence.MIN_MIN else None, "minutes": mins}
 
 
 def _read(r: dict) -> tuple:
     """(its verdict, why it proves nothing of its FPS or its watts). Raises if it's damaged where it's looked at."""
     v = performance.verdict(r)
     ok, why, _ = evidence.power_ok(r)
-    identity.names(r), hash(tuple(sorted(identity._says(r).items())))
+    identity.sessions([r]), identity._text_of(r)
     return v, None if ok else why
 
 
 def build(facts) -> dict:
     """The diagnosis, from what's given → a document that valid() takes, always. facts: {"plugin": "1.2.3", "device": device.detect()["id"],
-    "games": [{"state": capabilities.STATES, "caps": {"graphics" | "power" | "fps_limit": capabilities.cap()}, "measures":
-    capabilities.measures()}], "sessions": [as main.py notes them, oldest first]}. Whatever else comes with them isn't looked at."""
+    "games": [{"state": capabilities.evaluate(), "caps": {"graphics" | "power" | "fps_limit": capabilities.cap(), "measure":
+    capabilities.measures()}}], as main.py has them, "sessions": [as main.py notes them, oldest first]}. Whatever else comes with them isn't looked at."""
     left = {"unknown_codes": 0, "damaged": 0, "too_many": 0, "out_of_range": 0}
     facts = _dict(facts)
     plugin, dev = facts.get("plugin"), facts.get("device")
@@ -113,21 +128,23 @@ def build(facts) -> dict:
             _left(left, "unknown_codes")
 
     games, states = _rows(facts.get("games"), left), _Tally(capabilities.STATES, left)
-    parts = {**{c: "caps" for c in capabilities.COMPONENTS}, **{m: "measures" for m in capabilities.METRICS}}
+    parts = (*capabilities.COMPONENTS, *capabilities.METRICS)
     can = {k: (_Tally(capabilities.STATUSES, left), _Tally(CAP_REASONS, left)) for k in parts}
     for g in games:
-        states.add(g.get("state"))
-        for k, where in parts.items():
-            c = _dict(_dict(g.get(where)).get(k))
+        states.add(_dict(g.get("state")).get("code"))
+        caps = _dict(g.get("caps"))
+        for k in parts:
+            c = _dict((caps if k in capabilities.COMPONENTS else _dict(caps.get("measure"))).get(k))
             can[k][0].add(c.get("status"))
             can[k][1].add(c.get("reason"))
 
     sound, read = [], []
     for r in _rows(facts.get("sessions"), left):
         try:
+            r = _short(r)
             read.append(_read(r))
             sound.append(r)
-        except (TypeError, ValueError, KeyError, AttributeError, OverflowError, IndexError):
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError, IndexError, RecursionError):
             _left(left, "damaged")
     verdicts, why, whys, changed = _Tally(performance.STATES, left), _Tally(VERDICT_REASONS, left), _Tally(SESSION_REASONS, left), _Tally(CHANGES, left)
     values: dict = {k: [] for k in METRICS}
