@@ -82,7 +82,7 @@ def _way(pair: list | None, goal: str) -> str | None:
 
 
 def _noted(exp: dict, game: dict, ctx: list, rows: list) -> dict | None:
-    return experiment.offer("watched", exp, game["values"], [gains.fingerprint(game["values"]), exp["config"]], game.get("whole"), game.get("files") or {}, ctx, rows)
+    return experiment.offer("watched", exp, game["values"], [gains.fingerprint(game["values"]), exp["config"]], game.get("whole"), game.get("files") or {}, ctx, rows, game.get("mark"))
 
 
 def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
@@ -125,7 +125,7 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
             # it goes on if it was played as it was offered from, and the file is still like that or has the very change it's waiting for
             if on != x["prints"][0] or gains.fingerprint(game["values"]) not in x["prints"]:
                 return experiment.withdraw(x)
-            y = _noted(x["exp"], {"values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows)
+            y = _noted(x["exp"], {"mark": game.get("mark"), "values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows)
             return y if y and len(y["sides"][0]) >= gains.NEED else experiment.withdraw(x)
         x = experiment.accept(x, now)
         if not experiment.may_apply(x, now):
@@ -134,7 +134,7 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
     moved = [k for k in x["exp"]["keys"] if not _same(game["values"].get(k), x["exp"]["to"])]
     if moved:
         return experiment.edited(x, moved)
-    return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now) if news else experiment.session(x, rec, now, since=False)
+    return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now, mark=game.get("mark")) if news else experiment.session(x, rec, now, since=False, mark=game.get("mark"))
 
 
 def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) -> str:
@@ -150,7 +150,7 @@ def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) ->
 
 def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
-    {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "rows": gains.propose()'s, "limits": learn.decide()'s
+    {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what it was raised or lowered to (the limit is the session's), "fixed", "hidden"}.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same

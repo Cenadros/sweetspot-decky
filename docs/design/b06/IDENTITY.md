@@ -29,15 +29,30 @@ older versions of SweetSpot ignore them.
 - Any doubt, and `identity.proving` counts it for nothing. It stays in the history, and today's learning goes on as it does with it.
 - **The screen can't be told**, at an end or for a moment: the session is recorded with its identity and what was measured, says so (`lost`), and has no sample in
   `evidence.json`: as before this.
-- **`generic`**: the row says it, and nothing says which console of all those it was. No mark of this installation is made here: it's decided (a random one,
-  local, only to tell references apart) and goes in a PR of its own. Till then, whoever uses these can't take one for this console's.
+- **`generic`**, the name of every console nobody knows: see below.
 - **A controlled trial's session** has `id` and no whole print: its context starts at its window, and the print wasn't read then.
 - **The whole print can't be told** (`why`): a file that can't be read or is over 512 KB (a registry, 4 MB), a setting said in two ways, or more than 100 that matter
   or 3000 of anything ("many": it'd take too much room in the history, or too long). The session is recorded all the same.
 
+## A console nobody knows
+
+Its sessions all say `generic`, so data brought from another one couldn't be told from its own. **Each installation has a random mark** (`identity.new_mark`), and each session
+its seal (`id.install`: a hash of the mark and the session's own name).
+
+- **Only on `generic`**, made the first time a game opens there. A known console has none: it says which it is.
+- **It says nothing**: it doesn't come from the hardware, the account nor the date. It's in one file (`install_mark`, readable only by its user) with the plugin's working files,
+  not with the settings, so it doesn't go along with a copy of these; nor is it in the copy made before an update, in the log or in what the panel's told. Nothing sends it.
+- **The seal is another in each session**: two of them seen elsewhere don't even say that they're of one installation.
+- **Whose it is** (`identity.ours`): with this installation's mark, its own. **Not** the ones from before there was a mark, another installation's, or this one's if its mark is lost or
+  damaged (another is made): they stay in the history, and are no reference nor candidate. Nothing's migrated nor sealed afterwards.
+- `experiment`, `watching` and `proposals` are given the mark and go by it; without one, no `generic` session counts for them. They're still not connected. `powersearch` and `drain`
+  aren't given it: whoever connects them has to leave out what isn't `ours` first.
+- **Today's decisions go on as they were**: learning, proofs and the panel don't look at it.
+- **What it can't tell**: somebody who copies the plugin's working files too takes the mark with them.
+
 ## What it says of the player
 
-Nothing: `sid` is random; the launch is a hash that no other console nor boot repeats; the marks are ten figures of a hash, with no name, path nor value. They
+Nothing: `sid` is random, and so is the installation's mark, that's in none of them; the launch is a hash that no other console nor boot repeats; the marks are ten figures of a hash, with no name, path nor value. They
 aren't secret, though: who knows a game's settings can try their values, as with today's print. The log goes on without them.
 
 ## What it costs

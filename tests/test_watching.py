@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, identity as I, watching as W  # noqa: E402
-from test_experiment import FILES, saved, ses, whole  # noqa: E402
+from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
 from test_gains import R, ROWS, S, T, TOP  # noqa: E402
 from test_one_session import kept  # noqa: E402
 
@@ -382,6 +382,16 @@ def why_nothing_is_offered():
     eq(two(g={"files": {}}), ["gfx", None, "graphics_unknown"])
     eq(two(g={"fixed": [S]}), ["gfx", R, None], "the player's own isn't moved by either")
     eq(two(g={"hidden": [S, R]}), ["gfx", T, None])
+
+
+@test
+def an_unknown_consoles_by_this_installations_mark():
+    mark = "a" * 32
+    for seal, has, says in ((mark, mark, [S, None]), (mark, None, [None, "reference_short"]), ("b" * 32, mark, [None, "reference_short"]), (None, mark, [None, "reference_short"])):
+        seen = None
+        for i in range(2):
+            seen, r = W.look(seen, at([close(TOP, 97, {})], seal)[0], game(TOP, mark=has), i)
+        eq([r["today"]["kind"], r["offer"] and r["offer"]["key"], r["no_offer"]], ["gfx", *says], f"{seal} {has}: today's goes on as it was")
 
 
 @test

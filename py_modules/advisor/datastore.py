@@ -25,7 +25,7 @@ SNAPSHOTS = "migrations"
 KEEP_SNAPSHOTS = 3
 # Not copied into a snapshot: the graphics backups (copies already), the downloadable settings-location index
 # and older snapshots
-SKIP = {"backups", SNAPSHOTS, "ludusavi.json.gz"}
+SKIP = {"backups", SNAPSHOTS, "ludusavi.json.gz", "install_mark"}  # (the last one: this installation's mark never leaves it)
 
 
 def read_version(settings: Path) -> int | None:

@@ -248,7 +248,7 @@ class _Choice:
                 return None
             p = self.make("test", "gfx", e["key"], e["from"], e["to"], {k: e["to"] for k in e["keys"]}, dir_, exp=e)
             if self.ok(p):
-                x = experiment.offer("proposal", e, self.values, [gains.print_of(self.seen.alike[-1]), next(iter(self.prints_of(e["values"])), None)], self.game.get("whole"), self.game.get("files") or {}, self.ctx, self.seen.alike)
+                x = experiment.offer("proposal", e, self.values, [gains.print_of(self.seen.alike[-1]), next(iter(self.prints_of(e["values"])), None)], self.game.get("whole"), self.game.get("files") or {}, self.ctx, self.seen.alike, self.game.get("mark"))
                 if x and len(x["sides"][0]) >= gains.NEED:
                     return p
                 self.passed.append({"source": "test", "key": e["key"], "dir": dir_, "why": "reference_short" if x else "graphics_unknown"})
@@ -397,7 +397,7 @@ OUT = {"proposal": None, "why": "game_unknown", "said": None, "target": None, "n
 
 def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: dict | None = None, searching: bool = False, asked: dict | None = None) -> dict:
     """The one proposal there'd be now. rows: one game's sessions, oldest first. game: {"goal", "values": {key: value} in the file, "rows":
-    gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
+    gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files", "mark" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
     step_w, fps_lower, floor, last_raised, last_lowered, undo_first, "power": powersearch.search()'s now, "steps": the limits the console takes,
     "context": how it'd be played now (evidence.same_config), or None, "pending": what else Optimize would write, "print": how
     a session would name the graphics in the file now (prints.now), if it isn't gains.fingerprint, and then "prints": {gains.fingerprint of
@@ -430,7 +430,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
         out["edited"] = sorted(mine - set(x["edited"]))
         x = experiment.edited(x, mine)
         open_ = experiment.holds_learning(x)
-    seen = _Seen(rows, now)
+    seen = _Seen([r for r in rows if identity.ours(r, game.get("mark"))], now)
     c = _Choice(seen, game, log, _sound(notes, seen, game), asked, now, apart)
     c.look(rows, now)
     out.update(why=None, said=c.said, target=_target(seen.alike), passed=c.passed)

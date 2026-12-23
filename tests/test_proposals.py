@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P  # noqa: E402
-from test_experiment import FILES, saved, ses, whole  # noqa: E402
+from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
 from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
 from test_watching import close  # noqa: E402
 
@@ -140,6 +140,16 @@ def with_nothing_to_compare_by_it_is_todays():
         o = choose(rows, game(rows, **k))
         eq([says(o), o["proposal"]["test"], o["proposal"]["uncompared"]], [("today", {S: "2"}), None, True], str(k)[:60])
         eq(o["passed"], [{"source": "test", "key": S, "dir": "down", "why": "graphics_unknown"}])
+
+
+@test
+def an_unknown_consoles_by_this_installations_mark():
+    """Nothing's proposed from sessions that aren't known to be this one's."""
+    mark = "a" * 32
+    for seal, has, want in ((mark, mark, ("test", {S: "2"})), (mark, None, None), ("b" * 32, mark, None), (None, mark, None)):
+        rows = at(gpu(), seal)
+        o = choose(rows, game(rows, mark=has))
+        eq([says(o), o["why"]], [want, None if want else "not_enough"], f"{seal} {has}")
 
 
 # ---------------------------------------------------------------- getting it back comes first

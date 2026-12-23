@@ -29,6 +29,10 @@ def eq(a, b, msg=""):
     assert a == b, f"{msg}: {a!r} != {b!r}"
 
 
+def saved(x):
+    return json.loads(json.dumps(x))
+
+
 N = iter(range(10**6))
 
 
@@ -905,6 +909,37 @@ def nothing_it_gives_is_a_write():
     src = (ROOT / "py_modules" / "advisor" / "experiment.py").read_text()
     assert not any(w in src for w in ("open(", "write_text", "import os", "subprocess", "time.time")), "nor does it touch anything, the clock included"
     assert not any("experiment" in p.read_text().replace("experiment.py", "") and "import experiment" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")]), "nobody calls it"
+
+
+def at(rows, seal):
+    """The same sessions on a console nobody knows, of the installation that has that mark (None: from before there was any)."""
+    rows = saved(rows)
+    for r in rows:
+        r["id"] = {"sid": f"{seal and seal[0]}{r['at']}", "launch": None, "part": 1, "doubt": None}
+        if seal:
+            r["id"]["install"] = I.sealed(seal, r["id"]["sid"])
+        for k in ("ctx0", "ctx1"):
+            r[k]["where"]["device"] = "generic"
+    return rows
+
+
+@test
+def on_an_unknown_console_only_this_installations_count():
+    """Its sessions as references and as candidates: another's, or older ones with no seal, are neither."""
+    mark, theirs = "a" * 32, "b" * 32
+    good = at(ses(TOP, 2), mark)
+    ctx = G.context(good[0])
+    e = G.propose(ROWS[:1], TOP, {}, ctx)
+    offer = lambda rows, m_: X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, rows, m_)  # noqa: E731
+    eq([len(offer(good, m_)["sides"][0]) for m_ in (mark, theirs, None)], [2, 0, 0])
+    eq([len(offer(at(ses(TOP, 2), s), mark)["sides"][0]) for s in (theirs, None)], [0, 0])
+    x = X.accept(offer(good, mark), 0)
+    eq(X.read(saved(x)), x, "it can be read back")
+    x["sides"][0][0]["id"].pop("install")
+    eq(X.read(saved(x)), None, "and not with one that says of no installation")
+    for seal, m_, why in ((theirs, mark, "another_install"), (mark, theirs, "another_install"), (mark, None, "another_install"), (None, mark, "another_install"), (mark, mark, None)):
+        y = X.session(X.applied(X.accept(offer(good, mark), 0), 1), at(ses({**TOP, **{k: e["to"] for k in e["keys"]}}, 1), seal)[0], 2, mark=m_)
+        eq([y["thrown"][-1]["why"] if y["thrown"] else None, len(y["sides"][1])], [why, int(why is None)], f"{seal} {m_}")
 
 
 def main():

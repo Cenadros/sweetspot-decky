@@ -400,18 +400,115 @@ def a_screen_that_cant_be_told():
     eq([rows(a)[0]["lost"], str(a) in json.loads(m.EVIDENCE.read_text())], [["screen"], False])
 
 
+class Unknown:
+    """The console is one nobody knows."""
+    def __enter__(self):
+        self.detect = m.device.detect
+        m.device.detect = lambda *x, **k: {**self.detect(*x, **k), "id": "generic"}
+
+    def __exit__(self, *_):
+        m.device.detect = self.detect
+
+
+def forget():
+    """Another installation: with no mark yet."""
+    for f in m.INSTALL_MARK.parent.glob("install_mark*"):
+        f.unlink()
+
+
 @test
-def an_unknown_console_says_nothing_more():
-    """generic is the name of every console that isn't known: the session has its name and says it's there, and nothing tells whose it is."""
-    detect = m.device.detect
-    m.device.detect = lambda *x, **k: {**detect(*x, **k), "id": "generic"}
-    try:
+def an_unknown_consoles_sessions_are_told_by_its_installation():
+    I, a, forget_ = m.identity, game(), forget
+    forget_()
+    with Unknown():
+        run(play(plugin(), a))
+        run(play(plugin(), a))
+        mark = m.INSTALL_MARK.read_text()
+        one, two = rows(a)
+        eq([one["ctx0"]["where"]["device"], sorted(one["id"])], ["generic", ["doubt", "install", "launch", "part", "sid"]])
+        eq([I.is_mark(mark), I.ours(one, mark), I.ours(two, mark), one["id"]["install"] != two["id"]["install"]], [True] * 4)
+        eq(m.INSTALL_MARK.stat().st_mode & 0o777, 0o600)
+        everything = "".join(p.read_text(errors="replace") for d in (m.SESSIONS.parent, m.INSTALL_MARK.parent) for p in d.rglob("*") if p.is_file() and p != m.INSTALL_MARK)
+        assert mark not in everything, "it's only in its own file: neither in the history nor in its samples"
+        eq(samples(a)[0]["id"], one["id"])
+        # its data brought to another installation, or this one's mark lost: they aren't its own, and the next ones are
+        forget_()
+        run(play(plugin(), a))
+        other = m.INSTALL_MARK.read_text()
+        eq([I.ours(r, other) for r in rows(a)], [False, False, True])
+        eq([I.ours(r, None) for r in rows(a)], [False] * 3)
+        # one from before there was any, one that says another's seal as its own, and a damaged one
+        old = {k: v for k, v in one.items() if k != "id"}
+        for r in (old, {**two, "id": {**two["id"], "install": one["id"]["install"]}}, {**one, "id": {**one["id"], "install": None}}, {**one, "id": 3}, {**one, "ctx0": None}):
+            eq(I.ours(r, mark), False)
+        # a reload keeps it: it's still that session
+        a = game()
+        run(play(plugin(), a, end=False))
+        run(play(plugin(fresh=True), a))
+        eq([rows(a)[0]["id"]["doubt"], I.ours(rows(a)[0], other)], ["resumed", True])
+
+
+@test
+def a_known_console_has_no_mark():
+    forget()
+    a = game()
+    run(play(plugin(), a))
+    eq([m.INSTALL_MARK.exists(), "install" in rows(a)[0]["id"], m.identity.ours(rows(a)[0], None)], [False, False, True])
+
+
+@test
+def the_mark_cant_be_kept_or_is_damaged():
+    I = m.identity
+    with Unknown():
+        for text in ("", "x" * 32, "ab" * 17):
+            forget()
+            m.INSTALL_MARK.write_text(text)
+            a = game()
+            run(play(plugin(), a))
+            assert I.ours(rows(a)[0], m.INSTALL_MARK.read_text())
+            eq([p.read_text() for p in m.INSTALL_MARK.parent.glob("install_mark.damaged-*")], [text], "set aside")
+        forget()
+        m.INSTALL_MARK.write_bytes(b"\xff\xfe")
+        assert I.is_mark(m._install_mark())
+        # no room for it: the session is recorded as ever, and claims nothing
+        forget()
+        real = os.link
+
+        def full(*_a, **_k):
+            raise OSError(28, "made up")
+        os.link, a = full, game()
+        try:
+            run(play(plugin(), a))
+        finally:
+            os.link = real
+        eq([len(rows(a)), rows(a)[0]["id"]["doubt"], "install" in rows(a)[0]["id"], list(m.INSTALL_MARK.parent.glob("install_mark*"))], [1, None, False, []])
+        # another backend made it at the same time: that one is
+
+        def first(tmp, to):
+            m.INSTALL_MARK.write_text("a" * 32)
+            return real(tmp, to)
+        os.link = first
+        try:
+            eq(m._install_mark(), "a" * 32)
+        finally:
+            os.link = real
+        eq([p.name for p in m.INSTALL_MARK.parent.glob("install_mark*")], ["install_mark"])
+
+
+@test
+def the_mark_isnt_taken_anywhere():
+    """Neither in the copy made of the data before an update, nor to the panel."""
+    import tarfile
+    forget()
+    with Unknown():
         a = game()
         run(play(plugin(), a))
-    finally:
-        m.device.detect = detect
-    (r,) = rows(a)
-    eq([r["ctx0"]["where"]["device"], sorted(r["id"])], ["generic", ["doubt", "launch", "part", "sid"]])
+        mark = m.INSTALL_MARK.read_text()
+        out = m.datastore.snapshot(m.SESSIONS.parent, m.INSTALL_MARK.parent, "test")
+        with tarfile.open(out) as t:
+            assert not any("install_mark" in n for n in t.getnames()) and any("sessions.json" in n for n in t.getnames())
+        told = json.dumps(run(m.Plugin().get_sessions(a, GOAL, 60)), default=str) + json.dumps(run(m.Plugin().get_game(a)), default=str)
+        assert mark not in told and rows(a)[0]["id"]["install"] not in told
 
 
 @test
