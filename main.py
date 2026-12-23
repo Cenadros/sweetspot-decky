@@ -1639,6 +1639,19 @@ def _is_res_label(label: str) -> bool:
     return label.startswith("Resolución") and not label.startswith("Resolución de")
 
 
+def _is_render_scale(f: dict, label: str) -> bool:
+    """A resolution entry that's a share of it (Unreal's sg.ResolutionQuality, a render scale), not a width, a height nor a flag."""
+    name = re.sub(r"[\s_\-.]", "", autoprofile._base_name(f.get("format") or "", str(f["key"])) or str(f["key"])).lower()
+    return "interna" in label or bool(autoprofile.SCALE_KEY.search(name) or "resolutionquality" in name) and autoprofile.Val(f.get("value")).numeric
+
+
+def _opposite(f: dict, v, g: dict, w) -> bool:
+    """Two switches that say the same with opposite values: DisableBlur=1 and MotionBlur=0."""
+    a, b = optimal._num(v), optimal._num(w)
+    names = [optimal.is_reversed(str(x["key"]).rpartition("/")[2]) for x in (f, g)]
+    return a in (0, 1) and b in (0, 1) and a != b and names[0] != names[1]
+
+
 def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
     """Per setting: current in-game value → profile value (like the GeForce Now view). ai: the keys whose value
     the AI proposed; a row made of them is marked (the player's own captured settings never are)."""
@@ -1658,10 +1671,15 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
             now = None
         label = f.get("setting") or f.get("label") or f["key"]
         if _is_res_label(label):
-            label = "Resolución"
+            # how much of it is drawn is another setting, with its own row: a percentage is no width nor height
+            label = "Resolución interna" if _is_render_scale(f, label) else "Resolución"
+            f = {**f, "label": label}
         groups.setdefault(label, []).append((f, now))
     rows = []
     for label, items in groups.items():
+        # what the game sets by itself isn't written: it says nothing of the row, unless there's nothing else in it
+        theirs = all(f["_gk"] in game_sets for f, _ in items)
+        items = items if theirs else [x for x in items if x[0]["_gk"] not in game_sets]
         if label == "Resolución":
             def wh(vals):
                 nums = [autoprofile.Val(v).num for v in vals]
@@ -1674,14 +1692,15 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
                 """One text for a row of several keys: the value they share, or each one in turn when they aren't the same."""
                 out = []
                 for f, v in vals:
-                    if not any(v is None and w is None or None not in (v, w) and _same_value(v, w) for _, w in out):
+                    if not any(v is None and w is None or None not in (v, w) and (_same_value(v, w) or _opposite(f, v, h, w)) for h, w in out):
                         out.append((f, v))
                 texts = list(dict.fromkeys("—" if v is None else _value_text(f, v) for f, v in out))
                 return " / ".join(texts) if texts != ["—"] else None
             now_t, new_t = said([(f, n) for f, n in items]), said([(f, f["value"]) for f, _ in items])
             changed = any(n is None or not _same(n, f["value"]) for f, n in items)
-        what = {"keys": [f["key"] for f, _ in items], "values": {f["key"]: f["value"] for f, _ in items}}
-        if all(f["_gk"] in game_sets for f, _ in items):
+        # (by file and key: one key may be in two files)
+        what = {"keys": list(dict.fromkeys(f["key"] for f, _ in items)), "values": {} if theirs else {f["_gk"]: f["value"] for f, _ in items}}
+        if theirs:
             rows.append({"label": label, "now": now_t or "—", "new": now_t or "—", "changed": False, "game": True, **what})
             continue
         rows.append({"label": label, "now": now_t or "—", "new": new_t or "—", "changed": changed,
@@ -1691,7 +1710,8 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
     names = ((_read_profile_file(appid) or {}).get("menu_names") or {}) if i18n.get_lang() == "es" else {}
     if names:
         for r in rows:
-            r["label"], r["now"], r["new"] = (names.get(r[k], r[k]) for k in ("label", "now", "new"))
+            r["label"] = names.get(r["label"], r["label"])
+            r["now"], r["new"] = (" / ".join(names.get(x, x) for x in ([r[k]] if r[k] in names else r[k].split(" / "))) for k in ("now", "new"))
     covered = set(groups) | {f.get("label") for f in pr.get("files") or []}
     for label, val in (pr.get("settings") or {}).items():
         if label not in covered and not _is_res_label(label):
@@ -3332,7 +3352,7 @@ def _effective_table(appid: int, goal: str) -> dict:
         put.update(d["keys"])
         kind = next((of[k] for k in d["keys"] if k in of), None)
         rows.append({"key": d["keys"][0], **({"also": d["keys"][1:]} if d["keys"][1:] else {}), "label": d["label"], "category": kind and kind["category"],
-                     "yours_text": d["now"], "optimal_text": d["new"], "ok": not d["changed"], "optimal": d["values"][d["keys"][0]], "values": d["values"],
+                     "yours_text": d["now"], "optimal_text": d["new"], "ok": not d["changed"], "optimal": next(iter(d["values"].values()), None), "values": d["values"],
                      **({"new": True} if d.get("tuned") else {}), **({"game": True} if d.get("game") else {})})
     order = {id(x): i for i, x in enumerate(ref["rows"])}
     rows.sort(key=lambda x: min((order[id(of[k])] for k in (x["key"], *(x.get("also") or [])) if k in of), default=len(order)))

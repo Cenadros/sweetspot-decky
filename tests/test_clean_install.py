@@ -1294,12 +1294,17 @@ def the_optimal_column_is_what_optimize_writes():
     """The column, the preview and the file, for every kind of proposal. [setting, yours, optimal, as it is]"""
     S_, F_, R_, T_ = (f"Video/{k}Quality" for k in ("Shadow", "Foliage", "Reflection", "Texture"))
     for (dev, var), res in R.items():
-        c, tag = res["effective_column"], f"{dev}/{var} "
+        c, tag = dict(res["effective_column"]), f"{dev}/{var} "
+        eq(c.pop("unreal_before"), [None, None, "calidad"], tag + "Unreal: not Quality's while how much is drawn isn't")
+        said = {"100": "100 %", "1920": "1920×1080", "1080": "1920×1080", "false": "No", "False": "No"}
         for n, x in c.items():
+            if n not in ("not_checked", "opposite_switches"):  # what's read back from the file, in the menu's words
+                eq({k: list(dict.fromkeys(said.get(str(v), str(v)) for v in got)) for k, (_, got) in x["promised"].items()},
+                   {k: told.split(" / ") for k, (told, _) in x["promised"].items()}, tag + n + ": what the row promised is what the file has")
             eq(x["same"], [True, True, True], tag + n + ": the column is the preview, and the values that are written; looking changes nothing")
             can = n != "not_checked"
             eq(x["applied"], [can, can], tag + n)
-            eq([x["wrote"], x["left_to_do"]], [n != "the_game_sets_it", 0] if can else [False, None], tag + n + ": written as said, and then nothing is left to do")
+            eq([x["wrote"], x["left_to_do"]], [True, 0] if can else [False, None], tag + n + ": written as said, and then nothing is left to do")
         eq(c["not_checked"]["untouched_file"], True, tag + "what can't be applied isn't")
         eq(c["verified"]["rows"], [[S_, "Ultra", "Alto", False], [F_, "Bajo", "Alto", False]], tag + "the profile's, not the reference's")
         eq([c[n]["rows"][0][1:] for n in ("one_label_two_values", "mirrors_apart")], [["Ultra / Bajo", "Alto / Medio", False], ["Alto / Bajo", "Alto", False]], tag + "one row for two keys says both, when they aren't the same")
@@ -1312,7 +1317,10 @@ def the_optimal_column_is_what_optimize_writes():
            tag + "known, and not written: said apart, and not as something to do")
         for n in ("verified", "edited", "borrowed", "the_game_sets_it"):
             eq(c[n]["reference"], {S_: "1", F_: "1"}, tag + n + ": learning's reference is as it was")
-        eq(len(c["unreal"]["rows"]), 13, tag + "Unreal's")
+        eq([[r[1:] for r in c[n]["rows"]] for n in ("the_game_sets_one_of_two", "two_files", "opposite_switches")],
+           [[["Ultra", "Medio", False]], [["Ultra / Bajo", "Medio / Alto", False]], [["Sí", "No", False]]], tag + "only what's written; each file's; two switches that say one thing")
+        eq([r[1:] for r in c["unreal_share"]["rows"] if "ResolutionQuality" in r[0]], [["25 %", "100 %", False]], tag + "how much is drawn has its own row")
+        eq(len(c["unreal"]["rows"]), 14, tag + "Unreal's")
         eq(c["unreal"]["reference"]["ScalabilityGroups/sg.ReflectionQuality"], "1", tag)
 
 

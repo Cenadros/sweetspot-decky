@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -4583,15 +4584,23 @@ async def effective_column(p, FILES):
         reference = m._optimal_table(i, goal, False)
         t, G = await p.get_optimal(i, goal), await p.get_game(i)
         rows = [d for d in G["diffs"].get(goal) or [] if not d.get("manual")]
-        want = {c["key"]: c["value"] for c in ((G["profile"]["presets"].get(goal) or {}).get("files") or [])}
+        sets = set((m._get_last(i) or {}).get("game_sets") or [])
+        entries = [c for c in ((G["profile"]["presets"].get(goal) or {}).get("files") or []) if m._gkey(c) not in sets]
+        want = {m._gkey(c): c["value"] for c in entries}
         same = [{(x["label"], x["yours_text"], x["optimal_text"], x["ok"]) for x in t["rows"]} == {(d["label"], d["now"], d["new"], not d["changed"]) for d in rows},
                 {k: v for x in t["rows"] for k, v in x["values"].items()} == want, path.read_bytes() == start]
         r = await p.apply_graphics(i, goal, G["proposals"].get(goal))
         text = path.read_text()
-        got = {k: m.GETTERS["ini"](text, k) for k in want}
+        got = {m._gkey(c): m.GETTERS["ini"](m._read_raw(m._expand(c["file"], i)).replace("\r\n", "\n"), c["key"]) for c in entries}
+        # what each row promised, read back from the file and said with the menu's words here, not by whoever made the row
+        told = {x["label"]: x["optimal_text"] for x in t["rows"]}
+        read = {}
+        for c in entries:
+            v = got[m._gkey(c)]
+            read.setdefault(c["label"], []).append((c.get("options") or {}).get(str(v), v))
         after = await p.get_optimal(i, goal)
         out[name] = {"same": same, "applied": [r.get("ok"), t["can_apply"]], "wrote": bool(r.get("ok")) and all(m._same(got[k], v) for k, v in want.items()),
-                     "untouched_file": path.read_bytes() == start, "file": {k: m.GETTERS["ini"](text, k) for k in names} if i == a else None, "left_to_do": after["to_change"] if r.get("ok") else None, "rows": [[x["key"], x["yours_text"], x["optimal_text"], x["ok"]] for x in t["rows"]],
+                     "untouched_file": path.read_bytes() == start, "file": {k: m.GETTERS["ini"](text, k) for k in names} if i == a else None, "promised": {k: [told.get(k), list(dict.fromkeys(v))] for k, v in read.items()}, "shown_after": [[x["label"], x["yours_text"], x["optimal_text"]] for x in after["rows"]], "left_to_do": after["to_change"] if r.get("ok") else None, "rows": [[x["key"], x["yours_text"], x["optimal_text"], x["ok"]] for x in t["rows"]],
                      "not_applied": [x["key"] for x in t["not_applied"]], "unknown": len(t["unknown"]),
                      "reference": {x["key"]: str(x["optimal"]) for x in reference["rows"]}, "counts": [t["known"], t["to_change"], t["total"]]}
     try:
@@ -4633,6 +4642,21 @@ async def effective_column(p, FILES):
         ship(two)
         m._set_last(a, game_sets=[m._gkey(entry(names[1], "2"))])
         await look("the_game_sets_it")
+        reset()
+        ship([entry(names[0], "1", "Sombras"), entry("Video/ShadowQuality2", "1", "Sombras")])
+        m._set_last(a, game_sets=[m._gkey(entry("Video/ShadowQuality2", "1"))])
+        await look("the_game_sets_one_of_two")
+        # one key in two files, each with its own value
+        second = f.with_name("second.ini")
+        second.write_text("[Video]\nShadowQuality=0\n")
+        reset()
+        ship([entry(names[0], "1", "Sombras"), {**entry(names[0], "2", "Sombras"), "file": str(spec["file"]).replace(f.name, second.name)}])
+        await look("two_files")
+        second.unlink()
+        reset(text=body + "DisableBlur=0\nMotionBlur=1\n")
+        yes = {"0": "No", "1": "Sí"}
+        ship([{**entry("Video/MotionBlur", "0", "Desenfoque"), "options": yes}, {**entry("Video/DisableBlur", "1", "Desenfoque"), "options": yes}])
+        await look("opposite_switches")
         # automatic: no profile, words in an INI and a JSON's, and Unreal's groups said twice
         (dir_ / f"{a}.json").unlink()
         reset(text=TEXT)
@@ -4640,6 +4664,15 @@ async def effective_column(p, FILES):
         FILES["Unreal"].write_text(was[FILES["Unreal"]].decode())
         reset(u, None)
         await look("unreal", u)
+        FILES["Unreal"].write_text(was[FILES["Unreal"]].decode() + "sg.ResolutionQuality=25\n")
+        reset(u, None)
+        out["unreal_before"] = [m._optimized_preset(u, g)[0]]
+        r_ = await p.apply_graphics(u, g)
+        text = FILES["Unreal"].read_text()
+        FILES["Unreal"].write_text(re.sub(r"sg\.ResolutionQuality=\d+", "sg.ResolutionQuality=25", text))
+        out["unreal_before"].append(m._optimized_preset(u, g)[0])  # everything as proposed but how much is drawn
+        await look("unreal_share", u)
+        out["unreal_before"].append(m._optimized_preset(u, g)[0])
     finally:
         m.PROFILES_DIR, m._game_running, m._screen_now, m._plugged_now = olds
         shutil.rmtree(dir_)
