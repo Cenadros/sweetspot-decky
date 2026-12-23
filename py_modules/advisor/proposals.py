@@ -35,7 +35,7 @@ def _entry(e) -> dict | None:
     """An answer that can be gone by. Anything else is dropped, by itself."""
     try:
         ok = e["how"] in HOW and e["kind"] in ("gfx", "power") and isinstance(e["key"], str) and e["dir"] in ("up", "down") and isinstance(e["place"], list) \
-            and e["said"] in (*SHORT, ROOM, None) and isinstance(e["at"], list) and len(e["at"]) == 2
+            and e["said"] in (*SHORT, ROOM, None) and isinstance(e["at"], list) and len(e["at"]) == 2 and isinstance(e["at"][0], list)
         return json.loads(json.dumps({k: e[k] for k in ("how", "kind", "key", "from", "to", "dir", "place", "said", "at")})) if ok else None
     except (KeyError, TypeError, ValueError):
         return None
@@ -131,8 +131,8 @@ class _Choice:
         self.values, self.locked = game["values"], {*(game.get("fixed") or ()), *(game.get("hidden") or ())}
         self.limit, self.limits = (game.get("power") or {}).get("limit"), game.get("limits") or {}
         self.log = [e for e in log if e["place"] == seen.where]
-        self.at = [gains.fingerprint(self.values), now[evidence.WATTS] if now else self.limit]  # (as the sessions say it, whoever sets it)
-        self.left = {json.dumps(e["at"]) for e in self.log if e["how"] == "applied"} | seen.been
+        self.at = [list(dict.fromkeys([now[evidence.WATTS + 2], *self.prints_of(self.values)])) if now else [], now[evidence.WATTS] if now else self.limit]  # (as the sessions say it, whoever sets it)
+        self.left = {json.dumps([x, e["at"][1]]) for e in self.log if e["how"] == "applied" for x in e["at"][0]} | seen.been
         self.said, self.none, self.kinds, self.energy = _said(seen.alike, self.limits.get("max_w"))
         self.ctx = gains.context(seen.alike[-1]) if seen.alike else None
         self.passed: list = []  # what was left out, and why: told, so nobody has to guess
@@ -149,14 +149,24 @@ class _Choice:
             same = (e["kind"], e["key"], _norm(e["from"]), e["dir"]) == (p["kind"], p["key"], _norm(p["from"]), p["dir"])
             if same and e["said"] in (p["said"], None) and (e["how"] == "refused" or _norm(e["to"]) == _norm(p["to"]) and not self.returns(p)):
                 return e["how"]  # (turned down, that way is closed whatever its size; tried, only that very step)
-        return "been_there" if not self.returns(p) and self.then(p) in self.left else None
+        if self.returns(p):
+            return None
+        there = self.then(p)
+        return "print_unknown" if not there else "been_there" if there & self.left else None
 
-    def then(self, p: dict) -> str:
-        """The graphics and limit there would be with it."""
-        return json.dumps([gains.fingerprint({**self.values, **p["moves"]}), self.at[1]] if p["kind"] == "gfx" else [self.at[0], p["to"]])
+    def prints_of(self, values: dict) -> list:
+        """The prints those values may go by, the one they'd be written with first: with real ones, what's been worked out of the files (prints.steps); in made-up games, of the values."""
+        mark = gains.fingerprint(values)
+        return list((self.game.get("prints") or {}).get(mark) or []) if self.game.get("print") else [mark]
+
+    def then(self, p: dict) -> set:
+        """The graphics and limit there would be with it, by any of their names. Empty: nobody knows, and then nobody knows either whether it was already there."""
+        if p["kind"] == "power":
+            return {json.dumps([x, p["to"]]) for x in self.at[0]}
+        return {json.dumps([x, self.at[1]]) for x in self.prints_of({**self.values, **p["moves"]})}
 
     def returns(self, p: dict) -> bool:
-        return p["back"] or p["again"] or self.said in SHORT and self.then(p) in self.seen.held
+        return p["back"] or p["again"] or self.said in SHORT and bool(self.then(p) & self.seen.held)
 
     def held(self) -> str | None:
         """Why nothing at all is worked out for now, asked for or not."""
@@ -219,7 +229,7 @@ class _Choice:
                 return None
             p = self.make("test", "gfx", e["key"], e["from"], e["to"], {k: e["to"] for k in e["keys"]}, dir_, exp=e)
             if self.ok(p):
-                x = experiment.offer("proposal", e, self.values, [gains.print_of(self.seen.alike[-1]), e["config"]], self.game.get("whole"), self.game.get("files") or {}, self.ctx, self.seen.alike)
+                x = experiment.offer("proposal", e, self.values, [gains.print_of(self.seen.alike[-1]), next(iter(self.prints_of(e["values"])), None)], self.game.get("whole"), self.game.get("files") or {}, self.ctx, self.seen.alike)
                 if x and len(x["sides"][0]) >= gains.NEED:
                     return p
                 self.passed.append({"source": "test", "key": e["key"], "dir": dir_, "why": "reference_short" if x else "graphics_unknown"})
@@ -371,7 +381,8 @@ def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: di
     gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
     step_w, fps_lower, floor, last_raised, last_lowered, undo_first, "power": powersearch.search()'s now, "steps": the limits the console takes,
     "context": how it'd be played now (evidence.same_config), or None, "pending": what else Optimize would write, "print": how
-    a session would name the graphics in the file now, if it isn't gains.fingerprint}. notes: gains.conclude()'s.
+    a session would name the graphics in the file now (prints.now), if it isn't gains.fingerprint, and then "prints": {gains.fingerprint of
+    the values there'd be: [the prints they may go by]} (prints.steps): one that isn't there isn't offered}. notes: gains.conclude()'s.
     test: block 06's, as noted. searching: the player took a limit of block 07's, and it isn't over. asked: {"kind", "key", "dir"} the player
     asks for by themselves: it's looked at with no regard to what was answered before, and to all the rest.
     → {"proposal": None | {"source": "test" | "limit" | "today", "kind": "gfx" | "power", "key", "from", "to", "dir", "moves": {key: value}, all

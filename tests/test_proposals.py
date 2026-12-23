@@ -321,7 +321,14 @@ def nobody_skips_how_it_is_now():
         return {**r, "ctx0": c, "ctx1": c}
     rows = [by_file(r) for r in gpu()]
     eq(choose(rows, game(rows))["why"], "graphics_differ")
-    eq(says(choose(rows, game(rows, print="by-file")))[1], {S: "2"})
+    there = {G.fingerprint({**TOP, S: "2"}): ["by-file-2"]}
+    eq(says(choose(rows, game(rows, print="by-file", prints=there))), ("test", {S: "2"}))
+    o = choose(rows, game(rows, print="by-file"))
+    eq([o["proposal"], {q["why"] for q in o["passed"]}], [None, {"print_unknown"}], "with nobody knowing how it'd be named, nor is it known whether it was already there")
+    been = [by_file(r) for r in gpu(1, values={**TOP, S: "2"})]
+    been = [{**r, **{k: {**r[k], "gfx": {**r[k]["gfx"], "print": "by-file-2"}} for k in ("ctx0", "ctx1")}} for r in been]
+    o = choose(been + rows, game(rows, print="by-file", prints={**there, G.fingerprint({**TOP, R: "2", R2: "2"}): ["by-file-3"]}))
+    eq([says(o), o["passed"][0]], [("test", {R: "2", R2: "2"}), {"source": "today", "key": S, "dir": "down", "why": "been_there"}], "and its graphics are known by the real print")
     eq(choose(rows, game(rows, print="another"))["why"], "graphics_differ")
 
 

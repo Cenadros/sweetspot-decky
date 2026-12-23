@@ -90,7 +90,7 @@ how the game is, or with something in it that isn't what it should be, nothing's
 |---|---|
 | **Today's step, only offered** | `_learn_from` writes it into what's learned as soon as two sessions agree. It has to wait for `answer()`, or turning it down means nothing |
 | **Today's learning skipping what was answered** | `learn.decide` takes the first of its list. Here it's asked again without the ones left out; by itself it'd go on saying the first one, and "without comparing" would do another thing than what's shown |
-| **One print** | a session's is `_gfx_now`'s (by file, key and value as it's read, of what the priority writes); the one worked out from the values is `gains.fingerprint` (by key and value). In made-up games they're the same. In the plugin, `game["print"]` has to be `_gfx_now`'s of the file as it is, by the same function and over the same keys as the sessions', or all of it is `graphics_differ`. And the one of what'd be reached has to be worked out the same way (`identity.classic`, with the values changed in the entries it reads): without it `been_there` and `held` don't know graphics already played |
+| **One print** | worked out by `prints.py` (below), from the files: `game["print"]` (`now`), `game["prints"]` (`steps`) and `game["context"]` (`context`). Without them it's `graphics_differ` or `print_unknown`, and nothing is offered |
 | **`context`, from the present** | the charger, target, FPS limit, screen and version are only told by it, so nothing here can see that they aren't so any more. It has to be worked out as the game is at the moment, never copied from the last session |
 | With Power Control | its limit is only known with the panel open or as the session closes: asked at another time it's `limit_differs`, or nothing known. It has to be asked then |
 | A session's own name and whole print | step 1 of block 06's INTEGRATION. Till then no test can be offered, and it's all today's |
@@ -101,6 +101,29 @@ how the game is, or with something in it that isn't what it should be, nothing's
 | With a test's change on, or undecided | those sessions aren't at the priority's graphics and teach nothing (`not_at_goal`): the target and its notices are told, and no cause is |
 | The words and where it's shown | block 06's screens, not built |
 
+## The prints of the real files (`prints.py`)
+
+**A pure module too; nothing calls it.** A session's print is `_gfx_now`'s: file, key and the text of each value the priority writes and the game
+doesn't set by itself. It's an identity, not a meaning: `0.50` and `0.5` are one setting and two prints.
+
+- **Its readers and writers are the plugin's own** (`GETTERS`, `SETTERS`), given from outside: how a value is read or written isn't said twice. It's
+  given the texts already read, and where each file really is, for one may go by two names.
+- **The print there'd be** (`after`) is worked out as it'd come to be: all that Optimize would write is written on a copy, in the profile's own
+  form, and read again. Changing only the value in what was read isn't it: writing puts the rest in the profile's form too.
+- **The same graphics may go by several prints**: as the file says them, and as Optimize writes them. `steps` gives them all, the one written first,
+  and the selector takes any for the same place. One noted long ago in a third form isn't known: that change may be offered once more.
+- **Sessions from before stay as they are.** Their print isn't touched nor worked out again, and it's the same function (`identity.classic`).
+- **How it is now is never taken from how it was**: `context` takes what's noted at the moment and `now`'s print, and refuses a session.
+
+There's no print, and it says why, when: a value can't be read; the change is none, or isn't from the value there is; a key isn't written by
+the priority, is the game's, was set by the player or captured; the same key is in another file and it isn't said, or only one of them moves; a mirror is left
+out, or they don't agree; two of its paths may be one file (a linked folder: each would be written from its own copy); Optimize would write something else too; its writer can't, or what it wrote isn't read again.
+
+**To connect it**: `entries` are the priority's as `_load_profile` gives them at that moment, with nothing learned waiting; `places` by `_expand`, and `real` with its links followed;
+`texts` by `_read_raw`, all at one time; `game_sets` from what's noted of the game; `fixed` from the player's own values; `mirrors` from the table's `also`.
+Unreal's second place for its groups (`CustomScalabilityGroupSettings`) has to come as a mirror. What `_apply_tune` undoes for turning on frame generation isn't foretold: `gains.propose` already leaves
+it out. A file that can't be interpreted (`opaque`) has no print there'd be. `experiment.offer` takes the same two prints.
+
 ## For the next blocks to look at
 
 - **A game with no limit of its own**, played with the one in force: today's learning goes on with its graphics. Block 07 doesn't take those
@@ -108,4 +131,7 @@ how the game is, or with something in it that isn't what it should be, nothing's
   graphics is all that's proposed.
 - With the graphics at their lowest, the GPU busy and watts left unused, today's learning goes up a step; block 07 doesn't, for more isn't
   known to help. Here it's block 07's answer: nothing.
-- A pair with one key set by the player: a test isn't offered for half of it, and today's learning does move the other one, as it does now.
+- A pair with one key set by the player: a test isn't offered for half of it, and today's learning does move the other one, as it does now, and `steps`
+  gives its print.
+- **Seen on the way, in the plugin as it is**: with a priority that writes one file by two paths, one of them through a linked folder,
+  `_apply_graphics` works out each path's text apart, and what the first one wrote is undone by the second. No two paths of the bundled profiles end in one file name.
