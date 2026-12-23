@@ -4640,6 +4640,14 @@ async def graphics_flow(p, a, f, spec, files, profile):
         S["by_priority"].append(would())
         reset(fps_target=60, preset=g, steam={"fps": 50}, steam_player={"fps": True})
         S["by_slider"] = would()
+        # in use from before, and only an old session says so: the history lets go of it, and it stays
+        reset(base.replace("ShadowQuality=3", "ShadowQuality=0"), fps_target=60, preset="bateria", gfx_from={"bateria@60": {"from": "bateria", "device": m.device.detect()["id"]}})
+        m.SESSIONS.write_text(json.dumps({str(a): [{"at": "2026-12-01 10:00", "min": 20, "fps": 60, "goal": g, "target": 60, "preset": g}]}))
+        S["by_history"] = [would()]
+        fake_session(p, a, 60, 58, 90, 20)
+        await close(p, a)
+        m.SESSIONS.write_text(json.dumps({str(a): json.loads(m.SESSIONS.read_text())[str(a)][1:]}))
+        S["by_history"].append(would())
         # applied, played, and put back: it's as if it had never been
         reset(fps_target=60)
         await p.apply_graphics(a, g)

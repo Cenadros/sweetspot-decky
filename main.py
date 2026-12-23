@@ -7899,8 +7899,11 @@ class Plugin:
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Trial session {appid}: {e}")
         try:
-            if ((rec.get("ctx0") or {}).get("gfx") or {}).get("at_goal") and _rec_goal(rec) and rec.get("target") == _game_fps(appid, _rec_goal(rec)):
-                _hold_gfx(appid, _rec_goal(rec))  # played with them, put there by whoever: what's learned from it is about these
+            if _rec_goal(rec) and rec.get("target") == _game_fps(appid, _rec_goal(rec)) and (
+                    ((rec.get("ctx0") or {}).get("gfx") or {}).get("at_goal") or _graphics_used(appid, _rec_goal(rec), rec["target"])):
+                # played with them, put there by whoever: what's learned from it is about these. Or in use from before, and only an
+                # old session says so, that the history will let go of
+                _hold_gfx(appid, _rec_goal(rec))
             if _rec_goal(rec):
                 rec["gfx_of"] = _gfx_marks(appid, _rec_goal(rec)).get(rec.get("target")) or _rec_goal(rec)
             _hold_auto(appid, _rec_goal(rec))  # (first: a session at a number of the player's doesn't make it the automatic one)

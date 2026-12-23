@@ -127,7 +127,7 @@ def frames(rows: list) -> dict | None:
         if not named:
             # another setting whose value names it: it's what's picked ("FSR 3 + Frame Generation")
             if (family(ws) or _GENERIC & set(ws)) and any(generates(words(x)) for x in (text, value) if x is not None):
-                said.append((r["key"], True, None, False))
+                said.append((r["key"], True, None, False, False))
             continue
         s, n = _switch(value, text), optimal._num(value)
         which = bool(_WHICH & set(ws)) and not {"enable", "enabled", "use", "active", "toggle"} & set(ws)
@@ -138,13 +138,14 @@ def frames(rows: list) -> dict | None:
                 can.append(r["key"])  # the game has it: not that it's on
             continue
         s = not s if s is not None and optimal.is_reversed(str(r["name"]).rpartition("/")[2]) else s
-        said.append((r["key"], s, family(ws), not which))
+        said.append((r["key"], s, family(ws), not which, "mode" in ws))
     if not said and not can:
         return None
     # its switch off says it for its mode too; one with no family, for all that don't say otherwise themselves. (One of them on is
     # on, though the general one says off: taking it for off would verify what may not be so)
-    off = {f for _, s, f, switch in said if switch and s is False}
-    states = {False if s is None and (f in off or None in off) else s for _, s, f, _ in said}
+    off = {f for _, s, f, switch, _m in said if switch and s is False}
+    none = {f for _, s, f, _w, by_mode in said if by_mode and s is False}  # its mode at none says it for how it would be, of its own only
+    states = {False if s is None and (f in off or None in off or f in none and not by_mode) else s for _, s, f, _w, by_mode in said}
     return {"state": "on" if True in states else "off" if states == {False} else "ambiguous", "keys": [x[0] for x in said] or can}
 
 

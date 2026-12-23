@@ -99,6 +99,9 @@ def generated_frames_are_not_rendered_ones():
     for off, which in ((("EnableDLSSFG", "false"), "DLSSFGMode"), (("FrameGeneration", "Off"), "FrameGenerationMode"), (("FrameGeneration", "0"), "FrameGenerationMode"),
                        (("DLSSFrameGen", "false"), "DLSSFrameGenMode"), (("DLSSG", "Off"), "DLSSGMode")):
         eq([state(off, (which, v)) for v in ("1", "2")], ["off", "off"], f"{off} and {which}: whether, and which")
+    for v in ("Off", "0"):
+        eq([state(("FrameGenerationMode", v), ("FrameGenerationQuality", q)) for q in ("1", "2")], ["off", "off"], f"mode {v}: nothing to have a quality")
+    eq(state(("FrameGenerationMode", "0"), ("DLSSGMode", "2")), "ambiguous")
     eq(state(("DLSSGMode", "0"), ("FSRFrameGenMode", "2")), "ambiguous", "a mode at 0 says nothing of another's")
     eq(state(("FrameGeneration", "Off"), ("DLSSFrameGen", "true")), "on", "they don't agree: nothing is verified on the kinder one")
     eq([state(("FrameGeneration/Enabled", "false"), ("FrameGeneration/Quality", "2")), state(("Shadows/Enabled", "true"))], ["off", None], "what its section says")

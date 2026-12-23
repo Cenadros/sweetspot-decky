@@ -1224,6 +1224,7 @@ def what_was_in_use_stays_with_its_own_graphics():
             eq(s[n], OWN, tag + n)
         eq([s["applied_at_45"], s["waits_other"]], [moved] * 2, tag + "in use at another target isn't at this one")
         eq([s["by_target"], s["by_priority"], s["by_slider"]], [[True, OWN], [True, OWN], OWN], tag + "from before it was noted: there and back, and with Steam's slider moved by the player")
+        eq(s["by_history"], [OWN, OWN], tag + "though the session that said so is gone")
         eq(s["learned"], ["0", "2", "2", "1"], tag + "learned on its own graphics")
         eq(s["captured"], ["3", "3", "3", "0"], tag + "the player's capture")
         eq(s["edited"][0], ["3", *moved[1:]], tag + "the player's edit, over whichever")
