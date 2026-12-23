@@ -1,0 +1,63 @@
+# Block 06, first part · What each graphics setting is worth
+
+**Status: a pure module, `py_modules/advisor/gains.py`. Nothing calls it, shows it nor writes from it.** Simulated games only.
+
+## One change, one question
+
+| | |
+|---|---|
+| Hypothesis | one setting, one step (`propose`), with every key its engine keeps with it. What the player set isn't moved |
+| Reference and candidate | two sessions of each, alike in everything but the graphics: version, console, screen, resolution, charger, priority, target, FPS and power limits, and frame generation not on nor doubtful. Each side is one set of graphics, and not the same: mixed, equal or others than the ones proposed prove nothing. Anything else is `incomparable`; a session that says nothing is left out, and the rest count |
+| Result | FPS, comparable lows, APU watts and temperature: from, to, difference, noise (`compare`) |
+| Conclusion | better, worse, same or unclear; `need_more` asks for a third session of the side that doesn't agree, the reference's too; if it still doesn't, unclear |
+| Confidence | strong only in one same scene the player named, with its resolution known; weak otherwise |
+
+- **Noise** is how far apart two sessions of the same thing were, and never under a floor. Less than that is no change, nor is crossing
+  the target by a few tenths.
+- **The target comes first.** If every session of the candidate holds it less than every one of the reference, nothing else it gives
+  (fewer watts, better lows) is an improvement: it isn't kept nor remembered as one (`target_lost`). If only some do, it's seen again
+  (`target_doubtful`), with nothing else moving too, and if a third doesn't settle it, nobody knows. Smoothness that
+  couldn't be seen isn't the target lost: it's said apart (`smoothness_unknown`), and it's no improvement either.
+- **The power limit doesn't move**: one, known at both ends, and the same. An Auto-TDP, one that waits, one the player moved, one nobody
+  set or one that can't be read may be measured, and proves nothing of the graphics (`power_not_fixed`).
+- **Nothing changed while it was played**, by what was noted at both ends and in between, and not by its verdict, that may have been
+  worked out later (`not_the_same_throughout`). It stays as a measurement.
+- **No session is on both sides**, nor does one name say two things: then nothing is concluded from any of them
+  (`session_on_both_sides`, `identity_conflict`).
+- **One session is one observation**, by its own identity: given twice, or looked at again with something noted on it, it counts once,
+  and concluding from the same ones again isn't another try.
+- **At the FPS limit** the FPS say nothing: watts do, and without them it's unclear. The battery's drain is never watts.
+- **Afterwards** (`after`): keep it, or go back to the reference if it got worse or gave nothing for what it takes from the image.
+  Offered, never done by itself. More image isn't kept either if the target was held
+  and isn't any more. A set of values already seen isn't proposed again, so there's no A → B → A; one that wasn't clear is tried twice.
+
+## What's remembered (`conclude`)
+
+By context: a gain found on one screen, limit or target says nothing of another. Each step of a
+setting, each way, has its own conclusion. What gave the most comes first, as a share of what there was; a step that gave nothing or
+made it worse isn't tried again there, and one that wasn't clear goes behind. **Another version of the game forgets it**: what gave something before is only worth seeing
+first, and it's told as that.
+
+## Choosing among those that hold (`frontier`, `pick`)
+
+Out go the ones another beats in both watts and image. Battery takes the fewest watts, Quality the best image, and Balanced, from the
+most efficient, one with at least a step more of image if it takes up to 5 % more APU watts than that one. **Decided by the
+owner (Dec 23)**: at least one, among those no other beats; and the 5 % is the most in all, never for each step nor added up. Where the
+noise is bigger than that 5 %, nobody can tell, and it stays with the most efficient: with the floor of 0.3 W, that's so under 6 W.
+
+## Hypotheses, for block 09
+
+The floors (FPS 3 %, lows 5 %, watts 3 % or 0.3 W, 2 °C), two sessions and a third, and the 5 % for a step of image.
+
+## What it doesn't move
+
+Every key that would move is looked at by its own name, scale and menu, and if one can't, none does. What the player set, what the
+game's menu hides, textures or their memory upwards, what's never raised or is at its most, a value one of its places doesn't take, a setting of no known kind, one said in two places that don't agree, and anything of frame
+generation.
+
+## Before connecting it
+
+- How it lives with today's learning (`learn.decide`, `_check_session`), that already lowers and raises a setting at a time.
+- Where to keep the notes, and that earlier versions leave them alone.
+- The visual cost is a number of steps on each setting's scale: a step of shadows isn't one of reflections to the eye.
+- What the player sees and accepts: that needs a design.
