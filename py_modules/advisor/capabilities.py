@@ -105,6 +105,34 @@ def _applied(c: dict) -> bool:
     return bool(c and c.get("applied") and not c.get("wait"))
 
 
+INSTALL = ("unsupported", "recommended", "partial", "pending", "applied")
+EVIDENCE = ("unmeasured", "measuring", "verified", "below", "unstable", "unknown")
+
+
+def install(state: dict, counted: int, matched: int) -> str:
+    """How much of the recommendation is in place, apart from whether it's been proven to work (block 02).
+    counted, matched: the parts that can be changed here, and how many hold what's recommended now."""
+    lines = {x["code"]: x for x in state.get("lines") or []}
+    if "not_applied" in lines:
+        return "partial"
+    if not counted:
+        return "unsupported"
+    if "waiting" in lines:
+        return "pending"
+    return "applied" if matched == counted else "partial" if "applied" in lines else "recommended"
+
+
+def evidence(verdict: str | None, lacking: str | None, sessions: int) -> str:
+    """What the sessions played as it's set up now say (performance.goal's answer), in one word."""
+    if verdict:
+        return "verified" if verdict == "meets" else "below"
+    if lacking == "unstable":
+        return "unstable"
+    if lacking in ("power_unknown", "graphics_unknown", "stability_unknown"):
+        return "unknown"
+    return "measuring" if sessions and lacking == "not_enough_sessions" else "unmeasured"
+
+
 def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, improve: bool = False,
              verdict: str | None = None, sessions: int = 0, target: int | None = None) -> dict:
     """The game's state from its three dimensions.
@@ -209,6 +237,7 @@ def evaluate(caps: dict, config: dict | None = None, op: dict | None = None, imp
         lines.append({"code": "not_checked", "sessions": sessions, "fps": target})
 
     return {"code": code, "tone": TONE[code], "actions": actions, "lines": lines,
+            "install": install({"lines": lines}, len(counted), len(matched)),
             "summary": {"can_change": ready, "can_measure": measure_ready, "later": [k for k in COMPONENTS if st[k] == "pending"],
                         "unknown_measure": bool(measure_unknown)}}
 

@@ -151,7 +151,6 @@ export const es = {
   "modal.capture.desc": "Se leerán los ajustes gráficos que tiene ahora el juego y, desde entonces, «Optimizar» los aplicará tal cual en este perfil.",
 
   // Toasts
-  "toast.gfxFailed": "No se pudieron aplicar los gráficos",
   "toast.compat": "Compatibilidad: {tool}",
   "toast.launch.applied": "Opciones de arranque aplicadas",
   "toast.launch.kept": "se conservan {n} tuyas o de otros plugins",
@@ -164,11 +163,6 @@ export const es = {
   "toast.capture.cleared": "Borrados tus ajustes de «{preset}»",
   "toast.learn.found": "Encontrados {n} ajustes gráficos",
   "toast.learn.found.one": "Encontrado {n} ajuste gráfico",
-  "toast.tdp.native": "{what} para {game}: lo aplico mientras juegas y lo devuelvo al cerrar",
-  "toast.tdp.saveFailed": "No se pudo guardar el TDP",
-  "toast.tdp.savedPdc": "{what} guardado en Panel de Control para {game}",
-  "toast.tdp.pdcRejected": "Panel de Control no ha aceptado el cambio",
-  "toast.tdp.pending": "{what}: se guardará en Panel de Control en cuanto abras {game}",
   "toast.tdp.pushed": "{game}: {what} guardado en Panel de Control",
   "toast.research.failed": "No se pudo empezar",
   "toast.research.started": "Investigando {game} ({n} ajustes)… te aviso al terminar.",
@@ -487,6 +481,8 @@ export const es = {
   "caps.result.applied": "{game}: aplicado {parts}.",
   "caps.result.none": "{game}: no se ha aplicado nada ({why}).",
   "caps.result.queued": "{game}: {parts} se aplicarán al cerrar el juego.",
+  "result.changed": "la recomendación ha cambiado mientras la veías: revísala y vuelve a pulsar",
+  "result.unconfirmed": "Sin confirmar todavía: {parts}.",
   "notice.state": "{state}",
   "list.attention": "Requieren atención",
   "list.notChecked": "Sin comprobar",

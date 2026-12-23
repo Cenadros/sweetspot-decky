@@ -368,6 +368,25 @@ def card_folds_only_when_nothing_relevant_is_missing():
     assert not C.folded(caps(gfx={"found": False}))
 
 
+@test
+def in_place_and_proven_are_two_things():
+    """Block 02: how much is applied, whatever the sessions say, and the other way round."""
+    def inst(c, cfg, **kw):
+        return C.evaluate(c, cfg, **kw)["install"]
+    c = caps(seen=SEEN_ALL)
+    eq((inst(c, ALL_MATCH), inst(c, ALL_MATCH, verdict="misses"), inst(c, ALL_MATCH, verdict="meets")), ("applied",) * 3)
+    eq(inst(c, ALL_DIFFER), "recommended")
+    eq(inst(c, {**ALL_MATCH, "power": {"matches": False}, "graphics": {"matches": True, "applied": True}}), "partial")
+    eq(inst(c, {**ALL_MATCH, "graphics": {"matches": False, "wait": "close"}}), "pending")
+    eq(inst(c, ALL_MATCH, op={"power": "rejected"}), "partial", "a failure is never hidden")
+    eq([C.evidence(*x) for x in (("meets", None, 2), ("misses", None, 2), (None, "unstable", 2), (None, "not_enough_sessions", 1),
+                                 (None, "no_session_yet", 0), (None, "no_session_yet", 3), (None, "power_unknown", 3),
+                                 (None, "graphics_unknown", 3), (None, "stability_unknown", 2), (None, None, 0))],
+       ["verified", "below", "unstable", "measuring", "unmeasured", "unmeasured", "unknown", "unknown", "unknown", "unmeasured"])
+    got = {C.evaluate(caps(seen=SEEN_ALL), cfg, op=op)["install"] for cfg in (ALL_MATCH, ALL_DIFFER) for op in ({}, {"power": "x"})}
+    assert got <= set(C.INSTALL), got
+
+
 def run():
     ok = 0
     for f in TESTS:

@@ -968,6 +968,100 @@ def stable_sessions_settle_after_three():
 
 
 @test
+def what_waits_is_written_only_if_it_is_still_what_was_accepted():
+    """Block 02: graphics queued for the close (also after a restart), and limits waiting for the launch, belong to a
+    priority, an FPS target and a proposal. Going back to them before they're written, they stand."""
+    for (dev, var), res in R.items():
+        q, tag = res["block02"], f"{dev}/{var}"
+        for name in ("queue_same", "queue_goal_back"):
+            eq(q[name], {"took": True, "written": True, "left": None, "notices": ["gfx_applied"], "op": {}}, f"{tag} {name}")
+        eq(q["queue_goal"], {"took": True, "written": False, "left": None, "notices": [], "op": {}}, tag + ": another priority")
+        eq(q["queue_override"], {"took": True, "written": False, "left": None, "notices": ["gfx_failed"], "op": {}},
+           tag + ": other values than the ones accepted: said, and nothing left broken")
+        eq((q["queue_restart"]["written"], q["queue_restart"]["left"]), (False, None), tag + ": also when the plugin starts again")
+        eq(q["open"], {"ok": False, "code": "running", "op": {}}, tag)
+        eq(q["proposals"], ["bateria", "calidad", "equilibrado", "rendimiento"], tag)
+        eq(q["seen_changed"], {"ok": False, "code": "proposal_changed", "written": False}, tag)
+        eq(q["panel_wait"], [True, False, True, False], tag + ": Power Control's: same, another priority, back, another target")
+        for name in ("steam_same", "steam_goal_back"):
+            eq((q[name]["sent"], q[name]["saved"], q[name]["cap"]), (["fps", "watts"], 10, 30 if dev == "steam_deck_lcd" else 40), f"{tag} {name}")
+        eq(q["steam_goal"], {"sent": [], "waits": [], "saved": None, "cap": None}, tag + ": the game keeps what it had: nothing")
+        eq(q["twice"], [17, {}, 60, {}], tag + ": what never took effect isn't what there was")
+        eq((q["state_native"], q["state_native_waits"]), ({"held": 17, "waiting": False}, {"held": None, "waiting": True}), tag)
+        eq(q["steam_restore"], {"off": True, "watts": None, "fps": None}, tag + ": a Restore is never out of date")
+
+
+@test
+def graphics_belong_to_the_very_request_until_they_are_written():
+    no, ok = [False, [], None, {}, False], [True, ["gfx_applied"], None, {}, False]
+    for (dev, var), res in R.items():
+        w, tag = res["block02"]["while_waiting"], f"{dev}/{var} "
+        eq(w["queue_target"], {"written": False, "left": None, "notices": [], "op": {}}, tag + "another FPS target before the close")
+        for k, want in (("goal", no), ("target", no), ("cancelled", no), ("back", ok), ("values", [False, ["gfx_failed"], None, {}, False]),
+                        ("again", [True, ["gfx_applied"], None, {}, True]), ("other", ok),
+                        ("again_failed", [True, ["gfx_failed", "gfx_applied"], None, {}, True])):
+            eq(w[k], want, tag + k)
+        eq((w["direct_goal"], w["direct_target"]), ([False, False, "moved_on", {}],) * 2, tag + "direct")
+        eq((w["direct_back"], w["direct_values"]), ([True, True, None, {}], [False, False, "proposal_changed", {}]), tag + "direct")
+        # the same while the copy is made, in its thread: refused, and that copy isn't left behind
+        for k, want in (("goal", []), ("target", []), ("cancel", []), ("values", ["gfx_failed"]), ("direct_goal", False), ("direct_target", False)):
+            eq(w["copy_" + k], [False, want, False], tag + "copy_" + k)
+        for k in ("other", "back"):
+            eq(w["copy_" + k], [True, ["gfx_applied"], True], tag + "copy_" + k)
+        eq(w["order"], ["written", "choice", "calidad", "bateria"], tag + "a choice made during the write comes after it")
+        eq(res["block02"]["tried"], [["open", False], ["open", False], [False, True], ["open", False], [None, True]],
+           tag + "not confirmed: with the game open it's offered again, closed it waits")
+        eq(w["restart_target"], [False, None], tag + "restart")
+        eq(w["queueing"], ["changed", "calidad", None], tag + "the priority chosen while it's queued stays")
+        eq(res["block02"]["queue_end"], [True, False, True, True, None], tag + "the end of one isn't the end of another")
+        eq(res["block02"]["pending_done"], [True, True, False, True, False, True, None], tag + "Power Control's")
+
+
+@test
+def what_waits_for_power_control_is_never_taken_for_empty():
+    for (dev, var), res in R.items():
+        u, tag = res["block02"]["unreadable"], f"{dev}/{var} "
+        for k, e in (("read", "PermissionError"), ("cut", "JSONDecodeError"), ("list", "ValueError")):
+            eq(u[k], {**dict.fromkeys(("entry", "done", "tried", "list"), e), "set": False, "clear": False}, tag + k)
+            eq(u[k + "_kept"], True, tag + k + ": the other games' orders are as they were")
+        eq((u["write"], u["write_kept"]), ({"done": "OSError", "tried": "OSError", "set": False, "clear": False}, True), tag + "a full disk")
+        eq(u["folder"], ["unknown", 18, "OSError", "OSError", None, "OSError", "OSError", False, None, True],
+           tag + "on the disk or not for good: said as it is, until it's known")
+        eq(u["folder_start"], "OSError", tag + "nor is it taken for granted at start")
+        eq(u["steam"], [[10, True, True, 10], [None, True, True, None], [10, True, True, 10]],
+           tag + "Steam's: as ever; without the watts when Power Control has the power; whatever that list says")
+        eq(u["healed"], [False, [True], None], tag + "cut halfway: set aside whole at the next start")
+        eq(u["restart"], [True, None, True], tag + "removed for good, and only this game's")
+
+
+@test
+def what_the_blind_review_of_block_02_found():
+    for (dev, var), res in R.items():
+        q, tag = res["block02"], f"{dev}/{var}"
+        eq(q["kept"], [True, False, False, False, None, []], tag + ": 1, what the panel kept is asked about before it's written")
+        eq(q["shared"], [True, {"fps_limit": "open", "power": "open"}, ["fps", "watts"]], tag + ": 2, the same values for both priorities")
+        eq((q["removal"][0], q["removal"][1], q["removal"][2]), ({"off": True}, {"off": True}, None), tag + ": 4, the Restore stands")
+        eq(q["stale_queue"], [False, "close", True, None, True], tag + ": 5")
+        eq(q["stale_accepted"], True, tag + ": 5, accepted again")
+        eq(q["unreal"], [True, True, True, True], tag + ": 6, its window isn't the recommendation; a setting is")
+        eq(q["late"], [False, False, False, None, None, True], tag + ": 7, and a removal is never late")
+        eq(q["clamped"], [25, False, False, True], tag + ": 8")
+        eq(q["clamped_state"], [[25, {"current": 25, "matches": False, "applied": False}, True, None],
+                                [25, {"current": 30, "matches": True, "applied": True}, False, {}]],
+           tag + ": 25 of 30 W isn't what's recommended, and is offered again; whole, the failure is over")
+        back = {"fps": 0, "refresh": 60} if dev == "steam_deck_lcd" else {"fps": 0}
+        eq(q["removal_screen"], [back, back], tag + ": the screen's refresh rate goes back with the limit")
+        eq((q["restart_same"], q["restart_other"]), ([True, None], [False, None]), tag + ": 10")
+
+
+@test
+def learning_starts_from_what_is_applied_not_from_what_was_asked():
+    for (dev, var), res in R.items():
+        q, tag = res["block02"]["learn"], f"{dev}/{var}"
+        eq(q, {"asked": {}, "applied": "bateria", "verdict": None, "proof": "unmeasured"}, tag)
+
+
+@test
 def spare_room_is_only_spent_while_the_target_holds():
     """Block 01 end to end: two stable sessions with room offer fewer watts; applied, two that don't quite hold bring the
     limit back, and that saving isn't offered again; not applied yet, one that doesn't hold withdraws it."""

@@ -83,6 +83,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - SweetSpot no longer blames the processor for a missed target: when it can't tell the cause, it says so.
 - The first minutes of a session (menus and loading), the moment after waking the console and sessions where a limit
   changed no longer count when judging how a game runs. A session that ends too soon stays in the history only.
+- Optimize says "applied" for the power limit only after checking it's really there. Until then it says it's waiting for
+  confirmation.
+- If you change the priority, the FPS target or a setting after pressing Optimize, what was still waiting for the game to
+  open or close is no longer written. If you go back before then, it is.
+- If something fails halfway, SweetSpot still tells you what was applied, what wasn't and what waits. Two quick presses
+  count as one.
 
 ### Novedades
 
@@ -162,6 +168,12 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Los primeros minutos de una partida (menús y carga), el momento tras despertar la consola y las partidas en que
   cambió un límite ya no cuentan para juzgar cómo va un juego. Una partida que acaba demasiado pronto queda solo en el
   historial.
+- Optimizar dice que el límite de potencia está aplicado solo tras comprobar que lo está. Hasta entonces dice que espera
+  confirmación.
+- Si cambias la prioridad, el objetivo de FPS o un ajuste después de pulsar Optimizar, lo que aún esperaba a que se
+  abriera o cerrara el juego ya no se escribe. Si vuelves atrás antes, sí.
+- Si algo falla a medias, SweetSpot te dice igualmente qué se aplicó, qué no y qué espera. Dos pulsaciones seguidas
+  cuentan como una.
 
 ## [0.1.6] - 2026-12-20
 

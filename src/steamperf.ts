@@ -28,6 +28,8 @@ const STEAM_UI = 769; // current_game_id with no game on screen
 type Want = { watts?: number; fps?: number; refresh?: number; off?: boolean; enable?: boolean; req?: number };
 
 const steamWritten = callable<[appid: number, data: string], boolean>("steam_written");
+/** Right before writing: does this very request still stand? The player may have changed their mind since it was handed over. */
+const steamPerfCheck = callable<[appid: number, data: string], boolean>("steam_perf_check");
 const steamTrialWritten = callable<[appid: number, data: string], boolean>("steam_trial_written");
 const steamTrialCheck = callable<[appid: number, data: string], boolean>("steam_trial_check");
 
@@ -61,6 +63,8 @@ const trials = trialQueue({
 
 const settings = new Map<number, number>();
 const wanted = new Map<number, Want>();
+let stands: Want | null = null; // the request the backend has just said still stands, with this game on screen
+let asking: Want | null = null;
 let current = 0; // the game whose profile Steam has loaded (0: none)
 let loading = false; // Steam said which game is on screen but hasn't sent its settings yet
 let loadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -142,11 +146,17 @@ function flush() {
     flushTrial();
     return;
   }
+  if (w.req != null && stands !== w) {
+    // asked now, with the game's profile loaded: never written on the strength of what was wanted when it was handed over
+    void check(appid, w);
+    return;
+  }
   if (w.enable && enabled !== appid) {
     // Turning it on makes Steam load the game's own profile (new: a copy of the shared one) a moment later;
     // written before that, our values would land in the shared one. Wait for those settings.
     perGameProfile(appid, true);
     enabled = appid;
+    stands = null; // asked again after the wait
     wait(5000);
     return;
   }
@@ -160,6 +170,27 @@ function flush() {
     steamWritten(appid, JSON.stringify(failed)).catch(() => {});
   }
   flushTrial();
+}
+
+async function check(appid: number, w: Want) {
+  if (asking === w) return;
+  asking = w;
+  let ok: boolean | null;
+  try {
+    ok = (await steamPerfCheck(appid, JSON.stringify(w))) === true;
+  } catch {
+    ok = null; // it can't say: not written; it stays for the next time the game comes on screen, or the next request
+  }
+  if (asking === w) asking = null;
+  if (wanted.get(appid) !== w) {
+    flush(); // replaced or dropped while asking
+    return;
+  }
+  if (ok === null) return;
+  if (current !== appid || loading) return; // left the screen, or loading again: asked again then
+  if (ok) stands = w;
+  else wanted.delete(appid);
+  flush();
 }
 
 function flushTrial() {
@@ -250,6 +281,7 @@ function onPerfState(buf: ArrayBuffer) {
   const game = g > 0 && g !== STEAM_UI ? g : 0;
   if (game === current) return;
   current = game;
+  stands = null;
   ours = new Map();
   enabled = 0;
   trialEnabled = 0;

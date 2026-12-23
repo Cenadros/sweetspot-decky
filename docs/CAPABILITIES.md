@@ -112,6 +112,66 @@ Per component SweetSpot can change (graphics, power limit, FPS limit):
 - **Measured and estimated stay apart.** APU power (W) and battery drain (%/h) are measured, separately and never
   mixed; battery life in hours is an extrapolation and is always labelled *estimated*.
 
+## Applying (block 02)
+
+Optimize runs part by part (`src/optimize.ts`), each with its own result:
+
+| Result | Means |
+|---|---|
+| `applied` | written, and read back with the value asked: graphics by the backend's transaction, the FPS limit by Steam's answer to that very request, the power limit by who holds it (Power Control's profile of the game, Steam's answer, SweetSpot's helper) |
+| `pending` | accepted, not written yet: `open` (the game's launch), `close` (its close), `confirm` (sent, and nobody has said it's there after 8 s) |
+| `unchanged` · `unsupported` | nothing to change; it can't be changed here |
+| `failed` | refused, an error, another value in force after 8 s, or out of date, with why |
+
+- **Sent isn't applied.** A power limit taken without an error is `pending` until it's read back; so is an Auto-TDP until
+  its target is.
+- **One part failing never hides the rest**, and nothing else is touched to make up for it. An exception in one is that
+  part's failure. Pressing again tries only what's left: the backend offers only what still differs.
+- **An order belongs to a game, a priority, an FPS target and a proposal.** The panel sends back the fingerprint of the
+  graphics it showed (`proposals`); if they'd be others now, nothing is written, limits included, and it says so.
+- **What waits is checked again when it's written**, also after the plugin starts again:
+  - *Graphics for the close*: only if the priority, the FPS target and the values are still
+    the same (what an Unreal goal takes from
+    the game's own window and resolution doesn't count: the game may rewrite it as it closes). Once they aren't, they no
+    longer count as waiting and today's are offered. It's looked at before waiting for the game to be fully closed, after,
+    and once its copy is made, with the player's choices held still until the files are written; writing with the game closed does the same. Each request has its own identity
+    (`gfx_req`): one that ends never removes another queued since, not even for the same priority.
+  - *Limits for the launch* (Steam's, the helper's or Power Control's): only if the priority and FPS target are still
+    theirs, or if the value is the one recommended now anyway. The panel keeps what it was handed until the game is on
+    screen, so it asks (`steam_perf_check`) right before writing in Steam's profile.
+  - Going back before then, they stand. Otherwise the game keeps what it had; if a Restore was waiting when they were
+    accepted, that Restore. A removal never goes out of date. Orders from before this block carry no note, and are
+    written as before.
+- **What waited for Power Control ends when it's read holding it**, not when it took the order. Unconfirmed or not taken, it
+  stays for the next launch and it says so, once; with the game open the power limit is offered again (`tried`). It's removed only if it's still that very request (`tdp_pending_done`, compared
+  whole). Without Power Control it stays too: it's never written as SweetSpot's own limit instead.
+- **A limit written at once retires the one that waited before it's sent**, on the disk (flushed, its folder too), so
+  no restart or power cut brings it back. Only the one seen at the press is retired: if that look fails, one found later may
+  be newer, so nothing is removed. If it can't be known what waited, or that it's gone for good, the new one isn't sent and
+  it says "not applied". One accepted after the
+  button was pressed is a later one: it's kept. Refused afterwards, the old one doesn't come back.
+- **With Power Control there, the power is its**: a limit of SweetSpot's own that waited for Steam's profile from before isn't
+  handed over (the FPS limit is).
+- **A list that can't be read isn't an empty one**: nothing is written over it, so no other game loses its order. One an
+  earlier version left cut halfway is set aside whole (`pdc_pending.json.damaged-…`) at the next start.
+- **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
+  otherwise. Before each one, Panel must still have that game as its active one, and whoever asked still have their turn.
+- **Power writes go one at a time, and a turn that's over is over**: after 15 s it can't send anything, whatever it was
+  waiting for answers later. If something was already sent and not answered, nobody can say it was cancelled: it's "not
+  confirmed yet", and the next write waits for that answer, never alongside. Nobody waits for ever: a write that can't
+  get its turn in 15 s isn't sent, and says "not applied". If the answer never comes (the other plugin was reloaded
+  halfway), that lasts until SweetSpot's panel is loaded again.
+- **Each order says what it's for**, and is refused if the player has moved on by the time it arrives: confirming one part
+  can take seconds.
+- A limit the console doesn't take whole (25 of 30 W, unplugged) isn't waiting: it's in force as written, and not applied
+  as asked.
+- One operation at a time for each game, whatever is pressed. While a new FPS target is being saved, Optimize waits:
+  what's on screen isn't for it yet.
+- `state.install` says how much is in place (`unsupported`, `recommended`, `partial`, `pending`, `applied`) and
+  `perf.proof` whether it's been proven (`unmeasured`, `measuring`, `verified`, `below`, `unstable`, `unknown`). They're
+  apart: something applied may not be proven, and an improvement may be on offer for what's verified. No screen shows
+  them yet as such (docs/design/b02).
+
 ## The game's state
 
 The state combines the three dimensions. **When several apply, the first row that holds wins**; the others still show

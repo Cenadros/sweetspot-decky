@@ -38,12 +38,14 @@ import {
   pdcTdp,
   pdcWriteAuto,
   pdcWriteTdp,
+  nativeWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { LabResult, readFps } from "./lab";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
-import { applyFpsCap, FpsOutcome, fpsRecord } from "./fpscap";
+import { applyFpsCap, FpsOutcome } from "./fpscap";
+import * as O from "./optimize";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
@@ -132,6 +134,8 @@ interface GameInfo {
   eval?: Eval | null; // what SweetSpot can do here and the game's state, decided by the backend
   goal?: string;
   gfx_pending?: string | null;
+  gfx_stale?: boolean; // what waits for the close isn't what would be written now: it won't be, and today's is offered
+  proposals?: Record<string, string>; // what Optimize would write for each goal, by fingerprint: sent back with the order
   profile: Profile | null;
   protondb: { tier?: string; trendingTier?: string; total?: number; confidence?: string } | null;
   backups: Backup[];
@@ -165,7 +169,7 @@ interface GameInfo {
 const getGame = callable<[appid: number, fresh?: boolean], GameInfo>("get_game");
 const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
-const setFpsCap = callable<[appid: number, fps: number | null], boolean>("set_fps_cap");
+const setFpsCap = callable<[appid: number, fps: number | null, asked?: O.Asked | null], boolean>("set_fps_cap");
 type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
 const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
@@ -180,7 +184,7 @@ const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_g
 const setFpsTarget = callable<[appid: number, fps: number | null], boolean>("set_fps_target");
 const dismissLive = callable<[appid: number], boolean>("dismiss_live");
 // Optimize with the game open: graphics are written by the backend as soon as it has fully closed
-const queueGraphics = callable<[appid: number, preset: string | null], boolean>("queue_graphics");
+const queueGraphics = callable<[appid: number, preset: string | null, seen?: string | null, asked?: O.Asked], boolean | "changed">("queue_graphics");
 // Decimals in the UI locale
 const dec = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString(locale, { maximumFractionDigits: 1 }));
 // Number as-is, with a decimal comma in Spanish
@@ -191,7 +195,7 @@ const GOALS: PresetKey[] = ["bateria", "equilibrado", "calidad"];
 /** Each priority's Automatic FPS, from one ladder for every device: under 90 Hz 30 · 40 · 40, faster screens 40 · 60 · 60. */
 const goalFps = (k: PresetKey, dev: Device | null) =>
   (dev?.max_hz ?? 60) < 90 ? (k === "bateria" ? 30 : 40) : k === "bateria" ? 40 : 60;
-const applyGraphics = callable<[appid: number, preset: string], { ok: boolean; error?: string; files?: number }>(
+const applyGraphics = callable<[appid: number, preset: string, seen?: string | null, asked?: O.Asked], { ok: boolean; code?: string; error?: string; files?: number }>(
   "apply_graphics"
 );
 const restoreLast = callable<[appid: number], { ok: boolean; error?: string }>("restore_last");
@@ -287,11 +291,15 @@ function fmtHours(h: number): string {
   return hh ? `${hh} h${mm ? ` ${mm} min` : ""}` : `${mm} min`;
 }
 
-type TdpPending = { key: string; watts: number; fps?: number | null };
+type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean };
 const getTdpPending = callable<[], Record<string, TdpPending>>("get_tdp_pending");
-const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null], any>(
+const setTdpPending = callable<[appid: number, key: string | null, watts: number | null, fps?: number | null, asked?: O.Asked], any>(
   "set_tdp_pending"
 );
+/** What waits for Power Control for a game, whatever it was accepted for; and its end, only if it's still that very one. */
+const tdpPendingEntry = callable<[appid: number], O.Waiting | null>("tdp_pending_entry");
+const tdpPendingTried = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_tried");
+const tdpPendingDone = callable<[appid: number, entry: O.Waiting], boolean>("tdp_pending_done");
 const hasLaunchOriginal = callable<[appid: number], boolean>("has_launch_original");
 const listCustomTools = callable<[], string[]>("list_custom_tools");
 const capturePreset = callable<[appid: number, preset: string], { ok: boolean; error?: string; count?: number }>(
@@ -321,6 +329,11 @@ const setOverride = callable<[appid: number, preset: string, key: string, value:
 const clearOverrides = callable<[appid: number, preset: string], { ok: boolean }>("clear_overrides");
 const forgetDetection = callable<[appid: number], { ok: boolean }>("forget_detection");
 const clearCapture = callable<[appid: number, preset: string], { ok: boolean }>("clear_capture");
+
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** What's on screen right now, for an operation that began earlier (its own values are the ones it was pressed with). */
+const onScreen: { appid: number | null; preset: string; fps: number | null; draft: boolean } = { appid: null, preset: "", fps: null, draft: false };
+const oneAtATime = O.once(); // Optimize, Restore and "Lower to N FPS" of a game, never two at once
 
 // ------------------------------------------------------------ Steam (internal)
 
@@ -425,6 +438,7 @@ function Content() {
   const [launchSaved, setLaunchSaved] = useState(false);
   const [presetIdx, setPresetIdx] = useState(1);
   const [busy, setBusy] = useState(false);
+  const working = busy || (!!appid && oneAtATime.busy(appid)); // also one started before the panel was drawn again
   const [nUnknown, setNUnknown] = useState(0);
   // The panel's state, sent to the backend for the library label, the game list and the launch notice
   const panelSent = useRef("");
@@ -604,7 +618,8 @@ function Content() {
   // The game's FPS target: the player's number, or with Automatic FPS the priority's
   const fpsUser: number | null = (info as any).fps_target ?? null;
   const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
-  const recFps: number | null = fpsFor(preset);
+  const recFps = O.fpsTarget(fpsUser, dev ? goalFps(preset, dev) : null, preset, ev && { goal: (ev as any).goal, fps: (ev as any).config?.fps_limit?.recommended });
+  Object.assign(onScreen, { appid, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
   const recIsCustom = rec && !rec.startsWith("proton_") && !OFFICIAL_TOOL_NAMES[rec];
@@ -641,7 +656,7 @@ function Content() {
   const tdpOk =
     !pdc ||
     !recTdp ||
-    (pdcPending
+    (pdcPending && !(pdcPending.tried && pdc.running) // tried with the game open: what's in force counts
       ? pdcPending.watts === recTdp && (useAuto ? pdcPending.fps === recFps : !pdcPending.fps)
       : pdc.own && (useAuto ? pdc.auto && pdc.targetFps === recFps : !pdc.auto && pdc.watts === recTdp));
   const tdpTodo = !!pdc && pdc.writable && !!recTdp && !tdpOk && (!useAuto || !!recFps);
@@ -654,13 +669,16 @@ function Content() {
   const capOk = !!(info as any)?.fps_cap?.available;
   // Accepted is not applied: the outcome says whether Steam confirmed this value, will write it when the game opens,
   // hasn't confirmed it yet with the game open, or refused (src/fpscap.ts)
-  const doFpsCap = async (fps: number | null): Promise<FpsOutcome> => {
+  const autoNow = pdc?.own && pdc.auto ? pdc.targetFps : null;
+  /** Power Control's Auto-TDP target once the power part is done: the new one if it went through, else what it had. */
+  const autoTarget = (pw: O.Result | undefined, asked: number | null) =>
+    pw && (pw.state === "applied" || pw.state === "pending") ? asked : autoNow;
+  const doFpsCap = async (fps: number | null, asked: O.Asked | null = null, pt: number | null = autoNow): Promise<FpsOutcome> => {
     if (!capOk) return "failed";
     // With Panel's Auto-TDP, never limit below its target: Panel would raise the watts needlessly
-    const pt = pdc?.own && pdc.auto ? pdc.targetFps : null;
     const want = fps != null && pt && fps < pt ? pt : fps;
     return applyFpsCap({
-      setFpsCap,
+      setFpsCap: (id, f) => setFpsCap(id, f, asked),
       readConfig: async (id) => ((await gameStatus(id)).eval?.config as any)?.fps_limit,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     }, appid, want, !!info.running);
@@ -668,71 +686,81 @@ function Content() {
   // Optimize: graphics (now if the game is closed, at its close if it's open), power limit and FPS limit, at once.
   // apply_graphics keeps a copy of the game's settings first.
   // Only what the backend says can run now; the result names what was applied, what waits for the close and what failed
-  const doOptimize = async () => {
+  // Power: written, then read back; saved for the launch when the game isn't open (src/optimize.ts)
+  // still: the game's page may have changed (the order is still for its own game), but not its priority or FPS target
+  const still = (goal: PresetKey, fps: number | null) => () =>
+    onScreen.appid !== appid || (onScreen.preset === goal && onScreen.fps === fps && !onScreen.draft);
+  const powerDeps = (asked: O.Asked, on: () => boolean): O.PowerDeps => {
+    let native = false; // whose it was written to: read back from the same, never from whoever is there afterwards
+    return {
+    write: async (id, w, fps) => {
+      const now = await O.within(pdcTdp(id), null); // as it is now: the game may have opened or closed since the panel looked
+      if (!now) return false;
+      native = !!now.native;
+      if (!now.running && !now.native) {
+        const kept = await O.within(setTdpPending(id, now.key, w, fps, asked), "unknown" as const);
+        return kept === "unknown" ? "unknown" : kept === false ? false : "later";
+      }
+      const took = await O.writeNow({ entry: tdpPendingEntry, done: tdpPendingDone }, id, async (turn) => {
+        // its turn may have taken a while to come: what the player left since isn't written
+        const live = () => turn() && on();
+        if (!live()) return false;
+        return native ? !fps && (await nativeWriteTdp(id, w, asked)) : fps ? await pdcWriteAuto(now.key, fps, w, live) : await pdcWriteTdp(now.key, w, live);
+      });
+      if (took !== true) return took;
+      return now.native && !now.running ? "later" : true; // SweetSpot's own limit with the game closed is only saved
+    },
+    read: async (id) => {
+      const now = await pdcTdp(id);
+      if (!now || !!now.native !== native) return null;
+      if (now.native) return { watts: now.held ?? null, fps: null, waiting: !!now.waiting };
+      return now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
+    },
+    sleep: pause,
+    };
+  };
+  const sayResult = (rs: O.Result[], game: string) => {
+    const said = O.say(rs).map((s) =>
+      t(s.key as any, { game, parts: partList(s.parts), why: s.why === "result.changed" ? t("result.changed") : s.why || partList(s.parts) }) +
+      (s.why === "result.changed" && s.key !== "caps.result.none" ? ` ${cap1(t("result.changed"))}.` : ""));
+    if (said.length) toaster.toast({ title: "SweetSpot", body: said.join(" ") });
+  };
+  // Optimize: graphics (now if the game is closed, at its close if it's open), power limit and FPS limit, at once.
+  // apply_graphics keeps a copy of the game's settings first.
+  // Only what the backend says can run now; the result names what was applied, what waits and what failed
+  const doOptimize = () => oneAtATime(appid, async () => {
+    if (fpsDraft !== undefined) return; // a new FPS target is being saved: what's on screen isn't for it yet
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
-        ...(capTodo ? ["fps_limit"] : [])] as string[]);
-    // waits: at the close; atOpen: at the launch; steam: open, Steam hasn't confirmed it yet
-    const ok: string[] = [], bad: string[] = [], waits: string[] = [], atOpen: string[] = [], steam: string[] = [];
-    let why = "";
+        ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
+    const asked: O.Asked = { goal: preset, target: recFps };
     try {
-      await setGameGoal(appid, preset).catch(() => {});
-      if (parts.includes("graphics") && info.can_apply_graphics && nChanged > 0) {
-        if (info.running) {
-          if (await queueGraphics(appid, preset).catch(() => false)) waits.push("graphics");
-          else {
-            bad.push("graphics"); // stays as an incomplete application until applied
-            await recordApply(appid, { graphics: { ok: false, reason: "queue_failed" } }).catch(() => {});
-          }
-        }
-        else {
-          const r = await applyGraphics(appid, preset).catch((e) => ({ ok: false, error: String(e) }));
-          if (r.ok) ok.push("graphics");
-          else {
-            bad.push("graphics");
-            why = r.error ?? t("toast.gfxFailed");
-          }
-        }
-      }
-      const done: Record<string, { ok: boolean; reason?: string }> = {};
-      if (parts.includes("power") && tdpTodo) {
-        const r = await doSaveTdp(recTdp!, useAuto ? recFps : null, true);
-        (r === "queued" ? atOpen : r ? ok : bad).push("power"); // saved for the game's launch isn't applied yet
-        if (r !== "queued") done.power = r ? { ok: true } : { ok: false, reason: "rejected" }; // a wait clears nothing
-      }
-      if (parts.includes("fps_limit") && capOk) {
-        const r = await doFpsCap(recFps).catch((): FpsOutcome => "failed");
-        ({ confirmed: ok, open: atOpen, confirm: steam, failed: bad })[r].push("fps_limit");
-        const rec = fpsRecord(r); // a wait records nothing: an earlier failure stays until Steam confirms this one
-        if (rec) done.fps_limit = rec;
-      }
-      if (Object.keys(done).length) await recordApply(appid, done).catch(() => {});
-      const game = appName(appid);
-      if (!ok.length && !bad.length && !waits.length && !atOpen.length && !steam.length) return; // nothing ran
-      // what was applied, what failed, then what waits for the game to close or to open: each said once
-      const said = [
-        ok.length ? t("caps.result.applied", { game, parts: partList(ok) }) : "",
-        bad.length ? (ok.length ? t("caps.line.notApplied", { parts: partList(bad) }) : t("caps.result.none", { game, why: why || partList(bad) })) : "",
-        waits.length ? t("caps.result.queued", { game, parts: partList(waits) }) : "",
-        atOpen.length ? t("caps.result.later", { parts: partList(atOpen) }) : "",
-        steam.length ? t("caps.line.waiting.confirm", { parts: partList(steam) }) : "",
-      ].filter(Boolean);
-      toaster.toast({ title: "SweetSpot", body: said.join(" ") });
+      const rs = await O.runOptimize({
+        setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked, still(preset, recFps)), still: still(preset, recFps),
+        limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
+      }, {
+        appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
+        graphics: !!info.can_apply_graphics && nChanged > 0,
+        power: tdpTodo && recTdp ? { watts: recTdp, fps: useAuto ? recFps : null } : null,
+        fps: capOk ? recFps : null,
+      });
+      sayResult(rs, appName(appid));
+    } catch (e) {
+      console.error("SweetSpot optimize", e);
+      toaster.toast({ title: "SweetSpot", body: t("common.error") });
     } finally {
       setBusy(false);
+      setTdpDraft(null);
       await reload(appid);
     }
-  };
+  });
   const doPickGoal = async (k: PresetKey) => {
     setUserPicked(true);
     setPresetIdx(PRESETS.indexOf(k));
-    await setGameGoal(appid, k).catch(() => {});
-    // A queued graphics write was for the previous goal: the player presses Optimize again for this one
-    if (info.gfx_pending && info.gfx_pending !== k) {
-      await queueGraphics(appid, null).catch(() => {});
-      await reload(appid);
-    }
+    if (!(await setGameGoal(appid, k).catch(() => false))) toaster.toast({ title: "SweetSpot", body: t("common.error") });
+    // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
+    // (the backend checks it when it writes them); Optimize accepts this one's
   };
   const doFpsTarget = (fps: number | null) => {
     setFpsDraft(fps);
@@ -741,22 +769,51 @@ function Content() {
     const id = appid;
     // the slider moves one FPS at a time: saved once it stops
     fpsTimer.current = setTimeout(async () => {
-      await setFpsTarget(id, fps).catch(() => {});
+      const saved = await setFpsTarget(id, fps).catch(() => false);
+      if (!saved) toaster.toast({ title: "SweetSpot", body: t("common.error") }); // the control goes back to the one kept
       await reload(id);
       if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
     }, fps == null ? 0 : 600);
   };
   // "Lower to N FPS" from a card: target and the game's FPS limit at once, no debounce (no window where they differ).
   // With Power Control's Auto-TDP its FPS target moves too, or it would hold the limit at the old one.
-  const doLowerNow = async (fps: number) => {
+  const doLowerNow = (fps: number, card = false) => oneAtATime(appid, async () => {
+    if (card) await dismissLive(appid).catch(() => {}); // the in-game card goes once this is really on its way
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
-    await setFpsTarget(appid, fps).catch(() => {});
-    if (pdc?.own && pdc.auto) await doSaveTdp(pdc.watts, fps, true);
-    if (capOk) await setFpsCap(appid, fps).catch(() => {});
-    await reload(appid);
-    if (fpsSeq.current === seq) setFpsDraft(undefined);
+    setBusy(true);
+    try {
+      // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
+      if (!(await setGameGoal(appid, preset).catch(() => false)) || !(await setFpsTarget(appid, fps).catch(() => false))) {
+        toaster.toast({ title: "SweetSpot", body: t("common.error") });
+        return; // the limits go with the target: without it, they stay as they were
+      }
+      const rs: O.Result[] = [];
+      const asked: O.Asked = { goal: preset, target: fps };
+      // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
+      const on = () => onScreen.appid !== appid || (onScreen.preset === preset && fpsSeq.current === seq);
+      if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(asked, on), appid, pdc.watts, fps));
+      if (capOk) {
+        const o = await doFpsCap(fps, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
+        if (o === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });
+      }
+      const bad = rs.filter((x) => x.state === "failed");
+      if (bad.length) sayResult(bad, appName(appid)); // what works shows by itself in the card
+    } finally {
+      setBusy(false);
+      await reload(appid);
+      if (fpsSeq.current === seq) setFpsDraft(undefined);
+    }
+  });
+  // After a restore the FPS limit of SweetSpot's goes too: said if it couldn't be asked
+  const restored = async (r: { ok: boolean; error?: string }) => {
+    const left = r.ok && capOk && (await doFpsCap(null).catch((): FpsOutcome => "failed")) === "failed";
+    toaster.toast({
+      title: "SweetSpot",
+      body: r.ok ? [t("toast.gfx.restored"), left ? t("caps.line.notApplied", { parts: partList(["fps_limit"]) }) : ""].filter(Boolean).join(". ")
+        : r.error ?? t("common.error"),
+    });
   };
   const doRestoreMine = () =>
     showModal(
@@ -766,12 +823,10 @@ function Content() {
         strOKButtonText={t("v8.restore")}
         strCancelButtonText={t("common.cancel")}
         bDestructiveWarning
-        onOK={async () => {
-          const r = await restoreLast(appid).catch((e) => ({ ok: false, error: String(e) }));
-          if (r.ok) await doFpsCap(null);
-          toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
+        onOK={() => oneAtATime(appid, async () => {
+          await restored(await restoreLast(appid).catch((e) => ({ ok: false, error: String(e) })));
           await reload(appid);
-        }}
+        })}
       />
     );
 
@@ -789,12 +844,10 @@ function Content() {
         strOKButtonText={t("copies.restore")}
         strCancelButtonText={t("common.cancel")}
         bDestructiveWarning
-        onOK={async () => {
-          const r = await restoreBackup(appid, b.stamp).catch((e) => ({ ok: false, error: String(e) }));
-          if (r.ok) await doFpsCap(null);
-          toaster.toast({ title: "SweetSpot", body: r.ok ? t("toast.gfx.restored") : r.error ?? t("common.error") });
+        onOK={() => oneAtATime(appid, async () => {
+          await restored(await restoreBackup(appid, b.stamp).catch((e) => ({ ok: false, error: String(e) })));
           await reload(appid);
-        }}
+        })}
       />
     );
   };
@@ -886,38 +939,6 @@ function Content() {
     await reload(appid);
   };
 
-  // true: written now; "queued": saved for when the game opens (Panel de Control writes it then); false: rejected
-  const doSaveTdp = async (w: number, fps: number | null = null, quiet = false): Promise<boolean | "queued"> => {
-    if (!pdc) return false;
-    let ok: boolean | "queued" = true;
-    const what = fps ? t("tdp.what.auto", { fps }) : `${w} W`;
-    if (pdc.running || pdc.native) {
-      ok = fps ? await pdcWriteAuto(pdc.key, fps, w) : await pdcWriteTdp(pdc.key, w);
-      if (ok) await setTdpPending(appid, null, null);
-      // SweetSpot's own limit with the game closed is saved, not applied: written when the game starts
-      if (ok && pdc.native && !info.running) ok = "queued";
-      if (!quiet || !ok)
-        toaster.toast({
-          title: "SweetSpot",
-          body: pdc.native
-            ? ok ? t("toast.tdp.native", { what, game: appName(appid) }) : t("toast.tdp.saveFailed")
-            : ok ? t("toast.tdp.savedPdc", { what, game: appName(appid) }) : t("toast.tdp.pdcRejected"),
-        });
-    } else {
-      await setTdpPending(appid, pdc.key, w, fps);
-      ok = "queued";
-      if (!quiet)
-        toaster.toast({
-          title: "SweetSpot",
-          body: t("toast.tdp.pending", { what, game: appName(appid) }),
-        });
-    }
-    setTdpDraft(null);
-    await reloadPdc(appid);
-    return ok;
-  };
-
-
   // ----- render
 
   const tier = info.protondb?.tier;
@@ -947,7 +968,7 @@ function Content() {
     gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
   const gManualOnly = gState === "learn" && !!info.gfx_manual;
   const rev = `${info.last_applied?.at ?? ""} ${gTodo.length}`;
-  const gfxQueued = !!info.running && info.gfx_pending === preset;
+  const gfxQueued = !!info.running && info.gfx_pending === preset && !info.gfx_stale;
   const nTodo = (gfxQueued ? 0 : gTodo.length) + (tdpTodo ? 1 : 0) + (capTodo ? 1 : 0);
   const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none" || gManualOnly);
   const nKnown = gRows.length;
@@ -1003,7 +1024,7 @@ function Content() {
     ? [[PRESET_LABEL[preset], recFps ? `${recFps} FPS` : "", reachText].filter(Boolean).join(" · "), ...stateLines(ev)]
         .filter(Boolean).join(" · ")
     : optimizedNow
-    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
+    ? [PRESET_LABEL[preset], recFps ? `${recFps} FPS` : "", reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
     : [
         oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
         gfxQueued ? t("v8.line.atClose") : "",
@@ -1210,9 +1231,9 @@ function Content() {
               {live.fps ? (
                 <>
                   <DialogButton
+                    disabled={working}
                     onClick={async () => {
-                      await dismissLive(appid).catch(() => {});
-                      await doLowerNow(live.fps!);
+                      await doLowerNow(live.fps!, true);
                     }}
                   >
                     {t("v9.lower", { fps: live.fps })}
@@ -1241,7 +1262,7 @@ function Content() {
               </div>
               {note.fps ? (
                 <>
-                  <DialogButton onClick={async () => {
+                  <DialogButton disabled={working} onClick={async () => {
                     await doLowerNow(note.fps!);
                   }}>{t("v9.lower", { fps: note.fps })}</DialogButton>
                   <div className="aa-note">{t("v9.lower.hint", { fps: note.fps })}</div>
@@ -1256,7 +1277,7 @@ function Content() {
                 {note.fps ? t("v9.reach.body", { avg: Math.round(note.avg ?? 0), fps: note.fps }) : t("v9.reach.bodyMin", { avg: Math.round(note.avg ?? 0) })}
               </div>
               {note.fps ? (
-                <DialogButton className="aa-primary" onClick={async () => {
+                <DialogButton className="aa-primary" disabled={working} onClick={async () => {
                     await doLowerNow(note.fps!);
                   }}>
                   {t("v9.lower", { fps: note.fps })}
@@ -1391,7 +1412,7 @@ function Content() {
           )}
           {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={busy || (!ev && nTodo === 0)} onClick={doOptimize}>
+              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || (!ev && nTodo === 0)} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
                   : ev
@@ -1653,7 +1674,7 @@ function Content() {
       )}
 
       {tab === "perfil" && info.backups.length > 0 && (
-        <DialogButton className="aa-danger" disabled={busy || info.running} onClick={doRestoreMine}>
+        <DialogButton className="aa-danger" disabled={working || info.running} onClick={doRestoreMine}>
           {t("v8.restore")}
         </DialogButton>
       )}
@@ -2772,26 +2793,30 @@ const CSS = UPDATE_CSS + `
 
 async function pushPendingTdp(appid: number) {
   if (!pdcInstalled()) return; // pending Panel writes: kept for when it comes back (native TDP does not use pending writes)
-  const pend = (await getTdpPending().catch(() => ({}))) as Record<string, TdpPending>;
-  const e = pend[String(appid)];
-  if (!e) return;
-  const key = pdcKey(appid) || e.key;
-  for (let i = 0; i < 20; i++) {
-    // Panel registers the active game a few seconds after launch
-    await new Promise((r) => setTimeout(r, 2000));
-    if (e.fps ? await pdcWriteAuto(key, e.fps, e.watts) : await pdcWriteTdp(key, e.watts)) {
-      await setTdpPending(appid, null, null);
-      toaster.toast({
-        title: "SweetSpot",
-        body: t("toast.tdp.pushed", {
-          game: appName(appid),
-          what: e.fps ? t("tdp.what.auto", { fps: e.fps }) : `${e.watts} W`,
-        }),
-        icon: <AllyIcon size={28} />,
-      } as any);
-      return;
-    }
-  }
+  const r = await O.pushWaiting({
+    waiting: async (id) => (await getTdpPending())[String(id)] ?? null, // (one accepted for another priority isn't there)
+    here: pdcInstalled,
+    running: (id) => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === id),
+    write: (w, live) => (w.fps ? pdcWriteAuto(pdcKey(appid) || w.key, w.fps, w.watts, live) : pdcWriteTdp(pdcKey(appid) || w.key, w.watts, live)),
+    read: async (id) => {
+      const now = await pdcTdp(id);
+      return !now || now.native ? null : now.own ? { watts: now.watts, fps: now.auto ? now.targetFps : null } : { watts: null, fps: null };
+    },
+    done: tdpPendingDone,
+    tried: tdpPendingTried,
+    sleep: pause,
+  }, appid);
+  if (!r) return;
+  const { w, result } = r;
+  if (result.state !== "applied" && w.tried) return; // said the first time; the panel shows it
+  const game = appName(appid), parts = partList(["power"]);
+  toaster.toast({
+    title: "SweetSpot",
+    body: result.state === "applied"
+      ? t("toast.tdp.pushed", { game, what: w.fps ? t("tdp.what.auto", { fps: w.fps }) : `${w.watts} W` })
+      : `${game}: ${t(result.state === "failed" ? "caps.line.notApplied" : "result.unconfirmed", { parts })}`,
+    icon: <AllyIcon size={28} />,
+  } as any);
 }
 
 // Samples 3 s of FPS every 30 s while the game is in the foreground and sends it to the backend (per-session log).

@@ -51,6 +51,30 @@ Nothing here has run on a device. Each row needs the owner's authorisation, the 
 | P8 | Cost of the readings | with and without the plugin | no difference beyond noise |
 | P9 | Steam Deck LCD at 30 and 40 | as P2 | its own results; none taken from the Ally X |
 
+## Block 02: applying
+
+`node --experimental-strip-types tests/frontend/optimize.test.ts` drives what Optimize does with fakes: each part failing,
+sent and never confirmed, exceptions, two quick presses, another game, out of date, trying only what's left.
+`tests/frontend/steamperf.test.ts` checks what reaches Steam's profile, with a made-up SteamClient. `tests/frontend/pdc.test.ts`
+drives the real Power Control adapter on a made-up DeckyBackend. "block02" in
+`tests/clean_env.py` does the same for what waits in the backend, with the plugin started again.
+
+### Block 02: physical validation (pending)
+
+Nothing here has run on a device. Each row needs the owner's authorisation.
+
+| # | What | Holds if |
+|---|---|---|
+| Q1 | Optimize with the game closed, then open it | graphics written at once; both limits only after the launch, and the panel says so before and after |
+| Q2 | Optimize with the game open (Steam's power) | power and FPS say applied only once Steam's own menu shows them |
+| Q3 | The same with Power Control, fixed and with Auto-TDP | read back from Power Control; its menu shows the same |
+| Q4 | Optimize with the game open, change priority, close | the file isn't written; back to the priority before closing, it is |
+| Q5 | Optimize with the game closed, change priority, open | the limits aren't handed over; the game keeps the ones it had |
+| Q6 | Move the FPS target and press Optimize at once | it waits for the new one |
+| Q7 | Restore after an Optimize | the file byte for byte, and SweetSpot's FPS limit gone. The power limit stays, as it always has |
+| Q8 | Press A twice quickly; go to another game meanwhile | one operation; its result names its own game |
+| Q9 | The gamepad through panel and library, in both languages | nothing unreachable, every text whole |
+
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |
 |---|---|---|---|
