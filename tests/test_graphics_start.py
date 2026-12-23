@@ -99,9 +99,10 @@ def generated_frames_are_not_rendered_ones():
         eq(state(("EnableFrameGeneration", "false"), ("FrameGeneration", a), ("FrameGeneration", b)), "ambiguous", f"{a}, {b}: its switch doesn't settle it")
     eq([state(("FrameGeneration", v), ("FrameGeneration", v)) for v in ("0", "1")], ["off", "on"], "the same twice")
     eq([state(("Upscaler", "3", x)) for x in ("FSR 3 con generación de fotogramas", "FSR 3 sin generación de fotogramas", "FSR 3 without frame generation", "FSR 3")], ["on", "off", "off", None])
-    says = {"on": ("FSR 3 + Frame Generation", "FSR 3 (no sharpening) + Frame Generation", "Frame Generation + No AA", "DLSS FG", "DLSS 3 (FG)", "FSR 3 con generación de fotogramas"),
-            "off": ("FSR 3 (FG desactivado)", "FSR 3 (FG desactivada)", "Frame Generation: Off", "FSR 3 - no frame generation", "FSR 3 sin generación de fotogramas", "DLSS (without FG)"),
-            "ambiguous": ("DLSS FG sin nitidez", "No sharpening Frame Generation"), None: ("FSR 3", "FSR 3 (no sharpening)", "BFG 9000", "Off", "Sin reescalado")}
+    says = {"on": ("FSR 3 + Frame Generation", "FSR 3 (no sharpening) + Frame Generation", "Frame Generation + No AA", "DLSS FG", "DLSS 3 (FG)", "FSR 3 con generación de fotogramas", "FSR 3 + FI", "FSR3_FI", "FidelityFX FI",
+                   "FidelityFX Frame Interpolation", "Sharpening: No - Frame Generation", "FSR 3, HDR: No. Frame Generation", "VSync Disabled - FG (DLSS)"),
+            "off": ("FSR 3 (FG desactivado)", "FSR 3 (FG desactivada)", "Frame Generation: Off", "FSR 3 - no frame generation", "FSR 3 sin generación de fotogramas", "DLSS (without FG)", "FSR 3 + FI: Off", "FSR3_NoFG"),
+            "ambiguous": ("DLSS FG sin nitidez", "No sharpening Frame Generation"), None: ("FSR 3", "FSR 3 (no sharpening)", "BFG 9000", "Off", "Sin reescalado", "Physics frame interpolation")}
     for want, texts in says.items():
         for x in texts:
             eq(state(("Upscaler", "3", x)), want, x)
