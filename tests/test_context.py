@@ -1,7 +1,9 @@
 """What a verification is tied to (plan block 03), one dimension at a time: two sessions alike but for that one mustn't
 confirm each other. Pure: made-up records, no files, no games, no processes. Usage: python3 tests/test_context.py
-GAPS: what today's code still lets through, written before block 03. One that closes makes its test fail until it's taken
-off the list: nothing here is green by being ignored."""
+GAPS: what the code still lets through, known and said. One that closes makes its test fail until it's taken off the list:
+nothing here is green by being ignored. (Device, screen, resolution and unknown builds were on it before block 03.)
+A resolution nobody can read is told from every known one, and goes with others that aren't known either: most games'
+files don't say it, and asking for it would leave them with nothing ever verified."""
 import copy
 import sys
 from pathlib import Path
@@ -12,9 +14,13 @@ from advisor import evidence as E  # noqa: E402
 CTX = {"goal": "bateria", "target": 46, "fps_limit": {"value": 46, "source": "confirmed"}, "plugged": False,
        "power": {"source": "steam", "limit": 15, "pending": False}, "watts_on": 15,
        "gfx": {"state": "confirmed", "print": "abc", "at_goal": True},
-       "device": "ally-x", "resolution": [1920, 1080]}
+       "where": {"device": "ally-x", "screen": "own", "size": [1920, 1080], "program": None}}
 BASE = {"min": 12, "fps": 46, "low": 45, "fps_n": 12, "w": 12.0, "apu_n": 40, "target": 46, "at": "2026-12-21 10:00",
         "build": "1", "ctx0": CTX, "ctx1": CTX}
+
+
+def at(**k):
+    return {**CTX["where"], **k}
 
 
 def ses(build="1", **ctx):
@@ -36,18 +42,21 @@ DIMENSIONS = {
     "power backend": (ses(power={"source": "helper", "limit": 15, "pending": False}), True),
     "power limit": (ses(power={"source": "steam", "limit": 17, "pending": False}), False),
     "graphics": (ses(gfx={"state": "confirmed", "print": "xyz", "at_goal": True}), True),
-    "device": (ses(device="deck-lcd"), True),
-    "resolution": (ses(resolution=[1280, 720]), True),
+    "device": (ses(where=at(device="deck-lcd")), True),
+    "screen": (ses(where=at(screen="external")), True),
+    "resolution": (ses(where=at(size=[1280, 720])), True),
+    "resolution known or not": (ses(where=at(size=None)), True),
+    "a shortcut's program": (ses(build=None, where=at(program="p1")), True),
 }
 UNKNOWN = {
     "build": ses(build=None),
     "graphics": ses(gfx={"state": "unknown", "print": None}),
     "power limit": ses(power={"source": "steam", "limit": None, "pending": False}, watts_on=None),
-    "device": ses(device=None),
-    "resolution": ses(resolution=None),
+    "device": ses(where=at(device=None)),
+    "screen": ses(where=at(screen=None)),
+    "place (recorded before block 03)": ses(where=None),
 }
-GAPS = {("changes", "device"), ("changes", "resolution"), ("energy", "device"), ("energy", "resolution"),
-        ("unknown", "build"), ("unknown", "device"), ("unknown", "resolution")}
+GAPS = set()
 
 
 def main():
@@ -66,7 +75,7 @@ def main():
     for x in bad:
         print("FAIL ", x)
     n = 1 + len(DIMENSIONS) + sum(e for _, e in DIMENSIONS.values()) + len(UNKNOWN)
-    print(f"{n - len(bad)}/{n} passed, {len(GAPS)} known gaps for block 03")
+    print(f"{n - len(bad)}/{n} passed, {len(GAPS)} known gaps")
     sys.exit(bool(bad))
 
 

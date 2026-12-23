@@ -23,7 +23,8 @@ def eq(a, b, msg=""):
 FL40 = {"value": 40, "source": "confirmed"}
 CTX = {"goal": "bateria", "target": 40, "fps_limit": FL40, "plugged": False,
        "power": {"source": "steam", "limit": 15, "pending": False},
-       "gfx": {"state": "confirmed", "print": "abc", "at_goal": True}}
+       "gfx": {"state": "confirmed", "print": "abc", "at_goal": True},
+       "where": {"device": "ally-x", "screen": "own", "size": None, "program": None}}
 
 
 def rec(**kw):
@@ -242,6 +243,7 @@ def the_same_way_of_playing_must_be_known():
         eq((k(r), k(r, plug=False) is None), (None, False), "plugged in half way: of neither kind")
     assert k(rec(build="2")) != k(rec()) and k(rec(build="2"), build=False) == k(rec(), build=False)
     eq(k({"fps": 40}), None, "from before: not known how")
+    eq(k(rec(ctx_both_where=None)), None, "from before block 03: history")
     for g in ({}, None, {"state": "unknown"}, {"state": "unknown", "print": "x"}, {"state": "confirmed"}, {"state": "opaque", "print": None}):
         r = rec(ctx_both_gfx=g)
         eq((k(r), E.perf_block(r)), (None, None), f"{g}: measured, comparable to nothing")

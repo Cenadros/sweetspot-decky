@@ -2189,16 +2189,67 @@ def _regression(sessions: list, goal: str | None = None, fps: int | None = None)
     return None
 
 
-def _situation() -> str:
-    """tv if an external display is connected; enchufado if on AC power; otherwise bateria."""
-    for c in Path("/sys/class/drm").glob("card*-*"):
-        if "eDP" in c.name or "Writeback" in c.name:
+DRM = Path("/sys/class/drm")
+
+
+def _screen_now() -> str | None:
+    """The screen it's played on: "own", or "external" when one is connected. None: the system doesn't say."""
+    own = None
+    for c in DRM.glob("card*-*"):
+        if "Writeback" in c.name:
             continue
         try:
-            if (c / "status").read_text().strip() == "connected":
-                return "tv"
+            if (c / "status").read_text().strip() != "connected":
+                continue
         except OSError:
-            pass
+            continue
+        if "eDP" not in c.name and "DSI" not in c.name:
+            return "external"
+        own = "own"
+    return own
+
+
+def _size_set(appid: int) -> list | None:
+    """The resolution the game's own settings ask for, when its file says it in a way SweetSpot reads. None: not known (a
+    percentage, an index of a list, a binary file…)."""
+    spec = ((_load_profile(appid) or {}).get("capture")) or {}
+    if not spec.get("file") or spec.get("format") not in GETTERS:
+        return None
+    path = _expand(spec["file"], appid)
+    text = _read_raw(path).replace("\r\n", "\n")
+    got = {}
+    for k in spec.get("keys") or []:
+        name = re.sub(r"[^a-z]", "", str(k).rsplit("/", 1)[-1].lower())
+        axis = {"resolutionsizex": 0, "resolutionwidth": 0, "screenwidth": 0, "resolutionsizey": 1, "resolutionheight": 1,
+                "screenheight": 1}.get(name)
+        if axis is None:
+            continue
+        v = optimal._num(GETTERS[spec["format"]](text, k))
+        if v is None or not 200 <= v <= 16000:
+            return None
+        got[axis] = int(v)
+    return [got[0], got[1]] if len(got) == 2 else None
+
+
+def _where_now(appid: int) -> dict:
+    """The console, the screen and the game's program a session is played on (block 03). What isn't known is None."""
+    size = program = None
+    try:
+        size = _size_set(appid)
+    except Exception as e:  # noqa: BLE001
+        decky.logger.info(f"Resolution of {appid}: {e}")
+    try:
+        if int(appid) >= STEAM_SHORTCUT_MIN and (real := (_who(appid) or {}).get("real")) and (st := _program_stat(real)):
+            program = hashlib.sha256(json.dumps([str(real), *st[1:]]).encode()).hexdigest()[:16]
+    except Exception as e:  # noqa: BLE001
+        decky.logger.info(f"Program of {appid}: {e}")
+    return {"device": device.detect()["id"], "screen": _screen_now(), "size": size, "program": program}
+
+
+def _situation() -> str:
+    """tv if an external display is connected; enchufado if on AC power; otherwise bateria."""
+    if _screen_now() == "external":
+        return "tv"
     for ps in Path("/sys/class/power_supply").glob("*"):
         try:
             if (ps / "type").read_text().strip() == "Mains" and (ps / "online").read_text().strip() == "1":
@@ -3273,7 +3324,7 @@ def _withdraw_spend(gt: dict, rec: dict, mirrors=None) -> bool:
         return True
     # (whatever the game's version: an update is one more reason to stop holding)
     cfg = evidence.same_config(rec, plug=False, build=False)
-    if cfg is None or cfg != un.get("as"):
+    if cfg is None or cfg[:len(un.get("as") or [])] != un.get("as"):  # (one offered before block 03 says less)
         return False
     for k in SPENDS:
         gt.pop(k, None)
@@ -3958,7 +4009,7 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
         last_w = (judged[-1].get("ctx0") or {}).get("watts_on")
         now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": last_w,
             "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": _power_now(appid, backend),
-            "gfx": _gfx_now(appid, goal)}}, plug=False)
+            "gfx": _gfx_now(appid, goal), "where": _where_now(appid)}}, plug=False)
         if now is None:  # its settings can't be read (or the file isn't there), or Power Control's limit hasn't been
             # looked at since the game was last closed
             return None, "graphics_unknown" if not _gfx_now(appid, goal).get("print") else "power_unknown"
@@ -5800,6 +5851,8 @@ class Plugin:
                 s_["plugged_any"] = True
             if s_ is not None and b["status"] in PLUG_STATES:
                 self._note_ctx(a, plugged=b["status"] != "Discharging")  # plugged in or out mid-game
+            if s_ is not None:
+                self._note_ctx(a, screen=_screen_now())  # docked or undocked: another resolution
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S:
@@ -6505,7 +6558,7 @@ class Plugin:
         goal = _game_goal(appid)
         return {"goal": goal, "target": _game_fps(appid, goal), "fps_limit": _fps_limit_now(appid),
                 "plugged": _battery()["status"] != "Discharging", "power": _power_now(appid, self._power_backend()),
-                "gfx": _gfx_now(appid, goal)}
+                "gfx": _gfx_now(appid, goal), "where": _where_now(appid)}
 
     def _played_ctx(self, appid: int) -> dict:
         """_session_ctx() with the game on screen. When SweetSpot knows of no power limit of the game's own (none, or one
@@ -7122,7 +7175,8 @@ class Plugin:
             decky.logger.error(f"Trial at launch {appid}: {e}")
         try:  # what it starts with: the profile SweetSpot is handing to Steam now, not an older one
             st = _get_last(appid) or {}
-            self._note_ctx(appid, plugged=(b0["status"] != "Discharging") if b0["status"] in PLUG_STATES else None,
+            self._note_ctx(appid, screen=_screen_now(),
+                           plugged=(b0["status"] != "Discharging") if b0["status"] in PLUG_STATES else None,
                            steam_watts=(st.get("steam") or {}).get("watts"), **self._ctx_now(appid))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session context {appid}: {e}")

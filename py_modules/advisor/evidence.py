@@ -19,8 +19,8 @@ MIN_MIN = 5            # minutes played: shorter sessions say little
 MIN_FPS_SAMPLES = 5    # FPS readings
 MIN_APU_SAMPLES = 10   # APU power readings: below this the average isn't telemetry, it's a guess
 REACHED_PCT = round(performance.MEDIAN_PCT * 100)  # shown to the player as the margin ("98 % of the target or more")
-SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx")  # what must not change for energy
-GFX_KEYS = ("goal", "target", "fps_limit", "gfx")  # what must not change to learn graphics (power, plug don't)
+SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx", "where")  # what must not change for energy
+GFX_KEYS = ("goal", "target", "fps_limit", "gfx", "where")  # what must not change to learn graphics (power, plug don't)
 
 
 def _same(a: dict | None, b: dict | None) -> bool:
@@ -44,7 +44,7 @@ def fps_ok(rec: dict) -> tuple[bool, str | None]:
 
 
 # what changed at some point while playing (noted as it happened, even if back by the close) → the context key
-VARIED = {"fps_limit": "fps_limit", "goal": "goal", "target": "target", "plugged": "plugged", "watts": "power",
+VARIED = {"fps_limit": "fps_limit", "goal": "goal", "target": "target", "plugged": "plugged", "screen": "where", "watts": "power",
           "steam_watts": "power", "panel": "power"}
 
 
@@ -130,6 +130,7 @@ def _key(rec: dict) -> dict:
     trial = rec.get("trial") or {}
     return {"goal": c.get("goal"), "target": c.get("target"), "fps_limit": c.get("fps_limit"),
             "plugged": c.get("plugged"), "source": (c.get("power") or {}).get("source"), "build": rec.get("build"),
+            "where": c.get("where"),
             "graphics": g.get("print") if g.get("state") == "confirmed" else ("trial", trial.get("id") or
                                                                               trial.get("scene")),
             "trial": trial.get("id")}
@@ -262,6 +263,24 @@ def perf_block(rec: dict) -> str | None:
     return "changed:" + ",".join(ch) if ch else None
 
 
+OLD_CONFIG = 10  # what same_config said before block 03: without the console, the screen nor a shortcut's program
+
+
+def place(rec: dict) -> list | None:
+    """The console and screen a session was played on (block 03), and the game's own resolution where its settings say it.
+    None: not known (recorded before block 03, or the screen couldn't be told). A resolution that isn't known is said as
+    such: it only goes with others that aren't known either, as the graphics' fingerprint goes with itself."""
+    w = (rec.get("ctx0") or {}).get("where") or {}
+    if not w.get("device") or not w.get("screen"):
+        return None
+    return [w["device"], w["screen"], w.get("size")]
+
+
+def version(rec: dict):
+    """The game's version a session was played with: Steam's build, or a shortcut's program as it was. None: unknown."""
+    return rec.get("build") or ((rec.get("ctx0") or {}).get("where") or {}).get("program")
+
+
 def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None:
     """What two sessions must share for their FPS to say the same thing twice, power limit and graphics included; None
     when part of it isn't known or changed, so it matches no other. A plain list, to be kept with what was learned.
@@ -272,8 +291,12 @@ def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None
         return None  # nobody knows what graphics it was played with: it was measured, and it confirms no other
     if pw is None or fl.get("source") == "pending" or plug and "plugged" in _changed(rec, ("plugged",)):
         return None
+    at = place(rec)
+    if at is None or build and version(rec) is None:
+        return None  # history: it says how it went, not that it's still so here
     return [rec.get("build") if build else None, c.get("goal"), c.get("target"), fl.get("value"),
-            c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id")]
+            c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id"),
+            *at, version(rec) if build else None]
 
 
 def sid(rec: dict) -> str:
@@ -338,4 +361,4 @@ def regression_key(rec: dict):
             or (pw.get("source") == "panel" and pw.get("auto") is None):
         return None
     return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
-            pw.get("limit"), g.get("state"), g.get("print"))
+            pw.get("limit"), g.get("state"), g.get("print"), *(place(rec) or ("before",)))

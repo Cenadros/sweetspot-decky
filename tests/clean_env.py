@@ -89,6 +89,11 @@ for d in (Path.home(), m.ludusavi.FRESH):
         raise RuntimeError(f"not isolated: {d}")
 
 # Host state the backend would otherwise read from the real machine
+m.DRM = Path(tempfile.mkdtemp(prefix="sweetspot-drm-"))  # a made-up console's own screen, connected; nothing outside
+atexit.register(shutil.rmtree, m.DRM, True)
+for _c, _s in (("card0-eDP-1", "connected"), ("card0-DP-1", "disconnected"), ("card0-Writeback-1", "unknown")):
+    (m.DRM / _c).mkdir()
+    (m.DRM / _c / "status").write_text(_s + "\n")
 m._situation = lambda: "bateria"
 m._game_running = lambda a: False
 m._http_json = lambda *a, **k: None
@@ -139,7 +144,7 @@ def place(name):
     folder = lib / "common" / name
     folder.mkdir(parents=True, exist_ok=True)
     if kind != "shortcut":
-        (lib / f"appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"name" "{name}"\n'
+        (lib / f"appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"buildid" "1"\n"name" "{name}"\n'
                                                   f'"installdir" "{name}"\n}}\n')
     if not fn:
         return None, {}
@@ -1000,7 +1005,7 @@ def game(name, a, files):
     """A Proton game of its own: {relative path under AppData/Local/<name>: text} → its folder."""
     lib = m.STEAM / "steamapps"
     (lib / "common" / name).mkdir(parents=True, exist_ok=True)
-    (lib / f"appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"name" "{name}"\n'
+    (lib / f"appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"buildid" "1"\n"name" "{name}"\n'
                                               f'"installdir" "{name}"\n}}\n')
     base = lib / f"compatdata/{a}/pfx/drive_c/users/steamuser/AppData/Local" / name
     for rel, text in files.items():
