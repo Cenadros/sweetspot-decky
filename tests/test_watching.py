@@ -184,6 +184,18 @@ def a_copy_neither_votes_nor_takes_the_vote():
     for r in (kept(c), kept(a), c, a):
         y, o = W.look(saved(on), r, game(low), 10)
         eq([y["following"]["state"], y["following"]["paused"], len(y["following"]["sides"][1]), o["concluded"], o["counted"]], ["applied", None, 1, None, False])
+    # nor does it if it comes before its session, with the change already in the file
+    for rows in ([c, kept(c)], [kept(c), c], [kept(b), kept(c), c], [kept(c), kept(a), c, a]):
+        y = plain
+        for r in rows:
+            y, o = W.look(saved(y), r, game(low), 10)
+            assert o["concluded"] is None, o
+        eq([y["following"]["state"], len(y["following"]["sides"][1])], ["applied", 1])
+    # however many come, they take nobody's place
+    y = plain
+    for r in [kept(a), kept(b), a] * W.KEEP:
+        y, _ = W.look(saved(y), r, game(TOP), 5)
+    eq([y["following"]["state"], len(y["rows"])], ["offered", 2])
     # one from before, played with something else or at another version, isn't how it's played now
     old = [close(moved(TOP, T, -1), 97, {}), close(TOP, 97, {}, build="0")]
     seen, _ = run([*old, a, b])
@@ -194,6 +206,34 @@ def a_copy_neither_votes_nor_takes_the_vote():
     for r in old:
         y, o = W.look(seen, r, game(low), 10)
         eq([y["following"]["state"], o["concluded"]], ["applied", None])
+
+
+@test
+def with_or_without_copies_it_comes_to_the_same():
+    """Random lives, with their compatible copies and repeats thrown in anywhere, reloading each time: the same offers and ends."""
+    rnd = random.Random(3)
+    for _ in range(150):
+        v, real = dict(TOP), []
+        for _ in range(rnd.randint(4, 12)):
+            real.append((close(v, 97, {S: 1.0, R: 3.0}, limit=rnd.choice([15] * 9 + [12]), build="1" if rnd.random() < 0.97 else "2"), v))
+            if rnd.random() < 0.35:
+                k = rnd.choice([S, R, T])
+                v = moved(v, k, rnd.choice([-1, 1]) if v[k] not in "03" else 1 if v[k] == "0" else -1)
+        both = []
+        for noisy in (False, True):
+            seen, said, been = None, [], []
+            for i, (rec, values) in enumerate(real):
+                more = [rec]
+                if noisy:
+                    been.append(rec)
+                    more = [*(kept(rec) if rnd.random() < 0.3 else rnd.choice(been[:-1]) for _ in range(rnd.randint(0, 2)) if len(been) > 1), rec, *(rnd.choice([kept(x), x]) for x in rnd.sample(been, rnd.randint(0, min(2, len(been)))))]
+                step = []  # (what's changed in the file may be noticed with a copy, just before its session: the same step)
+                for r in more:
+                    seen, o = W.look(saved(seen), r, game(values), i * 3600)
+                    step += [json.dumps([k, o[k]]) for k in ("today", "offer", "concluded") if o[k]]
+                said.append(sorted(step))
+            both.append([said, saved(seen["following"] and {k: seen["following"][k] for k in ("state", "exp", "reference")})])
+        eq(both[1], both[0])
 
 
 @test
@@ -215,8 +255,21 @@ def what_does_change_something_still_lets_it_go():
             s, o = W.look(saved(s), r, game(TOP), 0)
         eq([o["today"]["key"], o["offer"], o["no_offer"], s["following"]], [S, None, "reference_short", None])
     # a copy says nothing of how it's played, but what's in the file and what the player set are looked at all the same
-    for g in (game(low), game(moved(TOP, T, -1)), game(TOP, fixed=[S])):
+    for g in (game(moved(TOP, T, -1)), game(moved(low, T, -1)), game({**TOP, S: "1"}), game(TOP, fixed=[S]), game(low, fixed=[S])):
         eq(W.look(saved(seen), kept(a), g, 1)[0]["following"], None)
+    # the very change it's waiting for isn't one of those, unless what it was built on doesn't hold
+    y, _ = W.look(saved(seen), kept(a), game(low), 1)
+    eq([y["following"]["state"], y["following"]["reference"]], ["offered", {S: "3"}])
+    eq(W.look(saved(y), close(low, 97, {}), game(low), 2)[0]["following"]["state"], "applied")
+    eq(W.look(saved(seen), bad(kept(a)), game(low), 1)[0]["following"], None)
+    eq(W.look(saved(seen), close(moved(TOP, T, -1), 97, {}), game(TOP), 1)[0]["following"], None, "played with something else, and put back")
+    # another setting put back to where other sessions have it: they aren't those it was offered from
+    floor, s = {**TOP, S: "0"}, None
+    for v in (TOP, TOP, TOP, floor, floor):
+        r = close(v, 97, {})
+        s, _ = W.look(saved(s), r, game(v), 0)
+    eq([s["following"]["exp"]["key"], s["following"]["state"]], [R, "offered"])
+    assert (W.look(saved(s), kept(r), game(TOP), 1)[0]["following"] or {"exp": {"key": None}})["exp"]["key"] != R
     on, _ = W.look(saved(seen), close(low, 97, {}), game(low), 1)
     for g in (game(TOP), game(low, fixed=[S])):
         eq(W.look(saved(on), kept(a), g, 2)[1]["concluded"]["why"], "edited")

@@ -122,7 +122,10 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
     if x["state"] == "offered":
         on = gains.print_of(rec) if news else x["prints"][0]
         if on != x["prints"][1]:
-            y = _noted(x["exp"], game, x["context"], rows) if on == x["prints"][0] else None  # (nor is it one for other values in the file)
+            # it goes on if it was played as it was offered from, and the file is still like that or has the very change it's waiting for
+            if on != x["prints"][0] or gains.fingerprint(game["values"]) not in x["prints"]:
+                return experiment.withdraw(x)
+            y = _noted(x["exp"], {"values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows)
             return y if y and len(y["sides"][0]) >= gains.NEED else experiment.withdraw(x)
         x = experiment.accept(x, now)
         if not experiment.may_apply(x, now):
@@ -170,8 +173,10 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     out["repeated"] = bool(others)
     # a copy with no context may come before its session, and takes nothing from it
     out["counted"] = rec.get("ctx0") is not None and all(o.get("ctx0") is None for o in others)
+    # (one already seen that says the same takes nobody's place; one that doesn't has to be there to be seen)
+    if not others or out["counted"] or next(g for g in identity.sessions(s["known"]) if last in g["rows"])["why"]:
+        s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     s["known"] = s["known"][-KNOWN:]
-    s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     x = s["following"]
     if x:
         x = _follow(x, rec, game, now, s["rows"], out["counted"])
