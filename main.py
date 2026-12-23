@@ -3733,13 +3733,11 @@ def _played_span(appid: int) -> tuple | None:
     return (min(ws), max(ws)) if ws else None
 
 
-def _no_generated(appid: int, e: dict) -> dict:
+def _no_generated(e: dict, menus: dict, fmt: str | None) -> dict:
     """What was learned, without the graphics that would turn frame generation on, nor the keys written along with them."""
     gfx = e.get("gfx") or {}
     if not gfx:
         return e
-    menus = _menus(_read_profile_file(appid))
-    fmt = ((_read_profile_file(appid) or {}).get("capture") or _load_discovered(appid) or {}).get("format")
     bad = {k for k, v in gfx.items() if _generates({"key": k, "value": v, "format": fmt}, menus)}
     if not bad:
         return e
@@ -3787,7 +3785,12 @@ def _sound(appid: int, d: dict) -> dict:
         if isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and (lost or not good(was["watts"])):
             out["unspent"] = {**un, "was": {k: v for k, v in was.items() if k not in ("watts", "lowered", "spent")}}
         return {k: v for k, v in out.items() if v != [] or e.get(k) == []}
-    return {k: _no_generated(appid, strip(v)) if isinstance(v, dict) else v for k, v in d.items()}
+    d = {k: strip(v) if isinstance(v, dict) else v for k, v in d.items()}
+    if not any(isinstance(v, dict) and v.get("gfx") for v in d.values()):
+        return d
+    raw = _read_profile_file(appid)  # (once for all of them)
+    menus, fmt = _menus(raw), ((raw or {}).get("capture") or _load_discovered(appid) or {}).get("format")
+    return {k: _no_generated(v, menus, fmt) if isinstance(v, dict) else v for k, v in d.items()}
 
 
 def _tune_inherit(d: dict, goal: str, fps: int, ctx: list) -> dict:
@@ -4109,12 +4112,18 @@ def _menus(data: dict | None) -> dict:
         for f in pr.get("files") or []:
             if f.get("options"):
                 out[f["key"]] = {**f["options"], **(out.get(f["key"]) or {})}
-    # a setting kept in two places has one menu, though only one of them brings it
-    entries = [f for pr in ((data or {}).get("presets") or {}).values() for f in pr.get("files") or [] if f.get("label")]
-    named = {f["label"]: out[f["key"]] for f in entries if f["key"] in out}
-    for f in entries:
-        if f["key"] not in out and f["label"] in named:
-            out[f["key"]] = named[f["label"]]
+    # a setting kept in two places has one menu, though only one of them brings it: the same label, and always the same value, one
+    # of the menu's. (The label alone may be two settings')
+    said: dict = {}
+    for goal, pr in ((data or {}).get("presets") or {}).items():
+        for f in pr.get("files") or []:
+            if f.get("label"):
+                said.setdefault(f["label"], {}).setdefault(f["key"], {})[goal] = optimal._norm(f.get("value"))
+    for keys in said.values():
+        for k in [k for k in keys if k not in out]:
+            twin = next((x for x in keys if x in out and keys[x] == keys[k] and set(keys[k].values()) <= {optimal._norm(o) for o in out[x]}), None)
+            if twin:
+                out[k] = out[twin]
     return out
 
 

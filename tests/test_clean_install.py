@@ -1251,6 +1251,8 @@ def an_option_that_comes_with_frame_generation_is_read_and_never_brought_in():
         for n in ("mirrors", "only_the_copy", "last_check"):
             x = o[n]
             eq([x["asked"], x["on"], x["wrote"], x["fg"], x["kept"]], [{shadow: "1", U: "1", twin: "1"}, False, [True, "1", "1", "1"], None, True], tag + n + ": in neither place, and the rest of what was learned is")
+        eq(o["one_label"], [[U, shadow], False], tag + "another setting with the same label has its own values")
+        eq(o["reads"], 1, tag + "48 learned entries")
         for n in ("edited", "captured"):
             eq(o[n], [["4"], True, "4", "on"], tag + n + ": the player's own")
 

@@ -4818,7 +4818,7 @@ async def graphics_flow(p, a, f, spec, files, profile):
                 ("last_check", {m._tune_key(g, 45, ctx): {**learned, "gfx": {K: 4, "Video/ShadowQuality": "1"}}}, (copy,))):
             clean_ = m._no_generated
             if name == "last_check":  # what's put together is looked at again, whatever was let through before
-                m._no_generated = lambda i, e: e
+                m._no_generated = lambda e, *_: e
             option("1", extra)
             opened("1", "UpscalerCopy=1\n")
             m._set_last(a, fps_target=45)
@@ -4831,6 +4831,21 @@ async def graphics_flow(p, a, f, spec, files, profile):
             O[name] = {"asked": {c["key"]: str(c["value"]) for c in prof["presets"][g]["files"]}, "on": any(m._generates(c, prof["menus"]) for c in prof["presets"][g]["files"]), "offered": m._tune_get(a, g).get("new"),
                        "wrote": [r_.get("ok"), *(m.GETTERS["ini"](got, k) for k in (K, twin, "Video/ShadowQuality"))], "fg": m._fg_now(a), "kept": m.TUNE_FILE.read_bytes() == raw}
             m._no_generated = clean_
+        # one label isn't one setting; and the profile is read once, however much was learned
+        option("1", ({**copy, "value": "2"},))
+        O["one_label"] = [sorted(m._menus(m._read_profile_file(a))), m._generates({"key": twin, "value": "4", "format": "ini"}, m._menus(m._read_profile_file(a)))]
+        m.TUNE_FILE.write_text(json.dumps({str(a): {f"{g}@={i}|own|?|bat": {"gfx": {"Video/ShadowQuality": "1"}, **there} for i in range(30, 78)}}))
+        reads, real = [0], m._read_profile_file
+
+        def counted(i):
+            reads[0] += 1
+            return real(i)
+        m._read_profile_file = counted
+        try:
+            m._sound(a, m._load_tune()[str(a)])
+        finally:
+            m._read_profile_file = real
+        O["reads"] = reads[0]
         # the player's own are theirs: set here, or captured, and learned besides
         for name in ("edited", "captured"):
             option("1")
