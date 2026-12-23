@@ -705,6 +705,14 @@ def the_same_contents_dont_show_a_move():
             r = run(m.Plugin().restore_last(a))
             eq([r["ok"], r["error"], theirs.read_text(), len(m._stamps(a))], [False, m.tr("err.restore.moved"), text, 1], f"{how} {text!r}")
             eq([optimize(a)["ok"], theirs.read_text()], [False, text], f"{how}: nor anew")
+    # opened there, with the first one still where it was: that's the one the copy is of
+    a, where, mine, theirs = behind("prefix")
+    assert optimize(a)["ok"]
+    theirs.write_text(WROTE)
+    turn(where, theirs, "prefix")
+    opened(a)
+    r = run(m.Plugin().restore_last(a))
+    eq([r["ok"], r["error"], theirs.read_text(), mine.read_text(), len(m._stamps(a))], [False, m.tr("err.restore.other"), WROTE, WROTE, 1])
     # opened there, and another folder put afterwards by the very same name
     a, where, mine, theirs = behind("prefix")
     assert optimize(a)["ok"]
