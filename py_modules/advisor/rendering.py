@@ -26,7 +26,9 @@ _PLAIN = {"b", "r", "sg", "s", "m", "is", "use", "enable", "enabled", "mode", "s
           "nvidia", "amd", "intel", "super", "resolution", *_FAMILIES, *_GENERIC}
 _SCALE = {"scale", "scaling", "percentage", "percent"}
 _OF_IMAGE = {"resolution", "render", "rendering", "screen", "internal", "viewport", "main", "d"}  # "3D scale" → "d"
-_GEN = re.compile(r"^(gen|generation|generator|generated|interpolation|interp)$")
+_GEN = re.compile(r"^(gen|generation|generator|generated)$")
+_INTERP = re.compile(r"^(interpolation|interp)$")
+_HOW_MANY = {"count", "multiplier", "factor", "ratio", "num", "number", "max"}  # how many, and not whether
 _CAN = {"support", "supported", "supports", "available", "availability", "capable", "capability", "allowed", "can", "has"}
 _ASIDE = re.compile(r"^(sharp|version|warn|shown|seen|notif|tooltip|popup|exposure)")
 
@@ -78,9 +80,13 @@ def is_upscaler(name) -> bool:
 
 
 def generates(ws: list) -> bool:
-    """These words name frame generation: "frame generation", or FG where nothing else is being talked about (it may be a
-    foreground's)."""
+    """These words name frame generation: "frame generation", or FG next to an upscaler's name or where nothing else is being talked
+    about (it may be a foreground's)."""
     if any(a == "frame" and _GEN.match(b) for a, b in zip(ws, ws[1:])) or any(w in ("afmf", "lsfg", "dlssg", "mfg") for w in ws):
+        return True
+    if any(a == "frame" and _INTERP.match(b) for a, b in zip(ws, ws[1:])):  # (physics and the network interpolate frames too)
+        return bool(family(ws) or set(ws) & {"graphics", "video", "render", "rendering", "display", "ffx", "fidelityfx", "fidelity", "generated"})
+    if "fg" in ws and family(ws):
         return True
     if "fluid" in ws and ("motion" in ws or "frames" in ws):
         return True
@@ -88,13 +94,33 @@ def generates(ws: list) -> bool:
     return "fg" in ws and rest <= {"fg"} or "fi" in ws and rest <= {"fi"} and bool({"fidelityfx", "fidelity", "ffx", "fsr"} & set(ws))
 
 
+def about(name) -> tuple:
+    """(the words that say what a setting is about, whether it's frame generation). name: with its section, "Section/Name". The
+    section only speaks for a name that says nothing by itself ("Enabled", "Mode")."""
+    section, _, own = str(name).rpartition("/")
+    ws = words(own)
+    if generates(ws):
+        return ws, True
+    head = words(re.split(r"[/.\\]", section)[-1]) if section else []
+    if head and not set(ws) - _PLAIN - _CAN - _HOW_MANY and not family(ws):
+        return [*head, *ws], generates(head)
+    if head and any(a == "frame" and _INTERP.match(b) for a, b in zip(ws, ws[1:])):
+        return ws, generates([*head, *ws])
+    return ws, False
+
+
+def hint(name, *said) -> bool:
+    """A setting frames() may have something to read in."""
+    ws, named = about(name)
+    return named or bool((family(ws) or _GENERIC & set(ws)) and any(generates(words(x)) for x in said if x is not None))
+
+
 def frames(rows: list) -> dict | None:
     """Frame generation, from every setting a game's file has (rows as describe's): {"state": "on" | "off" | "ambiguous", "keys"}.
     None: nothing in it hints at any. That's not knowing of one, never proof that it's off (it may be set elsewhere)."""
     said, can = [], []
     for r in rows:
-        ws, value, text = words(r["name"]), r.get("value"), r.get("text")
-        named = generates(ws)
+        (ws, named), value, text = about(r["name"]), r.get("value"), r.get("text")
         if value is None or any(_ASIDE.match(w) for w in ws):
             continue
         if not named:
@@ -105,7 +131,7 @@ def frames(rows: list) -> dict | None:
         s, n = _switch(value, text), optimal._num(value)
         if s is None and n in (0, 1) and text is None:
             s = bool(n)  # its own switch: nothing generates frames at 0
-        if _CAN & set(ws):
+        if (_CAN | _HOW_MANY) & set(ws):
             if s is not False:
                 can.append(r["key"])  # the game has it: not that it's on
             continue
@@ -113,8 +139,9 @@ def frames(rows: list) -> dict | None:
         said.append((r["key"], s, family(ws), bool({"enable", "enabled", "use", "active", "toggle"} & set(ws))))
     if not said and not can:
         return None
-    # its switch off says it for its mode too; one with no family, for all of them
-    off = {f for _, s, f, switch in said if switch and s is False}
+    # its switch off says it for its mode too; one with no family, for all that don't say otherwise themselves. (One of them on is
+    # on, though the general one says off: taking it for off would verify what may not be so)
+    off = {f for _, s, f, switch in said if (switch or f is None) and s is False}
     states = {False if s is None and (f in off or None in off) else s for _, s, f, _ in said}
     return {"state": "on" if True in states else "off" if states == {False} else "ambiguous", "keys": [x[0] for x in said] or can}
 

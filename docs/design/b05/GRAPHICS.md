@@ -26,9 +26,10 @@ state, and more reasons in Measure and in the comparison. **Simulation only.**
 - **The whole set or none**: a value the file doesn't take, a setting that isn't there or that its menu hides, and it isn't that set.
 - **Nothing goes up**: a value of the lighter set that costs more than the priority's own is held back, and then it's an estimate.
   So it is with an edit of the player's, with something learned on top, or with frame generation on.
-- **In use, it doesn't move.** What a priority was applied, queued or played with at each target is noted (`gfx_from`, with its
-  console), and it stays though the profile says another thing later. From before that note: applied at that target (or with nothing
-  saying at which), waiting for it, or played with those graphics at it.
+- **In use, it doesn't move.** What a priority was applied or played with at each target is noted as it's written (`gfx_from`, with
+  its console); what waits says it itself. It stays though the profile says another thing later. A failed write or a queue called
+  off notes nothing, and a Restore forgets it. What an earlier version applied is noted before anything that says it changes: at the
+  limits SweetSpot left (never where the player moved Steam's slider), or at any target if nothing says at which.
 - With no reference of this very console, nothing changes at any FPS.
 - What's shown, what Optimize writes, the table and what learning moves are the same set.
 
@@ -41,12 +42,28 @@ Among the shipped profiles this changes one case today: Forza's Quality at 60 FP
 | No hint | nothing in the file names it | as always. It isn't said to be off: it may be set elsewhere |
 | Off | its switch, in its own words or 0 | as always, apart from sessions of which it isn't known |
 | On | | shown; no verdict, vote, proof, comparison nor average with the others |
-| Ambiguous | "Auto", a number that isn't 0 or 1, only "supported", or the two ends of a session don't agree | the same as on |
+| Ambiguous | "Auto", a number that isn't 0 or 1, only "supported" or how many frames, a file that can't be read, or the two ends of a session don't agree | the same as on |
+
+A setting's own name says it; its section only when the name says nothing by itself (`[FrameGeneration] Enabled`). Physics and the
+network interpolate frames too: that alone is no hint. A switch off covers its own mode, and the general one all that don't say
+otherwise; one of them on is on. The file is read once each time it's written.
 
 Verified with it off and with no hint are two different ways of playing: neither proves the other. Nothing reads rendered frames
 today; `rendered()` has a place for it.
 
-**Updating**: a game whose file has it off starts verifying again, since older sessions didn't note it. The history stays.
+### Sessions and proofs from before
+
+Older sessions don't say anything of frame generation. Nothing is rewritten, removed nor judged again: the history, its averages and
+`evidence.json` stay as they are. What changes is whether they're about how the game is set up **now**:
+
+| The game's file now | What was verified before | What was learned before |
+|---|---|---|
+| No hint | still verified: it's told apart exactly as it was | the same |
+| Off | "not checked" until two new sessions agree: nobody noted whether it was off then | goes on being used |
+| On, or ambiguous | "not checked", and it says why | goes on being used; nothing new is learned |
+
+Back to how it was (the setting gone, or an earlier version), they count again. An earlier version reads
+the history without the note, and doesn't recognise what was verified with it off in `evidence.json`.
 
 ## How the image is drawn
 

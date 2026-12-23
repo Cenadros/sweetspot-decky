@@ -488,6 +488,8 @@ export const es = {
   "caps.line.lighter.watts": "Para {fps} FPS parto de los gráficos de {p} y sus {w} W, medidos en este juego. Tu prioridad sigue siendo {q}.",
   "caps.line.lighter.gfx": "Para {fps} FPS parto de los gráficos de {p}, medidos en este juego. Tu prioridad sigue siendo {q}.",
   "caps.line.lighter.adapted": "Para {fps} FPS parto de los gráficos de {p}, adaptados: es una estimación. Tu prioridad sigue siendo {q}.",
+  "caps.line.lighter.fg": "Para {fps} FPS parto de los gráficos de {p}. Es una estimación: con generación de fotogramas no puedo asegurar lo que se midió. Tu prioridad sigue siendo {q}.",
+  "caps.line.lighter.unmeasured": "Para {fps} FPS mantengo los gráficos de {p} que ya aceptaste. Es una estimación. Tu prioridad sigue siendo {q}.",
   "caps.line.fg_on": "La generación de fotogramas está activada: mido los FPS que se ven, pero no puedo comprobar los que dibuja el juego.",
   "caps.line.fg_ambiguous": "Este juego tiene generación de fotogramas y no sé si está activada: mido los FPS que se ven, pero no puedo comprobar los que dibuja.",
   "caps.line.first.documented": "{w} W a {fps} FPS es la referencia documentada de este juego. No está medida.",

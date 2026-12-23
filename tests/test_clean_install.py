@@ -1200,15 +1200,18 @@ def more_fps_start_from_the_priority_measured_at_them():
         if dev != "rog_ally_x":
             eq({x[1] == OWN and x[4] == [] for x in k["walk"].values()}, {True}, tag + "measured on another console: nothing changes")
             continue
-        said = {"from": "equilibrado", "goal": "calidad", "fps": 60, "whole": True, "watts": 25}
+        said = {"from": "equilibrado", "goal": "calidad", "fps": 60, "why": None, "watts": 25}
         eq(k["walk"], {"30": [["calidad", 30], OWN, 22, "estimated", []], "40": [["calidad", 40], OWN, 26, "estimated", []], "45": [["calidad", 45], OWN, 28, "documented", []],
                        "60": [["calidad", 60], BALANCED, 25, "measured", [said]], "90": [["calidad", 90], OWN, 30, "estimated", []], "None": [["calidad", 45], OWN, 28, "documented", []]},
            tag + "only where it was measured; the image isn't raised at fewer; the priority and the target are the player's")
         eq(k["table"], {"Video/ShadowQuality": "1", "Video/FoliageQuality": "2", "Video/TextureQuality": "2"}, tag + "the table says what's written")
         eq(k["applied"], [True, True, BALANCED, 25, [BALANCED, 25], "calidad", 60], tag + "shown, asked for, written, and still that one")
-        eq([k["profile_later"], k["there"], k["and_back"]], [[BALANCED, [{**said, "whole": False}]], OWN, BALANCED], tag + "in use at 60, whatever the profile says later")
-        eq(k["learned_on_it"], [["1", "1", "2", "2"], [{**said, "whole": False}]], tag + "what's learned goes on top, and then it isn't the measured one")
+        eq([k["profile_later"], k["there"], k["and_back"]], [[BALANCED, [{**said, "why": "unmeasured"}]], OWN, BALANCED], tag + "in use at 60, whatever the profile says later")
+        eq(k["learned_on_it"], [["1", "1", "2", "2"], [{**said, "why": "adapted"}]], tag + "what's learned goes on top, and then it isn't the measured one")
         eq(k["queued"], [True, BALANCED], tag)
+        eq(k["failed"], [False, None], tag + "a write that fails notes nothing")
+        eq(k["called_off"], [[BALANCED, "equilibrado"], None, None], tag + "nor a queue called off")
+        eq(k["ceiling"], [True, False], tag + "Balanced may still be raised to Quality's own")
 
 
 @test
@@ -1218,11 +1221,12 @@ def what_was_in_use_stays_with_its_own_graphics():
         for n in ("applied", "applied_unsaid", "waits", "cant_be_written", "not_measured", *(f"no_reference_{f}" for f in (30, 40, 60, 90))):
             eq(s[n], OWN, tag + n)
         eq([s["applied_at_45"], s["waits_other"]], [moved] * 2, tag + "in use at another target isn't at this one")
+        eq([s["by_target"], s["by_priority"], s["by_slider"]], [[True, OWN], [True, OWN], OWN], tag + "from before it was noted: there and back, and with Steam's slider moved by the player")
         eq(s["learned"], ["0", "2", "2", "1"], tag + "learned on its own graphics")
         eq(s["captured"], ["3", "3", "3", "0"], tag + "the player's capture")
         eq(s["edited"][0], ["3", *moved[1:]], tag + "the player's edit, over whichever")
         if dev == "rog_ally_x":
-            eq([s["edited"][1][0], s["edited"][1][1][0]["whole"]], ["estimated", False], tag + "and then it's an estimate")
+            eq([s["edited"][1][0], s["edited"][1][1][0]["why"]], ["estimated", "adapted"], tag + "and then it's an estimate")
 
 
 @test
@@ -1242,9 +1246,10 @@ def frames_nobody_drew_verify_nothing():
                 assert x["trial"] not in ("fg_on", "fg_ambiguous") and x["learned"] != [None, None], tag + str(x)
         eq([k["fg"]["none"][f"then_{t}"] for t in ("none", "off", "on")], ["meets", None, None], tag + "not knowing of any isn't having it off")
         eq([k["fg"]["off"][f"then_{t}"] for t in ("none", "off", "on")], [None, "meets", None], tag)
+        eq([k["cost"], k["rewritten"], k["unreadable"], k["gone"]], [[True, 0, True], "off", "ambiguous", None], tag + "read once each time it's written; there and not to be read isn't no hint")
         eq(k["averages"], [[4, 51.0, 2], [1, 110.0, 1]], tag + "never averaged together; with nothing else, what was seen")
         if dev == "rog_ally_x":
-            eq([k["with_fg"][0], k["with_fg"][1][0], k["with_fg"][1][1][0]["whole"]], [BALANCED, "estimated", False], tag + "with it on, the measured set is an estimate")
+            eq([k["with_fg"][0], k["with_fg"][1][0], k["with_fg"][1][1][0]["why"]], [BALANCED, "estimated", "fg"], tag + "with it on, the measured set is an estimate")
 
 
 @test

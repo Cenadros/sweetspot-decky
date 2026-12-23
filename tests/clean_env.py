@@ -4578,7 +4578,7 @@ async def graphics_flow(p, a, f, spec, files, profile):
     async def said():
         ev = m._game_eval(a, "steamos-manager", False)
         x = ev["proposal"][g]
-        lines = [{k: y[k] for k in ("from", "goal", "fps", "whole", "watts")} for y in ev["state"]["lines"] if y["code"] == "lighter"]
+        lines = [{k: y[k] for k in ("from", "goal", "fps", "why", "watts")} for y in ev["state"]["lines"] if y["code"] == "lighter"]
         return [x["ctx"][:2], would(), x["parts"]["power"]["value"], x["parts"]["power"]["confidence"], lines]
     try:
         reset()
@@ -4620,6 +4620,47 @@ async def graphics_flow(p, a, f, spec, files, profile):
                            "waits": {"gfx_pending": g, "gfx_for": {"goal": g, "target": 60}}, "waits_other": {"gfx_pending": g, "gfx_for": {"goal": g, "target": 45}}}.items():
             reset(fps_target=60, **last)
             S[name] = would()
+        # in use from before it was noted: there and back, by target, by priority, and when the player moves Steam's slider
+        async def optimize(goal):
+            now = m._load_profile(a)["presets"][goal]
+            fps = m._game_fps(a, goal)
+            await p.set_fps_cap(a, fps)  # (the limit first: what says at what target it was goes with it)
+            r_ = await p.apply_graphics(a, goal, m._proposal({"presets": {goal: now}}, goal))
+            return r_.get("ok")
+        old = {"preset": g, "fps_cap": 60, "steam": {"fps": 60, "watts": 30}}
+        reset(fps_target=60, **old)
+        await p.set_fps_target(a, 45)
+        S["by_target"] = [await optimize(g)]
+        await p.set_fps_target(a, 60)
+        S["by_target"].append(would())
+        reset(fps_target=60, **old)
+        await p.set_game_goal(a, "bateria")
+        S["by_priority"] = [await optimize("bateria")]
+        await p.set_game_goal(a, g)
+        S["by_priority"].append(would())
+        reset(fps_target=60, preset=g, steam={"fps": 50}, steam_player={"fps": True})
+        S["by_slider"] = would()
+        # a write that fails, and a queue that's called off, leave nothing noted
+        reset(fps_target=60)
+        real = m._commit
+        m._commit = lambda *k, **kw: (_ for _ in ()).throw(m.filesafe.Failed("space"))
+        try:
+            r = await p.apply_graphics(a, g)
+        finally:
+            m._commit = real
+        out["failed"] = [r.get("ok"), m._get_last(a).get("gfx_from")]
+        m._game_running = lambda *_: True
+        await p.queue_graphics(a, g, None, {"goal": g, "target": 60})
+        waits = [would(), m._get_last(a)["gfx_for"].get("like")]
+        await p.queue_graphics(a, None)
+        m._game_running = lambda *_: False
+        out["called_off"] = [waits, m._get_last(a).get("gfx_from"), m._get_last(a).get("gfx_for")]
+        # what Balanced may be raised to is Quality's own, not what Quality starts from
+        def column(*k):
+            return {r_["key"]: str(r_["optimal"]) for r_ in m._optimal_table(a, g, False, *k)["rows"]}
+        top, starts = column(True), column()
+        await p.set_fps_target(a, 45)
+        out["ceiling"] = [top == column(), starts == top]
         reset(fps_target=60)
         m._update_tune(a, g, lambda x: x.update(gfx={"Video/ShadowQuality": "0"}, place=[m.device.detect()["id"], "own", None]), 60)
         S["learned"] = would()
@@ -4670,6 +4711,41 @@ async def graphics_flow(p, a, f, spec, files, profile):
                     f.write_text(now.replace(line, "") + body)
                     F[name][f"then_{then}"] = m._game_eval(a, "steamos-manager", False)["perf"]["verdict"]
                     f.write_text(now)
+        # looked for once each time the file is written, in all of it, whatever its size
+        reset(base + "".join(f"Other{i}={i}\n" for i in range(3000)) + "[FrameGeneration]\nEnabled=true\n")
+        reads, real = [0], m._read_raw
+
+        def counted(x):
+            reads[0] += 1
+            return real(x)
+        m._read_raw = counted
+        try:
+            took = time.monotonic()
+            states = [m._fg_now(a) for _ in range(20)]
+            took = time.monotonic() - took
+        finally:
+            m._read_raw = real
+        out["cost"] = [set(states) == {"on"}, None, took < 5]
+        prof, reads[0] = m._load_profile(a), 0
+        m._read_raw = counted
+        try:
+            [m._fg_now(a, prof) for _ in range(20)]
+        finally:
+            m._read_raw = real
+        out["cost"][1] = reads[0]
+        f.write_text(f.read_text().replace("Enabled=true", "Enabled=false"))
+        out["rewritten"] = m._fg_now(a)
+        m._FG_SEEN.clear()
+
+        def denied(x):
+            raise PermissionError(13, "no")
+        m._read_raw = denied
+        try:
+            out["unreadable"] = m._fg_now(a, prof)
+        finally:
+            m._read_raw = real
+        f.unlink()
+        out["gone"] = m._fg_now(a, prof)
         rows = [{"at": f"2026-12-0{i} 10:00", "min": 20, "fps": v, "goal": g, "target": 60, "ctx0": {"fg": s} if s else {}, "ctx1": {"fg": s} if s else {}} for i, (v, s) in enumerate(((50, None), (110, "on"), (52, "off"), (90, "ambiguous")), 1)]
         out["averages"] = [[m._session_group(r_, g, 60)[k] for k in ("n", "fps")] + [len(m._session_group(r_, g, 60)["rows"])] for r_ in (rows, rows[1:2])]
         reset(base + "FrameGeneration=true\n", fps_target=60)

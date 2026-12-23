@@ -490,6 +490,8 @@ export const en: Record<keyof typeof es, string> = {
   "caps.line.lighter.watts": "For {fps} FPS I start from {p}'s graphics and its {w} W, measured in this game. Your priority is still {q}.",
   "caps.line.lighter.gfx": "For {fps} FPS I start from {p}'s graphics, measured in this game. Your priority is still {q}.",
   "caps.line.lighter.adapted": "For {fps} FPS I start from {p}'s graphics, adapted: it's an estimate. Your priority is still {q}.",
+  "caps.line.lighter.fg": "For {fps} FPS I start from {p}'s graphics. It's an estimate: with frame generation I can't vouch for what was measured. Your priority is still {q}.",
+  "caps.line.lighter.unmeasured": "For {fps} FPS I keep {p}'s graphics, that you already accepted. It's an estimate. Your priority is still {q}.",
   "caps.line.fg_on": "Frame generation is on: I measure the FPS you see, but I can't check the ones the game draws.",
   "caps.line.fg_ambiguous": "This game has frame generation and I don't know whether it's on: I measure the FPS you see, but I can't check the ones it draws.",
   "caps.line.first.documented": "{w} W at {fps} FPS is this game's documented reference. It isn't measured.",

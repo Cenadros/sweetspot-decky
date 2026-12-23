@@ -3229,7 +3229,7 @@ def _backup_list(appid: int) -> list:
     return out
 
 
-def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
+def _optimal_table(appid: int, goal: str, learned: bool = True, own: bool = False) -> dict:
     """get_optimal's table, with each row's scale under "scales" (learning moves settings along them). The
     "Optimal" column includes what was learned from sessions (tune.json); rows it just changed carry "new"."""
     profile = _load_profile(appid) or {}
@@ -3252,7 +3252,7 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     res = optimal.rows(names, scales, current, goal, skip=skip)
     gt = _tune_get(appid, goal) if learned else {}
     like = (profile.get("presets") or {}).get(goal) or {}
-    if like.get("like"):  # it starts from another priority's graphics: what's written is what's shown, and what learning moves
+    if like.get("like") and not own:  # it starts from another priority's graphics: what's written is what's shown, and what learning moves
         put = {f["key"]: f["value"] for f in like["files"]}
         for r in res["rows"]:
             if r["key"] in put:
@@ -3872,7 +3872,7 @@ def _apply_tune(appid: int, data: dict):
         if not g or pr.get("captured_at"):
             continue  # the player's own captured settings are never changed
         if pr.get("like"):
-            pr["like_whole"] = False  # learned on top of another priority's graphics: they aren't the ones measured any more
+            pr["like_why"] = "adapted"  # learned on top of another priority's graphics: they aren't the ones measured any more
         labels = {}
         mine = _load_overrides(appid).get(goal) or {}  # the player's own values stand, set before or after it was learned
         have = {f["key"] for f in pr.get("files") or []}
@@ -4010,42 +4010,67 @@ def _here_refs(refs: dict) -> dict:
     return {g: r for g, r in refs.items() if r and firstguess.here(r, dev) and r["documented"]}
 
 
-def _gfx_marks(appid: int, goal: str) -> dict:
-    """{FPS target: the priority whose graphics this one was applied with there}, on this console."""
+def _gfx_marks(appid: int, goal: str, last: dict | None = None) -> dict:
+    """{FPS target: the priority whose graphics this one was applied with there}, on this console. "*": at one that isn't known."""
     out, dev = {}, device.detect()["id"]
-    for k, v in ((_get_last(appid) or {}).get("gfx_from") or {}).items():
+    for k, v in ((last if last is not None else _get_last(appid) or {}).get("gfx_from") or {}).items():
         g, _, fps = k.partition("@")
-        if g == goal and fps.isdigit() and isinstance(v, dict) and v.get("device") == dev:
-            out[int(fps)] = v.get("from")
+        if g == goal and (fps.isdigit() or fps == "*") and isinstance(v, dict) and v.get("device") == dev:
+            out[int(fps) if fps.isdigit() else fps] = v.get("from")
     return out
 
 
+def _applied_at(last: dict) -> list:
+    """The FPS targets a game was applied at, from the limits SweetSpot left (not where the player moved Steam's slider)."""
+    st = {} if (last.get("steam_player") or {}).get("fps") else last.get("steam") or {}
+    return [x for x in dict.fromkeys((last.get("fps_cap"), st.get("fps"), (last.get("steam_pending") or {}).get("fps"))) if x]
+
+
+def _gfx_noted(appid: int, last: dict, goal: str | None = None, like: str | None = None, fps: int | None = None) -> dict:
+    """last's gfx_from, with what an earlier version applied and never noted (its own graphics, at the targets it was at), and what's
+    being applied now: goal, at fps, with like's."""
+    dev, have = device.detect()["id"], dict(last.get("gfx_from") or {})
+    old = optimal.GOAL_OF_PRESET.get(last.get("preset"))
+    if old and not _gfx_marks(appid, old, last):
+        have.update({f"{old}@{at}": {"from": old, "device": dev} for at in _applied_at(last) or ["*"]})
+    if goal in optimal.GOALS and fps:
+        have[f"{goal}@{fps}"] = {"from": like or goal, "device": dev}
+    return have
+
+
 def _graphics_used(appid: int, goal: str, fps: int) -> bool:
-    """The priority's own graphics were applied, wait or were played at this FPS target, by a version that didn't note it (_hold_gfx)."""
+    """The priority's own graphics were applied, wait or were played at this FPS target, by a version that didn't note it."""
     def of(g):
         return bool(g) and optimal.GOAL_OF_PRESET.get(g, g) == goal
     last = _get_last(appid) or {}
     if of(last.get("gfx_pending")) and (last.get("gfx_for") or {}).get("target") in (None, fps):
         return True
-    at = [x for x in (last.get("fps_cap"), (last.get("steam") or {}).get("fps"), (last.get("steam_pending") or {}).get("fps")) if x]
-    if of(last.get("preset")) and not _gfx_marks(appid, goal) and (fps in at or not at):
-        return True  # (with nothing saying at what target, it's as if it were this one)
+    marks = _gfx_marks(appid, goal, {"gfx_from": _gfx_noted(appid, last)})
+    if fps in marks or "*" in marks:
+        return True
     return any(isinstance(r, dict) and of(r.get("preset")) and _rec_goal(r) == goal and _rec_target(r, goal) == fps
                for r in _sessions_all().get(str(appid)) or [])
 
 
+def _hold_used(appid: int):
+    """What's in use since before it was noted is noted now: the limit or the priority that says it is about to change."""
+    with _LAST_LOCK:
+        last = _get_last(appid) or {}
+        if (have := _gfx_noted(appid, last)) != (last.get("gfx_from") or {}):
+            _set_last(appid, gfx_from=have)
+
+
 def _hold_gfx(appid: int, goal: str):
-    """What this priority's graphics are at its FPS target from now on: they're being applied, or were played with."""
-    goal, fps = optimal.GOAL_OF_PRESET.get(goal, goal), None
+    """What this priority's graphics are at its FPS target from now on: they were played with."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     if goal not in optimal.GOALS:
         return
-    fps = _game_fps(appid, goal)
-    if fps in _gfx_marks(appid, goal):
+    fps, marks = _game_fps(appid, goal), _gfx_marks(appid, goal)
+    if fps in marks or "*" in marks:
         return
     pr = ((_load_profile(appid) or {}).get("presets") or {}).get(goal) or {}
     with _LAST_LOCK:
-        have = (_get_last(appid) or {}).get("gfx_from") or {}
-        _set_last(appid, gfx_from={**have, f"{goal}@{fps}": {"from": pr.get("like") or goal, "device": device.detect()["id"]}})
+        _set_last(appid, gfx_from=_gfx_noted(appid, _get_last(appid) or {}, goal, pr.get("like"), fps))
 
 
 def _start_lighter(appid: int, data: dict, refs: dict, said: set):
@@ -4058,7 +4083,10 @@ def _start_lighter(appid: int, data: dict, refs: dict, said: set):
         if not pr or goal not in said or goal in _load_captures(appid) or not data.get("adapter_verified"):
             continue
         fps = pr["target_fps"]
-        mark = _gfx_marks(appid, goal).get(fps)
+        marks, last = _gfx_marks(appid, goal), _get_last(appid) or {}
+        mark = marks.get(fps) or marks.get("*")
+        if not mark and last.get("gfx_pending") == goal and (last.get("gfx_for") or {}).get("target") == fps:
+            mark = last["gfx_for"].get("like")  # accepted, and it waits for the game to close
         g = mark if mark in candidates.LIGHTER[goal] else None if mark else candidates.measured_lighter(goal, fps, refs)
         if not g or g not in said or not mark and _graphics_used(appid, goal, fps):
             continue
@@ -4078,13 +4106,14 @@ def _start_lighter(appid: int, data: dict, refs: dict, said: set):
         own = {f.get("setting") or f.get("label") for f in files if not any(x["key"] == f["key"] and _same_value(x["value"], f["value"]) for x in other["files"])}
         settings = {**(other.get("settings") or {}), **{k: v for k, v in (pr.get("settings") or {}).items() if k in own}}
         there = refs.get(g) or {}
-        whole = c["whole"] and bool(there.get("measured")) and there["fps"] == fps and not _load_overrides(appid).get(goal) and evidence.generated({"ctx0": {"fg": _fg_now(appid, data)}}) is None
-        pr.update(files=files, settings=settings, like=g, like_whole=whole, **{k: other[k] for k in ("resolution", "upscaling", "summary") if k in other})
+        why = "adapted" if not c["whole"] or _load_overrides(appid).get(goal) else "fg" if evidence.generated({"ctx0": {"fg": _fg_now(appid, data)}}) \
+            else None if there.get("measured") and there["fps"] == fps else "unmeasured"
+        pr.update(files=files, settings=settings, like=g, like_why=why, **{k: other[k] for k in ("resolution", "upscaling", "summary") if k in other})
         if g in refs:
             dev = device.detect()
             first = firstguess.watts(dev, _goal_fps(g), dev["tdp_defaults"].get(g), refs[g], fps)
             pr["tdp_w"] = first.pop("watts")
-            pr["tdp_first"] = first if whole else {**first, "sure": "estimate", "why": "adapted"}
+            pr["tdp_first"] = first if not why else {**first, "sure": "estimate", "why": "adapted"}
 
 
 def _graphics_start(appid: int, goal: str, fps: int | None = None) -> dict | None:
@@ -4354,28 +4383,45 @@ def _obs_stale(appid: int):
     _set_last(appid, obs_epoch=int(last.get("obs_epoch") or 0) + 1)
 
 
+_FG_SEEN: dict = {}  # {path: (its date and size, format, [(key, name, value)] that may say something of it)}
+
+
 def _fg_now(appid: int, profile: dict | None = None) -> str | None:
-    """Frame generation as the game's settings file has it now (rendering.frames), looked for in all of it. None: no hint of any."""
-    spec = (profile if profile is not None else _load_profile(appid) or {}).get("capture")
+    """Frame generation as the game's settings file has it now (rendering.frames), looked for in all of it, once for each time it's
+    written. None: no hint of any. A file that's there and can't be read: "ambiguous", there's no telling what it says."""
+    profile = profile if profile is not None else _load_profile(appid) or {}
+    spec = profile.get("capture")
     if not spec or spec.get("format") not in GETTERS:
         return None
+    fmt = spec["format"]
     try:
         path = _expand(spec["file"], appid)
-        text = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
-        fmt = spec["format"]
-        menu = {f["key"]: f["options"] for pr in ((profile or _load_profile(appid) or {}).get("presets") or {}).values() for f in pr.get("files") or [] if f.get("options")}
-        rows = []
-        for k in dict.fromkeys([*discovery.parse_keys(fmt, text), *(spec.get("keys") or [])]):
-            v = GETTERS[fmt](text, k)
-            if v is not None:
-                # (with the section it's in: [FrameGeneration] Enabled=true)
-                rows.append({"key": k, "name": "/".join(re.split(r"[/@]", k.replace("[id=", "/").replace("]", ""))[-3:]) , "value": v,
-                             "text": {optimal._norm(o): x for o, x in (menu.get(k) or {}).items()}.get(optimal._norm(v))})
-        found = rendering.frames(rows)
-        return found["state"] if found else None
-    except Exception as e:  # noqa: BLE001
-        decky.logger.info(f"Frame generation of {appid}: {e}")
+        st = path.stat()
+    except Exception:  # noqa: BLE001  (not there, or where it is isn't known)
         return None
+    seen, at = _FG_SEEN.get(str(path)), (st.st_mtime_ns, st.st_size, fmt, tuple(spec.get("keys") or ()) if fmt == "reg" else None)
+    if not seen or seen[0] != at:
+        try:
+            text = _read_raw(path).replace("\r\n", "\n")
+        except OSError as e:
+            decky.logger.info(f"Frame generation of {appid}: {e}")
+            return "ambiguous"
+        try:
+            every = {k: GETTERS[fmt](text, k) for k in spec.get("keys") or []} if fmt == "reg" else discovery.parse_keys(fmt, text)
+        except Exception as e:  # noqa: BLE001  (not in the shape it should be: nothing in it is known)
+            decky.logger.info(f"Frame generation of {appid}: {e}")
+            every = {}
+        # (with the section it's in: [FrameGeneration] Enabled=true)
+        named = [(k, "/".join(re.split(r"[/@]", k.replace("[id=", "/").replace("]", ""))) if fmt != "json" else k.replace(".", "/"), v) for k, v in every.items() if v is not None]
+        seen = _FG_SEEN[str(path)] = (at, [(k, n.removesuffix("/value").removesuffix("/dynamicValue") if fmt == "xml_attr" else n, v) for k, n, v in named])
+        # what an option's text says is the profile's: any setting that picks an upscaler is kept, the rest only if it names it
+        seen = _FG_SEEN[str(path)] = (at, [x for x in seen[1] if rendering.hint(x[1], x[2]) or rendering.is_upscaler(x[1])])
+    if not seen[1]:
+        return None
+    menu = {f["key"]: f["options"] for pr in (profile.get("presets") or {}).values() for f in pr.get("files") or [] if f.get("options")}
+    found = rendering.frames([{"key": k, "name": n, "value": v,
+                               "text": {optimal._norm(o): x for o, x in (menu.get(k) or {}).items()}.get(optimal._norm(v))} for k, n, v in seen[1]])
+    return found["state"] if found else None
 
 
 def _gfx_now(appid: int, goal: str) -> dict:
@@ -4712,7 +4758,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
     rows = (_sessions_all() if sessions_all is None else sessions_all).get(str(appid))
     here = [r for r in (rows if isinstance(rows, list) else []) if whole_here(r)]
     sessions = len(here)
-    met, lacking = _goal_met(appid, goal, rec_fps, backend, here)
+    met, lacking = _goal_met(appid, goal, rec_fps, backend, here, profile)
     op = _op_get(appid)
     st = capabilities.evaluate(caps, cfg, op=op, improve=bool(tune.get("new")),
                                verdict=met, lacking=lacking, estimate=None if met == "meets" else _estimated(tune),
@@ -4725,7 +4771,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         st["lines"].append({"code": "suggestion", "watts": low})
     first = part.get("basis") or {}
     if pr.get("like") and met != "meets" and g_cap["status"] == "ready":
-        st["lines"].append({"code": "lighter", "from": pr["like"], "goal": goal, "fps": rec_fps, "whole": bool(pr.get("like_whole")),
+        st["lines"].append({"code": "lighter", "from": pr["like"], "goal": goal, "fps": rec_fps, "why": pr.get("like_why"),
                             "watts": part["value"] if part["source"] == "profile" and first.get("why") in (None, "adapted")
                             and caps["power"]["status"] in capabilities.CHANGEABLE else None})
     if caps["power"]["status"] in capabilities.CHANGEABLE and part["blocked"] != "player_limit" and met != "meets" \
@@ -4743,12 +4789,12 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             "obs_epoch": int(last.get("obs_epoch") or 0)}
 
 
-def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) -> tuple:
+def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:
     """performance.goal() over the sessions played as the game is set up right now: its version, console, screen,
     resolution, charger, FPS and power limits and graphics. Any other way of playing it is history, not proof. rows: its sessions at this goal and target;
     evidence.json adds the ones played this way that the history no longer has."""
     try:
-        fg = _fg_now(appid)
+        fg = _fg_now(appid, profile)
         if (why := evidence.generated({"ctx0": {"fg": fg}})):
             return None, why  # as it's set up now, what's measured isn't what the game draws
         judged = [r for r in rows if performance.verdict(r)["state"] != "unknown"]
@@ -5928,13 +5974,13 @@ class Plugin:
             elif _accepted_for(appid)["goal"] != preset:
                 _choose_goal(appid, preset)  # asked for by itself: it's this priority's, said before anything's awaited
             accepted = _accepted_for(appid)
-            now = _proposal(await asyncio.to_thread(_load_profile, appid), preset)
+            profile = await asyncio.to_thread(_load_profile, appid)
+            now, like = _proposal(profile, preset), (((profile or {}).get("presets") or {}).get(preset) or {}).get("like")
             # reading the profile took a moment: the player's latest choice stands, never put back
             if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
             _hold_auto(appid, preset)
-            _hold_gfx(appid, preset)
-            _set_last(appid, gfx_pending=preset, gfx_want=now, gfx_for=accepted, gfx_req=secrets.token_hex(8))
+            _set_last(appid, gfx_pending=preset, gfx_want=now, gfx_for={**accepted, "like": like or preset}, gfx_req=secrets.token_hex(8))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
             _op_set(int(appid), "graphics", "queue_failed")
@@ -6252,7 +6298,7 @@ class Plugin:
             return bool(no)
 
         _hold_auto(appid, preset)
-        _hold_gfx(appid, preset)
+        like, at_fps = (((profile or {}).get("presets") or {}).get(preset) or {}).get("like"), _game_fps(appid, preset)
 
         def record():  # (called with the records' lock held)
             last = _get_last(appid) or {}
@@ -6267,6 +6313,7 @@ class Plugin:
                                                         "label": c.get("setting") or c.get("label") or c["key"]}
                                                        for c in changes]},
                     _last_file(appid): {**last, "preset": preset, "at": time.strftime("%d/%m %H:%M"),
+                                        "gfx_from": _gfx_noted(appid, last, optimal.GOAL_OF_PRESET.get(preset, preset), like, at_fps),
                                         "total": len(changes), "verified": None, "situation": situ, "situ": prefs}}
         try:
             stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops)
@@ -6287,7 +6334,7 @@ class Plugin:
         last = _get_last(appid) or {}
         keep = {k: v for k, v in last.items() if k not in
             ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", *NO_QUEUE,
-             "panel")}
+             "panel", "gfx_from")}
         return {_last_file(appid): keep, _applied_file(appid): None}
 
     async def _restore(self, appid: int, stamp: str, drop: bool) -> dict:
@@ -7148,6 +7195,7 @@ class Plugin:
     def _accept_limit(self, appid: int, part: str, value, was):
         """The player accepts a limit: noted what for (priority and FPS target) and what there was, until it's written.
         value None (a Restore): there's nothing to go out of date."""
+        _hold_used(appid)
         if value:
             _hold_auto(appid, _game_goal(appid))
             if part == "watts":
@@ -7603,7 +7651,7 @@ class Plugin:
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
-            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False)).get("rows") or []}
+            cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False, True)).get("rows") or []}
             for r in rows:
                 if r["key"] in cal:
                     r["cap"] = not _below(scales.get(r["key"]), r["optimal"], cal[r["key"]])

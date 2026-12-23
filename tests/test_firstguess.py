@@ -132,7 +132,7 @@ def not_knowing_the_most_isnt_having_reached_it():
 @test
 def every_reason_has_its_words():
     code = (ROOT / "main.py").read_text()
-    said = {*__import__("re").search(r'first.get\("why"\) in \(([^)]*)\)', code).group(1).replace('"', "").split(", "), "unknown_kept", "kept_other"}
+    said = {*__import__("re").search(r'first.get\("why"\) in \(("[^)]*)\)', code).group(1).replace('"', "").split(", "), "unknown_kept", "kept_other"}
     assert "ref_fps" in said and len(said) == 12, said
     for lang in ("es", "en"):
         words = (ROOT / "src" / "i18n" / f"{lang}.ts").read_text()

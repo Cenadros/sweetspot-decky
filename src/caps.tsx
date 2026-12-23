@@ -11,8 +11,8 @@ export type StateCode =
   | "incomplete" | "analysing" | "no_functions" | "goal_missed" | "improve" | "not_optimized" | "apply_pending"
   | "measure_only" | "measure_pending" | "applied" | "configured" | "optimized";
 export type Line = { code: string; parts?: Part[]; part?: Part; when?: "open" | "close" | "confirm"; reason?: string | null;
-  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null; why?: string; from?: string;
-  at?: { fps: number; watts: number } | null; goal?: string; whole?: boolean;
+  reasons?: Record<string, string>; blocked?: Record<string, string>; sessions?: number; fps?: number | null; why?: string | null; from?: string;
+  at?: { fps: number; watts: number } | null; goal?: string;
   now?: number | null; would?: number | null; watts?: number };
 export type Action = { id: string; parts?: Part[]; secondary?: boolean };
 export type Eval = {
@@ -65,7 +65,7 @@ export function stateLines(e: Eval): string[] {
     else if (l.code === "already_matched") out.push(t("caps.line.alreadyMatched"));
     else if (l.code === "estimate" && l.from) out.push(t(`caps.line.estimate.${l.from}` as any));
     else if (l.code === "lighter" && l.from)
-      out.push(t(`caps.line.lighter.${!l.whole ? "adapted" : l.watts != null ? "watts" : "gfx"}` as any,
+      out.push(t(`caps.line.lighter.${l.why ?? (l.watts != null ? "watts" : "gfx")}` as any,
         { w: l.watts ?? "", fps: l.fps ?? "", p: t(`preset.${l.from}` as any), q: t(`preset.${l.goal}` as any) }));
     else if (l.code === "first" && l.from)
       out.push(t(`caps.line.first.${l.from}` as any, { w: l.watts ?? "", fps: l.fps ?? "", aw: l.at?.watts ?? "", afps: l.at?.fps ?? "" }));

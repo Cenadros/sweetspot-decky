@@ -70,8 +70,10 @@ def names_are_whole_words():
         eq(drawn(("bUseDynamicResolution", v), ("sg.ResolutionQuality", "100"))["share"], share, f"dynamic resolution {v}")
 
 
-FG = ("FrameGeneration", "DLSSG", "EnableDLSSFG", "FluidMotionFrames", "AFMF", "FrameInterpolation", "XeSSFGMode", "XeSSFG", "XeFG", "bDLSSGEnabled", "DLSSGMode",
-      "r.Streamline.DLSSG.Enable", "DLSSMFG", "bEnableFG", "r.FidelityFX.FI.Enabled", "LSFG", "fsr3_frame_generation", "FrameGeneration/Enabled")
+FG = ("FrameGeneration", "DLSSG", "EnableDLSSFG", "FluidMotionFrames", "AFMF", "FSR3FrameInterpolation", "Graphics/FrameInterpolation", "XeSSFGMode", "XeSSFG", "XeFG", "bDLSSGEnabled", "DLSSGMode",
+      "r.Streamline.DLSSG.Enable", "DLSSMFG", "bEnableFG", "r.FidelityFX.FI.Enabled", "LSFG", "fsr3_frame_generation", "FrameGeneration/Enabled",
+      "/Script/Griffin.GfnUserSettingsPC/XeSSFGMode", "/Script/Griffin.GfnUserSettingsPC/bDLSSGEnabled", "/Script/Griffin.GfnUserSettingsPC/bEnableFG",
+      "/Script/Engine.GameUserSettings/XeSSFGMode", "Render/XeSSFG", "SystemSettings/r.FidelityFX.FI.Enabled")
 
 
 @test
@@ -81,7 +83,8 @@ def generated_frames_are_not_rendered_ones():
     for n in FG:
         eq([state((n, v)) for v in ("true", "false", "0", "3", "Auto")], ["on", "off", "off", "ambiguous", "ambiguous"], n)
         eq(drawn((n, "true"))["upscaler"], None, f"{n}: nor an upscaler")
-    for n in ("MultiFrameAA", "MultiFrameSampledAA", "FGColor", "FrameRateLimit", "MaxFrames", "FrameBuffer", "DLSSMode", "ShadowQuality", "Config"):
+    for n in ("MultiFrameAA", "MultiFrameSampledAA", "FGColor", "FrameRateLimit", "MaxFrames", "FrameBuffer", "DLSSMode", "ShadowQuality", "Config",
+              "Physics/FrameInterpolation", "Net/bFrameInterpolation", "FrameInterpolation", "Fluid/MotionQuality", "FGColor/Enabled", "Frame/Generation2D"):
         eq(state((n, "1")), None, f"{n}: no hint")
     eq(state(("FrameGenerationSupported", "true")), "ambiguous", "the game has it: not that it's on")
     eq(state(("FrameGenerationSupported", "false")), None)
@@ -90,6 +93,10 @@ def generated_frames_are_not_rendered_ones():
     eq(state(("DisableFrameGeneration", "true")), "off")
     eq([state(("EnableDLSSFG", "false"), ("DLSSFGMode", "2")), state(("EnableDLSSFG", "false"), ("FSRFrameGenMode", "2")), state(("EnableDLSSFG", "false"), ("XeFG", "true"))],
        ["off", "ambiguous", "on"], "its own switch says it for its mode, not for another's")
+    for how in ("DLSSMultiFrameGenCount", "FrameGenerationMultiplier"):
+        eq([state(("FrameGeneration", v), (how, "2")) for v in ("false", "Off", "true")] + [state((how, "2"))], ["off", "off", "on", "ambiguous"], f"{how}: how many isn't whether")
+    eq(state(("FrameGeneration", "Off"), ("DLSSFrameGen", "true")), "on", "they don't agree: nothing is verified on the kinder one")
+    eq([state(("FrameGeneration/Enabled", "false"), ("FrameGeneration/Quality", "2")), state(("Shadows/Enabled", "true"))], ["off", None], "what its section says")
     eq([R.rendered(60, s) for s in (None, "off", "on", "ambiguous")], [60, 60, None, None])
     eq(R.rendered(120, "on", own=60), 60, "a reader of rendered frames, if there ever is one")
 
