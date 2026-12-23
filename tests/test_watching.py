@@ -78,6 +78,77 @@ def both_say_the_same_first_and_then_what_it_gave_is_told():
 
 
 @test
+def they_say_the_same_only_if_the_file_ends_the_same():
+    def last(values, gpu=97, **k):
+        r = play_on(2, {}, gpu, values=values, obeys=False, **k)[0][1]
+        return [r["beside"], r["today"]["steps"], r["today_moves"], r["offer"]["moves"]]
+    # very short of FPS, today goes two steps
+    eq(last(TOP, base=30), ["another_step", -2, {S: "1"}, {S: "2"}])
+    eq(last({**TOP, S: "1"}, base=30), ["same", -2, {S: "0"}, {S: "0"}], "its scale has only one left")
+    eq(last(TOP), ["same", -1, {S: "2"}, {S: "2"}])
+    # with the key that goes with it
+    low = {**TOP, S: "0"}
+    eq(last(low, base=30), ["another_step", -2, {R: "1", "Reflections2": "1"}, {R: "2", "Reflections2": "2"}])
+    eq(last({**low, R: "1", "Reflections2": "1"}, base=30)[0], "same")
+    # one place of it that today doesn't know of isn't the same change
+    rows = [{**r, "also": []} if r["key"] == R else r for r in ROWS]
+    moves = W._moves({"kind": "gfx", "key": R, "steps": -1}, {**game(low), "rows": rows})
+    eq([moves, W._beside({"kind": "gfx", "steps": -1}, moves, {"moves": {R: "2", "Reflections2": "2"}, "dir": "down"}, False)], [{R: "2"}, "another"])
+    eq([W._moves(d, game(low)) for d in (None, {"kind": "power", "watts": 9}, {"kind": "gfx", "key": S, "steps": -1}, {"kind": "gfx", "key": "Gone", "steps": -1})], [{}] * 4, "nothing would move")
+
+
+@test
+def what_the_player_sets_is_theirs_at_once():
+    """Also at the very value it had, by either of the keys that go together, and before its time is up."""
+    for first, keys in ((TOP, [S]), ({**TOP, S: "0"}, [R, "Reflections2"])):
+        rs, v, seen = play_on(2, {}, 97, values=first)
+        eq(rs[1]["beside"], "same")
+        for mine in ([k] for k in keys):
+            # only offered: it's gone
+            y, r = W.look(seen, close(first, 97, {}), game(first, fixed=mine), 7200)
+            eq(r["concluded"], None, str(mine))
+            assert not y["following"] or not set(y["following"]["exp"]["keys"]) & {*mine}, mine
+            on, r = W.look(seen, close(v, 97, {}), game(v), 7200)
+            eq(r["following"], "applied")
+            for later in (3 * 3600, 7200 + 15 * DAY):
+                y, r = W.look(on, close(v, 97, {}), game(v, fixed=mine), later)
+                eq([r["concluded"]["why"], r["concluded"]["offers"], r["concluded"]["hint"]], ["edited", [], None], f"{mine} {later}")
+                assert not y["following"] or not set(y["following"]["exp"]["keys"]) & {*mine}, "what comes next is about something else"
+            # somebody else's isn't its
+            y, r = W.look(on, close(v, 97, {}), game(v, fixed=[T]), 3 * 3600)
+            eq([y["following"]["state"], r["concluded"]], ["applied", None])
+
+
+@test
+def no_margin_is_spent_without_knowing_the_resolution():
+    low = {**TOP, S: "1"}
+    for goal in ("equilibrado", "calidad"):
+        rs, _, seen = play_on(4, {}, 50, values=low, base=62, size=None, obeys=False, goal=goal)
+        eq([(r["today"], r["offer"], r["no_offer"], r["beside"]) for r in rs[1:]], [(None, None, "resolution_unknown", "none")] * 3, "and it says why")
+        eq([seen["following"], W.summary(rs)["no_offer"]], [None, {"resolution_unknown": 3}])
+        eq(play_on(2, {}, 50, values=low, base=62, obeys=False, goal=goal)[0][1]["beside"], "same", "knowing it, it is")
+    eq(play_on(2, {}, 97, size=None, obeys=False)[0][1]["beside"], "same", "going down spends none")
+
+
+@test
+def a_session_seen_again_is_compared_once():
+    rec, seen, rs = close(TOP, 97, {}), None, []
+    for r in (rec, rec, kept(rec)):
+        seen, o = W.look(seen, r, game(TOP), 0)
+        rs.append(o)
+    x = W.summary(rs)
+    eq([x["sessions"], x["beside"], sum(x["beside"].values())], [1, {"none": 1}, 1])
+    # and one that comes back told in another way still brings to an end what was built on it
+    rs, v, seen = play_on(2, {}, 97)
+    first = seen["rows"][0]
+    seen, o = W.look(seen, close(v, 97, {}), game(v), 7200)
+    seen, end = W.look(seen, {**first, "fps": 1}, game(v), 7300)
+    eq([end["repeated"], end["beside"], end["concluded"]["why"], seen["following"]], [True, None, "no_reference", None])
+    x = W.summary([*rs, o, end])
+    eq([x["sessions"], sum(x["beside"].values()), x["concluded"]], [3, 3, {"no_reference": 1}], "it's no session more, and the end is counted")
+
+
+@test
 def a_player_that_only_does_one_gets_a_hint():
     costs = {S: 0.0, R: 5.0}
     rs, _, seen = play_on(3, costs, 97, obeys=False)

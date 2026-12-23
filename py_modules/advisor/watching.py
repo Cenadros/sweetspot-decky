@@ -89,6 +89,8 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
     ctx = gains.context(rec)
     if ctx is None:
         return None, "context_unknown"
+    if way == "up" and not evidence.certain(evidence.same_config(rec)):
+        return None, "resolution_unknown"  # as today (block 03): no margin is spent on sessions that may not have been drawn alike
     exp = gains.propose(game["rows"], game["values"], s["notes"], ctx, dir=way, fixed=game.get("fixed") or (), limit=rec.get("limit"), hidden=game.get("hidden") or ())
     if not exp:
         return None, "nothing_to_try"
@@ -98,9 +100,22 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
     return (x, None) if len(x["sides"][0]) >= gains.NEED else (None, "reference_short")
 
 
+def _moves(today: dict | None, game: dict) -> dict:
+    """{key: value} the file would have by today's answer, as the plugin works it out: its steps on the setting's own scale, that stop at
+    its ends, and the same value for the keys that go with it. Nothing, if it's about something else or it'd stay as it is."""
+    r = next((r for r in game["rows"] if today and today["kind"] == "gfx" and r["key"] == today["key"]), None)
+    now = game["values"].get(r["key"]) if r else None
+    to = optimal.shift(r.get("scale"), now, today["steps"]) if now is not None else None
+    return {} if to is None or _same(to, now) else {k: to for k in (r["key"], *(r.get("also") or []))}
+
+
 def _follow(x: dict, rec: dict, game: dict, now: float, rows: list) -> dict | None:
     """What was offered, a session later. Followed only if it was played with that change; let go if with anything else. Till then, one more
-    session as it was is one more to compare with."""
+    session as it was is one more to compare with. What the player sets by themselves is theirs from then on, also at the very same value, and
+    by any of the keys that go together: that's looked at before anything else, its time included."""
+    theirs = [k for k in x["exp"]["keys"] if k in (game.get("fixed") or ())]
+    if theirs:
+        return experiment.edited(x, theirs)
     on = gains.print_of(rec)
     if x["state"] == "offered":
         if on != x["prints"][1]:
@@ -115,13 +130,14 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list) -> dict | No
     return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now)
 
 
-def _beside(today: dict | None, offer: dict | None, open_: bool) -> str:
-    """How both answers are to each other. waits: with one accepted, today's learning would be on hold, and it had something to say."""
+def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) -> str:
+    """How both answers are to each other, by what the file would end up with. waits: with one accepted, today's learning would be on hold, and it had something to say."""
     if open_:
         return "waits" if today and today["kind"] != "settled" else "none"
-    gfx = today if today and today["kind"] == "gfx" else None
-    if gfx and offer:
-        return "same" if gfx["key"] == offer["key"] and (gfx["steps"] > 0) == (offer["dir"] == "up") else "another"
+    if moves and offer:
+        if {k: optimal._norm(v) for k, v in moves.items()} == {k: optimal._norm(v) for k, v in offer["moves"].items()}:
+            return "same"
+        return "another_step" if set(moves) == set(offer["moves"]) and (today["steps"] > 0) == (offer["dir"] == "up") else "another"
     return "only_06" if offer else "only_today" if today and today["kind"] != "settled" else "none"
 
 
@@ -129,8 +145,9 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what it was raised or lowered to (the limit is the session's), "fixed", "hidden"}.
-    Report: {"kind", "today": learn.decide()'s, "offer": {"key", "from", "to", "dir", "hypothesis", "hint"} | None, "no_offer": why, "beside":
-    "same" | "another" | "only_today" | "only_06" | "waits" | "none", "following": the state of the one followed, "concluded": None | {"why",
+    Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
+    "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (a session already seen: it's compared once) | "same" | "another_step" (the same
+    setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "following": the state of the one followed, "concluded": None | {"why",
     "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}."""
     if read(seen):
         try:
@@ -141,7 +158,7 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
 
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
-    out = {"kind": None, "today": None, "offer": None, "no_offer": None, "beside": "none", "following": None, "concluded": None, "repeated": False, "writes": []}
+    out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "writes": []}
     group = next(g for g in identity.observations([*s["rows"], rec]) if len(s["rows"]) in g)
     out["repeated"] = len(group) > 1
     s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
@@ -162,7 +179,9 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
             x, out["no_offer"] = _offer(s, rec, game, way)
             if x:
                 out["offer"] = {k: x["exp"][k] for k in ("key", "from", "to", "dir", "hypothesis", "hint")}
-        out["beside"] = _beside(out["today"], out["offer"], experiment.holds_learning(x))
+                out["offer"]["moves"] = {k: x["exp"]["to"] for k in x["exp"]["keys"]}
+        out["today_moves"] = _moves(out["today"], game)
+        out["beside"] = _beside(out["today"], out["today_moves"], out["offer"], experiment.holds_learning(x))
     s["following"], out["following"] = x, x and x["state"]
     return s, out
 
@@ -179,7 +198,7 @@ def read(d) -> bool:
 
 
 def summary(reports: list) -> dict:
-    """Many sessions' reports in figures: {"sessions", "beside": {...}, "no_offer": {...}, "concluded": {...}, "writes": how many}."""
+    """Many sessions' reports in figures, each session once; what one seen again brings to an end counts all the same: {"sessions", "beside": {...}, "no_offer": {...}, "concluded": {...}, "writes": how many}."""
     def count(xs) -> dict:
         xs = [x for x in xs if x]
         return {x: xs.count(x) for x in sorted(set(xs))}
