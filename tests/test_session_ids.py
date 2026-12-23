@@ -585,6 +585,8 @@ async def trial_of_two(a):
     m._som_get = lambda prop="TdpLimit": {"TdpLimit": con["game"] if con["on"] else hi, "TdpLimitMin": lo, "TdpLimitMax": hi}.get(prop)
     m._apu_watts = lambda: 11.0 if con["game"] == 15 else 9.5
     m._panel_active = lambda: False
+    gone = [0]
+    m._played = lambda ses: gone[0]  # what it's been played is what's said here, however long this machine takes
     p._power_backend = lambda: "steamos-manager"
 
     def emit(kind, appid, data):
@@ -598,8 +600,9 @@ async def trial_of_two(a):
         assert got["ok"], got
         p._starts = {a: LAUNCH[a] + n}
         await p._on_start(a)
-        con["on"], p._running_now, ses = True, {a}, p._sessions[a]
+        con["on"], p._running_now, ses, gone[0] = True, {a}, p._sessions[a], 0
         for i in range(18 * 6):  # every 10 s of play
+            gone[0] += 10
             for k in ("m0", "boot0", "t0"):
                 ses[k] -= 10
             p._sample_power({a})
@@ -618,7 +621,7 @@ async def trial_of_two(a):
 @test
 def a_controlled_trial_from_end_to_end():
     """Both sessions have their identity and neither has a whole print; and the trial is judged as with the new part taken out."""
-    kept = {k: getattr(m, k) for k in ("_som_get", "_apu_watts", "_panel_active")}
+    kept = {k: getattr(m, k) for k in ("_som_get", "_apu_watts", "_panel_active", "_played")}
 
     def one(on):
         a = game()
