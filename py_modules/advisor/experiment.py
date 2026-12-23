@@ -15,7 +15,7 @@ OPEN = ("accepted", "applied")
 IDLE_S = 14 * 24 * 3600  # with no comparable progress
 LAST = 20  # of what was left out, why
 FIELDS = ("build", "goal", "target", "fps_limit", "plugged", "power_source", "power_limit", "graphics_state", "device", "screen", "size", "version", "frame_generation")
-ENDS = ("concluded", "three_each", "idle", "no_reference", "stopped", "edited", "another_version", "damaged")
+ENDS = ("concluded", "three_each", "three_after", "idle", "no_reference", "stopped", "edited", "another_version", "damaged")
 FIXED = ("v", "id", "exp", "reference", "prints", "whole", "moves", "context")  # never changes from the offer on
 
 
@@ -156,8 +156,8 @@ def applied(x: dict, now: float) -> dict:
 
 
 def _settle(x: dict) -> dict:
-    """Ends it if there's nothing more to wait for: a strong conclusion, three of each side, or a reference that fell short, that isn't
-    played any more once the change is applied."""
+    """Ends it if there's nothing more to wait for: a strong conclusion, three with the change, or a reference that fell short. Once the
+    change is applied the reference isn't played any more: with two of it, waiting for its third would only be waiting for the time to run out."""
     if x["state"] != "applied":
         return x
     if len(x["sides"][0]) < gains.NEED:
@@ -165,7 +165,8 @@ def _settle(x: dict) -> dict:
     res = gains.compare(*x["sides"], prints=tuple(x["prints"]))
     if res.get("confidence") == "strong" and res["state"] in ("better", "worse", "same"):
         return _finish(x, "concluded")
-    return _finish(x, "three_each") if all(len(s) >= gains.MOST for s in x["sides"]) else x
+    a, b = map(len, x["sides"])
+    return x if b < gains.MOST else _finish(x, "three_each" if a >= gains.MOST else "three_after")
 
 
 def stop(x: dict) -> dict:
@@ -246,6 +247,8 @@ def _judge(x: dict, why: str) -> tuple:
     said = {k: res[k] for k in ("state", "why", "confidence", "held", *gains.MEASURES) if k in res}
     if why == "concluded":
         return said, None
+    if why == "three_after" and res["state"] == "need_more" and res["why"] != "two_of_each":
+        said["state"] = "unclear"  # it'd ask for one more of the reference, and there won't be any: they don't agree, and that's all that's known
     # (with a place and too little played there, the reference's from before still say something, as a hint)
     if res["state"] in ("need_more", "incomparable") and x["before"]:
         old = gains.compare([_with_scene(r, None) for r in [*x["before"], *x["sides"][0]]][-gains.MOST:], [_with_scene(r, None) for r in x["sides"][1]], prints=tuple(x["prints"]))
@@ -263,7 +266,8 @@ def outcome(x: dict, values: dict | None = None) -> dict:
     """What comes of it → {"holds_learning", "writes": always none, "conclusion", "hint", "offers": [what the player may accept]}.
     values: {key: value} in the file now. "back": {key: the last valid value}. "mine": keeping it as the player's own. "keep": what a
     strong conclusion found worth it. The keys that move together are one setting: with one of them edited, or with another value,
-    they're all as the player or the game wants them ("left"), and nothing is offered: half of a pair is nobody's choice."""
+    they're all as the player or the game wants them ("left"), and nothing is offered: half of a pair is nobody's choice.
+    Going back is always there with the change in the file, a confirmed gain included: how it looks is the player's to judge."""
     out = {"holds_learning": holds_learning(x), "writes": [], "conclusion": None, "hint": None, "offers": []}
     end = x.get("end")
     if not end:
@@ -274,12 +278,10 @@ def outcome(x: dict, values: dict | None = None) -> dict:
     exp, to = x["exp"], x["exp"]["to"]
     if not all(k not in x["edited"] and k in values and gains.optimal._norm(values[k]) == gains.optimal._norm(to) for k in exp["keys"]):
         return {**out, "left": list(exp["keys"])}
-    there = {k: to for k in exp["keys"]}
-    if end["result"] and gains.after(exp, end["result"], x["reference"])["do"] == "keep":
-        out["offers"].append({"do": "keep", "values": there})
-    else:
-        out["offers"] += [{"do": "back", "values": dict(x["reference"])}, {"do": "mine", "values": there}]
-        out["at_goal"] = False  # till one of them is chosen, it's played with other graphics than the priority's: nothing's learned from it
+    there, back = {k: to for k in exp["keys"]}, {"do": "back", "values": dict(x["reference"])}
+    worth = end["result"] and gains.after(exp, end["result"], x["reference"])["do"] == "keep"
+    out["offers"] = [{"do": "keep", "values": there}, back] if worth else [back, {"do": "mine", "values": there}]
+    out["at_goal"] = False  # it holds nothing back any more; but till one is chosen the file isn't the priority's, and today's learning takes no lesson from that
     return out
 
 
@@ -347,6 +349,7 @@ def _where_it_is(d: dict) -> bool:
     if why == "damaged":
         return there and not (a or b or d["before"] or d["known"] or d["place"] or d["paused"] or end["result"] or end["hint"])
     fits = {"concluded": there and _settle({**d, "state": "applied"})["end"]["why"] == "concluded" if why == "concluded" else True, "three_each": there and len(a) == len(b) == gains.MOST,
+            "three_after": _settle({**d, "state": "applied"})["end"]["why"] == why if why == "three_after" else True,
             "no_reference": there and len(a) < gains.NEED, "idle": d["gone"] >= IDLE_S, "edited": bool(d["edited"])}
     return fits.get(why, True) and (there or not b) and d["paused"] is None and _text({"result": end["result"], "hint": end["hint"]}) == _text(dict(zip(("result", "hint"), _judge(d, why))))
 
@@ -368,6 +371,13 @@ def _way_back(d: dict) -> dict | None:
     return copy.deepcopy(y) if _shaped(y) and _one_change(y) and _where_it_is(y) else None
 
 
+def _up_to_date(d: dict) -> dict:
+    """One noted as still open by an earlier version, that waited for a third of the reference that couldn't come: it's over, as it would be
+    if its last session closed now. Whatever else is wrong with it is looked at afterwards, as in any other."""
+    a, b = map(len, d["sides"])
+    return _settle(d) if d["state"] == "applied" and gains.NEED <= a < gains.MOST <= b and d["gone"] < IDLE_S and not d["edited"] else d
+
+
 def _try(f, d) -> bool | dict | None:
     try:
         return f(d)
@@ -382,6 +392,7 @@ def read(d) -> dict | None:
     for sure, only that is left, ended ("damaged"): the way back isn't lost with the rest."""
     if not isinstance(d, dict):
         return None
+    d = _try(_up_to_date, d) or d
     over = isinstance(d.get("end"), dict) and d["end"].get("why") == "damaged"
     if _try(lambda d: _shaped(d) and _one_change(d) and _where_it_is(d) and (over or _sound(d["whole"], d["moves"]) and _backed(d)), d):
         return copy.deepcopy(d)

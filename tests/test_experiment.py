@@ -82,7 +82,7 @@ def without_a_place_it_ends_as_a_hint():
     eq([x["place"], len(x["sides"][0]), X.may_apply(x, 5)], [None, 2, True], "the reference from before counts")
     x = X.applied(x, 10)
     x, t = through(x, ses(LOW, 2), 10)
-    eq([x["state"], X.holds_learning(x)], ["applied", True], "a weak conclusion ends nothing by itself")
+    eq([x["state"], X.holds_learning(x)], ["applied", True], "a weak conclusion ends nothing by itself, though the two agree")
     third = X.session(X.accept(start(), 0), ses(TOP)[0], 5)
     x, t = through(X.applied(third, 10), ses(LOW, 3), 10)
     eq([x["state"], x["end"]["why"], x["end"]["result"]], ["ended", "three_each", None])
@@ -108,7 +108,7 @@ def strong_only_with_the_place_confirmed_in_every_session_of_both_sides():
         return x
     x = run([True, True], [True, True])
     eq([x["state"], x["end"]["why"], x["end"]["result"]["state"], x["end"]["result"]["confidence"], x["end"]["hint"]], ["ended", "concluded", "better", "strong", None])
-    eq(X.outcome(x, LOW)["offers"], [{"do": "keep", "values": {R: "2", "Reflections2": "2"}}], "to be accepted too")
+    eq(X.outcome(x, LOW)["offers"], [{"do": "keep", "values": {R: "2", "Reflections2": "2"}}, {"do": "back", "values": {R: "3", "Reflections2": "3"}}], "to be accepted too, or not")
     notes = X.remember({}, x)
     eq(G.propose(ROWS, {**TOP, R: "2", "Reflections2": "2"}, notes, x["context"])["hypothesis"], "gave")
     # one session without it, on either side, whatever was said of the others
@@ -157,14 +157,14 @@ def fourteen_days_with_no_progress():
     r = ses(LOW)[0]
     x = X.session(X.session(fresh(), r, DAY), {**r, "ev": {"note": 1}}, 9 * DAY)
     eq([len(x["sides"][1]), x["thrown"][0]["why"], x["gone"]], [1, "already_counted", 8 * DAY])
-    # playing on, once its side has its three, doesn't keep it open though the other one can't grow
+    # playing on doesn't keep it open though the reference can't grow: with its three, it's over
     x = fresh()
     eq(len(x["sides"][0]), 2)
     for d in range(1, 40):
         x = X.session(x, ses(LOW)[0], d * DAY)
         if x["state"] == "ended":
             break
-    eq([x["end"]["why"], d, len(x["sides"][1]), x["thrown"][-1]["why"], x["end"]["hint"]["state"]], ["idle", 17, 3, "enough", "better"])
+    eq([x["end"]["why"], d, len(x["sides"][1]), x["thrown"], x["end"]["hint"]["state"]], ["three_after", 3, 3, [], "better"])
     # and coming too late, it's over already
     x = X.session(fresh(), ses(LOW)[0], 15 * DAY)
     eq([x["state"], len(x["sides"][1])], ["ended", 0])
@@ -248,7 +248,7 @@ def a_raise_below_its_target_offers_going_back_whatever_it_gave():
         eq(X.outcome(x, {**TOP, "Reflections2": "1"})["offers"], [])
         eq(G.propose(ROWS[:1], {**LOW, S: "1"}, X.remember({}, x), x["context"], dir="up")["hypothesis"], "cost", "nor is it a gain to look for")
     x = life(65, {R: -5.0})
-    eq([x["end"]["result"]["state"], X.outcome(x, TOP)["offers"]], ["better", [{"do": "keep", "values": {R: "3", "Reflections2": "3"}}]])
+    eq([x["end"]["result"]["state"], X.outcome(x, TOP)["offers"]], ["better", [{"do": "keep", "values": {R: "3", "Reflections2": "3"}}, {"do": "back", "values": {R: "2", "Reflections2": "2"}}]])
 
 
 @test
@@ -299,6 +299,7 @@ def keeping_is_of_the_whole_pair():
     x, t = through(X.accept(start(), 0, "lake"), ses(TOP, 2), 0, here=True)
     x, t = through(X.applied(x, t), ses(LOW, 2), t, here=True)
     eq([X.outcome(x, LOW)["offers"][0]["do"], X.outcome(X.edited(x, [R]), LOW)["offers"], X.outcome(x, {**LOW, R: "1"})["offers"]], ["keep", [], []])
+    eq(X.outcome(x, {**LOW, "Reflections2": "3"})["left"], [R, "Reflections2"], "nor going back over half of it")
 
 
 @test
@@ -590,6 +591,133 @@ def what_is_left_after_a_doubt_may_be_enough_to_conclude():
     eq([y["state"], y["end"]["why"], y["end"]["result"]["confidence"], X.read(saved(y)) == saved(y)], ["ended", "concluded", "strong", True])
 
 
+def placed(refs=(True, True), n=2, place="lake"):
+    """Applied, with its reference played at a place."""
+    x, t = X.accept(start(history=n), 0, place), 0
+    for h in refs if place else ():
+        t += 60
+        x = X.session(x, ses(TOP)[0], t, here=h)
+    return X.applied(x, t), t
+
+
+def slower(rec, by):
+    """The same session, some FPS under or over, all along it."""
+    rec = copy.deepcopy(rec)
+    rec["fps"] += by
+    if (rec.get("perf") or {}).get("fps") is not None:
+        rec["perf"]["fps"] += by
+    return rec
+
+
+@test
+def two_before_and_three_after_is_the_end():
+    for back in (lambda y: y, reload):
+        # with no place, though all of them agree
+        x = back(X.applied(X.accept(start(), 0), 0))
+        for n, r in enumerate(ses(LOW, 3), 1):
+            eq([x["state"], X.holds_learning(x)], ["applied", True], n)
+            x = back(X.session(x, r, n * DAY))
+        eq([x["state"], x["end"]["why"], x["end"]["result"], x["end"]["hint"]["state"], x["end"]["hint"]["confidence"], X.holds_learning(x), x["gone"]], ["ended", "three_after", None, "better", "weak", False, 0])
+        eq([o["do"] for o in X.outcome(x, LOW)["offers"]], ["back", "mine"], "a hint is never kept")
+        eq([X.remember({}, x), X.session(x, ses(LOW)[0], 9 * DAY) == x], [{}, True])
+        # with one, and a session of either side that wasn't said to be there
+        for refs, cand in (((True, None), (True, True, True)), ((True, True), (True, False, True)), ((True, True), (None, True, True))):
+            x, t = placed(refs)
+            for h in cand:
+                eq(x["state"], "applied", (refs, cand))
+                t += 60
+                x = back(X.session(x, ses(LOW)[0], t, here=h))
+            eq([x["end"]["why"], x["end"]["result"], x["end"]["hint"]["state"]], ["three_after", None, "better"], (refs, cand))
+        # all there and agreeing, it doesn't wait for the third
+        x, t = placed()
+        x = through(x, ses(LOW, 2), t, here=True)[0]
+        eq([x["end"]["why"], x["end"]["result"]["confidence"]], ["concluded", "strong"])
+
+
+@test
+def the_third_with_the_change_may_still_conclude():
+    a, b, c = ses(LOW, 3)
+    x, t = placed()
+    x, t = through(x, [slower(a, -7), b], t, here=True)
+    eq([x["state"], G.compare(*x["sides"])["why"]], ["applied", "they_disagree"])
+    y = X.session(x, c, t + 1, here=True)
+    eq([y["state"], y["end"]["why"], y["end"]["result"], y["end"]["hint"]["state"], y["end"]["hint"]["why"]], ["ended", "three_after", None, "unclear", "they_disagree"], "it can't ask for one more of the reference: nobody knows")
+    eq([o["do"] for o in X.outcome(reload(y), LOW)["offers"]], ["back", "mine"])
+    # nor with none from before to look at besides
+    refs = ses(TOP, 2)
+    x, t = through(X.accept(start(history=0), 0, "lake"), [slower(refs[0], 7), refs[1]], 0, here=True)
+    y = through(X.applied(x, t), [a, b, c], t, here=True)[0]
+    eq([G.compare(*y["sides"])["state"], y["before"], y["end"]["why"], y["end"]["result"], y["end"]["hint"] and y["end"]["hint"]["state"]], ["need_more", [], "three_after", None, "unclear"], "it's the reference that doesn't agree with itself")
+    eq(X.read(saved(y)), saved(y))
+
+
+@test
+def the_fourteen_days_are_still_the_most_it_waits():
+    x = through(X.applied(X.accept(start(), 0), 0), ses(LOW, 2), 0)[0]
+    y = X.session(x, ses(LOW)[0], 15 * DAY)
+    eq([y["end"]["why"], len(y["sides"][1])], ["idle", 2], "the third came late")
+    eq(X.read(saved(y)), saved(y))
+    # and one that doesn't count isn't the third
+    y = X.session(x, ses(LOW, limit=12)[0], DAY)
+    eq([y["state"], len(y["sides"][1])], ["applied", 2])
+
+
+@test
+def one_left_open_by_an_earlier_version_is_over():
+    """It waited for the third of the reference: with 2 and 3 it was noted as applied."""
+    x = through(X.applied(X.accept(start(), 0), 0), ses(LOW, 2), 0)[0]
+    last = ses(LOW)[0]
+    new = saved(X.session(x, last, 7200 + 60))
+    old = {**new, "state": "applied", "end": None}
+    eq(X.read(old), new, "as if its last session closed now")
+    eq([X.holds_learning(X.read(old)), X.may_apply(old, 9999), [o["do"] for o in X.outcome(X.read(old), LOW)["offers"]]], [False, False, ["back", "mine"]])
+    eq(old["state"], "applied", "what was given isn't touched")
+    eq(X.read({**old, "paused": ["power_limit"]}), new, "paused or not")
+    eq(X.edited(X.read(old), [R])["edited"], [R], "and the player's edits still win")
+    # its other ends stay as they were noted
+    for why, y in (("idle", {**new, "gone": X.IDLE_S}), ("stopped", new)):
+        r, h = X._judge(y, why)
+        y = saved({**y, "end": {"why": why, "applied": True, "result": r, "hint": h}})
+        eq(X.read(y), y, why)
+    # and with something wrong in it, it's as damaged as before: only the way back is left
+    for k in ({"known": None}, {"sides": [old["sides"][0], [*old["sides"][1][:2], {}]]}, {"sides": [old["sides"][0], [old["sides"][1][0]] * 3]}, {"gone": X.IDLE_S}, {"edited": [R]}):
+        y = X.read({**old, **k})
+        eq([y["end"]["why"], y["end"]["hint"]], ["damaged", None], str(k)[:80])
+    eq(X.read({**old, "seal": "x"}), None)
+    # nor is an end that isn't so taken for one
+    for k in ({"end": {**new["end"], "why": "three_each"}}, {"end": {**new["end"], "applied": False}}, {"sides": [new["sides"][0], new["sides"][1][:2]]}):
+        eq(refused({**new, **k}), None, str(k)[:80])
+    strong, t = placed()
+    strong = saved(through(strong, ses(LOW, 2), t, here=True)[0])
+    def forged(y):
+        r, h = X._judge(y, "three_after")
+        return saved({**y, "end": {"why": "three_after", "applied": True, "result": r, "hint": h}})
+    more = saved(X._with_scene(ses(LOW)[0], "lake"))
+    fuller = {**strong, "sides": [strong["sides"][0], [*strong["sides"][1], more]], "known": [*strong["known"], saved(I.brief(more))]}
+    eq(refused(forged(strong)), None, "with two of the change")
+    eq(refused(forged(fuller)), None, "or with a strong conclusion, that says why it ended")
+    eq(refused(forged({**new, "sides": [new["sides"][0][:1], new["sides"][1]]})), None, "or with one of reference")
+
+
+@test
+def a_confirmed_gain_can_be_gone_back_from():
+    up = {"do": "back", "values": {R: "3", "Reflections2": "3"}}
+    x, t = placed()
+    x = through(x, ses(LOW, 2), t, here=True)[0]
+    for y in (x, reload(x)):
+        o = X.outcome(y, LOW)
+        eq([[q["do"] for q in o["offers"]], o["offers"][1], o["writes"], o["holds_learning"], o["at_goal"], o["conclusion"]["state"]], [["keep", "back"], up, [], False, False, "better"])
+        # what the player did since is left alone, whole: neither is offered
+        for z, now in ((X.edited(y, [R]), LOW), (X.edited(y, ["Reflections2"]), LOW), (y, {**LOW, R: "1"}), (y, {**LOW, "Reflections2": "3"}), (y, TOP), (y, {R: "2"})):
+            eq([X.outcome(z, now)["offers"], X.outcome(z, now)["left"]], [[], [R, "Reflections2"]])
+        eq([q["do"] for q in X.outcome(X.edited(y, [S]), {**LOW, S: "0"})["offers"]], ["keep", "back"], "another setting of theirs isn't this one's")
+        eq([X.outcome(y)["offers"], X.outcome(y, {**LOW, R: 2})["offers"][1]], [[], up])
+        eq(X.remember({}, y), X.remember({}, x), "and what's known of it is the same, whatever's chosen")
+    o = X.outcome(x, LOW)
+    o["offers"][1]["values"][R] = "zzz"
+    eq(x["reference"][R], "3", "what's given is a copy")
+
+
 def lives(n=60, steps=25, seed=7):
     """Made-up lives, one state after another."""
     rnd = random.Random(seed)
@@ -629,7 +757,7 @@ def every_valid_state_goes_out_and_comes_back():
         eq(X.read(kept_), kept_, f"{x['state']} {x['end'] and x['end']['why']}")
         eq([X.may_apply(kept_, t), X.outcome(kept_, LOW)], [X.may_apply(x, t), saved(X.outcome(x, LOW))])
         seen.add((x["state"], (x["end"] or {}).get("why")))
-    assert seen >= {("offered", None), ("accepted", None), ("applied", None), *(("ended", w) for w in ("concluded", "three_each", "idle", "stopped", "edited", "no_reference"))}, seen
+    assert seen >= {("offered", None), ("accepted", None), ("applied", None), *(("ended", w) for w in ("concluded", "three_each", "three_after", "idle", "stopped", "edited", "no_reference"))}, seen
 
 
 def resealed(x, **k):
