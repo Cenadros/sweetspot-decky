@@ -1,0 +1,95 @@
+# One proposal at a time: choosing among block 06, block 07 and today's learning
+
+**Status: a pure module, `py_modules/advisor/proposals.py`. Nothing calls it, shows it nor writes from it.** Made-up games only. It follows
+"Next to block 07" in `docs/design/b06/SCREENS.md`, whose decisions are provisional.
+
+`choose(rows, game, log, notes, test, searching, asked)` looks at one game's sessions and gives the one thing that'd be proposed, or why there's
+none. It's worked out again each time: no turns, no queue. All that's kept between times is a short log of answers.
+
+## What it says
+
+| | |
+|---|---|
+| `proposal` | one, or `None`: `source` (`test`, block 06; `limit`, block 07; `today`), `moves` (every key and value the file or the limit would end up with), `back` (it gets back what held), `test` (`gains.propose()`'s), `uncompared` (it can also be applied without comparing, as a second option) |
+| `why` | why there's none: `not_enough`, `they_differ`, `holds`, `smoothness_unknown`, `resolution_unknown`, `cause_unknown`, `limit_pending`, `nothing_left`, `test_open`, `test_paused`, `search_open`, `cant_now`, `limit_differs` (the limit there is isn't the one of the context given), `game_unknown` |
+| `target` | how the last session played like now held its target. Always, whatever else it says |
+| `notices` | `short`; `worse`, the last session with the test's change; `recover`, what held before, to be got back once what's going on is stopped |
+| `exits` | with a test: stopping it, and stopping it and going back if its change is still in the file as it was put |
+| `undecided` | what a test that's over still offers. It holds nothing: only its own settings are left to its own card |
+| `waiting`, `passed` | who had something to say and waits; what wasn't offered, and why |
+| `writes` | always none |
+
+## How it chooses
+
+From the last two sessions played **exactly as it is now** (`evidence.same_config`, limit, charger and graphics included), each session once
+(`identity.proving`):
+
+1. **It falls short**: first what held before what was changed since (`learn.decide`'s undo, or the limit block 07 knows to hold). If not, by
+   its cause: for want of power, a step up of the limit, and if there's none, lighter graphics; with the GPU busy, lighter graphics. With a
+   cause nobody knows, nothing else, and it says so.
+2. **It holds smoothly, with room to spare** and its resolution known: more image in Balanced and Quality, and if there's none, a lower limit; in Battery, a
+   lower limit.
+3. Anything else proposes nothing.
+
+**Block 06 and today's learning over graphics**, by what the file would end up with, mirrors included and without what the player set or the
+menu hides:
+
+| | Shown |
+|---|---|
+| the same keys and values | one: the test, with applying it without comparing as a second option |
+| the same setting by another step | **only today's**, with its own values. No test beside it |
+| different settings | the test's: it goes by what each setting is known to give |
+| only one of them has something | that one. Without a whole print or two sessions to compare with, there's no test |
+
+`uncompared` also needs nothing else pending to be written by Optimize.
+
+**The watts are block 07's.** Of today's learning only its way back to a higher limit is taken, and by neither with a limit of the player's own,
+Power Control, an Auto-TDP or no known steps.
+
+## Without insisting nor going round
+
+- `answer(log, proposal, how)` notes `refused`, `applied`, `ended` (`kept` as applied; `tested` notes nothing), and says what'd be recommended from then on: **only
+  after applying it or keeping it**. Offering it doesn't touch what's recommended.
+- What was answered isn't offered again by itself in that version, objective, screen, resolution and hands on the power. The limit and the charger
+  aren't another place. Another cause is news: another session that says the same isn't.
+- It's **one way of one setting from where it is**, whatever the size of the step. The rest stay open: with one left out, the next one is asked for.
+  What was tried closes only that very step, to where it went.
+- It never goes to graphics and a limit already played there, but to get back what held (with the same charger), or to a limit block 07 asks to
+  see again, that asks a few times at most. Those are only closed by turning them down.
+- If today's step of a setting was already seen not to be enough, a smaller one of the same isn't tested instead.
+- `asked` skips all this, and nothing else: not what the player set, a test going on, nor two sessions to compare with. It's theirs to ask: also
+  for more image while it falls short, and the notice that it does still comes.
+
+In 1,440 made-up lives (24 seeds) no step was ever taken twice. Nobody moved anything by hand in them: if the player does, it may be.
+
+## With something going on
+
+An accepted test, paused or not, leaves no other proposal. Every session is still looked at, the notices come out, and it can always be stopped. A
+search of a limit leaves only its own next one, and its own way back.
+
+What's damaged is left out by itself: a session, an answer of the log, the notes, a test (with its way back, if it can still be told). Without knowing
+how the game is, or with something in it that isn't what it should be, nothing's proposed, and what's going on can still be stopped.
+
+## What it needs before connecting it
+
+| | Today |
+|---|---|
+| **Today's step, only offered** | `_learn_from` writes it into what's learned as soon as two sessions agree. It has to wait for `answer()`, or turning it down means nothing |
+| **Today's learning skipping what was answered** | `learn.decide` takes the first of its list. Here it's asked again without the ones left out; by itself it'd go on saying the first one, and "without comparing" would do another thing than what's shown |
+| **One print** | what was played goes by the session's print (`_gfx_now`, by file), and what'd be reached by `gains.fingerprint`. In made-up games they're the same one; in the plugin they aren't, and `been_there` and `held` would only see limits, not graphics |
+| A session's own name and whole print | step 1 of block 06's INTEGRATION. Till then no test can be offered, and it's all today's |
+| Where the log is kept | by game, whole or not at all, and along with a shortcut that changes hands |
+| An accepted search of a limit, with an end | `searching` is given from outside. Nothing starts it nor ends it |
+| What today's learning remembers | `last_raised`, `last_lowered`, `undo_first`, `floor` and each row's `cap` come from `tune.json`; its settling, its check of the first step (`_check_session`) and its votes since the last change aren't here |
+| What else Optimize would write | `pending`, worked out from the file |
+| With a test's change on, or undecided | those sessions aren't at the priority's graphics and teach nothing (`not_at_goal`): the target and its notices are told, and no cause is |
+| The words and where it's shown | block 06's screens, not built |
+
+## For the next blocks to look at
+
+- **A game with no limit of its own**, played with the one in force: today's learning goes on with its graphics. Block 07 doesn't take those
+  sessions for its limits, and block 06 needs the game's own, so neither a higher limit nor a test comes out: short for want of power, lighter
+  graphics is all that's proposed.
+- With the graphics at their lowest, the GPU busy and watts left unused, today's learning goes up a step; block 07 doesn't, for more isn't
+  known to help. Here it's block 07's answer: nothing.
+- A pair with one key set by the player: a test isn't offered for half of it, and today's learning does move the other one, as it does now.

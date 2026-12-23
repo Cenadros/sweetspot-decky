@@ -459,7 +459,8 @@ def nobody_calls_it_and_it_touches_nothing():
     names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     eq(names, {"evidence", "gains", "identity", "performance", "proofs"})
     assert not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open" for n in ast.walk(ast.parse(src)))
-    assert not any("powersearch" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")] if p.name != "powersearch.py")
+    assert not any("powersearch" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")] if p.name not in ("powersearch.py", "proposals.py")), \
+        "but the selector, that nobody calls either (test_proposals.py)"
 
 
 def main():

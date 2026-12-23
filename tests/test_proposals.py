@@ -1,0 +1,582 @@
+"""One proposal at a time (advisor/proposals.py): block 06, block 07 and today's learning over the same made-up sessions. Pure.
+Usage: python3 tests/test_proposals.py"""
+import ast
+import itertools
+import json
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py_modules"))
+sys.path.insert(0, str(ROOT / "tests"))
+from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P  # noqa: E402
+from test_experiment import FILES, saved, ses, whole  # noqa: E402
+from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
+from test_watching import close  # noqa: E402
+
+TESTS, R2 = [], "Reflections2"
+STEPS = powersearch.steps_of(7, 29, 2)
+LIMITS = {"min_w": 7, "max_w": 29, "step_w": 2, "fps_lower": 45}
+MID = {S: "2", R: "2", R2: "2", T: "2"}
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def eq(a, b, msg=""):
+    assert a == b, f"{msg}: {a!r} != {b!r}"
+
+
+def gpu(n=2, values=TOP, **k):
+    """They fell short with the GPU busy, and watts to spare."""
+    return [close(values, 97, {}, **{"w": 10, "base": 50, **k}) for _ in range(n)]
+
+
+def power(n=2, values=TOP, limit=15, **k):
+    """They fell short having drawn all they were allowed."""
+    return [close(values, 97, {}, **{"w": limit, "limit": limit, "base": 50, **k}) for _ in range(n)]
+
+
+def spare(n=2, values=TOP, **k):
+    """They held it, smoothly, with the GPU half idle."""
+    return [close(values, 40, {}, **{"w": 9, "base": 62, **k}) for _ in range(n)]
+
+
+def game(rows, values=TOP, goal="equilibrado", limit=15, limits=None, power_=None, **k):
+    return {"goal": goal, "values": dict(values), "rows": ROWS, "whole": whole(values), "files": FILES, "limits": {**LIMITS, **(limits or {})}, "steps": STEPS,
+            "power": {"limit": limit, "source": "steam", "auto": False, **(power_ or {})}, "context": evidence.same_config(rows[-1]) if rows else None, **k}
+
+
+def choose(rows, g=None, log=None, **k):
+    """Nothing given is changed, it's all JSON, it writes nothing, and it says the same once everything has gone out and come back."""
+    g = g or game(rows)
+    given = [rows, g, log, k]
+    before = saved(given)
+    out = P.choose(rows, g, log, **k)
+    eq(saved(given), before, "what it's given isn't changed: neither is what's recommended")
+    eq([out["writes"], saved(out) == out], [[], True])
+    r, g2, l, k2 = saved(given)
+    eq(P.choose(r, g2, l, **k2), out, "after a reload")
+    return out
+
+
+def says(o):
+    p = o["proposal"]
+    return p and (p["source"], p["moves"])
+
+
+# ---------------------------------------------------------------- one card, or only today's
+
+@test
+def the_same_change_is_one_card():
+    o = choose(gpu())
+    eq([says(o), o["proposal"]["uncompared"], o["proposal"]["test"]["key"], o["said"]], [("test", {S: "2"}), True, S, "gpu"])
+    # with the key that goes with it
+    low = {**TOP, S: "0"}
+    rows = gpu(values=low)
+    o = choose(rows, game(rows, low))
+    eq([says(o), o["proposal"]["uncompared"]], [("test", {R: "2", R2: "2"}), True])
+    # without comparing only if it's all that Optimize would write
+    eq(choose(rows, game(rows, low, pending=["Sky"]))["proposal"]["uncompared"], False)
+    # more image, the same
+    rows = spare(values=MID)
+    o = choose(rows, game(rows, MID))
+    eq([says(o), o["proposal"]["dir"], o["proposal"]["uncompared"], o["said"]], [("test", {R: "3", R2: "3"}), "up", True, "room"])
+
+
+@test
+def another_step_of_the_same_setting_is_only_todays():
+    rows = gpu(base=30)  # very short: today goes two steps
+    o = choose(rows)
+    eq([says(o), o["proposal"]["test"], o["proposal"]["uncompared"], o["proposal"]["back"]], [("today", {S: "1"}), None, True, False])
+    # with what the file would really end up with: its scale ends before, and it's the same change
+    one = {**TOP, S: "1"}
+    rows = gpu(base=30, values=one)
+    eq(says(choose(rows, game(rows, one))), ("test", {S: "0"}))
+    # its pair goes along
+    low = {**TOP, S: "0"}
+    rows = gpu(base=30, values=low)
+    eq(says(choose(rows, game(rows, low))), ("today", {R: "1", R2: "1"}))
+    # what the player set stays, by itself or as part of the pair, and what the menu hides too
+    for k in ("fixed", "hidden"):
+        eq(says(choose(rows, game(rows, low, **{k: [R2]}))), ("test", {T: "1"}), "no test of half a pair, and another setting that can be tried comes before today's half")
+        eq(says(choose(rows, game(rows, low, **{k: [R2, T]}))), ("today", {R: "1"}), "today's own values: the one they set isn't in it")
+        o = choose(rows, game(rows, low, **{k: [R, R2]}))
+        eq([says(o), o["why"]], [("today", {T: "0"}), None])
+        rows3 = gpu(base=30)
+        eq(says(choose(rows3, game(rows3, **{k: [S]}))), ("today", {R: "1", R2: "1"}))
+    # turned down, a smaller step of the same isn't offered next: the next setting is
+    rows = gpu(base=30)
+    o = choose(rows)
+    log = P.answer([], o["proposal"], "refused")["log"]
+    o = choose(rows, log=log)
+    eq(says(o), ("today", {R: "1", R2: "1"}))
+    eq(o["passed"], [{"source": "today", "key": S, "dir": "down", "why": "refused"}])
+
+
+@test
+def another_setting_is_the_one_that_is_known_to_give():
+    ctx, base = G.context(gpu(1)[0]), G.propose(ROWS, TOP, {}, G.context(gpu(1)[0]))
+    flat = {"state": "same", "why": "noise", "confidence": "strong", "held": [0, 0]}
+    notes = G.conclude({}, base, flat, ctx)
+    o = choose(gpu(), notes=notes)
+    eq([says(o), o["proposal"]["uncompared"]], [("test", {R: "2", R2: "2"}), False], "shadows gave nothing here: it isn't today's change, that lowers them, and can't be applied as if it were")
+
+
+@test
+def with_nothing_to_compare_by_it_is_todays():
+    rows = gpu()
+    for k in ({"whole": None}, {"whole": whole(MID)}, {"files": {S: None}, "whole": {}}):
+        o = choose(rows, game(rows, **k))
+        eq([says(o), o["proposal"]["test"], o["proposal"]["uncompared"]], [("today", {S: "2"}), None, True], str(k)[:60])
+        eq(o["passed"], [{"source": "test", "key": S, "dir": "down", "why": "graphics_unknown"}])
+
+
+# ---------------------------------------------------------------- getting it back comes first
+
+@test
+def performance_first():
+    # short for want of power: a step up. By the player's own limit, or at the most: lighter graphics
+    rows = power()
+    eq(says(choose(rows)), ("limit", {"watts": 17}))
+    for g in (game(rows, power_={"manual": True}), game(rows, steps=[])):
+        eq(says(choose(rows, g)), ("test", {S: "2"}))
+    top = gpu(limit=29, w=29)
+    eq(says(choose(top, game(top, limit=29))), ("test", {S: "2"}))
+    # turned down, too
+    log = P.answer([], choose(rows)["proposal"], "refused")["log"]
+    eq(says(choose(rows, log=log)), ("test", {S: "2"}))
+    # all at its lowest and power left unused: nothing that's known to help
+    bottom = {S: "0", R: "0", R2: "0", T: "0"}
+    rows = gpu(values=bottom)
+    o = choose(rows, game(rows, bottom))
+    eq([says(o), o["why"], o["notices"]], [None, "nothing_left", [{"kind": "short", "cause": "gpu"}]])
+
+
+@test
+def what_held_is_got_back_before_anything_else():
+    # the limit it was lowered from, by today's learning or by what block 07 saw
+    rows = spare(limit=17) + power(limit=15)
+    for limits in ({"last_lowered": 17}, {}):
+        o = choose(rows, game(rows, limits=limits))
+        eq([says(o)[1], o["proposal"]["back"]], [{"watts": 17}, True], str(limits))
+    # the setting it raised last, though it's the power that's short
+    rows = power()
+    o = choose(rows, game(rows, limits={"last_raised": R}))
+    eq([says(o), o["proposal"]["back"], o["proposal"]["test"]], [("today", {R: "2", R2: "2"}), True, None])
+    # even with a cause nobody knows
+    rows = [close(TOP, 80, {}, w=10, base=50) for _ in range(2)]
+    eq([choose(rows)[k] for k in ("proposal", "why", "said")], [None, "cause_unknown", "unknown"])
+    eq(says(choose(rows, game(rows, limits={"last_raised": R}))), ("today", {R: "2", R2: "2"}))
+    # it's another's limit: not by the watts, and what else can be done still is
+    rows = spare(limit=17) + power(limit=15)
+    o = choose(rows, game(rows, limits={"last_lowered": 17}, power_={"manual": True}))
+    eq(says(o), ("test", {S: "2"}))
+    # what was applied once doesn't bar the way back; turned down, it does
+    rows = spare(limit=17) + power(limit=15)
+    g = game(rows, limits={"last_lowered": 17})
+    p = choose(rows, g)["proposal"]
+    eq(says(choose(rows, g, P.answer([], p, "applied")["log"])), ("today", {"watts": 17}))
+    eq(says(choose(rows, g, P.answer([], p, "refused")["log"])), ("test", {S: "2"}))
+
+
+@test
+def spending_only_when_it_is_known_to_hold():
+    rows = spare()
+    eq(says(choose(rows)), ("limit", {"watts": 13}), "all at its most but what's never raised")
+    rows = spare(values=MID, goal="bateria")
+    eq(says(choose(rows, game(rows, MID, "bateria"))), ("limit", {"watts": 13}))
+    rows = spare(values=MID, goal="bateria")
+    o = choose(rows, game(rows, MID, "bateria", limits={"floor": 15}))
+    eq([says(o), o["why"]], [None, "nothing_left"], "under that, it's known not to")
+    # there, and nobody knows how smoothly
+    def blind(r):
+        return {**r, "perf": {**r["perf"], "state": "reached"}}
+    rows = [blind(r) for r in spare(values=MID)]
+    o = choose(rows, game(rows, MID))
+    eq([says(o), o["why"], o["target"]["state"]], [None, "smoothness_unknown", "reached"])
+    # the resolution isn't known
+    rows = spare(values=MID, size=None)
+    eq([choose(rows, game(rows, MID))[k] for k in ("proposal", "why")], [None, "resolution_unknown"])
+
+
+# ---------------------------------------------------------------- not enough, or in other hands
+
+@test
+def not_enough_to_say():
+    eq([choose([])[k] for k in ("proposal", "why", "target")], [None, "not_enough", None])
+    eq([choose(gpu(1))[k] for k in ("proposal", "why")], [None, "not_enough"])
+    a = gpu(1)
+    eq(choose(a + saved(a))["why"], "not_enough", "one session seen twice")
+    rows = gpu(1) + spare(1)
+    eq([choose(rows)[k] for k in ("proposal", "why")], [None, "they_differ"])
+    # another way of playing says nothing of this one
+    for k in ({"limit": 13}, {"screen": "external"}, {"build": "2"}, {"plug": True}, {"target": 40}):
+        rows = gpu(2, **k) + gpu(1)
+        eq([choose(rows)[w] for w in ("proposal", "why")], [None, "not_enough"], str(k))
+    rows = gpu()
+    for now in (None, [], "x", evidence.same_config(gpu(1, build="2")[0])):
+        eq([choose(rows, {**game(rows), "context": now})[w] for w in ("proposal", "why", "target")], [None, "not_enough", None], str(now))
+    # graphics that aren't the priority's own teach nothing: the target is told all the same
+    def away(r):
+        r = {**r, "ctx0": {**r["ctx0"], "gfx": {**r["ctx0"]["gfx"], "at_goal": False}}}
+        return {**r, "ctx1": r["ctx0"], "ev": evidence.assess({**r, "ctx1": r["ctx0"]})}
+    o = choose([away(r) for r in gpu()])
+    eq([o["proposal"], o["why"], o["notices"]], [None, "not_enough", [{"kind": "short", "cause": None}]])
+
+
+@test
+def damaged_or_missing_it_proposes_nothing_and_doesnt_break():
+    rows, g = gpu(), game(gpu())
+    rows, g = rows, game(rows)
+    eq(says(choose([None, 3, *rows, "x", {}], g)), ("test", {S: "2"}), "what isn't a session isn't looked at")
+    for bad in (None, {}, 3, *({k: v for k, v in g.items() if k != q} for q in ("goal", "values", "rows")), {**g, "rows": [3]}, {**g, "rows": [{}]}, {**g, "values": []}, {**g, "goal": 3}, {**g, "power": 3}, {**g, "limits": []}, {**g, "steps": 3}, {**g, "fixed": 3}):
+        o = P.choose(rows, bad)
+        eq([o["proposal"], o["why"], o["writes"]], [None, "game_unknown", []], str(bad)[:60])
+        eq(P.choose(rows, bad, test=tested()[2])["exits"], [{"do": "stop"}], "and what's going on can be stopped")
+    row = ROWS[0]
+    for bad in ({"limits": {"max_w": "x"}}, {"whole": 3}, {"fixed": [[1]]}, {"rows": [{**row, "scale": 3}]}, {"rows": [{**row, "also": 3}]}, {"power": {"limit": "x"}}, {"steps": ["x"]}, {"context": [[]] * 14}):
+        o = P.choose(rows, {**g, **bad}, test=tested()[2])
+        eq([o["proposal"], o["writes"], o["exits"][0]], [None, [], {"do": "stop"}], str(bad))
+        P.choose(rows, {**g, **bad})
+    key = G.key_of(G.context(rows[-1]))
+    for bad in (3, [], "x", {key: 3}, {key: {"build": "1", "keys": 3}}, {key: {"build": "1", "keys": {S: {"down:3>2": 5}}}}, {key: {"build": "1", "keys": {S: 1}, "seen": 4}}):
+        eq(says(choose(rows, notes=bad)), ("test", {S: "2"}), str(bad))
+    for bad in ({}, 3, "x", {"kind": "gfx"}, {"kind": "gfx", "dir": "down"}, {"kind": "x", "dir": "up", "key": S}, {"kind": "gfx", "key": "Gone", "dir": "down"}, {"kind": "gfx", "key": S, "dir": "side"}):
+        eq([choose(rows, asked=bad)[k] for k in ("proposal", "why")], [None, "cant_now"], str(bad))
+    for bad in (None, 3, [], "x"):
+        eq(P.choose(bad, g)["why"], "not_enough")
+    # the limit there is isn't the one of those sessions
+    eq([choose(power(), game(power(), limit=9))[k] for k in ("proposal", "why", "target")], [None, "limit_differs", None])
+
+
+@test
+def in_other_hands():
+    rows = spare(goal="bateria")
+    for k in ({"manual": True}, {"source": "panel", "auto": False}, {"source": "panel", "auto": None}, {"auto": True}, {"source": None}):
+        o = choose(rows, game(rows, goal="bateria", power_=k))
+        eq([says(o), o["why"]], [None, "nothing_left"], str(k))
+    # its limit seen, by whoever sets it: the graphics may still be compared; an Auto-TDP isn't still, and it's only today's
+    rows = gpu(source="panel")
+    eq(says(choose(rows, game(rows, power_={"source": "panel"}))), ("test", {S: "2"}))
+    for limit in (15, None):
+        rows = gpu(auto=True)
+        o = choose(rows, game(rows, power_={"auto": True, "limit": limit}))
+        eq([says(o), o["passed"][0]["why"]], [("today", {S: "2"}), "reference_short"])
+    # nobody set a limit for this game: it's played with the one in force
+    def loose(rs):
+        out = []
+        for r in rs:
+            c = {**r["ctx0"], "power": {"source": "steam", "limit": None, "auto": False}, "watts_on": 15}
+            r = {**r, "ctx0": c, "ctx1": c}
+            out.append({**r, "ev": evidence.assess(r)})
+        return out
+    rows = loose(gpu())
+    eq(rows[0]["limit"], 15)
+    cfg = evidence.same_config(rows[0])
+    eq(cfg[evidence.PLUG + 1:evidence.PLUG + 3], ["steam" + evidence.IN_FORCE, 15])
+    g = game(rows, power_={"limit": None})
+    eq(says(choose(rows, g)), ("today", {S: "2"}))
+    eq(choose(rows, g, P.answer([], choose(rows, g)["proposal"], "refused")["log"])["proposal"]["key"], R)
+    seen = loose(gpu(1, values={**TOP, S: "2"})) + rows
+    eq(says(choose(seen, g)), ("today", {R: "2", R2: "2"}), "and what was left behind is known by that limit")
+    rows = gpu()
+    eq([choose(rows, game(rows, power_={"pending": True}))[k] for k in ("proposal", "why")], [None, "limit_pending"])
+
+
+# ---------------------------------------------------------------- what was answered
+
+@test
+def turned_down_it_is_left_and_the_rest_isnt():
+    rows, log, been = gpu(), [], []
+    for _ in range(9):
+        o = choose(rows, log=log)
+        if not o["proposal"]:
+            break
+        been.append(says(o))
+        log = saved(P.answer(log, o["proposal"], "refused")["log"])
+    eq(been, [("test", {S: "2"}), ("test", {R: "2", R2: "2"}), ("test", {T: "1"})])
+    eq([o["why"], o["notices"]], ["nothing_left", [{"kind": "short", "cause": "gpu"}]], "and that it falls short is still said")
+    # more sessions that say the same aren't news; nor is another limit or the charger by itself
+    for more in (rows + gpu(5), gpu(limit=17, w=11), gpu(plug=True)):
+        g = game(more, limit=more[-1]["limit"])
+        eq([choose(more, g, log)["proposal"], {x["why"] for x in choose(more, g, log)["passed"]}], [None, {"refused"}])
+    # another version, objective, screen or cause, yes
+    for new, k in ((gpu(build="2"), {}), (gpu(target=40, base=30), {}), (gpu(screen="external"), {}), (gpu(goal="calidad"), {"goal": "calidad"})):
+        assert says(choose(new, game(new, **k), log)), k
+    rows = power()
+    o = choose(rows, game(rows, power_={"manual": True}), log)
+    eq(says(o), ("test", {S: "2"}), "now it's the power that's short, and that way is closed")
+    # asked for by the player
+    rows = gpu()
+    o = choose(rows, log=log, asked={"kind": "gfx", "key": R, "dir": "down"})
+    eq(says(o), ("test", {R: "2", R2: "2"}))
+    eq([choose(rows, game(rows, fixed=[R2]), log, asked={"kind": "gfx", "key": R, "dir": "down"})[k] for k in ("proposal", "why")], [None, "cant_now"], "what they fixed since is theirs")
+    eq(choose(gpu(1), log=log, asked={"kind": "gfx", "key": R, "dir": "down"})["why"], "cant_now", "nor with nothing to compare with")
+
+
+@test
+def it_doesnt_go_back_to_what_was_left_but_to_get_back_what_held():
+    # it was at more reflections, and somebody lowered them: by itself, not there again, and yes to another setting
+    high = {**MID, R: "3", R2: "3"}
+    rows = spare(1, values=high) + spare(values=MID)
+    o = choose(rows, game(rows, MID))
+    eq([says(o), [(q["key"], q["why"]) for q in o["passed"]]], [("test", {S: "3"}), [(R, "been_there")]])
+    eq(says(choose(rows, game(rows, MID), asked={"kind": "gfx", "key": R, "dir": "up"})), ("test", {R: "3", R2: "3"}))
+    rows = spare(1, limit=13, goal="bateria") + spare(goal="bateria")
+    # a limit that held once is seen again, for block 07 asks so: both ways, and with its search going on
+    eq(says(choose(rows, game(rows, goal="bateria"))), ("limit", {"watts": 13}))
+    rows = spare(1, limit=17) + power(limit=15)
+    for k in ({}, {"searching": True}):
+        o = choose(rows, **k)
+        eq([says(o), o["proposal"]["again"]], [("limit", {"watts": 17}), True])
+        log = P.answer([], o["proposal"], "applied")["log"]
+        eq(says(choose(rows, log=log, **k)), ("limit", {"watts": 17}))
+        eq((choose(rows, log=P.answer([], o["proposal"], "refused")["log"], **k)["proposal"] or {}).get("source"), None if k else "test", "turned down, it isn't")
+    # what was tried is that very step: 17 W fell short too, and it's 19 what's asked for from 15
+    p = choose(power())["proposal"]
+    rows = power() + power(limit=17) + power()
+    eq(says(choose(rows, log=P.answer([], p, "applied")["log"])), ("limit", {"watts": 19}))
+    # today's bigger step wasn't enough: a test of half of it isn't offered, and the next setting is
+    rows = gpu(values={**TOP, S: "1"}, base=30) + gpu(base=30)
+    eq(says(choose(rows)), ("today", {R: "1", R2: "1"}))
+    # what held on the charger isn't known to hold on battery
+    low = {**TOP, S: "2"}
+    log = P.answer([], choose(gpu())["proposal"], "ended")["log"]
+    eq(says(choose(spare(values=low, plug=True) + gpu(), log=log)), ("test", {R: "2", R2: "2"}))
+    eq(says(choose(spare(values=low) + gpu(), log=log)), ("test", {S: "2"}))
+    # and lower, where it's known to have held, when it falls short
+    p = choose(gpu())["proposal"]
+    log = P.answer([], p, "applied")["log"]
+    rows = spare(values=low) + gpu()
+    eq(says(choose(rows, log=log))[1], {S: "2"}, "though it was applied once")
+    rows = gpu(values=low) + gpu()
+    eq(says(choose(rows, log=log)), ("test", {R: "2", R2: "2"}), "it fell short there too")
+
+
+@test
+def a_test_that_ended_isnt_offered_again_by_itself():
+    rows = gpu()
+    p = choose(rows)["proposal"]
+    log = P.answer([], p, "ended")["log"]
+    eq(says(choose(rows, log=log)), ("test", {R: "2", R2: "2"}))
+    more = gpu(limit=17, w=11)
+    eq(says(choose(more, game(more, limit=17), log)), ("test", {R: "2", R2: "2"}), "nor with another limit")
+    eq(says(choose(rows, log=log, asked={"kind": "gfx", "key": S, "dir": "down"})), ("test", {S: "2"}))
+
+
+@test
+def offering_changes_nothing_of_what_is_recommended():
+    rows = gpu()
+    p = choose(rows)["proposal"]
+    got = {how: P.answer([], p, how) for how in ("refused", "applied", "tested", "ended", "kept")}
+    eq({h: a["recommend"] for h, a in got.items()}, {"refused": None, "applied": {S: "2"}, "tested": None, "ended": None, "kept": {S: "2"}})
+    eq({h: [e["how"] for e in a["log"]] for h, a in got.items()}, {"refused": ["refused"], "applied": ["applied"], "tested": [], "ended": ["ended"], "kept": ["applied"]})
+    got["applied"]["recommend"][S] = "x"
+    eq(p["moves"], {S: "2"}, "it's a copy")
+    try:
+        P.answer([], p, "shown")
+        raise AssertionError("an answer that isn't one")
+    except ValueError:
+        pass
+
+
+@test
+def a_damaged_log_loses_only_what_is_damaged():
+    p = choose(gpu())["proposal"]
+    log = P.answer([], p, "refused")["log"]
+    good = log[0]
+    for bad in (None, 3, "x", {}, {**good, "how": "x"}, {**good, "place": None}, {**good, "said": []}, {**good, "at": [1]}, {k: v for k, v in good.items() if k != "from"}, {**good, "said": {}}):
+        eq(P.read([bad, good, bad]), [good], str(bad)[:80])
+        eq(says(choose(gpu(), log=[bad, good])), ("test", {R: "2", R2: "2"}))
+    for bad in (None, {}, "x", 3):
+        eq(P.read(bad), [])
+        eq(says(choose(gpu(), log=bad)), ("test", {S: "2"}))
+    eq(len(P.read([{**good, "from": n} for n in range(300)] + [good, good])), P.MOST)
+
+
+# ---------------------------------------------------------------- one going on
+
+def tested(applied=False, values=TOP, **k):
+    rows = gpu(values=values, **k)
+    g = game(rows, values)
+    e = choose(rows, g)["proposal"]["test"]
+    x = X.accept(X.offer("t", e, values, [G.print_of(rows[0]), e["config"]], g["whole"], FILES, G.context(rows[-1]), rows), 0)
+    return rows, e, X.applied(x, 1) if applied else x
+
+
+@test
+def with_a_test_going_on_the_rest_wait():
+    rows, e, x = tested()
+    eq(says(choose(rows)), ("test", {S: "2"}))
+    o = choose(rows, test=x)
+    eq([o["proposal"], o["why"], o["waiting"], o["exits"], o["notices"]], [None, "test_open", ["test"], [{"do": "stop"}], [{"kind": "short", "cause": "gpu"}]])
+    # only offered, it holds nothing
+    off = X.offer("t", e, TOP, [G.print_of(rows[0]), e["config"]], whole(TOP), FILES, G.context(rows[-1]), rows)
+    eq(says(choose(rows, test=off)), ("test", {S: "2"}))
+    # the watts too, and asked for or not
+    short = power()
+    for k in ({}, {"asked": {"kind": "power", "key": "watts", "dir": "up"}}):
+        o = choose(rows + short, test=x, **k)
+        eq([o["proposal"], o["why"], o["waiting"]], [None, "test_open", [] if k else ["limit"]])
+    # what held before can be got back, once it's stopped; and it's said now
+    rows2 = spare(limit=17) + power(limit=15)
+    o = choose(rows2, game(rows2, limits={"last_lowered": 17}), test=x)
+    eq([o["proposal"], o["exits"], [n["kind"] for n in o["notices"]], o["notices"][1]["after"], o["notices"][1]["proposal"]["moves"]], [None, [{"do": "stop"}], ["short", "recover"], "stop", {"watts": 17}])
+    eq(says(choose(rows2, game(rows2, limits={"last_lowered": 17}), test=X.stop(x))), ("today", {"watts": 17}), "and stopped, it's the first thing")
+
+
+@test
+def paused_it_still_waits_and_can_be_left():
+    rows, e, x = tested(True)
+    low = {**TOP, S: "2"}
+    y = X.seen_context(x, G.context(gpu(1, limit=12)[0]), 5)
+    eq(y["paused"], ["power_limit"])
+    now = gpu(1, values=low, limit=12)
+    o = choose(rows + now, game(now, low, limit=12), test=y)
+    eq([o["proposal"], o["why"], o["exits"], o["notices"]], [None, "test_paused", [{"do": "stop"}, {"do": "stop_and_back", "values": {S: "3"}}], [{"kind": "short", "cause": None}]])
+    # edited by the player since: there's stopping it, and nothing to go back to
+    other = {**TOP, S: "0"}
+    eq(choose(rows + now, game(now, other, limit=12), test=y)["exits"], [{"do": "stop"}])
+
+
+@test
+def worse_with_the_change_is_said():
+    rows, e, x = tested(True)
+    low = {**TOP, S: "2"}
+    def after(base, **k):
+        r = ses(low, 1, {}, base=base, **k)[0]
+        y = X.session(x, r, 9)
+        eq([y["state"], len(y["sides"][1])], ["applied", 1])
+        o = choose(rows + [r], game(rows + [r], low), test=y)
+        eq([o["proposal"], o["why"], o["exits"][1]], [None, "test_open", {"do": "stop_and_back", "values": {S: "3"}}])
+        return [n["kind"] for n in o["notices"]]
+    eq([after(44), after(50), after(57)], [["short", "worse"], ["short"], ["short"]])
+    # from held to not
+    rows = spare(values=TOP)
+    y = {**x, "sides": [rows, gpu(1, values=low, base=58.5)]}
+    eq([P._worse(y), P._worse({**y, "sides": [rows, spare(1)]}), P._worse({**y, "sides": [rows, []]}), P._worse({**y, "sides": [[], rows]})], [True, False, False, False])
+    stutters = [{**r, "perf": {**r["perf"], "state": "unstable"}} for r in spare(1)]
+    eq(P._worse({**y, "sides": [rows, stutters]}), True, "the same FPS, and not smooth any more")
+
+
+@test
+def over_it_holds_nothing_and_what_is_undecided_is_only_its_own():
+    rows, e, x = tested(True)
+    low = {**TOP, S: "2"}
+    y = X.stop(x)
+    now = gpu(values=low)
+    o = choose(rows + now, game(now, low), test=y)
+    eq([says(o), [q["do"] for q in o["undecided"]], o["exits"]], [("test", {R: "2", R2: "2"}), ["back", "mine"], []], "another setting may be proposed, and that one is for its own card")
+    # a confirmed gain, till it's kept or gone back from
+    z = X.accept(X.offer("t", e, TOP, [G.print_of(rows[0]), e["config"]], whole(TOP), FILES, G.context(rows[-1]), []), 0, "lake")
+    for n, r in enumerate(gpu()):
+        z = X.session(z, r, n, here=True)
+    z = X.applied(z, 5)
+    better = gpu(values=low, base=56)
+    for n, r in enumerate(better):
+        z = X.session(z, r, 6 + n, here=True)
+    o = choose(rows + better, game(better, low), test=z)
+    eq([z["end"]["why"], says(o), [q["do"] for q in o["undecided"]]], ["concluded", None, ["keep", "back"]])
+    eq(X.read(saved({**x, "known": None}))["end"]["why"], "damaged")
+    o = choose(rows + now, game(now, low), test={**saved(x), "known": None})
+    eq([says(o), [q["do"] for q in o["undecided"]]], [("test", {R: "2", R2: "2"}), ["back", "mine"]], "one that can't be read holds nothing, and its way back stays")
+    eq(says(choose(gpu(), test={"v": 1})), ("test", {S: "2"}))
+
+
+@test
+def while_a_limit_is_looked_for_only_that():
+    rows = spare(values=MID)
+    g = game(rows, MID)
+    eq(says(choose(rows, g))[0], "test")
+    o = choose(rows, g, searching=True)
+    eq([says(o), o["exits"]], [("limit", {"watts": 13}), [{"do": "stop"}]])
+    # it fell short there: back to where it held is its own next thing
+    rows = spare(values=MID, limit=15) + power(values=MID, limit=13)
+    o = choose(rows, game(rows, MID, limit=13), searching=True)
+    eq([says(o), o["proposal"]["back"], o["why"]], [("limit", {"watts": 15}), True, None])
+    # with the GPU busy it isn't its business, and it's told who waits
+    rows = gpu()
+    o = choose(rows, searching=True)
+    eq([o["proposal"], o["why"], o["waiting"], o["notices"]], [None, "search_open", ["test"], [{"kind": "short", "cause": "gpu"}]])
+    o = choose(rows, game(rows, limits={"last_raised": R}), searching=True)
+    eq([o["proposal"], o["notices"][1]["proposal"]["moves"]], [None, {R: "2", R2: "2"}])
+
+
+# ---------------------------------------------------------------- it goes nowhere twice
+
+def life(rnd, goal, costs, need, says_yes, n=26):
+    """A made-up player and game, where each setting costs something and each limit gives something → what was offered and what was played."""
+    values, limit, rows, log, limits, offers, been = dict(rnd.choice([TOP, MID])), rnd.choice(STEPS[2:8]), [], [], {}, [], []
+    for _ in range(n):
+        fps = min(62, 40 + sum((3 - int(values[k])) * c for k, c in costs.items()) + (limit - need) * 2)
+        held = fps >= 60
+        rows.append(close(values, 40 if held and rnd.random() < 0.8 else 97, {}, w=min(limit, 9 if held else 40), base=fps, limit=limit, goal=goal))
+        been.append((G.fingerprint(values), limit))
+        g = game(rows, values, goal, limit, limits)
+        o = P.choose(rows, g, saved(log))
+        p = o["proposal"]
+        if not p:
+            continue
+        offers.append((json.dumps(p["place"]), p["said"], p["kind"], p["key"], str(p["from"]), p["dir"], p["back"]))
+        yes = rnd.random() < says_yes
+        log = P.answer(log, p, "applied" if yes else "refused")["log"]
+        if yes and p["kind"] == "gfx":
+            values = {**values, **p["moves"]}
+            limits = {**limits, "last_raised": p["key"] if p["dir"] == "up" else None}
+        elif yes:
+            limits = {**limits, "last_lowered": limit if p["dir"] == "down" else None}
+            limit = p["to"]
+    return offers, been, rows
+
+
+@test
+def made_up_lives_settle():
+    rnd = random.Random(11)
+    kinds = set()
+    for i in range(60):
+        goal = rnd.choice(["bateria", "equilibrado", "calidad"])
+        costs = {S: rnd.choice([0, 1, 4]), R: rnd.choice([0, 2, 6]), T: rnd.choice([0, 1])}
+        offers, been, rows = life(rnd, goal, costs, rnd.choice([5, 9, 13, 17]), rnd.choice([0, 0.5, 1, 1]))
+        kinds |= {(o[2], o[5], o[6]) for o in offers}
+        own = [o[:-1] for o in offers if not o[-1]]
+        again = [o for o in own if own.count(o) > 2]
+        eq(again, [], f"{i}: the same thing isn't offered again and again")
+        steps = [k for k, _ in itertools.groupby(been)]
+        steps = list(zip(steps, steps[1:]))
+        eq(len(steps), len(set(steps)), f"{i} {goal} {costs}: no step is taken twice, there and back is at most once: {steps}")
+    assert len(kinds) >= 5, kinds
+
+
+@test
+def nothing_is_touched():
+    src = (ROOT / "py_modules" / "advisor" / "proposals.py").read_text()
+    names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    eq(names, {"json", "evidence", "experiment", "gains", "identity", "learn", "optimal", "performance", "powersearch", "watching"})
+    calls = {n.func.id for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert not calls & {"open", "exec", "eval", "__import__"}, calls
+    for p in [ROOT / "main.py", *(ROOT / "py_modules").rglob("*.py")]:
+        brought = [n for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, (ast.Import, ast.ImportFrom))]
+        assert not any("proposals" in f"{getattr(n, 'module', None)}.{a.name}".split(".") for n in brought for a in n.names), f"nobody calls it: {p.name}"
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            tb = e.__traceback__
+            while tb.tb_next and tb.tb_next.tb_frame.f_code.co_filename == __file__:
+                tb = tb.tb_next
+            print("FAIL ", f.__name__, tb.tb_lineno, type(e).__name__, str(e)[:700])
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()
