@@ -1,0 +1,327 @@
+"""The lowest power limit that holds the target (advisor/powersearch.py, plan block 07), between made-up sessions. Pure.
+Usage: python3 tests/test_powersearch.py"""
+import ast
+import itertools
+import json
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py_modules"))
+sys.path.insert(0, str(ROOT / "tests"))
+from advisor import evidence, identity as I, performance, powersearch as P  # noqa: E402
+from test_gains import R, TOP, play  # noqa: E402
+
+TESTS = []
+TWO = P.steps_of(7, 29, 2)  # 7, 9, 11, 13, 15, 17, 19...
+N = itertools.count()
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def eq(a, b, msg=""):
+    assert a == b, f"{msg}: {a!r} != {b!r}"
+
+
+def saved(x):
+    return json.loads(json.dumps(x))
+
+
+def at(limit, ok=True, n=1, w=None, values=TOP, **k):
+    """n sessions at a limit: they held 60, or fell short of it having drawn all they were allowed."""
+    out = play(values, n, {}, base=62 if ok else 50, limit=limit, **k)
+    for r in out:
+        i = next(N)
+        r.update(at=f"2026-{1 + i // 40000 % 12:02d}-{1 + i // 1440 % 28:02d} {i // 60 % 24:02d}:{i % 60:02d}", w=(limit if w is None else w) if w != "none" else None, gpu=95)
+        r["id"] = I.opened(I.launch_of("boot", 1000 + i))
+    return out
+
+
+def now(limit=None, source="steam", **k):
+    return {"limit": limit, "source": source, "auto": False, **k}
+
+
+def find(rows, steps=TWO, limit=None, **k):
+    before = saved(rows)
+    x = P.search(rows, steps, now(limit) if not k else {**now(limit), **k})
+    eq(saved(rows), before, "what it's given isn't changed")
+    eq(saved(x), x, "and what it gives can be kept")
+    return x
+
+
+def says(x, *keys):
+    return [x[k] for k in keys or ("state", "lowest_measured", "lowest_stable", "recommend", "next", "why")]
+
+
+@test
+def fifteen_falls_short_and_seventeen_holds():
+    for rows in (at(15, False, 2) + at(17, True, 2), at(17, True, 2) + at(15, False, 2), at(17) + at(15, False) + at(17) + at(15, False)):
+        x = find(rows, limit=15)
+        eq(says(x), ["stable", 17, 17, 17, None, "found"])
+        eq([x["highest_failed"], [(v["limit"], v["state"], v["met"], v["missed"]) for v in x["limits"]]], [15, [(15, "fails", 0, 2), (17, "holds", 2, 0)]])
+        eq(json.dumps(find(rows, limit=17)["recommend"]), "17", "wherever it is now")
+
+
+@test
+def one_step_at_a_time():
+    """A player that plays what comes next, in a made-up game that needs a certain limit."""
+    for steps in (TWO, [7, 8, 10, 13, 17, 18, 25], [3, 4, 5, 6, 9, 15], P.steps_of(7, 30, 2)):
+        for need in (*steps, 99):
+            for start in steps:
+                rows, limit, been = [], start, []
+                for _ in range(80):
+                    rows += at(limit, limit >= need)
+                    x = find(rows, steps, limit)
+                    been.append(limit)
+                    to = (x["next"] or {}).get("limit") or x["recommend"]
+                    if x["next"] is None and x["recommend"] in (None, limit):
+                        break
+                    i, j = steps.index(limit), steps.index(to)
+                    assert abs(i - j) <= 1, (steps, need, start, been, to)
+                    limit = to
+                if need == 99:
+                    eq(says(x), ["out_of_reach", None, None, None, None, "hardware_max"], f"{steps} {start}")
+                elif start < need:
+                    eq([x["state"], x["recommend"]], ["stable", need], f"{steps} {need} {start} {been}")
+                else:
+                    # it holds from the start: it goes down till it falls short once, and isn't sent back there to be surer
+                    want = ["measured", need, None, need, None, "hardware_min" if need == steps[0] else "fell_short_below"]
+                    eq(says(x), want, f"{steps} {need} {start} {been}")
+
+
+@test
+def lowest_measured_isnt_lowest_stable():
+    x = find(at(17, n=2), limit=17)
+    eq(says(x), ["measured", 17, None, 17, {"limit": 15, "why": "lower"}, None], "nobody has played under it")
+    x = find(at(17, n=2) + at(15, False), limit=17)
+    eq(says(x), ["measured", 17, None, 17, None, "fell_short_below"], "once isn't for sure")
+    x = find(at(17, n=2) + at(13, False, 2), limit=17)
+    eq(says(x) + [x["highest_failed"]], ["measured", 17, None, 17, {"limit": 15, "why": "lower"}, None, 13], "15 is in between")
+    x = find(at(17, n=2) + at(13, False, 2), [7, 13, 17, 20], limit=17)
+    eq(says(x)[:3], ["stable", 17, 17], "and here there's nothing in between")
+    x = find(at(17, n=2) + at(15), limit=15)
+    eq(says(x), ["measured", 17, None, 17, None, "not_there_now"])
+    eq(find(at(17, n=2) + at(15), limit=17)["next"], {"limit": 15, "why": "confirm"})
+    x = find(at(17, n=2) + at(15, n=2), limit=15)
+    eq(says(x)[:4], ["measured", 15, None, 15])
+    eq(says(find(at(19, n=2), limit=25)), ["measured", 19, None, 19, None, "not_there_now"], "first, to be where it's known to hold")
+
+
+@test
+def the_least_and_the_most_the_console_takes():
+    x = find(at(7, n=2), limit=7)
+    eq(says(x), ["measured", 7, None, 7, None, "hardware_min"], "there's nothing under it to try, and nothing that says it's the least the game needs")
+    x = find(at(29, False, 2), limit=29)
+    eq(says(x), ["out_of_reach", None, None, None, None, "hardware_max"])
+    x = find(at(8, n=2) + at(7, False, 2), [7, 8, 12], limit=8)
+    eq(says(x)[:3], ["stable", 8, 8])
+
+
+@test
+def the_steps_a_console_takes():
+    eq(P.steps_of(7, 15, 2), [7, 9, 11, 13, 15])
+    eq(P.steps_of(7, 30, 2)[-3:], [27, 29, 30], "its top is one of them")
+    eq([P.steps_of(3, 5, 1), P.steps_of(5, 5, 1), P.steps_of(3, 4, 0.5)], [[3, 4, 5], [5], [3, 3.5, 4]])
+    eq(P.steps_of(3, 3.3, 0.1), [3, 3.1, 3.2, 3.3])
+    for bad in ((None, 30, 1), (7, None, 1), (7, 30, None), (7, 30, 0), (30, 7, 1), (0, 30, 1), (7, 30, -1), (True, 30, 1), ("7", 30, 1), (float("nan"), 30, 1)):
+        eq(P.steps_of(*bad), [], str(bad))
+    # given in any order, twice, or with rubbish in it
+    rows = at(15, False, 2) + at(17, n=2)
+    eq(find(rows, [17, 15, 17, None, "19", -2, 25], limit=17)["lowest_stable"], 17)
+    # one played at a limit the console doesn't take isn't a step to go by
+    x = find(at(16, n=2) + rows, limit=17)
+    eq([x["lowest_stable"], x["left_out"]], [17, {"not_a_step": 2}])
+    # nobody knows which ones there are: what was measured is told, and none is proposed
+    x = find(rows, [], limit=15)
+    eq([x["blocked"], x["lowest_measured"], x["lowest_stable"], x["recommend"], x["next"]], ["no_steps", 17, None, None, None])
+
+
+@test
+def sessions_that_dont_agree():
+    # the same limit
+    x = find(at(17) + at(17, False), limit=17)
+    eq(says(x), ["unconfirmed", None, None, None, {"limit": 17, "why": "confirm"}, None])
+    eq(find(at(17) + at(17, False) + at(17), limit=17)["limits"][0]["state"], "unclear", "one yes, one no, one yes")
+    eq(says(find(at(17, False) + at(17, n=2), limit=17))[:2], ["measured", 17], "the last two agree")
+    x = find(at(17, n=2) + at(17, False), limit=17)
+    eq([x["recommend"], x["limits"][0]["state"]], [None, "unclear"], "it held, and doesn't any more")
+    eq(find(at(17) + at(21), limit=17)["next"], {"limit": 21, "why": "confirm"}, "of two seen once, the likeliest to hold")
+    # less was enough and more wasn't
+    x = find(at(15, n=2) + at(17, False, 2), limit=17)
+    eq(says(x), ["contradiction", None, None, None, {"limit": 17, "why": "contradiction"}, None])
+    eq(find(at(15, n=2) + at(17, False), limit=17)["next"]["limit"], 17, "the one with fewer sessions")
+    eq(find(at(15) + at(17, False, 2), limit=17)["next"]["limit"], 15)
+    eq(find(at(15, n=2) + at(17) + at(17, False), limit=17)["state"], "contradiction")
+    x = find(at(15, n=3) + at(17, False, 3), limit=17)
+    eq(says(x), ["contradiction", None, None, None, None, "unclear"], "it isn't asked for ever")
+    x = find(at(15, n=2) + at(17, False) + at(17, n=2), limit=15)
+    eq(says(x)[:2], ["measured", 15], "seen again, and it did hold")
+    # one that falls short is seen again where it's played, before asking for more
+    eq(says(find(at(15, False), limit=15)), ["unconfirmed", None, None, None, {"limit": 15, "why": "confirm"}, None])
+    eq(says(find(at(15, False), limit=17)), ["short", None, None, None, {"limit": 17, "why": "higher"}, None], "and from anywhere else it isn't sent back to it")
+    x = find(at(15) + at(17, False, 2) + at(15, False, 2), limit=17)
+    eq(says(x), ["short", None, None, None, {"limit": 19, "why": "higher"}, None])
+
+
+@test
+def what_wasnt_measured_says_nothing():
+    gone = [{**r, "fps": None, "perf": {"state": "unknown", "reasons": ["few_readings"]}} for r in at(15, False, 2)]
+    x = find(gone + at(17, n=2), limit=17)
+    eq([says(x)[0], x["next"], x["left_out"]], ["measured", {"limit": 15, "why": "lower"}, {"no_verdict": 2}], "nobody saw how 15 went")
+    # it got there, and nobody saw how smoothly: it neither holds nor falls short
+    rough = [{**r, "perf": {**r["perf"], "state": "reached"}} for r in at(17, n=3)]
+    eq(says(find(rough, limit=17)), ["unconfirmed", None, None, None, None, "smoothness_unknown"])
+    eq(says(find(at(19, n=2) + rough, limit=19)), ["measured", 19, None, 19, None, "smoothness_unknown"])
+    eq(says(find(at(15, False, 2) + rough, limit=15)), ["short", None, None, None, None, "smoothness_unknown"])
+    eq(find([{**r, "perf": {**r["perf"], "state": "unstable"}} for r in at(17, n=2)], limit=17)["limits"][0]["state"], "fails", "there, with stutters: it doesn't hold")
+    # with no watts the limit is known all the same; only what kept it from the target isn't
+    x = find(at(15, False, 2, w="none") + at(17, n=2, w="none"), limit=17)
+    eq([says(x)[:3], [v["drew"] for v in x["limits"]]], [["stable", 17, 17], [None, None]])
+    eq(says(find(at(15, False, 2, w="none"), limit=15)), ["short", None, None, None, None, "no_watts"], "more isn't asked for without knowing it's what's short")
+    few = [{**r, "apu_n": 3} for r in at(15, False, 2)]
+    eq([find(few, limit=15)["why"], find(few, limit=15)["limits"][0]["drew"]], ["no_watts", None])
+    eq(says(find([], limit=17))[0], "nothing")
+
+
+@test
+def what_it_drew_isnt_its_limit():
+    # allowed 17 and drew 9: what holds is 17, and nobody says 9 would do
+    x = find(at(17, n=2, w=9), limit=17)
+    eq([x["lowest_measured"], x["recommend"], x["next"], x["limits"][0]["drew"]], [17, 17, {"limit": 15, "why": "lower"}, 9])
+    # with the same watts drawn under two limits, they're still two limits
+    x = find(at(15, False, 2, w=14) + at(17, n=2, w=14), limit=17)
+    eq([x["lowest_stable"], [(v["limit"], v["drew"]) for v in x["limits"]]], [17, [(15, 14), (17, 14)]])
+    # it fell short with room to draw more: another limit isn't what it needs
+    x = find(at(15, False, 2, w=9), limit=15)
+    eq(says(x), ["short", None, None, None, None, "not_the_power"])
+    eq(find(at(15, False, 2), limit=15)["next"], {"limit": 17, "why": "higher"})
+    hot = [{**r, "temp": 96} for r in at(15, False, 2)]
+    eq(find(hot, limit=15)["why"], "not_the_power", "at its thermal ceiling")
+    # and a limit nobody knows isn't worked out from what it drew
+    blind = at(17, n=2)
+    for r in blind:
+        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "power": {"source": "steam", "limit": None}, "watts_on": 17}
+    eq([says(find(blind, limit=17))[0], find(blind)["left_out"]], ["nothing", {"limit_unknown": 2}])
+
+
+@test
+def another_way_of_playing_is_another_search():
+    base = at(15, False, 2)
+    for k, v in {"target": 40, "screen": "external", "size": [1280, 720], "build": "2", "values": {**TOP, R: "1"}, "fg": "off", "source": "helper"}.items():
+        x = find(base + at(17, n=2, **{k: v}), limit=17)
+        eq([x["state"], x["lowest_measured"], x["lowest_stable"], x["left_out"]], ["measured", 17, None, {"another_context": 2}], k)
+    other = at(17, n=2)
+    for r in other:
+        r["ctx0"] = r["ctx1"] = {**r["ctx0"], "plugged": True}
+    eq(find(base + other, limit=17)["lowest_stable"], None, "on the charger")
+    # how it's played now is what counts, though nobody has played like that yet
+    here = evidence.same_config(at(17, screen="external")[0])
+    x = P.search(base + at(17, n=2), TWO, now(17), here)
+    eq([x["state"], x["limits"], x["left_out"]], ["nothing", [], {"another_context": 4}])
+    eq(P.search(base + at(17, n=2), TWO, now(17), evidence.same_config(at(25)[0]))["lowest_stable"], 17, "whatever limit it has now")
+    # nobody knows at which resolution: it's told, and no margin is spent on it
+    x = find(at(17, n=2, size=None), limit=17)
+    eq(says(x), ["measured", 17, None, 17, None, "resolution_unknown"])
+
+
+@test
+def what_changed_while_playing_isnt_one_limits():
+    def with_(change, n=2):
+        rows = at(17, n=n)
+        for r in rows:
+            change(r)
+        x = find(rows, limit=17)
+        return [x["state"], x["left_out"]]
+
+    def power(**k):
+        return lambda r: r.update(ctx1={**r["ctx1"], "power": {**r["ctx1"]["power"], **k}})
+
+    def both(**k):
+        def f(r):
+            r["ctx0"] = r["ctx1"] = {**r["ctx0"], "power": {**r["ctx0"]["power"], **k}}
+        return f
+    for f, why in ((power(limit=15), "limit_not_fixed"), (lambda r: r.update(varied=["watts"]), "limit_not_fixed"), (lambda r: r.update(power_user=True), "player_changed"), (power(limit=None), "limit_unknown"),
+                   (both(pending=True), "limit_pending"), (both(auto=True), "auto_tdp"), (power(auto=True), "auto_tdp"), (both(source="panel", auto=None), "auto_unknown"), (lambda r: r.update(varied=["target"]), "changed_while_played"),
+                   (lambda r: r.update(mixed=True), "changed_while_played"), (lambda r: r.update(ctx1={**r["ctx1"], "plugged": True}), "context_unknown"), (lambda r: r.update(trial={"id": "t", "n": 1}), "controlled_trial"),
+                   (lambda r: r.update(ctx1={**r["ctx1"], "version": "2"}), "changed_while_played"), (lambda r: r.update(id=I.opened(None, None, True)), "identity_in_doubt")):
+        eq(with_(f), ["nothing", {why: 2}], why)
+
+
+@test
+def one_session_is_one():
+    a, b = at(17, n=2)
+    x = find([a, a, {**a, "ev": 1}], limit=17)
+    eq([x["limits"][0]["state"], x["left_out"]], ["held_once", {"repeated": 2}], "three times the same isn't for sure")
+    x = find([a, {**a, "fps": 1}, b], limit=17)
+    eq([x["limits"][0]["state"], x["left_out"]], ["held_once", {"identity_conflict": 2}])
+
+
+@test
+def in_other_hands_nothing_is_proposed():
+    rows = at(15, False, 2) + at(17, n=2)
+    for k, why in (({"manual": True}, "manual"), ({"source": "panel"}, "external"), ({"source": "panel", "auto": None}, "auto_unknown"), ({"auto": True}, "auto_tdp"), ({"source": "panel", "auto": True}, "auto_tdp"),
+                   ({"source": "none"}, "no_control"), ({"source": None}, "no_control"), ({"pending": True}, "limit_pending")):
+        for r, stable in ((rows, 17), (at(17, n=2), None), (at(15, False, 2), None)):
+            x = find(r, limit=17, **k)
+            eq([x["blocked"], x["recommend"], x["next"], x["why"], x["lowest_stable"]], [why, None, None, None, stable], f"{k}: what's known is told, and nothing else")
+    eq(P.search(rows, TWO, None)["blocked"], "no_control", "nor if nobody knows whose hands they are")
+    # sessions played with Power Control's own limit are its, not those of the game's limit
+    theirs = at(17, n=2, source="panel", auto=False)
+    x = find(rows[:2] + theirs, limit=17, source="panel")
+    eq([x["lowest_measured"], x["blocked"], x["left_out"]], [17, "external", {"another_context": 2}])
+
+
+@test
+def nothing_is_ever_said_without_reason():
+    """Random histories: whatever comes out is backed by the sessions, looked at from outside."""
+    rnd, states = random.Random(7), set()
+    for _ in range(1500):
+        steps = sorted(rnd.sample(range(5, 31), rnd.randint(1, 6)))
+        rows, need = [], rnd.choice(steps)
+        for _ in range(rnd.randint(0, 9)):
+            s = rnd.choice(steps)
+            rows += at(s, (s >= need) != (rnd.random() < 0.15), w=rnd.choice([None, None, 4, "none"]))
+        limit = rnd.choice(steps)
+        x = find(rows, steps, limit)
+        states.add(x["state"])
+        went = {s: [performance.verdict(r)["state"] == "met" for r in rows if r["ctx0"]["power"]["limit"] == s] for s in steps}
+        low, stable, nxt = x["lowest_measured"], x["lowest_stable"], x["next"]
+        if low is not None:
+            assert went[low][-2:] == [True, True] and not any(went[s][-1:] == [False] for s in steps if s > low), (went, x)
+        if stable is not None:
+            assert stable == low and went[steps[steps.index(stable) - 1]][-2:] == [False, False], (went, x)
+        eq(x["recommend"], low)
+        if nxt:
+            assert nxt["limit"] in steps and (nxt["why"] != "lower" or limit == low and nxt["limit"] == steps[steps.index(low) - 1] and went[nxt["limit"]] == []), (went, x)
+            assert nxt["why"] != "higher" or not any(went[nxt["limit"]]), (went, x)
+        assert (nxt is None) == (x["why"] is not None) or x["state"] == "nothing", x
+    eq(states, {"nothing", "contradiction", "short", "out_of_reach", "unconfirmed", "measured", "stable"})
+
+
+@test
+def nobody_calls_it_and_it_touches_nothing():
+    src = (ROOT / "py_modules" / "advisor" / "powersearch.py").read_text()
+    names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    eq(names, {"evidence", "gains", "identity", "performance", "proofs"})
+    assert not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open" for n in ast.walk(ast.parse(src)))
+    assert not any("powersearch" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")] if p.name != "powersearch.py")
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print("FAIL ", f.__name__, type(e).__name__, e)
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()
