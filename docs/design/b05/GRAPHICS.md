@@ -46,7 +46,7 @@ Among the shipped profiles this changes one case today: Forza's Quality at 60 FP
 
 A setting's own name says it; its section only when the name says nothing by itself (`[FrameGeneration] Enabled`). Physics and the
 network interpolate frames too: that alone is no hint. A switch off covers its own mode, and the general one all that don't say
-otherwise; one of them on is on. The file is read once each time it's written.
+otherwise; one of them on is on. A mode says which one, never whether, but for 0. The file is read once each time it's written.
 
 Verified with it off and with no hint are two different ways of playing: neither proves the other. Nothing reads rendered frames
 today; `rendered()` has a place for it.
@@ -76,5 +76,5 @@ look at: nothing uses it to decide.
 ## Not known
 
 - What each step gives on each console: nothing here is measured, that's block 06.
-- A frame generation setting with a name nobody has seen, or set outside the game's file (Steam, the driver, a mod).
+- A frame generation setting with a name nobody has seen, in another file of the game's, or set outside the game's file (Steam, the driver, a mod).
 - The published ratios of FSR and DLSS may not be the ones a game uses.

@@ -29,6 +29,7 @@ _OF_IMAGE = {"resolution", "render", "rendering", "screen", "internal", "viewpor
 _GEN = re.compile(r"^(gen|generation|generator|generated)$")
 _INTERP = re.compile(r"^(interpolation|interp)$")
 _HOW_MANY = {"count", "multiplier", "factor", "ratio", "num", "number", "max"}  # how many, and not whether
+_WHICH = {"mode", "quality", "type", "level", "preset", "option"}  # which one, not whether: its 1 may be any of them
 _CAN = {"support", "supported", "supports", "available", "availability", "capable", "capability", "allowed", "can", "has"}
 _ASIDE = re.compile(r"^(sharp|version|warn|shown|seen|notif|tooltip|popup|exposure)")
 
@@ -129,19 +130,20 @@ def frames(rows: list) -> dict | None:
                 said.append((r["key"], True, None, False))
             continue
         s, n = _switch(value, text), optimal._num(value)
-        if s is None and n in (0, 1) and text is None:
+        which = bool(_WHICH & set(ws)) and not {"enable", "enabled", "use", "active", "toggle"} & set(ws)
+        if s is None and text is None and (n == 0 or n == 1 and not which):
             s = bool(n)  # its own switch: nothing generates frames at 0
         if (_CAN | _HOW_MANY) & set(ws):
             if s is not False:
                 can.append(r["key"])  # the game has it: not that it's on
             continue
         s = not s if s is not None and optimal.is_reversed(str(r["name"]).rpartition("/")[2]) else s
-        said.append((r["key"], s, family(ws), bool({"enable", "enabled", "use", "active", "toggle"} & set(ws))))
+        said.append((r["key"], s, family(ws), not which))
     if not said and not can:
         return None
     # its switch off says it for its mode too; one with no family, for all that don't say otherwise themselves. (One of them on is
     # on, though the general one says off: taking it for off would verify what may not be so)
-    off = {f for _, s, f, switch in said if (switch or f is None) and s is False}
+    off = {f for _, s, f, switch in said if switch and s is False}
     states = {False if s is None and (f in off or None in off) else s for _, s, f, _ in said}
     return {"state": "on" if True in states else "off" if states == {False} else "ambiguous", "keys": [x[0] for x in said] or can}
 

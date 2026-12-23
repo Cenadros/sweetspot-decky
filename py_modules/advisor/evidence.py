@@ -291,6 +291,7 @@ def perf_block(rec: dict) -> str | None:
     return "changed:" + ",".join(ch) if ch else generated(rec)
 
 
+FG_OFF = "fg:off"  # at the end of same_config and regression_key, when it was known to be off
 IN_FORCE = ": in force"  # after who sets the power: nobody's limit for this game
 PLUG, WATTS, SIZE = 4, 6, 12  # where same_config says whether it was plugged in, the power limit and the resolution
 
@@ -352,7 +353,7 @@ def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None
             c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id"),
             *at, version(rec) if build else None,
             # known to be off, where there is one: not the same as nobody having looked, or no hint of any (as it's always been)
-            *(["fg:off"] if frames(rec) == "off" else [])]
+            *([FG_OFF] if frames(rec) == "off" else [])]
 
 
 def sid(rec: dict) -> str:
@@ -417,4 +418,4 @@ def regression_key(rec: dict):
             or (pw.get("source") == "panel" and pw.get("auto") is None):
         return None
     return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
-            pw.get("limit"), g.get("state"), g.get("print"), *(place(rec) or ("before",)), *(["fg:off"] if frames(rec) else []))
+            pw.get("limit"), g.get("state"), g.get("print"), *(place(rec) or ("before",)), *([FG_OFF] if frames(rec) else []))

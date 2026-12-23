@@ -4640,6 +4640,24 @@ async def graphics_flow(p, a, f, spec, files, profile):
         S["by_priority"].append(would())
         reset(fps_target=60, preset=g, steam={"fps": 50}, steam_player={"fps": True})
         S["by_slider"] = would()
+        # applied, played, and put back: it's as if it had never been
+        reset(fps_target=60)
+        await p.apply_graphics(a, g)
+        m._set_last(a, fps_cap=60, steam={"fps": 60, "watts": 25})
+        fake_session(p, a, 60, 58, 90, 20)
+        await close(p, a)
+        rows = json.loads(m.SESSIONS.read_text())[str(a)]
+        r = await p.restore_last(a)
+        out["restored"] = [r.get("ok"), rows[-1].get("gfx_of"), would()]
+        # an improvement offered before frame generation was looked at is still taken back by a session that doesn't hold
+        def rec_(fg):
+            c = {"goal": g, "target": 60, "fps_limit": {"value": 60}, "plugged": False, "power": {"source": "steam", "limit": None, "auto": False}, "watts_on": 20, "version": "1",
+                 "where": {"device": "x", "screen": "own", "size": [1920, 1080]}, "gfx": {"state": "confirmed", "print": "p"}, **({"fg": fg} if fg else {})}
+            return {"build": "1", "ctx0": c, "ctx1": c, "perf": {"state": "below"}}
+        out["taken_back"] = []
+        for fg in (None, "off", "on"):
+            gt = {"new": ["A"], "gfx": {"A": "2"}, "unspent": {"as": m.evidence.same_config(rec_(None), plug=False, build=False), "was": {"gfx": {"A": "1"}}}}
+            out["taken_back"].append([m._withdraw_spend(gt, rec_(fg)), gt["gfx"]["A"]])
         # a write that fails, and a queue that's called off, leave nothing noted
         reset(fps_target=60)
         real = m._commit
@@ -4744,6 +4762,13 @@ async def graphics_flow(p, a, f, spec, files, profile):
             out["unreadable"] = m._fg_now(a, prof)
         finally:
             m._read_raw = real
+        js, spec_ = f.with_suffix(".json"), {**prof, "capture": {**prof["capture"], "file": str(prof["capture"]["file"]).replace(f.name, f.with_suffix(".json").name), "format": "json"}}
+        out["json"] = []
+        for body in ('[{"name": "FrameGeneration", "value": true}]', '{"a": [{"id": "FrameGeneration", "value": false}]}', '{"FrameGeneration": true', '{"Shadows": 1', '{"graphics": {"frameGeneration": {"enabled": true}}}'):
+            js.write_text(body)
+            m._FG_SEEN.clear()
+            out["json"].append(m._fg_now(a, spec_))
+        js.unlink()
         f.unlink()
         out["gone"] = m._fg_now(a, prof)
         rows = [{"at": f"2026-12-0{i} 10:00", "min": 20, "fps": v, "goal": g, "target": 60, "ctx0": {"fg": s} if s else {}, "ctx1": {"fg": s} if s else {}} for i, (v, s) in enumerate(((50, None), (110, "on"), (52, "off"), (90, "ambiguous")), 1)]

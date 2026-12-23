@@ -3453,6 +3453,8 @@ def _withdraw_spend(gt: dict, rec: dict, mirrors=None) -> bool:
     # (whatever the game's version: an update is one more reason to stop holding)
     cfg = evidence.same_config(rec, plug=False, build=False)
     old = un.get("as") or []
+    if cfg and cfg[-1] == evidence.FG_OFF and evidence.FG_OFF not in old:  # offered before frame generation was looked at
+        cfg = cfg[:-1]
     if cfg is not None and len(old) < len(cfg):  # offered before block 03: it said less
         cfg = [x.removesuffix(evidence.IN_FORCE) if isinstance(x, str) else x for x in cfg[:len(old)]]
     if cfg is None or cfg != old:
@@ -4048,7 +4050,8 @@ def _graphics_used(appid: int, goal: str, fps: int) -> bool:
     marks = _gfx_marks(appid, goal, {"gfx_from": _gfx_noted(appid, last)})
     if fps in marks or "*" in marks:
         return True
-    return any(isinstance(r, dict) and of(r.get("preset")) and _rec_goal(r) == goal and _rec_target(r, goal) == fps
+    # (one that says whose graphics they were is from since then: what's in use now is what the marks say)
+    return any(isinstance(r, dict) and "gfx_of" not in r and of(r.get("preset")) and _rec_goal(r) == goal and _rec_target(r, goal) == fps
                for r in _sessions_all().get(str(appid)) or [])
 
 
@@ -4408,9 +4411,16 @@ def _fg_now(appid: int, profile: dict | None = None) -> str | None:
             return "ambiguous"
         try:
             every = {k: GETTERS[fmt](text, k) for k in spec.get("keys") or []} if fmt == "reg" else discovery.parse_keys(fmt, text)
-        except Exception as e:  # noqa: BLE001  (not in the shape it should be: nothing in it is known)
+            if fmt == "json":  # a list of settings: [{"name": "FrameGeneration", "value": true}]
+                todo = [json.loads(text.lstrip("\ufeff"))]
+                while todo:
+                    x = todo.pop()
+                    if isinstance(x, dict) and "value" in x and (n := next((x[k] for k in ("name", "id", "key") if isinstance(x.get(k), str)), None)):
+                        every.setdefault(n, x["value"])
+                    todo += [v for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()) if isinstance(v, (dict, list))]
+        except Exception as e:  # noqa: BLE001  (not in the shape it should be: only what it names is known)
             decky.logger.info(f"Frame generation of {appid}: {e}")
-            every = {}
+            every = {w: "?" for w in re.findall(r"[A-Za-z_][\w.]{1,80}", text) if rendering.generates(rendering.words(w))}
         # (with the section it's in: [FrameGeneration] Enabled=true)
         named = [(k, "/".join(re.split(r"[/@]", k.replace("[id=", "/").replace("]", ""))) if fmt != "json" else k.replace(".", "/"), v) for k, v in every.items() if v is not None]
         seen = _FG_SEEN[str(path)] = (at, [(k, n.removesuffix("/value").removesuffix("/dynamicValue") if fmt == "xml_attr" else n, v) for k, n, v in named])
@@ -7891,6 +7901,8 @@ class Plugin:
         try:
             if ((rec.get("ctx0") or {}).get("gfx") or {}).get("at_goal") and _rec_goal(rec) and rec.get("target") == _game_fps(appid, _rec_goal(rec)):
                 _hold_gfx(appid, _rec_goal(rec))  # played with them, put there by whoever: what's learned from it is about these
+            if _rec_goal(rec):
+                rec["gfx_of"] = _gfx_marks(appid, _rec_goal(rec)).get(rec.get("target")) or _rec_goal(rec)
             _hold_auto(appid, _rec_goal(rec))  # (first: a session at a number of the player's doesn't make it the automatic one)
         except OSError as e:
             decky.logger.error(f"Automatic FPS of {appid}: {e}")

@@ -1209,6 +1209,8 @@ def more_fps_start_from_the_priority_measured_at_them():
         eq([k["profile_later"], k["there"], k["and_back"]], [[BALANCED, [{**said, "why": "unmeasured"}]], OWN, BALANCED], tag + "in use at 60, whatever the profile says later")
         eq(k["learned_on_it"], [["1", "1", "2", "2"], [{**said, "why": "adapted"}]], tag + "what's learned goes on top, and then it isn't the measured one")
         eq(k["queued"], [True, BALANCED], tag)
+        eq(k["restored"], [True, "equilibrado", BALANCED], tag + "put back: it starts where a new one does")
+        eq(k["taken_back"], [[True, "1"], [True, "1"], [False, "2"]], tag + "an offer from before frame generation was looked at")
         eq(k["failed"], [False, None], tag + "a write that fails notes nothing")
         eq(k["called_off"], [[BALANCED, "equilibrado"], None, None], tag + "nor a queue called off")
         eq(k["ceiling"], [True, False], tag + "Balanced may still be raised to Quality's own")
@@ -1246,6 +1248,7 @@ def frames_nobody_drew_verify_nothing():
                 assert x["trial"] not in ("fg_on", "fg_ambiguous") and x["learned"] != [None, None], tag + str(x)
         eq([k["fg"]["none"][f"then_{t}"] for t in ("none", "off", "on")], ["meets", None, None], tag + "not knowing of any isn't having it off")
         eq([k["fg"]["off"][f"then_{t}"] for t in ("none", "off", "on")], [None, "meets", None], tag)
+        eq(k["json"], ["on", "off", "ambiguous", None, "on"], tag + "in a list; cut short, naming it and not")
         eq([k["cost"], k["rewritten"], k["unreadable"], k["gone"]], [[True, 0, True], "off", "ambiguous", None], tag + "read once each time it's written; there and not to be read isn't no hint")
         eq(k["averages"], [[4, 51.0, 2], [1, 110.0, 1]], tag + "never averaged together; with nothing else, what was seen")
         if dev == "rog_ally_x":
