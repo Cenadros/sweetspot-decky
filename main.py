@@ -1991,7 +1991,7 @@ def _get_last(appid: int):
         return None
 
 
-_LAST_LOCK = threading.Lock()  # the watcher's threads and the event loop both update these files
+_LAST_LOCK = threading.RLock()  # the watcher's threads and the event loop both update these files
 
 
 def _set_last(appid: int, **kw):

@@ -90,7 +90,7 @@ export async function pdcTdp(appid: number): Promise<PdcTdp | null> {
       key,
       own,
       watts: own && t ? t.pl1 : st.global_watts,
-      auto: own && t ? !!t.auto : !!st.auto_tdp,
+      auto: own && t ? !!t.auto : !!(own ? st.auto_config : st.global_auto_config)?.enabled,
       targetFps: !own ? null : t ? t.target_fps ?? null : st.auto_config?.target_fps ?? null,
       globalWatts: st.global_watts,
       min: st.limits?.min ?? 5,

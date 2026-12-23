@@ -65,11 +65,13 @@ await test("without Panel, or gone halfway: never SweetSpot's own limit instead"
 });
 
 await test("read: a game's own profile equal to the global one isn't listed, and is still its own", async () => {
-  const st = { supported: true, appid: "7", has_game_profile: true, follows_global: false, global_watts: 15, auto_tdp: false, auto_config: { target_fps: 40 } };
+  const st = { supported: true, appid: "7", has_game_profile: true, follows_global: false, global_watts: 15,
+    auto_config: { enabled: false, target_fps: 40 }, global_auto_config: { enabled: false, target_fps: 40 } }; // (its real answer has no auto_tdp)
   const read = async (s: any, rows: any[] = []) => { backend({ [STATE]: s, list_game_profiles: rows }); const r = await pdcTdp(7); return r && [r.own, r.watts, r.auto, r.targetFps]; };
   eq(await read(st), [true, 15, false, 40]);
-  eq(await read({ ...st, auto_tdp: true }), [true, 15, true, 40]);
+  eq(await read({ ...st, auto_config: { enabled: true, target_fps: 40 } }), [true, 15, true, 40]);
   eq((await read({ ...st, follows_global: true }))![0], false, "it follows the global one");
+  eq(await read({ ...st, has_game_profile: false, follows_global: true, global_auto_config: { enabled: true } }), [false, 15, true, null], "the global one's Auto-TDP");
   eq((await read({ ...st, has_game_profile: false }))![0], false);
   eq((await read({ ...st, appid: "8" }))![0], false, "that's said of another game");
   eq(await read(st, [{ appid: "7", tdp: { pl1: 10, auto: false, target_fps: 60, follows_global: false } }]), [true, 10, false, 60]);

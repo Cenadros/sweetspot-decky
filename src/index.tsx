@@ -618,7 +618,9 @@ function Content() {
   // The game's FPS target: the player's number, or with Automatic FPS the priority's
   const fpsUser: number | null = (info as any).fps_target ?? null;
   const fpsFor = (k: PresetKey) => fpsUser ?? goalFps(k, dev);
-  const recFps: number | null = fpsFor(preset);
+  // (without the device's data that would be a guess: the backend's own, or no FPS limit is asked for)
+  const known = dev || fpsUser != null, theirs = (ev as any)?.goal === preset ? (ev as any)?.config?.fps_limit?.recommended : null;
+  const recFps: number | null = known ? fpsFor(preset) : theirs ?? null;
   Object.assign(onScreen, { appid, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
   const rec = p?.proton?.recommended ?? "";
@@ -729,15 +731,13 @@ function Content() {
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
-    // (without the device's data, Automatic FPS here is a guess: the backend goes by its own)
-    const target = dev || fpsUser != null ? recFps : null;
-    const asked: O.Asked = { goal: preset, target };
+    const asked: O.Asked = { goal: preset, target: recFps };
     try {
       const rs = await O.runOptimize({
         setGoal: setGameGoal, applyGraphics, queueGraphics, record: recordApply, power: powerDeps(asked), still: still(preset, recFps),
         limit: (_id, fps, _running, pw) => doFpsCap(fps, asked, autoTarget(pw, useAuto ? recFps : null)),
       }, {
-        appid, goal: preset, target, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
+        appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
         graphics: !!info.can_apply_graphics && nChanged > 0,
         power: tdpTodo && recTdp ? { watts: recTdp, fps: useAuto ? recFps : null } : null,
         fps: capOk ? recFps : null,
@@ -1019,7 +1019,7 @@ function Content() {
     ? [[PRESET_LABEL[preset], recFps ? `${recFps} FPS` : "", reachText].filter(Boolean).join(" · "), ...stateLines(ev)]
         .filter(Boolean).join(" · ")
     : optimizedNow
-    ? [PRESET_LABEL[preset], `${recFps} FPS`, reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
+    ? [PRESET_LABEL[preset], recFps ? `${recFps} FPS` : "", reachText, gManualOnly ? t("v13.manual.line") : "", knownText].filter(Boolean).join(" · ")
     : [
         oneTodo || (nTodo ? t(nTodo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: nTodo }) : ""),
         gfxQueued ? t("v8.line.atClose") : "",

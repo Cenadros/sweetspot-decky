@@ -226,13 +226,17 @@ export const writeNow = (d: { entry: (appid: number) => Promise<Waiting | null>;
 export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promise<{ w: Waiting; result: Result } | null> {
   const now = () => d.waiting(appid).catch(() => null);
   const gone = () => !d.here() || !d.running(appid);
-  let last: { w: Waiting; result: Result } | null = null;
+  let last: { w: Waiting; result: Result } | null = null, no: Waiting | null = null;
   for (let i = 0; i < tries; i++) {
     const w = await now();
     if (!w) return last;
     await d.sleep(2000);
     if (gone()) return last;
-    if (!(await inTurn(async () => !gone() && same(w, await now()) && (await d.write(w))).catch(() => false))) continue;
+    if (!(await inTurn(async () => !gone() && same(w, await now()) && (await d.write(w))).catch(() => false))) {
+      no = w;
+      continue;
+    }
+    no = null;
     const result = await confirmPower({ read: d.read, sleep: d.sleep }, appid, w.watts, w.fps ?? null, async () => !gone() && same(w, await now()));
     if (result === null) {
       if (gone()) return { w, result: { part: "power", state: "pending", when: "confirm" } };
@@ -246,6 +250,10 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
     if (await d.done(appid, w).catch(() => false)) return last;
     if (same(w, await now())) return last; // it couldn't be removed: written again at the next launch, with the same value
     last = null; // replaced at the very last moment
+  }
+  if (no && !gone() && same(no, await now())) { // refused every time: said, and no longer on its way
+    await d.tried(appid, no).catch(() => {});
+    return { w: no, result: { part: "power", state: "failed", reason: "not_taken" } };
   }
   return last;
 }

@@ -263,7 +263,7 @@ await test("changed, dropped, closed or without Power Control before it's writte
   eq([end(await c.go()), n], [[10, "applied", null], 3], "it takes a while to know the game");
   c.deps.write = async () => { throw new Error("away"); };
   c.w.q = Q(10);
-  eq([await c.go(), c.w.q], [null, Q(10)], "never taken: it stays, not forever");
+  eq([end(await c.go()), c.w.q], [[10, "failed", "not_taken"], { ...Q(10), tried: true }], "refused every time: said, it stays, and it can be asked for again");
 });
 
 await test("written at once: only the one that waited until then goes, and an older write can't land on top", async () => {
