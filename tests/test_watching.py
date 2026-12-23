@@ -94,6 +94,7 @@ def they_say_the_same_only_if_the_file_ends_the_same():
     rows = [{**r, "also": []} if r["key"] == R else r for r in ROWS]
     moves = W._moves({"kind": "gfx", "key": R, "steps": -1}, {**game(low), "rows": rows})
     eq([moves, W._beside({"kind": "gfx", "steps": -1}, moves, {"moves": {R: "2", "Reflections2": "2"}, "dir": "down"}, False)], [{R: "2"}, "another"])
+    eq(W._moves({"kind": "gfx", "key": R, "steps": -1}, game(low, fixed=["Reflections2"])), {R: "2"}, "nor does it touch what the player set, whatever goes with it")
     eq([W._moves(d, game(low)) for d in (None, {"kind": "power", "watts": 9}, {"kind": "gfx", "key": S, "steps": -1}, {"kind": "gfx", "key": "Gone", "steps": -1})], [{}] * 4, "nothing would move")
 
 
@@ -138,6 +139,13 @@ def a_session_seen_again_is_compared_once():
         rs.append(o)
     x = W.summary(rs)
     eq([x["sessions"], x["beside"], sum(x["beside"].values())], [1, {"none": 1}, 1])
+    # however long ago it was
+    seen, rs = None, []
+    many = [close(TOP, 80, {}, base=62) for _ in range(W.KEEP + 15)]
+    for r in [*many, many[0], kept(many[1]), many[-1]]:
+        seen, o = W.look(seen, r, game(TOP), 0)
+        rs.append(o)
+    eq([o["repeated"] for o in rs[-3:]] + [W.summary(rs)["sessions"], sum(W.summary(rs)["beside"].values())], [True] * 3 + [len(many)] * 2)
     # and one that comes back told in another way still brings to an end what was built on it
     rs, v, seen = play_on(2, {}, 97)
     first = seen["rows"][0]
@@ -430,7 +438,7 @@ def not_knowing_the_graphics_it_agrees_with_none():
 @test
 def it_looks_back_only_so_far():
     rs, _, seen = play_on(W.KEEP + 5, {}, 80, base=62)
-    eq([len(seen["rows"]), max(len(e["votes"]) for e in seen["entries"].values())], [W.KEEP, W.VOTES])
+    eq([len(seen["rows"]), len(seen["known"]) == W.KEEP + 5, max(len(e["votes"]) for e in seen["entries"].values())], [W.KEEP, True, W.VOTES])
 
 
 @test

@@ -11,7 +11,8 @@ import json
 from . import evidence, experiment, gains, identity, learn, optimal
 
 V = 1
-KEEP = 20  # sessions it looks back at
+KEEP = 20  # sessions it looks back at, whole
+KNOWN = 300  # and, only to tell whether one was already seen, in short (identity.brief)
 VOTES = 8  # as main.py
 UP_FOR = ("equilibrado", "calidad")  # where room to spare goes to the image
 
@@ -32,7 +33,7 @@ def table(rows: list, values: dict, fixed=()) -> list:
 
 
 def new() -> dict:
-    return {"v": V, "rows": [], "entries": {}, "notes": {}, "following": None}
+    return {"v": V, "rows": [], "known": [], "entries": {}, "notes": {}, "following": None}
 
 
 def _today(s: dict, rec: dict, game: dict) -> tuple:
@@ -102,11 +103,11 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
 
 def _moves(today: dict | None, game: dict) -> dict:
     """{key: value} the file would have by today's answer, as the plugin works it out: its steps on the setting's own scale, that stop at
-    its ends, and the same value for the keys that go with it. Nothing, if it's about something else or it'd stay as it is."""
+    its ends, and the same value for the keys that go with it, but for those the player set. Nothing, if it's about something else or it'd stay as it is."""
     r = next((r for r in game["rows"] if today and today["kind"] == "gfx" and r["key"] == today["key"]), None)
     now = game["values"].get(r["key"]) if r else None
     to = optimal.shift(r.get("scale"), now, today["steps"]) if now is not None else None
-    return {} if to is None or _same(to, now) else {k: to for k in (r["key"], *(r.get("also") or []))}
+    return {} if to is None or _same(to, now) else {k: to for k in (r["key"], *(r.get("also") or [])) if k not in (game.get("fixed") or ())}
 
 
 def _follow(x: dict, rec: dict, game: dict, now: float, rows: list) -> dict | None:
@@ -159,8 +160,9 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "writes": []}
-    group = next(g for g in identity.observations([*s["rows"], rec]) if len(s["rows"]) in g)
-    out["repeated"] = len(group) > 1
+    s["known"].append(identity.brief(rec))
+    out["repeated"] = len(next(g for g in identity.observations(s["known"]) if len(s["known"]) - 1 in g)) > 1
+    s["known"] = s["known"][-KNOWN:]
     s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     x = s["following"]
     if x:
@@ -189,7 +191,7 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
 def read(d) -> bool:
     """What was noted looks like it. If not, or if it breaks when it's gone on with, it starts again."""
     try:
-        return isinstance(d, dict) and d["v"] == V and isinstance(d["rows"], list) and all(isinstance(r, dict) for r in d["rows"]) and len(d["rows"]) <= KEEP and isinstance(d["notes"], dict) \
+        return isinstance(d, dict) and d["v"] == V and isinstance(d["rows"], list) and all(isinstance(r, dict) for r in d["rows"]) and len(d["rows"]) <= KEEP and isinstance(d["known"], list) and all(isinstance(r, dict) for r in d["known"]) and len(d["known"]) <= KNOWN and isinstance(d["notes"], dict) \
             and isinstance(d["entries"], dict) and all((e["settled"] is None or isinstance(e["settled"], list)) and "build" in e and len(e["votes"]) <= VOTES
                                                        and all(isinstance(v["kind"], str) and isinstance(v["power"], bool) and "as" in v for v in e["votes"]) for e in d["entries"].values()) \
             and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
