@@ -1150,6 +1150,40 @@ def one_put_in_its_place_is_not_its_own():
 
 
 @test
+def one_that_cant_be_finished_leaves_nothing():
+    """The disk fails as it's written, named or given its permissions, with and without files made with no name: nothing of it is left, and what was, is."""
+    fs, real = m.filesafe, m.filesafe._nameless
+    for named in (False, True):
+        for obj, name in ((fs.IO, "write_bytes"), (os, "fchmod"), (os, "link")):
+            for restoring in (False, True):
+                if name == "link" and named:
+                    continue
+                a, where, mine, _ = behind("file")
+                if restoring:
+                    assert optimize(a)["ok"]
+                was, call, n = mine.read_text(), getattr(obj, name), []
+
+                def fails(*x, **k):
+                    if (len(x) == 3 or "fd" in k) if name == "write_bytes" else True:
+                        n.append(1)
+                        if len(n) == 1:
+                            raise OSError(28, "made up")
+                    return call(*x, **k)
+                fs._nameless = (lambda d: None) if named else real
+                setattr(obj, name, staticmethod(fails) if obj is fs.IO else fails)
+                try:
+                    r = run(m.Plugin().restore_last(a)) if restoring else optimize(a)
+                finally:
+                    setattr(obj, name, staticmethod(call) if obj is fs.IO else call)
+                    fs._nameless = real
+                what = f"{named} {name} {restoring} {r}"
+                assert n, what
+                eq([r["ok"], r.get("rolled_back"), mine.read_text(), m._journal(a).exists(), len(m._stamps(a))], [False, True, was, False, int(restoring)], what)
+                eq([p.name for p in mine.parent.iterdir() if p.name.endswith(TMP_END)], [], what)
+                done_with(a)
+
+
+@test
 def an_inode_given_again_isnt_the_same_file():
     """A disk gives the inode of what's deleted to the next file: another one by that name, with that inode, isn't SweetSpot's. Cut short before its change
     was noted, it's known by holding exactly what was to be written; half written, it isn't known."""
