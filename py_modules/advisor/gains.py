@@ -138,7 +138,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     scenes = {(r.get("trial") or {}).get("scene") for r in every}
     out = {"confidence": "strong" if len(scenes) == 1 and None not in scenes and evidence.certain(evidence.same_config(every[0])) else "weak",
            "capped": _capped(ref) and _capped(cand), "sessions": [len(ref), len(cand)], **left}
-    apart = [False, False]
+    split = {}
     for m in MEASURES:
         a, b = [_figure(r, m) for r in ref], [_figure(r, m) for r in cand]
         if None in a or None in b:
@@ -147,7 +147,12 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
         d = to - mid
         out[m] = {"from": round(mid, 1), "to": round(to, 1), "delta": round(d, 1), "rel": round(d / mid, 4) if mid else 0, "noise": round(n, 1), "way": _way(d, n)}
         if m != "temp":
-            apart = [apart[0] or _apart(a, to, noise(m, [to])), apart[1] or _apart(b, mid, noise(m, a))]
+            split[m] = [_apart(a, to, noise(m, [to])), _apart(b, mid, noise(m, a))]
+    # the FPS and their lows first; the watts only have a say when those have none
+    seen = [split[m] for m in ("fps", "low") if m in split]
+    if not any(map(any, seen)) and "w" in split and not any(out[m]["way"] for m in ("fps", "low") if m in out):
+        seen.append(split["w"])
+    apart = [any(s[i] for s in seen) for i in (0, 1)]
     if any(apart):
         ask = [int(x and len(s) < MOST) for x, s in zip(apart, (ref, cand))]
         return {**out, "state": "need_more" if any(ask) else "unclear", "why": "they_disagree", **({"reference": ask[0], "candidate": ask[1]} if any(ask) else {})}

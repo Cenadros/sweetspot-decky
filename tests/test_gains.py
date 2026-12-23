@@ -130,6 +130,8 @@ def at_the_fps_limit_only_the_watts_say_it():
     eq([fell["state"], fell["candidate"], fell["capped"]], ["need_more", 1, False], "one of them fell under the limit: that's something to see")
     fell = G.compare(play(TOP, 2, GAME, base=62, cap=60), play(low, 2, {}, base=50, cap=60, i0=2))
     eq([fell["state"], fell["why"]], ["worse", "holds_less"])
+    odd = [{**x, "w": w} for x, w in zip(play({**TOP, S: "1"}, 2, GAME, base=62, cap=60, i0=2), (14.4, 12.0))]
+    eq([G.compare(play(TOP, 2, GAME, base=62, cap=60), odd)[k] for k in ("state", "candidate")], ["need_more", 1], "with nothing in the FPS, the watts have to agree")
     # the battery's drain is no watts
     r = G.compare(play(TOP, 2, GAME, base=62, cap=60, bat=20), [{**x, "bat": 5} for x in dark])
     eq([r["state"], "bat" in r], ["unclear", False])
