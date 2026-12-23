@@ -1,5 +1,5 @@
-"""Which session it is, and which graphics it was played with (plan block 06, docs/design/b06/INTEGRATION.md). Pure: nothing calls it yet,
-and it reads and writes nothing.
+"""Which session it is, and which graphics it was played with (plan block 06, docs/design/b06/INTEGRATION.md). Pure: it
+reads and writes nothing, and only gains.py uses it, that nothing calls yet.
 
 A session has a random name of its own. When the plugin is reloaded with the game open, it's still that session if the launch can be
 told; if it can't, nobody says it's another one. An older record goes by when it ended, on which console and its figures.
@@ -104,34 +104,63 @@ def names(rec: dict) -> set:
 
 
 def observations(rows: list) -> list:
-    """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too."""
+    """The records grouped by session: [[indexes]], in the order they came. Two that only share a name through a third are one too. Some
+    that ended in the same minute as others, with nothing in them saying on which console, are taken for one of those."""
     groups: list = []
-    for n, r in enumerate(rows):
-        mine = names(r)
-        near = [g for g in groups if g[1] & mine]
+
+    def join(near: list, idx: list, mine: set):
         for g in near:
             groups.remove(g)
-        groups.append((sorted([n, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near))))
+        groups.append((sorted([*idx, *(x for g in near for x in g[0])]), mine.union(*(g[1] for g in near))))
+    for n, r in enumerate(rows):
+        mine = names(r)
+        join([g for g in groups if g[1] & mine], [n], mine)
+    ended = [{x.rpartition(" on ")[::2] for x in g[1] if x.startswith("at:")} for g in groups]
+    for g, ends in list(zip(groups, ended)):  # (once all are together: a copy that shares a name with one isn't another's)
+        if g in groups and ends and all(where == "None" for _, where in ends):
+            join([o for o in groups if o is g or any(x.startswith(tuple(at + " on " for at, _ in ends)) for x in o[1])], [], set())
     return sorted((g[0] for g in groups), key=lambda g: g[0])
 
 
 # what a session says of how it went and what it was played with
-SAID = ("at", "min", "fps", "low", "w", "temp", "target", "goal", "build", "mixed", "varied", "trial", "ctx0", "ctx1", "perf")
+SAID = ("at", "min", "fps", "low", "w", "fps_n", "apu_n", "temp", "target", "goal", "build", "mixed", "varied", "warm", "lost", "power_user", "trial", "ctx0", "ctx1", "perf")
+# noted only when they happened: one that says what it was played with and not this, says it didn't
+ONLY_IF = ("mixed", "varied", "warm", "lost", "power_user")
 
 
-def _contradict(recs: list) -> bool:
-    """Records of one session that say two things of it. One that says less isn't another story."""
-    return any(len({json.dumps(r[k], sort_keys=True, default=str) for r in recs if r.get(k) is not None}) > 1 for k in SAID)
+def _says(rec: dict) -> dict:
+    """What a record says, to be compared with another's: nothing of what it doesn't have. The copy in evidence.json (proofs.sample) has
+    no context, and keeps part of the verdict: each part is told by itself."""
+    out = {k: rec[k] for k in SAID if rec.get(k) is not None and k != "perf"}
+    if rec.get("ctx0") is not None:
+        out.update({k: rec.get(k) or False for k in ONLY_IF})
+    perf = rec.get("perf")
+    if isinstance(perf, dict):
+        out.update({"perf": {}, **{f"perf.{k}": v for k, v in perf.items() if v is not None}})
+    elif perf is not None:
+        out["perf"] = perf  # damaged: it isn't a verdict that says less
+    return {k: json.dumps(v, sort_keys=True, default=str) for k, v in out.items()}
+
+
+def sessions(rows: list) -> list:
+    """Each session once → [{"rows": its records' indexes, "best": the one that says more (None: it proves nothing), "why": None |
+    "identity_in_doubt" (seen in parts, damaged, or its start wasn't seen) | "identity_conflict" (one name, two stories)}]. Nothing is put
+    together from several: it's one of them as it is, whatever order they come in."""
+    out = []
+    for g in observations(rows):
+        said, why = {n: _says(rows[n]) for n in g}, None
+        if not all(whole(rows[n]) for n in g):
+            why = "identity_in_doubt"
+        elif any(len({s[k] for s in said.values() if k in s}) > 1 for k in set().union(*said.values())):
+            why = "identity_conflict"
+        out.append({"rows": g, "why": why, "best": None if why else max(g, key=lambda n: (rows[n].get("ctx0") is not None, len(said[n]), sum(v is not None for v in rows[n].values()), -n))})
+    return out
 
 
 def proving(rows: list) -> list:
     """The records that may prove something, one of each session: [index]. A session seen in parts proves nothing, not by its first one
-    either, nor one name with two stories. Of one saved twice, the one that says more."""
-    out = []
-    for g in observations(rows):
-        if all(whole(rows[n]) for n in g) and not _contradict([rows[n] for n in g]):
-            out.append(max(g, key=lambda n: (sum(v is not None for v in rows[n].values()), -n)))
-    return sorted(out)
+    either, nor one name with two stories. Of one saved twice, or next to its copy in evidence.json, the one that says more."""
+    return sorted(s["best"] for s in sessions(rows) if s["best"] is not None)
 
 
 # ---------------------------------------------------------------- its graphics

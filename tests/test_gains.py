@@ -414,7 +414,7 @@ def one_session_is_one_observation():
     eq(G.compare(a[:2], b[:2])["state"], "better")
     eq(G.compare([{**a[0], "at": "2026-12-01 10:00"}, {**a[0], "at": "2026-12-02 10:00"}], b)["state"], "better", "two that went exactly the same are two")
     bare = [{k: v for k, v in r.items() if k != "at"} for r in (a[0], a[0], a[1])]
-    eq([G.compare(bare[:2], b)["state"], G.compare(bare[1:], b)["state"]], ["need_more", "better"], "with no date, by all it says")
+    eq([G.compare(bare[:2], b)["state"], G.compare(bare[1:], b)["state"]], ["incomparable"] * 2, "with neither identity nor date, there's no telling: it proves nothing")
     # nor is looking at the same ones again another try
     ctx = G.context(a[0])
     exp, res = G.propose(ROWS[1:2], TOP, {}, ctx), {**G.compare(a, b), "state": "unclear", "why": "capped"}
@@ -444,7 +444,7 @@ def a_session_isnt_on_both_sides_nor_two_things():
         eq(G.compare([a[0], copy], b)["state"] in ("incomparable", "need_more"), True, k)
         eq(G.compare(a, [*b, {**copy, "ctx0": b[0]["ctx0"], "ctx1": b[0]["ctx1"]}])["why"], "session_on_both_sides", k)
     other = {**a[0], "ctx0": {**a[0]["ctx0"], "where": {**a[0]["ctx0"]["where"], "device": "steam_deck_lcd"}}}
-    assert not set(G.names_of(a[0])[:1]) & set(G.names_of(other)[:1]), "another console may end in that minute"
+    assert not {G.id_of(a[0])} & {G.id_of(other)}, "another console may end in that minute"
     # saved once with its verdict and once without: one session, and the one that says more
     bare = {k: v for k, v in b[0].items() if k != "perf"}
     for side in ([bare, b[0], b[1]], [b[0], bare, b[1]]):
