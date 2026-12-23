@@ -165,7 +165,8 @@ def _stable(x, key=None):
 
 def _norm(text: str) -> dict:
     d = json.loads(re.sub(r"/tmp/sweetspot-[\w-]+", "TMP", text))
-    d["trial_flow"] = _stable(d.get("trial_flow"))
+    for k in ("trial_flow", "evidence"):  # (two processes at once: a session may be saved in the next minute in one of them)
+        d[k] = _stable(d.get(k))
     return d
 
 
