@@ -16,7 +16,8 @@
   the target by a few tenths.
 - **At the FPS limit** the FPS say nothing: watts do, and without them it's unclear. The battery's drain is never watts.
 - **Afterwards** (`after`): keep it, or go back to the reference if it got worse or gave nothing for what it takes from the image.
-  Offered, never done by itself. A set of values already seen isn't proposed again, so there's no A → B → A.
+  Offered, never done by itself. More image isn't kept either if the target was held
+  and isn't any more. A set of values already seen isn't proposed again, so there's no A → B → A; one that wasn't clear is tried twice.
 
 ## What's remembered (`conclude`)
 

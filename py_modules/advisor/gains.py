@@ -14,6 +14,7 @@ from . import evidence, optimal, performance, rendering
 # Hypotheses, to be looked at with real sessions (block 09): under these, two sessions of the same thing may differ
 FLOOR = {"fps": 0.03, "low": 0.05, "w": 0.03}
 FLOOR_W, FLOOR_TEMP = 0.3, 2.0  # watts, °C
+TRIES = 2  # an experiment that isn't clear, before it's left
 NEED, MOST = 2, 3  # sessions of each side; and with the one asked for when they don't agree
 IMAGE_FOR = 0.05  # Balanced: at least one more step of image is worth up to this much more power than the most efficient
 NEVER_UP = {"raytracing", "camera", "vsync", "textures"}
@@ -113,7 +114,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     prints: the two they should be, when they're known.
     → {"state": "need_more" ("reference", "candidate": how many of each), "incomparable", "better", "worse", "same" or "unclear";
     "why"; "left_out": sessions that say nothing; "confidence": "strong" (all in one same scene, told by the player, and its resolution
-    known) | "weak"; "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
+    known) | "weak"; "held": how each side held its target (HOLDS); "capped": the FPS say nothing, they ran at their limit; each measure: {"from", "to", "delta", "rel": its share of
     where it was, "noise", "way": 1 up, -1 down, 0 nothing to tell from noise}}.
     Better: more FPS, better lows, or fewer watts, and nothing worse. Worse: it loses FPS or lows, or takes more watts for nothing.
     Holding its target or not is only said when one of them moved: a few tenths across the line are no change."""
@@ -157,7 +158,7 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
         ask = [int(x and len(s) < MOST) for x, s in zip(apart, (ref, cand))]
         return {**out, "state": "need_more" if any(ask) else "unclear", "why": "they_disagree", **({"reference": ask[0], "candidate": ask[1]} if any(ask) else {})}
     ways = {m: out[m]["way"] for m in MEASURES if m in out}
-    held = [_median([HOLDS[performance.verdict(r)["state"]] for r in s]) for s in (ref, cand)]
+    out["held"] = held = [_median([HOLDS[performance.verdict(r)["state"]] for r in s]) for s in (ref, cand)]
     down, up = ([m for m in ("fps", "low") if ways.get(m) == w] for w in (-1, 1))
     if down:
         return {**out, "state": "worse", "why": "holds_less" if held[1] < held[0] else down[0]}
@@ -190,7 +191,8 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
     here["seen"].setdefault(exp["reference"], "reference")
     if res["state"] != "unclear":
         here["seen"][exp["config"]] = res["state"]
-    here["keys"].setdefault(exp["key"], {})[_step(exp["dir"], exp["from"], exp["to"])] = {
+    steps, s = here["keys"].setdefault(exp["key"], {}), _step(exp["dir"], exp["from"], exp["to"])
+    steps[s] = {"tries": (steps.get(s) or {}).get("tries", 0) + 1,
         "state": res["state"], "why": res["why"], "confidence": res.get("confidence"), "sessions": res.get("sessions"),
         **{m: {n: res[m][n] for n in ("delta", "rel", "way")} for m in MEASURES if m in res}}
     return out
@@ -198,10 +200,10 @@ def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
 
 def _worth(known: dict | None, step: str) -> tuple:
     """How soon to try a step, from what's known of its setting: one that gave something first, the most first; then what nobody has
-    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing."""
+    tried; then what wasn't clear, or a setting whose other steps gave nothing; and last (3), never, this very step if it gave nothing, or wasn't clear twice."""
     known = known or {}
     me, way = known.get(step), step.split(":")[0]
-    if me and me["state"] in ("same", "worse"):
+    if me and (me["state"] in ("same", "worse") or me["state"] == "unclear" and me.get("tries", 1) >= TRIES):
         return (3, 0)
     said = [x for s, x in known.items() if s.split(":")[0] == way]
     # (each as a share of where it was: watts and FPS aren't added up nor compared as they are)
@@ -251,6 +253,8 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
         return {"do": "keep", "values": exp["values"], "why": res["why"]}
     if res["state"] in ("need_more", "incomparable"):
         return {"do": "wait", "values": exp["values"], "why": res["why"]}
+    if exp["dir"] == "up" and res["state"] == "same" and res.get("held", [0, 0])[1] < res.get("held", [0, 0])[0]:
+        return {"do": "back", "values": reference, "why": "holds_less"}  # nothing to tell from noise, and it held its target before
     if exp["dir"] == "up" and res["state"] == "same":
         return {"do": "keep", "values": exp["values"], "why": "no_cost"}  # more image, and nothing measured against it
     return {"do": "back", "values": reference, "why": res["why"]}

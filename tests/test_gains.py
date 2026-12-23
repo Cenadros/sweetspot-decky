@@ -218,6 +218,25 @@ def a_few_tenths_across_the_line_are_no_change():
 
 
 @test
+def more_image_isnt_kept_if_the_target_isnt_held_any_more():
+    ctx, start = G.context(play(TOP, 1, GAME)[0]), {**TOP, R: "2", "Reflections2": "2"}
+    up = G.propose(ROWS, start, {}, ctx, dir="up")
+    for one, two, do in ((59.2, 58.2, "back"), (62, 61.5, "keep")):
+        x = G.compare(play(start, 2, {}, base=one), play(up["values"], 2, {}, base=two, i0=2))
+        eq([x["state"], G.after(up, x, start)["do"]], ["same", do], f"{one} → {two}")
+
+
+@test
+def what_is_never_clear_is_left_after_two_tries():
+    ctx, notes, n = G.context(play(TOP, 1, GAME)[0]), {}, 0
+    while n < 9 and (e := G.propose(ROWS[:1], TOP, notes, ctx)):
+        notes, n = G.conclude(notes, e, {"state": "unclear", "why": "capped"}, ctx), n + 1
+    eq(n, 2)
+    new = [*ctx[:G.VERSION], "2", *ctx[G.VERSION + 1:]]
+    assert G.propose(ROWS[:1], TOP, notes, new), "another version is another matter"
+
+
+@test
 def it_asks_the_side_that_isnt_settled():
     e, flat = {**TOP, S: "2"}, {}
     odd, sure = [*play(TOP, 1, flat, base=50), *play(TOP, 1, flat, base=60)], play(e, 3, flat, base=60, i0=2)
