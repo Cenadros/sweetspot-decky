@@ -208,6 +208,20 @@ def which_one_stays_doesnt_depend_on_the_order():
     eq(I.proving([{**r, "mixed": 1}, {**r, "mixed": True}]), [], "a number isn't a yes")
 
 
+@test
+def what_is_kept_of_a_record_tells_the_same():
+    (r, other), (low, _) = sides()
+    part = {**other, "at": "2026-12-20 23:10", "id": I.opened(r["id"]["launch"], r["id"])}
+    pool = [r, other, low, kept(r), kept(other), part, {**r, "fps": 61.5}, {**r, "power_user": True}, {**r, "lost": ["screen"]}, kept({**r, "fps": 7}), {**r, "ctx1": low["ctx1"]}, {**r, "id": None}, {k: v for k, v in r.items() if k != "id"},
+            {**r, "min": float(r["min"])}, {**r, "ctx0": {**r["ctx0"], "target": float(r["ctx0"]["target"])}}, {"at": ["x"]}, {}, {**r, "ctx0": None}, {k: v for k, v in r.items() if k != "ctx0"}, {**r, "ctx0": "x"}, {**r, "ctx0": {"where": 3}}, {"at": "", "ctx0": "x"}, {**r, "mixed": 1}, {**r, "mixed": True}]
+    rnd = random.Random(5)
+    for _ in range(1500):
+        rows = rnd.sample(pool, rnd.randint(1, 6))
+        short = saved([I.brief(x) for x in rows])
+        eq([(s["rows"], s["why"]) for s in I.sessions(short)], [(s["rows"], s["why"]) for s in I.sessions(rows)], str([pool.index(x) for x in rows]))
+    assert len(json.dumps(I.brief(r))) < len(json.dumps(r)) * 0.8 and "gfx" not in json.dumps(I.brief(r)), "without what it was played with"
+
+
 def I_best(rows):
     """The one that stays in the order they're given: it has to be the same in any other."""
     return rows[I.proving(rows)[0]]
