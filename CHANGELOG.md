@@ -119,6 +119,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   1080×1920 for 1920×1080.
 - The graphics table shows every value of a setting the game keeps in several places when they aren't the same, instead of only
   the first one.
+- A settings file with a number too big to be one (`1e999`, `inf`) no longer stops SweetSpot from reading that game's
+  graphics: it's taken for a value it doesn't know.
 
 ### Novedades
 
@@ -234,6 +236,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   1920×1080.
 - La tabla de gráficos enseña todos los valores de un ajuste que el juego guarda en varios sitios cuando no son iguales, en lugar
   de solo el primero.
+- Un archivo de ajustes con un número demasiado grande para serlo (`1e999`, `inf`) ya no impide a SweetSpot leer los
+  gráficos de ese juego: lo toma por un valor que no conoce.
 
 ## [0.1.6] - 2026-12-20
 
