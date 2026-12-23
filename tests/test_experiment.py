@@ -610,6 +610,11 @@ def the_way_back_isnt_lost_with_the_rest():
             eq(X.outcome(X.read({**x, **k}), LOW)["offers"], [], "it can't be told what was edited: nothing is put back")
         for k in ({"reference": {R: "999", "Reflections2": "3"}}, {"seal": "x"}, {"exp": {}}, {"moves": None}, {"whole": None}, {"context": None}, {"v": 2}, {"id": 3}):
             eq(X.read({**x, **k}), None, f"what it was can't be told for sure: {k}")
+    done = saved(X.edited(open_, [R]))
+    for k in ({"edited": []}, {"edited": [], "known": None}, {"edited": [], "end": {**done["end"], "why": "x"}}, {"edited": [], "end": {**done["end"], "why": [1]}}):
+        y = X.read({**done, **k})
+        eq([y["end"]["why"], y["edited"], X.outcome(y, LOW)["offers"]], ["damaged", [R, "Reflections2"], []], "it ended by an edit, and nobody knows of which: none is touched")
+    eq([X.may_apply(d, 1) for d in (None, {}, [], "x")], [False] * 4)
     left = X.read({**open_, "known": None})
     for k in ({"sides": [[{}], []]}, {"end": {**left["end"], "result": strong["end"]["result"]}}, {"known": [["x"]]}):
         eq(X.read({**left, **k}), left, "what's left says nothing else")

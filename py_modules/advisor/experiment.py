@@ -133,7 +133,8 @@ def withdraw(x: dict) -> dict | None:
 def may_apply(x: dict, now: float) -> bool:
     """The reference has the sessions it needs: the change can be offered to be applied now. To be asked before writing it, and all
     that's noted is looked at again."""
-    if (read(x) or {}).get("state") != x["state"]:
+    noted = read(x)
+    if noted is None or noted["state"] != x["state"]:
         return False
     x = tick(x, now)
     return x["state"] == "accepted" and not x["paused"] and len(x["sides"][0]) >= gains.NEED
@@ -349,7 +350,7 @@ def _way_back(d: dict) -> dict | None:
     if d["state"] != "applied" and not (d["state"] == "ended" and end.get("applied") is True):
         return None
     keys, was = d["exp"]["keys"], d.get("edited")
-    known = _all(was, str) and set(was) <= set(keys)  # (if it can't be told what was edited, all of it may have been)
+    known = _all(was, str) and set(was) <= set(keys) and (was or d["state"] == "applied" or end.get("why") in ENDS and end["why"] != "edited")  # (if it can't be told what was edited, all of it may have been)
     y = {**{k: d[k] for k in (*FIXED, "seal")}, "state": "ended", "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": 0,
          "edited": sorted(set(was if known else keys)), "end": {"why": "damaged", "applied": True, "result": None, "hint": None}}
     return copy.deepcopy(y) if _shaped(y) and _one_change(y) and _where_it_is(y) else None
