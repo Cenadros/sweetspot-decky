@@ -346,6 +346,19 @@ def the_copies_of_a_session_have_to_agree_on_its_battery():
         eq([D.usable(rows)[0][0][1]["by"], D.usable(rows)[1]], ["energy", {}])
     for rows in ([a, b, {**a, "battery": "x"}], [{**a, "battery": [1]}, a, b]):
         eq(D.usable(rows)[1], {"battery_conflict": 1}, "a damaged one isn't one that keeps quiet")
+    # as much said of the battery by several: which one is looked at doesn't depend on which came first
+    three = [changed(a, readings=None), {**a, "trial": None}, {**a, "w": None}, {**a, "temp": None}]
+    for some in (three, three[:3], three[1:], three[1:3], three[:2]):
+        got = {json.dumps([D.usable(list(rows))[1], [x[1] for x in D.usable(list(rows))[0]]]) for rows in itertools.permutations(some)}
+        eq(len(got), 1, str(got))
+    # the one it's played in now, told in another way: nobody knows how it's played
+    good = on_battery(20, 2)
+    for k in ({"trial": {"scene": "city"}}, {"fps": 1}, {"power_user": True}):
+        for rows in ([{**a, **k}, *good], [*good, {**a, **k}]):
+            eq([D.lasts(rows, a, BAT)[n] for n in ("why", "full")], ["identity_conflict", None], str(k))
+    eq(D.lasts([a, saved(proofs.sample(a)), *good], a, BAT)["full"]["hours"], 4.0)
+    late = {**a, "id": {**a["id"], "part": 2, "doubt": "resumed"}}
+    eq(D.lasts(good, late, BAT)["full"]["hours"], 4.0, "the plugin came back half way: how it's played is known all the same")
     # two halves aren't put together
     one, two = changed(a, readings=None, brightness=None), changed(a, hz=None)
     eq(D.usable([one, two])[0], [])

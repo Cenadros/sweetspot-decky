@@ -192,7 +192,7 @@ def usable(rows: list) -> tuple:
         left["damaged"], rows = bad, [r for r in rows if _sound(r)]
     for s in identity.sessions(rows):
         why = s["why"] or ("battery_conflict" if _two_stories([rows[n] for n in s["rows"]]) else None)
-        best = None if why else max(s["rows"], key=lambda n: (rows[n].get("ctx0") is not None, len(_tells(rows[n])), n == s["best"]))
+        best = None if why else max(s["rows"], key=lambda n: (rows[n].get("ctx0") is not None, len(_tells(rows[n])), n == s["best"], len(identity._says(rows[n])), identity._text_of(rows[n])))
         r = None if why else rows[best]
         d = drained(r) if r is not None else {"why": why}
         p, why = played(r) if r is not None and "w" in d else (None, d.get("why"))
@@ -248,8 +248,11 @@ def lasts(rows: list, now: dict, battery: dict) -> dict:
         how, why = (now, None) if isinstance(now["config"], list) and _range(now["light"], 0, 1) else (None, "damaged")
     else:
         how, why = played(now)
-        if how and _two_stories([r for r in rows if _sound(r) and identity.names(r) & identity.names(now)] + [now]):
-            how, why = None, "battery_conflict"
+        if how:  # the session it's played in now may be among them too, told in another way
+            all_ = [*(r for r in rows if _sound(r)), now]
+            me = next(s for s in identity.sessions(all_) if len(all_) - 1 in s["rows"])
+            why = "identity_conflict" if me["why"] == "identity_conflict" else "battery_conflict" if _two_stories([all_[n] for n in me["rows"]]) else None
+            how = None if why else how
     if how is None:
         return {**out, "why": why}
     xs, out["left_out"] = usable(rows)
