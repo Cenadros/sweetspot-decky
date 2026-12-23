@@ -1238,6 +1238,26 @@ def no_set_raises_textures_nor_turns_frame_generation_on():
 
 
 @test
+def an_option_that_comes_with_frame_generation_is_read_and_never_brought_in():
+    U, twin, shadow = "Graphics/Upscaler", "Graphics/UpscalerCopy", "Video/ShadowQuality"
+    for (dev, var), res in R.items():
+        o, tag = res["graphics_start"]["flow"]["option"], f"{dev}/{var} "
+        for n, writes in (("only_entry", []), ("another_says_it", [])):
+            eq(o[n], ["on", "on", writes, True, "4", ["fg_on", None, "fg_on", 0, False, 0]], tag + n + ": it isn't written, and the file still says it's on: nothing is verified, learned nor proven")
+        eq([o["without_it"][0], o["without_it"][1], o["without_it"][2][:2], o["without_it"][2][5]], [None, True, [None, "meets"], 1], tag + "with the other option, as always")
+        for n in ("own", "elsewhere", "higher", "older"):
+            x = o[n]
+            eq([x["asked"], x["on"], x["offered"], x["wrote"], x["fg"], x["kept"]], [{shadow: "2", U: "1"}, False, None, [True, "1", "1", "2"], None, True], tag + n + ": learned with it, and not brought in")
+        for n in ("mirrors", "only_the_copy", "last_check"):
+            x = o[n]
+            eq([x["asked"], x["on"], x["wrote"], x["fg"], x["kept"]], [{shadow: "1", U: "1", twin: "1"}, False, [True, "1", "1", "1"], None, True], tag + n + ": in neither place, and the rest of what was learned is")
+        eq(o["one_label"], [[U, shadow], False], tag + "another setting with the same label has its own values")
+        eq(o["reads"], 1, tag + "48 learned entries")
+        for n in ("edited", "captured"):
+            eq(o[n], [["4"], True, "4", "on"], tag + n + ": the player's own")
+
+
+@test
 def a_setting_said_twice_verifies_nothing():
     """[state, FPS shown, verdict, learned or voted, proofs, the file as it was, the same file]"""
     for (dev, var), res in R.items():

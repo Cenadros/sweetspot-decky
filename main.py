@@ -1599,6 +1599,7 @@ def _load_profile(appid: int):
         if pr.get("tdp_w") or refs[goal]:
             first = firstguess.watts(dev, *about, fps)
             pr["tdp_w"], pr["tdp_first"], pr["tdp_before"] = first.pop("watts"), first, firstguess.before(dev, *about, fps)
+    data["menus"] = _menus(data)  # what each value is called, to read the file by: whatever is written or left out below
     _leave_generated(appid, data)
     _start_lighter(appid, data, refs, said)
     for preset, cap in _load_captures(appid).items():
@@ -3809,6 +3810,24 @@ def _played_span(appid: int) -> tuple | None:
     return (min(ws), max(ws)) if ws else None
 
 
+def _no_generated(e: dict, menus: dict, fmt: str | None) -> dict:
+    """What was learned, without the graphics that would turn frame generation on, nor the keys written along with them."""
+    gfx = e.get("gfx") or {}
+    if not gfx:
+        return e
+    bad = {k for k, v in gfx.items() if _generates({"key": k, "value": v, "format": fmt}, menus)}
+    if not bad:
+        return e
+    for k, also in (e.get("mirrors") or {}).items():
+        if bad & {k, *(also or [])}:
+            bad |= {k, *(also or [])}
+    out = {**e, "gfx": {k: v for k, v in gfx.items() if k not in bad}, **{n: [k for k in e[n] if k not in bad] for n in ("new", "raised") if e.get(n)}}
+    if e.get("new") and not out["new"]:
+        for k in ("new", "dir", "unspent"):
+            out.pop(k, None)
+    return {k: v for k, v in out.items() if v or k not in ("gfx", "raised")}
+
+
 def _sound(appid: int, d: dict) -> dict:
     """What was learned of a game, without the watts that can't be this device's: out of what it takes and of what was played here, or,
     on a device nobody knows, with nothing saying where they were learned. Before anything's worked out from them: scaled or cut to
@@ -3843,7 +3862,12 @@ def _sound(appid: int, d: dict) -> dict:
         if isinstance(un := out.get("unspent"), dict) and (was := un.get("was") or {}).get("watts") and (lost or not good(was["watts"])):
             out["unspent"] = {**un, "was": {k: v for k, v in was.items() if k not in ("watts", "lowered", "spent")}}
         return {k: v for k, v in out.items() if v != [] or e.get(k) == []}
-    return {k: strip(v) if isinstance(v, dict) else v for k, v in d.items()}
+    d = {k: strip(v) if isinstance(v, dict) else v for k, v in d.items()}
+    if not any(isinstance(v, dict) and v.get("gfx") for v in d.values()):
+        return d
+    raw = _read_profile_file(appid)  # (once for all of them)
+    menus, fmt = _menus(raw), ((raw or {}).get("capture") or _load_discovered(appid) or {}).get("format")
+    return {k: _no_generated(v, menus, fmt) if isinstance(v, dict) else v for k, v in d.items()}
 
 
 def _tune_inherit(d: dict, goal: str, fps: int, ctx: list) -> dict:
@@ -3953,7 +3977,7 @@ def _apply_tune(appid: int, data: dict):
             continue  # the player's own captured settings are never changed
         if pr.get("like"):
             pr["like_why"] = "adapted"  # learned on top of another priority's graphics: they aren't the ones measured any more
-        labels = {}
+        labels, before = {}, [dict(f) for f in pr.get("files") or []]
         mine = _load_overrides(appid).get(goal) or {}  # the player's own values stand, set before or after it was learned
         have = {f["key"] for f in pr.get("files") or []}
         for k, v in g.items():
@@ -3980,6 +4004,11 @@ def _apply_tune(appid: int, data: dict):
         for f in pr.get("files") or []:  # Unreal's mirror of the sg.* groups follows them
             if "CustomScalabilityGroupSettings" in f["key"] and f.get("label") in labels:
                 f["value"] = labels[f["label"]]
+        # everything put together: a setting that would end up turning frame generation on goes back whole, in all its places
+        on = {f.get("label") or f["key"] for f in pr.get("files") or [] if f["key"] not in mine and _generates(f, data.get("menus"))}
+        if on:
+            was = {_gkey(f): f for f in before}
+            pr["files"] = [f for f in (was.get(_gkey(f)) if (f.get("label") or f["key"]) in on and f["key"] not in mine else f for f in pr["files"]) if f]
 
 
 def _panel_now(appid: int, panel: dict | None, gfx, checkable) -> dict | None:
@@ -4070,10 +4099,8 @@ def _graphics_parts(appid: int, spec: dict, data: dict) -> dict | None:
     if not now:
         return None
     files = {g: [f for f in ((data.get("presets") or {}).get(g) or {}).get("files") or []] for g in optimal.GOALS}
-    options, groups = {}, {}
+    options, groups = _menus(data), {}
     for f in (f for g in files.values() for f in g):
-        if f.get("options"):
-            options.setdefault(f["key"], f["options"])
         if "CustomScalabilityGroupSettings" in f["key"] or "/sg." in f["key"]:
             groups.setdefault(f.get("label"), set()).add(f["key"])  # Unreal says each group twice
     takes = {k: list(o) for k, o in options.items()}
@@ -4155,17 +4182,41 @@ def _hold_gfx(appid: int, goal: str):
         _set_last(appid, gfx_from=_gfx_noted(appid, _get_last(appid) or {}, goal, pr.get("like"), fps))
 
 
-def _generates(f: dict) -> bool:
-    """A profile's entry that leaves frame generation on, or not known to be off: by its switch, or by an option that comes with it."""
+def _menus(data: dict | None) -> dict:
+    """{key: {value: what the game's menu calls it}}, from everything a profile says of a setting."""
+    out = dict((data or {}).get("menus") or {})
+    for pr in ((data or {}).get("presets") or {}).values():
+        for f in pr.get("files") or []:
+            if f.get("options"):
+                out[f["key"]] = {**f["options"], **(out.get(f["key"]) or {})}
+    # a setting kept in two places has one menu, though only one of them brings it: the same label, and always the same value, one
+    # of the menu's. (The label alone may be two settings')
+    said: dict = {}
+    for goal, pr in ((data or {}).get("presets") or {}).items():
+        for f in pr.get("files") or []:
+            if f.get("label"):
+                said.setdefault(f["label"], {}).setdefault(f["key"], {})[goal] = optimal._norm(f.get("value"))
+    for keys in said.values():
+        for k in [k for k in keys if k not in out]:
+            twin = next((x for x in keys if x in out and keys[x] == keys[k] and set(keys[k].values()) <= {optimal._norm(o) for o in out[x]}), None)
+            if twin:
+                out[k] = out[twin]
+    return out
+
+
+def _generates(f: dict, menus: dict | None = None) -> bool:
+    """A profile's entry that leaves frame generation on, or not known to be off: by its switch, or by an option that comes with it.
+    menus: _menus(), for an entry that doesn't bring its own."""
+    menu = {**((menus or {}).get(f["key"]) or {}), **(f.get("options") or {})}
     found = rendering.frames([{"key": f["key"], "name": _setting_path(f.get("format"), f["key"]), "value": f.get("value"),
-                               "text": {optimal._norm(o): x for o, x in (f.get("options") or {}).items()}.get(optimal._norm(f.get("value")))}])
+                               "text": {optimal._norm(o): x for o, x in menu.items()}.get(optimal._norm(f.get("value")))}])
     return bool(found) and found["state"] != "off"
 
 
 def _reference(data: dict | None, goal: str) -> dict | None:
     """firstguess.reference; its FPS aren't a measurement of what the game draws if its own set comes with frame generation."""
     ref = firstguess.reference(data, goal)
-    if ref and ref["measured"] and any(_generates(f) for f in (((data or {}).get("presets") or {}).get(goal) or {}).get("files") or []):
+    if ref and ref["measured"] and any(_generates(f, _menus(data)) for f in (((data or {}).get("presets") or {}).get(goal) or {}).get("files") or []):
         ref["measured"] = False
     return ref
 
@@ -4176,7 +4227,7 @@ def _leave_generated(appid: int, data: dict):
     for goal, pr in (data.get("presets") or {}).items():
         mine = _load_overrides(appid).get(goal) or {}
         if pr.get("files"):
-            pr["files"] = [f for f in pr["files"] if f["key"] in mine or not _generates(f)]
+            pr["files"] = [f for f in pr["files"] if f["key"] in mine or not _generates(f, data.get("menus"))]
 
 
 def _start_lighter(appid: int, data: dict, refs: dict, said: set):
@@ -4512,7 +4563,7 @@ def _fg_now(appid: int, profile: dict | None = None) -> str | None:
     if not spec or spec.get("format") not in GETTERS:
         return None
     fmt = spec["format"]
-    menu = {f["key"]: f["options"] for pr in (profile.get("presets") or {}).values() for f in pr.get("files") or [] if f.get("options")}
+    menu = _menus(profile)
     try:
         path = _expand(spec["file"], appid)
         st = path.stat()
@@ -7760,6 +7811,8 @@ class Plugin:
             down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
             if down is None or up is None:
                 continue  # can't move along its scale: not a candidate
+            if any(_generates({"key": r["key"], "value": v, "format": (prof.get("capture") or {}).get("format")}, prof.get("menus")) for v in (down, up)):
+                continue  # a step of it would bring frame generation
             rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [],
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
