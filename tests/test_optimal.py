@@ -123,6 +123,27 @@ def bare_numbers_stay_unknown():
 
 
 @test
+def a_number_that_isnt_finite_is_no_number():
+    inf = float("inf")
+    for v in ("inf", "-inf", "+Infinity", "INF", '"inf"', "nan", "-NaN", inf, -inf, float("nan"), "1e999", "-1e999", "1e309", "9" * 400):
+        assert optimal._num(v) is None, v
+    for v, n in (("0", 0), ("-0.0", 0), ("3", 3), (" 3 ", 3), ('"3"', 3), ("3.0", 3), ("0.5", 0.5), ("-1.25", -1.25), (".5", 0.5), ("1e3", 1000), ("1e-3", 0.001), ("1e308", int(1e308)), ("1e-999", 0),
+                 ("4294967295", 4294967295), (7, 7), (0.75, 0.75), (2.0, 2), ("dword:00000002", 2), ("DWORD:ffffffff", 4294967295), ("dword:3f800000", 1065353216), ("dword:zz", None),
+                 ("dword:inf", None), (True, 1), (False, 0), ("true", 1), ("Yes", 1), ("on", 1), ("Enabled", 1), ("False", 0), ("no", 0), ("OFF", 0), ("disabled", 0), ("", None), (None, None), ("High", None)):
+        got = optimal._num(v)
+        assert got == n and type(got) is type(n), (v, got)
+    # and who asks goes on: it's a value nobody knows, equal only to itself
+    from advisor import autoprofile, candidates, rendering
+    assert candidates._same("1e999", "1e999") and not candidates._same("1e999", "inf") and not candidates._same("1e999", "3")
+    for v in ("inf", "1e999"):  # as "nan" was already
+        for key in ("Video/RenderScale", "Video/FSRMode"):
+            assert autoprofile.renders_below_screen("ini", {key: v}) == autoprofile.renders_below_screen("ini", {key: "nan"})
+        assert optimal.shift({"kind": "scale", "order": ["0", "1", "2"]}, v, 1) is None
+        rows = [{"file": "a.ini", "key": k, "name": k, "value": v} for k in ("Video/ResolutionScale", "Video/FSRMode", "Video/FrameGeneration", "Video/ShadowQuality")]
+        assert rendering.describe(rows) == rendering.describe([{**r, "value": "nan"} for r in rows])
+
+
+@test
 def toggles_and_words_keep_the_games_spelling():
     t = optimal.scale_from_value("MotionBlur", "True")
     assert optimal.optimal("k", "MotionBlur", t, "True", "calidad")[0] == "False"
