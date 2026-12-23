@@ -534,9 +534,9 @@
        "source": "steam",
        "target": 40,
        "trial": "TRIAL",
+       "version": "1",
        "where": {
         "device": "rog_ally_x",
-        "program": null,
         "screen": "own",
         "size": [
          1920,
@@ -659,9 +659,9 @@
        "source": "steam",
        "target": 40,
        "trial": "TRIAL",
+       "version": "1",
        "where": {
         "device": "rog_ally_x",
-        "program": null,
         "screen": "own",
         "size": [
          1920,
@@ -1500,9 +1500,9 @@
        "source": "steam",
        "target": 30,
        "trial": "TRIAL",
+       "version": "1",
        "where": {
         "device": "steam_deck_lcd",
-        "program": null,
         "screen": "own",
         "size": [
          1920,
@@ -1625,9 +1625,9 @@
        "source": "steam",
        "target": 30,
        "trial": "TRIAL",
+       "version": "1",
        "where": {
         "device": "steam_deck_lcd",
-        "program": null,
         "screen": "own",
         "size": [
          1920,

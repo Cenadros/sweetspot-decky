@@ -1674,7 +1674,7 @@ def the_checks_at_close_of_a_shortcut_that_changes():
         swap_unseen(vdf, alfa)
         look(a)
         assert m._get_applied(a), name
-    c = {"plugged": False, "where": {"device": "generic", "screen": "own", "size": None, "program": "p"}}
+    c = {"plugged": False, "where": {"device": "generic", "screen": "own", "size": None}, "version": "p"}
     rec = {"opt": "equilibrado", "target": 60, "fps": 40, "limit": 15, "w": 14, "ctx0": c, "ctx1": c}
     was = m._load_tune().get(str(a))
 

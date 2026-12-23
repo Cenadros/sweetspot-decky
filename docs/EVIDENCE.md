@@ -135,16 +135,17 @@ that way; going back finds what was measured.
 
 | | Where from | Not known |
 |---|---|---|
-| Version | Steam's build; for a non-Steam game, the size and date of the program it opens (a launcher's, if it opens one: an update of the game inside isn't noticed) | no proof |
+| Version | Steam's build; for a non-Steam game, the size and date of the program it opens (a launcher's, if it opens one: an update of the game inside isn't noticed). As it's launched, while playing and at the close | no proof: updated under it, or lost at the close, the measurement stays and is no version's |
 | Console | the device's model | always known (`generic` for any unknown one) |
 | Screen | whether one is connected outside | no proof |
 | Resolution | the game's settings, when they say it by a known name and once | no proof, no margin spent: see below |
-| Charger | the battery's state | no proof |
+| Charger | the battery's state, from start to end | no proof: a battery that couldn't be read, even for a moment, is neither plugged in nor on battery |
 | Graphics, limits | as before | no proof |
 
 - **The screen isn't the resolution.** The screen is where it's shown (the console's own, or an external one); the
   resolution is what the game's settings ask for. It's never worked out from the screen. Not known: nothing says it, it's a
-  percentage or a place in a list, the file says two, or Unreal runs in a borderless window and ignores it.
+  percentage, a place in a list or anything but a whole plain number, the file says two, or its window is borderless (or it
+  can't be told that it isn't) and follows the desktop. The same rule goes for what a goal would write.
 - **Not known goes with not known on the same screen, to group and to estimate, never to prove.** Those sessions count in
   Measure and may correct what doesn't hold; they don't verify, nor spend margin (fewer watts, better graphics), and two of
   them compare with low confidence. The game's state says so. Once known, it takes two sessions of its own.

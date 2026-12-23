@@ -90,7 +90,7 @@ for d in (Path.home(), m.ludusavi.FRESH):
 
 # Host state the backend would otherwise read from the real machine
 REAL_SIZE = m._size_set  # these made-up games don't say their resolution: taken as said, except where that's what's looked at
-m._size_set = lambda appid, spec=None: [1920, 1080]
+m._size_set = lambda *a, **k: [1920, 1080]
 m.DRM = Path(tempfile.mkdtemp(prefix="sweetspot-drm-"))  # a made-up console's own screen, connected; nothing outside
 atexit.register(shutil.rmtree, m.DRM, True)
 for _c, _s in (("card0-eDP-1", "connected"), ("card0-DP-1", "disconnected"), ("card0-Writeback-1", "unknown")):
@@ -699,7 +699,7 @@ def fake_session(p, a, fps, low, gpu, watts, minutes=12, apu=True, plugged=False
     secs = minutes * 60
     ses = {"t0": time.time() - secs, "m0": now - secs, "boot0": time.clock_gettime(time.CLOCK_BOOTTIME) - secs,
            "preset": (m._get_last(a) or {}).get("preset") or "sin_perfil", "fps": [],
-           "apu_s": 0.0, "apu_n": 0, "build": m._buildid(a), "bat0": 100, "plug0": plugged, "situ": "bateria"}
+           "apu_s": 0.0, "apu_n": 0, "build": m._buildid(a), "version": m._version_now(a), "bat0": 100, "plug0": plugged, "situ": "bateria"}
     for i in range(minutes):
         ses["fps"].append([fps, low, 8, 60 * (i + 1), source, 0])
     if apu:  # the sampler reads the GPU only together with the APU watts (_sample_power)
@@ -1965,7 +1965,7 @@ async def measure_view(p):
     # 2. Graphics read and confirmed, three sessions at two limits, one plugged in for a while, one history only
     ctx = {"goal": "equilibrado", "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": False,
            "gfx": {"state": "confirmed", "print": "p1", "at_goal": True},
-           "where": {"device": DEVICE, "screen": "own", "size": [1920, 1080], "program": None}}
+           "where": {"device": DEVICE, "screen": "own", "size": [1920, 1080]}, "version": "7"}
 
     def rec(at, w, fps, low, limit, **kw):
         c = {**ctx, "power": {"source": "steam", "limit": limit, "pending": False}}
@@ -2112,11 +2112,11 @@ async def block03(p, FILES):
     olds = m._power_now, m._battery, m._buildid, m.device.detect, m._screen_now, m._size_set
     now = {"limit": 15, "source": "steam", "build": "1", "plug": False, "device": None, "screen": "own", "size": [1920, 1080]}
     m._power_now = lambda appid, backend: {"source": now["source"], "limit": now["limit"], "pending": False}
-    m._battery = lambda: {**olds[1](), "status": "Charging" if now["plug"] else "Discharging"}
+    m._battery = lambda: {**olds[1](), "status": {True: "Charging", False: "Discharging", None: "Unknown"}[now["plug"]]}
     m._buildid = lambda appid: now["build"]
     m.device.detect = lambda *x: {**olds[3](*x), **({"id": now["device"]} if now["device"] else {})}
     m._screen_now = lambda: now["screen"]
-    m._size_set = lambda appid, spec=None: now["size"]
+    m._size_set = lambda *x, **k: now["size"]
     count, real_time = [0], time.strftime
 
     def clock(fmt, *x):  # each session at a minute of its own, as sessions that last five are
@@ -2327,6 +2327,52 @@ async def block03(p, FILES):
             await play(gpu=60, change=lambda: now.update({k: v}))
             there(A[0])
         C["half_way"] = m._load_tune().get(str(a))
+        # the battery isn't read: at the start, at the close, for a moment while playing; and then it is again
+        wipe()
+        there(A[0])
+        B = out["battery"] = {}
+        await play(2)
+        B["before"] = await says()
+        there([*A[0][:2], None])
+        B["now_unknown"] = [await says(), tune([*A[0][:2], None], "inherited"), m._tune_key("bateria", 40, [*A[0][:2], None])]
+
+        def blink():
+            now["plug"] = None
+            p._sample_power({a})
+            now["plug"] = False
+            p._sample_power({a})
+        for name, start, change in (("start", None, lambda: now.update(plug=False)), ("close", False, lambda: now.update(plug=None)),
+                                    ("moment", False, blink), ("all", None, None)):
+            before_ = m.TUNE_FILE.read_text() if m.TUNE_FILE.exists() else ""
+            there([*A[0][:2], start])
+            rec = await play(fps=0.8, change=change)
+            there(A[0])
+            B[name] = [rec["perf"]["state"], rec["ev"]["fps"]["ok"], rec["ev"]["power"]["why"], m.evidence.same_config(rec),
+                       (m.TUNE_FILE.read_text() if m.TUNE_FILE.exists() else "") == before_, await says()]
+        await play()
+        B["again"] = await says()
+        # the game is updated under it, or its version is lost
+        V = out["version"] = {}
+        for name, seq in (("updated", ("1", "2")), ("lost", ("1", None)), ("updated_before_ctx", ("0", "1"))):
+            wipe()
+            now["build"] = "1"
+            await play(2, gpu=80)
+            n_ = len(m._tune_get(a, goal, tg).get("votes") or [])
+            now["build"] = seq[0] if name != "updated_before_ctx" else "1"
+
+            def change():
+                if name == "updated_before_ctx":
+                    p._sessions[a].update(build="0", version="0")
+                else:
+                    now["build"] = seq[1]
+            rec = await play(fps=0.8, change=change)
+            V[name] = [rec["fps"] is not None, rec["build"], m.evidence.version(rec), rec["perf"]["state"], rec["perf"]["reasons"],
+                       len(m._tune_get(a, goal, tg, A[0]).get("votes") or []) == n_, len(m._sessions_all()[str(a)])]
+            now["build"] = "1"
+            V[name].append(await says())
+            now["build"] = "2"
+            V[name].append(await says())
+        now["build"] = "1"
         # a resolution nobody can read: measured, grouped, estimated; never proof nor margin
         wipe()
         there(["own", None, False])
@@ -2446,6 +2492,34 @@ async def block03(p, FILES):
         fu.write_text(raw.replace("[/Script/Engine.GameUserSettings]\n", "[/Script/Engine.GameUserSettings]\nResolutionSizeX=1280\nResolutionSizeY=720\n", 1))
         fu.write_text(fu.read_text() + "ResolutionSizeX=1920\n")
         out["size"].append(m._size_set(u))
+        # only whole plain numbers, and a window that uses them; the same rule for what a goal would write
+        head = "[/Script/Engine.GameUserSettings]\n"
+        S = out["sizes"] = {}
+        ue = lambda *lines: raw.replace(head, head + "".join(x + "\n" for x in lines), 1)  # noqa: E731
+        Y = "ResolutionSizeY=1080"
+        for name, lines in {"good": ("ResolutionSizeX=1920", Y), "zeros": ("ResolutionSizeX=0000", Y), "sum": ("ResolutionSizeX=1920-1", Y),
+                            "part": ("ResolutionSizeX=1920.5", Y), "percent": ("ResolutionSizeX=100%", Y), "leading": ("ResolutionSizeX=01920", Y),
+                            "huge": ("ResolutionSizeX=99999", Y), "tiny": ("ResolutionSizeX=100", Y), "empty": ("ResolutionSizeX=", Y),
+                            "words": ("ResolutionSizeX=1920 px", Y), "one": (Y,), "two": ("ResolutionSizeX=1920", "ResolutionSizeX=0000", Y),
+                            "borderless": ("ResolutionSizeX=1920", Y, "FullscreenMode=1"), "borderless_loose": ("ResolutionSizeX=1920", Y, " fullscreenmode=1"),
+                            "borderless_spaced": ("ResolutionSizeX=1920", Y, "\tFullscreenMode = \"1\" "), "odd_mode": ("ResolutionSizeX=1920", Y, "FullscreenMode=7"),
+                            "window": ("ResolutionSizeX=1920", Y, "FullscreenMode=2"), "exclusive": ("ResolutionSizeX=1920", Y, "FullscreenMode=0"),
+                            "other_name": ("ResolutionSizeX=1920", Y, "WindowMode=Borderless"), "other_number": ("ResolutionSizeX=1920", Y, "WindowMode=2"),
+                            "flag": ("ResolutionSizeX=1920", Y, "bBorderless=x", "BorderlessWindow=True")}.items():
+            fu.write_text(ue(*lines))
+            S[name] = m._size_set(u)
+        e = lambda k, v: {"key": "/Script/Engine.GameUserSettings/" + k, "value": v}  # noqa: E731
+        full = [e("ResolutionSizeX", 1280), e("ResolutionSizeY", "720")]
+        spec = m._load_profile(u)["capture"]
+        G = out["goal_sizes"] = {}
+        for name, lines, files in (("written", ("ResolutionSizeX=1920", Y), full), ("borderless_now", ("ResolutionSizeX=1920", Y, "fullscreenmode=1"), full),
+                                   ("made_borderless", ("ResolutionSizeX=1920", Y), [*full, e("FullscreenMode", 1)]),
+                                   ("made_exclusive", ("ResolutionSizeX=1920", Y, "FullscreenMode=1"), [*full, e("FullscreenMode", "0")]),
+                                   ("bad_value", ("ResolutionSizeX=1920", Y), [e("ResolutionSizeX", "1280-1"), full[1]]),
+                                   ("half", ("ResolutionSizeX=1920", Y), full[:1]), ("said_twice", ("ResolutionSizeX=1920", "ResolutionSizeX=1600", Y), full),
+                                   ("none", ("ResolutionSizeX=1920", Y), [])):
+            fu.write_text(ue(*lines))
+            G[name] = m._tune_ctx(u, goal, {"capture": spec, "presets": {goal: {"files": files}}})[1]
         fu.write_text(raw)
     finally:
         time.strftime = real_time

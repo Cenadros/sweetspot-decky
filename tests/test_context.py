@@ -14,7 +14,7 @@ from advisor import evidence as E  # noqa: E402
 CTX = {"goal": "bateria", "target": 46, "fps_limit": {"value": 46, "source": "confirmed"}, "plugged": False,
        "power": {"source": "steam", "limit": 15, "pending": False}, "watts_on": 15,
        "gfx": {"state": "confirmed", "print": "abc", "at_goal": True},
-       "where": {"device": "ally-x", "screen": "own", "size": [1920, 1080], "program": None}}
+       "where": {"device": "ally-x", "screen": "own", "size": [1920, 1080]}, "version": "1"}
 BASE = {"min": 12, "fps": 46, "low": 45, "fps_n": 12, "w": 12.0, "apu_n": 40, "target": 46, "at": "2026-12-21 10:00",
         "build": "1", "ctx0": CTX, "ctx1": CTX}
 
@@ -27,7 +27,7 @@ def ses(build="1", **ctx):
     r = copy.deepcopy(BASE)
     r["build"] = build
     for c in ("ctx0", "ctx1"):
-        r[c].update(copy.deepcopy(ctx))
+        r[c].update(copy.deepcopy({"version": build, **ctx}))
     r["target"] = r["ctx0"]["target"]
     return r
 
@@ -46,9 +46,19 @@ DIMENSIONS = {
     "screen": (ses(where=at(screen="external")), True),
     "resolution": (ses(where=at(size=[1280, 720])), True),
     "resolution known or not": (ses(where=at(size=None)), True),
-    "a shortcut's program": (ses(build=None, where=at(program="p1")), True),
+    "a shortcut's program": (ses(build=None, version="p1"), True),
 }
 UNKNOWN = {
+    "charger": ses(plugged=None),
+    "charger, for a moment": {**ses(), "lost": ["plugged"]},
+    "charger, at the close": {**ses(), "ctx1": {**ses()["ctx1"], "plugged": None}},
+    "screen, for a moment": {**ses(), "lost": ["screen"]},
+    "version, at the close": {**ses(), "ctx1": {**ses()["ctx1"], "version": None}},
+    "updated under it": {**ses(), "ctx1": {**ses()["ctx1"], "version": "2"}},
+    "updated before it was looked at": {**ses("2"), "build": "1"},
+    "version, at its launch": {**ses(), "v0": None},
+    "a shortcut's program replaced before it was looked at": {**ses(None, version="p2"), "v0": "p1"},
+    "a shortcut's program replaced under it": {**ses(None, version="p1"), "ctx1": {**ses(None, version="p2")["ctx1"]}},
     "build": ses(build=None),
     "graphics": ses(gfx={"state": "unknown", "print": None}),
     "power limit": ses(power={"source": "steam", "limit": None, "pending": False}, watts_on=None),

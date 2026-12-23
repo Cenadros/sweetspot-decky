@@ -24,7 +24,7 @@ FL40 = {"value": 40, "source": "confirmed"}
 CTX = {"goal": "bateria", "target": 40, "fps_limit": FL40, "plugged": False,
        "power": {"source": "steam", "limit": 15, "pending": False},
        "gfx": {"state": "confirmed", "print": "abc", "at_goal": True},
-       "where": {"device": "ally-x", "screen": "own", "size": [1920, 1080], "program": None}}
+       "where": {"device": "ally-x", "screen": "own", "size": [1920, 1080]}, "version": "1"}
 
 
 def rec(**kw):
@@ -37,6 +37,9 @@ def rec(**kw):
                 r[c] = {**r[c], key: v}
         else:
             r[k] = v
+    if "build" in kw:  # (played with that version from start to end)
+        for c in ("ctx0", "ctx1"):
+            r[c] = {**r[c], "version": kw["build"]} if r[c] else r[c]
     return r
 
 
@@ -248,6 +251,14 @@ def the_same_way_of_playing_must_be_known():
     eq([E.certain(k(r)) for r in (rec(), rec(ctx_both_where=hazy))] + [E.certain(None)], [True, False, False], "grouped, not proven alike")
     c = E.compare(rec(ctx_both_where=hazy), rec(ctx_both_where=hazy, ctx_both_power={"source": "steam", "limit": 13, "pending": False}))
     eq((c["comparable"], c["confidence"]), (True, "low"), "an observation, with that said")
+    # the charger not read: neither side's, nor said to have changed
+    dark = [rec(ctx_both_plugged=None), rec(ctx_end_plugged=None), rec(lost=["plugged"])]
+    eq([(k(r), k(r, plug=False) is None, E.power_ok(r)[1], E.context(r), E.perf_block(r)) for r in dark], [(None, False, "charger_unknown", None, None)] * 3)
+    eq([E.regression_key(r) for r in dark], [None] * 3)
+    # updated under it, or its version lost: measured, and no version's
+    up = [rec(ctx_end_version="2"), rec(ctx_end_version=None)]
+    eq([(k(r), k(r, build=False) is None, E.power_ok(r)[1], E.graphics_ok(r)[1], E.context(r), E.perf_block(r), E.fps_ok(r)[0]) for r in up],
+       [(None, False, "changed:version", "changed:version", None, "changed:version", True)] * 2)
     eq([E.context(r) for r in (rec(), rec(ctx_end_plugged=True), rec(varied=["screen"]), rec(ctx_both_where=None))],
        [["own", [1920, 1080], False], None, None, None])
     for g in ({}, None, {"state": "unknown"}, {"state": "unknown", "print": "x"}, {"state": "confirmed"}, {"state": "opaque", "print": None}):

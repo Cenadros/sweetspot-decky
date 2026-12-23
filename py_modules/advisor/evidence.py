@@ -19,8 +19,8 @@ MIN_MIN = 5            # minutes played: shorter sessions say little
 MIN_FPS_SAMPLES = 5    # FPS readings
 MIN_APU_SAMPLES = 10   # APU power readings: below this the average isn't telemetry, it's a guess
 REACHED_PCT = round(performance.MEDIAN_PCT * 100)  # shown to the player as the margin ("98 % of the target or more")
-SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx", "where")  # what must not change for energy
-GFX_KEYS = ("goal", "target", "fps_limit", "gfx", "where")  # what must not change to learn graphics (power, plug don't)
+SAME_KEYS = ("goal", "target", "fps_limit", "plugged", "power", "gfx", "where", "version")  # what must not change for energy
+GFX_KEYS = ("goal", "target", "fps_limit", "gfx", "where", "version")  # what must not change to learn graphics (power, plug don't)
 
 
 def _same(a: dict | None, b: dict | None) -> bool:
@@ -48,11 +48,19 @@ VARIED = {"fps_limit": "fps_limit", "goal": "goal", "target": "target", "plugged
           "steam_watts": "power", "panel": "power"}
 
 
+def plug_known(rec: dict) -> bool:
+    """Whether it was plugged in is known from start to end. A battery that couldn't be read says neither, nor that it changed."""
+    return all((rec.get(k) or {}).get("plugged") is not None for k in ("ctx0", "ctx1") if k in rec) \
+        and "plugged" not in (rec.get("lost") or [])
+
+
 def _changed(rec: dict, keys=SAME_KEYS) -> list:
     s, e = rec.get("ctx0"), rec.get("ctx1")
     if not s or not e:
         return ["unknown"]
-    out = [k for k in keys if not _same(s.get(k), e.get(k))]
+    out = [k for k in keys if not _same(s.get(k), e.get(k)) and not (k == "plugged" and None in (s.get(k), e.get(k)))]
+    if "where" in keys and "where" not in out and "screen" in (rec.get("lost") or []):
+        out.append("where")
     for v in rec.get("varied") or []:
         k = VARIED.get(v)
         if k in keys and k not in out:
@@ -72,6 +80,8 @@ def power_ok(rec: dict) -> tuple[bool, str | None, str | None]:
     ch = _changed(rec)
     if ch:
         return False, "changed:" + ",".join(ch), None
+    if not plug_known(rec):
+        return False, "charger_unknown", None
     ctx = rec["ctx0"]
     if (ctx.get("fps_limit") or {}).get("source") == "pending":
         return False, "fps_limit_pending", None
@@ -130,7 +140,7 @@ def _key(rec: dict) -> dict:
     trial = rec.get("trial") or {}
     return {"goal": c.get("goal"), "target": c.get("target"), "fps_limit": c.get("fps_limit"),
             "plugged": c.get("plugged"), "source": (c.get("power") or {}).get("source"), "build": rec.get("build"),
-            "where": c.get("where"),
+            "where": c.get("where"), "version": version(rec),
             "graphics": g.get("print") if g.get("state") == "confirmed" else ("trial", trial.get("id") or
                                                                               trial.get("scene")),
             "trial": trial.get("id")}
@@ -259,7 +269,7 @@ def perf_block(rec: dict) -> str | None:
     Power Control's limit seen for the first time isn't a change.)"""
     if rec.get("mixed"):
         return "mixed"
-    ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx", "where"))
+    ch = _changed(rec, ("goal", "target", "fps_limit", "power", "gfx", "where", "version"))
     if "power" in ch and not {"watts", "steam_watts", "panel"} & set(rec.get("varied") or []):
         a, b = ((rec.get(k) or {}).get("power") or {} for k in ("ctx0", "ctx1"))
         if a.get("source") == b.get("source") == "panel" and None in (a.get("limit"), b.get("limit")):
@@ -290,17 +300,23 @@ def certain(cfg: list | None) -> bool:
 
 def context(rec: dict) -> list | None:
     """[screen, resolution or None, plugged in] a whole session was played with: what learning is kept apart by. None: it
-    changed while playing, or it isn't known."""
+    changed while playing (or the game's version did), or it isn't known."""
     at = place(rec)
     plug = (rec.get("ctx0") or {}).get("plugged")
-    if at is None or plug is None or _changed(rec, ("where", "plugged")):
+    if at is None or not plug_known(rec) or version(rec) is None or _changed(rec, ("where", "plugged")):
         return None
     return [at[1], at[2], bool(plug)]
 
 
 def version(rec: dict):
-    """The game's version a session was played with: Steam's build, or a shortcut's program as it was. None: unknown."""
-    return rec.get("build") or ((rec.get("ctx0") or {}).get("where") or {}).get("program")
+    """The game's version a session was played with, from its launch to its close: Steam's build, or a shortcut's program as it
+    was. None: unknown at any of them, or not the same: it's no version's proof."""
+    seen = [(rec.get(k) or {}).get("version") for k in ("ctx0", "ctx1") if k in rec]
+    if "v0" in rec:
+        seen.append(rec["v0"])  # as it was launched
+    if rec.get("build"):
+        seen.append(rec["build"])
+    return seen[0] if seen and len(set(seen)) == 1 else None
 
 
 def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None:
@@ -311,10 +327,10 @@ def same_config(rec: dict, plug: bool = True, build: bool = True) -> list | None
     fl, g, pw = c.get("fps_limit") or {}, c.get("gfx") or {}, _power_seen(rec)
     if g.get("state") not in ("confirmed", "opaque") or not g.get("print"):
         return None  # nobody knows what graphics it was played with: it was measured, and it confirms no other
-    if pw is None or fl.get("source") == "pending" or plug and "plugged" in _changed(rec, ("plugged",)):
+    if pw is None or fl.get("source") == "pending" or plug and (not plug_known(rec) or "plugged" in _changed(rec, ("plugged",))):
         return None
     at = place(rec)
-    if at is None or build and version(rec) is None:
+    if at is None or "ctx1" in rec and "where" in _changed(rec, ("where",)) or build and version(rec) is None:
         return None  # history: it says how it went, not that it's still so here
     return [rec.get("build") if build else None, c.get("goal"), c.get("target"), fl.get("value"),
             c.get("plugged") if plug else None, *pw, g.get("state"), g.get("print"), (rec.get("trial") or {}).get("id"),
@@ -376,7 +392,7 @@ def regression_key(rec: dict):
     c0, c1 = rec.get("ctx0"), rec.get("ctx1")
     if not c0 and not c1:
         return ("legacy",)
-    if not c0 or not c1 or _changed(rec):
+    if not c0 or not c1 or _changed(rec) or not plug_known(rec):
         return None
     fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
     if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \

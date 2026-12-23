@@ -1054,6 +1054,37 @@ def each_screen_resolution_and_charger_learns_its_own():
 
 
 @test
+def a_resolution_is_a_whole_number_in_a_window_that_uses_it():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"], f"{dev}/{var} "
+        ok = {k for k, v in b["sizes"].items() if v}
+        eq((ok, {tuple(b["sizes"][k]) for k in ok}), ({"good", "window", "exclusive"}, {(1920, 1080)}), tag + str(b["sizes"]))
+        eq(len(b["sizes"]), 21, tag)
+        eq(b["goal_sizes"], {"written": [1280, 720], "borderless_now": None, "made_borderless": None, "made_exclusive": [1280, 720], "bad_value": None,
+                             "half": [1280, 1080], "said_twice": None, "none": [1920, 1080]}, tag + "the same rule for what a goal would write")
+
+
+@test
+def a_battery_that_is_not_read_is_neither_side():
+    for (dev, var), res in R.items():
+        b, tag = res["block03"]["battery"], f"{dev}/{var} "
+        eq((b["before"], b["now_unknown"]), ("meets", [None, [None], "bateria@=40|own|1920x1080|?"]), tag)
+        for k in ("start", "close", "moment", "all"):
+            eq(b[k], ["below", True, "charger_unknown", None, True, "meets"], tag + k + ": measured; no proof, no lesson, nothing against what was proven")
+        eq(b["again"], "meets", tag + "read again: it counts again")
+
+
+@test
+def updated_under_it_is_no_versions_proof():
+    for (dev, var), res in R.items():
+        v, tag = res["block03"]["version"], f"{dev}/{var} "
+        for k, (build, state, why) in {"updated": ("1", "unknown", ["changed:version"]), "lost": ("1", "unknown", ["changed:version"]),
+                                       "updated_before_ctx": ("0", "below", ["median", "readings", "lows"])}.items():
+            eq(v[k], [True, build, None, state, why, True, 3, "meets", None],
+               tag + k + ": kept in the history, no vote, and neither version is proven or denied by it")
+
+
+@test
 def a_resolution_nobody_can_read_proves_nothing():
     for (dev, var), res in R.items():
         u, tag = res["block03"]["unknown"], f"{dev}/{var} "

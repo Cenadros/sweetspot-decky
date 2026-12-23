@@ -1528,7 +1528,7 @@ def _load_profile(appid: int):
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
                 + ["ScalabilityGroups/sg.ResolutionQuality"]
             now = {k.rpartition("/")[2]: v for k, v in _read_values(appid, {**spec, "keys": want}).items()}
-            borderless = str(now.get("FullscreenMode")).strip() == "1"
+            borderless = now.get("FullscreenMode") is not None and str(now["FullscreenMode"]).strip() == "1"
         except Exception:
             now, borderless = {}, False
         for preset in PRESETS:
@@ -2213,37 +2213,75 @@ def _screen_now() -> str | None:
     return own
 
 
-_SIZE_KEYS = (re.compile(r'(?im)^[\s"]*(?:resolution_?(?:size_?x|width)|screen_?width)"?\s*[=:]\s*"?(\d{3,5})\b(?!\s*[.%])'),
-              re.compile(r'(?im)^[\s"]*(?:resolution_?(?:size_?y|height)|screen_?height)"?\s*[=:]\s*"?(\d{3,5})\b(?!\s*[.%])'))
+_SIZE_NAMES = {**dict.fromkeys(("resolutionsizex", "resolutionwidth", "screenwidth"), "x"),
+               **dict.fromkeys(("resolutionsizey", "resolutionheight", "screenheight"), "y")}
+_WINDOW_NAMES = ("fullscreenmode", "windowmode", "displaymode", "screenmode")  # how the game's window is
 
 
-def _size_set(appid: int, spec: dict | None = None) -> list | None:
-    """The resolution the game's own settings ask for, when its file says it by a known name and only once. Never worked out
-    from the screen. None: not known (it follows the window or the desktop, a percentage, a place in a list, two that differ,
-    a binary file…)."""
+def _own_size(name: str, value) -> bool:
+    """With this window setting the game is drawn at the resolution it asks for. False: borderless (it follows the desktop), or
+    a value that doesn't say which. Unreal's: 0 exclusive, 1 borderless, 2 a window."""
+    v = re.sub(r"[^a-z0-9]", "", str(value).lower())
+    if name.startswith("borderless"):
+        return v in ("0", "false", "no", "off")
+    return v in (("0", "2") if name == "fullscreenmode" else ()) or v in ("fullscreen", "exclusive", "exclusivefullscreen", "windowed")
+
+
+def _resolution(pairs: list) -> list | None:
+    """[width, height] that settings ask for ([(name, value)], every one in the file), or None when it can't be told for sure:
+    a value that isn't a whole plain number, two that differ, or a window that may not use them."""
+    got = {"x": set(), "y": set()}
+    for name, value in pairs:
+        name = re.sub(r"[^a-z0-9]", "", str(name).rpartition("/")[2].lower())
+        if name in _SIZE_NAMES:
+            v = str(value).strip()
+            got[_SIZE_NAMES[name]].add(int(v) if re.fullmatch(r"[1-9][0-9]{2,4}", v) and 200 <= int(v) <= 16000 else None)
+        elif (name in _WINDOW_NAMES or name.startswith("borderless")) and not _own_size(name, value):
+            return None
+    return [*got["x"], *got["y"]] if all(len(v) == 1 and None not in v for v in got.values()) else None
+
+
+def _size_set(appid: int, spec: dict | None = None, files: list | None = None) -> list | None:
+    """The resolution the game's own settings ask for. files: a goal's entries, as they'd be once Optimize writes them. Never
+    worked out from the screen. None: not known (_resolution, or the file doesn't say it by a known name)."""
     file = (spec or (_read_profile_file(appid) or {}).get("capture") or _load_discovered(appid) or {}).get("file")
     if not file:
         return None
-    text = _read_raw(_expand(file, appid)).replace("\r\n", "\n")
-    if re.search(r"(?m)^FullscreenMode\s*=\s*1\s*$", text):
-        return None  # Unreal in a borderless window: what the file asks for isn't used
-    got = [set(k.findall(text)) for k in _SIZE_KEYS]
-    return [int(*x) for x in got] if all(len(x) == 1 for x in got) else None
+    path = _expand(file, appid)
+    text = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
+    pairs = [(k, v.removesuffix(",").rstrip().removeprefix('"').removesuffix('"'))
+             for k, v in re.findall(r'(?m)^[ \t]*"?([A-Za-z_][\w.\- ]*?)"?[ \t]*[=:][ \t]*(.*?)[ \t]*$', text)]
+    plain = lambda k: re.sub(r"[^a-z0-9]", "", str(k).rpartition("/")[2].lower())  # noqa: E731
+    for f in files or []:
+        name = plain(f.get("key"))
+        if name in _SIZE_NAMES or name in _WINDOW_NAMES or name.startswith("borderless"):
+            old = [p for p in pairs if plain(p[0]) == name]
+            if len(old) == 1:
+                pairs.remove(old[0])  # (written over; with the same name twice, the other one stays)
+            pairs.append((name, f.get("value")))
+    return _resolution(pairs)
+
+
+def _version_now(appid: int) -> str | None:
+    """The game's version: Steam's build, or for a shortcut the program it opens as it is. None: not known."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return _buildid(appid)
+    try:
+        if (real := (_who(appid) or {}).get("real")) and (st := _program_stat(real)):
+            return hashlib.sha256(json.dumps([str(real), *st[1:]]).encode()).hexdigest()[:16]
+    except Exception as e:  # noqa: BLE001
+        decky.logger.info(f"Program of {appid}: {e}")
+    return None
 
 
 def _where_now(appid: int) -> dict:
-    """The console, the screen and the game's program a session is played on (block 03). What isn't known is None."""
-    size = program = None
+    """The console, the screen and the resolution a session is played on (block 03). What isn't known is None."""
+    size = None
     try:
         size = _size_set(appid)
     except Exception as e:  # noqa: BLE001
         decky.logger.info(f"Resolution of {appid}: {e}")
-    try:
-        if int(appid) >= STEAM_SHORTCUT_MIN and (real := (_who(appid) or {}).get("real")) and (st := _program_stat(real)):
-            program = hashlib.sha256(json.dumps([str(real), *st[1:]]).encode()).hexdigest()[:16]
-    except Exception as e:  # noqa: BLE001
-        decky.logger.info(f"Program of {appid}: {e}")
-    return {"device": device.detect()["id"], "screen": _screen_now(), "size": size, "program": program}
+    return {"device": device.detect()["id"], "screen": _screen_now(), "size": size}
 
 
 def _situation() -> str:
@@ -3453,25 +3491,21 @@ def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
     return int(max(lo, min(hi, round(v / step) * step)))
 
 
-def _plugged_now() -> bool:
-    return _battery()["status"] != "Discharging"
+def _plugged_now() -> bool | None:
+    """None: the battery doesn't say (it couldn't be read). That's neither plugged in nor on battery."""
+    s = _battery()["status"]
+    return s != "Discharging" if s in PLUG_STATES else None
 
 
 def _tune_ctx(appid: int, goal: str, data: dict | None = None) -> list:
     """[screen, resolution, plugged in] a goal would be played with now (as evidence.context): the resolution Optimize writes
     for it, if it writes one, else the one the game has. data: the profile, when it's being put together."""
     data = data if data is not None else _load_profile(appid) or {}
-    want = {}
-    for f in ((data.get("presets") or {}).get(goal) or {}).get("files") or []:
-        name = str(f.get("key")).rpartition("/")[2]
-        if name in ("ResolutionSizeX", "ResolutionSizeY") and (v := optimal._num(f.get("value"))):
-            want[name[-1]] = int(v)
-    size = [want["X"], want["Y"]] if len(want) == 2 else None
-    if size is None:
-        try:
-            size = _size_set(appid, data.get("capture"))
-        except Exception as e:  # noqa: BLE001
-            decky.logger.info(f"Resolution of {appid}: {e}")
+    size = None
+    try:
+        size = _size_set(appid, data.get("capture"), ((data.get("presets") or {}).get(goal) or {}).get("files"))
+    except Exception as e:  # noqa: BLE001
+        decky.logger.info(f"Resolution of {appid}: {e}")
     return [_screen_now(), size, _plugged_now()]
 
 
@@ -3480,7 +3514,7 @@ def _tune_key(goal: str, fps: int, ctx: list) -> str:
     "=", is from before block 03: whatever was learned from 46 to 60, anywhere. It's only read, and stays for an older
     SweetSpot, that doesn't see these."""
     screen, size, plug = ctx
-    return f"{goal}@={int(fps)}|{screen or '?'}|{'x'.join(map(str, size)) if size else '?'}|{'ac' if plug else 'bat'}"
+    return f"{goal}@={int(fps)}|{screen or '?'}|{'x'.join(map(str, size)) if size else '?'}|{'?' if plug is None else 'ac' if plug else 'bat'}"
 
 
 def _learned(d: dict, goal: str) -> list:
@@ -4208,7 +4242,8 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list) 
         power = _power_now(appid, backend)
         now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": 0,  # (only looked at when it has no limit of its own)
             "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": power,
-            "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "plugged": _plugged_now()}})
+            "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "plugged": _plugged_now(),
+            "version": _version_now(appid)}})
         if now is not None and not evidence.certain(now):
             # how it did is shown; that two sessions were drawn at the same resolution isn't known, so nothing is proven
             return None, "resolution_unknown" if judged or kept.get(str(appid)) else performance.goal([])[1]
@@ -6070,7 +6105,10 @@ class Plugin:
             if s_ is not None and b["status"] in PLUG_STATES:
                 self._note_ctx(a, plugged=b["status"] != "Discharging")  # plugged in or out mid-game
             if s_ is not None:
-                self._note_ctx(a, screen=_screen_now())  # docked or undocked: another resolution
+                self._note_ctx(a, screen=(at := _screen_now()))  # docked or undocked: another resolution
+                if "ctx0" in s_:  # not read for a moment while playing: it may have changed meanwhile, and nobody saw it
+                    s_["lost"] = sorted({*s_.get("lost", []), *(["plugged"] if b["status"] not in PLUG_STATES else []),
+                                         *(["screen"] if at is None else [])})
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S:
@@ -6775,8 +6813,8 @@ class Plugin:
         plugged in, and the graphics' state and fingerprint."""
         goal = _game_goal(appid)
         return {"goal": goal, "target": _game_fps(appid, goal), "fps_limit": _fps_limit_now(appid),
-                "plugged": _battery()["status"] != "Discharging", "power": _power_now(appid, self._power_backend()),
-                "gfx": _gfx_now(appid, goal), "where": _where_now(appid)}
+                "plugged": _plugged_now(), "power": _power_now(appid, self._power_backend()),
+                "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "version": _version_now(appid)}
 
     def _played_ctx(self, appid: int) -> dict:
         """_session_ctx() with the game on screen. When SweetSpot knows of no power limit of the game's own (none, or one
@@ -7040,7 +7078,7 @@ class Plugin:
                "low": min(performance.tenth([x["low"] or x["fps"] for x in smp]), round(fps, 1)),
                "w": round(ses["apu_s"] / ses["apu_n"], 1) if ses.get("apu_n") else None,
                "at": time.strftime("%Y-%m-%d %H:%M"), "build": ses.get("build"), "tool": ses.get("tool"),
-               "situ": ses.get("situ"), "fps_n": len(ses["fps"]), "apu_n": ses.get("apu_n") or 0}
+               "situ": ses.get("situ"), "v0": ses.get("version"), "fps_n": len(ses["fps"]), "apu_n": ses.get("apu_n") or 0}
         # What it was played with, past the menus and at the close (block U2): evidence for what, and why not
         rec["ctx0"] = ses.get("ctx0")
         rec["ctx1"] = ctx1
@@ -7048,6 +7086,8 @@ class Plugin:
             rec["warm"] = True
         if ses.get("varied"):
             rec["varied"] = sorted(ses["varied"])  # changed at some point while playing, even if back by the close
+        if ses.get("lost"):
+            rec["lost"] = ses["lost"]  # couldn't be read at some point while playing
         if ses.get("power_user"):
             rec["power_user"] = True
         rt = self._tr().session(appid) if (ses.get("trial") or {}).get("id") else None
@@ -7059,7 +7099,7 @@ class Plugin:
             rec["gpu"] = round(ses["gpu_s"] / ses["gpu_n"])  # a GPU reading only with enough of them
         rec["gpu_n"] = ses.get("gpu_n") or 0
         if ses.get("learn") and rt is None:  # a trial's session is an observation: nothing is learned from it
-            rec.update(ses["learn"])  # goal, FPS target and power limit when played optimized
+            rec.update({k: v for k, v in ses["learn"].items() if k != "build"})  # goal, FPS target and power limit when played optimized
         if ctx1:
             # The priority and FPS target it was played at, whatever graphics preset was applied (a game with no
             # profile too): the same at the start and at the close, or attributed to neither (None)
@@ -7376,7 +7416,7 @@ class Plugin:
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
         self._sessions[appid] = {"who": _tenant(_who(appid)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
-                                 "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid),
+                                 "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid), "version": _version_now(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         try:  # the priority and FPS target at launch: a session whose context is missing still knows them
             g0 = _game_goal(appid)

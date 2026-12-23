@@ -62,7 +62,7 @@ def only_proof_gets_in():
     d = P.empty()
     bad = {"mixed": dict(mixed=True), "warm": dict(warm=True), "a trial": dict(trial={"id": "t"}), "no verdict": dict(perf=None),
            "unknown": dict(perf={"state": "unknown"}), "before block 01": dict(perf={}), "docked half way": dict(varied=["screen"]),
-           "no version": dict(build=None)}
+           "no version": dict(build=None, v0=None)}
     for k, x in bad.items():
         eq(P.add(d, 7, {**rec(), **x}), False, k)
     for k, c in {"before block 03": dict(where=None), "no screen": dict(where=where(screen=None)), "graphics": dict(gfx={"state": "unknown"}),

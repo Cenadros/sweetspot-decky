@@ -57,7 +57,7 @@ def fits(rec) -> list | None:
         return None
     if not isinstance(rec.get("perf"), dict) or rec["perf"].get("state") in (None, "unknown"):
         return None
-    if evidence._changed(rec, ("goal", "target", "fps_limit", "plugged", "power", "gfx", "where")) not in ([], ["power"]):
+    if evidence._changed(rec, ("goal", "target", "fps_limit", "plugged", "power", "gfx", "where", "version")) not in ([], ["power"]):
         return None  # (Power Control's limit may only be seen while playing: same_config says whether it's known)
     return evidence.same_config(rec)
 
