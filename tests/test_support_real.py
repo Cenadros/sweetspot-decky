@@ -80,7 +80,11 @@ class Beside(Origins):
         self.backing[name] = saved(after)
         self._whose(a, "votes", self.notes[name].get("votes"), after.get("votes"), now.get("votes"))
         self._whose(a, "after", (self.notes[name].get("check") or {}).get("after"), after.get("after"), (now.get("check") or {}).get("after"))
-        assert outward.tune({**now, support.KEY: after}) == outward.tune(now), "nothing of it in what goes out"
+        rest = origin.bare(now)  # (told apart from outward.py: this module's three places, one by one)
+        for x in (rest, rest.get("check"), (rest.get("unspent") or {}).get("was")):
+            if x:
+                x.pop(support.KEY, None)
+        assert outward.tune({**now, support.KEY: after}) == rest, "nothing of it in what goes out, and all the rest is"
         if not step:
             return
         check, came = word["check"] or {}, [n and n["sid"] for n in ([votes[-v["ago"]] if 0 < v["ago"] <= len(votes) else None if v["ago"] else {"sid": sid} for v in word["votes"]])]
