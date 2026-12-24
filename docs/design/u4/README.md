@@ -157,6 +157,10 @@ game opened (`KeyError`), and the panel said its graphics were ready to be writt
   exception is caught for it: what's asked is whether it can be read (`_can_read`: which file, in a known format) and written (`_can_write`: file, key, format and value).
 - **It's said**: `profile["unsupported"]`: `{"file", "where", "goals"}`. What it can do with its graphics is said with the words there were: "a format I can't read" for the file, and "I can't change it: you decide it in its menu" for a priority
   that has part of it unknown. In that last case the graphics section of the panel still counts it as one to be learned ("0 of N known"): saying it there is a change of the screens, for later.
+- **"unsupported" is worked out each time**: what a file says in it isn't believed.
+- **No word of its priorities isn't the same as a word that isn't one.** With none said they're filled in by themselves, as ever. With something else in their place, empty or null too, none is: it says something of
+  them, and nobody knows what. The same with its file, but for a null, that shipped profiles use to say there's none.
+- **What goes along with it** (names, menus) of another shape is as if it weren't there. But not `not_in_menu`: without knowing which settings the game hides, none is written.
 - **A priority is written whole or not at all.** With one of its settings unknown, none of it is, and it isn't filled in with others, learned ones included. The other priorities are as they were. If the player had
   captured that priority, and it can be written, it's the player's that's used.
 - **What's of the very file that can't be read isn't written as if it were of another kind**, whatever its settings say and by whatever name or link they reach it; whether it's the profile that says that file or a search

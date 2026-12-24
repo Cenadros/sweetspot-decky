@@ -383,6 +383,118 @@ def not_even_text():
 
 
 @test
+def something_empty_where_there_would_be_priorities():
+    """A list, a word, a number or a null in place of the priorities isn't a profile that says none: that one has them filled in by themselves, and this one doesn't."""
+    def words(d, **k):
+        d["capture"]["keys"] = [f"Video/{x}Quality" for x in ("Shadow", "Reflection", "Texture", "Effects")]
+        d.update(**k)
+    for bad in ([], None, False, 0, "", "x", 5, [1]):
+        for unread in (False, True):
+            name = f"{bad!r} {unread}"
+            a, p = game(), plugin()
+            B.file_of(a).write_text(WORDS)
+            change(a, words)
+            m._load_profile(a)
+            change(a, lambda d: (words(d, presets=copy.deepcopy(bad)), d["capture"].update(format="not_supported") if unread else None))
+            before = tree(a)
+            ERRORS.clear()
+            g = seen(a)
+            eq([g["can_apply_graphics"], g["proposals"], g["diffs"], g["profile"]["unsupported"]["file"], g["profile"]["unsupported"]["goals"], g["eval"]["caps"]["graphics"]["writable"]],
+               [False, {}, {}, unread, sorted(m.PRESETS), False], name)
+            assert not any(v.get("files") for v in g["profile"]["presets"].values()), name
+            eq([run(p.apply_graphics(a, x))["ok"] for x in m.PRESETS], [False] * 4, name)
+            run(play(p, a))
+            (r,) = rows(a)
+            eq([r["fps"], r["w"], r["perf"]["state"], tree(a), ERRORS], [60, 9.0, "met", before, []], name)
+    # and with no word of them, or none said, they're worked out as ever
+    for good in ("absent", "none"):
+        a, p = game(), plugin()
+        B.file_of(a).write_text(WORDS)
+        change(a, lambda d: (words(d, presets={}), d.pop("presets") if good == "absent" else None))
+        ERRORS.clear()
+        g = seen(a)
+        eq([g["can_apply_graphics"], "unsupported" in g["profile"], bool(g["profile"]["presets"][LOW]["files"])], [True, False, True], good)
+        run(play(p, a))
+        eq([rows(a)[0]["fps"], run(p.apply_graphics(a, LOW))["ok"], ERRORS], [60, True, []], good)
+
+
+@test
+def something_empty_where_there_would_be_a_file_or_its_settings():
+    for bad in ([], False, 0, "", {}):
+        a, p = game(), plugin()
+        m._load_profile(a)
+        change(a, lambda d: d.update(capture=copy.deepcopy(bad)))
+        before = tree(a)
+        ERRORS.clear()
+        g = seen(a)
+        run(play(p, a))
+        eq([g["profile"]["unsupported"]["file"], g["can_apply_graphics"], rows(a)[0]["fps"], tree(a), ERRORS], [True, False, 60, before, []], f"file {bad!r}")
+        if bad == []:
+            continue
+        a, p = game(), plugin()
+        B.file_of(a).write_text(WORDS)
+        change(a, lambda d: (d["capture"].update(keys=[S, R, T]), d["presets"][GOAL].update(files=copy.deepcopy(bad))))
+        text = B.file_of(a).read_bytes()
+        g = seen(a)
+        eq([g["profile"]["unsupported"]["goals"], "files" in g["profile"]["presets"][GOAL], run(p.apply_graphics(a, GOAL))["ok"], B.file_of(a).read_bytes(), ERRORS], [[GOAL], False, False, text, []], f"settings {bad!r}")
+    # nothing found isn't the same as something found that says nothing
+    a = game()
+    profile_of(a).unlink()
+    for bad in ([], {}, "", False, 0):
+        (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps(bad))
+        ERRORS.clear()
+        seen(a)
+        run(play(plugin(), a))
+        eq([json.loads((m.DISCOVERED_DIR / f"{a}.json").read_text()), ERRORS], [bad, []], repr(bad))
+
+
+@test
+def what_goes_along_with_it_of_another_shape():
+    """Names and menus of the wrong shape are as if they weren't there. Which settings the menu hides is another thing: without knowing it, none is written."""
+    a = game()
+    good = seen(a)
+    junk = ("x", 5, [1], True, False, 0)
+    for field, deep in (("menus", False), ("menu_names", False), ("settings", True), ("fitted", True)):
+        for bad in (*junk, {"a": 1}) if field == "menus" else [x for x in junk if not (field == "fitted" and isinstance(x, list))]:
+            a, p = game(), plugin()
+            change(a, lambda d: (d["presets"][GOAL] if deep else d).update({field: copy.deepcopy(bad)}))
+            ERRORS.clear()
+            g = seen(a)
+            run(play(p, a))
+            eq([g["eval"]["caps"], sorted(g["proposals"]), rows(a)[0]["fps"], run(p.apply_graphics(a, LOW))["ok"], ERRORS], [good["eval"]["caps"], sorted(good["proposals"]), 60, True, []], f"{field} {bad!r}")
+    for bad in ("x", 5, [1], True, {"a": 1}, "", 0, False):
+        a, p = game(), plugin()
+        B.file_of(a).write_text(WORDS)
+        m._load_profile(a)
+        change(a, lambda d: d.update(not_in_menu=copy.deepcopy(bad)))
+        before = tree(a)
+        ERRORS.clear()
+        g = seen(a)
+        run(play(p, a))
+        eq([g["can_apply_graphics"], g["proposals"], g["profile"]["unsupported"]["goals"], [run(p.apply_graphics(a, x))["ok"] for x in m.PRESETS], rows(a)[0]["fps"], tree(a), ERRORS],
+           [False, {}, sorted(m.PRESETS), [False] * 4, 60, before, []], f"not_in_menu {bad!r}")
+
+
+@test
+def what_a_file_says_of_it_isnt_believed():
+    """"unsupported" is worked out each time: one that comes in the profile, whatever it is, neither breaks anything, nor takes away what can be done nor allows what can't."""
+    a = game()
+    good = seen(a)
+    for said in ("new", 5, [], ["x"], None, True, {}, {"file": True}, {"file": True, "where": "{user}/Docs/a.ini", "goals": [GOAL, LOW]}, {"goals": "x"}, {"goals": [[1]]}, {"where": 5}):
+        a, p = game(), plugin()
+        change(a, lambda d: d.update(unsupported=copy.deepcopy(said)))
+        ERRORS.clear()
+        g = seen(a)
+        eq(["unsupported" in g["profile"], g["eval"]["caps"], g["can_apply_graphics"], sorted(g["proposals"])], [False, good["eval"]["caps"], True, sorted(good["proposals"])], repr(said))
+        run(play(p, a))
+        eq([rows(a)[0]["fps"], rows(a)[0]["ctx0"]["gfx"]["state"], run(p.apply_graphics(a, LOW))["ok"], ERRORS], [60, "confirmed", True, []], repr(said))
+        a, p = game(), plugin()
+        change(a, lambda d: (d.update(unsupported=copy.deepcopy(said)), d["capture"].update(format="not_supported")))
+        text = B.file_of(a).read_bytes()
+        eq([m._load_profile(a)["unsupported"], run(p.apply_graphics(a, LOW))["ok"], B.file_of(a).read_bytes()], [{"file": True, "where": "{user}/Docs/a.ini", "goals": [LOW, GOAL]}, False, text], repr(said))
+
+
+@test
 def nothing_of_the_right_shape():
     """Lists where there'd be names, words where there'd be lists: the session is measured all the same, and nothing is written nor lost."""
     for name, fn in (("priorities that are a list", lambda d: d.update(presets=[1])), ("a priority that's a word", lambda d: d["presets"].update({GOAL: "x"})),

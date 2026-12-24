@@ -1368,21 +1368,39 @@ def _only_what_it_can(data: dict) -> dict:
     """A profile without what this version can't read nor write (another version's, or written by hand): its file, and each priority whole, never half of one. They're
     left out as it's read, so nothing further on takes a format it doesn't know, and it's said ("unsupported"): not being able to touch the graphics isn't not having found
     them, and nothing else is looked for in their place. The rest of the game goes on: its measurements, its watts and its FPS. The file itself isn't changed."""
-    cap, presets, off = data.get("capture"), data.get("presets"), set()
-    bad = bool(cap) and not _can_read(cap)
+    data.pop("unsupported", None)  # (it's worked out here each time: what a file says of it isn't)
+    cap, off = data.get("capture"), set()
+    # Not there, or null in a profile that says none, there's no file told. Anything else that isn't one, empty too, is one that can't be read
+    bad = cap is not None and not _can_read(cap)
     where = cap["file"] if bad and isinstance(cap, dict) and isinstance(cap.get("file"), str) and cap["file"] else None
-    if presets and not isinstance(presets, dict):
-        presets, off = data["presets"], off = {}, set(optimal.GOALS)
-    for goal, pr in list((presets or {}).items()):
+    if "presets" in data and not isinstance(data["presets"], dict):
+        data["presets"], off = {}, set(PRESETS)  # it says something of them, and nobody knows what: none is filled in by itself. (With no word of them, they are)
+    presets = data.get("presets") or {}
+    # what goes along, of another shape, is as if it weren't there; but which settings the game's menu hides: not knowing that, none is written
+    menus = data.get("menus")
+    if "menus" in data and not (isinstance(menus, dict) and all(isinstance(v, dict) for v in menus.values())):
+        del data["menus"]
+    if not isinstance(data.get("menu_names") or {}, dict):
+        del data["menu_names"]
+    hidden = data.get("not_in_menu")
+    blind = hidden is not None and not (isinstance(hidden, list) and all(isinstance(k, str) for k in hidden))
+    if blind:
+        del data["not_in_menu"]
+        off = set(PRESETS)
+    for goal, pr in list(presets.items()):
         if not isinstance(pr, dict):
             del presets[goal]
             off.add(goal)
-        elif pr.get("files") and not _writable_set(data["appid"], pr["files"], where, bad and not where):
+            continue
+        for k, kind in (("settings", dict), ("fitted", list)):
+            if k in pr and not isinstance(pr[k], kind):
+                del pr[k]
+        if "files" in pr and (blind or not isinstance(pr["files"], list) or pr["files"] and not _writable_set(data["appid"], pr["files"], where, bad and not where)):
             del pr["files"]
             off.add(goal)
     if bad:
         del data["capture"]
-    elif cap:
+    elif cap is not None:
         data["capture"] = _whole_spec(cap)
     if bad or off:
         data["unsupported"] = {"file": bad, "where": where, "goals": sorted(off)}
@@ -1462,7 +1480,7 @@ def _load_discovered(appid: int):
 def _found_unread(appid: int) -> bool:
     """A file was found, by another version, and this one can't read it: it's kept as it is, and none is looked for in its place."""
     d = _found(appid)  # (a search always says which settings it found: without them it isn't one of this version's)
-    return bool(d) and not (_can_read(d) and _says_keys(d))
+    return d is not None and not (_can_read(d) and _says_keys(d))
 
 
 def _save_discovered(appid: int, cand: dict, method: str) -> dict:
