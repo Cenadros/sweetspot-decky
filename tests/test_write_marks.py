@@ -372,6 +372,18 @@ def nor_a_file_only_named_like_unreal_s():
 
 
 @test
+def unreal_s_file_in_its_other_shapes():
+    """What a real one may look like, and what isn't one."""
+    keys = "ResolutionSizeX=1920\nbUseVSync=True\n"
+    for text, is_ in ((f"[/Script/Engine.GameUserSettings]\n{keys}", True), (f"[/Script/Made.MadeSettings]\n\n; a note\nLanguage=es\n{keys}", True), (f"[/Game/Core/BP_Settings.BP_Settings_C]\n{keys}", True),
+                      ("[/Script/Made.MadeSettings]\nLastUserConfirmedResolutionSizeX=1920\n", True), ("[/Script/Made.MadeSettings]\nLastConfirmedFullscreenMode=1\n", True), ("[ScalabilityGroups]\nsg.ShadowQuality=3", True),
+                      (f"[Empty]\n[/Script/Made.MadeSettings]\n{keys}", True), ("", False), (keys, False), (f"[/home/x]\n{keys}", False), (f"[Preferences]\n{keys}", False), ("[/Script/Made.Notes]\nLanguage=es\n", False),
+                      ("[/Script/Made.Notes]\nLanguage=es\n[Video]\nbUseVSync=True\n", False), ("; [ScalabilityGroups]\n; sg.ShadowQuality=3\n", False)):
+        for form in (text, text.replace("\n", "\r\n"), "\ufeff" + text):
+            eq(m.engines.unreal_inside(form), is_, repr(form))
+
+
+@test
 def another_engine_it_says_goes_on_holding_it_back():
     """Of Unity it isn't known what its resolution and its textures mean: a profile that says it's one has them left alone."""
     text, keys = "[Video]\nScreenWidth=1920\nScreenHeight=1080\nTextureQuality=3\n", ["Video/ScreenWidth", "Video/ScreenHeight", "Video/TextureQuality"]

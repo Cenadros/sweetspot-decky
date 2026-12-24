@@ -193,7 +193,9 @@ def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bo
 
 # The folder Unreal keeps its settings in, by platform: right under Saved/Config, and no other name
 _PLACE = re.compile(r"/Saved/Config/(Windows(?:NoEditor|Client)?|WinGDK|Linux(?:NoEditor|Client)?)/GameUserSettings\.ini$")
-_INSIDE = re.compile(r"^\[(?:ScalabilityGroups|/Script/[^\]\n]+)\][ \t]*\r?\n(?:(?!\[).*\n)*?(?:sg\.\w+Quality|ResolutionSize[XY]|FullscreenMode|FrameRateLimit|bUseVSync)[ \t]*=", re.M)
+# (its settings' class is one in code, /Script/Game.Class, or a blueprint, /Game/Path/BP.BP_C)
+_INSIDE = re.compile(r"^\[(?:ScalabilityGroups|/Script/[^\]\n]+|/[^\]\n]+\.[^\]\n]+_C)\][ \t]*\r?\n(?:(?!\[).*\n)*?"
+                     r"(?:sg\.\w+Quality|(?:LastUserConfirmed)?ResolutionSize[XY]|(?:LastConfirmed|Preferred)?FullscreenMode|DesiredScreen(?:Width|Height)|FrameRateLimit|bUseVSync)[ \t]*=", re.M)
 
 
 def unreal_place(file) -> bool:
