@@ -197,7 +197,7 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
             return None
         x = experiment.applied(x, now, game.get("mark"))
     if any(game["values"].get(k) is None for k in x["exp"]["keys"]):
-        return experiment.tick(x, now)  # the file can't be read, or doesn't say it: nobody knows that it was changed
+        return x  # the file can't be read, or doesn't say it: nobody knows that it was changed, nor could going back be told if its time were up (it's counted at the next one that can)
     moved = [k for k in x["exp"]["keys"] if not optimal.alike(game["values"].get(k), x["exp"]["to"])]
     if moved:
         return experiment.edited(x, moved)
@@ -219,12 +219,12 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what's been learned (LEARNED, with sign_learned's "of"; the limit is the session's), "fixed", "hidden"}. And of a real one (observed.game): "print", "prints" (names), "unsure": nobody knows where
-    what was learned comes from, "checking": today's learning is checking its first step, "cpu_limited": it saw that lowering doesn't help, "votes": the ones it has ([kind, power, as]), "settled": it has nothing more to say, till that no longer holds.
+    what was learned comes from, "checking": today's learning is checking its first step, "cpu_limited": it saw that lowering doesn't help, "blind": there's nothing to go by of its graphics, and why, "votes": the ones it has ([kind, power, as]), "settled": it has nothing more to say, till that no longer holds.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
     setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are
     compared), "following": the state of the one followed, "concluded": None | {"why",
-    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}; "no_today", only if nothing could be said for it: "learned_unknown", "checking", "started_late" (the plugin had votes this didn't see); and "aside", only if there's any: [what can be offered to go
+    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}; "no_today", only if nothing could be said for it: why it's blind (observed.why_blind; "no_offer" too), "learned_unknown", "checking", "started_late" (the plugin had votes this didn't see); and "aside", only if there's any: [what can be offered to go
     back from a change that was being followed on another installation, and is in the file]."""
     if read(seen):
         try:
@@ -287,14 +287,14 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
             x = None
     if out["counted"]:
         # what today's learning goes by isn't known to be of this console, or it's busy with something that isn't looked at here: nothing is said for it
-        held = "learned_unknown" if game.get("unsure") else None
+        held = game.get("blind") or ("learned_unknown" if game.get("unsure") else None)
         if game.get("checking"):
             pair, held = None, held or "checking"  # (nor does it vote)
         else:
             out["kind"], pair, out["today"], known = _today(s, rec, game)  # (its votes are kept, though nothing's said)
             held = held or (None if known else "started_late")
         if held:
-            out.update(kind=None, today=None, no_today=held)
+            out.update(kind=None, today=None, no_today=held, no_offer=game.get("blind"))
             pair = None
         way = None if experiment.holds_learning(x) else _way(pair, game["goal"])
         if way:

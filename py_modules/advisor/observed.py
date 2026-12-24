@@ -38,16 +38,20 @@ def attest(origins: dict | None, way: list, before: dict, after: dict, device: s
     return {**out, _name(way): seal} if any(_holds(after)) and seal is not None and learned_here(origins, way, before, device, mark) else out
 
 
-def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=()) -> list:
+def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=(), mirrors: dict | None = None) -> list:
     """gains.propose()'s rows, from the reference table (main.py's _optimal_table): the ones today's learning would move. written: {key: what Optimize writes}. fixed: the player's.
-    capped: at their most by the table alone (never by what was learned: that's limits["no_raise"]). skip: the ones it can't write, or that would bring frame generation."""
-    out = []
+    capped: at their most by the table alone (never by what was learned: that's limits["no_raise"]). skip: the ones it can't write, or that would bring frame generation. mirrors: {key: [the ones that go
+    with it]}, whichever says it: Unreal's group and its second place, that Optimize moves together though the table and what's learned only name the group."""
+    out, along = [], {}
+    for k, also in (mirrors or {}).items():
+        for x in (k, *also):
+            along.setdefault(x, []).extend(y for y in (k, *also) if y != x)
     for r in table:
         sc = scales.get(r["key"])
         base = written.get(r["key"], r.get("optimal"))
         if r["key"] in fixed or r["key"] in skip or None in (optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)):
             continue
-        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": list(r.get("also") or []), "cap": r["key"] in capped})
+        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": list(dict.fromkeys([*(r.get("also") or []), *(y for x in (r["key"], *(r.get("also") or [])) for y in along.get(x, ()) if y != r["key"])])), "cap": r["key"] in capped})
     return out
 
 
@@ -75,6 +79,29 @@ def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list
         if v:
             out[k] = True
     return out
+
+
+def why_blind(profile: dict | None, formats, there: bool, entries: list) -> str | None:
+    """Why there's nothing to say of a game's graphics. Not finding them is no fault of the session: it's measured, and kept, all the same. formats: the ones that can be read.
+    there: its file is where it says. entries: what its priority would write."""
+    spec = (profile or {}).get("capture")
+    if not profile:
+        return "no_profile"  # nothing known of it yet: a new game, or one with nothing to be found
+    if (profile.get("unsupported") or {}).get("file"):
+        return "format_unknown"  # (who read it says so, and left it out)
+    if not spec or not spec.get("file"):
+        return "no_settings_file"
+    if spec.get("format") not in formats:
+        return "format_unknown"
+    if not there:
+        return "file_missing"
+    return None if entries else "not_editable"
+
+
+def blind(goal: str, why: str, mark: str | None = None, limits: dict | None = None, learned: dict | None = None) -> dict:
+    """The game when there's nothing to go by of its graphics (why_blind): nothing's offered, nothing's said for today's learning, and what was going on stays."""
+    return {"goal": goal, "values": {}, "rows": [], "fixed": [], "hidden": [], "mark": mark, "whole": None, "files": {}, "print": None, "prints": {}, "limits": dict(limits or {}), "blind": why,
+            "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in (learned or {}).get("votes") or []], "settled": bool((learned or {}).get("settled"))}
 
 
 def beside_real(said: dict, real: dict | None, moves: dict | None = None) -> str:

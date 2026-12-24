@@ -2,9 +2,13 @@
 through the backend's own steps (test_session_ids.py); as it closes, what main.py's functions read is given to advisor/observed.py, and what watching says is put next
 to what today's learning really did. Only this looks: nothing of it is in the plugin."""
 import asyncio
-import hashlib
+import contextlib
 import itertools
 import json
+import os
+import shutil
+import struct
+import tempfile
 from pathlib import Path
 
 import test_session_ids as B
@@ -22,13 +26,13 @@ m._som_get = lambda prop="TdpLimit": {"TdpLimit": 15, "TdpLimitMin": 7, "TdpLimi
 
 
 def tree() -> dict:
-    """All that's kept: the plugin's data and working files, and the games'."""
+    """All that's kept, the plugin's data and working files and the games': which file each one is, and when the disk says it last changed, that nobody can set back."""
     out = {}
     for root in (m.SESSIONS.parent, m.OPEN_SESSIONS.parent, m.STEAM, m.PROFILES_DIR):
-        for p in sorted(root.rglob("*")):
-            if p.is_file():
-                st = p.stat()
-                out[str(p)] = (hashlib.sha256(p.read_bytes()).hexdigest() if st.st_mode & 0o400 else None, st.st_mtime_ns, st.st_ino)
+        for where, _, names in os.walk(root):
+            for n in names:
+                st = os.lstat(os.path.join(where, n))
+                out[os.path.join(where, n)] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     return out
 
 
@@ -50,12 +54,45 @@ def the_mark() -> str | None:
     return mark if identity.is_mark(mark) else None
 
 
+@contextlib.contextmanager
+def only_reading():
+    """main.py keeps a game's original values the first time anybody asks for its profile (_baseline). Looking isn't to be the reason: they're worked out
+    the same way, and what it'd keep goes to a folder of this run's own, that's thrown away."""
+    real, here = m._baseline, m.DISCOVERED_DIR
+
+    def baseline(a, spec):
+        kept = here / f"{a}.baseline.json"
+        with tempfile.TemporaryDirectory(dir=B.OWN) as d:
+            if kept.exists():  # (it's written again if it's of another file, or a key is missing)
+                shutil.copy2(kept, d)
+            m.DISCOVERED_DIR = Path(d)
+            try:
+                return real(a, spec)
+            finally:
+                m.DISCOVERED_DIR = here
+    m._baseline = baseline
+    try:
+        yield
+    finally:
+        m._baseline = real
+
+
 def gather(p, a, rec: dict, origins: dict | None = None) -> dict:
-    """observed.game() from main.py's own functions, that only read. Called as the session closed, before it teaches anything."""
+    """observed.game() from main.py's own functions, only reading. Called as the session closed, before it teaches anything."""
+    with only_reading():
+        return _gather(p, a, rec, origins)
+
+
+def _gather(p, a, rec: dict, origins: dict | None) -> dict:
     goal = m._game_goal(a)
     profile = m._load_profile(a) or {}
     spec, pr = profile.get("capture"), (profile.get("presets") or {}).get(goal) or {}
     entries = [dict(f) for f in pr.get("files") or []]
+    dev, mark = m.device.detect(), the_mark()
+    lo, hi = dev["tdp_range"] if dev["known"] else p._power_range() or (None, None)
+    limits = {"min_w": lo, "max_w": hi, "step_w": m._tdp_step(), "fps_lower": m._fps_lower(rec.get("target") or 0)}
+    if (why := observed.why_blind(profile, m.GETTERS, bool(spec and spec.get("file")) and m._expand(spec["file"], a).exists(), entries)):
+        return observed.blind(goal, why, mark, limits, entry(way(a, rec)))
     mine = set(m._load_overrides(a).get(goal) or {})
     places = {f: str(m._expand(f, a)) for f in {e["file"] for e in entries} | {spec["file"]}}
 
@@ -85,11 +122,8 @@ def gather(p, a, rec: dict, origins: dict | None = None) -> dict:
                 or any(v is not None and m._generates({"key": r["key"], "value": v, "format": spec["format"]}, profile.get("menus")) for v in steps):
             skip.add(r["key"])
     capped = {r["key"] for r in table["rows"] if r["key"] in top and not m._below(scales.get(r["key"]), written.get(r["key"], r["optimal"]), top[r["key"]])}
-    dev = m.device.detect()
-    lo, hi = dev["tdp_range"] if dev["known"] else p._power_range() or (None, None)
-    mark = the_mark()
-    return observed.game(goal, dev["id"], values, look, IO, observed.rows(table["rows"], scales, written, mine, capped, skip), learned, m.Plugin._whole(a), mark,
-                         profile.get("not_in_menu") or (), {"min_w": lo, "max_w": hi, "step_w": m._tdp_step(), "fps_lower": m._fps_lower(rec.get("target") or 0)},
+    return observed.game(goal, dev["id"], values, look, IO, observed.rows(table["rows"], scales, written, mine, capped, skip, look.get("mirrors")), learned, m.Plugin._whole(a), mark,
+                         profile.get("not_in_menu") or (), limits,
                          observed.learned_here(origins, way(a, rec), learned, dev["id"], mark), m.evidence.version(rec), rec.get("target"))
 
 
@@ -98,6 +132,7 @@ class Watch:
 
     def __init__(self):
         self.seen, self.said, self.wrote, self.on, self.origins, self.failed = None, [], [], True, {}, []
+        self.key, self.kept = None, {}
 
     def __enter__(self):
         self.close, self.learn, self.exit, self.t = m.Plugin._close_session, m.Plugin._learn_from, m.Plugin._look_at_close, 0
@@ -110,17 +145,17 @@ class Watch:
             return rec
 
         async def learn(p, a, rec, gone=None):
-            goal, where = m._rec_goal(rec), m.evidence.context(rec)
-            before = json.loads(json.dumps(m._tune_get(a, goal, rec.get("target"), where)))
             try:
+                goal, where = m._rec_goal(rec), m.evidence.context(rec)
+                before, was = json.loads(json.dumps(m._tune_get(a, goal, rec.get("target"), where))), would(a)
                 await watch.learn(p, a, rec, gone)
+                if watch.said and watch.on:
+                    after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
+                    last["real"] = decided(before, after, last["game"])
+                    last["moves"] = {k: v for k, v in would(a).items() if not m._same_value(v, was.get(k))}
             except Exception as e:
                 watch.failed.append(repr(e))  # (the backend only logs it: it'd look as if it had decided nothing)
                 raise
-            if watch.said and watch.on:
-                after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
-                last["real"] = decided(before, after, last["game"])
-                last["moves"] = {k: v for k, v in (after.get("gfx") or {}).items() if (before.get("gfx") or {}).get(k) != v and k not in last["game"]["fixed"]}
 
         async def exits(p, a):
             n = len(watch.said)
@@ -137,7 +172,16 @@ class Watch:
         m.Plugin._close_session, m.Plugin._learn_from, m.Plugin._look_at_close = self.close, self.learn, self.exit
         assert not self.failed, self.failed
 
+    def turn(self, a):
+        """What's noted is of a game, and a shortcut's id may be another's now: each one's waits apart, when the rest of its data does (_standing)."""
+        key = (a, m._standing(a))
+        if self.key is not None and key != self.key:
+            self.kept[self.key] = self.seen, self.origins
+            self.seen, self.origins = self.kept.pop(key, (None, {}))
+        self.key = key
+
     def look(self, p, a, rec: dict, game: dict | None = None) -> dict:
+        self.turn(a)
         before = tree()
         rec = json.loads(json.dumps(rec))
         held, game = entry(way(a, rec)), game or gather(p, a, rec, self.origins)
@@ -152,17 +196,24 @@ class Watch:
         return r
 
 
+def would(a) -> dict:
+    """{key: value} Optimize would write now for its priority, everything that goes along with it too."""
+    return {f["key"]: f.get("value") for f in ((m._load_profile(a) or {}).get("presets") or {}).get(m._game_goal(a), {}).get("files") or []}
+
+
 def decided(was: dict, now: dict, game: dict) -> dict | None:
     """What today's learning did with a session, by what it changed in tune.json: as learn.decide() says it."""
     if now.get("settled") and not was.get("settled"):
         return {"kind": "settled"}
     moved = {k for k, v in (now.get("gfx") or {}).items() if (was.get("gfx") or {}).get(k) != v}
     if moved:
-        r = next(r for r in game["rows"] if r["key"] in moved)
+        r = next((r for r in game["rows"] if r["key"] in moved), None)
+        if r is None:
+            return {"kind": "gfx", "key": sorted(moved)[0], "steps": None}  # one the watcher has no row for: it's said, and it's another answer than any of its own
         base, to = game["values"][r["key"]], now["gfx"][r["key"]]
         steps = next(n for n in (-1, 1, -2, 2, -3, 3) if m._same_value(m.optimal.shift(r["scale"], base, n), to))
         return {"kind": "gfx", "key": r["key"], "steps": steps}
-    if now.get("watts") != was.get("watts"):
+    if now.get("watts") and now["watts"] != was.get("watts"):  # (one it let go of, that wasn't its own, is no decision)
         return {"kind": "power", "watts": now["watts"]}
     note, fps = (now.get("note") or {}).get("kind"), (now.get("note") or {}).get("fps")
     # (each time it decides something its votes start over, though it's the note that was already there)
@@ -171,12 +222,22 @@ def decided(was: dict, now: dict, game: dict) -> dict | None:
 
 TEXT = "[Video]\nShadowQuality=3\nReflectionQuality=3\nTextureQuality=3\nVSync=1\nScreenWidth=1920\nScreenHeight=1080\nFullscreen=1\n[Audio]\nMusic=7\n"
 S, R, T = B.S, B.R, B.T
+SHORTCUTS, ALL = itertools.count(3111000000), []
 LAUNCHES = itertools.count(5000000)  # each one is another launch
 LEVELS = {"0": "Low", "1": "Medium", "2": "High", "3": "Ultra"}
 
 
+def ready(a, limit=15) -> int:
+    """Optimized for its priority, with its FPS limit and its power limit in force."""
+    r = asyncio.run(m.Plugin().apply_graphics(a, GOAL))
+    assert r["ok"], r
+    fps = m._game_fps(a, GOAL)
+    m._set_last(a, steam={"fps": fps, "watts": limit}, fps_cap=fps)
+    return a
+
+
 def game(values=((S, "3"), (R, "3")), text=TEXT, limit=15, **more) -> int:
-    """A made-up game, optimized for its priority, with its FPS limit and its power limit in force."""
+    """A made-up game with a checked profile and an ini file."""
     a = B.game(text, values, **more)
     f = m.PROFILES_DIR / f"{a}.json"
     d = json.loads(f.read_text())
@@ -184,11 +245,90 @@ def game(values=((S, "3"), (R, "3")), text=TEXT, limit=15, **more) -> int:
         e["options"] = LEVELS
     d["capture"]["keys"] = [S, R, T]
     f.write_text(json.dumps(d))
-    fps = m._game_fps(a, GOAL)
-    r = asyncio.run(m.Plugin().apply_graphics(a, GOAL))
-    assert r["ok"], r
-    m._set_last(a, steam={"fps": fps, "watts": limit}, fps_cap=fps)
+    return ready(a, limit)
+
+
+def settings(a) -> Path:
+    """Its settings file, whichever it is."""
+    return m._expand(m._load_profile(a)["capture"]["file"], a)
+
+
+def bare(files=None, a=None) -> int:
+    """A game just installed, that nobody knows anything of: no profile. files: {path under its user folder: text}."""
+    a = a or next(B._ID)
+    if a < m.STEAM_SHORTCUT_MIN:
+        (m.STEAM / f"steamapps/common/Game{a}").mkdir(parents=True)
+        (m.STEAM / f"steamapps/appmanifest_{a}.acf").write_text(f'"AppState"\n{{\n"appid" "{a}"\n"name" "Game{a}"\n"installdir" "Game{a}"\n"buildid" "1"\n}}\n')
+    user = m.STEAM / f"steamapps/compatdata/{a}/pfx/drive_c/users/steamuser"
+    user.mkdir(parents=True)
+    for rel, text in (files or {}).items():
+        (user / rel).parent.mkdir(parents=True, exist_ok=True)
+        (user / rel).write_text(text)
+    asyncio.run(m.Plugin().set_game_goal(a, GOAL))
     return a
+
+
+def in_json(limit=15) -> int:
+    """A made-up game with a checked profile and a JSON file, with its values as numbers."""
+    a = bare({"Docs/a.json": json.dumps({"video": {"ShadowQuality": 3, "ReflectionQuality": 3, "TextureQuality": 3, "VSync": True}, "display": {"ScreenWidth": 1920, "ScreenHeight": 1080}, "audio": {"music": 7}}, indent=1)})
+    f, keys = "{user}/Docs/a.json", ["video.ShadowQuality", "video.ReflectionQuality"]
+    (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({
+        "appid": a, "name": f"Game{a}", "adapter_verified": True, "capture": {"file": f, "format": "json", "keys": [*keys, "video.TextureQuality"], "method": "manual"},
+        "presets": {GOAL: {"files": [{"file": f, "format": "json", "key": k, "value": 3, "label": k, "options": LEVELS} for k in keys], "tdp_w": 15}}}))
+    return ready(a, limit)
+
+
+SEC, UE_FILE = "/Script/Made.MadeSettings", "AppData/Local/Made/Saved/Config/Windows/GameUserSettings.ini"
+GROUPS = list(m.engines.UE_GROUP_LABEL)
+
+
+def unreal_text(level=3) -> str:
+    """Unreal's file, that says each quality group twice."""
+    return f"[{SEC}]\nbUseVSync=True\nResolutionSizeX=1920\nResolutionSizeY=1080\nOverallScalabilityOption=High\n" + "".join(f"CustomScalabilityGroupSettings[{i}]={level}\n" for i in range(12)) \
+        + "[ScalabilityGroups]\nsg.ResolutionQuality=100\n" + "".join(f"sg.{g}={level}\n" for g in GROUPS)
+
+
+def unreal(level=3, limit=15) -> int:
+    """An Unreal game nobody has a profile of: found by the plugin itself."""
+    a = bare({UE_FILE: unreal_text(level)})
+    assert asyncio.run(m.Plugin().get_game(a))["can_apply_graphics"]
+    return ready(a, limit)
+
+
+def write_shortcuts():
+    """Steam's list of them, as they are now."""
+    b = b"\0shortcuts\0"
+    for i, (n, e) in enumerate(ALL):
+        b += b"\0" + str(i).encode() + b"\0" + b"\x02appid\0" + struct.pack("<I", n)
+        for k, v in (("AppName", f"Made {n}"), ("Exe", f'"{e}"'), ("StartDir", f'"{e.parent}"'), ("LaunchOptions", "")):
+            b += b"\x01" + k.encode() + b"\0" + v.encode() + b"\0"
+        b += b"\x02IsHidden\0" + struct.pack("<I", 0) + b"\0tags\0\x08\x08"
+    f = m.STEAM / "userdata/1/config/shortcuts.vdf"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b + b"\x08\x08")
+
+
+def shortcut(files=None) -> int:
+    """A game that isn't Steam's, added as a shortcut, with its program and its own prefix."""
+    a = next(SHORTCUTS)
+    exe = m.HOME / f"Games/{a}/Made/Made.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"MZ made up")
+    ALL.append((a, exe))
+    write_shortcuts()
+    return bare(files, a)
+
+
+@contextlib.contextmanager
+def at(screen="own", plugged=False):
+    """Where it's played: the console's own screen or another, on battery or on its charger."""
+    was = m._screen_now, m._plugged_now, m._battery
+    m._screen_now, m._plugged_now = lambda: screen, lambda b=None: plugged
+    m._battery = lambda: {"status": "Charging" if plugged else "Discharging", "pct": 80, "power_w": None}
+    try:
+        yield
+    finally:
+        m._screen_now, m._plugged_now, m._battery = was
 
 
 def play(a, share=0.8, gpu=97, p=None, watts=10.0, launch=None, **k):

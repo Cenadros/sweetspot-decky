@@ -35,6 +35,26 @@ With each session that closes it works out what block 06 would offer and conclud
 | A session with no `id` nor whole print (from before), a reload half way, a copy that tells another story | it's no reference: `reference_short` |
 | A session of another console, or of another installation on `generic` | it doesn't count, vote nor move anything. Only its own ones are given to `gains.compare` |
 
+## With nothing to go by of its graphics
+
+It says why, in `no_today` and `no_offer`, and nothing else (`observed.why_blind`, `blind`). The session is counted, and what was measured is in the history as ever. What was going on stays, though its
+time is up: it isn't ended while going back can't be told.
+
+| | |
+|---|---|
+| `no_profile` | nothing's known of it: just installed, or what it writes can't be read |
+| `no_settings_file` | there's a profile, and it doesn't say which file |
+| `format_unknown` | a format that isn't read. No profile there is says one. The backend itself stopped if one did (`_on_start`): seen here, and put right apart |
+| `file_missing` | it isn't where it says |
+| `not_editable` | it's read, and there's nothing its priority would write |
+
+From the session after the plugin finds its settings it's as any other game. The ones from before are no reference.
+
+## Unreal's second place
+
+A group (`sg.*`) and its second place are one change: Optimize moves both, though the table and what's learned only name the group. So what's offered moves both, and what's said of today's learning is what both
+would be left at. With one of them set by the player they don't agree, nobody here knows which one the game goes by, and nothing's offered (`graphics_unknown`); today's learning goes on, and it's told the same.
+
 ## What today's learning had learned
 
 - **What didn't hold and what the menu allows are two things.** A row's `cap` is only what the table says; what was raised once and didn't hold is `limits["no_raise"]`. The plugin mixes both in `cap`
@@ -54,19 +74,24 @@ With each session that closes it works out what block 06 would offer and conclud
 tests, some 220 sessions through the real `_learn_from`: some 190 the same, the rest abstained, **and none was another**. In most of the same ones neither had anything to say; in some 60 both decided the same
 (two thirds watts, one third graphics), and the test counts those by themselves.
 
+**On more games and places** (`tests/test_watching_wide.py`): an ini and a JSON file, Unreal's, with either place set by the player, and a shortcut with its own prefix; on battery, on the charger, on another screen
+and both; at the priority's FPS and at one of the player's. From the first session to the end of what's followed, and in 12 lives that change of place and target half way, **none was another**. In those it abstains more than
+it speaks (131 of 190): what was learned at one place is only an estimate at the next.
+
 It's checked that looking changes nothing: every file of the plugin's data and of the games, before and after each look, and the same sessions with it and without it give the same learning, history,
 file and panel.
 
 ## What it costs
 
-Measured on an Ally X with a made-up game of a few settings: 12 ms to read and put together, 2 ms to look. Connected, it'd be once a session, out of the event loop.
+Measured on an Ally X with made-up games: 11 ms to read and put together with a few settings, 80 to 100 with Unreal's 28, and 1 or 2 to look. Connected, it'd be once a session, out of the event loop.
 
 ## What's missing before connecting it
 
+- **What's noted is of a game, not of an id.** A shortcut's may be another game's one day: what was noted has to be put away and brought back with the rest of its data (`_change_hands`). The bench does it by itself.
 - Where it'd be kept, and for how long (INTEGRATION, "Where it's kept"). Here it only goes out as JSON and comes back.
-- What reads in the bench (`gather`) would have to be the plugin's. It only reads, but some of `main.py`'s readers save something the first time (a game's original values); in the bench they already had.
-- **Today's learning saying where each thing was learned.** Without it, a console that had learned something before watching gets nothing said of it: most of the ones there are now. It'd need to be written
-  as it's learned, on known consoles too.
-- Only ini files, on battery, on the console's own screen and at each priority's own target have been through the bench. JSON, registry and Unreal's double settings have their tests in
-  `prints.py`, and not here.
+- What reads in the bench (`gather`) would have to be the plugin's. **Asking for a game's profile isn't only reading**: the
+  first time, `main.py` keeps its original values (`_baseline`). The bench works them out without keeping them (`only_reading`); connected, it'd need a way that doesn't write.
+- **Today's learning saying where each thing was learned** ([ORIGIN](ORIGIN.md), a design). Without it, a console that had learned something before watching gets nothing said of it: most of the ones there are now. What was learned before stays
+  unknown: it isn't given an origin.
+- The registry, the rest of the formats, Power Control and an Auto-TDP haven't been through the bench.
 - Real sessions: only with express permission and the player there (step 5).
