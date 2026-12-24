@@ -1,0 +1,236 @@
+"""Whose each learned value is (origin.py), and of which session each vote and each look is (support.py), as they'd be kept: the real notes of real learning, put in tune.json where they go, on
+made-up games. None of it leaves the plugin (outward.py, docs/design/b06/EXITS.md), what's kept has it whole, and it's learned the same. A game's own settings called origin and support stay.
+Usage: python3 tests/test_notes_out.py"""
+import itertools
+import json
+import re
+import sys
+import types
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_session_ids as B  # noqa: E402
+import test_support_real as X  # noqa: E402
+import watch_bench as W  # noqa: E402
+from test_origin_real import SHORT, SPARE, STEADY, entries, game, go, optimize, pair, retune, updated  # noqa: E402
+from test_outward import Out  # noqa: E402
+from watch_bench import GOAL, R, S, m, plain  # noqa: E402
+
+from advisor import identity, outward, support  # noqa: E402
+
+TESTS = []
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def eq(a, b, msg=""):
+    assert a == b, f"{msg}: {a!r} != {b!r}"
+
+
+def notes_of(o, a) -> dict:
+    """{way of playing: (whose its values are and what's kept to go back to, by the origins' bench; whose its votes and looks are, by the module)}."""
+    mine = lambda d: {k[2]: v for k, v in d.items() if k[0] == str(a)}  # noqa: E731
+    values, sessions = mine(o.notes), mine(o.backing)
+    return {way: (values.get(way) or {}, sessions.get(way) or {}) for way in {*values, *sessions}}
+
+
+def with_notes(e: dict, values: dict, sessions: dict) -> dict:
+    """An entry as it'd be kept: each thing in its place."""
+    e = {**e, **({"origin": values["origin"]} if values.get("origin") else {}), **({support.KEY: sessions} if sessions else {})}
+    if e.get("check"):
+        back = ((values.get("check") or {}).get("was") or {}).get("origin")
+        e["check"] = {**e["check"], **({"origin": back} if back else {}), support.KEY: {k: v for k, v in sessions.items() if k != "votes"}}
+    if e.get("unspent") and values.get("unspent"):
+        e["unspent"] = {**e["unspent"], "was": {**(e["unspent"].get("was") or {}), **({"origin": values["unspent"]["origin"]} if values["unspent"].get("origin") else {}), support.KEY: sessions}}
+    return e
+
+
+def secrets(x) -> set:
+    """Every name and seal there is in some notes."""
+    if isinstance(x, dict):
+        return {x["sid"], x["of"]} if {"sid", "of"} <= set(x) else set().union(*map(secrets, x.values()), set())
+    return set().union(*map(secrets, x), set()) if isinstance(x, (list, tuple)) else set()
+
+
+def places(e: dict) -> set:
+    """Where an entry has any."""
+    un = e.get("unspent") or {}
+    return {f"{n}.{k}" for n, x in (("entry", e), ("check", e.get("check") or {}), ("was", un.get("was") or {})) for k in outward.INTERNAL if x.get(k)}
+
+
+def names(a) -> set:
+    return {str(x) for r in B.rows(a) for x in (r["id"]["sid"], r["id"]["launch"], r["id"].get("install")) if x}
+
+
+def asked(a) -> list:
+    """What the panel, the game's page and the list are told."""
+    p = m.Plugin()
+    return [B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), B.run(p.game_status(a)), B.run(p.get_sessions(a, GOAL, 60)), B.run(p.energy_evidence(a, GOAL, 60)), [x for x in B.run(p.list_games()) if x["appid"] == a]]
+
+
+def life(a, seq, keep: bool, extra=()):
+    """Sessions of a game, with the notes kept in the file as each one ends or, not keeping them, beside it. → (all that came out, what's kept, where there were notes, their names and seals)"""
+    where, known = set(), set()
+    with X.Watched() as o:
+        for x in seq:
+            with Out() as out:
+                updated(a) if x == "update" else go(a, x)
+                if not entries(a):
+                    continue
+                every = notes_of(o, a)
+                known |= secrets([list(every.values())])
+                if keep:
+                    retune(a, lambda g: [g.update({k: with_notes(e, *every.get(k, ({}, {})))}) for k, e in list(g.items())])
+                    kept = m.TUNE_FILE.read_text()
+                    said = asked(a)
+                    eq(m.TUNE_FILE.read_text(), kept, "asking doesn't touch what's kept")
+                    where |= set().union(*(places(e) for e in entries(a).values()))
+                else:
+                    said = asked(a)
+                said.append(B.run(m.Plugin().game_state(a, {})))  # (this one notes that what was new is applied, as ever)
+                out.clean(known | names(a) | set(extra), said)
+                yield_ = [said, [json.loads(e[3]) if e[1] == "notice" else e[1] for e in out.events], [re.sub(rf"{a}|\d{{8}}-\d{{6}}-\d\d|\d{{4}}-\d\d-\d\d \d\d:\d\d", "", x) for x in out.lines]]
+            life.told.append(plain(yield_, a, (*W.VARIES, "detected_at")))
+    return where, known
+
+
+KINDS = {"ini": game, "json": W.in_json, "unreal": W.unreal, "two under one name": pair}
+SEQ = (SHORT, SHORT, "optimize", "update", SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SPARE, SPARE, SHORT, "optimize", SPARE, SPARE, STEADY, STEADY, STEADY)
+
+
+@test
+def none_of_it_leaves():
+    """After each session, with that session's own notes in the file: every answer, event and line of the log. And all of it's just what it is with nothing kept, and so is what's learned."""
+    every = set()
+    for name, make in KINDS.items():
+        told, left = [], []
+        for keep in (False, True):
+            a, B.CLOCK, life.told = make(), itertools.count(1), []  # (both end at the same minutes)
+            where, known = life(a, SEQ, keep)
+            assert known, "there were notes"
+            told.append(life.told)
+            sessions = [x[0][3] for x in life.told]
+            assert len({r["build"] for r in B.rows(a)}) == 2 and all(x["history"] and x["sids"] for x in sessions), "the sessions' call is asked each time, also once the game's been updated"
+            left.append(plain([{k: outward.tune(e) for k, e in entries(a).items()}, W.settings(a).read_text()], a))
+            if keep:
+                every |= where
+                assert any(places(e) for e in entries(a).values()), f"{name}: they're where they were put"
+        eq(left[0], left[1], name)
+        eq(told[0], told[1], name)
+    # (what there was before an offer has no votes of its own: a_games_own_settings_stay puts them there too)
+    eq(every, {"entry.origin", "entry.support", "check.origin", "check.support", "was.origin"}, "there were some in every place they go")
+
+
+@test
+def nor_in_the_notice_of_a_drop():
+    """A drop after an update is told, with the notes of that very entry in the file: what it says is what it says without them."""
+    told = []
+    for keep in (False, True):
+        a, B.CLOCK, life.told = game(), itertools.count(1), []
+        where, known = life(a, (STEADY, STEADY, "update", SHORT, SHORT), keep)
+        assert known and (not keep or {"entry.support"} <= where), where
+        told.append([x[0][3]["regress"] for x in life.told])
+    eq(told[0], told[1])
+    eq([x and (x["fps_before"], x["fps_after"], x["build"]) for x in told[1][-2:]], [(60.0, 48.0, "2")] * 2)
+    eq(set(told[1][-1]), {"preset", "goal", "target", "fps_before", "fps_after", "w_before", "w_after", "build"})
+
+
+@test
+def nor_on_a_console_nobody_knows():
+    """There the notes are sealed with this installation's mark, and each session with it too."""
+    B.forget()
+    try:
+        with B.Unknown():
+            a = game()
+            go(a, SHORT)
+            mark = m.INSTALL_MARK.read_text().strip()
+            assert identity.is_mark(mark)
+            life.told = []
+            where, known = life(a, SEQ[:11], True, extra=(mark,))
+            assert known and "entry.origin" in where and "entry.support" in where, where
+            assert mark not in m.TUNE_FILE.read_text(), "nor is the mark in what's kept"
+    finally:
+        B.forget()
+
+
+@test
+def a_games_own_settings_stay():
+    """Settings called origin and support, that go by one name in the game's menu: learned, in mirrors, raised, being checked and in what there was. With real notes next to them, they're shown, written and kept through
+    more sessions as any other, and it's only the notes that go."""
+    b = game()  # (the notes of a real life)
+    with X.Watched() as o:
+        go(b, SPARE, SPARE, "optimize", SPARE, SPARE)
+        values, sessions = notes_of(o, b)[next(iter(entries(b)))]
+        go(b, "optimize", STEADY)
+        sessions = {**sessions, **notes_of(o, b)[next(iter(entries(b)))][1]}
+    assert values.get("origin") and values.get("unspent") and secrets(sessions), (values, sessions)
+    a = W.bare({"Docs/a.cfg": "origin 0\nsupport 0\nother 3\nScreenWidth 1920\nScreenHeight 1080\n"})
+    f = "{user}/Docs/a.cfg"
+    files = [{"file": f, "format": "kv", "key": k, "value": "0", "label": "Same", "options": W.LEVELS} for k in ("origin", "support")]
+    (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": f"Game{a}", "adapter_verified": True, "capture": {"file": f, "format": "kv", "keys": ["origin", "support", "other", "ScreenWidth", "ScreenHeight"]},
+                                                          "presets": {GOAL: {"files": files, "tdp_w": 15}}}))
+    W.ready(a)
+    way = m._tune_key(GOAL, m._game_fps(a, GOAL), m._tune_ctx(a, GOAL))
+    e = {"gfx": {"origin": "1", "support": "2"}, "mirrors": {"support": ["origin"], "origin": ["support"]}, "raised": ["support", "origin"], "no_raise": ["origin"], "new": ["support"], "dir": "up", "place": ["rog_ally_x", "own", [1920, 1080]], "build": "1",
+         "check": {"key": "support", "also": ["origin"], "before": "0", "after": [48], "base": 40.0, "target": 60, "limit": 15}, "unspent": {"as": ["1", GOAL, 60], "was": {"gfx": {"support": "0", "origin": "0"}, "raised": ["origin"], "mirrors": {"support": ["origin"]}}}}
+    full = with_notes(e, {**values, "check": {"was": {"origin": values["origin"]}}}, sessions)
+    full["check"][support.KEY] = sessions  # (this life left only votes: here too, so that there are some in every place)
+    eq([len(places(full)), outward.tune(full)], [6, e])
+    retune(a, lambda g: g.update({way: full}))
+    known = secrets(full)
+    with Out() as out:
+        said = asked(a)
+        eq(said[0]["tune"][GOAL], e, "the panel has every one of its settings")
+        eq({x["key"]: x["value"] for x in said[0]["profile"]["presets"][GOAL]["files"]}, {"origin": "1", "support": "2"})
+        optimize(a)
+        eq(W.settings(a).read_text().split("Screen")[0], "origin 1\nsupport 2\nother 3\n")
+        go(a, STEADY, STEADY, STEADY)
+        said += asked(a)
+        out.clean(known | names(a), said)
+    kept, shown = entries(a)[way], B.run(m.Plugin().get_game(a, True))["tune"][GOAL]
+    eq([shown[k] for k in ("gfx", "mirrors", "raised", "no_raise")], [e[k] for k in ("gfx", "mirrors", "raised", "no_raise")])
+    assert {"origin", support.KEY} <= set(kept) and secrets(kept), "and the notes are still in the file"
+
+
+@test
+def it_would_be_told():
+    """A way out that doesn't go through it, or one that forgets a place, isn't taken for good. (One that goes by the name is told by a_games_own_settings_stay.)"""
+    real = outward.tune
+    broken = {"nothing taken out": lambda e: json.loads(json.dumps(e)), "not in the check": lambda e: {**real(e), **({"check": e["check"]} if "check" in e else {})}, "not in what there was": lambda e: {**real(e), **({"unspent": e["unspent"]} if "unspent" in e else {})},
+              "only one of them": lambda e: {**real(e), **({support.KEY: e[support.KEY]} if support.KEY in e else {})}}
+    for name, f in broken.items():
+        a = game()
+        m.outward = types.SimpleNamespace(tune=f)  # (main.py's: what's looked at beside goes on by the real one)
+        life.told = []
+        try:
+            life(a, SEQ, True)
+        except AssertionError as e:
+            assert "an answer" in str(e), (name, e)
+        else:
+            raise RuntimeError(f"it wasn't told: {name}")
+        finally:
+            m.outward = outward
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            tb, at = e.__traceback__, []
+            while tb:
+                if tb.tb_frame.f_code.co_filename == __file__:
+                    at.append(tb.tb_lineno)
+                tb = tb.tb_next
+            print("FAIL ", f.__name__, at[1:], type(e).__name__, str(e)[:900])
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()
