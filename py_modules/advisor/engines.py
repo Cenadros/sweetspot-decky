@@ -191,7 +191,15 @@ def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bo
     return d
 
 
+def looks_unreal(file: str, text: str) -> bool:
+    """Unreal's settings file for another platform than Windows: right in that platform's folder, and with a section of Unreal's and a setting of its own in it. Neither is enough by itself: a file may have the name, or
+    be an old copy somewhere else."""
+    return bool(re.search(r"/Saved/Config/(?:WinGDK|Linux(?:NoEditor|Client)?)/GameUserSettings\.ini$", file)
+                and re.search(r"^\[(?:ScalabilityGroups|/Script/[^\]\n]+)\][ \t]*\r?$", text, re.M)
+                and re.search(r"^(?:sg\.\w+Quality|ResolutionSize[XY]|FullscreenMode|FrameRateLimit|bUseVSync)[ \t]*=", text, re.M))
+
+
 def is_unreal(spec) -> bool:
     return bool(spec) and spec.get("format") == "ini" and (
-        spec.get("engine") == "Unreal Engine" or re.search(r"/Saved/Config/(?:.*/)?GameUserSettings\.ini$",
+        spec.get("engine") == "Unreal Engine" or re.search(r"/Saved/Config/Windows[^/]*/GameUserSettings\.ini$",
                                                            spec.get("file", "")))

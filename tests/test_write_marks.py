@@ -326,6 +326,38 @@ def nor_what_an_unreal_game_has():
             eq([m._load_profile(a)["presets"][GOAL]["engine_auto"], run(plugin().apply_graphics(a, GOAL))["ok"]], ["Unreal Engine", True], folder)
             now = m._expand(cap["file"], a).read_text()
             eq([x in now for x in ("CustomScalabilityGroupSettings[0]", "OverallScalabilityOption", "ResolutionScaling", "bIsVSyncEnabled")], [there, there, False, False], f"{folder} {there}")
+            eq(["sg.ShadowQuality=" in now, now != text, len(m._stamps(a))], [True, True, 1], f"{folder}: written, with its copy")
+            before = now
+            B.LAUNCH[a] = a
+            m._expand(cap["file"], a).write_text(text)
+            run(queued(plugin(), a))
+            eq(m._expand(cap["file"], a).read_text(), before, f"{folder}: queued")
+            eq(panel(a)["can_apply_graphics"], True)
+
+
+@test
+def nor_a_file_only_named_like_unreal_s():
+    """GameUserSettings.ini somewhere under Saved/Config, or in a platform's own folder, with nothing of Unreal in it: it isn't Unreal's for its name. Whatever the profile says."""
+    import watch_bench as W
+    texts = {"nothing of it": ("[Preferences]\nLanguage=es\n", ["Preferences/Language"]), "only a section": ("[/Script/Made.Notes]\nLanguage=es\n", ["/Script/Made.Notes/Language"]), "only its words": ("[Preferences]\nLanguage=es\nNote=ScalabilityGroups /Script/Engine\n", ["Preferences/Language"])}
+    places = [("Other/Preferences", x) for x in texts] + [("Archive/OldGame", x) for x in texts] + [(f, x) for f in ("WinGDK", "LinuxNoEditor", "Linux", "Other") for x in texts]
+    places += [(f, None) for f in ("Other/Preferences", "Archive/OldGame", "Archive/WinGDK", "WinGDK/Old", "Other", "")]  # an old copy of a real one isn't in its place either
+    for folder, what in places:
+        for claims in ({}, {"engine": "Unreal Engine"}):
+            for user in (False, True):
+                text, keys = texts[what] if what else (W.unreal_text(), ["Preferences/Language"])
+                name = "/".join(x for x in ("AppData/Local/Made/Saved/Config", folder, "GameUserSettings.ini") if x)
+                a = W.bare({name: text})
+                to = m.USER_PROFILES_DIR if user else m.PROFILES_DIR
+                to.mkdir(parents=True, exist_ok=True)
+                (to / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "capture": {"file": "{user}/" + name, "format": "ini", "keys": keys, **claims}, "presets": {}}))
+                f, B.LAUNCH[a] = m._expand("{user}/" + name, a), a
+                ERRORS.clear()
+                g, said = panel(a), f"{folder} {what} {claims} {user}"
+                eq([g["can_apply_graphics"], bool(g["eval"]["caps"]["graphics"]["writable"]), g["proposals"]], [False, False, {}], f"{said}: the panel")
+                r = run(plugin().apply_graphics(a, GOAL))
+                run(queued(plugin(), a))
+                eq([r["ok"], f.read_bytes(), (m.BACKUP_DIR / str(a)).exists(), ERRORS], [False, text.encode(), False, []], f"{said}: {r}")
 
 
 @test

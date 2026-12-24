@@ -1708,6 +1708,12 @@ def _its_own_word(data: dict, disc: dict | None) -> None:
             ours = disc if isinstance(disc, dict) and all(disc.get(k) == cap.get(k) for k in ("file", "format")) else {}
             cap = data["capture"] = {k: v for k, v in cap.items() if k not in ("observed", "engine") and not (k == "method" and v in ("aprendizaje", "manual"))}
             cap.update({k: ours[k] for k in ("method", "observed", "engine") if ours.get(k)})
+            if cap.get("format") == "ini" and not engines.is_unreal(cap) and isinstance(cap.get("file"), str):
+                try:  # (for a proposal on it, say, once what was found is forgotten: the file itself tells)
+                    if engines.looks_unreal(cap["file"], _read_raw(_expand(cap["file"], int(data["appid"])))):
+                        cap["engine"] = "Unreal Engine"
+                except (OSError, ValueError, KeyError):
+                    pass
     for pr in presets.values() if isinstance(presets, dict) else ():
         if isinstance(pr, dict):
             for k in _WORKED_OUT:
