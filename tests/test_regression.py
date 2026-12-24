@@ -119,6 +119,7 @@ def when_it_isnt_known_it_abstains():
     unknown = {"the resolution": where(size=None), "the screen": where(screen=None), "the console": where(device=None), "whether it was plugged in": {"plugged": None}, "the limit, waiting": {"power": {"source": "steam", "limit": None, "pending": True}},
                "the FPS limit, waiting": {"fps_limit": {"value": None, "source": "pending"}}, "Auto-TDP": {"power": {"source": "panel", "limit": 15, "auto": True}}, "frame generation": {"fg": "ambiguous"},
                "its graphics": {"gfx": {"state": "unknown"}}, "nor its graphics": {"gfx": None}, "Power Control's limit": {"power": {"source": "panel", "limit": None, "auto": False}}, "the power in force": {"power": {"source": "steam", "limit": None, "pending": False}},
+               "any power at all": {"power": None},
                "which version it was": {"version": "9"}}
     for name, c in unknown.items():
         for rows in ([ses(), then(**c)], [ses(**c), then()], [ses(**c), then(**c)]):
@@ -170,8 +171,8 @@ def a_damaged_one_takes_nothing_else_with_it():
     """Anything at all in any one place of one session: the call answers, with all the rest of the history as it was, and a damaged session isn't compared."""
     good = [ses(), ses(at="2026-01-02 12:00"), then()]
     clean = {x["at"]: x for x in asked(good)["history"]}
-    r = {**good[1], "fps": 30.0, "low": 25.0, "id": {"sid": "s", "launch": "l", "part": 1, "doubt": None}, "perf": {"state": "met", "fps": 60, "low": 57, "stable": True}, "varied": ["watts"], "lost": ["screen"], "mixed": False, "trial": {"id": "t", "scene": "s"}}
-    n = 0
+    r = {**good[1], "fps": 30.0, "low": 25.0, "id": {"sid": "s", "launch": "l", "part": 1, "doubt": None}, "perf": {"state": "met", "fps": 60, "low": 57, "stable": True}, "varied": [], "lost": [], "mixed": False, "trial": {"id": "t", "scene": "s"}}
+    n = seen = 0
     for at in paths(r):
         for v in JUNK:
             bad = copy.deepcopy(r)
@@ -187,11 +188,18 @@ def a_damaged_one_takes_nothing_else_with_it():
             for g in (good[0], good[2]):
                 eq(there[g["at"]], clean[g["at"]], f"{at} {v!r}")
             assert len(out["history"]) == 3 or at in ((), ("at",)), (at, v)
-            # (its 30 FPS would hide the drop, or make another: it's never one of those compared. One of another version, or of nobody knows which, changes which are the last two)
-            eq(out["regress"], None if at == () or at == ("build",) and v not in (None, "") or at == ("at",) and not isinstance(v, str) else DROP, f"{at} {v!r}")
+            # as it is, its 30 FPS hide the drop: with something damaged it's never one of those compared, and there's the drop. One of another version, or of nobody knows which, changes which are the last two
+            other = at == () or at == ("build",) and v not in (None, "") or at == ("at",) and not isinstance(v, str)
+            damaged = not other and at[0] != "perf" and E.legible(bad) != bad
+            if other or damaged:
+                eq(out["regress"], None if other else DROP, f"{at} {v!r}")
+            else:  # (still one of them, of fewer minutes or other figures: or the drop's hidden, or it's told from the good one after)
+                assert out["regress"] is None or (out["regress"]["fps_after"], out["regress"]["build"]) == (48.0, "2"), (at, v, out["regress"])
+            seen += damaged
             eq([x["perf"]["state"] in ("met", "below", "unstable", "reached", "unknown") for x in out["history"]], [True] * len(out["history"]))
             n += 1
-    assert n > 400
+    assert n > 400 and seen > 200, (n, seen)
+    eq(asked([good[0], r, good[2]])["regress"], None, "as it was, it counted")
     # damaged in what it's compared by: it isn't, though it says what the others do in all the rest
     for at, v in ((("ctx0", "where", "size"), [1920]), (("ctx0", "where", "size"), "1920x1080"), (("ctx0", "where", "size"), [1920, [1080]]), (("ctx0", "where"), "x"), (("ctx0",), "x"), (("ctx0", "gfx", "print"), ["g1"]), (("ctx0", "power", "limit"), "15"),
                   (("ctx0", "fps_limit"), []), (("ctx0", "goal"), [GOAL]), (("goal",), [GOAL]), (("fps",), "48"), (("min",), "15"), (("target",), "60")):
@@ -218,6 +226,11 @@ def damage_makes_nothing_better():
     for name, k in {"a trial": {"trial": "x"}, "whose trial": {"trial": {"id": ["t"]}}, "which of it": {"trial": {"id": "t", "n": []}}, "what changed": {"varied": "watts"}, "with a word that says it didn't": {"varied": "watts", "mixed": False}, "what was lost": {"lost": 3},
                     "whether it changed": {"mixed": "no"}, "warm-up": {"warm": "no"}}.items():
         assert state(pair_(**k)) != "verified", (name, state(pair_(**k)))
+    # few readings that can't be counted aren't enough, and a verdict that can't be read isn't a good one
+    h = [asked([{**ses(), "fps_n": n}])["history"][0]["ev"]["fps"]["ok"] for n in (2, "x", 11)]
+    eq(h, [False, False, True])
+    for bad in ("x", {"state": "x"}, {"state": 3}, {}):
+        eq(asked([{**ses(), "perf": bad}])["history"][0]["perf"]["state"], "reached" if bad == {} else "unknown", repr(bad))
     # frame generation that can't be read isn't none
     x = ses()
     x["ctx0"]["fg"] = x["ctx1"]["fg"] = ["on"]

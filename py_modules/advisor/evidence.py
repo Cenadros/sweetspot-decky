@@ -417,6 +417,7 @@ _PLACES = {(): {**dict.fromkeys(("preset", "goal", "opt", "build", "v0", "tool",
            ("ctx", "fps_limit"): {"value": "number", "source": "word"}, ("ctx", "power"): {"source": "word", "limit": "number", "auto": "yes", "pending": "yes"},
            ("ctx", "gfx"): {"state": "word", "print": "word", "at_goal": "yes"}, ("ctx", "where"): {"device": "word", "screen": "word", "size": "size"},
            ("perf",): {"state": "word", "fps": "number", "low": "number", "stable": "yes", "reasons": "names"}, ("trial",): {"id": "word", "scene": "word", "confirmed": "yes", "n": "number"}}
+_NO_VERDICT = {"state": "unknown", "reasons": []}  # (without one at all, it'd be judged by its median alone)
 _DOUBT = ("varied", "lost", "trial", "id", "n")  # without these nobody can say that it was one same thing from its start to its end, nor whose it is
 
 
@@ -430,7 +431,7 @@ def legible(rec) -> dict | None:
         for k, v in x.items():
             kind = _PLACES[at].get(k)
             if v is not None and kind and not _of(kind, v) and not (at == ("ctx", "power") and k == "limit" and v == "moved"):  # (a trial says that its limit moved)
-                out[k] = True if kind == "yes" and not at else "ambiguous" if k == "fg" else None
+                out[k] = True if kind == "yes" and not at else "ambiguous" if k == "fg" else 0 if k == "fps_n" else dict(_NO_VERDICT) if k == "perf" else None
                 if not at and k in _DOUBT[:3] or at == ("trial",) and k in _DOUBT[3:]:
                     doubt.append(k)
                 if at == () and k == "target" and "goal" not in x:
@@ -438,7 +439,7 @@ def legible(rec) -> dict | None:
                 continue
             inside = (*at, "ctx" if k in ("ctx0", "ctx1") else k)
             out[k] = read(v, inside) if kind == "part" and v and inside in _PLACES else v
-        return {} if at == ("perf",) and out.get("state") not in performance.STATES else out
+        return dict(_NO_VERDICT) if at == ("perf",) and out.get("state") not in performance.STATES else out
     if not isinstance(rec, dict) or not isinstance(rec.get("at"), str):
         return None
     out = read(rec, ())
@@ -469,7 +470,7 @@ def regression_key(rec: dict):
             or (pw.get("source") == "panel" and pw.get("auto") is None):
         return None
     power = _power_seen(rec)
-    if power is None or "gfx" in c0 and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
+    if power is None or power[0] is None or "gfx" in c0 and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
         return None
     at = ("before",)  # (from before it was noted where)
     if c0.get("where") is not None or c1.get("where") is not None:

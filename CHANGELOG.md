@@ -131,7 +131,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - The graphics table shows every value of a setting the game keeps in several places when they aren't the same, instead of only
   the first one.
 - The notice that a game's FPS dropped after an update only compares sessions played alike: same console, screen, resolution, graphics and power
-  limit. If any of them isn't known, there's no notice.
+  limit. In sessions recorded from now on, if any of them isn't known there's no notice.
 - A settings file with a number too big to be one (`1e999`, `inf`) no longer stops SweetSpot from reading that game's
   graphics: it's taken for a value it doesn't know.
 - A game whose settings are in a format this version doesn't know (from another version, or a profile made by hand) no longer
@@ -264,7 +264,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - La tabla de gráficos enseña todos los valores de un ajuste que el juego guarda en varios sitios cuando no son iguales, en lugar
   de solo el primero.
 - El aviso de que los FPS de un juego bajaron tras una actualización solo compara sesiones jugadas igual: misma consola, pantalla, resolución,
-  gráficos y límite de potencia. Si alguno no se conoce, no hay aviso.
+  gráficos y límite de potencia. En las sesiones que se graben a partir de ahora, si alguno no se conoce no hay aviso.
 - Un archivo de ajustes con un número demasiado grande para serlo (`1e999`, `inf`) ya no impide a SweetSpot leer los
   gráficos de ese juego: lo toma por un valor que no conoce.
 - Un juego con los ajustes en un formato que esta versión no conoce (de otra versión, o de un perfil hecho a mano) ya no deja de
