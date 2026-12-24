@@ -197,7 +197,7 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
             return None
         x = experiment.applied(x, now, game.get("mark"))
     if any(game["values"].get(k) is None for k in x["exp"]["keys"]):
-        return experiment.tick(x, now)  # the file can't be read, or doesn't say it: nobody knows that it was changed
+        return x  # the file can't be read, or doesn't say it: nobody knows that it was changed, nor could going back be told if its time were up (it's counted at the next one that can)
     moved = [k for k in x["exp"]["keys"] if not optimal.alike(game["values"].get(k), x["exp"]["to"])]
     if moved:
         return experiment.edited(x, moved)

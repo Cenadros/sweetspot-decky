@@ -72,6 +72,13 @@ def with_nothing_to_go_by_it_says_so_and_the_session_is_kept():
         g = gather(B.plugin(), a, {})
         eq([g["blind"], g["values"], g["rows"], g["whole"]], [why, {}, [], None], name)
         eq(tree(), before, f"{name}: looking writes nothing, not even the first time")
+        if why == "not_editable":  # its original values were kept, and then its profile named one more setting
+            m._load_profile(a)
+            d = json.loads((m.PROFILES_DIR / f"{a}.json").read_text())
+            d["capture"]["keys"].append(W.T)
+            (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps(d))
+            before = tree()
+            eq([gather(B.plugin(), a, {})["blind"], tree() == before], [why, True], "nor writes them again")
         if why == "format_unknown":
             continue  # (no profile there is says so: the backend itself stops as such a game opens, WATCHING.md)
         with Watch() as w:
@@ -233,8 +240,50 @@ def a_shortcut_is_told_by_its_program():
         eq(last(w)["following"], "offered")
         # its program is another one now: another version, and it starts over in both
         next(e for n, e in W.ALL if n == a).write_bytes(b"MZ made up, and updated")
+        ready(a)
         play(a)
+        eq([last(w)["concluded"]["why"], [o["do"] for o in last(w)["concluded"]["offers"]]], ["another_version", ["back", "mine"]], "the change was put in the file with the new one: it's told, and nothing's compared")
         eq(["other" in map(how, w.said), w.wrote], [False, []])
+    a = found(W.shortcut({UE_FILE: W.unreal_text()}))
+    ready(a)
+    with Watch() as w:
+        for _ in range(2):
+            play(a)
+        ready(a)
+        play(a)
+        eq(last(w)["following"], "applied")
+        next(e for n, e in W.ALL if n == a).write_bytes(b"MZ made up, and updated")
+        play(a)
+        eq([last(w)["concluded"]["why"], [o["do"] for o in last(w)["concluded"]["offers"]], "other" in map(how, w.said), w.wrote], ["another_version", ["back", "mine"], False, []])
+
+
+@test
+def a_shortcut_that_opens_another_game():
+    """Its id is another game's now: what was noted of the first one waits for it, and says nothing of the second."""
+    a = found(W.shortcut({UE_FILE: W.unreal_text()}))
+    ready(a)
+    with Watch() as w:
+        for _ in range(2):
+            play(a)
+        ready(a)
+        play(a)
+        was, origins = saved(w.seen), saved(w.origins)
+        eq([was["following"]["state"], bool(origins)], ["applied", True])
+        i, first = next((i, e) for i, (n, e) in enumerate(W.ALL) if n == a)
+        second = first.parent.parent / "Another/Another.exe"
+        second.parent.mkdir()
+        second.write_bytes(b"MZ another game")
+        try:
+            W.ALL[i] = (a, second)
+            W.write_shortcuts()
+            play(a)
+            eq([last(w)["following"], last(w)["concluded"], last(w)["today"], w.seen["following"], w.origins], [None, None, None, None, {}])
+            eq(len(w.seen["known"]), 1, "it starts from nothing")
+        finally:
+            W.ALL[i] = (a, first)
+            W.write_shortcuts()
+        play(a)
+        eq([w.seen["following"]["seal"], len(w.seen["known"]), w.wrote], [was["following"]["seal"], len(was["known"]) + 1, []], "and the first one's is where it was")
 
 
 @test
@@ -266,6 +315,57 @@ def the_file_goes_and_comes_back():
             f.write_bytes(text)
             play(a)
             eq(last(w)["following"], "offered", make.__name__)
+
+
+@test
+def going_back_isnt_lost_for_a_file_that_isnt_there():
+    """Its time was up, and that very day the file couldn't be read: it isn't ended blind, with nothing to offer. It's told when it can be."""
+    for shut in (lambda f: f.unlink(), lambda f: f.write_text("{not what it was")):
+        a = W.in_json()
+        with Watch() as w:
+            for _ in range(2):
+                play(a)
+            ready(a)
+            play(a)
+            f = W.settings(a)
+            text = f.read_bytes()
+            w.t += 20 * 24 * 3600
+            play(a, during=lambda _s: shut(f))
+            eq([last(w)["following"], last(w)["concluded"]], ["applied", None])
+            f.write_bytes(text)
+            play(a)
+            eq([last(w)["concluded"]["why"], [o["do"] for o in last(w)["concluded"]["offers"]], w.wrote], ["idle", ["back", "mine"], []])
+
+
+@test
+def the_bench_would_tell():
+    """One setting the plugin moves and the watcher doesn't know of isn't taken for agreeing, nor an error in the bench for nothing."""
+    a, real = W.game(limit=30), observed.rows
+    observed.rows = lambda *x, **k: []
+    try:
+        with Watch() as w:
+            for _ in range(2):
+                play(a)
+        eq([w.said[-1]["real"]["key"], how(w.said[-1])], [S, "other"])
+    finally:
+        observed.rows = real
+    a, real = W.game(), W.would
+    n = []
+
+    def breaks(x):
+        n.append(1)
+        if len(n) == 2:
+            raise KeyError("made up")
+        return real(x)
+    W.would = breaks
+    try:
+        with Watch() as w:
+            play(a)
+        raise AssertionError("it wasn't told")
+    except AssertionError as e:
+        assert "made up" in str(e), e
+    finally:
+        W.would = real
 
 
 @test

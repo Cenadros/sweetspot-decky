@@ -10,8 +10,11 @@ older version, has this console's place after one session. An estimate (`inherit
 
 ## Where it'd be noted
 
-**In one place: `_update_tune`**, that every change of what's learned goes through. It already has the entry as it was (`est`) and as it's left (`gt`), and writes it. What's different between them was
-decided by this session; what's the same keeps the origin it had, or none.
+**In one place: `_update_tune`**, that every change in what an entry says goes through. It already has the entry as it was (`est`) and as it's left (`gt`), and writes it. What's the same keeps the origin it had, or
+none. What's different was decided by this session **only in `step()` and `_check_session`**: being different isn't enough (`_withdraw_spend`, below), so whoever changes it has to say which values it learned.
+
+`_change_hands` (`custody.put_away`, `bring_back`) doesn't go through it: it moves whole entries as a shortcut's id becomes another game's, and back. The origins go inside, untouched; as they're signed for the
+game, one that ended up in another's says nothing.
 
 | Who changes it, through `_update_tune` | What it changes | Its origin |
 |---|---|---|
@@ -19,8 +22,12 @@ decided by this session; what's the same keeps the origin it had, or none.
 | The same: a step in the watts | `watts`, `lowered` (what's added), `floor`, `spent` | the session, for each value |
 | `_check_session`: lowering didn't help | `gfx[key]` (back to what it was), `cpu_limited` | the session for `cpu_limited`; `gfx[key]` goes back to the origin its value had before, that `check` has to keep |
 | `_withdraw_spend`, from `_reconsider` | puts back `unspent["was"]` | the ones they had: `was` has to keep them next to the values |
+| `_withdraw_spend`, with an offer from before `unspent` was noted | sets `watts` to the limit it was being played at, or takes keys out of `gfx` and `raised` | **none** for that `watts`: it's what there was, and nobody learned it. What's taken out takes its origin along |
 | Applying it or opening the panel (`gt.pop("new")`) | nothing that's learned | as they were |
 | An update of the game, in `step()` | forgets `floor`, `no_raise`, `cpu_limited` | they go with them |
+
+`checked`, `settled` and `settled_as` are conclusions, not values, and today's learning goes by them later (with `checked`, no other step is checked). They'd have one too, by the same session: without it, whoever
+watches can't say what today's learning will do next. `votes` don't: each one says how it was played, and the watcher compares them with its own.
 
 **Never given one**
 
@@ -52,7 +59,7 @@ looking at it**: it decides the same.
 ## What it needs before it's built
 
 - `check` and `unspent["was"]` keeping origins, and what's cut from `lowered`, `raised` and `no_raise` (the last 8 or 20) taking theirs along.
-- `_update_tune` told which session it is: today it only gets a function. Without one (the panel), nothing new gets an origin.
+- `_update_tune` told which session it is and which values were learned: today it only gets a function. Without that (the panel, `_withdraw_spend`), nothing new gets an origin.
 - Room: some 60 bytes for each value.
 - Tests: each row of the table; an estimate that's changed in part; a file from each older format, that stays unknown; an older version that writes in between and a newer one again; two installations with one
   file; a shortcut that changes hands and comes back; and that what's learned, the panel and what Optimize writes are the same with it and without it.

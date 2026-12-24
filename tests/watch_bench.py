@@ -6,6 +6,7 @@ import contextlib
 import itertools
 import json
 import os
+import shutil
 import struct
 import tempfile
 from pathlib import Path
@@ -55,14 +56,15 @@ def the_mark() -> str | None:
 
 @contextlib.contextmanager
 def only_reading():
-    """main.py keeps a game's original values the first time anybody asks for its profile (_baseline). Looking isn't to be the reason: if they aren't kept yet, they're worked out
+    """main.py keeps a game's original values the first time anybody asks for its profile (_baseline). Looking isn't to be the reason: they're worked out
     the same way, and what it'd keep goes to a folder of this run's own, that's thrown away."""
     real, here = m._baseline, m.DISCOVERED_DIR
 
     def baseline(a, spec):
-        if (here / f"{a}.baseline.json").exists():
-            return real(a, spec)
+        kept = here / f"{a}.baseline.json"
         with tempfile.TemporaryDirectory(dir=B.OWN) as d:
+            if kept.exists():  # (it's written again if it's of another file, or a key is missing)
+                shutil.copy2(kept, d)
             m.DISCOVERED_DIR = Path(d)
             try:
                 return real(a, spec)
@@ -130,6 +132,7 @@ class Watch:
 
     def __init__(self):
         self.seen, self.said, self.wrote, self.on, self.origins, self.failed = None, [], [], True, {}, []
+        self.key, self.kept = None, {}
 
     def __enter__(self):
         self.close, self.learn, self.exit, self.t = m.Plugin._close_session, m.Plugin._learn_from, m.Plugin._look_at_close, 0
@@ -146,13 +149,13 @@ class Watch:
             before, was = json.loads(json.dumps(m._tune_get(a, goal, rec.get("target"), where))), would(a)
             try:
                 await watch.learn(p, a, rec, gone)
+                if watch.said and watch.on:
+                    after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
+                    last["real"] = decided(before, after, last["game"])
+                    last["moves"] = {k: v for k, v in would(a).items() if not m._same_value(v, was.get(k))}
             except Exception as e:
                 watch.failed.append(repr(e))  # (the backend only logs it: it'd look as if it had decided nothing)
                 raise
-            if watch.said and watch.on:
-                after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
-                last["real"] = decided(before, after, last["game"])
-                last["moves"] = {k: v for k, v in would(a).items() if not m._same_value(v, was.get(k))}
 
         async def exits(p, a):
             n = len(watch.said)
@@ -169,7 +172,16 @@ class Watch:
         m.Plugin._close_session, m.Plugin._learn_from, m.Plugin._look_at_close = self.close, self.learn, self.exit
         assert not self.failed, self.failed
 
+    def turn(self, a):
+        """What's noted is of a game, and a shortcut's id may be another's now: each one's waits apart, as the rest of its data does."""
+        key = (a, m._tenant(m._who(a)))
+        if self.key is not None and key != self.key:
+            self.kept[self.key] = self.seen, self.origins
+            self.seen, self.origins = self.kept.pop(key, (None, {}))
+        self.key = key
+
     def look(self, p, a, rec: dict, game: dict | None = None) -> dict:
+        self.turn(a)
         before = tree()
         rec = json.loads(json.dumps(rec))
         held, game = entry(way(a, rec)), game or gather(p, a, rec, self.origins)
@@ -195,7 +207,9 @@ def decided(was: dict, now: dict, game: dict) -> dict | None:
         return {"kind": "settled"}
     moved = {k for k, v in (now.get("gfx") or {}).items() if (was.get("gfx") or {}).get(k) != v}
     if moved:
-        r = next(r for r in game["rows"] if r["key"] in moved)
+        r = next((r for r in game["rows"] if r["key"] in moved), None)
+        if r is None:
+            return {"kind": "gfx", "key": sorted(moved)[0], "steps": None}  # one the watcher has no row for: it's said, and it's another answer than any of its own
         base, to = game["values"][r["key"]], now["gfx"][r["key"]]
         steps = next(n for n in (-1, 1, -2, 2, -3, 3) if m._same_value(m.optimal.shift(r["scale"], base, n), to))
         return {"kind": "gfx", "key": r["key"], "steps": steps}
@@ -281,13 +295,8 @@ def unreal(level=3, limit=15) -> int:
     return ready(a, limit)
 
 
-def shortcut(files=None) -> int:
-    """A game that isn't Steam's, added as a shortcut, with its program and its own prefix."""
-    a = next(SHORTCUTS)
-    exe = m.HOME / f"Games/{a}/Made/Made.exe"
-    exe.parent.mkdir(parents=True)
-    exe.write_bytes(b"MZ made up")
-    ALL.append((a, exe))
+def write_shortcuts():
+    """Steam's list of them, as they are now."""
     b = b"\0shortcuts\0"
     for i, (n, e) in enumerate(ALL):
         b += b"\0" + str(i).encode() + b"\0" + b"\x02appid\0" + struct.pack("<I", n)
@@ -297,6 +306,16 @@ def shortcut(files=None) -> int:
     f = m.STEAM / "userdata/1/config/shortcuts.vdf"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(b + b"\x08\x08")
+
+
+def shortcut(files=None) -> int:
+    """A game that isn't Steam's, added as a shortcut, with its program and its own prefix."""
+    a = next(SHORTCUTS)
+    exe = m.HOME / f"Games/{a}/Made/Made.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"MZ made up")
+    ALL.append((a, exe))
+    write_shortcuts()
     return bare(files, a)
 
 

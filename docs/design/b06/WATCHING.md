@@ -37,7 +37,8 @@ With each session that closes it works out what block 06 would offer and conclud
 
 ## With nothing to go by of its graphics
 
-It says why, in `no_today` and `no_offer`, and nothing else (`observed.why_blind`, `blind`). The session is counted, and what was measured is in the history as ever. What was going on stays.
+It says why, in `no_today` and `no_offer`, and nothing else (`observed.why_blind`, `blind`). The session is counted, and what was measured is in the history as ever. What was going on stays, though its
+time is up: it isn't ended while going back can't be told.
 
 | | |
 |---|---|
@@ -86,6 +87,7 @@ Measured on an Ally X with made-up games: 11 ms to read and put together with a 
 
 ## What's missing before connecting it
 
+- **What's noted is of a game, not of an id.** A shortcut's may be another game's one day: what was noted has to be put away and brought back with the rest of its data (`_change_hands`). The bench does it by itself.
 - Where it'd be kept, and for how long (INTEGRATION, "Where it's kept"). Here it only goes out as JSON and comes back.
 - What reads in the bench (`gather`) would have to be the plugin's. **Asking for a game's profile isn't only reading**: the
   first time, `main.py` keeps its original values (`_baseline`). The bench works them out without keeping them (`only_reading`); connected, it'd need a way that doesn't write.
