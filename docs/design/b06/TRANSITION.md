@@ -16,11 +16,12 @@ in the tests' bench. `moved()` is that, in one place, so that whoever connects i
 
 - **It has no say in what's learned**: it gives back no entry. Today's learning decides the same with it and without it.
 - **A value is signed only if all it was decided with is known to be of here**: its votes or its looks, each a session that's in the history and proves something; the step that was being checked; and the value it was taken from. If not, it's learned
-  all the same and it's nobody's. `why` is the first thing missing: one of `support.py`'s words, `together` (each is fine, and they aren't what the decision goes by), `step` or `taken`.
-- **Only what that kind of decision learns**: whatever else it's said to have decided is left out, and a setting it isn't said to have moved too.
+  all the same and it's nobody's. `why` is the first thing missing: one of `support.py`'s words, `together` (each is fine, and they aren't what the decision goes by), `said`, `step` or `taken`.
+- **What's said has to be what such a decision leaves, whole and once, and the entry has to have it**: which way it went (`dir`, `new`), the votes gone, each setting where it says it moved it, the limit it was lowered from, and what it was taken from if that kind is taken from
+  something. If not (`why` is `said`: it wasn't written, or it isn't told right), nothing of it is signed. **How many watts were decided isn't said**: the ones in the entry are signed if they go with the rest, on the word of who calls.
 - **What's put back has the notes it was kept with**, known or not: of a step, in `check`; of an offer, in `unspent`. With those lost, or an older entry that had none, it isn't known, though a session of here put it back.
 - **`fresh`**: the settings of a step that the entry said nothing of before it. As the step is undone it's that session that gives them a value, and it's signed as its own. It's noted as the check starts, sealed with that very check, the setting, the game,
-  the way of playing and the console: another check's, or another installation's, says nothing.
+  the way of playing and the console, and by one of the two sessions its step came from: another check's, or another installation's, says nothing.
 - **A session that turns out to be a part of another** loses what it had signed once the history says so. One that's no longer in the history can't be asked: what was signed with it there stays, and nothing new is decided with it.
 - **With another installation's mark** nothing stands and nothing is thrown away: with its own back, it's all known again.
 
@@ -28,10 +29,11 @@ in the tests' bench. `moved()` is that, in one place, so that whoever connects i
 
 `tests/test_transition.py`, on made-up games, with the real backend deciding and the notes going out as JSON and back each time:
 
-- **All the lives of the origins' bench**, with its own notes and its own answer beside: it never knows what the bench doesn't, and with all the sessions in the history it knows as much. Each kind of decision was signed some time, and all but `checked` refused some time.
+- **All the lives of the origins' bench**, with its own notes and its own answer beside: it never knows what the bench doesn't, and with all the sessions in the history, and what `main.py` says as it says it, it knows as much, and of the same session. Each kind of decision was signed some time, and all but `checked` refused some time.
 - One by one: from nothing, on each kind of file; a step undone to nothing, to an unknown value and to one learned here; an offer taken back, whole, in part and from before it kept anything; older entries in each shape; settings that go along, also called `origin`
   and `support`; another installation half way through a check; votes cut at eight, by hand, or whose session is no longer in the history; a launch in two parts.
-- With notes missing here and there it never knows more. With those of another game, way of playing or console, nothing. With junk in any one place it answers, and signs nothing it wouldn't have.
+- With notes missing here and there it never knows more. With those of another game, way of playing or console, nothing. With junk in any one place it answers; in its notes, what there was, what's said, the session or the places, it signs nothing it wouldn't have.
+- Each kind of decision with something of what's said missing, false or twice, or not written: it isn't signed.
 - The same sessions with it looking and not: what's learned, the history, the panel and the game's file are the same.
 
 Not tried on a console, nor with real data.
@@ -39,6 +41,7 @@ Not tried on a console, nor with real data.
 ## What it needs before it's connected
 
 - A place for the notes. The ones of `check` and `unspent` go where [EXITS](EXITS.md) already takes them out: `check["origin"]`, `unspent["was"]["origin"]`. **`fresh` has no place there yet**: `outward.tune` would have to know of it first.
-- `_update_tune` giving it the entry before its filters and after them, and the event; the session already in the history as it's asked.
+- `_update_tune` giving it the entry before its filters, after them and **as it was really written**, the event, and `said` whole; the session's own row, already in the history as it's asked; and `places`, where each setting is written: without it no check that ends is ever signed.
+- Not calling it, or saying `{}`, for a session that taught nothing: with nobody saying whether it voted (`None`), a full list of votes stops being known.
 - `_tune_inherit` and `_withdraw_spend` put `unspent["was"]` back over the entry with all it has: if its notes are in it, they'd go over the entry's own.
 - Notes to be written also when the entry is left as it was: with eight votes alike, theirs do move.

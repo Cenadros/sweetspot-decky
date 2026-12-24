@@ -2,8 +2,8 @@
 from one entry to the next by what main.py says it decided (DECISION.md). Pure: it's given what there was and what there is, and gives back other notes; it never gives back an entry, for it has no say in
 what's learned. It reads and writes nothing, and nothing in the plugin calls it.
 
-A value a session decided is signed only if all that it was decided with is known to be of here too: its votes or its looks (support.judged), the step that was being checked, and the value it was taken from.
-If any of it isn't, the value is nobody's: it's learned all the same, and nobody says where."""
+A value a session decided is signed only if what's said was decided is just what that kind of decision leaves, and the entry has it so; and if all that it was decided with is known to be of here too: its votes or
+its looks (support.judged), the step that was being checked, and the value it was taken from. If any of it isn't, the value is nobody's: it's learned all the same, and nobody says where."""
 from . import identity, origin, support
 
 # what's happened to an entry
@@ -11,15 +11,12 @@ SESSION = "session"  # one taught it something, or nothing: said has it
 BACK = "back"        # an offer nobody applied was taken back (_withdraw_spend): what unspent["was"] kept is put back
 OTHER = "other"      # anything else: nobody learned anything
 
-# what each kind of decision may have learned. Anything else it's said to have, isn't
-_LEARNS = {"power": ("watts", "lowered", "spent", "floor"), "gfx": ("gfx", "raised", "mirrors", "spent", "no_raise"), "settled": ("settled", "settled_as"), "checked": ("checked",), "undo": ("cpu_limited",)}
-
-
 def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict | None, w: dict, event: str, said: dict | None = None, row: dict | None = None, rows=(), places: dict | None = None) -> dict:
-    """→ {"notes": the ones the entry has now, "credited": whether what this session decided is signed as its own (None: it decided nothing), "why": of what isn't, what was missing}.
+    """→ {"notes": the ones the entry has now, "credited": whether what this session decided is signed as its own (None: it decided nothing), "why": if it isn't, what was missing}.
 
     notes: the ones it had, as this gave them: {"origin", "support", "check": {"origin", "fresh"}, "unspent": {"origin"}}, each only if there's any. before: the entry as it was in the file. was: as main.py
     worked on it, its own filters gone through, or an estimate. now: as it's left. w: origin.who(). event: SESSION, BACK or OTHER. said, row, rows, places: as support.judged() takes them, of a session."""
+    nothing = event != SESSION or said == {}  # (it taught nothing: nor did it vote)
     notes, before, was, now, w, said, row = (support._dict(x) for x in (notes, before, was, now, w, said, row))
     rows = support._list(rows)
     gone = _undone(rows)
@@ -27,17 +24,20 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
     # what main.py leaves out of it before it's worked on, and what it puts in it, go through the same
     start = origin.decided({**before, "origin": had["origin"]}, was)
     learned, sid, back, credited, why = [], None, [], None, None
-    if event == SESSION:
-        learned = _learned(said, _fresh(had["check"], was, w))
-        if learned:
+    if event == SESSION and (said.get("kind") in KINDS or support._list(said.get("decided"))):
+        learned = _left(said, start, now, row)
+        if learned is None:  # (whatever it was, what it says it changed is nobody's; if nothing did, all of it's as it was)
+            credited, why, learned = False, "said", [] if origin._same({k: v for k, v in start.items() if k != "origin"}, now) else _places(said)
+        else:
             credited, why = _stands(support.judged(notes.get("support"), was, said, w, row, rows, places), said, start, w)
-            sid = support._sid(row) if credited else None
+        sid = support._sid(row) if credited else None
         if said.get("kind") == "undo":
+            learned = [*learned, *(("gfx", k) for k in _fresh(had["check"], notes.get("support"), was, w))]
             back = [_step(was.get("check"), had["check"])]
-    elif event == BACK and isinstance(was.get("unspent"), dict):
+    elif event == BACK and isinstance(was.get("unspent"), dict) and "unspent" not in now:  # (still there, it wasn't taken back)
         back = [{**support._dict(was["unspent"].get("was")), "origin": support._dict(had["unspent"].get("origin"))}]
     out = {"origin": origin.decided(start, now, learned, w, sid, back).get("origin"),
-           "support": support.counted(notes.get("support"), was, now, said if event == SESSION else {"voted": False}, w, row)}
+           "support": support.counted(notes.get("support"), was, now, {"voted": False} if nothing else said, w, row)}
     if isinstance(now.get("check"), dict):
         out["check"] = _checking(start, now["check"], had["check"], w, row if event == SESSION and support._dict(said.get("check")).get("event") == "started" else None)
     if isinstance(now.get("unspent"), dict):
@@ -89,23 +89,63 @@ def _checking(start: dict, check: dict, had: dict, w: dict, row: dict | None) ->
     return {**_only(origin.kept(_step(check, {}), start)), **({"fresh": fresh} if fresh else {})}
 
 
-def _fresh(notes: dict, was: dict, w: dict) -> list:
-    """The settings the entry said nothing of before the step that's being checked, as far as that very check noted it here."""
-    check = support._dict(was.get("check"))
-    return [k for k in _keys(check) if support._stands(support._dict(notes.get("fresh")).get(k), w, "fresh", [support._which(check), k])]
+def _fresh(notes: dict, backing, was: dict, w: dict) -> list:
+    """The settings the entry said nothing of before the step that's being checked, as far as that very check noted it here: by the session that started it, one of the two its step came from."""
+    check, step = support._dict(was.get("check")), {n["sid"] for n in map(origin._o, support._list(support._dict(backing).get("step"))) if n}
+    said = {k: support._dict(notes.get("fresh")).get(k) for k in _keys(check)}
+    return [k for k, n in said.items() if support._stands(n, w, "fresh", [support._which(check), k]) and n["sid"] in step]
 
 
-def _learned(said: dict, fresh: list) -> list:
-    """What a session decided, as origin.decided() takes it. As a step is undone, the settings that the entry said nothing of are given a value by this session; the others go back to what was kept."""
-    kind = said.get("kind") if isinstance(said.get("kind"), str) else None
-    went = [k for x in support._list(said.get("moved")) if isinstance(k := support._dict(x).get("key"), str)]
-    out = [tuple(x) for x in support._list(said.get("decided")) if isinstance(x, (list, tuple)) and x and x[0] in _LEARNS.get(kind, ())
-           and (len(x) == 1 if x[0] in origin.ONE else len(x) == 2 and (x[0] in origin.ROW or isinstance(x[1], str))) and (x[0] != "gfx" or x[1] in went)]
-    return [*out, *(("gfx", k) for k in went if k in fresh)] if kind == "undo" else out
+def _places(said: dict) -> list:
+    """What a session says it decided, as origin.decided() takes it, if it may be that."""
+    return [tuple(x) for x in support._list(said.get("decided")) if isinstance(x, (list, tuple)) and x
+            and (len(x) == 1 if x[0] in origin.ONE else len(x) == 2 and (x[0] in origin.ROW or x[0] in origin.EACH and isinstance(x[1], str)))]
+
+
+KINDS = ("power", "gfx", "settled", "checked", "undo")  # the decisions that learn something
+
+
+def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
+    """What was decided, as origin.decided() takes it, if it's all that such a decision leaves, once each, it's what the entry has, and it says what it was taken from. None: it isn't, or it wasn't written.
+    (How many watts were decided isn't said: the ones there are, as far as they go with the rest.)"""
+    kind, says, went = said.get("kind"), _places(said), [support._dict(x) for x in support._list(said.get("moved"))]
+    keys, way, votes, last = [x.get("key") for x in went], now.get("dir"), support._list(now.get("votes")), lambda f, e=now: (support._list(e.get(f)) or [None])[-1]
+    gfx, watts, limit = support._dict(now.get("gfx")), now.get("watts"), row.get("limit")
+    if len(says) != len(support._list(said.get("decided"))) or kind != "settled" and (votes or now.get("votes") is None) or not all(isinstance(k, str) and k in gfx and "to" in x and origin._same(gfx[k], x["to"]) for k, x in zip(keys, went)):
+        return None
+    leaves, fine, taken = [], False, None
+    if kind == "power" and support._number(watts) and support._number(limit) and now.get("new") == ["watts"] and not went:
+        if way == "down":
+            leaves, fine = [("watts",), ("lowered", limit), ("spent",)], watts < limit and origin._same(last("lowered"), limit) and now.get("spent") == "watts"
+            taken = ["floor", watts] if origin._same(start.get("floor"), watts) else None
+        elif way == "back":
+            leaves, fine, taken = [("watts",), ("floor",)], origin._same(now.get("floor"), watts) and origin._same(last("lowered", start), watts), ["lowered", watts]
+        elif way == "up":
+            leaves, fine = [("watts",)], watts > limit
+    elif kind == "gfx" and keys and now.get("new") == keys[:1]:
+        key, leaves = keys[0], [("gfx", k) for k in keys]
+        if way == "down":
+            fine = True
+        elif way == "back":
+            leaves, fine, taken = [*leaves, ("no_raise", key)], last("no_raise") == key and last("raised", start) == key, ["raised", key]
+        elif way == "up":
+            leaves += [("raised", key), ("spent",), *([("mirrors", key)] if keys[1:] else [])]
+            fine = last("raised") == key and now.get("spent") == "gfx" and (not keys[1:] or support._dict(now.get("mirrors")).get(key) == keys[1:])
+    elif kind == "settled" and not went:
+        mine = support._dict(next((x.get("vote") for x in map(support._dict, support._list(said.get("votes"))) if x.get("ago") == 0), None))
+        leaves, fine = [("settled",), ("settled_as",)], now.get("settled") is True and bool(mine.get("as")) and origin._same(now.get("settled_as"), mine["as"]) and bool(votes) and origin._same(votes[-1], mine)
+    elif kind in ("checked", "undo") and "check" not in now:
+        check = support._dict(start.get("check"))
+        if kind == "checked":
+            leaves, fine = [("checked",)], now.get("checked") is True and not went
+        else:
+            leaves, fine = [("cpu_limited",)], way == "undo" and keys == _keys(check) and now.get("new") == keys[:1] and all(origin._same(x["to"], check.get("before")) for x in went) and isinstance(now.get("cpu_limited"), dict)
+    count = lambda xs: sorted(identity._text_of(list(x)) for x in xs)  # noqa: E731
+    return says if fine and count(says) == count(leaves) and origin._same(said.get("taken"), taken) else None
 
 
 def _stands(judged: dict, said: dict, start: dict, w: dict) -> tuple:
-    """Whether what was decided can be said to be of here → (that, what's missing if not)."""
+    """Whether what was decided can be said to be of here → (that, what's missing if not). said: as _left() found it to be right."""
     if not judged["credited"]:
         bad = next((x["state"] for x in judged["supports"] if x["state"] != support.PROVED), None)
         return False, bad or "together"
@@ -113,13 +153,8 @@ def _stands(judged: dict, said: dict, start: dict, w: dict) -> tuple:
     if said["kind"] in ("checked", "undo"):
         gfx = knows.get("gfx") if isinstance(knows.get("gfx"), dict) else {}
         return (True, None) if all(gfx.get(k) for k in _keys(start.get("check"))) else (False, "step")
-    if (taken := said.get("taken")):
-        field = taken[0] if isinstance(taken, (list, tuple)) and len(taken) == 2 and isinstance(taken[0], str) else None
-        known = knows.get(field)
-        if field == "floor":
-            fine = known is True and origin._same(start.get("floor"), taken[1])
-        else:  # (the last one of its row is the one that's gone back to)
-            fine = field in ("lowered", "raised") and isinstance(known, list) and known[-1:] == [True] and origin._same(start[field][-1], taken[1])
-        if not fine:
+    if said.get("taken"):
+        known = knows.get(said["taken"][0])
+        if known is not True if said["taken"][0] == "floor" else not (isinstance(known, list) and known[-1:] == [True]):  # (the last one of its row is the one that's gone back to)
             return False, "taken"
     return True, None

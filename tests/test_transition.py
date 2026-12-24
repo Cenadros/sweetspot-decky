@@ -2,6 +2,7 @@
 goes on beside it, with its own notes and its own answer. Nothing's kept, shown nor connected.  Usage: python3 tests/test_transition.py"""
 import json
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -30,7 +31,7 @@ class Through(X.Watched):
 
     def __init__(self):
         super().__init__()
-        self.mine, self.more, self.less, self.told, self.calls = {}, [], [], [], []
+        self.mine, self.more, self.less, self.told, self.calls, self.others, self.lies = {}, [], [], [], [], [], False
 
     def _note(self, a, way, before, now, was, said, step):
         w, (how, rec, _, word) = who(a, way), OB.NOW.get()
@@ -45,6 +46,7 @@ class Through(X.Watched):
         assert given == kept, "nothing it's given is touched"
         assert set(r) == {"notes", "credited", "why"} and set(r["notes"]) <= {"origin", "support", "check", "unspent"}, r
         super()._note(a, way, before, now, was, said, step)
+        self.lies |= bool(step and word != self.true)
         self.mine[name] = saved(r["notes"])
         self.calls.append(given)
         self.told.append({"kind": word.get("kind") if step else event, "credited": r["credited"], "why": r["why"]})
@@ -52,6 +54,10 @@ class Through(X.Watched):
         ours, theirs = (dict(flat(origin.known(e, w))) for e in ({**now, "origin": r["notes"].get("origin")}, {**now, "origin": self.notes[name].get("origin")}))
         self.more += [(self.told[-1], k) for k, v in ours.items() if v and not theirs.get(k)]
         self.less += [(self.told[-1], k) for k, v in theirs.items() if v and not ours.get(k)]
+        x, y = (dict(origin._said({**now, "origin": n.get("origin")})) for n in (r["notes"], self.notes[name]))
+        for k in {*x, *y}:  # (and of the same session)
+            for one, other in zip(*(v if isinstance(v, list) else [v] for v in (x.get(k), y.get(k)))):
+                self.others += [(self.told[-1], k)] if one and other and one != other else []
         if step:
             assert r["credited"] is None or (r["why"] is None) == r["credited"], r
 
@@ -105,11 +111,14 @@ def the_same_as_the_bench_in_all_its_lives():
             clear_history()
     finally:
         T.Origins = real
+    lied = [o for o in Through.lives if o.lies]
     told = [x for o in Through.lives for x in said(o)]
     eq({k for k, credited, _ in told if credited}, {"gfx", "power", "settled", "checked", "undo"}, "each kind of decision was signed")
     assert {k for k, credited, _ in told if not credited} >= {"gfx", "power", "settled", "undo"}, "and each was refused some time"
     assert {why for *_, why in told} >= {None, "missing", "unproven", "taken"}, {why for *_, why in told}
-    eq([x for o in Through.lives for x in o.less], [], "with all the sessions there, it knows as much")
+    eq([x for o in Through.lives if o not in lied for x in o.less], [], "with all the sessions there, it knows as much")
+    eq([x for o in Through.lives for x in o.others], [], "and of the same session")
+    assert all(any(x["credited"] is False for x in o.told) for o in Through.lives if o.less), "and where it's made false, it says that it isn't signed"
 
 
 @test
@@ -237,8 +246,9 @@ def with_a_part_of_the_notes_it_never_knows_more():
             for args in again:
                 assert what(args) <= full, (what(args) - full, args[0])
                 n += what(args) < full
-            for other in rng.sample(every, min(4, len(every))):  # (the notes of another moment of the same entry are true of what they say)
-                transition.moved(other, *given[1:])
+            for other in rng.sample(every, min(4, len(every))):  # (the notes of another moment of the same entry: a value that's the same was learned here all the same, and it decides no more)
+                r = transition.moved(other, *given[1:])
+                assert not r["credited"] or transition.moved(*given)["credited"]
             for elsewhere in ({"game": "1"}, {"way": "calidad@=60|own|1920x1080|bat"}, {"device": "steam_deck_lcd"}, {"device": "generic", "mark": None}, {"game": None}):
                 w = {**given[4], **elsewhere}
                 r = transition.moved(*given[:4], w, *given[5:])
@@ -393,17 +403,19 @@ def only_what_was_decided_and_with_what():
     with Through() as o:
         go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
     first = next(c for c in o.calls if c[6].get("kind") == "gfx")
-    for place, change in {("floor",): lambda e: e.update(floor=9), ("gfx", T.T): lambda e: e["gfx"].update({T.T: "1"}), ("settled",): lambda e: e.update(settled=True)}.items():
+    for place, change in {("floor",): lambda e: e.update(floor=9), ("gfx", T.T): lambda e: e["gfx"].update({T.T: "1"}), ("settled",): lambda e: e.update(settled=True), ("raised", S): lambda e: e.update(raised=[S])}.items():
         given = saved(first)
         change(given[3])
         given[6]["decided"].append(list(place))
-        eq(what(given), what(first), str(place))
+        eq([what(given), transition.moved(*given)["why"]], [set(), "said"], str(place))
     undo = o.calls[-1]
     eq([undo[6]["kind"], what(undo)], ["undo", {("gfx", S), ("cpu_limited",)}])
     b = game()
     with Through() as other:
         go(b, SHORT, SHORT, "optimize", SHORT)
-    for note in (notes(other, b)["check"]["fresh"][S], {**undo[0]["check"]["fresh"][S], "of": "0" * 64}):
+    mine = undo[0]["check"]["fresh"][S]
+    earlier = support._note(undo[4], "fresh", [support._which(undo[2]["check"]), S], "another")  # (an identical check of before, whose note got here)
+    for note in (notes(other, b)["check"]["fresh"][S], {**mine, "of": "0" * 64}, earlier):
         given = saved(undo)
         given[0]["check"]["fresh"][S] = note
         eq(what(given), {("cpu_limited",)}, "that it was new is only so if it's noted of this very check")
@@ -429,6 +441,131 @@ def only_what_was_decided_and_with_what():
     eq([len(n["origin"]["lowered"]), r["notes"]["origin"]["lowered"]], [2, n["origin"]["lowered"][1:]], "the ones that are left go on being whose they were")
 
 
+def decisions() -> dict:
+    """One of each kind that learns something, by the real backend: {which: what the function was given}, all of them signed."""
+    out = {}
+
+    def life(make, *kinds, before=None):
+        a = make()
+        if before:
+            retune(a, before)
+        with Through() as o:
+            go(a, *kinds)
+        for c in o.calls:
+            r = transition.moved(*c)
+            if r["credited"]:
+                out.setdefault(f"{c[6]['kind']} {c[3].get('dir') if c[6]['kind'] in ('power', 'gfx') else ''}".strip(), c)
+        clear_history()
+    life(game, SHORT, SHORT, "optimize", SHORT, SHORT)
+    life(game, FAR, FAR, "optimize", SHORT, SHORT)
+    life(game, SPARE, SPARE, "optimize", SPARE, SPARE, "optimize", SHORT, SHORT)
+    life(low, SPARE, SPARE, "optimize", SHORT, SHORT)
+    life(game, STEADY, STEADY, STEADY)
+    life(lambda: game(limit=15), POWER, POWER)
+    return out
+
+
+@test
+def what_wasnt_written_or_isnt_said_whole():
+    """Each kind of decision, whole, is signed. With anything missing of what's said, said twice or false, or an entry that hasn't got it, nothing that wasn't known before is."""
+    every = decisions()
+    assert set(every) >= {"gfx down", "gfx up", "gfx back", "power down", "power back", "power up", "settled", "checked", "undo"}, set(every)
+    for name, given in every.items():
+        def had(args):
+            return {k for k, v in flat(origin.known({**args[2], "origin": support._dict(args[0]).get("origin")}, args[4])) if v}
+
+        def refused(args, how):
+            r, now = transition.moved(*args), args[3]
+            eq(r["credited"], False, f"{name}: {how}")
+            sid = args[7]["id"]["sid"]
+            assert sid not in json.dumps(r["notes"].get("origin") or {}), f"{name}: {how}"
+        for back in (given[1], given[2]):
+            args = saved(given)
+            args[3] = saved(back)
+            refused(args, "not written")
+            assert what(args) >= had(args) or name == "undo", f"{name}: what was known goes on being"
+        for k in ("decided", *(("check",) if name in ("undo", "checked") else ("votes", "voted")), "moved" if name.startswith(("gfx", "undo")) else "decided"):
+            for v in (None, [], {}, "x"):
+                args = saved(given)
+                args[6][k] = v
+                if k == "decided" and not v and name not in ("undo",):
+                    eq(what(args) - had(args), set(), f"{name}: it says it decided nothing")
+                refused(args, f"{k} {v!r}")
+        for n, x in enumerate(given[6]["decided"]):
+            for change in (lambda d: d.pop(n), lambda d: d.append(d[n]), lambda d: d.__setitem__(n, ["floor"] if x != ["floor"] else ["spent"])):
+                args = saved(given)
+                change(args[6]["decided"])
+                refused(args, f"decided {args[6]['decided']}")
+        for n in range(len(given[6]["moved"])):
+            args = saved(given)
+            args[6]["moved"][n]["to"] = "9"
+            refused(args, "moved to another value")
+        for v in (None, [], "x", ["floor"], ["lowered", 99], ["raised", "x"], ["floor", 1], {"a": 1}):
+            if v != given[6]["taken"]:
+                args = saved(given)
+                args[6]["taken"] = v
+                refused(args, f"taken {v!r}")
+        args = saved(given)
+        args[6].pop("taken")
+        if given[6]["taken"]:
+            refused(args, "nothing said of what it's taken from")
+        if name != "settled":
+            for change in (lambda e: e.update(votes=given[2]["votes"] or [{"kind": "ok"}]), *([lambda e: e.update(dir="x"), lambda e: e.update(new=["x"])] if name != "checked" else [])):
+                args = saved(given)
+                change(args[3])
+                refused(args, "the entry isn't as such a decision leaves it")
+        # what the entry has of it, one thing at a time, is another
+        for change in {"power down": (lambda e: e.update(watts=99), lambda e: e.update(lowered=[*e["lowered"], 99]), lambda e: e.update(spent="gfx")), "power back": (lambda e: e.update(floor=9), lambda e: e.update(watts=9)), "power up": (lambda e: e.update(watts=5),),
+                       "gfx up": (lambda e: e.update(raised=["x"]), lambda e: e.update(spent="watts")), "gfx back": (lambda e: e.update(no_raise=["x"]),), "settled": (lambda e: e.update(settled_as=["x"]), lambda e: e.update(votes=[]))}.get(name, ()):
+            args = saved(given)
+            change(args[3])
+            refused(args, "the entry has another thing")
+        if name in ("power back", "gfx back"):  # what it was taken from wasn't the last one there
+            args = saved(given)
+            for n in (1, 2):
+                args[n]["lowered" if name == "power back" else "raised"].append(99)
+            eq(transition.moved(*args)["why"], "said", name)
+    # taken from something nobody knows, and not said: in each older shape, and down to a floor
+    for shape, fn in {**T.SHAPES, "a floor": lambda g: g.update({HERE: {"floor": 14, "place": ["rog_ally_x", "own", [1920, 1080]]}})}.items():
+        a = game()
+        retune(a, fn)
+        optimize(a)
+        with Through() as o:
+            go(a, *(SPARE, SPARE) if shape == "a floor" else (SHORT, SHORT))
+        eq(transition.moved(*o.calls[-1])["why"], "taken", shape)
+        for v in (None, [], "gone"):
+            args = saved(o.calls[-1])
+            args[6].pop("taken") if v == "gone" else args[6].update(taken=v)
+            eq([transition.moved(*args)["why"], what(args)], ["said", set()], f"{shape} {v!r}")
+    # of two that are the same in a row, the one there was isn't signed by saying it twice
+    given = saved(every["power down"])
+    limit = given[7]["limit"]
+    given[0].pop("origin", None)
+    for n in (1, 2):
+        given[n]["lowered"] = [limit]
+    given[3]["lowered"] = [limit, limit]
+    eq({k for k in what(given) if k[0] == "lowered"}, {("lowered", 1)})
+    given[6]["decided"].append(["lowered", limit])
+    eq(what(given), set())
+
+
+@test
+def nothing_taken_back_and_nothing_taught():
+    """Told that an offer was taken back when it's still there, or of a session that taught nothing, all is as it was."""
+    a = game()
+    with Through() as o:
+        go(a, SPARE, SPARE, "optimize", SPARE, SPARE)
+        n, e, w = notes(o, a), entries(a)[HERE], who(a, HERE)
+        eq(transition.moved(n, e, e, e, w, transition.BACK)["notes"], n)
+    clear_history()
+    a = game()
+    with Through() as o:
+        go(a, *[STEADY] * 9)
+        n, e, w = notes(o, a), entries(a)[HERE], who(a, HERE)
+        eq([len(n["support"]["votes"]), transition.moved(n, e, e, e, w, transition.SESSION, {}, B.rows(a)[-1], B.rows(a))["notes"]], [8, n])
+        eq(transition.moved(n, e, e, e, w, transition.SESSION, None, B.rows(a)[-1], B.rows(a))["notes"]["support"]["votes"], [None] * 8, "but if nobody says whether it voted, it can't be told")
+
+
 @test
 def one_launch_in_two_parts():
     """A session that turns out to be a part of another proves nothing, and nor does what it had decided, once the history says so. In a history that can't be read, nobody's asked."""
@@ -448,7 +585,7 @@ def one_launch_in_two_parts():
 
 @test
 def whatever_its_given():
-    """Junk in any one place of what it's given: it answers, touches nothing of it, and signs nothing that it wouldn't otherwise."""
+    """Junk in any one place of what it's given: it answers and touches nothing of it. In its notes, what there was, what's said, the session or the places, it signs nothing that it wouldn't otherwise."""
     rng, n = random.Random(7), 0
     a = game()
     with Through() as o:
@@ -510,11 +647,17 @@ def nothing_is_decided_otherwise():
         eq(out[0], out[1], make.__name__)
 
 
+BRINGS = re.compile(r"^\s*(from|import)\b.*\btransition\b|import_module\(.*transition", re.M)
+
+
 @test
 def nobody_brings_it():
+    for x in ("from advisor import origin, transition", "from advisor.transition import moved", "from .transition import moved", "from . import transition as t", "import advisor.transition", "    import advisor.transition as t"):
+        assert BRINGS.search(x), x
+
     root = Path(__file__).resolve().parent.parent
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
-        assert not any("transition" in x.split("#")[0].replace(",", " ").split() for x in f.read_text().splitlines() if x.lstrip().startswith(("import ", "from "))), f
+        assert not BRINGS.search(f.read_text()), f
 
 
 def main():
