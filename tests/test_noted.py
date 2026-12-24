@@ -171,13 +171,11 @@ def the_places_are_the_ones_that_dont_leave():
 
 # ---------------------------------------------------------------- what main.py does with an entry
 
-def life(make, seq, before=None) -> tuple:
+def life(make, seq) -> tuple:
     """A life with the notes only in the file from one session to the next: taken apart as it opens, and put together as it's over. And the same with nobody keeping them. → (the entries and notes of each step, of both)"""
     out = []
     for keep in (True, False):
         a, steps, B.CLOCK = make(), [], itertools.count(1)
-        if before:
-            retune(a, before)
         with M.Through() as o:
             for x in seq:
                 if keep:
@@ -202,6 +200,12 @@ def go_on(a, seq):
 SEQ = (SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SPARE, SPARE, SHORT, "update", SPARE, SPARE, "optimize", SPARE, SPARE, SHORT, STEADY, STEADY, STEADY)
 
 
+def back_to_one_of_here(kept: list) -> list:
+    """What a step went back to, and whether it's known, at the end of a life."""
+    (entry, known, notes) = kept[-1]
+    return [entry[HERE]["gfx"], ("gfx", S) in known[HERE], any("origin" in n.get("check", {}) for _, _, ns in kept for n in ns.values())]
+
+
 @test
 def kept_in_the_file_from_one_session_to_the_next():
     """As it'd be kept: with nothing remembered but what's in the file, all's decided the same and as much is known, step by step, as by who never let go of them."""
@@ -212,10 +216,18 @@ def kept_in_the_file_from_one_session_to_the_next():
         assert any("unspent" in n for _, _, notes in kept for n in notes.values()) and any("check" in n for _, _, notes in kept for n in notes.values()) or name == "at its lowest", name
 
 
+@test
+def a_step_undone_to_one_learned_here():
+    """With whose it was only in the file, in the check that's under way: it's known again as it's put back."""
+    kept, held = life(game, (SHORT, SHORT, "optimize", "update", SHORT, SHORT, "optimize", SHORT, SHORT))
+    eq(kept, held)
+    eq(back_to_one_of_here(kept), [{S: "2"}, True, True])
+
+
 def offered(o) -> tuple:
     """One with something learned that isn't of the offer (that its graphics do limit it), and an offer that's taken back → (game, the entry with its notes)."""
     a = game()
-    go(a, FAR, FAR, "optimize", (0.95, 97, 10.0), (0.95, 97, 10.0), "optimize", SPARE, SPARE)
+    go(a, FAR, FAR, "optimize", (0.95, 97, 10.0), (0.95, 97, 10.0), "optimize", SPARE, SPARE, "optimize", SPARE, SPARE)
     return a, noted.together(entries(a)[HERE], M.notes(o, a))
 
 
@@ -238,9 +250,12 @@ def an_offer_taken_back():
     kept = noted.together(now, r)
     eq(noted.apart(kept), (now, r))
     knows = origin.known(kept, w)
-    eq([knows["checked"], kept["origin"]["checked"], kept["origin"].get("gfx")], [True, e["origin"]["checked"], (theirs.get("origin") or {}).get("gfx")])
-    for f in ("gfx", "raised", "watts", "lowered", "spent"):
-        eq((kept["origin"].get(f)), (e["unspent"]["was"]["origin"].get(f)), f"{f}: put back with whose it was")
+    eq([knows["checked"], kept["origin"]["checked"], theirs["origin"]], [True, e["origin"]["checked"], kept["origin"]])
+    before = e["unspent"]["was"]["origin"]
+    assert set(before) >= {"gfx", "watts", "lowered", "spent"} and "checked" not in before, before
+    for f in before:
+        eq([kept["origin"][f], knows[f] in (True, [True], {S: True})], [before[f], True], f"{f}: put back with whose it was")
+    assert e["origin"]["watts"] != before["watts"], "and it was another's in the offer"
     # with them in it: this is why
     raw = saved(e)
     assert m._withdraw_spend(raw, rec)
@@ -249,7 +264,7 @@ def an_offer_taken_back():
     n.pop("unspent")
     r = transition.moved(n, says, says, now, w, transition.BACK, None, None, B.rows(a))["notes"]
     knows = origin.known(noted.together(now, r), w)
-    eq([knows["checked"], "True" in str({k: v for k, v in knows.items() if k != "checked" and k in ("watts", "lowered", "raised")})], [True, False])
+    eq([knows["checked"], knows["watts"], knows["lowered"]], [True, False, [False]])
 
 
 @test
@@ -260,7 +275,7 @@ def an_estimate_of_another():
     was = {"watts": 15, "lowered": [17], "gfx": {S: "3"}}
     old = {"watts": 13, "lowered": [17, 15], "spent": "watts", "gfx": {S: "3"}, "new": ["watts"], "dir": "down", "build": "1"}
     n = {"origin": {"watts": note(), "gfx": {S: note()}}, "support": {"votes": []}, "unspent": {"origin": {"watts": note()}}}
-    brought = 0
+    brought = {}
     for name, target, way in (("of an older version, still on offer", fps, f"{GOAL}@{m._fps_stop(fps)}"), ("offered at another target", 30, f"{GOAL}@{m._fps_stop(fps)}"), ("of another charger", fps, HERE.replace("|bat", "|ac"))):
         bare = {**saved(old), "unspent": {"as": ["1", GOAL, target], "was": saved(was)}, **({"place": PLACE, "at": 5} if "|" in way else {})}
         d = {way: noted.together(bare, n)}
@@ -270,14 +285,24 @@ def an_estimate_of_another():
         assert out.get("inherited") and out.get("watts"), (name, out)
         text = lambda x: re.findall(r'"sid"', json.dumps(x))  # noqa: E731
         eq([text(out), noted.apart(out)], [[], (out, {})], name)
-        brought += len(text(m._tune_inherit(copy.deepcopy(d), GOAL, fps, ctx)))
-    assert brought, "with the notes in it, an estimate did bring some"
-    # and once a session changes something of an estimate, only that is its own
+        brought[name] = bool(text(m._tune_inherit(copy.deepcopy(d), GOAL, fps, ctx)))
+        # and with one already kept for here, that nobody's learned anything of yet
+        kept = {"estimated": True, "votes": [{"kind": "ok"}], "at": 5}
+        eq(noted.apart(m._with_estimate(noted.plain(d), saved(kept), GOAL, fps, ctx)), (m._with_estimate({way: bare}, saved(kept), GOAL, fps, ctx), {}), name)
+    eq(brought, {"of an older version, still on offer": True, "offered at another target": True, "of another charger": False}, "with the notes in it, the ones that take the offer or what there was in it do bring them")
+    # one worked out from a higher target, scaled
+    above = {HERE.replace("60", "90"): noted.together({**saved(old), "place": PLACE, "at": 5}, n)}
+    out = m._tune_inherit(noted.plain(above), GOAL, fps, ctx)
+    eq([out["inherited"], noted.apart(out)], ["fps", (out, {})])
+    # once a session changes something of an estimate: what's taken from it is nobody's, and a step from what was played is its own
+    a = game()
+    retune(a, lambda g: g.update({f"{GOAL}@60": {"watts": 13, "lowered": [17, 15], "spent": "watts", "gfx": {S: "3"}, "build": "1"}}))
     with M.Through() as o:
-        a = game()
-        retune(a, lambda g: g.update({f"{GOAL}@60": noted.plain({"x": {**saved(old), "new": None}})["x"]}))
-        go(a, SHORT)
-        eq("True" in str(M.known(o, a)) if HERE in entries(a) else False, False)
+        go(a, "optimize", SHORT, SHORT)
+        eq([entries(a)[HERE]["watts"], "True" in str(M.known(o, a)), noted.apart(noted.together(entries(a)[HERE], M.notes(o, a)))[0]], [15, False, entries(a)[HERE]])
+        go(a, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
+        k = M.known(o, a)
+        eq([k["gfx"][S], k["watts"], k["floor"]], [entries(a)[HERE]["gfx"][S] != "3", False, False], entries(a)[HERE])
     eq(noted.plain({"x": 3, "y": None, "z": {"watts": 1, "origin": {}}}), {"x": 3, "y": None, "z": {"watts": 1}})
 
 

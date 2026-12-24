@@ -31,12 +31,12 @@ So the notes are **taken apart as the entry is read, and put together as it's ke
 1. `apart` of the entry in the file; `plain` of the game, for an estimate to be made of.
 2. `main.py` works on what it says, as today: `step()`, `_withdraw_spend`, `_tune_inherit`, its filters.
 3. `transition.moved()` with the notes, what there was and what there is. What an offer put back has the notes that `unspent` kept, and all the rest its own.
-4. `together`, and that's what's written.
+4. `together`, and that's what's written of that entry. **The others are written as they were read**, with theirs: `plain` is only for working out (`_sound`, `_with_estimate`), and the file goes whole. Written from it, all the rest would lose their notes.
 
 ## Tried
 
 `tests/test_noted.py`, on made-up games: there and back, whole and with any part missing; entries and notes of any shape; older entries, and one that an older version wrote over; settings called as the notes are. The notes that `transition.moved()` gives
-in real lives, none lost. Lives where they're only in the file from one session to the next: it's decided the same, and as much is known at each step, as by who never let go of them. And `main.py`'s own `_withdraw_spend` and `_tune_inherit`, on what the
+in real lives, none lost. Lives where they're only in the file from one session to the next, a step undone to a value of here among them: it's decided the same, and as much is known at each step, as by who never let go of them. And `main.py`'s own `_withdraw_spend` and `_tune_inherit`, on what the
 entry says and, to see that it matters, on the entry with the notes in it, where they do go over the others.
 
 Not tried on a console, nor with real data.
@@ -45,5 +45,5 @@ Not tried on a console, nor with real data.
 
 - `_update_tune` doing the four steps, and `_tune_get` and whoever else reads an entry working on what it says alone. `main.py`'s filters (`_sound`, `_no_generated`) go between 1 and 3.
 - What `_update_tune` doesn't write today, for the entry is as it was, may have other notes: they'd have to be written.
-- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter.
+- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter; and taking an offer back it'd put the ones of before over the ones of now. Nothing false comes of that, for each is sealed with its value, but some is no longer known.
 - An entry in a shortcut's custody, or one a migration copies, goes with them: they stay on the console.
