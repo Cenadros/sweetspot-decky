@@ -136,6 +136,58 @@ def when_it_isnt_known_it_abstains():
 
 
 @test
+def figures_that_cant_be():
+    """Readings that nobody could have got: the session's FPS aren't compared, or, being only its watts, they're compared with no watts. Its row stays, and says of them that they aren't known."""
+    nowatts = {**DROP, "w_before": None, "w_after": None}
+    for k, vs in {"fps": (-10, 0, -0.5), "fps_n": (0, 4, -1, None), "min": (-15, 0), "target": (-60,)}.items():
+        for v in vs:
+            for rows in ([ses(), {**then(), k: v}], [{**ses(fps=80.0), k: v}, then()]):
+                for goal in (GOAL, None):
+                    out = asked(rows, goal)
+                    eq([out["regress"], len(out["history"]), len(out["sids"])], [None, 2, 2], f"{k} {v}")
+            eq(asked([ses(), {**then(), "at": "2026-01-03 12:00", k: v}, then()])["regress"], DROP, f"{k} {v}: and the good one beside it is")
+    for k, vs in {"w": (-1, 0, "x", None), "apu_n": (0, -3, "x", None)}.items():
+        for v in vs:
+            for rows in ([ses(), {**then(), k: v}], [{**ses(), k: v}, then()], [{**ses(), k: v}, {**then(), k: v}]):
+                out = asked(rows)
+                eq(out["regress"], nowatts, f"{k} {v}")
+                eq(sorted(str(x["w"]) for x in out["history"]), sorted("None" if x[k] == v and type(x[k]) is type(v) else "12.0" for x in rows), f"{k} {v}")
+    eq([x["fps"] for x in asked([ses(), {**then(), "fps": -10}])["history"]], [None, 60.0])
+    for k, v in {"low": -3, "gpu": -1, "temp": "x", "bat": "x"}.items():
+        eq(asked([ses(), {**then(), k: v}])["regress"], DROP, f"{k}: it's not what's compared")
+    old = {"preset": GOAL, "min": 15, "fps": 60.0, "low": 50.0, "w": 12.0, "at": "2025-12-01 10:00", "build": "1"}
+    after = {**old, "fps": 48.0, "build": "2", "at": "2025-12-02 10:00"}
+    auto = m._goal_fps(GOAL)
+    eq([(asked([{**old, **x}, {**after, **x}], GOAL, auto)["regress"] or {}).get("w_after") for x in ({}, {"target": 0}, {"w": -1})], [12.0, 12.0, None], "older ones don't say how many readings")
+    eq(asked([old, {**after, "w": -1}], GOAL, auto)["regress"]["fps_after"], 48.0)
+    eq([asked([old, {**after, **x}], GOAL, auto)["regress"] for x in ({"fps": -10}, {"fps_n": 0})], [None, None])
+
+
+@test
+def said_not_to_be_known_isnt_never_noted():
+    """A context that says it doesn't know something abstains, on one side or on both; one from before it was noted is another thing."""
+    for name, c in {"its limit can't be": {"power": {"source": "steam", "limit": -5}}, "nor be none by a figure": {"power": {"source": "steam", "limit": 0}}, "nor the one in force": {"power": {"source": "steam", "limit": None, "pending": False}, "watts_on": -8},
+                    "where": {"where": None}, "where, with nothing in it": {"where": {}}, "the FPS limit can't be": {"fps_limit": {"value": -60, "source": "confirmed"}}, "the FPS limit": {"fps_limit": None}, "the FPS limit, with nothing in it": {"fps_limit": {"value": None}}}.items():
+        for rows in ([ses(**c), then(**c)], [ses(), then(**c)], [ses(**c), then()]):
+            for goal in (GOAL, None):
+                out = asked(rows, goal)
+                eq([out["regress"], len(out["history"])], [None, 2], name)
+    for k in ("where", "fps_limit"):
+        rows = [ses(), then()]
+        for x in rows:
+            del x["ctx0"][k], x["ctx1"][k]
+        eq(asked(rows)["regress"], DROP, f"{k}: from before it was noted, both")
+        for end in ("ctx0", "ctx1"):
+            y = saved(rows)
+            y[1][end][k] = None
+            eq(asked(y)["regress"], None, f"{k}: and said not to be known at one end")
+        eq(asked([rows[0], then()])["regress"], None, f"{k}: noted in only one of them")
+    # no limit at all is something that's known
+    free = {"fps_limit": {"value": None, "source": "none"}}
+    eq(asked([ses(**free), then(**free)])["regress"], DROP)
+
+
+@test
 def older_histories():
     """From before it was noted where, or how at all: compared among themselves, as ever, and not with the ones of today."""
     def before(r, keep_ctx):
@@ -190,7 +242,7 @@ def a_damaged_one_takes_nothing_else_with_it():
             assert len(out["history"]) == 3 or at in ((), ("at",)), (at, v)
             # as it is, its 30 FPS hide the drop: with something damaged it's never one of those compared, and there's the drop. One of another version, or of nobody knows which, changes which are the last two
             other = at == () or at == ("build",) and v not in (None, "") or at == ("at",) and not isinstance(v, str)
-            damaged = not other and at[0] != "perf" and E.legible(bad) != bad
+            damaged = not other and at[0] not in E._BESIDE and E.legible(bad) != bad
             if other or damaged:
                 eq(out["regress"], None if other else DROP, f"{at} {v!r}")
             else:  # (still one of them, of fewer minutes or other figures: or the drop's hidden, or it's told from the good one after)

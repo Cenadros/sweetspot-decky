@@ -256,7 +256,8 @@ only sessions of those builds at the same priority and FPS target and in the sam
 (`evidence.regression_key`: FPS limit, power in force and whose it is, plugged, graphics fingerprint, console,
 screen and resolution; nothing changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it
 abstains. Two that aren't known aren't the same, so without a known resolution there's no notice. Nor is a session compared that
-was all warm-up, that names two versions of the game, or that has something damaged in what it's compared by; the history goes on (`evidence.legible`); sessions from before a context was
+was all warm-up, that names two versions of the game, that says it had fewer than five FPS readings, or that has something damaged or impossible in what it's compared by
+(FPS or a limit of 0 or less); watts that can't be, or with no reading behind them, are left out and the FPS still count; the history goes on (`evidence.legible`); sessions from before a context was
 recorded, or where, are compared only among themselves. Watts aren't
 needed, and W are given only when both sides measured them. It names its `goal` and `target`; with goal and fps it is
 that view's only, and the panel shows it (and the tab's mark) only for the view on screen, as a neutral observation

@@ -2542,7 +2542,7 @@ def _regression(sessions: list, goal: str | None = None, fps: int | None = None)
         t_ = _rec_target(r, g) if g else None
         if not g or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
             continue
-        sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(r)
+        sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(evidence.legible({"at": "", **r}))  # (its watts, only if they're any)
     for (g, t_, _k), (r0, r1) in sides.items():
         m0, m1 = sum(r.get("min") or 0 for r in r0), sum(r.get("min") or 0 for r in r1)
         if m0 < 10 or m1 < 10:
