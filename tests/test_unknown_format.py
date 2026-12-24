@@ -216,6 +216,7 @@ MIXED = {
     "a setting with no file": lambda fs: fs[0].pop("file"),
     "a setting whose format is a list": lambda fs: fs[1].update(format=["ini"]),
     "a setting that's a word": lambda fs: fs.append("x"),
+    "a setting whose name is null": lambda fs: fs[1].update(label=None),
     "a setting with no value": lambda fs: fs[0].pop("value"),
     "one more, in a file of another kind": lambda fs: fs.append({"file": "{user}/Docs/b.bin", "format": "other", "key": "x", "value": 1}),
 }

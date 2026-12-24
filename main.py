@@ -1344,7 +1344,7 @@ def _whole_spec(spec: dict) -> dict:
 def _can_write(f) -> bool:
     """One of a priority's settings, whole and in a format this version knows."""
     return isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k] for k in ("file", "key")) and _knows(f.get("format")) and "value" in f \
-        and isinstance(f.get("options") or {}, dict) and all(f.get(k) is None or isinstance(f[k], str) for k in ("label", "setting"))
+        and isinstance(f.get("options") or {}, dict) and all(k not in f or isinstance(f[k], str) for k in ("label", "setting"))
 
 
 def _is_that_file(appid: int, one: str, other: str) -> bool:
