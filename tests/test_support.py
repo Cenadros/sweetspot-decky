@@ -524,6 +524,8 @@ def the_very_vote_damaged_anywhere():
             r = {**session(doubt="unseen"), "fps": fps}
             r.pop("id") if how == "older" else r["id"].update(sid=[]) if how == "nameless" else None
             eq(ask(r), False, f"{fps} {how}")
+    scene = {**session(doubt="unseen"), "trial": {"scene": "s", "confirmed": True}}
+    eq([ask(scene), ask({**scene, "fps": None}), P._sound({**scene, "trial": {"id": "t", "n": 1}, "fps": None})], [False, False, True], "only a controlled trial may have measured nothing")
     # a word main.py doesn't use there, or a number that can't be
     for at, v in ((("goal",), "x"), (("target",), 0), (("fps_limit", "source"), "x"), (("fps_limit", "value"), -1), (("power", "source"), "x"), (("power", "limit"), 0), (("gfx", "state"), "x"), (("where", "screen"), "x"), (("where", "size"), [0, 1080]), (("where", "size"), [1])):
         for c in ("ctx0", "ctx1"):

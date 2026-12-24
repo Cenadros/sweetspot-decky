@@ -337,7 +337,7 @@ def _sound(r: dict) -> bool:
     if not all(r.get(k) is None or isinstance(r[k], dict) for k in ("trial", "perf")) or r.get("perf") and (
             r["perf"].get("state") not in performance.STATES or not all(r["perf"].get(k) is None or _number(r["perf"][k]) for k in ("fps", "low"))) or "id" in (r.get("trial") or {}) and not _is("word", r["trial"]["id"]):
         return False
-    if "build" not in r or type(r.get("min")) is not int or r["min"] < 5 or r["fps"] is None and not r.get("trial") or any(k in r and r[k] is None for k in _IF_THERE) or r.get("opt") and r.get("target") is None:
+    if "build" not in r or type(r.get("min")) is not int or r["min"] < 5 or r["fps"] is None and not (r.get("trial") or {}).get("id") or any(k in r and r[k] is None for k in _IF_THERE) or r.get("opt") and r.get("target") is None:
         return False
     for k in ("ctx0", "ctx1"):
         c = r.get(k)
