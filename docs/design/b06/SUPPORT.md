@@ -9,7 +9,6 @@ says whose they are, and whether they prove anything: they may be of another ins
 |---|---|
 | `counted(notes, was, now, said, who, row)` | the notes of an entry once a session is over. `was`, `now`: the entry before it and after. `said`: what `main.py` says it decided. `who`: `origin.who()`. `row`: the session, as the history keeps it |
 | `judged(notes, was, said, who, row, rows, places)` | what a decision went by, one by one, and whether all of it is known to be of here: `{"credited", "together", "supports": [{"what", "ago", "state"}]}`. `notes`, `was`: from before the session. `rows`: the game's history, with this session in it. `places`: `{key: [[file, key], …]}`, where each of the settings being checked is written, with the second place that Unreal's have, and the file by the name the session's print uses (the first, if it has several) |
-| `bare(x)` | anything with none of this, nor of `origin.py`'s, however deep it is |
 
 ## The notes
 
@@ -81,6 +80,7 @@ it doesn't look at.
 ## What it needs before it's connected
 
 - `said` ([DECISION](DECISION.md)), and `judged` asked before the entry is written, with the session already in the history.
-- A place for the notes, that goes where the entry goes (`custody` too), and `bare` in all that leaves: `_tune_get`, that the panel is given whole, first.
+- A place for the notes, that goes where the entry goes (`custody` too). What leaves the plugin is already without them ([EXITS](EXITS.md)): they go under `support`, in the entry and in what it keeps of a check or of an offer, and `outward.tune` takes them out by
+  where they are. Not by their name wherever it is: a game may have a setting called just that.
 - What `main.py` leaves out of an entry before working on it doesn't touch its votes nor its check; if it ever did, the notes have to go through the same.
 - `main.py` doesn't write an entry that's left as it was, and with eight votes alike the notes do move: they have to be written all the same.

@@ -71,7 +71,7 @@ Each `o`: `sid`, the session's own name (`id.sid`), random; and `of`, a seal of 
 - **Nothing's thrown away for not being this one's**: with another mark, or with none for a while, the origins of what isn't touched stay as they were, and with the mark back they stand again. (But for two that are
   the same in a row, when one's cut.) What's decided meanwhile, though it's the same value, has none.
 - With no mark that can be read on `generic`, no game, no way or no `sid`: no origin. The value is learned all the same, as today, and nobody will know later either.
-- **The mark is never in it**, nor the game, the console or the value; and neither the seal nor `sid` are to go to the panel, the log or what's exported (`bare`).
+- **The mark is never in it**, nor the game, the console or the value; and neither the seal nor `sid` are to go to the panel, the log or what's exported ([EXITS](EXITS.md)).
 - Two known consoles of the same model aren't told apart, as everywhere else.
 
 ## On the bench
@@ -107,11 +107,9 @@ looking at it**: it decides the same.
 
 ## What it needs before it's connected
 
-- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`. `check` only has `before` today: it'd need its values as an entry has them (`gfx`, with the setting and the ones that go with it), and `bare`
-  to take that out too.
+- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`. `check` only has `before` today: it'd need its values as an entry has them (`gfx`, with the setting and the ones that go with it).
 - `decided` called once the entry no longer says it's an estimate, or nothing of it would get one.
 - What filters `lowered` and `raised` before a step (`_sound`, `_no_generated`) going through it as well: if not, the row no longer goes with its origins and is unknown from then on.
-- `_tune_get`, that the panel is given whole, going through `bare`.
 - `votes` and `check["after"]` saying whose each one is, or what's decided with them can't be said to be of here ([above](#on-the-bench)); and whoever counts them asking whether each session proves anything (`identity.proving`), not only whether it
   seemed whole.
 - A value that's taken from the entry, as the limit it goes back to, told only if the one it's taken from is known.

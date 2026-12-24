@@ -383,18 +383,3 @@ def _between(step: list, proof: dict, rows: list) -> bool:
     at = sorted(next((n for n, r in enumerate(rows) if r is proof.get(s["sid"])), 0) for s in step if s)
     first = rows[at[0]] if at else {}
     return bool(at) and _strays([{"fps": first.get("fps"), "as": _asks(evidence.same_config, first)}], {s["sid"] for s in step if s}, at[0], rows[:at[-1] + 1])
-
-
-def bare(x):
-    """Anything with none of this, nor of origin.py's, however deep: for the panel, the log or whatever leaves the console. Another one."""
-    if _of_ours(x):
-        return None
-    if isinstance(x, dict):
-        return {k: bare(v) for k, v in x.items() if not (k in (KEY, "origin") and isinstance(v, (dict, list))) and not _of_ours(v)}
-    if isinstance(x, (list, tuple)):
-        return [bare(v) for v in x if not _of_ours(v)]
-    return copy.deepcopy(x)
-
-
-def _of_ours(v) -> bool:
-    return isinstance(v, dict) and {"sid", "of"} <= set(v)
