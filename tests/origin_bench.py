@@ -227,22 +227,28 @@ class Origins:
         """What main.py says next to what's worked out apart: what it learned and what kind of thing it decided, the settings it moved, the votes and looks it went by, whether it voted, and
         whether what it went by is known. They're the same, but for the settings that go along with one that's lowered with no check of its own, if the entry doesn't name them: those, and no
         others, are only said; and they did move, all to the same value, from what it says they had."""
-        had, left, check = was.get("votes") or [], now.get("votes") or [], was.get("check") or {}
-        looked, kind = word["check"] or {}, "undo" if isinstance(change, dict) and change.get("undo") else change.get("kind") if isinstance(change, dict) else {"settled": "settled", "checked": "checked"}.get((seems or [[None]])[0][0])
-        if word["kind"] != kind and (kind or says):  # (answered with nothing, and nothing learned: it may have said the same as the last time)
+        anew = bool(was.get("build")) and now.get("build") != was["build"]  # (an update of the game: its votes and its check start over)
+        had, left, check, looked = [] if anew else was.get("votes") or [], now.get("votes") or [], {} if anew else was.get("check") or {}, word["check"]
+        kind = "undo" if isinstance(change, dict) and change.get("undo") else change.get("kind") if isinstance(change, dict) else {"settled": "settled", "checked": "checked"}.get((seems or [[None]])[0][0])
+        ended = {"undo": "failed", "checked": "passed"}.get(kind)
+        spent = bool(had) and not left and not ended  # it decided something with its votes
+        if word["kind"] != kind and not (kind is None and spent and word["kind"] in ("cant_reach", "cause_pending")):  # (those are answered with nothing if they were said the last time)
             self.apart.append((name, "kind", word["kind"], kind))
-        if word["votes"] or kind in ("gfx", "power", "settled"):
-            alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2]
-            if [v["ago"] for v in word["votes"]] != alike or any(v["ago"] and had[-v["ago"]] != v["vote"] for v in word["votes"]):
-                self.apart.append((name, "votes", word["votes"], alike))
-        voted = None if left == had and len(had) == 8 else bool(left) and left != had or bool(had) and not left and kind not in ("undo", "checked")  # (a check that ends starts them over, with none of its own)
+        alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2 if spent else 0]
+        if [v["ago"] for v in word["votes"]] != alike or any(v["ago"] and had[-v["ago"]] != v["vote"] for v in word["votes"]):
+            self.apart.append((name, "votes", word["votes"], alike))
+        voted = None if left == had and len(had) == 8 else spent or bool(left) and left != had
         if voted is not None and word["voted"] != voted:
             self.apart.append((name, "voted", word["voted"], had, left))
-        if looked and looked["event"] != "started":
-            after = [*(check.get("after") or []), rec.get("fps")]
-            used = [i for i, f in enumerate(reversed(after)) if f is not None][:2][::-1] if says else []
-            if [looked[k] for k in ("key", "also", "before", "base", "after", "used")] != [check.get("key"), check.get("also") or [], check.get("before"), check.get("base"), after, used]:
-                self.apart.append((name, "check", looked, check))
+        fields, kept = ("key", "also", "before", "base"), now.get("check") or {}
+        after = [*(check.get("after") or []), rec.get("fps")]
+        if ended or kept and kept.get("after") == after and check:
+            used = [i for i, f in enumerate(reversed(after)) if f is not None][:2][::-1] if ended else []
+            look = {**{k: check.get(k) for k in fields}, "also": check.get("also") or [], "event": ended or "looked", "after": after, "used": used}
+        else:
+            look = {**{k: kept.get(k) for k in fields}, "also": kept.get("also") or [], "event": "started", "after": [], "used": []} if kept and kept != check else None
+        if looked != look:
+            self.apart.append((name, "check", looked, look))
         more, less = [x for x in says if x not in seems], [x for x in seems if x not in says]
         along = [("gfx", x["key"]) for x in word["moved"][1:]] if word["kind"] == "gfx" and not word["check"] and ("spent",) not in says else []
         for x in word["moved"]:

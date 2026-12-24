@@ -419,6 +419,24 @@ def what_was_there_before():
 
 
 @test
+def what_starts_over_is_no_decision():
+    """After an update the votes and the check are gone, and nobody decided it; nor does a session that says nothing."""
+    quiet = (1.0, None, 10.0)
+    for before in ((STEADY,), (STEADY,) * 3, (SHORT, SHORT, "optimize"), (SHORT, SHORT, "optimize", SHORT), (SPARE, SPARE, "optimize", SHORT, SHORT, "optimize"), (STEADY,) * 8):
+        for after in ((quiet,), (STEADY,), (quiet, SHORT, SHORT), (SHORT, quiet, SHORT)):
+            a = game()
+            with Origins() as o:
+                go(a, *before)
+                updated(a)
+                go(a, *after)
+                whole(o)
+    a = game(((S, "0"), (R, "0")), limit=30)
+    with Origins() as o:  # and nothing more to try, said and said again
+        go(a, SHORT, SHORT, SHORT, SHORT, quiet)
+        eq([entries(a)[HERE]["note"]["kind"], known(o, a)], ["cant_reach", {}])
+
+
+@test
 def a_floor_just_where_the_step_gets_to():
     """The limit it was put back to by a session nobody saw whole is the floor, and one step down from the next one is just there: nobody knows that it's of here, though the step would get there by itself."""
     a = game()
@@ -816,16 +834,25 @@ def the_bench_would_tell():
     for name, lies in {"what wasn't decided": lambda k: {**k, "decided": [["watts"], *k["decided"]]} if k.get("decided") else k, "less than it was": lambda k: {**k, "decided": k["decided"][1:]} if k.get("decided") else k,
                        "votes of others": lambda k: {**k, "votes": []} if "votes" in k else k, "not from where it was taken": lambda k: {**k, "taken": None}, "another kind": lambda k: {**k, "kind": "power"} if k.get("kind") == "gfx" else k, "older votes": lambda k: {**k, "votes": [{**v, "ago": 0} for v in k["votes"]]} if k.get("votes") else k,
                        "no vote": lambda k: {**k, "voted": False} if "voted" in k else k, "no looks": lambda k: {**k, "check": {**k["check"], "used": []}} if k.get("check") else k,
-                       "another check": lambda k: {**k, "check": {**k["check"], "before": "9"}} if k.get("check") and k["check"]["event"] != "started" else k, "moved from another": lambda k: {**k, "moved": [{**x, "was": "9"} for x in k["moved"]]} if k.get("moved") else k}.items():
+                       "it passed": lambda k: {**k, "check": {**k["check"], "event": "passed"}} if k.get("check") and k["check"]["event"] == "failed" else k,
+                       "another start": lambda k: {**k, "check": {**k["check"], "base": 1}} if k.get("check") and k["check"]["event"] == "started" else k, "a look nobody took": lambda k: {**k, "check": None} if k.get("check") else k,
+                       "a kind of nothing": lambda k: {**k, "kind": "power"} if "kind" in k and k["kind"] is None else k, "another check": lambda k: {**k, "check": {**k["check"], "before": "9"}} if k.get("check") and k["check"]["event"] != "started" else k, "moved from another": lambda k: {**k, "moved": [{**x, "was": "9"} for x in k["moved"]]} if k.get("moved") else k}.items():
         m._tell = lambda said, **k: tell(said, **lies(k))
         try:
-            a = old() if name not in ("votes of others", "no looks", "another check") else game()
+            a = old() if name not in ("votes of others", "no looks", "another check", "it passed", "another start", "a look nobody took") else game()
             if name == "votes of others":  # (one of them wasn't seen whole: it's the votes that say it can't be known)
                 refuses(lambda o: (late(a, SHORT), go(a, SHORT)), not_it)
             else:
                 refuses(lambda o: go(a, *seq), not_it)
         finally:
             m._tell = tell
+    # nothing more to try, and the votes it was said with
+    m._tell = lambda said, **k: tell(said, **({**k, "votes": []} if k.get("votes") else k))
+    try:
+        a = game(((S, "0"), (R, "0")), limit=30)
+        refuses(lambda o: go(a, SHORT, SHORT), not_it)
+    finally:
+        m._tell = tell
     # an error of the bench's own isn't hidden, nor does it stop the backend
     a = game()
     OB.told = (lambda f: lambda *x, **k: 1 / 0)(told := OB.told)
