@@ -2368,10 +2368,10 @@ def _set_last(appid: int, **kw):
 SITU_DEFAULT = {"bateria": "equilibrado", "enchufado": "calidad", "tv": "calidad"}
 
 
-def _timeline(appid: int, sessions: list) -> list:
-    """Recorded sessions + unexpected crashes, newest first."""
+def _timeline(appid: int, sessions: list, sids: list) -> list:
+    """Recorded sessions + unexpected crashes, newest first. sids: whose each one is (evidence.sids)."""
     items = []
-    for r, sid in zip(sessions, evidence.sids(sessions)):
+    for r, sid in zip(sessions, sids):
         if not isinstance(r, dict):
             continue
         it = dict(identity.bare(r), kind="ses", sid=sid)
@@ -2516,16 +2516,16 @@ def _regression(sessions: list, goal: str | None = None, fps: int | None = None)
     """FPS before and after the game's latest update, in the same conditions (block U2.1). The two latest builds
     are found over all the game's sessions first; then only sessions of both builds at the same priority and FPS
     target and in the same known context (evidence.regression_key: FPS limit, power source and limit, plugged,
-    graphics; nothing changed or pending mid-game) are compared, ≥10 min on each side. Otherwise it abstains (None).
+    graphics, console, screen and resolution; nothing changed or pending mid-game) are compared, ≥10 min on each side.
+    Otherwise it abstains (None).
     With goal and fps, only that view. W only when both sides measured them. "preset" keeps the old field name and
     holds the priority. An observation: it says nothing about the cause."""
-    seq = []
-    for r in sessions:
-        if isinstance(r, dict) and r.get("build") and (not seq or seq[-1] != r["build"]):
-            seq.append(r["build"])
     builds = []
-    for b_ in reversed(seq):  # the two latest distinct builds, newest last
-        if b_ not in builds:
+    for r in reversed(sessions):  # the two latest distinct builds, newest last
+        b_ = r.get("build") if isinstance(r, dict) and isinstance(r.get("at"), str) else False
+        if b_ is not None and not isinstance(b_, str):
+            return None  # a damaged one in between: which are the two latest isn't known
+        if b_ and b_ not in builds:
             builds.insert(0, b_)
         if len(builds) == 2:
             break
@@ -2535,17 +2535,16 @@ def _regression(sessions: list, goal: str | None = None, fps: int | None = None)
     for r in sessions:
         if not isinstance(r, dict) or r.get("build") not in builds or not isinstance(r.get("fps"), (int, float)):
             continue
-        g = _rec_goal(r)
-        t_ = _rec_target(r, g) if g else None
-        if not g or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
-            continue
-        try:
-            k = evidence.regression_key(r)
-        except Exception:  # noqa: BLE001
-            k = None
+        k = evidence.regression_key(r)
         if k is None:
             continue
-        sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(r)
+        g = _rec_goal(r)
+        t_ = _rec_target(r, g) if g else None
+        if g not in optimal.GOAL_OF_PRESET.values() or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
+            continue
+        if any("goal" in c and optimal.GOAL_OF_PRESET.get(c["goal"], c["goal"]) != g or "target" in c and c["target"] != t_ for c in (r.get("ctx0"), r.get("ctx1")) if c):
+            continue  # its context says another priority or target than the session does, or that it isn't known
+        sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(evidence.legible({"at": "", **r}))  # (its watts, only if they're any)
     for (g, t_, _k), (r0, r1) in sides.items():
         m0, m1 = sum(r.get("min") or 0 for r in r0), sum(r.get("min") or 0 for r in r1)
         if m0 < 10 or m1 < 10:
@@ -8763,6 +8762,9 @@ class Plugin:
             lst = json.loads(SESSIONS.read_text()).get(str(appid), [])
         except Exception:
             lst = []
+        kept = lst if isinstance(lst, list) else []
+        both = [(r, x) for r in kept if (x := evidence.legible(r)) is not None]  # one that's damaged doesn't take the rest of the history with it
+        lst, sids = [x for _, x in both], evidence.sids([r for r, _ in both])  # (by what's kept, as energy_evidence names them)
         by: dict = {}
         for r in lst:
             if isinstance(r, dict) and r.get("preset"):
@@ -8777,8 +8779,8 @@ class Plugin:
                     "target": cur.get("target"), **_live_stats(cur),
                     # block U2.1: when the APU starts being read and when the session is saved, from the rules here
                     "warmup_min": WARMUP_S // 60, "save_min": MIN_SESSION_S // 60}
-        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(lst, goal, fps),
-                "sids": evidence.sids(lst),  # every session's identity (block U2.1): history shows the latest 12
+        return {"presets": out, "live": live, "history": _timeline(int(appid), lst, sids), "regress": _regression(kept, goal, fps),
+                "sids": sids,  # every session's identity (block U2.1): history shows the latest 12
                 "appid": int(appid), "goal": goal, "fps": fps,
                 "group": _session_group(lst, goal, fps) if goal and fps else None}
 
