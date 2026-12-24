@@ -50,7 +50,7 @@ def graphics(f: dict | None) -> dict:
         return cap("read_only", "unknown_scale", "learn" if f.get("learnable") else None, src,
                    exists=True, readable=True, writable=False)
     if f.get("binary"):
-        return cap("unavailable", "binary", None, src, exists=True, readable=False, writable=False)
+        return cap("unavailable", "binary", None, src, exists=f.get("file_exists") is not False, readable=False, writable=False)
     if f.get("gave_up"):
         return cap("unavailable", "not_found", "recheck", src, exists=False)
     if f.get("found") is None:

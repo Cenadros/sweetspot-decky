@@ -130,6 +130,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   the first one.
 - A settings file with a number too big to be one (`1e999`, `inf`) no longer stops SweetSpot from reading that game's
   graphics: it's taken for a value it doesn't know.
+- A game whose settings are in a format this version doesn't know (from another version, or a profile made by hand) no longer
+  stops being measured when you open it, nor looks ready to optimize. SweetSpot writes nothing in it, and its measurements, FPS
+  and watts go on as usual.
 
 ### Novedades
 
@@ -256,6 +259,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   de solo el primero.
 - Un archivo de ajustes con un número demasiado grande para serlo (`1e999`, `inf`) ya no impide a SweetSpot leer los
   gráficos de ese juego: lo toma por un valor que no conoce.
+- Un juego con los ajustes en un formato que esta versión no conoce (de otra versión, o de un perfil hecho a mano) ya no deja de
+  medirse al abrirlo ni aparece como listo para optimizar. SweetSpot no escribe nada en él, y sus mediciones, FPS y vatios
+  siguen como siempre.
 
 ## [0.1.6] - 2026-12-20
 
