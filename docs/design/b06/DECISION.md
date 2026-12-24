@@ -1,0 +1,33 @@
+# Block 06 · What a session decided, said by who decides it
+
+**Status: built, and nothing in the plugin asks.** Today's learning (`main.py`, `step()` inside `_learn_from`, and `_check_session`) decides, writes and answers as it did. Whoever wants to know where each learned value comes from
+([ORIGIN](ORIGIN.md)) had to work it out from what changed, from the name of a function or from an empty answer. Now it can ask.
+
+`_learn_from(appid, rec, gone, said)`: `said`, a dict of whoever asks, is filled in as it's decided. With none, that's how the plugin calls it, nothing's worked out. They're copies, plain JSON. It isn't kept, shown nor
+logged, and says nothing of who the session is, the console nor the installation. It stays empty if the session taught nothing (docked half way, gone, or the file couldn't be read).
+
+| | |
+|---|---|
+| `kind` | `gfx`, `power`, `settled`, `cause_pending` or `cant_reach`, as `learn.decide` says it; `checked` or `undo`, what a check came to; or none: it decided nothing |
+| `decided` | what it learned, one by one, as `origin.decided` takes it: `["watts"]`, `["gfx", key]`, `["lowered", value]`, `["raised", key]`… What's only put back isn't in it |
+| `moved` | the settings it moved, first the one it's about and then **the ones that go along**: `key`; `held` and `was`, whether the entry said something of it and what; `played`, what Optimize wrote; and `to` |
+| `taken` | what the value comes from, if it's one the entry had: `["lowered", watts]` or `["raised", key]` as something's undone, `["floor", watts]` if that's what it stops at |
+| `voted` | whether the session counts as one more vote. (A full list of votes all alike looks the same with one more) |
+| `votes` | the ones it went by, the last first: `ago`, how many votes ago (0 is this session's), and the `vote`. Two to change something, three to settle |
+| `check` | of a step that's being checked: `event` (`started`, `looked`, `passed`, `failed`), `key`, `also`, `before`, `base`, `after`, and `used`, which looks it went by, by how many ago |
+| `dropped` | a check that was let go without ending: `version` or `target` |
+| `unsettled` | it had settled, and it no longer holds, or was for another way of playing |
+| `estimate` | the entry was worked out from another (`inherited`): what `was` says is the estimate's |
+
+- **It says what was decided, not whether it's to be believed**: whose the votes and the looks are, and whether what's `taken` is known, is for whoever asks to tell.
+- **What was decided is in the entry only if it was written**: `_update_tune` answers nothing if the file couldn't be read, and it may fail as it writes.
+- With `cant_reach`, `cause_pending`, or a step that turned out not to move anything, the votes are gone and nothing's learned: `decided` is empty and `votes` says which they were.
+- `_withdraw_spend`, that takes back an offer nobody applied, isn't a decision of this session: it puts back what `unspent` kept, and it isn't told here.
+
+## Tried
+
+`tests/test_decision.py`: each kind of decision next to what the file says it did; made-up lives where all that changed is told and all that's told happened; the same lives asked and not asked, with what's learned, the history, the
+panel, the notices, the files and the log the same; and that nothing in the plugin asks.
+
+With the origins' bench, in a folder of its own with both branches (that bench isn't in main yet, so these aren't in here): asked instead of worked out, it gives the same answer, abstentions included, in all its
+decisions but one kind. The setting that goes along with one that's lowered once the first step was checked had no origin, for nobody named it, and now it does.

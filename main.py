@@ -3768,29 +3768,48 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         return out
 
 
-def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal: str | None = None) -> dict | None:
+def _tell(said: dict | None, **what):
+    """What a session decided, for whoever asked (docs/design/b06/DECISION.md): copies, so nothing of the entry is at hand. Nobody does in the plugin, and it isn't kept, shown nor logged."""
+    if said is not None:
+        said.update(json.loads(json.dumps(what)))
+
+
+def _moved(keys: list, was: dict, now: dict, played: dict) -> list:
+    """The settings a decision moves, the one it's about first and the ones that go with it after: what the entry said of each (held: it said something) and what it was played with."""
+    return [{"key": k, "held": k in was, "was": was.get(k), "played": played.get(k), "to": now.get(k)} for k in keys]
+
+
+def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal: str | None = None, said: dict | None = None) -> dict | None:
     """A session while the first graphics step down is checked (USER_JOURNEY.md, "Learning from sessions"): only
     sessions with the step applied, at the goal's target and the power limit that asked for it, and with a verdict of
     their own (performance.py), count. Two of them that neither gain 6 % nor reach the target undo the step (a new
     recommendation) and note for the goal that lowering the graphics didn't help ("cpu_limited", its name since before:
-    it says nothing about the processor). Returns the change to tell the player, or None."""
+    it says nothing about the processor). Returns the change to tell the player, or None. said: see _tell."""
     if gt.get("new") or rec.get("target") != ck.get("target") or rec.get("limit") != ck.get("limit"):
         return None
     if performance.verdict(rec)["state"] == "unknown":
         return None
     ck["after"] = (ck.get("after") or []) + [rec.get("fps")]
     verdict = learn.check_step(ck.get("base"), [f for f in ck["after"] if f is not None], ck.get("target"))
+    if said is not None:
+        seen = [n for n, f in enumerate(ck["after"]) if f is not None][-2:] if verdict else []
+        _tell(said, check={"event": {None: "looked", "pass": "passed"}.get(verdict, "failed"), "key": ck["key"], "also": ck.get("also") or [], "before": ck.get("before"), "base": ck.get("base"),
+                           "after": ck["after"], "used": [len(ck["after"]) - 1 - n for n in seen]})
     if verdict is None:
         return None
     gt.pop("check", None)
     gt["votes"] = []
     if verdict == "pass":
         gt["checked"] = True  # the graphics do limit it: later steps aren't checked
+        _tell(said, kind="checked", decided=[["checked"]])
         return None
     after = [f for f in ck["after"] if f is not None][-2:]
     g = gt.setdefault("gfx", {})
+    was = dict(g)
     for k in [ck["key"]] + (ck.get("also") or []):
         g[k] = ck.get("before")
+    if said is not None:
+        _tell(said, kind="undo", decided=[["cpu_limited"]], moved=_moved([ck["key"], *(ck.get("also") or [])], was, g, was))
     gt["new"], gt["dir"] = [ck["key"]], "undo"
     gt["cpu_limited"] = {"label": ck.get("label"), "base": ck.get("base"), "after": round(sum(after) / 2, 1)}
     gt["note"] = {"kind": "cause_pending", "via": "check", "avg": round(sum(after) / 2, 1), "target": ck.get("target"),
@@ -8221,9 +8240,9 @@ class Plugin:
                 _update_tune(appid, rec["goal"], lambda gt: _withdraw_spend(gt, rec, mirrors), rec["target"], where):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
-    async def _learn_from(self, appid: int, rec: dict, gone=None):
+    async def _learn_from(self, appid: int, rec: dict, gone=None, said: dict | None = None):
         """A session played optimized: two in a row that agree change the goal's recommendation one step
-        (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it."""
+        (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it. said: a dict to be told in what was decided and what with (_tell)."""
         goal = optimal.GOAL_OF_PRESET.get(rec["opt"], rec["opt"])
         where = evidence.context(rec)
         if where is None:
@@ -8277,6 +8296,7 @@ class Plugin:
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
+            _tell(said, kind=None, decided=[], moved=[], taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, estimate=gt.get("inherited"))
             ver, at = evidence.version(rec), evidence.place(rec)
             gt["place"] = at
             if ver and not gt.get("build"):
@@ -8284,6 +8304,8 @@ class Plugin:
             if ver and gt["build"] != ver:
                 gt["votes"], gt["build"] = [], ver  # an update can change how the game runs: start over
                 # (not what was raised or lowered: it's still in place, and if the update makes it too much, the way back)
+                if gt.get("check"):
+                    _tell(said, dropped="version")
                 for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent"):
                     gt.pop(k, None)
             for k in ("kinds", "fpss", "pws"):
@@ -8293,9 +8315,10 @@ class Plugin:
             ck = gt.get("check")
             if ck and ck.get("target") != rec.get("target"):
                 gt.pop("check")  # no session here can finish it any more
+                _tell(said, dropped="target")
                 ck = None
             if ck:  # the first graphics step down is being checked: nothing else until it is
-                return _check_session(gt, ck, rec, lower, goal)
+                return _check_session(gt, ck, rec, lower, goal, said)
             if not kind:
                 return None  # says nothing: neither a vote nor a gap between two others
             # one entry a session, with all it's judged by, so nothing can get out of step
@@ -8303,9 +8326,15 @@ class Plugin:
                                                        "as": sig}])[-8:]
             # only the ones played just like this one; not knowing how it was played, none
             votes = [v for v in gt["votes"] if v.get("as") == sig] if sig else gt["votes"][-1:]
+            _tell(said, voted=True)
+
+            def used(n):  # the last n of them, by how many votes ago they were (0: this session's)
+                back = [i for i, v in enumerate(reversed(gt["votes"])) if v.get("as") == sig] if sig else [0]
+                return [{"ago": i, "vote": gt["votes"][-1 - i]} for i in back[:n]]
             if gt.get("settled"):
                 if gt.get("settled_as") == sig and not learn.broke([v["kind"] for v in votes]):
                     return None
+                _tell(said, unsettled=True)
                 gt.pop("settled", None)  # it no longer holds, or it was settled for another way of playing
                 gt.pop("settled_as", None)
             ctx["last_raised"] = (gt.get("raised") or [None])[-1]
@@ -8318,15 +8347,20 @@ class Plugin:
             d = learn.decide([v["kind"] for v in votes], ctx)
             if not d:
                 return None
+            if said is not None:
+                _tell(said, kind=d["kind"], votes=used(learn.SETTLED_AFTER if d["kind"] == "settled" else 2))
             if d["kind"] == "settled":
                 gt["settled"], gt["settled_as"] = True, sig
+                _tell(said, decided=[["settled"], ["settled_as"]])
                 return None
             asked = [v["fps"] for v in votes[-2:] if v.get("fps") is not None]
             if d["kind"] == "gfx" and d["steps"] < 0 and gt.get("cpu_limited") and not d.get("undo_raise"):
                 # lowering the graphics was shown not to help: say so instead (and offer the lower FPS step)
                 d = {"kind": "cause_pending"}
+                _tell(said, kind=d["kind"])
             spends = d["kind"] == "power" and d["watts"] < (rec.get("limit") or 0) or d["kind"] == "gfx" and d["steps"] > 0
             if spends and not evidence.certain(sig):
+                _tell(said, kind=None, votes=[])
                 return None  # room to spare, in two sessions that may not have been drawn at the same resolution: not spent
             gt["votes"] = []
             gt.pop("unspent", None)
@@ -8339,19 +8373,30 @@ class Plugin:
                 if gt["dir"] == "down":
                     gt["lowered"] = ((gt.get("lowered") or []) + [rec["limit"]])[-8:]  # where it held: the way back
                     gt["spent"] = "watts"
+                    if said is not None:
+                        _tell(said, decided=[["watts"], ["lowered", rec["limit"]], ["spent"]], taken=["floor", d["watts"]] if (gt.get("floor") or 0) > max(lo, rec["limit"] - _tdp_step()) else None)
                 elif gt["dir"] == "back":
+                    _tell(said, decided=[["watts"], ["floor"]], taken=["lowered", d["watts"]])
                     gt["lowered"] = (gt.get("lowered") or [])[:-1]
                     gt["floor"] = d["watts"]  # under it, it didn't hold: not offered again
+                else:
+                    _tell(said, decided=[["watts"]])
                 gt.pop("note", None)
                 return {**d, "from": rec.get("limit")}
             if d["kind"] == "gfx":
                 r = next(x for x in rows if x["key"] == d["key"])
                 v = optimal.shift(scales.get(r["key"]), r["optimal"], d["steps"])
                 if v is None or _same_value(v, r["optimal"]):
+                    _tell(said, kind=None)  # (its votes are gone all the same)
                     return None
                 g = gt.setdefault("gfx", {})
+                was = dict(g)
                 for k in [r["key"]] + r["also"]:
                     g[k] = v
+                if said is not None:
+                    up = [["raised", r["key"]], *([["mirrors", r["key"]]] if r["also"] else []), ["spent"]] if d["steps"] > 0 else [["no_raise", r["key"]]] if d.get("undo_raise") else []
+                    _tell(said, decided=[*(["gfx", k] for k in [r["key"]] + r["also"]), *up], moved=_moved([r["key"]] + r["also"], was, g, {**written, r["key"]: r["optimal"]}),
+                          taken=["raised", r["key"]] if d.get("undo_raise") else None)
                 gt["new"], gt["dir"] = [r["key"]], "up" if d["steps"] > 0 else "back" if d.get("undo_raise") else "down"
                 if d.get("undo_raise"):
                     gt["no_raise"] = ((gt.get("no_raise") or []) + [r["key"]])[-20:]
@@ -8368,6 +8413,7 @@ class Plugin:
                                    "base": round(sum(asked) / 2, 1), "target": rec.get("target"),
                                    "limit": rec.get("limit"), "label": r["label"], "from": r["optimal_text"],
                                    "to": optimal.text(scales.get(r["key"]), v), "after": []}
+                    _tell(said, check={"event": "started", **{k: gt["check"][k] for k in ("key", "also", "before", "base", "after")}, "used": []})
                 return {**d, "label": r["label"], "from": r["optimal_text"],
                         "to": optimal.text(scales.get(r["key"]), v)}
             note = {"kind": d["kind"], "avg": rec.get("fps"), "target": rec.get("target")}
