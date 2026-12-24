@@ -287,7 +287,7 @@ def _strays(used: list, known: set, first: int, rows: list) -> bool:
 
 
 def _number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12  # (neither endless nor nothing at all)
 
 
 def _is(kind, v) -> bool:
@@ -318,14 +318,15 @@ def _at_(c: dict, path: tuple, default=None):
 
 
 def _written(c: dict, named: bool, trial: bool) -> bool:
-    """Whether a context is one main.py writes. named: by a version that gives sessions a name, that always says the same things; one from before may say fewer. A trial's says that its limit moved."""
+    """Whether a context is one main.py writes. named: by a version that gives sessions a name; one from before may not say where it was played, nor the game's version, and the rest it always did. A
+    trial's says that its limit moved."""
     for path, (kind, always) in _OF_CONTEXT.items():
+        if not named and path[0] in ("where", "version") and path[0] not in c:
+            continue
         v = _at_(c, path, _NONE)
-        if named and (v is _NONE and always or v is None and always == 2) or v not in (None, _NONE) and not _is(kind, v) and not (trial and path == ("power", "limit") and v == "moved"):
+        if v is _NONE and always or v is None and always == 2 or v not in (None, _NONE) and not _is(kind, v) and not (trial and path == ("power", "limit") and v == "moved"):
             return False
-    if not all(isinstance(c.get(k), dict) or not named and c.get(k) is None for k in ("fps_limit", "power", "gfx", "where")):
-        return False
-    return not named or c["gfx"]["state"] == "unknown" or bool(c["gfx"].get("print"))
+    return c["gfx"]["state"] == "unknown" or bool(c["gfx"].get("print"))
 
 
 def _sound(r: dict) -> bool:
@@ -349,7 +350,7 @@ def _sound(r: dict) -> bool:
 def _otherwise(r: dict, vote: dict) -> bool:
     """Whether something that can still be read of a damaged row says that it isn't the session of that vote."""
     said = vote.get("as")
-    if _number(r.get("fps")) and _number(vote.get("fps")) and r["fps"] != vote["fps"]:
+    if _is("number", r.get("fps")) and r["fps"] != vote.get("fps"):
         return True
     if not isinstance(said, list) or len(said) < 14:
         return False

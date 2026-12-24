@@ -505,6 +505,21 @@ def the_very_vote_damaged_anywhere():
                     put(r, at, v)
                     eq(ask(r), True, f"{name} {at} {v!r} {named}")
     assert n > 200
+    # nothing at all where every version said something, and figures that no session gives
+    for how in ("named", "nameless", "older"):
+        for c in ("ctx0", "ctx1"):
+            for at in ((), ("goal",), ("target",), ("fps_limit",), ("power",), ("gfx",), ("fps_limit", "source"), ("power", "source"), ("gfx", "state"), ("gfx", "print"), ("where",), ("where", "device")):
+                for v in (None, {}) if at in ((), ("fps_limit",), ("power",), ("gfx",), ("where",)) else (None,):
+                    if at == () and v is None and c == "ctx1":
+                        continue  # (that's how it says that it couldn't be read)
+                    r = session(doubt="unseen")
+                    put(r, (c, *at), v)
+                    r.pop("id") if how == "older" else r["id"].update(sid=[]) if how == "nameless" else None
+                    eq(ask(r), False, f"{c} {at} {v!r} {how}")
+        for fps in (-1, float("inf"), float("-inf"), float("nan"), 10 ** 400, 1e15, True):
+            r = {**session(doubt="unseen"), "fps": fps}
+            r.pop("id") if how == "older" else r["id"].update(sid=[]) if how == "nameless" else None
+            eq(ask(r), False, f"{fps} {how}")
     # a word main.py doesn't use there, or a number that can't be
     for at, v in ((("goal",), "x"), (("target",), 0), (("fps_limit", "source"), "x"), (("fps_limit", "value"), -1), (("power", "source"), "x"), (("power", "limit"), 0), (("gfx", "state"), "x"), (("where", "screen"), "x"), (("where", "size"), [0, 1080]), (("where", "size"), [1])):
         for c in ("ctx0", "ctx1"):
@@ -530,7 +545,7 @@ def the_very_vote_damaged_anywhere():
         r[c]["gfx"] = {"state": "unknown"}
     eq([P._sound(r), ask(r)], [True, True], "its graphics couldn't be read")
     # one from before there was a name, a place or a version, or any context: it says less, and it isn't damaged. main.py didn't put it with these
-    for without in (("where",), ("version",), ("gfx",), None):
+    for without in (("where",), ("version",), ("where", "version"), None):
         r = session()
         r.pop("id")
         for c in ("ctx0", "ctx1"):
