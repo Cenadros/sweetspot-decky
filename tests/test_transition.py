@@ -479,9 +479,9 @@ def what_wasnt_written_or_isnt_said_whole():
             eq(r["credited"], False, f"{name}: {how}")
             sid = args[7]["id"]["sid"]
             assert sid not in json.dumps(r["notes"].get("origin") or {}), f"{name}: {how}"
-        for back in (given[1], given[2]):
+        for back, other in ((given[1], {}), (given[2], {}), (given[2], {"at": 7}), (given[2], {"note": {"kind": "x"}}), (given[2], {"origin": support._dict(given[0]).get("origin") or {}})):
             args = saved(given)
-            args[3] = saved(back)
+            args[3] = {**saved(back), **other}  # (or something else was)
             refused(args, "not written")
             assert what(args) >= had(args), f"{name}: what was known goes on being"
             again = saved(given)
