@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P  # noqa: E402
-from test_experiment import FILES, saved, ses, whole  # noqa: E402
+from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
 from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
+from test_one_session import kept_now  # noqa: E402
 from test_watching import close  # noqa: E402
 
 TESTS, R2 = [], "Reflections2"
@@ -140,6 +141,70 @@ def with_nothing_to_compare_by_it_is_todays():
         o = choose(rows, game(rows, **k))
         eq([says(o), o["proposal"]["test"], o["proposal"]["uncompared"]], [("today", {S: "2"}), None, True], str(k)[:60])
         eq(o["passed"], [{"source": "test", "key": S, "dir": "down", "why": "graphics_unknown"}])
+
+
+@test
+def an_unknown_consoles_by_this_installations_mark():
+    """Nothing's proposed from sessions that aren't known to be this one's."""
+    mark = "a" * 32
+    for seal, has, want in ((mark, mark, ("test", {S: "2"})), (mark, None, None), ("b" * 32, mark, None), (None, mark, None)):
+        rows = at(gpu(), seal)
+        o = choose(rows, game(rows, mark=has))
+        eq([says(o), o["why"]], [want, None if want else "not_enough"], f"{seal} {has}")
+
+
+@test
+def another_installations_limits_arent_gone_by():
+    """The watts too, whoever asks: by itself, asked for, with the search open, and to get back what held."""
+    a, b = "a" * 32, "b" * 32
+    mine, theirs = at(power(limit=15), a), at(power(limit=19), b)
+    g = game(mine, mark=a)
+    ways = ({}, {"searching": True}, {"asked": {"kind": "power", "dir": "up"}})
+    for k in ways:
+        alone = choose(mine, g, **k)
+        eq(says(alone), ("limit", {"watts": 17}), str(k))
+        for rows in (theirs + mine, mine + theirs, at(power(limit=19), None) + mine):
+            eq(choose(rows, g, **k), alone, f"{k}: as if they weren't there")
+    # 19 held, there: it isn't what to get back to here
+    held = at(spare(limit=19), b)
+    for k in ways:
+        eq(choose(held + mine, g, **k), choose(mine, g, **k), str(k))
+    own = at(spare(limit=19), a)
+    eq([says(choose(own + mine, g)), choose(own + mine, g)["proposal"]["back"]], [("limit", {"watts": 19}), True], "this one's is")
+    # and they still count to tell which are one session: the same one told in two ways is nobody's
+    two = [*mine, *({**saved(r), "fps": 7, "id": {k: v for k, v in r["id"].items() if k != "install"}} for r in mine)]
+    eq([says(choose(two, g, **k)) for k in ways], [None] * 3)
+
+
+@test
+def another_installations_test_isnt_gone_on_with_here():
+    a, b = "a" * 32, "b" * 32
+    rows = at(gpu(), a)
+    g = game(rows, mark=a)
+    e = choose(rows, g)["proposal"]["test"]
+    x = X.accept(X.offer("t", e, TOP, [G.print_of(rows[0]), e["config"]], g["whole"], FILES, G.context(rows[-1]), rows, a), 0)
+    eq(choose(rows, g, test=x)["why"], "test_open")
+    here = at(gpu(), b)
+    o = choose(here, game(here, mark=b), test=x)
+    eq([o["exits"], says(o)], [[], ("test", {S: "2"})], "another's holds nothing here")
+    low = {**TOP, S: "2"}
+    here = at(gpu(values=low), b)
+    o = choose(here, game(here, low, mark=b), test=X.applied(x, 1, a))
+    eq([[u["do"] for u in o["undecided"]], o["exits"]], [["back", "mine"], []])
+
+
+@test
+def what_puts_a_session_in_doubt_is_seen_before_whose_it_is():
+    """On a known console too: the copies in evidence.json don't say where they were played, and one that tells another story counts against its session."""
+    rows = gpu()
+    assert says(choose(rows)), "without them, it's proposed"
+    for change in ({"fps": 7}, {"id": {**rows[0]["id"], "part": 2, "doubt": "resumed"}}):
+        o = choose([*rows, *({**kept_now(r), **change, **({"id": {**r["id"], **{k: v for k, v in change["id"].items() if k != "sid"}}} if "id" in change else {})} for r in rows)], game(rows))
+        eq([says(o), o["why"]], [None, "not_enough"], str(change)[:30])
+    mark = "a" * 32
+    mine = at(gpu(), mark)
+    halves = [{**saved(r), "at": "2026-12-30 10:0" + str(n), "id": {k: v for k, v in {**r["id"], "part": 2, "doubt": "resumed"}.items() if k != "install"}} for n, r in enumerate(mine)]
+    eq(says(choose([*mine, *halves], game(mine, mark=mark))), None, "their other half had no seal: they're halves all the same")
 
 
 # ---------------------------------------------------------------- getting it back comes first

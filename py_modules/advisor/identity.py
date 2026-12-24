@@ -92,6 +92,39 @@ def whole(rec: dict) -> bool:
         and type(i["part"]) is int and i["part"] == 1 and i["doubt"] is None
 
 
+UNKNOWN = "generic"  # device.detect()'s name for every console nobody knows
+
+
+def new_mark(token=secrets.token_hex) -> str:
+    """This installation's: random, so it says nothing of the console, the account nor when. It never goes in a record (sealed)."""
+    return token(16)
+
+
+def is_mark(v) -> bool:
+    return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{32}", v) is not None
+
+
+def sealed(mark: str, sid: str) -> str:
+    """What a session keeps of the mark: another one each time, so that two sessions seen elsewhere don't even say they're of one installation. Only
+    who has the mark can tell it's theirs."""
+    return hashlib.sha256(json.dumps(["install", mark, sid]).encode()).hexdigest()[:16]
+
+
+def ours(rec: dict, mark: str | None) -> bool:
+    """Whether a session can be taken as played on this console, as far as telling it apart goes. A known console says which it is, and its context is
+    compared as ever; "generic" is the name of all the others: only with this installation's seal. One from before there was any, brought from another, or
+    with this one's mark lost, isn't: it's history."""
+    where, i = _where(rec), rec.get("id")
+    if where != UNKNOWN:
+        return bool(where)
+    return is_mark(mark) and isinstance(i, dict) and _text(i.get("sid")) and i.get("install") == sealed(mark, i["sid"])
+
+
+def foreign(rec: dict, mark: str | None) -> bool:
+    """On a console nobody knows, and not known to be this one."""
+    return _where(rec) == UNKNOWN and not ours(rec, mark)
+
+
 def _where(rec: dict):
     where = rec["ctx0"].get("where") if isinstance(rec.get("ctx0"), dict) else None
     return where.get("device") if isinstance(where, dict) else None

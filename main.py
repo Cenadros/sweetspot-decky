@@ -255,6 +255,7 @@ CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # session hist
 SHORT_S = 60      # shorter than this: "closed right away"
 STABLE_S = 600    # 10 min without failures: that Proton version works
 SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS and watts per session and profile
+INSTALL_MARK = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "install_mark"  # random (identity.new_mark), only on a console nobody knows; not with the settings: it isn't to go with a copy of them
 OPEN_SESSIONS = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "open_sessions.json"  # {app id: whose session is open} (identity.opened): told after a reload
 TRIALS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "trials.json"  # controlled trials (block U2.2): one per game
 EVIDENCE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "evidence.json"  # what was measured, by how it was played (proofs.py)
@@ -4828,10 +4829,56 @@ def _open_sessions() -> dict | None:
         return None
 
 
+def _install_mark() -> str | None:
+    """This installation's mark, made the first time it's needed. None: it can't be read or kept, and nothing's claimed. A damaged one is replaced (it's random:
+    nothing of the player's), and what was sealed with it is no longer told to be this one's. Made or put right by one at a time (a backend, or a thread of
+    it), that looks again first: a good one is never replaced."""
+    import fcntl
+
+    def read() -> str | None:
+        try:
+            mark = INSTALL_MARK.read_bytes().decode("ascii", "replace").strip()
+        except FileNotFoundError:
+            return None
+        return mark if identity.is_mark(mark) else None
+    if mark := read():
+        return mark
+    INSTALL_MARK.parent.mkdir(parents=True, exist_ok=True)
+    with open(INSTALL_MARK.with_name(INSTALL_MARK.name + ".lock"), "a") as turn:  # (let go by itself if the plugin stops)
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        if mark := read():
+            return mark
+        for _ in range(5):
+            tmp = INSTALL_MARK.with_name(f"{INSTALL_MARK.name}.{secrets.token_hex(4)}.tmp")
+            try:
+                fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            except FileExistsError:
+                continue  # somebody's: neither written, used nor removed
+            try:
+                os.write(fd, identity.new_mark().encode())
+                os.fsync(fd)
+                os.replace(tmp, INSTALL_MARK)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    if os.path.samestat(os.fstat(fd), os.lstat(tmp)):  # the one made here (still open: its inode is no other's), and none by its name
+                        tmp.unlink()
+                raise
+            finally:
+                os.close(fd)
+            return read()
+    return None
+
+
 def _open_session(appid: int, start: int | None, late: bool) -> dict:
     """A session's identity as it opens, noted so that a reload with the game open knows it's still that one."""
     kept = _open_sessions()
     i = identity.opened(_launch_of(start), {} if kept is None else kept.get(str(appid)), late)
+    if device.detect()["id"] == identity.UNKNOWN:
+        try:
+            if mark := _install_mark():
+                i["install"] = identity.sealed(mark, i["sid"])
+        except OSError as e:
+            decky.logger.error(f"This installation's mark: {type(e).__name__}")
     _note_open({**(kept or {}), str(appid): {k: i[k] for k in ("sid", "launch", "part")}})
     return i
 

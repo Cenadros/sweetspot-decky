@@ -33,7 +33,7 @@ def table(rows: list, values: dict, fixed=()) -> list:
 
 
 def new() -> dict:
-    return {"v": V, "rows": [], "known": [], "entries": {}, "notes": {}, "following": None}
+    return {"v": V, "rows": [], "known": [], "entries": {}, "notes": {}, "following": None, "of": None}
 
 
 def _today(s: dict, rec: dict, game: dict) -> tuple:
@@ -82,7 +82,7 @@ def _way(pair: list | None, goal: str) -> str | None:
 
 
 def _noted(exp: dict, game: dict, ctx: list, rows: list) -> dict | None:
-    return experiment.offer("watched", exp, game["values"], [gains.fingerprint(game["values"]), exp["config"]], game.get("whole"), game.get("files") or {}, ctx, rows)
+    return experiment.offer("watched", exp, game["values"], [gains.fingerprint(game["values"]), exp["config"]], game.get("whole"), game.get("files") or {}, ctx, rows, game.get("mark"))
 
 
 def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
@@ -125,16 +125,16 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
             # it goes on if it was played as it was offered from, and the file is still like that or has the very change it's waiting for
             if on != x["prints"][0] or gains.fingerprint(game["values"]) not in x["prints"]:
                 return experiment.withdraw(x)
-            y = _noted(x["exp"], {"values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows)
+            y = _noted(x["exp"], {"mark": game.get("mark"), "values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows)
             return y if y and len(y["sides"][0]) >= gains.NEED else experiment.withdraw(x)
         x = experiment.accept(x, now)
-        if not experiment.may_apply(x, now):
+        if not experiment.may_apply(x, now, game.get("mark")):
             return None
-        x = experiment.applied(x, now)
+        x = experiment.applied(x, now, game.get("mark"))
     moved = [k for k in x["exp"]["keys"] if not _same(game["values"].get(k), x["exp"]["to"])]
     if moved:
         return experiment.edited(x, moved)
-    return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now) if news else experiment.session(x, rec, now, since=False)
+    return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now, mark=game.get("mark")) if news else experiment.session(x, rec, now, since=False, mark=game.get("mark"))
 
 
 def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) -> str:
@@ -150,7 +150,7 @@ def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) ->
 
 def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
-    {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "rows": gains.propose()'s, "limits": learn.decide()'s
+    {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what it was raised or lowered to (the limit is the session's), "fixed", "hidden"}.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
@@ -167,17 +167,27 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "counted": False, "writes": []}
+    mark, foreign = game.get("mark"), identity.foreign(rec, game.get("mark"))
+    if not foreign and (where := identity._where(rec)):  # (a copy that doesn't say where it was played says nothing of this either)
+        # what it had concluded, on a console nobody knows, is of the installation it was concluded on: with another mark, it starts again. "of": the seal of
+        # the first of its sessions
+        of = s.get("of")
+        if where != identity.UNKNOWN and of is not None or where == identity.UNKNOWN and not (of and of["install"] == identity.sealed(mark, of["sid"])):
+            s.update(entries={}, notes={}, of={k: rec["id"][k] for k in ("sid", "install")} if where == identity.UNKNOWN else None)
     s["known"].append(identity.brief(rec))
     last = len(s["known"]) - 1
     others = [s["known"][n] for n in next(g for g in identity.observations(s["known"]) if last in g) if n != last]
     out["repeated"] = bool(others)
     # a copy with no context may come before its session, and takes nothing from it
-    out["counted"] = rec.get("ctx0") is not None and all(o.get("ctx0") is None for o in others)
+    # (another installation's says nothing of how it's played here: it's only kept to tell which are one session)
+    out["counted"] = not foreign and rec.get("ctx0") is not None and all(o.get("ctx0") is None for o in others)
     # (one already seen that says the same takes nobody's place; one that doesn't has to be there to be seen)
-    if not others or out["counted"] or next(g for g in identity.sessions(s["known"]) if last in g["rows"])["why"]:
+    if not others and not foreign or out["counted"] or (others or not foreign) and next(g for g in identity.sessions(s["known"]) if last in g["rows"])["why"]:
         s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     s["known"] = s["known"][-KNOWN:]
     x = s["following"]
+    if x and identity.is_mark(mark) and (own := experiment.resume(x, mark)) != x:
+        out["concluded"], x = {"why": "another_install", "result": None, "hint": None, "offers": experiment.outcome(own, game["values"])["offers"] if own else []}, None
     if x:
         x = _follow(x, rec, game, now, s["rows"], out["counted"])
         if x and x["state"] == "ended":
@@ -207,7 +217,7 @@ def read(d) -> bool:
         return isinstance(d, dict) and d["v"] == V and isinstance(d["rows"], list) and all(isinstance(r, dict) for r in d["rows"]) and len(d["rows"]) <= KEEP and isinstance(d["known"], list) and all(isinstance(r, dict) for r in d["known"]) and len(d["known"]) <= KNOWN and isinstance(d["notes"], dict) \
             and isinstance(d["entries"], dict) and all((e["settled"] is None or isinstance(e["settled"], list)) and "build" in e and len(e["votes"]) <= VOTES
                                                        and all(isinstance(v["kind"], str) and isinstance(v["power"], bool) and "as" in v for v in e["votes"]) for e in d["entries"].values()) \
-            and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
+            and (d.get("of") is None or isinstance(d["of"]["sid"], str) and isinstance(d["of"]["install"], str)) and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
     except (KeyError, TypeError, AttributeError):
         return False
 

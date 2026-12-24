@@ -68,9 +68,11 @@ def answer(log, p: dict, how: str) -> dict:
 class _Seen:
     """The sessions, looked at once: the ones played as it is now, and which sets of graphics and limit were already played there."""
 
-    def __init__(self, rows: list, now: list | None):
+    def __init__(self, rows: list, now: list | None, mark: str | None = None):
         self.where, self.alike, by, here = place(now), [], {}, {}
-        for n in identity.proving(rows):
+        for n in identity.proving(rows):  # (of all of them: one that isn't this console's, or a copy, may be what puts another in doubt)
+            if not identity.ours(rows[n], mark):
+                continue
             cfg = evidence.same_config(rows[n])
             if cfg is None or self.where is None or place(cfg) != self.where:
                 continue
@@ -248,7 +250,7 @@ class _Choice:
                 return None
             p = self.make("test", "gfx", e["key"], e["from"], e["to"], {k: e["to"] for k in e["keys"]}, dir_, exp=e)
             if self.ok(p):
-                x = experiment.offer("proposal", e, self.values, [gains.print_of(self.seen.alike[-1]), next(iter(self.prints_of(e["values"])), None)], self.game.get("whole"), self.game.get("files") or {}, self.ctx, self.seen.alike)
+                x = experiment.offer("proposal", e, self.values, [gains.print_of(self.seen.alike[-1]), next(iter(self.prints_of(e["values"])), None)], self.game.get("whole"), self.game.get("files") or {}, self.ctx, self.seen.alike, self.game.get("mark"))
                 if x and len(x["sides"][0]) >= gains.NEED:
                     return p
                 self.passed.append({"source": "test", "key": e["key"], "dir": dir_, "why": "reference_short" if x else "graphics_unknown"})
@@ -273,7 +275,7 @@ class _Choice:
 
     def look(self, rows: list, now: list | None):
         # (with no context given it'd go by the last session's: here, not knowing is not knowing)
-        self.found = powersearch.search(rows if now else [], self.game.get("steps") or [], self.game.get("power") or {}, now)
+        self.found = powersearch.search(rows if now else [], self.game.get("steps") or [], self.game.get("power") or {}, now, self.game.get("mark"))
 
     def recover(self) -> dict | None:
         """What held before what was changed since."""
@@ -397,7 +399,7 @@ OUT = {"proposal": None, "why": "game_unknown", "said": None, "target": None, "n
 
 def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: dict | None = None, searching: bool = False, asked: dict | None = None) -> dict:
     """The one proposal there'd be now. rows: one game's sessions, oldest first. game: {"goal", "values": {key: value} in the file, "rows":
-    gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
+    gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files", "mark" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
     step_w, fps_lower, floor, last_raised, last_lowered, undo_first, "power": powersearch.search()'s now, "steps": the limits the console takes,
     "context": how it'd be played now (evidence.same_config), or None, "pending": what else Optimize would write, "print": how
     a session would name the graphics in the file now (prints.now), if it isn't gains.fingerprint, and then "prints": {gains.fingerprint of
@@ -409,7 +411,7 @@ def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: di
     without comparing, as a second option}, "why": why there's none, "said", "target": {"state", "fps", "target"} of the last session like
     these, "notices": [{"kind": "short" | "worse" | "recover"}], "exits": what's there to get out of what's going on, "undecided": the
     offers of a test that's over, "edited": the test's keys the player set since, for whoever keeps its note to tell it (experiment.edited), "waiting": who had something to say and waits, "passed": [what wasn't offered, and why], "writes": always none}."""
-    x = experiment.read(test) if test else None
+    x = experiment.resume(test, game.get("mark") if isinstance(game, dict) else None) if test else None
     if _known(game):
         try:
             return _choose([r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else [], game, read(log), notes, x, searching, asked)
@@ -430,7 +432,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
         out["edited"] = sorted(mine - set(x["edited"]))
         x = experiment.edited(x, mine)
         open_ = experiment.holds_learning(x)
-    seen = _Seen(rows, now)
+    seen = _Seen(rows, now, game.get("mark"))
     c = _Choice(seen, game, log, _sound(notes, seen, game), asked, now, apart)
     c.look(rows, now)
     out.update(why=None, said=c.said, target=_target(seen.alike), passed=c.passed)
