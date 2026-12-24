@@ -273,7 +273,7 @@ def _strays(used: list, had: list, proof: dict, rows: list, row: dict) -> bool:
     as one of the votes it goes by, since the first of those, and it isn't noted, it can't be told whose that vote is. One that says nothing to who learns doesn't count."""
     known = {n["sid"] for n in had if n} | {_dict(row.get("id")).get("sid")}
     first = min((n for n, r in enumerate(rows) if any(r is x for x in proof.values())), default=0)
-    may = lambda r: r.get("opt") and (_asks(evidence.graphics_ok, r) or (False,))[0] and _asks(learn.classify, r, r.get("target"), r.get("limit"), None) is not None  # noqa: E731
+    may = lambda r: r.get("opt") and (_asks(evidence.graphics_ok, r) or (False,))[0] and _asks(learn.classify, r, r.get("target"), r.get("limit"), float("inf")) is not None  # noqa: E731  (the most watts there are isn't known: as if there were more)
     return any(_dict(r.get("id")).get("sid") not in known and any(_fits(r, "vote", v) for v in used) and may(r) for r in rows[first:] if r != row)
 
 

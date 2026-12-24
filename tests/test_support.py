@@ -395,6 +395,12 @@ def a_vote_nobody_noted_in_a_full_list():
     c.votes(session(60), kind="ok")
     j = c.votes(session(60), "settled", kind="ok")
     eq([j["credited"], set(states(j))], [False, {"proved"}])
+    # one that used all the power it had says so, though nothing read the GPU
+    c, power = Life(), lambda **k: {**session(48, **k), "gpu": None, "w": 15.0}  # noqa: E731
+    c.votes(power(), kind="power")
+    c.rows.append(power(doubt="unseen"))
+    j = c.votes(power(), "power", kind="power")
+    eq([j["credited"], set(states(j))], [False, {"proved"}])
     b = Life(entry=was, notes=notes)
     b.rows = [*s, session(60, limit=17)]
     eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "nor with one that was played otherwise")

@@ -35,7 +35,8 @@ Asked each time it's needed, of the sessions there are then, and not once and fo
 | it settled | the last three, and all of them held (`ok`) |
 | a check that ended (`checked`, `undo`) | the last two looks that measured something, and the two sessions its step came from. Those gave the `base`; the four were played alike but for their graphics; the two of each side with the same ones; between the sides, only the settings of the step are others: the one it's about goes from `before` to where the step left it, and the ones that go along are where the step left them; and `learn.py` makes of it what's said |
 
-**A check asks for more than whose they are**, for its sessions may all be of here and tell of something else: the player changes another setting half way, or never puts the step in; or one that the entry says went along didn't, for the player has it fixed at another value or the game sets it by itself. `main.py` decides all the same, as it always has, and this
+**A check asks for more than whose they are**, for its sessions may all be of here and tell of something else: the player changes another setting half way, or never puts the step in; or one that the entry says went along didn't, for the player has it fixed at another value or the game sets it by itself. Nor is it known when the
+game writes a setting back in another form than the entry's (`True` for `1`), that `main.py` does take for the same. `main.py` decides all the same, as it always has, and this
 doesn't credit it. It's told by all the graphics each session was played with (`whole`, [IDENTITY](IDENTITY.md)): one that doesn't have them, or without knowing where the settings are, and it isn't known.
 
 | `state` | |
