@@ -1,8 +1,8 @@
 """What's known of an entry as it goes from one state to the next (advisor/transition.py, docs/design/b06/TRANSITION.md), with the real decisions of the plugin's backend on made-up games. The origins' bench
 goes on beside it, with its own notes and its own answer. Nothing's kept, shown nor connected.  Usage: python3 tests/test_transition.py"""
+import ast
 import json
 import random
-import re
 import sys
 from pathlib import Path
 
@@ -483,7 +483,11 @@ def what_wasnt_written_or_isnt_said_whole():
             args = saved(given)
             args[3] = saved(back)
             refused(args, "not written")
-            assert what(args) >= had(args) or name == "undo", f"{name}: what was known goes on being"
+            assert what(args) >= had(args), f"{name}: what was known goes on being"
+            again = saved(given)
+            again[0] = transition.moved(*args)["notes"]
+            if name in ("undo", "checked"):  # (its check is still there, with its looks: written the next time, it's signed)
+                eq([transition.moved(*again)["credited"], what(again)], [True, what(given)], f"{name}: and it can be decided later")
         for k in ("decided", *(("check",) if name in ("undo", "checked") else ("votes", "voted")), "moved" if name.startswith(("gfx", "undo")) else "decided"):
             for v in (None, [], {}, "x"):
                 args = saved(given)
@@ -647,17 +651,24 @@ def nothing_is_decided_otherwise():
         eq(out[0], out[1], make.__name__)
 
 
-BRINGS = re.compile(r"^\s*(from|import)\b.*\btransition\b|import_module\(.*transition", re.M)
+def brings(text: str) -> bool:
+    """Whether some code imports it, in any way of writing it, or names it for something else to."""
+    for x in ast.walk(ast.parse(text)):
+        names = [y.name for y in x.names] + [getattr(x, "module", None) or ""] if isinstance(x, (ast.Import, ast.ImportFrom)) else [x.value] if isinstance(x, ast.Constant) and isinstance(x.value, str) and " " not in x.value else []
+        if any(n.split(".")[-1] == "transition" or ".transition." in n for n in names):
+            return True
+    return False
 
 
 @test
 def nobody_brings_it():
-    for x in ("from advisor import origin, transition", "from advisor.transition import moved", "from .transition import moved", "from . import transition as t", "import advisor.transition", "    import advisor.transition as t"):
-        assert BRINGS.search(x), x
-
+    for x in ("from advisor import origin, transition", "from advisor.transition import moved", "from .transition import moved", "from . import transition as t", "import advisor.transition", "import advisor.transition as t",
+              "from advisor import (\n    origin,\n    transition,\n)", "importlib.import_module('advisor.transition')"):
+        assert brings(x), x
+    assert not brings("from advisor import trial  # a transition\nx = 'a transition of it'")
     root = Path(__file__).resolve().parent.parent
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
-        assert not BRINGS.search(f.read_text()), f
+        assert not brings(f.read_text()), f
 
 
 def main():

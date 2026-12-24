@@ -25,13 +25,13 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
     start = origin.decided({**before, "origin": had["origin"]}, was)
     learned, sid, back, credited, why = [], None, [], None, None
     if event == SESSION and (said.get("kind") in KINDS or support._list(said.get("decided"))):
-        learned = _left(said, start, now, row)
+        learned, changed = _left(said, start, now, row), not origin._same({k: v for k, v in start.items() if k != "origin"}, now)
         if learned is None:  # (whatever it was, what it says it changed is nobody's; if nothing did, all of it's as it was)
-            credited, why, learned = False, "said", [] if origin._same({k: v for k, v in start.items() if k != "origin"}, now) else _places(said)
+            credited, why, learned = False, "said", _places(said) if changed else []
         else:
             credited, why = _stands(support.judged(notes.get("support"), was, said, w, row, rows, places), said, start, w)
         sid = support._sid(row) if credited else None
-        if said.get("kind") == "undo":
+        if said.get("kind") == "undo" and changed:
             learned = [*learned, *(("gfx", k) for k in _fresh(had["check"], notes.get("support"), was, w))]
             back = [_step(was.get("check"), had["check"])]
     elif event == BACK and isinstance(was.get("unspent"), dict) and "unspent" not in now:  # (still there, it wasn't taken back)
