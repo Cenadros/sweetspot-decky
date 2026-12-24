@@ -483,12 +483,12 @@ def regression_key(rec: dict):
             or (pw.get("source") == "panel" and pw.get("auto") is None) or ("fps_limit" in c0) != ("fps_limit" in c1):
         return None
     power = _power_seen(rec)
-    if power is None or "gfx" in c0 and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
+    if power is None or ("gfx" in c0 or "gfx" in c1) and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
         return None
     at = ("before",)  # (from before it was noted where)
     if "where" in c0 or "where" in c1:
         at = place(rec)
-        if at is None or at[2] is None:
+        if at is None or at[1] not in ("own", "external") or at[0] == "unknown" or at[2] is None:
             return None
         at = (*at[:2], tuple(at[2]))  # (from JSON it's a list, and this is a key)
     return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), *power, g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))

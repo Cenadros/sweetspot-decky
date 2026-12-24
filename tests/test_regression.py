@@ -114,6 +114,23 @@ def played_otherwise_it_isnt_compared():
 
 
 @test
+def every_way_of_playing_thats_known_is_compared():
+    """What main.py writes on each kind of console, and older versions did: none of what's refused elsewhere takes these with it."""
+    power = lambda s, w, **k: {"power": {"source": s, "limit": w, "pending": False, **k}}  # noqa: E731
+    for name, c in {"by the helper": power("helper", 15), "in force, with the helper": {**power("helper", None), "watts_on": 17}, "Power Control's": power("panel", 15, auto=False), "nobody's": power("none", None), "Steam's, none of the game's own": {**power("steam", None), "watts_on": 17},
+                    "no FPS limit in Steam": {"fps_limit": {"value": None, "source": "confirmed"}}, "a shortcut's": {"fps_limit": {"value": 60, "source": "saved"}}, "graphics by themselves": {"gfx": {"state": "opaque", "print": "o1", "at_goal": None}}, "on a TV": {"where": {"device": "steam_deck_lcd", "screen": "external", "size": [3840, 2160]}, "plugged": True},
+                    "a small size": {"where": {"device": "generic", "screen": "own", "size": [320, 200]}}, "a version nobody knows": {"version": None}}.items():
+        eq(asked([ses(**c), then(**c)])["regress"], DROP, name)
+    c = {"goal": "rendimiento", "target": 40}
+    x = {"goal": "bateria", "target": 40, "preset": "rendimiento"}
+    eq(asked([{**ses(**c), **x}, {**then(**c), **x, "fps": 30.0}], "bateria", 40)["regress"]["fps_after"], 30.0, "a preset's name for its priority")
+    old = {"preset": GOAL, "opt": GOAL, "min": 15, "fps": 60.0, "low": 50.0, "w": 12.0, "at": "2025-12-01 10:00", "build": "1", "situ": "bateria", "target": 60, "limit": 15}
+    for gone in ((), ("limit",), ("situ",), ("opt",), ("limit", "situ", "opt", "target")):
+        y = {k: v for k, v in old.items() if k not in gone}
+        eq(asked([y, {**y, "fps": 40.0, "build": "2", "at": "2025-12-02 10:00"}], None)["regress"]["w_after"], 12.0, f"an older one with no {gone}")
+
+
+@test
 def when_it_isnt_known_it_abstains():
     where = lambda **k: {"where": {"device": "rog_ally_x", "screen": "own", "size": [1920, 1080], **k}}  # noqa: E731
     unknown = {"the resolution": where(size=None), "the screen": where(screen=None), "the console": where(device=None), "whether it was plugged in": {"plugged": None}, "the limit, waiting": {"power": {"source": "steam", "limit": None, "pending": True}},
@@ -169,7 +186,7 @@ def figures_that_cant_be():
 def said_not_to_be_known_isnt_never_noted():
     """A context that says it doesn't know something abstains, on one side or on both; one from before it was noted is another thing."""
     for name, c in {"its limit can't be": {"power": {"source": "steam", "limit": -5}}, "nor be none by a figure": {"power": {"source": "steam", "limit": 0}}, "nor the one in force": {"power": {"source": "steam", "limit": None, "pending": False}, "watts_on": -8},
-                    "where": {"where": None}, "where, with nothing in it": {"where": {}}, "the FPS limit can't be": {"fps_limit": {"value": -60, "source": "confirmed"}}, "the FPS limit": {"fps_limit": None}, "the FPS limit, with nothing in it": {"fps_limit": {"value": None}},
+                    "where": {"where": None}, "a screen by that name": {"where": {"device": "rog_ally_x", "screen": "unknown", "size": [1920, 1080]}}, "a console by that name": {"where": {"device": "unknown", "screen": "own", "size": [1920, 1080]}}, "its graphics": {"gfx": None}, "where, with nothing in it": {"where": {}}, "the FPS limit can't be": {"fps_limit": {"value": -60, "source": "confirmed"}}, "the FPS limit": {"fps_limit": None}, "the FPS limit, with nothing in it": {"fps_limit": {"value": None}},
                     "an FPS limit that's none and 60": {"fps_limit": {"value": 60, "source": "none"}}, "one never handed over, of nothing": {"fps_limit": {"value": None, "source": "unverified"}}, "of who knows whom": {"fps_limit": {"value": None, "source": "unknown"}},
                     "whose the power is": {"power": {"source": "unknown", "limit": None}}, "nor by a figure": {"power": {"source": "unknown", "limit": 15}}, "a limit of nobody's": {"power": {"source": "none", "limit": 15}}, "it moved": {"power": {"source": "steam", "limit": "moved"}},
                     "its priority": {"goal": None}, "another priority": {"goal": "calidad"}, "its target": {"target": None}, "another target": {"target": 40}, "a target of 0": {"target": 0}, "a size that can't be": {"where": {"device": "rog_ally_x", "screen": "own", "size": [0.5, 0.5]}}}.items():
@@ -177,7 +194,7 @@ def said_not_to_be_known_isnt_never_noted():
             for goal in (GOAL, None):
                 out = asked(rows, goal)
                 eq([out["regress"], len(out["history"])], [None, 2], name)
-    for k in ("where", "fps_limit"):
+    for k in ("where", "fps_limit", "gfx"):
         rows = [ses(), then()]
         for x in rows:
             del x["ctx0"][k], x["ctx1"][k]
