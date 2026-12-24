@@ -5254,7 +5254,8 @@ async def launches(p):
         await me()["go"].wait()
 
     async def keep(appid, d):
-        got.append([made.index(me()), appid, d["kind"]])
+        n = me()
+        got.append([made.index(n) if n else None, appid, d["kind"]])  # (None: said by something that isn't a launch's notice)
     out = {}
     p._notice, p._launch_notice, asyncio.sleep, m.LAUNCH_NOTICE_S = keep, notice, held, float("inf")  # (whatever isn't held would never end)
     m._set_last(a, preset="bateria", goal_key="bateria")
