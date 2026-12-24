@@ -387,11 +387,36 @@ def why_nothing_is_offered():
 @test
 def an_unknown_consoles_by_this_installations_mark():
     mark = "a" * 32
-    for seal, has, says in ((mark, mark, [S, None]), (mark, None, [None, "reference_short"]), ("b" * 32, mark, [None, "reference_short"]), (None, mark, [None, "reference_short"])):
-        seen = None
-        for i in range(2):
-            seen, r = W.look(seen, at([close(TOP, 97, {})], seal)[0], game(TOP, mark=has), i)
-        eq([r["today"]["kind"], r["offer"] and r["offer"]["key"], r["no_offer"]], ["gfx", *says], f"{seal} {has}: today's goes on as it was")
+    theirs = "b" * 32
+
+    def through(seals, has=mark, seen=None, values=TOP):
+        for i, seal in enumerate(seals):
+            seen, r = W.look(saved(seen), at([close(values, 97, {})], seal)[0], game(values, mark=has), i)
+        return seen, r
+    for seal, has, says in ((mark, mark, S), (mark, None, None), (theirs, mark, None), (None, mark, None)):
+        seen, r = through([seal, seal], has)
+        eq([r["today"] and r["today"]["kind"], r["offer"] and r["offer"]["key"], r["counted"]], [says and "gfx", says, bool(says)], f"{seal} {has}")
+    # one of each: another's isn't the second vote, and takes nothing from the ones there were
+    seen, r = through([mark, theirs])
+    eq([r["today"], r["offer"]], [None, None])
+    seen, r = through([mark], seen=seen)
+    eq([r["today"]["kind"], r["offer"]["key"], [i["sid"][0] for i in (x["id"] for x in seen["following"]["sides"][0])]], ["gfx", S, ["a", "a"]])
+    # what's followed isn't moved by another's session, with the change or without it
+    low = moved(TOP, S, -1)
+    for values in (TOP, low):
+        was = saved(seen["following"])
+        again, r = W.look(saved(seen), at([close(values, 97, {})], theirs)[0], game(TOP, mark=mark), 5)
+        eq([{k: v for k, v in again["following"].items() if k != "known"}, r["following"], r["concluded"]], [{k: v for k, v in was.items() if k != "known"}, "offered", None])
+    # gone on with under another mark, or with none
+    follows, r = through([mark], seen=seen, values=low)
+    eq(r["following"], "applied")
+    votes = saved(follows["entries"])
+    none, r = through([mark], None, follows, low)
+    eq([none["following"], none["entries"], none["of"], r["following"]], [follows["following"], votes, follows["of"], "applied"], "with no mark nothing moves")
+    other, r = through([theirs], theirs, follows, low)
+    eq([other["following"], r["concluded"]["why"], r["concluded"]["result"], [o["do"] for o in r["concluded"]["offers"]]], [None, "another_install", None, ["back", "mine"]])
+    eq([sum(len(e["votes"]) for e in other["entries"].values()), other["notes"], r["today"], other["of"] != follows["of"]], [1, {}, None, True], "its votes start over")
+    assert mark not in json.dumps(follows)
 
 
 @test

@@ -120,6 +120,11 @@ def ours(rec: dict, mark: str | None) -> bool:
     return is_mark(mark) and isinstance(i, dict) and _text(i.get("sid")) and i.get("install") == sealed(mark, i["sid"])
 
 
+def foreign(rec: dict, mark: str | None) -> bool:
+    """On a console nobody knows, and not known to be this one."""
+    return _where(rec) == UNKNOWN and not ours(rec, mark)
+
+
 def _where(rec: dict):
     where = rec["ctx0"].get("where") if isinstance(rec.get("ctx0"), dict) else None
     return where.get("device") if isinstance(where, dict) else None

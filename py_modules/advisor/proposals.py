@@ -275,7 +275,7 @@ class _Choice:
 
     def look(self, rows: list, now: list | None):
         # (with no context given it'd go by the last session's: here, not knowing is not knowing)
-        self.found = powersearch.search(rows if now else [], self.game.get("steps") or [], self.game.get("power") or {}, now)
+        self.found = powersearch.search(rows if now else [], self.game.get("steps") or [], self.game.get("power") or {}, now, self.game.get("mark"))
 
     def recover(self) -> dict | None:
         """What held before what was changed since."""
@@ -411,7 +411,7 @@ def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: di
     without comparing, as a second option}, "why": why there's none, "said", "target": {"state", "fps", "target"} of the last session like
     these, "notices": [{"kind": "short" | "worse" | "recover"}], "exits": what's there to get out of what's going on, "undecided": the
     offers of a test that's over, "edited": the test's keys the player set since, for whoever keeps its note to tell it (experiment.edited), "waiting": who had something to say and waits, "passed": [what wasn't offered, and why], "writes": always none}."""
-    x = experiment.read(test) if test else None
+    x = experiment.resume(test, game.get("mark") if isinstance(game, dict) else None) if test else None
     if _known(game):
         try:
             return _choose([r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else [], game, read(log), notes, x, searching, asked)

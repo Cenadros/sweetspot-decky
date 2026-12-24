@@ -100,6 +100,18 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
     return x if read(x) else None  # (what couldn't be read back would hold learning for nothing)
 
 
+def _own(x: dict, mark: str | None) -> bool:
+    """None of the sessions it goes by is of another installation (identity.foreign)."""
+    return not any(identity.foreign(r, mark) for rows in (*x["sides"], x["before"]) for r in rows)
+
+
+def resume(d, mark: str | None = None) -> dict | None:
+    """What was noted, to go on with it: read(), and that it's this installation's. mark: its own. Another's (its data was brought here, or the mark is another since) isn't
+    gone on with, nor is anything concluded from it: if its change was applied, only the way back is left, as with a damaged one; if not, nothing. With no mark to tell by it's the same, for now: what's noted isn't to be written over then."""
+    x = read(d)
+    return x if x is None or _own(x, mark) else _try(_way_back, x)
+
+
 def holds_learning(x: dict | None) -> bool:
     """Today's learning recommends nothing new meanwhile. Never for one that was only offered, nor once it ended."""
     return bool(x) and x.get("state") in OPEN
@@ -134,17 +146,17 @@ def withdraw(x: dict) -> dict | None:
     return None if x["state"] == "offered" else x
 
 
-def may_apply(x: dict, now: float) -> bool:
+def may_apply(x: dict, now: float, mark: str | None = None) -> bool:
     """The reference has the sessions it needs: the change can be offered to be applied now. To be asked before writing it, and all
     that's noted is looked at again."""
-    noted = read(x)
+    noted = resume(x, mark)
     if noted is None or noted["state"] != x["state"]:
         return False
     x = tick(x, now)
     return x["state"] == "accepted" and not x["paused"] and len(x["sides"][0]) >= gains.NEED
 
 
-def applied(x: dict, now: float) -> dict:
+def applied(x: dict, now: float, mark: str | None = None) -> dict:
     """The player applied the change, and it was read back from the file. It's told, not asked (that's may_apply): paused meanwhile, with
     its time up or with no reference left, the change is in the file all the same, and going back has to be offered."""
     if x["state"] == "ended" and not x["end"]["applied"]:  # it ended while it was being written
@@ -154,7 +166,8 @@ def applied(x: dict, now: float) -> dict:
     y = tick(x, now)
     if y["state"] == "ended":
         return {**y, "end": {**y["end"], "applied": True}}
-    return _settle(_new(y, state="applied"))
+    y = _new(y, state="applied")
+    return _settle(y) if _own(y, mark) else _way_back(y) or y
 
 
 def _settle(x: dict) -> dict:
@@ -189,16 +202,18 @@ def seen_context(x: dict, ctx: list | None, now: float) -> dict:
     return _new(x, paused=[n for n, p, q in zip(FIELDS, a, b) if p != q] or None)
 
 
-def session(x: dict, rec: dict, now: float, here: bool | None = None, since: bool = True, mark: str | None = None) -> dict:
-    """A session closed. mark: this installation's, as in offer(). here: the player says it was played at the place (True), that it wasn't (False), or nothing (None): only yes is
+def session(x: dict, rec: dict, now: float, here: bool | None = None, since: bool = True, mark: str | None = None) -> dict | None:
+    """A session closed. mark: this installation's, as in resume(): another's test isn't gone on with, and another's session neither counts, ends it nor pauses it. here: the player says it was played at the place (True), that it wasn't (False), or nothing (None): only yes is
     yes. since: it was opened after what it's for (the acceptance, or the change applied and read back)."""
     x = tick(x, now)
     if x["state"] not in OPEN:
         return x
-    x = _new(x)
+    if not _own(x, mark):
+        return resume(x, mark) if identity.is_mark(mark) else x  # (with no mark to tell by, nothing moves)
+    x, foreign = _new(x), identity.foreign(rec, mark)
     side = 1 if x["state"] == "applied" else 0
     ctx = gains.context(rec)
-    if since and ctx is not None and gains.build_of(ctx) != gains.build_of(x["context"]):
+    if since and not foreign and ctx is not None and gains.build_of(ctx) != gains.build_of(x["context"]):
         return _finish(x, "another_version")
     # the same question as when it was offered, over all that's known and this one: which are one session, and which prove something
     me = identity.brief(rec)
@@ -220,8 +235,8 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
     # (a copy with no context couldn't have counted: it may come before its session)
     again = again or any(x["known"][n].get("ctx0") is not None for n in mine["rows"] if n != at)
     rec = _with_scene(rec, x["place"] if here is True else None)
-    why = "opened_before" if not since else mine["why"] or ("already_counted" if counted else "already_seen" if again else None) \
-        or _why_not(x, rec, side) or (None if identity.ours(rec, mark) else "another_install") or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
+    why = "another_install" if foreign else "opened_before" if not since else mine["why"] or ("already_counted" if counted else "already_seen" if again else None) \
+        or _why_not(x, rec, side) or ("enough" if len(x["sides"][side]) >= gains.MOST else None)
     if why:
         x["thrown"].append({"names": sorted(identity.names(rec)), "why": why})  # it's kept in the history; here, only why
     else:

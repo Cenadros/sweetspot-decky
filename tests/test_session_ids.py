@@ -410,6 +410,11 @@ class Unknown:
         m.device.detect = self.detect
 
 
+def marks() -> list:
+    """What there is of it, but for the empty file by which they take turns."""
+    return sorted(p.name for p in m.INSTALL_MARK.parent.glob("install_mark*") if p.name != "install_mark.lock")
+
+
 def forget():
     """Another installation: with no mark yet."""
     for f in m.INSTALL_MARK.parent.glob("install_mark*"):
@@ -466,22 +471,22 @@ def the_mark_cant_be_kept_or_is_damaged():
             a = game()
             run(play(plugin(), a))
             assert I.ours(rows(a)[0], m.INSTALL_MARK.read_text())
-            eq([p.name for p in m.INSTALL_MARK.parent.glob("install_mark*")], ["install_mark"], "nothing of the damaged one is left")
+            eq(marks(), ["install_mark"], "nothing of the damaged one is left")
         forget()
         m.INSTALL_MARK.write_bytes(b"\xff\xfe")
         assert I.is_mark(m._install_mark())
         # no room for it: the session is recorded as ever, and claims nothing
         forget()
-        real = os.link
+        real = os.fsync
 
         def full(*_a, **_k):
             raise OSError(28, "made up")
-        os.link, a = full, game()
+        os.fsync, a = full, game()
         try:
             run(play(plugin(), a))
         finally:
-            os.link = real
-        eq([len(rows(a)), rows(a)[0]["id"]["doubt"], "install" in rows(a)[0]["id"], list(m.INSTALL_MARK.parent.glob("install_mark*"))], [1, None, False, []])
+            os.fsync = real
+        eq([len(rows(a)), rows(a)[0]["id"]["doubt"], "install" in rows(a)[0]["id"], marks()], [1, None, False, []])
         # it can't be read: no seal, and it isn't written over
         forget()
         mark = m._install_mark()
@@ -493,17 +498,80 @@ def the_mark_cant_be_kept_or_is_damaged():
         m.INSTALL_MARK.chmod(0o600)
         eq(m._install_mark(), mark)
         forget()
-        # another backend made it at the same time: that one is
 
-        def first(tmp, to):
-            m.INSTALL_MARK.write_text("a" * 32)
-            return real(tmp, to)
-        os.link = first
-        try:
-            eq(m._install_mark(), "a" * 32)
-        finally:
-            os.link = real
-        eq([p.name for p in m.INSTALL_MARK.parent.glob("install_mark*")], ["install_mark"])
+
+@test
+def a_name_already_taken_is_left():
+    """The temporary file's name is somebody's: a file, or a link to one. It's neither written, used nor removed, and another name is tried."""
+    token, I = m.secrets.token_hex, m.identity
+    theirs = OWN / "theirs.txt"
+    theirs.write_text("theirs")
+    for kind in ("file", "link"):
+        forget()
+        taken = m.INSTALL_MARK.with_name("install_mark.0badcafe.tmp")
+        taken.symlink_to(theirs) if kind == "link" else taken.write_text("theirs")
+        for names, made in ((["0badcafe", "12345678"], True), (["0badcafe"] * 5, False)):
+            left = iter(names)
+            m.INSTALL_MARK.unlink(missing_ok=True)
+            m.secrets.token_hex = lambda n=None: next(left) if n == 4 else token(n)
+            try:
+                got = m._install_mark()
+            finally:
+                m.secrets.token_hex = token
+            eq([I.is_mark(got), taken.is_symlink(), taken.read_text(), theirs.read_text(), marks()], [made, kind == "link", "theirs", "theirs", ["install_mark"] * made + [taken.name]], f"{kind} {names}")
+    # it can't take its place, and somebody's file has its name by then: that one stays
+    forget()
+    replace = os.replace
+
+    def swapped(x, y):
+        os.unlink(x)
+        Path(x).write_text("theirs")
+        raise OSError(5, "made up")
+    os.replace = swapped
+    try:
+        m._install_mark()
+        raise AssertionError("it was made")
+    except OSError:
+        pass
+    finally:
+        os.replace = replace
+    eq([p.read_text() for p in m.INSTALL_MARK.parent.glob("install_mark.*.tmp")], ["theirs"])
+    forget()
+
+
+@test
+def put_right_by_several_at_once():
+    """All of them see it's missing or damaged at the same time: one makes it, and nobody replaces a good one."""
+    import threading
+    I = m.identity
+    for was in (None, "damaged"):
+        for _ in range(20):
+            forget()
+            if was:
+                m.INSTALL_MARK.write_text(was)
+            together, got, valid, n = threading.Barrier(8), [], I.is_mark, threading.local()
+
+            def looks(v):
+                ok = valid(v)
+                if not getattr(n, "seen", False):  # nobody goes on till all have looked
+                    n.seen = True
+                    together.wait(10)
+                return ok
+
+            def one():
+                if was is None:
+                    together.wait(10)
+                got.append(m._install_mark())
+            if was:
+                I.is_mark = looks
+            ts = [threading.Thread(target=one) for _ in range(8)]
+            try:
+                [x.start() for x in ts]
+                [x.join(20) for x in ts]
+            finally:
+                I.is_mark = valid
+            eq([len(got), set(got), marks()], [8, {m.INSTALL_MARK.read_text()}, ["install_mark"]], str(was))
+    forget()
 
 
 @test

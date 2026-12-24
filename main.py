@@ -4750,30 +4750,43 @@ def _open_sessions() -> dict | None:
 
 
 def _install_mark() -> str | None:
-    """This installation's mark, made the first time it's needed. None: it can't be read or kept, and nothing's claimed. A damaged one goes (it's random: nothing
-    of the player's) and another is made: what was sealed with it is no longer told to be this one's."""
+    """This installation's mark, made the first time it's needed. None: it can't be read or kept, and nothing's claimed. A damaged one is replaced (it's random:
+    nothing of the player's), and what was sealed with it is no longer told to be this one's. Made or put right by one at a time (a backend, or a thread of
+    it), that looks again first: a good one is never replaced."""
+    import fcntl
+
     def read() -> str | None:
-        mark = INSTALL_MARK.read_bytes().decode("ascii", "replace").strip()
+        try:
+            mark = INSTALL_MARK.read_bytes().decode("ascii", "replace").strip()
+        except FileNotFoundError:
+            return None
         return mark if identity.is_mark(mark) else None
-    try:
-        if mark := read() or read():  # (twice: another backend may be putting it right)
-            return mark
-        INSTALL_MARK.unlink()
-    except FileNotFoundError:
-        pass
+    if mark := read():
+        return mark
     INSTALL_MARK.parent.mkdir(parents=True, exist_ok=True)
-    tmp = INSTALL_MARK.with_name(f"{INSTALL_MARK.name}.{secrets.token_hex(4)}.tmp")
-    try:
-        with open(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
-            f.write(identity.new_mark())
-            f.flush()
-            os.fsync(f.fileno())
-        os.link(tmp, INSTALL_MARK)  # (another backend's, if it was there first, is the one)
-    except FileExistsError:
-        pass
-    finally:
-        tmp.unlink(missing_ok=True)
-    return read()
+    with open(INSTALL_MARK.with_name(INSTALL_MARK.name + ".lock"), "a") as turn:  # (let go by itself if the plugin stops)
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        if mark := read():
+            return mark
+        for _ in range(5):
+            tmp = INSTALL_MARK.with_name(f"{INSTALL_MARK.name}.{secrets.token_hex(4)}.tmp")
+            try:
+                fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            except FileExistsError:
+                continue  # somebody's: neither written, used nor removed
+            try:
+                os.write(fd, identity.new_mark().encode())
+                os.fsync(fd)
+                os.replace(tmp, INSTALL_MARK)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    if os.path.samestat(os.fstat(fd), os.lstat(tmp)):  # the one made here (still open: its inode is no other's), and none by its name
+                        tmp.unlink()
+                raise
+            finally:
+                os.close(fd)
+            return read()
+    return None
 
 
 def _open_session(appid: int, start: int | None, late: bool) -> dict:

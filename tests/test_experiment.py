@@ -924,6 +924,44 @@ def at(rows, seal):
 
 
 @test
+def another_installations_test_isnt_gone_on_with():
+    """Its data brought here, or this one's mark is another since: nothing's concluded from it, and with its change in the file only going back is left."""
+    mark, theirs = "a" * 32, "b" * 32
+    good = at(ses(TOP, 3), mark)
+    ctx = G.context(good[0])
+    e = G.propose(ROWS[:1], TOP, {}, ctx)
+    to = {**TOP, **{k: e["to"] for k in e["keys"]}}
+    offered = X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, good, mark)
+    accepted = X.accept(offered, 0)
+    applied = X.applied(accepted, 1, mark)
+    ended, t = applied, 1
+    for r in at(ses(to, 3), mark):
+        t += 1
+        ended = X.session(ended, r, t, mark=mark)
+    eq([ended["state"], bool(ended["end"]["result"] or ended["end"]["hint"])], ["ended", True])
+    for x in (offered, accepted, applied, ended):
+        eq(X.resume(saved(x), mark), x, "its own goes on as it was")
+    for m_ in (theirs, None):
+        eq([X.resume(x, m_) for x in (offered, accepted)], [None, None])
+        for x in (applied, ended):
+            y = X.resume(x, m_)
+            eq([y["state"], y["end"], y["sides"], y["before"], y["known"]], ["ended", {"why": "damaged", "applied": True, "result": None, "hint": None}, [[], []], [], []])
+            eq([o["do"] for o in X.outcome(y, to)["offers"]], ["back", "mine"], "going back isn't lost")
+            eq([X.holds_learning(y), X.remember({}, y), X.resume(saved(y), m_)], [False, {}, y])
+        eq(X.may_apply(accepted, 1, m_), False)
+        eq(X.applied(accepted, 1, m_)["end"]["why"], "damaged", "it was written meanwhile: only the way back")
+    eq(X.may_apply(accepted, 1, mark), True)
+    new = at(ses(to, 1), theirs)[0]
+    eq([X.session(applied, new, 2, mark=theirs)["end"]["why"], X.session(applied, new, 2, mark=None)["state"]], ["damaged", "applied"], "with no mark, nothing moves")
+    # another's session, of another version of the game: it doesn't end this one's test
+    for c in ("ctx0", "ctx1"):
+        new[c]["version"] = "9"
+    new["build"] = "9"
+    y = X.session(applied, new, 2, mark=mark)
+    eq([y["state"], y["paused"], y["thrown"][-1]["why"]], ["applied", None, "another_install"])
+
+
+@test
 def on_an_unknown_console_only_this_installations_count():
     """Its sessions as references and as candidates: another's, or older ones with no seal, are neither."""
     mark, theirs = "a" * 32, "b" * 32
@@ -937,8 +975,8 @@ def on_an_unknown_console_only_this_installations_count():
     eq(X.read(saved(x)), x, "it can be read back")
     x["sides"][0][0]["id"].pop("install")
     eq(X.read(saved(x)), None, "and not with one that says of no installation")
-    for seal, m_, why in ((theirs, mark, "another_install"), (mark, theirs, "another_install"), (mark, None, "another_install"), (None, mark, "another_install"), (mark, mark, None)):
-        y = X.session(X.applied(X.accept(offer(good, mark), 0), 1), at(ses({**TOP, **{k: e["to"] for k in e["keys"]}}, 1), seal)[0], 2, mark=m_)
+    for seal, m_, why in ((theirs, mark, "another_install"), (None, mark, "another_install"), (mark, mark, None)):
+        y = X.session(X.applied(X.accept(offer(good, mark), 0), 1, mark), at(ses({**TOP, **{k: e["to"] for k in e["keys"]}}, 1), seal)[0], 2, mark=m_)
         eq([y["thrown"][-1]["why"] if y["thrown"] else None, len(y["sides"][1])], [why, int(why is None)], f"{seal} {m_}")
 
 

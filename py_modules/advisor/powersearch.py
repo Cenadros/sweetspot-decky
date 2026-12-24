@@ -109,11 +109,12 @@ def _hold(now: dict, steps: list) -> str | None:
     return None if steps else "no_steps"
 
 
-def search(rows: list, steps: list, now: dict, context: list | None = None) -> dict:
+def search(rows: list, steps: list, now: dict, context: list | None = None, mark: str | None = None) -> dict:
     """What's known, and what would be worth playing next. rows: one game's sessions, oldest first. steps: the limits the console takes, as
     irregular as they are (steps_of, if it only says a range). now: {"limit", "source", "auto", "pending", "manual": the player set it}, as
     it is at the moment. context: how it would be played now (evidence.same_config); if it isn't given, as in the last session that says
-    something with the power in the same hands as now. One that says it's in other hands than now is nobody's, and nothing is told of it.
+    something with the power in the same hands as now. mark: this installation's: on a console nobody knows, only its own sessions count (identity.ours); the
+    rest are looked at only to tell which are one session. One that says it's in other hands than now is nobody's, and nothing is told of it.
     → {"state":
          "nothing"        no session says anything of a limit, played this way
          "contradiction"  a limit held and a higher one didn't, and none above both holds: nothing is concluded till one is seen again
@@ -135,7 +136,7 @@ def search(rows: list, steps: list, now: dict, context: list | None = None) -> d
     fit, one = [], {n: s for s in identity.sessions(rows) for n in s["rows"]}
     for n, r in enumerate(rows):
         s = one[n]
-        why = s["why"] or (None if n == s["best"] else "repeated") or why_not(r)
+        why = s["why"] or (None if n == s["best"] else "repeated") or ("another_install" if identity.foreign(r, mark) else why_not(r))
         if why:
             out(why)
         else:
