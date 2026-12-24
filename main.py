@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, installs, keeper, learn, ludusavi, optimal, performance, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, optimal, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -255,6 +255,7 @@ CRASHES = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "crashes.json"  # session hist
 SHORT_S = 60      # shorter than this: "closed right away"
 STABLE_S = 600    # 10 min without failures: that Proton version works
 SESSIONS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "sessions.json"  # FPS and watts per session and profile
+OPEN_SESSIONS = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "open_sessions.json"  # {app id: whose session is open} (identity.opened): told after a reload
 TRIALS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "trials.json"  # controlled trials (block U2.2): one per game
 EVIDENCE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "evidence.json"  # what was measured, by how it was played (proofs.py)
 TUNE_FILE = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "tune.json"  # learned from sessions, per game and goal
@@ -2147,7 +2148,7 @@ def _timeline(appid: int, sessions: list) -> list:
     for r, sid in zip(sessions, evidence.sids(sessions)):
         if not isinstance(r, dict):
             continue
-        it = dict(r, kind="ses", sid=sid)
+        it = dict(identity.bare(r), kind="ses", sid=sid)
         # what Measure shows per session (block U2.1): each use with its reason, and the target reached apart
         try:
             it["ev"] = evidence.assess(r)
@@ -2523,9 +2524,9 @@ def _env_appids(env: list) -> set:
     return found
 
 
-def _running_appids(marks: dict | None = None) -> set:
+def _running_appids(marks: dict | None = None, starts: dict | None = None) -> set:
     """AppIDs of running games (Steam and non-Steam), from their processes' environment.
-    If `marks` is given, records per game any open crash-reporter processes."""
+    If `marks` is given, records per game any open crash-reporter processes; and in `starts`, when its oldest one started."""
     ids = set()
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -2537,6 +2538,12 @@ def _running_appids(marks: dict | None = None) -> set:
             continue
         found = _env_appids(env)
         ids |= found
+        if starts is not None and found:
+            try:
+                at = _proc_start(pid)
+                starts.update({a: min(at, starts.get(a, at)) for a in found})
+            except (OSError, ValueError, IndexError):
+                pass
         if marks is not None and found:
             try:
                 with open(f"/proc/{pid}/cmdline", "rb") as f:
@@ -4754,6 +4761,95 @@ def _gfx_now(appid: int, goal: str) -> dict:
         except Exception:
             pass
     return {"state": "unknown"}
+
+
+def _said_twice(presets: dict) -> dict:
+    """{Unreal's quality group: [its second place]}, when their label says which is whose: only one of each has it, in one file."""
+    by: dict = {}
+    for f in (f for p in presets.values() for f in (p or {}).get("files") or []):
+        side = 1 if "CustomScalabilityGroupSettings" in f["key"] else 0 if "/sg." in f["key"] else None
+        if side is not None and str(f.get("label") or "").strip():
+            by.setdefault((f["file"], f["label"]), (set(), set()))[side].add(f["key"])
+    return {next(iter(a)): list(b) for a, b in by.values() if len(a) == len(b) == 1}
+
+
+def _whole_now(appid: int, goal: str) -> dict | None:
+    """Every setting of the game's that matters to the image or its cost, whoever wrote it (identity.graphics): next to _gfx_now's print, which only knows
+    of what the priority writes. None: no settings file known. Read only; never in the event loop: a registry takes a while."""
+    profile = _load_profile(appid) or {}
+    spec = profile.get("capture")
+    if not spec or spec.get("format") not in GETTERS:
+        return None
+    presets = profile.get("presets") or {}
+    entries = [f for f in (presets.get(goal) or {}).get("files") or [] if f.get("format") in GETTERS]
+    files = list(dict.fromkeys([(spec["file"], spec["format"]), *((f["file"], f["format"]) for f in entries)]))
+    places, texts, regs = {f: _expand(f, appid) for f, _ in files}, {}, {}
+    for f, fmt in files:
+        try:
+            big = places[f].stat().st_size > discovery.MAX_SIZE * (8 if fmt == "reg" else 1)
+            texts[places[f]] = None if big else _read_raw(places[f])
+        except OSError:
+            texts[places[f]] = None
+
+    def reg(text, key):  # (as discovery.get_reg, the whole registry looked through only once)
+        if text not in regs:
+            regs[text] = discovery.reg_sections(text)
+        sec, _, name = key.partition("|")
+        return regs[text].get(sec, {}).get(name)
+    io = {f: (reg if f == "reg" else g, SETTERS.get(f)) for f, g in GETTERS.items()}
+
+    def every(fmt, text):
+        return [(k, v) for k in spec.get("keys") or [] if (v := reg(text, k)) is not None] if fmt == "reg" else discovery.every_pair(fmt, text)
+    return prints.whole({"entries": entries, "files": files, "places": places, "texts": texts, "game_sets": (_get_last(appid) or {}).get("game_sets") or [],
+                         "mine": {_gkey(f) for p in presets.values() for f in (p or {}).get("files") or []}, "mirrors": _said_twice(presets)}, io, every, _setting_path)
+
+
+OPENED_S = 30  # a game found with a process older than this was open before anybody looked (the watcher looks every 5 s)
+
+
+def _launch_of(start: int | None) -> str | None:
+    """Which launch it is, by its oldest process (_running_appids' starts). None: it can't be told."""
+    return identity.launch_of(filesafe._owner()["boot"], start)
+
+
+def _up_for(start: int | None) -> float | None:
+    """The seconds since a process started, suspended or not."""
+    return None if start is None else time.clock_gettime(time.CLOCK_BOOTTIME) - start / os.sysconf("SC_CLK_TCK")
+
+
+def _open_sessions() -> dict | None:
+    """What's noted of the sessions that are open. None: it's there and it can't be read."""
+    try:
+        d = json.loads(OPEN_SESSIONS.read_text())
+        return d if isinstance(d, dict) else None
+    except FileNotFoundError:
+        return {}
+    except Exception:  # noqa: BLE001  (whatever's wrong with it, it isn't worth a session)
+        return None
+
+
+def _open_session(appid: int, start: int | None, late: bool) -> dict:
+    """A session's identity as it opens, noted so that a reload with the game open knows it's still that one."""
+    kept = _open_sessions()
+    i = identity.opened(_launch_of(start), {} if kept is None else kept.get(str(appid)), late)
+    _note_open({**(kept or {}), str(appid): {k: i[k] for k in ("sid", "launch", "part")}})
+    return i
+
+
+def _session_closed(appid: int, ses: dict):
+    """It isn't open any more. Another backend's note (a newer one, after a reload) is left."""
+    kept, i = _open_sessions(), ses.get("id") or {}
+    mine = (kept or {}).get(str(appid))
+    if isinstance(mine, dict) and (mine.get("sid"), mine.get("part")) == (i.get("sid"), i.get("part")):
+        _note_open({k: v for k, v in kept.items() if k != str(appid)})
+
+
+def _note_open(d: dict):
+    try:
+        OPEN_SESSIONS.parent.mkdir(parents=True, exist_ok=True)
+        _write_atomic(OPEN_SESSIONS, json.dumps(d))
+    except OSError as e:  # (after a reload its start will be said to be unseen)
+        decky.logger.error(f"Open sessions: {e}")
 
 
 def _helper_waits(last: dict, saved) -> bool:
@@ -7002,8 +7098,9 @@ class Plugin:
             try:
                 if getattr(self, "_sessions", None) and self._power_backend() == "helper":
                     await asyncio.to_thread(self._power_watch)
-                marks: dict = {}
-                now = await asyncio.to_thread(_running_appids, marks)
+                marks, starts = {}, {}
+                now = await asyncio.to_thread(_running_appids, marks, starts)
+                self._starts = starts
                 for a, m in marks.items():
                     ses = getattr(self, "_sessions", {}).get(a)
                     if ses is not None:
@@ -7019,11 +7116,14 @@ class Plugin:
                 for a in now:
                     if a != self._learning_app():
                         await asyncio.to_thread(self._watch_graphics, a)
+                for a in now & active:
+                    self._still_that_launch(a)
                 for a in active - now:
                     gone.setdefault(a, time.monotonic())
                 for a in list(gone):
                     if a in now:
                         del gone[a]
+                        self._still_that_launch(a, gone=True)
                     elif time.monotonic() - gone[a] >= 10:  # grace period for Wine to save and exit
                         del gone[a]
                         await self._on_exit(a)
@@ -7080,6 +7180,8 @@ class Plugin:
                     ses["ctx0"] = self._played_ctx(next(iter(running)))
                 except Exception as e:  # noqa: BLE001  (tried again at the next sample)
                     decky.logger.error(f"Session context {next(iter(running))}: {e}")
+                else:
+                    ses["whole0"] = self._whole(next(iter(running)))
         if b["status"] != "Discharging" or not b["power_w"] or len(running) != 1:
             return
         appid = next(iter(running))
@@ -8077,10 +8179,43 @@ class Plugin:
         return performance.judge(ses.get("fps") or [], rec.get("target"), start, evidence.perf_block(rec),
                                  fl.get("value") if fl.get("source") != "pending" else None)
 
+    @staticmethod
+    def _whole(appid: int) -> dict | None:
+        try:
+            return _whole_now(appid, _game_goal(appid))
+        except Exception as e:  # noqa: BLE001  (without it the session is what it's always been)
+            decky.logger.error(f"Whole print of {appid}: {type(e).__name__}")
+            return None
+
+    async def _identify(self, appid: int):
+        """Gives the session just opened its identity (identity.opened). One found when it had been open for a while wasn't seen from its start."""
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses is None:
+            return
+        try:
+            start = getattr(self, "_starts", {}).get(appid)
+            ses["id"] = await asyncio.to_thread(_open_session, appid, start, bool(ses.get("late")) or start is None or _up_for(start) > OPENED_S)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Session identity {appid}: {e}")
+            ses["id"] = identity.opened(None, late=True)
+        if getattr(self, "_sessions", {}).get(appid) is not ses:  # it ended meanwhile
+            _session_closed(appid, ses)
+
+    def _still_that_launch(self, appid: int, gone: bool = False):
+        """Looked at each time the watcher does: closed and opened again between two looks, or gone for a moment, it goes on as one session, and if it isn't
+        known to be the same launch there may be two in it: it's no longer one seen whole. gone: it wasn't there the last time."""
+        ses = getattr(self, "_sessions", {}).get(appid)
+        if ses is None or not ses.get("id") or ses["id"]["doubt"]:
+            return
+        start = getattr(self, "_starts", {}).get(appid)
+        if (start is not None or gone) and (_launch_of(start) or "") != ses["id"]["launch"]:
+            ses["id"]["doubt"] = "unseen"
+
     def _close_session(self, appid: int):
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
+        _session_closed(appid, ses)
         if self._trial_dirty(ses) and "watts" not in ses.setdefault("varied", []):
             ses["varied"].append("watts")  # its power limit isn't known for the whole session
         # The session's context at the close, while the panel's last observation still holds; then it goes old
@@ -8190,7 +8325,7 @@ class Plugin:
         except OSError as e:
             decky.logger.error(f"Automatic FPS of {appid}: {e}")
         try:
-            _file_session(appid, rec)
+            _file_session(appid, identity.noted(rec, ses.get("id"), ses.get("whole0"), ses.get("whole1")))  # (what's learned and shown goes on with rec)
         except OSError as e:
             decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
             return rec
@@ -8514,6 +8649,7 @@ class Plugin:
             if self._power_backend() == "helper":  # with SteamOS Manager, Steam applies the game's profile itself
                 await asyncio.to_thread(self._native_write, w, appid)
         await decky.emit("ally_event", "started", appid, "")
+        await self._identify(appid)
         asyncio.get_event_loop().create_task(self._launch_notice(appid))
         try:
             await asyncio.to_thread(self._gfx_start, appid)
@@ -8537,7 +8673,7 @@ class Plugin:
         """The shortcut stands for another game than the one that was open, or it can't be told: nothing more of the
         session is kept. What was queued waits for its game."""
         decky.logger.info(f"{appid} opens another program since it was started: the session isn't kept")
-        getattr(self, "_sessions", {}).pop(appid, None)
+        _session_closed(appid, getattr(self, "_sessions", {}).pop(appid, None) or {})
         try:
             if self._tr().session(appid) is not None:  # its trial's session ends too, not valid
                 (getattr(self, "_trial_out", None) or {}).pop(appid, None)
@@ -8625,6 +8761,8 @@ class Plugin:
                     else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
+        if ses is not None and ses.get("whole0"):
+            ses["whole1"] = await asyncio.to_thread(self._whole, appid)
         if await gone():
             return await self._session_lost(appid, who)
         try:

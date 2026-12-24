@@ -15,7 +15,7 @@ No paths, names nor text of the player: the graphics are a fingerprint, the prog
 import hashlib
 import json
 
-from . import evidence, performance
+from . import evidence, identity, performance
 
 V = 1            # the file's shape
 ALGO = 1         # the rules a verdict was reached with (performance.py): another number, and it's measured again
@@ -47,7 +47,9 @@ def sample(rec: dict) -> dict:
     p = rec["perf"]
     return {"sid": evidence.sid(rec), "algo": ALGO, "origin": "session",
             **{k: rec.get(k) for k in ("at", "min", "fps", "low", "w", "fps_n", "apu_n", "target")},
-            "perf": {k: p.get(k) for k in ("state", "reasons", "stable", "poor") if k in p}}
+            "perf": {k: p.get(k) for k in ("state", "reasons", "stable", "poor") if k in p},
+            # which session it is and its whole print, if it has them (identity.py): nothing here goes by them
+            **({"id": dict(rec["id"])} if isinstance(rec.get("id"), dict) else {}), **({"whole": w} if (w := identity.short(rec)) else {})}
 
 
 def fits(rec) -> list | None:

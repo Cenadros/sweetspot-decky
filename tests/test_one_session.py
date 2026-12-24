@@ -31,6 +31,11 @@ def saved(x):
 
 
 def kept(rec):
+    """Its copy as evidence.json has those filed before they had their identity (docs/design/b06/IDENTITY.md), and read back."""
+    return {k: v for k, v in kept_now(rec).items() if k != "id"}
+
+
+def kept_now(rec):
     """Its copy as evidence.json has it: filed by the plugin's own function, and read back."""
     d = {}
     assert proofs.add(d, 1, rec), "the made-up session is one it keeps"
@@ -57,6 +62,21 @@ def the_copy_is_the_real_one_and_says_less():
     c = kept(r)
     assert set(c["perf"]) < set(r["perf"]) and "ctx0" not in c and "id" not in c, c
     eq([c[k] for k in ("at", "fps", "w", "fps_n")], [r[k] for k in ("at", "fps", "w", "fps_n")])
+
+
+@test
+def the_copy_filed_today_says_which_session_it_is():
+    (r, other), _ = sides()
+    c = kept_now(r)
+    eq([c["id"], {k: v for k, v in c.items() if k != "id"}], [r["id"], kept(r)], "and nothing else is new in it")
+    for rows in orders([r, c, other, kept_now(other)]) + orders([r, c, kept(r), other]):
+        eq(sorted(I.proving(rows)), sorted([rows.index(r), rows.index(other)]))
+    # of a session seen in parts, or that wasn't seen from its start: the copy alone doesn't count either
+    for doubt in ("resumed", "unseen"):
+        eq(I.proving([kept_now({**r, "id": {**r["id"], "doubt": doubt}})]), [], doubt)
+    eq(I.proving([r, {**c, "fps": 7}]), [], "one name and two stories")
+    old = {k: v for k, v in r.items() if k != "id"}
+    eq(kept_now(old), kept(old), "an older one's is as it was")
 
 
 @test

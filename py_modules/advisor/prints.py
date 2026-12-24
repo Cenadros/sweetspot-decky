@@ -1,5 +1,5 @@
 """The graphics' print as sessions have it (main.py, _gfx_now), of the files as they are and as they'd be with a change (plan block 06,
-docs/design/proposals/README.md). Pure: nothing calls it, and it opens nothing. It's given the texts, already read, and main.py's own readers
+docs/design/proposals/README.md). Pure: it opens nothing, and main.py only calls whole(), to note it with each session. It's given the texts, already read, and main.py's own readers
 and writers (GETTERS, SETTERS): what a value is and how it's written is theirs, and isn't said again here.
 
 A print goes over the text of each value: 0.50 and 0.5 are the same setting and not the same print. So the one there'd be is worked out as it'd
@@ -69,6 +69,45 @@ def now(look: dict, io: dict) -> dict:
     except DAMAGED:
         p = None
     return {"state": "confirmed", "print": p} if p else {"state": "unknown", "print": None}
+
+
+MARKS = 100  # settings that matter, in one game: with more they'd fill the history, and none is kept ("many")
+ROWS = 3000  # and what a file says, of anything: one with more isn't a settings file to be read twice a session
+
+
+def whole(look: dict, io: dict, every, name) -> dict:
+    """identity.graphics() of all the settings' files say. look: now()'s, with "files": [(file, format)] and "mine": {"file::key"} any of the priorities
+    writes. every(format, text) → [(key, value)], each time the file says it. name(format, key) → its readable name. One that can't be read: it isn't
+    known."""
+    texts, theirs, mine = _texts(look), set(look.get("game_sets") or ()), set(look.get("mine") or ())
+    names: dict = {}  # {place: the name it goes by}: one file with two names is one
+    for f in (*(e["file"] for e in look["entries"]), *(f for f, _ in look["files"])):
+        names.setdefault(_place(look, f), f)
+    own = {(_place(look, e["file"]), e["key"]): e for e in look["entries"]}
+    aka = lambda keys: {(_place(look, f), k) for f, _, k in (x.partition("::") for x in keys)}  # noqa: E731
+    theirs, mine = aka(theirs), aka(mine)
+    rows, done = [], set()
+    try:
+        for f, fmt in [(e["file"], e["format"]) for e in look["entries"]] + list(look["files"]):
+            at = _place(look, f)
+            if (at, fmt) in done:
+                continue
+            done.add((at, fmt))
+            said = list(every(fmt, texts[at])) if texts.get(at) is not None else None
+            if len(said or []) > ROWS:
+                return {**identity.graphics([]), "why": "many"}
+            if said is None and not any(p == at for p, _ in own):
+                raise ValueError("a file that isn't there, or can't be read")
+            for key, v in said or []:
+                rows.append({"file": names[at], "key": key, "name": name(fmt, key), "value": v, "mine": (at, key) in mine, "game": (at, key) in theirs})
+            for (p, key), e in own.items():
+                if p == at and e["format"] == fmt:  # as today's print reads it, too: if the file says it in two ways, it's seen
+                    v = io[fmt][0](texts[at], key) if said is not None else None
+                    rows.append({"file": names[at], "key": key, "name": name(fmt, key), "value": v, "mine": True, "game": (at, key) in theirs})
+    except Exception:  # noqa: BLE001  (a file that isn't in the shape it should be)
+        return {**identity.graphics([]), "why": "unread"}
+    g = identity.graphics(rows, mirrors=look.get("mirrors"))
+    return {**g, "marks": {}, "game": [], "print": None, "why": "many"} if len(g["marks"]) > MARKS else g
 
 
 def _fit(value, to):

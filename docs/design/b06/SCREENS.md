@@ -242,7 +242,7 @@ and with High back on the file the game wouldn't be at its priority's. So, conne
 
 | | Today | Needed |
 |---|---|---|
-| A session's own name and whole print | sessions have neither `id` nor `ctx0/ctx1.whole` | step 1 of INTEGRATION. Till then nothing can be offered (`offer()` finds no reference) |
+| A session's own name and whole print | noted in new sessions since step 1 ([IDENTITY](IDENTITY.md)); older ones have neither | whoever offers has to read them; with older sessions alone nothing can be offered (`offer()` finds no reference) |
 | **The place, answered later** | `session(…, here)` takes the answer as it closes. Told again with it, it's `already_counted` and stays without a place | keep the closed session waiting for its answer, and give it to `session()` when it's answered or when the game is opened again (no answer) |
 | **Going back from a confirmed gain** | `outcome()` only offers `keep` | offer `back` too: the values are in `reference` (13). Its own PR, pure |
 | **Only 2 sessions before** | with the change on the 2 can't be 3. If it isn't confirmed (no place, a "no", or they don't agree), after 3 more it still waits for the 14 days | end it at 2 and 3. Its own PR, pure |
