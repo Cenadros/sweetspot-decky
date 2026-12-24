@@ -21,13 +21,14 @@
 | Sessions (`get_sessions`, `energy_evidence`, the live one) | who each session is was already left out (`identity.bare`) | as it was |
 | The diagnosis (`diagnostics.py`) | counts, by its own lists, and nobody calls it | nothing to take out |
 | The research's request | the settings of the file, not what's learned | nothing to take out |
-| Files | `tune.json`, and a shortcut's that's put away (`custody`): that's where it's kept, whole | not a way out |
+| Files | `tune.json`, a shortcut's that's put away (`custody`), one that was damaged and set aside, and the copy of the settings that's made before a migration (`datastore`): that's where it's kept, whole, and none of them leaves the console. The copy leaves this installation's mark out, and it'd have the seals | not a way out |
 
 There's no other export. **A new one has to be looked at**: `tests/test_outward.py` has the list of all that the frontend may call, and of who reads what's learned in `main.py`, and it fails with one that isn't in it.
 
 ## Tried
 
-On made-up games, with marks in every place they may go: every call the frontend may make but four, that would open a game, read its FPS or move a limit, and don't read what's learned; the events, and the log while it's learned from. No mark in any;
+On made-up games, with marks in every place they may go: every call the frontend may make but four, that would open a game, read its FPS or move a limit, and answer with a yes, a no or an error; some have nothing to do there, and answer just that.
+The ones that say more with the game open, with it open; the events, and the log while it's learned from. No mark in any;
 the panel gets just what it'd get with nothing marked, for each priority, on battery and on its charger, and as an estimate; `tune.json` isn't touched by asking; and the same sessions decide, tell and write the same with marks and without them.
 
 ## What it depends on

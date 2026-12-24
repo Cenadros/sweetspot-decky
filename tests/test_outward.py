@@ -7,6 +7,7 @@ import inspect
 import json
 import re
 import sys
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -142,7 +143,7 @@ class Out:
 
         class Log:
             def __getattr__(self, name):
-                return lambda *x, **k: me.lines.append(" ".join(map(str, x)))
+                return lambda *x, **k: me.lines.append(" ".join(map(str, x)) + (traceback.format_exc() if name == "exception" else ""))
         m.decky.emit, m.decky.logger = emit, Log()
         return self
 
@@ -184,6 +185,25 @@ def no_answer_has_it():
             o.clean(names(a), said)
         kept = json.dumps(m._load_tune().get(str(a)) or {})
         assert kept.count(MARK) > 30, f"{name} took it out of what's kept"
+
+
+@test
+def with_the_game_open():
+    """Half way through a session, and with a trial prepared: there's more to answer, and none of it has it."""
+    a = with_marks()
+    p = B.plugin()
+    W.B.LAUNCH[a] = next(W.LAUNCHES)
+    with Out() as o:
+        async def all_of_it():
+            await B.play(p, a, end=False)
+            said = {n: await getattr(p, n)(*x) for n, x in {"get_game": (a, True), "game_state": (a, {"power": {"backend": "steam", "current": 15}}), "get_sessions": (a, GOAL, 60), "add_fps": (a, 60.0, 55.0, 5), "live_check": (a, 60), "game_status": (a,),
+                                                            "list_games": (), "native_tdp_state": (a,), "energy_evidence": (a, GOAL, 60), "dismiss_live": (a,), "trial_get": (a,), "trial_prepare": (a,), "trial_cancel": (a,)}.items()}
+            open_ = {str(v) for k, v in p._sessions[a]["id"].items() if k in ("sid", "launch", "install") and v}
+            await p._on_exit(a)
+            return said, open_
+        said, open_ = asyncio.run(all_of_it())
+        assert said["get_sessions"]["live"] and said["add_fps"] and open_, "there was a session open"
+        o.clean(names(a) | open_, said)
 
 
 @test
@@ -251,7 +271,7 @@ def learning_goes_on_the_same():
                     if marks and entries(a):
                         mark_all(a)
                     go(a, x)
-                o.clean(())
+                o.clean(names(a))
                 told = [json.loads(e[3]) if e[1] == "notice" else e[1] for e in o.events]
                 lines = [re.sub(rf"{a}|\d{{8}}-\d{{6}}-\d\d|\d{{4}}-\d\d-\d\d \d\d:\d\d", "", x) for x in o.lines]
             kept = entries(a)
@@ -288,10 +308,8 @@ def nobody_else_hands_it_out():
 
     def walk(n, at):
         at = n.name if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) else at
-        if isinstance(n, ast.Call) and getattr(n.func, "id", None) in ("_tune_get", "_load_tune", "_with_estimate"):
-            who.setdefault(at, set()).add(n.func.id)
-        if isinstance(n, ast.Name) and n.id == "TUNE_FILE" and at:
-            who.setdefault(at, set()).add("TUNE_FILE")
+        if isinstance(n, ast.Name) and n.id in ("_tune_get", "_load_tune", "_with_estimate", "TUNE_FILE") and at:  # (also handed to a thread)
+            who.setdefault(at, set()).add(n.id)
         for c in ast.iter_child_nodes(n):
             walk(c, at)
     walk(tree, None)
