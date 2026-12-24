@@ -376,9 +376,9 @@ def _theirs(x: dict | None, game: dict) -> set:
     keys, values = x["exp"]["keys"], game["values"]
     out = set(keys) & set(game.get("fixed") or ())
     if experiment.holds_learning(x):
-        mine = [_norm(x["exp"]["to"])]
+        mine = [x["exp"]["to"]]
         for k in keys:
-            if k in values and _norm(values[k]) not in (mine if x["state"] == "applied" else [*mine, _norm(x["reference"][k])]):
+            if k in values and not any(optimal.alike(values[k], v) for v in (mine if x["state"] == "applied" else [*mine, x["reference"][k]])):
                 out.add(k)
     return out
 

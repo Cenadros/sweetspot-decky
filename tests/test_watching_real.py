@@ -2,6 +2,7 @@
 today's learning really does with them (docs/design/b06/WATCHING.md). Made-up games in a folder of this run's own, checked for room and removed at the end; nothing real is
 read nor written.  Usage: python3 tests/test_watching_real.py"""
 import ast
+import collections
 import itertools
 import json
 import os
@@ -98,7 +99,7 @@ def from_the_first_session_to_a_hint():
 @test
 def what_today_does_is_what_it_says_of_it():
     """Made-up lives, through the real learning: each time it says what it did, or why it says nothing."""
-    rnd, got, kinds = random.Random(5), [], set()
+    rnd, got, kinds, decided = random.Random(5), [], set(), collections.Counter()
     for _ in range(14):
         a = game(((S, rnd.choice("123")), (R, rnd.choice("123"))), TEXT.replace("ShadowQuality=3", f"ShadowQuality={rnd.choice('123')}"))
         with Watch() as w:
@@ -115,8 +116,11 @@ def what_today_does_is_what_it_says_of_it():
                 how = observed.beside_real(x["said"], x["real"], x["moves"])
                 assert how != "other", (i, x["said"]["today"], x["real"], x["game"]["limits"])
                 got.append(how)
+                decided[(x["real"] or {}).get("kind") if how == "same" else None] += 1
                 kinds.add((x["real"] or {}).get("kind") if how == "same" else x["said"]["no_today"])
-    assert got.count("same") > 3 * got.count("abstained") and {"gfx", "power", None} <= kinds, (got.count("same"), got.count("abstained"), kinds)
+    # (the ones where it decided something are counted by themselves: nothing next to nothing says little)
+    assert decided["gfx"] >= 10 and decided["power"] >= 10 and got.count("abstained") < len(got) / 4, (decided, got.count("same"), got.count("abstained"))
+    assert {"gfx", "power", None} <= kinds, kinds
 
 
 @test
@@ -150,7 +154,7 @@ def looking_changes_nothing():
     assert not brings(root / "main.py") & {"watching", "observed", "experiment", "proposals"}, "nothing in the plugin calls it"
     eq([f.name for f in (root / "py_modules").rglob("*.py") if "observed" in brings(f)], [])
     src = root / "py_modules/advisor/observed.py"
-    eq(brings(src), {"identity", "optimal", "prints"})
+    eq(brings(src), {"identity", "optimal", "prints", "watching"})
     calls = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(ast.parse(src.read_text())) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))}
     assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time"}, calls
 
@@ -225,7 +229,7 @@ def what_others_change_isnt_the_change():
 @test
 def what_cant_be_read_isnt_a_change():
     if os.geteuid() == 0:
-        return  # (as root everything can be read)
+        return print("(as root everything can be read: what can't be isn't looked at)")
     for applied in (False, True):
         a = game()
         with Watch() as w:
@@ -272,6 +276,35 @@ def the_same_change_in_another_form():
         play(a)
         x = w.seen["following"]
         eq([last(w)["following"], x["prints"][1] == w.said[-1]["rec"]["ctx0"]["gfx"]["print"], x["prints"][1] == foretold, len(x["sides"][1])], ["applied", True, False, 1])
+        for _ in range(2):
+            play(a)
+        c = last(w)["concluded"]
+        eq([c["why"], [o["do"] for o in c["offers"]]], ["three_after", ["back", "mine"]], "and going back is there, as with any other form")
+    # the one it was offered from, in another form: it isn't a change, nor one more to compare with
+    a = game()
+    with Watch() as w:
+        twice(a, w)
+        was = saved(w.seen["following"])
+        text(a, ShadowQuality="3.0")
+        play(a)
+        eq([w.seen["following"], last(w)["following"]], [was, "offered"])
+
+
+@test
+def a_key_in_two_files_is_nobodys():
+    a = game()
+    with Watch() as w:
+        play(a)
+        play(a)
+        g = w.said[-1]["game"]
+    e = {"key": S, "format": "ini", "value": "3"}
+    look = {"entries": [{**e, "file": "x"}, {**e, "file": "y"}, {**e, "file": "x", "key": R}], "places": {"x": "x", "y": "y"}, "texts": {"x": TEXT, "y": TEXT}}
+    o = observed.game(GOAL, "rog_ally_x", g["values"], look, w_io(), g["rows"], {}, g["whole"], sure=True)
+    eq(o["files"], {R: "x"})
+
+
+def w_io():
+    return {f: (m.GETTERS[f], m.SETTERS[f]) for f in m.GETTERS}
 
 
 @test
@@ -306,6 +339,13 @@ def what_was_learned_and_what_the_menu_says_are_told_apart():
         eq([w.wrote, "other" in contrast(w)], [[], False])
 
 
+def retune(a, fn):
+    """tune.json changed by hand: what another version, or another console, had left."""
+    d = m._load_tune()
+    fn(d.setdefault(str(a), {}))
+    m.TUNE_FILE.write_text(json.dumps(d))
+
+
 @test
 def a_limit_nobody_knows_where_it_was_learned():
     a = game()
@@ -315,24 +355,86 @@ def a_limit_nobody_knows_where_it_was_learned():
         eq([w.said[-1]["real"], last(w)["today"]], [{"kind": "power", "watts": 17}] * 2)
         rec = saved(B.rows(a)[-1])
         assert m._tune_get(a, GOAL)["watts"] == 17
-        g = gather(B.plugin(), a, rec)
-        eq([g.get("unsure"), "watts" in json.dumps(g["limits"])], [None, False], "learned here, and it says so")
-        f, whole = m.TUNE_FILE, saved(m._load_tune())
-        try:
-            for change in ({"place": None}, {"place": ["steam_deck_lcd"]}, {"place": []}, {"inherited": "x"}):
-                gt = {**m._tune_get(a, GOAL), **change}
-                eq(observed.learned_here(gt, "rog_ally_x"), False, str(change))
-            d = saved(whole)
-            for e in d[str(a)].values():
-                e.pop("place", None)
-            f.write_text(json.dumps(d))
-            seen = None
-            for s in w.said[:2]:
-                seen, r = watching.look(seen, s["rec"], gather(B.plugin(), a, s["rec"]), 1)
-                eq([r["today"], r["offer"], r["no_today"]], [None, None, "learned_unknown"])
-        finally:
-            f.write_text(json.dumps(whole))
-        eq([observed.learned_here(x, "generic") for x in ({"watts": 9, "place": ["generic"]}, {"votes": [1]}, {})], [False, True, True], "on a console nobody knows nothing's signed yet: only when nothing was learned")
+        eq([gather(B.plugin(), a, rec, o).get("unsure") for o in (w.origins, {}, None, {k: "x" for k in w.origins})], [None, True, True, True], "it was seen being learned; where it was played last isn't enough")
+        assert "rog_ally_x" not in json.dumps(w.origins) and str(a) not in json.dumps(w.origins)
+        # one thing in it that wasn't seen, and none of it is gone by
+        whole = saved(m._load_tune())
+        for change in ({"lowered": [21]}, {"watts": 19}, {"floor": 9}, {"no_raise": [S]}, {"raised": [R]}, {"gfx": {S: "1"}}):
+            retune(a, lambda g: [e.update(change) for e in g.values()])
+            eq(gather(B.plugin(), a, rec, w.origins).get("unsure"), True, str(change))
+            m.TUNE_FILE.write_text(json.dumps(whole))
+
+
+@test
+def what_came_from_elsewhere_isnt_its_own_by_being_played():
+    """From an older version, or with no place: today's learning goes on with it and writes down where it's played. That doesn't say where it was learned."""
+    for old in ("older", "no_place"):
+        a = game()
+        gt = {"watts": 15, "lowered": [21], "spent": "watts", "raised": [R]}
+        if old == "older":
+            retune(a, lambda g: g.update({"equilibrado@60": gt}))
+        else:
+            with Watch() as w:
+                w.on = False
+                play(a)
+            retune(a, lambda g: [(e.update(gt), e.pop("place", None)) for e in g.values()])
+        with Watch() as w:
+            for i in range(8):
+                play(a, *((1.0, 55) if i < 2 else (0.8, 97)))
+                if old == "older" or i == 0:
+                    eq([last(w)["today"], last(w)["offer"], last(w)["no_today"]], [None, None, "learned_unknown"], f"{old} {i}")
+                if i in (1, 4):
+                    optimize(a)
+            assert any(x["real"] for x in w.said) and m._tune_get(a, GOAL).get("place"), "the real one did go on, and it says a place now"
+            # (with no place, the plugin itself lets go of it at the first session: what comes after starts from nothing, and it's seen)
+            eq([bool(w.origins), w.wrote, "other" in contrast(w), "21" in json.dumps([x["said"] for x in w.said])], [old == "no_place", [], False, False])
+            # forgotten, and learned again under its eyes: that's its own
+            retune(a, lambda g: g.clear())
+            optimize(a)
+            for _ in range(2):
+                play(a)
+            eq(contrast(w)[-2:], ["same", "same"])
+            assert last(w)["today"] == w.said[-1]["real"] and w.origins, last(w)
+
+
+@test
+def an_update_and_what_was_seen_late():
+    # an update as it checks its first step: the plugin drops the check, and both votes count
+    a = game()
+    with Watch() as w:
+        twice(a, w)
+        optimize(a)
+        play(a)
+        eq(last(w)["no_today"], "checking")
+        f = m.STEAM / f"steamapps/appmanifest_{a}.acf"
+        f.write_text(f.read_text().replace('"buildid" "1"', '"buildid" "2"'))
+        for _ in range(2):
+            play(a)
+        eq([w.said[-1]["real"], contrast(w)[-2:]], [{"kind": "gfx", "key": S, "steps": -1}, ["same", "same"]])
+    # the plugin had a vote already: it says so, and catches up when the plugin starts over
+    a = game()
+    with Watch() as w:
+        w.on = False
+        play(a)
+        w.on = True
+        play(a)
+        eq([last(w)["no_today"], last(w)["offer"], w.said[-1]["real"]["kind"]], ["started_late", None, "gfx"])
+        optimize(a)
+        while (m._tune_get(a, GOAL)).get("check"):
+            play(a)
+            optimize(a)
+        said = len(w.said)
+        for _ in range(3):
+            play(a, 0.7, 97)
+        assert set(contrast(w)[said:]) <= {"same", "abstained"}, contrast(w)
+    # with nothing it could lower, that all's at its lowest isn't said
+    a = game(limit=30)
+    with Watch() as w:
+        for k in (S, R):
+            B.run(m.Plugin().set_override(a, GOAL, k, "3"))
+        for _ in range(2):
+            play(a)
+        eq([w.said[-1]["game"]["rows"], w.said[-1]["real"], last(w)["today"], contrast(w)[-1]], [[], None, None, "same"])
 
 
 @test
@@ -346,12 +448,16 @@ def on_a_console_nobody_knows():
             eq([all(I.ours(x["rec"], mark) for x in w.said), mark in json.dumps(w.seen), contrast(w)], [True, False, ["same", "same"]])
             optimize(a)
             play(a)
-            eq([last(w)["following"], last(w)["no_today"]], ["applied", "learned_unknown"], "the test goes on by its own sessions; of today's nothing's said: nobody signed what it learned")
+            eq([last(w)["following"], last(w)["no_today"]], ["applied", "checking"], "what was learned here was seen, and it's signed as its own")
+            rec = saved(B.rows(a)[-1])
+            g = gather(B.plugin(), a, rec, w.origins)
+            eq([g.get("unsure"), watching.learned(g, "generic").get("unsure"), mark in json.dumps(w.origins)], [None, None, False])
             was = saved(w.seen["following"])
             # another installation: its data was brought here
             B.forget()
             play(a)
             assert m.INSTALL_MARK.read_text() != mark
+            eq(last(w)["no_today"], "learned_unknown", "nor what it had learned")
             eq([last(w)["concluded"]["why"], [o["do"] for o in last(w)["concluded"]["offers"]], w.seen["aside"], w.seen["following"]], ["another_install", ["back", "mine"], [was], None])
             # its mark can't be read: nothing moves
             m.INSTALL_MARK.write_text("damaged")
