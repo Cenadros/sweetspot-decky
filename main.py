@@ -1557,7 +1557,7 @@ _WORKED_OUT = ("captured_at", "captured_count", "like", "like_why", "overridden"
 
 def _its_own_word(data: dict, disc: dict | None) -> None:
     """Takes out of a profile what only SweetSpot can say, that its file may say too: that a priority was captured by the player (CAPTURES_DIR does), that its values were worked
-    out from the game's own file (_load_profile does), or that the file was seen in use (disc, what was found here, does). Those let graphics nobody checked be written.
+    out from the game's own file (_load_profile does), or that the file is of an engine or was seen in use (disc, what was found here, does). Those let graphics nobody checked be written.
     A proposal of the research is kept as one: it's a profile of the player's, and each setting is of the file it was asked about."""
     cap, presets = data.get("capture"), data.get("presets")
     if data.get("adapter_verified") is not True:
@@ -1565,8 +1565,8 @@ def _its_own_word(data: dict, disc: dict | None) -> None:
             data["adapter_verified"] = False
         if isinstance(cap, dict):
             ours = disc if isinstance(disc, dict) and all(disc.get(k) == cap.get(k) for k in ("file", "format")) else {}
-            cap = data["capture"] = {k: v for k, v in cap.items() if k != "observed" and not (k == "method" and v in ("aprendizaje", "manual"))}
-            cap.update({k: ours[k] for k in ("method", "observed") if ours.get(k)})
+            cap = data["capture"] = {k: v for k, v in cap.items() if k not in ("observed", "engine") and not (k == "method" and v in ("aprendizaje", "manual"))}
+            cap.update({k: ours[k] for k in ("method", "observed", "engine") if ours.get(k)})
     for pr in presets.values() if isinstance(presets, dict) else ():
         if isinstance(pr, dict):
             for k in _WORKED_OUT:
@@ -1602,6 +1602,10 @@ def _load_profile(appid: int):
     spec = data.get("capture")
     if engines.is_unreal(spec):
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
+            if not data.get("adapter_verified"):  # the section is one its file has, not one that's only said
+                sure = [k for k in spec["keys"] if k.rpartition("/")[2] in engines.SECTION_KEYS]
+                has = _read_values(appid, {**spec, "keys": sure}) if sure else {}
+                spec = {**spec, "keys": [k for k in spec["keys"] if k not in sure or has.get(k) is not None]}
             sec = engines.unreal_settings_section(spec["keys"])
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
                 + ["ScalabilityGroups/sg.ResolutionQuality"]
@@ -3473,17 +3477,22 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
             r["ok"] = _same_value(v, current.get(r["key"]))
             r["new"] = r["key"] in (gt.get("new") or [])
     # The game's own words when the profile has them (checked profiles name settings like the menu)
-    menu = {}
+    menu, ours = {}, {}
     for pr in (profile.get("presets") or {}).values():
         for f in pr.get("files") or []:
             if f.get("key") and f.get("label"):
                 menu.setdefault(f["key"], f["label"])
+                if _allowed(profile, pr):
+                    ours.setdefault(f["key"], f["label"])
     m = i18n.display_map(_read_profile_file(appid))
-    names = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}
+    names, one = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}, {}
     for r in res["rows"]:
         lab = menu.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", ""))
         lab = i18n.tx(lab or autoprofile.label_for(r["name"]), m) if lab not in names else lab
         r["label"] = names.get(lab, lab)
+        # what goes together is learned and written together: a profile nobody checked may name two settings the same, not make them one
+        one[r["key"]] = r["label"] if profile.get("adapter_verified") else i18n.tx(
+            ours.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", "")) or autoprofile.label_for(r["name"]), i18n.display_map(None))
         r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
     # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
     # and not those the profile sets or the player sees in the table already
@@ -3502,11 +3511,11 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
     rows, by_label = [], {}
     for r in res["rows"]:
-        if r["label"] in by_label:
-            by_label[r["label"]]["ok"] &= r["ok"]
-            by_label[r["label"]].setdefault("also", []).append(r["key"])
+        if (lab := one[r["key"]]) in by_label:
+            by_label[lab]["ok"] &= r["ok"]
+            by_label[lab].setdefault("also", []).append(r["key"])
             continue
-        by_label[r["label"]] = r
+        by_label[lab] = r
         rows.append(r)
     res["rows"] = rows
     known = len(res["rows"])

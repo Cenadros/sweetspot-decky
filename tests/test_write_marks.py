@@ -287,6 +287,41 @@ def nor_by_way_of_another():
 
 
 @test
+def nor_that_its_file_is_unreal_s():
+    """It would add Unreal's keys to a file that isn't one. What was found here says it, or where the file is; and the section is one the file has."""
+    for user in (False, True):
+        for found in (False, True):
+            for more in ({}, {"settings": {label: "Epic" for label in m.engines._CURATED_GROUP} | {"Display Resolution": "7777x6666"}}):
+                a = game(lambda d: (d["capture"].update(keys=[*KEYS, "Player/bUseVSync"], engine="Unreal Engine"), d.update(presets={GOAL: {"tdp_w": 12, **more}})), user, WORDS)
+                if found:
+                    m.DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+                    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps({"file": FILE, "format": "ini", "keys": KEYS, "engine": None, "method": "auto", "rev": m.SPEC_REV}))
+                eq(run(plugin().apply_graphics(a, GOAL))["ok"], True)
+                text = B.file_of(a).read_text()
+                eq([x in text for x in ("Scalability", "sg.", "[Player]", "7777", "ShadowQuality=Low")], [False] * 4 + [True], f"{user} {found} {bool(more)}")
+    import watch_bench as W
+    said = [f"{W.SEC}/bUseVSync", *(f"ScalabilityGroups/sg.{g}" for g in W.GROUPS)]
+    for engine, name in (("Unreal Engine", "Docs/a.ini"), (None, W.UE_FILE)):  # found as one, or in its place
+        a = W.bare({name: W.unreal_text()})
+        cap = {"file": "{user}/" + name, "format": "ini", "keys": ["Player/bUseVSync", *said], "engine": "x"}
+        (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "capture": cap, "presets": {}}))
+        m.DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+        (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps({**cap, "keys": said, "engine": engine, "method": "auto", "rev": m.SPEC_REV}))
+        pr = m._load_profile(a)["presets"]["bateria"]
+        eq([pr["engine_auto"], {f["key"].rpartition("/")[0] for f in pr["files"]} >= {W.SEC, "ScalabilityGroups"}, any(f["key"].startswith("Player/") for f in pr["files"])], ["Unreal Engine", True, False], name)
+
+
+@test
+def nor_that_two_settings_are_one():
+    """What goes together is learned and written together."""
+    for ok in (False, True):
+        a = game(lambda d: (d["capture"].update(keys=KEYS), d.update(adapter_verified=ok, menu_names={"Shadow": "Uno", "Effects": "Uno"}, presets={
+            "calidad": {"files": [entry(k, "High") | {"label": "Same"} for k in KEYS[1:3]]}, GOAL: {"tdp_w": 12}})), text=WORDS)
+        rows_ = m._optimal_table(a, GOAL)["rows"]
+        eq([sorted(r.get("also") or [] for r in rows_ if r["key"] in KEYS[1:3])], [[[KEYS[2]]] if ok else [[], []]], f"checked {ok}")
+
+
+@test
 def unreal_s_levels():
     """A profile that says a level for each group, and no settings: they're worked out as Unreal's own keys."""
     import watch_bench as W
