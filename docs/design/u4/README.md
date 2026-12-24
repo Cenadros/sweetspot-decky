@@ -148,6 +148,20 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   on the way back.
 - Kept with the shortcut whatever it opens: its original launch options.
 
+### A format this version doesn't know (R)
+
+A profile, what was found by searching or what the player captured may come from another version, or be written by hand, and say a format there's no reader for, or none. The backend stopped as the
+game opened (`KeyError`), and the panel said its graphics were ready to be written.
+
+- **It's left out as it's read** (`_only_what_it_can`, `_load_discovered`), in one place, so that nothing further on is given a format it doesn't know. No general exception is caught for it: what's asked is
+  whether it can be read (`_can_read`: which file, a known format, which settings) and written (`_can_write`).
+- **It's said**: `profile["unsupported"]`: `{"file", "where", "goals"}`. The panel says what it already did of a format that can't be read, and nothing new.
+- **A priority is written whole or not at all.** With one of its settings unknown, none of it is, and it isn't filled in with others, learned ones included. The other priorities are as they were.
+- **What's of the very file that can't be read isn't written as if it were of another kind**, whatever its settings say. What's of another file, in a known format, is.
+- **Nothing else is looked for in its place**, opening, closing nor from the panel: it was found, and it can't be read. The player can still ask to search again.
+- **The rest of the game goes on**: the session, its FPS and its watts, the limits, the history and the way back to an earlier copy. Of its graphics, resolution and whole print nothing's said, so it's proof of nothing.
+- **Nothing's changed in what's kept**: with a version, or a profile, that can be read it's all back.
+
 ## 5. Limits
 
 - Unity's native `prefs` file (a format of its own) and games inside Heroic, Lutris or Flatpak, whose prefix Steam
