@@ -536,6 +536,22 @@ def what_wasnt_written_or_isnt_said_whole():
             n, whole_, before_ = (transition.moved(*x)["notes"].get("origin") or {} for x in (args, given, [given[0], given[2], given[2], given[2], given[4], transition.OTHER, None, None, given[8], None]))
             for f in origin.ROW:
                 eq(n.get(f) or [], [o if o in (before_.get(f) or []) else None for o in whole_.get(f) or []] if any(o in (before_.get(f) or []) for o in whole_.get(f) or []) else [], f"{name}: {f}")
+    # a row that already had one of here
+    a = game()
+    with Through() as o:
+        go(a, SPARE, SPARE, "optimize", SPARE, SPARE)
+    given = o.calls[-1]
+    eq([given[3]["lowered"], {k for k in what(given) if k[0] == "lowered"}], [[15, 13], {("lowered", 0), ("lowered", 1)}])
+    for wrong in ({"taken": "x"}, {"decided": []}, {"decided": [["watts"]]}):
+        args = saved(given)
+        args[6].update(wrong)
+        eq({k for k in what(args) if k[0] in ("watts", "lowered")}, {("lowered", 0)}, str(wrong))
+    full = [30 - n for n in range(8)]  # cut at eight
+    args = saved(given)
+    w, args[2]["lowered"], args[3]["lowered"] = args[4], full, [*full[1:], 13]
+    args[1], args[0]["origin"] = saved(args[2]), {"lowered": [origin._new(w, "s", "lowered", None, x) for x in full]}
+    args[6]["taken"] = "x"
+    eq({k for k in what(args)}, {("lowered", n) for n in range(7)})
     # settled for one way of playing, and in one session for another: it says yes before and after
     a = game()
     with Through() as o:
