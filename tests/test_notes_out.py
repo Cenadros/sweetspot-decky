@@ -68,8 +68,7 @@ def names(a) -> set:
 def asked(a) -> list:
     """What the panel, the game's page and the list are told."""
     p = m.Plugin()
-    one = len({r.get("build") for r in B.rows(a)}) < 2  # (with two versions of a game in its history get_sessions raises, with notes and without: its fix goes by itself, and once it's in this asks it always)
-    return [B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), B.run(p.game_status(a)), B.run(p.get_sessions(a, GOAL, 60)) if one else None, B.run(p.energy_evidence(a, GOAL, 60)), [x for x in B.run(p.list_games()) if x["appid"] == a]]
+    return [B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), B.run(p.game_status(a)), B.run(p.get_sessions(a, GOAL, 60)), B.run(p.energy_evidence(a, GOAL, 60)), [x for x in B.run(p.list_games()) if x["appid"] == a]]
 
 
 def life(a, seq, keep: bool, extra=()):
@@ -113,6 +112,8 @@ def none_of_it_leaves():
             where, known = life(a, SEQ, keep)
             assert known, "there were notes"
             told.append(life.told)
+            sessions = [x[0][3] for x in life.told]
+            assert len({r["build"] for r in B.rows(a)}) == 2 and all(x["history"] and x["sids"] for x in sessions), "the sessions' call is asked each time, also once the game's been updated"
             left.append(plain([{k: outward.tune(e) for k, e in entries(a).items()}, W.settings(a).read_text()], a))
             if keep:
                 every |= where
