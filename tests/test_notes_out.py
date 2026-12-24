@@ -67,9 +67,14 @@ def names(a) -> set:
 def asked(a) -> list:
     """What the panel, the game's page and the list are told."""
     p = m.Plugin()
-    # (with two versions of the game in its history get_sessions raises, in main too and with no notes: _regression. It's no part of this, and it isn't asked then)
-    one = len({r.get("build") for r in B.rows(a)}) < 2
-    return [B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), B.run(p.game_status(a)), B.run(p.get_sessions(a, GOAL, 60)) if one else None, B.run(p.energy_evidence(a, GOAL, 60)), [x for x in B.run(p.list_games()) if x["appid"] == a]]
+    return [B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), B.run(p.game_status(a)), B.run(p.get_sessions(a, GOAL, 60)), B.run(p.energy_evidence(a, GOAL, 60)), [x for x in B.run(p.list_games()) if x["appid"] == a]]
+
+
+def any_minute(x):
+    """The same, with when the game was detected as only that there's a time: it's by the real clock, and two lives needn't be in the same minute. The field stays."""
+    if isinstance(x, dict):
+        return {k: "WHEN" if k == "detected_at" and isinstance(v, str) and len(v) == 16 else any_minute(v) for k, v in x.items()}
+    return [any_minute(v) for v in x] if isinstance(x, (list, tuple)) else x
 
 
 def life(a, seq, keep: bool, extra=()):
@@ -94,7 +99,7 @@ def life(a, seq, keep: bool, extra=()):
                 said.append(B.run(m.Plugin().game_state(a, {})))  # (this one notes that what was new is applied, as ever)
                 out.clean(known | names(a) | set(extra), said)
                 yield_ = [said, [json.loads(e[3]) if e[1] == "notice" else e[1] for e in out.events]]
-            life.told.append(plain(yield_, a))
+            life.told.append(any_minute(plain(yield_, a)))
     return where, known
 
 
@@ -113,6 +118,7 @@ def none_of_it_leaves():
             where, known = life(a, SEQ, keep)
             assert known, "there were notes"
             told.append(life.told)
+            assert len({r["build"] for r in B.rows(a)}) == 2 and life.told[-1][0][3]["history"], "with the game updated half way, the history's told too"
             left.append([{k: outward.tune(e) for k, e in entries(a).items()}, W.settings(a).read_text()])
             if keep:
                 every |= where
