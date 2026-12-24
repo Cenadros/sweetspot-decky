@@ -401,11 +401,51 @@ def observed(recs: list, limit: int = 3) -> list:
     return out
 
 
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12  # (nor one with no end, nor nothing at all)
+
+
+def _of(kind: str, v) -> bool:
+    return {"word": isinstance(v, str), "number": _number(v), "yes": isinstance(v, bool), "names": isinstance(v, list) and all(isinstance(x, str) for x in v), "part": isinstance(v, dict),
+            "size": isinstance(v, (list, tuple)) and len(v) == 2 and all(_number(x) and x > 0 for x in v)}[kind]
+
+
+# what a session's record has in each place, of all that's read of it. None in any of them is "not known"
+_PLACES = {(): {**dict.fromkeys(("preset", "goal", "opt", "build", "v0", "tool", "situ"), "word"), **dict.fromkeys(("min", "fps", "low", "w", "fps_n", "apu_n", "gpu", "gpu_n", "temp", "tmax", "bat", "target", "limit"), "number"),
+                **dict.fromkeys(("mixed", "warm", "power_user"), "yes"), "varied": "names", "lost": "names", **dict.fromkeys(("ctx0", "ctx1", "perf", "trial", "id"), "part")},
+           ("ctx",): {**dict.fromkeys(("goal", "version", "fg"), "word"), **dict.fromkeys(("target", "watts_on"), "number"), "plugged": "yes", **dict.fromkeys(("fps_limit", "power", "gfx", "where", "whole"), "part")},
+           ("ctx", "fps_limit"): {"value": "number", "source": "word"}, ("ctx", "power"): {"source": "word", "limit": "number", "auto": "yes", "pending": "yes"},
+           ("ctx", "gfx"): {"state": "word", "print": "word", "at_goal": "yes"}, ("ctx", "where"): {"device": "word", "screen": "word", "size": "size"},
+           ("perf",): {"state": "word", "fps": "number", "low": "number", "stable": "yes"}, ("trial",): {"id": "word", "scene": "word"}}
+
+
+def legible(rec) -> dict | None:
+    """A session's record with only what can be read of it: something else in the place of a figure, a word or a part isn't known, and the rest is as it was → another one, equal to it if nothing's wrong.
+    None: not even when it was. If it can't be read whether something changed while it was played, it's taken that it did. For looking at a history that has something damaged in it: nothing's written back."""
+    def read(x: dict, at: tuple) -> dict:
+        out = {}
+        for k, v in x.items():
+            kind = _PLACES[at].get(k)
+            if v is not None and kind and not _of(kind, v) and not (at == ("ctx", "power") and k == "limit" and v == "moved"):  # (a trial says that its limit moved)
+                out[k] = True if kind == "yes" and not at else None
+                if kind == "names":
+                    out["mixed"] = True
+                continue
+            inside = (*at, "ctx" if k in ("ctx0", "ctx1") else k)
+            out[k] = read(v, inside) if kind == "part" and v and inside in _PLACES else v
+        return {} if at == ("perf",) and out.get("state") not in performance.STATES else out
+    return read(rec, ()) if isinstance(rec, dict) and isinstance(rec.get("at"), str) else None
+
+
 def regression_key(rec: dict):
     """The context a session's FPS can be compared in across game builds (block U2.1, the update notice): None when
     it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an
     external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
-    context recorded) are compared only among themselves. Watts aren't needed."""
+    context recorded) are compared only among themselves. Watts aren't needed. The game's resolution counts, and one that
+    isn't known, nor the screen, is nobody's: two of those may not have been drawn alike. A record that's damaged (legible)
+    says nothing here."""
+    if legible({"at": "", **rec}) != {"at": "", **rec}:
+        return None
     if rec.get("mixed") or rec.get("varied") or rec.get("power_user"):
         return None
     c0, c1 = rec.get("ctx0"), rec.get("ctx1")
@@ -417,5 +457,11 @@ def regression_key(rec: dict):
     if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
             or (pw.get("source") == "panel" and pw.get("auto") is None):
         return None
+    at = ("before",)  # (from before it was noted where)
+    if c0.get("where") is not None or c1.get("where") is not None:
+        at = place(rec)
+        if at is None or at[2] is None:
+            return None
+        at = (*at[:2], tuple(at[2]))  # (from JSON it's a list, and this is a key)
     return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
-            pw.get("limit"), g.get("state"), g.get("print"), *(place(rec) or ("before",)), *([FG_OFF] if frames(rec) else []))
+            pw.get("limit"), g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))
