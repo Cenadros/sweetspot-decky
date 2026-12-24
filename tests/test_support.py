@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
-from advisor import evidence, identity as I, origin as O, support as P  # noqa: E402
+from advisor import evidence, identity as I, origin as O, outward, support as P  # noqa: E402
 
 TESTS, N = [], itertools.count(1)
 MARK, THEIRS = I.new_mark(), I.new_mark()
@@ -909,23 +909,14 @@ def nothing_of_it_in_what_goes_out():
     a.votes(session(w=NEW))
     a.votes(session(w=NEW), "gfx", check=True)
     a.looks(session(50, w=NEW, gfx="2"))
-    entry = {**a.entry, "watts": 15}
-    told = O.decided({}, entry, [("watts",)], NEW, "s1")
-    full = {**told, P.KEY: a.notes, "unspent": {"was": {"watts": 17, "origin": told["origin"]}}, "check": {**entry["check"], P.KEY: a.notes}}
-    panel = {"appid": 1, "tune": {"equilibrado": full}, "list": [full, (full, 1)], "deep": {"x": [{"y": a.notes["step"], "z": a.notes["after"][0], "n": None}]}}
-    out = P.bare(panel)
-    text = json.dumps(out)
-    names = {n["sid"] for v in a.notes.values() for n in v} | {n["of"] for v in a.notes.values() for n in v} | {told["origin"]["watts"][k] for k in ("sid", "of")}
-    eq([x for x in names if x in text], [])
-    eq([w in text for w in (MARK, f'"{P.KEY}"', '"origin"', '"sid"')], [False] * 4)
-    clean = {**entry, "unspent": {"was": {"watts": 17}}}
-    eq(out, {"appid": 1, "tune": {"equilibrado": clean}, "list": [clean, [clean, 1]], "deep": {"x": [{"y": [], "n": None}]}}, "and all the rest is as it was")
-    eq(json.dumps(full).count('"of"') > 5, True, "it was there")
-    out["tune"]["equilibrado"]["watts"] = 1
-    eq(full["watts"], 15, "another one")
-    # another module's word is left: evidence.json's samples say "origin": "session"
-    eq(P.bare({"origin": "session", "support": 3, "rows": [{"sid": "x"}]}), {"origin": "session", "support": 3, "rows": [{"sid": "x"}]})
-    eq([P.bare(a.notes["after"][0]), P.bare({P.KEY: [a.notes["after"][0], None], "x": {**a.notes["after"][0], "more": 1}})], [None, {}], "by itself, in a list, or with something more")
+    entry = {**a.entry, "watts": 15, "gfx": {**a.entry["gfx"], "origin": "1", "support": "2"}, "mirrors": {"support": ["origin"], "origin": ["support"]}, "raised": ["origin", "support"]}
+    told = O.decided({}, entry, [("watts",), ("gfx", "origin"), ("mirrors", "support"), ("raised", "support")], NEW, "s1")
+    full = {**told, P.KEY: a.notes, "unspent": {"as": ["1"], "was": {"watts": 17, "mirrors": entry["mirrors"], "origin": told["origin"], P.KEY: a.notes}}, "check": {**entry["check"], "origin": told["origin"], P.KEY: a.notes}}
+    was, out = saved(full), outward.tune(full)
+    names = {n[k] for v in a.notes.values() for n in v for k in ("sid", "of")} | {told["origin"]["watts"][k] for k in ("sid", "of")} | {told["origin"]["mirrors"]["support"]["of"]}
+    eq([[x for x in names if x in json.dumps(out)], [x for x in names if x not in json.dumps(full)]], [[], []], "it was there, and it isn't")
+    eq(out, {**entry, "unspent": {"as": ["1"], "was": {"watts": 17, "mirrors": entry["mirrors"]}}}, "and all the rest is as it was, a game's own settings called the same too")
+    eq(full, was, "what's kept has it whole")
     # nor does what's judged say who
     j = json.dumps(a.looks(session(50, w=NEW, gfx="2"), "failed"))
     assert not [r for r in a.rows if r["id"]["sid"] in j] and MARK not in j and "proved" in j, j
@@ -959,7 +950,7 @@ def damaged_things_break_nothing():
             j = P.judged(n, was, {**said, "kind": k} if isinstance(said, dict) else said, w, row, rows)
             fine += j["credited"]
             assert set(j) == {"credited", "together", "supports"} and j["credited"] in (True, False)
-        P.bare([n, was, said])
+        outward.tune(now if rnd.random() < 0.5 else {**was, P.KEY: n} if isinstance(was, dict) else n)
     eq(fine, 0, "none of those was a decision")
 
 

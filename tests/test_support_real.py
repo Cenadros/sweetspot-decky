@@ -14,7 +14,7 @@ import watch_bench as W  # noqa: E402
 from origin_bench import Origins, entries, m, origin, saved, who, without  # noqa: E402
 from test_origin_real import HERE, POWER, SHORT, SPARE, STEADY, eq, game, go, late, limit, optimize, pair, retune  # noqa: E402, F401
 
-from advisor import support  # noqa: E402
+from advisor import outward, support  # noqa: E402
 
 TESTS = []
 TELL = m._tell  # main.py's own word: with another one in its place, what's said is false on purpose
@@ -80,7 +80,7 @@ class Beside(Origins):
         self.backing[name] = saved(after)
         self._whose(a, "votes", self.notes[name].get("votes"), after.get("votes"), now.get("votes"))
         self._whose(a, "after", (self.notes[name].get("check") or {}).get("after"), after.get("after"), (now.get("check") or {}).get("after"))
-        assert support.bare({**now, support.KEY: after, "deep": [{support.KEY: after}]}) == {**origin.bare(now), "deep": [{}]}, "nothing of it in what goes out"
+        assert outward.tune({**now, support.KEY: after}) == outward.tune(now), "nothing of it in what goes out"
         if not step:
             return
         check, came = word["check"] or {}, [n and n["sid"] for n in ([votes[-v["ago"]] if 0 < v["ago"] <= len(votes) else None if v["ago"] else {"sid": sid} for v in word["votes"]])]
