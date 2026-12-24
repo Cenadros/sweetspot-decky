@@ -2368,10 +2368,10 @@ def _set_last(appid: int, **kw):
 SITU_DEFAULT = {"bateria": "equilibrado", "enchufado": "calidad", "tv": "calidad"}
 
 
-def _timeline(appid: int, sessions: list) -> list:
-    """Recorded sessions + unexpected crashes, newest first."""
+def _timeline(appid: int, sessions: list, sids: list) -> list:
+    """Recorded sessions + unexpected crashes, newest first. sids: whose each one is (evidence.sids)."""
     items = []
-    for r, sid in zip(sessions, evidence.sids(sessions)):
+    for r, sid in zip(sessions, sids):
         if not isinstance(r, dict):
             continue
         it = dict(identity.bare(r), kind="ses", sid=sid)
@@ -8761,7 +8761,8 @@ class Plugin:
         except Exception:
             lst = []
         kept = lst if isinstance(lst, list) else []
-        lst = [x for r in kept if (x := evidence.legible(r)) is not None]  # one that's damaged doesn't take the rest of the history with it
+        both = [(r, x) for r in kept if (x := evidence.legible(r)) is not None]  # one that's damaged doesn't take the rest of the history with it
+        lst, sids = [x for _, x in both], evidence.sids([r for r, _ in both])  # (by what's kept, as energy_evidence names them)
         by: dict = {}
         for r in lst:
             if isinstance(r, dict) and r.get("preset"):
@@ -8776,8 +8777,8 @@ class Plugin:
                     "target": cur.get("target"), **_live_stats(cur),
                     # block U2.1: when the APU starts being read and when the session is saved, from the rules here
                     "warmup_min": WARMUP_S // 60, "save_min": MIN_SESSION_S // 60}
-        return {"presets": out, "live": live, "history": _timeline(int(appid), lst), "regress": _regression(kept, goal, fps),
-                "sids": evidence.sids(lst),  # every session's identity (block U2.1): history shows the latest 12
+        return {"presets": out, "live": live, "history": _timeline(int(appid), lst, sids), "regress": _regression(kept, goal, fps),
+                "sids": sids,  # every session's identity (block U2.1): history shows the latest 12
                 "appid": int(appid), "goal": goal, "fps": fps,
                 "group": _session_group(lst, goal, fps) if goal and fps else None}
 

@@ -416,35 +416,44 @@ _PLACES = {(): {**dict.fromkeys(("preset", "goal", "opt", "build", "v0", "tool",
            ("ctx",): {**dict.fromkeys(("goal", "version", "fg"), "word"), **dict.fromkeys(("target", "watts_on"), "number"), "plugged": "yes", **dict.fromkeys(("fps_limit", "power", "gfx", "where", "whole"), "part")},
            ("ctx", "fps_limit"): {"value": "number", "source": "word"}, ("ctx", "power"): {"source": "word", "limit": "number", "auto": "yes", "pending": "yes"},
            ("ctx", "gfx"): {"state": "word", "print": "word", "at_goal": "yes"}, ("ctx", "where"): {"device": "word", "screen": "word", "size": "size"},
-           ("perf",): {"state": "word", "fps": "number", "low": "number", "stable": "yes"}, ("trial",): {"id": "word", "scene": "word"}}
+           ("perf",): {"state": "word", "fps": "number", "low": "number", "stable": "yes", "reasons": "names"}, ("trial",): {"id": "word", "scene": "word", "confirmed": "yes", "n": "number"}}
+_DOUBT = ("varied", "lost", "trial", "id", "n")  # without these nobody can say that it was one same thing from its start to its end, nor whose it is
 
 
 def legible(rec) -> dict | None:
     """A session's record with only what can be read of it: something else in the place of a figure, a word or a part isn't known, and the rest is as it was → another one, equal to it if nothing's wrong.
     None: not even when it was. If it can't be read whether something changed while it was played, it's taken that it did. For looking at a history that has something damaged in it: nothing's written back."""
+    doubt = []
+
     def read(x: dict, at: tuple) -> dict:
         out = {}
         for k, v in x.items():
             kind = _PLACES[at].get(k)
             if v is not None and kind and not _of(kind, v) and not (at == ("ctx", "power") and k == "limit" and v == "moved"):  # (a trial says that its limit moved)
-                out[k] = True if kind == "yes" and not at else None
-                if kind == "names":
-                    out["mixed"] = True
+                out[k] = True if kind == "yes" and not at else "ambiguous" if k == "fg" else None
+                if not at and k in _DOUBT[:3] or at == ("trial",) and k in _DOUBT[3:]:
+                    doubt.append(k)
+                if at == () and k == "target" and "goal" not in x:
+                    out["goal"] = None  # (nor is it the one its priority would have)
                 continue
             inside = (*at, "ctx" if k in ("ctx0", "ctx1") else k)
             out[k] = read(v, inside) if kind == "part" and v and inside in _PLACES else v
         return {} if at == ("perf",) and out.get("state") not in performance.STATES else out
-    return read(rec, ()) if isinstance(rec, dict) and isinstance(rec.get("at"), str) else None
+    if not isinstance(rec, dict) or not isinstance(rec.get("at"), str):
+        return None
+    out = read(rec, ())
+    return {**out, "mixed": True} if doubt else out
 
 
 def regression_key(rec: dict):
     """The context a session's FPS can be compared in across game builds (block U2.1, the update notice): None when
     it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an
     external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
-    context recorded) are compared only among themselves. Watts aren't needed. The game's resolution counts, and one that
-    isn't known, nor the screen, is nobody's: two of those may not have been drawn alike. A record that's damaged (legible)
-    says nothing here."""
-    if legible({"at": "", **rec}) != {"at": "", **rec}:
+    context recorded) are compared only among themselves. Watts aren't needed. What isn't known (the graphics, the power in force,
+    the screen, the game's resolution) isn't the same as another that isn't known either. Nor does a session serve that was
+    all warm-up, that says two versions of the game, or whose record is damaged (legible)."""
+    r = {"at": "", **{k: v for k, v in rec.items() if k != "perf"}}  # (its verdict isn't looked at)
+    if legible(r) != r or rec.get("warm"):
         return None
     if rec.get("mixed") or rec.get("varied") or rec.get("power_user"):
         return None
@@ -453,9 +462,14 @@ def regression_key(rec: dict):
         return ("legacy",)
     if not c0 or not c1 or _changed(rec) or not plug_known(rec) or generated(rec):
         return None
+    if any(v not in (None, rec.get("build")) for v in (rec.get("v0"), c0.get("version"))):
+        return None
     fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
     if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
             or (pw.get("source") == "panel" and pw.get("auto") is None):
+        return None
+    power = _power_seen(rec)
+    if power is None or "gfx" in c0 and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
         return None
     at = ("before",)  # (from before it was noted where)
     if c0.get("where") is not None or c1.get("where") is not None:
@@ -463,5 +477,4 @@ def regression_key(rec: dict):
         if at is None or at[2] is None:
             return None
         at = (*at[:2], tuple(at[2]))  # (from JSON it's a list, and this is a key)
-    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), pw.get("source"),
-            pw.get("limit"), g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))
+    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), *power, g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))

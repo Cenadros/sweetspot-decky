@@ -253,8 +253,11 @@ other context at two different limits, and the panel says so when there is none.
 session's identity) so a comparison is shown only against the history it comes from. The update regression notice
 (`regress`, kept under its old name) finds the game's two latest builds over all its sessions first, then compares
 only sessions of those builds at the same priority and FPS target and in the same known context
-(`evidence.regression_key`: confirmed FPS limit, power source and limit, plugged, graphics fingerprint; nothing
-changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it abstains. Watts aren't
+(`evidence.regression_key`: confirmed FPS limit, power in force and whose it is, plugged, graphics fingerprint, console,
+screen and resolution; nothing changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it
+abstains. Two that aren't known aren't the same, so without a known resolution there's no notice. A session with something
+damaged in its record isn't compared, but the history goes on (`evidence.legible`); sessions from before a context was
+recorded, or where, are compared only among themselves. Watts aren't
 needed, and W are given only when both sides measured them. It names its `goal` and `target`; with goal and fps it is
 that view's only, and the panel shows it (and the tab's mark) only for the view on screen, as a neutral observation
 that doesn't name a cause nor suggest a change. FPS are shown with their decimal, as recorded, so a reading and its verdict never disagree.

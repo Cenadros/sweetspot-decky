@@ -100,11 +100,14 @@ def played_otherwise_it_isnt_compared():
     where = lambda **k: {"where": {"device": "rog_ally_x", "screen": "own", "size": [1920, 1080], **k}}  # noqa: E731
     for name, c in {"another resolution": where(size=[1280, 720]), "the same turned round": where(size=[1080, 1920]), "another screen": where(screen="external"), "another console": where(device="steam_deck_lcd"),
                     "plugged in": {"plugged": True}, "another power limit": {"power": {"source": "steam", "limit": 25, "pending": False}}, "nobody's limit": {"power": {"source": "none", "limit": None, "pending": False}},
-                    "another FPS limit": {"fps_limit": {"value": 40, "source": "confirmed"}}, "other graphics": {"gfx": {"state": "confirmed", "print": "g2", "at_goal": True}}, "frame generation known to be off": {"fg": "off"}}.items():
+                    "another FPS limit": {"fps_limit": {"value": 40, "source": "confirmed"}}, "other graphics": {"gfx": {"state": "confirmed", "print": "g2", "at_goal": True}}, "frame generation known to be off": {"fg": "off"},
+                    "another power in force, with no limit of the game's": {"power": {"source": "steam", "limit": None, "pending": False}, "watts_on": 8}}.items():
         r = asked([ses(), then(**c)])
         eq([r["regress"], len(r["history"])], [None, 2], name)
         eq(asked([ses(**c), then(**c)])["regress"], DROP, f"{name}, both")
     eq(asked([ses(**where(size=[1920.0, 1080.0])), then()])["regress"], DROP, "the same figures")
+    force = lambda w: {"power": {"source": "steam", "limit": None, "pending": False}, "watts_on": w}  # noqa: E731
+    eq(asked([ses(**force(25)), then(**force(8))])["regress"], None, "nobody's limit, and another one in force")
     # each with its own: only the ones that go together
     r = asked([ses(), ses(fps=30.0, at="2026-01-02 12:00", **where(size=[3840, 2160])), then(), ses("2", 30.0, "2026-01-03 12:00", **where(size=[3840, 2160]))])
     eq(r["regress"], DROP)
@@ -114,12 +117,14 @@ def played_otherwise_it_isnt_compared():
 def when_it_isnt_known_it_abstains():
     where = lambda **k: {"where": {"device": "rog_ally_x", "screen": "own", "size": [1920, 1080], **k}}  # noqa: E731
     unknown = {"the resolution": where(size=None), "the screen": where(screen=None), "the console": where(device=None), "whether it was plugged in": {"plugged": None}, "the limit, waiting": {"power": {"source": "steam", "limit": None, "pending": True}},
-               "the FPS limit, waiting": {"fps_limit": {"value": None, "source": "pending"}}, "Auto-TDP": {"power": {"source": "panel", "limit": 15, "auto": True}}, "frame generation": {"fg": "ambiguous"}}
+               "the FPS limit, waiting": {"fps_limit": {"value": None, "source": "pending"}}, "Auto-TDP": {"power": {"source": "panel", "limit": 15, "auto": True}}, "frame generation": {"fg": "ambiguous"},
+               "its graphics": {"gfx": {"state": "unknown"}}, "nor its graphics": {"gfx": None}, "Power Control's limit": {"power": {"source": "panel", "limit": None, "auto": False}}, "the power in force": {"power": {"source": "steam", "limit": None, "pending": False}},
+               "which version it was": {"version": "9"}}
     for name, c in unknown.items():
         for rows in ([ses(), then(**c)], [ses(**c), then()], [ses(**c), then(**c)]):
             r = asked(rows)
             eq([r["regress"], len(r["history"])], [None, 2], name)
-    for name, k in {"changed": {"varied": ["watts"]}, "mixed": {"mixed": True}, "the player's": {"power_user": True}}.items():
+    for name, k in {"changed": {"varied": ["watts"]}, "mixed": {"mixed": True}, "the player's": {"power_user": True}, "all warm-up": {"warm": True}, "another version as it was opened": {"v0": "1"}}.items():
         eq(asked([ses(), {**then(), **k}])["regress"], None, name)
     x = then()
     x["ctx1"]["where"]["size"] = [1280, 720]
@@ -165,7 +170,7 @@ def a_damaged_one_takes_nothing_else_with_it():
     """Anything at all in any one place of one session: the call answers, with all the rest of the history as it was, and a damaged session isn't compared."""
     good = [ses(), ses(at="2026-01-02 12:00"), then()]
     clean = {x["at"]: x for x in asked(good)["history"]}
-    r = {**good[1], "id": {"sid": "s", "launch": "l", "part": 1, "doubt": None}, "perf": {"state": "met", "fps": 60, "low": 57, "stable": True}, "varied": ["watts"], "lost": ["screen"], "mixed": False, "trial": {"id": "t", "scene": "s"}}
+    r = {**good[1], "fps": 30.0, "low": 25.0, "id": {"sid": "s", "launch": "l", "part": 1, "doubt": None}, "perf": {"state": "met", "fps": 60, "low": 57, "stable": True}, "varied": ["watts"], "lost": ["screen"], "mixed": False, "trial": {"id": "t", "scene": "s"}}
     n = 0
     for at in paths(r):
         for v in JUNK:
@@ -182,8 +187,9 @@ def a_damaged_one_takes_nothing_else_with_it():
             for g in (good[0], good[2]):
                 eq(there[g["at"]], clean[g["at"]], f"{at} {v!r}")
             assert len(out["history"]) == 3 or at in ((), ("at",)), (at, v)
-            eq(out["regress"], None if at in ((), ("build",)) and not (at and (v is None or isinstance(v, str))) else out["regress"], f"{at} {v!r}")
-            assert out["regress"] in (None, DROP), (at, v, out["regress"])
+            # (its 30 FPS would hide the drop, or make another: it's never one of those compared. One of another version, or of nobody knows which, changes which are the last two)
+            eq(out["regress"], None if at == () or at == ("build",) and v not in (None, "") or at == ("at",) and not isinstance(v, str) else DROP, f"{at} {v!r}")
+            eq([x["perf"]["state"] in ("met", "below", "unstable", "reached", "unknown") for x in out["history"]], [True] * len(out["history"]))
             n += 1
     assert n > 400
     # damaged in what it's compared by: it isn't, though it says what the others do in all the rest
@@ -200,6 +206,32 @@ def a_damaged_one_takes_nothing_else_with_it():
         out = asked([ses(), x])
         eq([out["regress"], len(out["history"])], [None, 2], f"{at} {v!r}")
         eq(asked([ses(), x, then()])["regress"], DROP, f"{at} {v!r}: and the good one beside it is")
+
+
+@test
+def damage_makes_nothing_better():
+    """What can't be read never makes a session worth more than it'd be without it."""
+    met = {"perf": {"state": "met", "fps": 60, "low": 57, "stable": True, "reasons": []}}
+    pair_ = lambda **k: [{**ses(), **met}, {**ses(at="2026-01-02 12:00"), **met, **k}]  # noqa: E731
+    state = lambda rows: ((asked(rows)["group"] or {}).get("perf") or {}).get("state")  # noqa: E731
+    eq([state(pair_()), state(pair_(trial={"id": "t"}))], ["verified", "met"], "two that hold, and one that was a trial")
+    for name, k in {"a trial": {"trial": "x"}, "whose trial": {"trial": {"id": ["t"]}}, "which of it": {"trial": {"id": "t", "n": []}}, "what changed": {"varied": "watts"}, "with a word that says it didn't": {"varied": "watts", "mixed": False}, "what was lost": {"lost": 3},
+                    "whether it changed": {"mixed": "no"}, "warm-up": {"warm": "no"}}.items():
+        assert state(pair_(**k)) != "verified", (name, state(pair_(**k)))
+    # frame generation that can't be read isn't none
+    x = ses()
+    x["ctx0"]["fg"] = x["ctx1"]["fg"] = ["on"]
+    h = asked([x])["history"][0]
+    eq([h["ev"]["fps"]["ok"], h["ev"]["power"]["ok"]], [False, False])
+    # a target that can't be read isn't the priority's own
+    old = {"preset": GOAL, "min": 15, "fps": 60.0, "low": 50.0, "w": 12.0, "at": "2025-12-01 10:00", "build": "1", "target": "4x"}
+    r = asked([old], GOAL, m._goal_fps(GOAL))
+    eq([r["history"][0]["tgt"], (r["group"] or {}).get("n", 0)], [None, 0])
+    # each one goes by the name the other calls give it
+    x = {**then(), "low": "x"}
+    a = put([ses(), x])
+    eq([B.run(m.Plugin().get_sessions(a, GOAL, 60))["sids"], E.sids([ses(), x])], [E.sids(B.rows(a))] * 2)
+    eq({y["sid"] for y in asked([ses(), x])["history"]}, set(E.sids([ses(), x])))
 
 
 @test
@@ -240,6 +272,8 @@ def nothing_else_is_different():
     trial = {**ses(), "trial": {"id": "t"}}
     trial["ctx1"]["power"]["limit"] = "moved"
     eq(E.legible(trial), trial, "a trial whose limit moved")
+    newer = {**then(), "perf": {"state": "superb"}}
+    eq(asked([ses(), newer])["regress"], DROP, "a verdict of a version to come isn't what's compared")
     for name, k in {"mixed": {"mixed": "x"}, "warm": {"warm": 3}, "what changed": {"varied": "watts"}, "what was lost": {"lost": [3]}}.items():
         y = E.legible({**ses(), **k})
         assert y.get("mixed") is True or y.get("warm") is True, f"{name}: it can't be told, so it isn't one that stayed the same"
