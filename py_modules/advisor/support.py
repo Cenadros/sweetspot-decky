@@ -302,6 +302,7 @@ def _is(kind, v) -> bool:
 _GOALS = ("bateria", "equilibrado", "rendimiento", "calidad")
 _OF_ROW = {"fps": "number", "min": "number", "target": "some", "limit": "some", "w": "number", "gpu": "number", "temp": "number", "fps_n": "number", "build": "word", "goal": _GOALS, "opt": _GOALS, "v0": "word",
            "mixed": "yes", "warm": "yes", "varied": "names", "lost": "names"}
+_IF_THERE = ("opt", "gpu", "temp", "fps_n", "mixed", "warm", "varied", "lost", "perf", "trial")  # main.py leaves them out, and never says that they're nothing
 _OF_CONTEXT = {("goal",): (_GOALS, 2), ("target",): ("some", 2), ("plugged",): ("yes", 1), ("version",): ("word", 1), ("fg",): ("word", 0), ("watts_on",): ("some", 0),
                ("fps_limit", "value"): ("some", 1), ("fps_limit", "source"): (("confirmed", "saved", "unverified", "pending", "none"), 2), ("power", "source"): (("panel", "steam", "helper", "none"), 2), ("power", "limit"): ("some", 1),
                ("power", "auto"): ("yes", 0), ("power", "pending"): ("yes", 0), ("gfx", "state"): (("confirmed", "opaque", "unknown"), 2), ("gfx", "print"): ("word", 0), ("gfx", "at_goal"): ("yes", 0),
@@ -326,7 +327,7 @@ def _written(c: dict, named: bool, trial: bool) -> bool:
         v = _at_(c, path, _NONE)
         if v is _NONE and always or v is None and always == 2 or v not in (None, _NONE) and not _is(kind, v) and not (trial and path == ("power", "limit") and v == "moved"):
             return False
-    return c["gfx"]["state"] == "unknown" or bool(c["gfx"].get("print"))
+    return c["gfx"]["state"] == "unknown" or bool(c["gfx"].get("print")) and (c["gfx"]["state"] == "opaque" or isinstance(c["gfx"].get("at_goal"), bool))
 
 
 def _sound(r: dict) -> bool:
@@ -336,11 +337,13 @@ def _sound(r: dict) -> bool:
     if not all(r.get(k) is None or isinstance(r[k], dict) for k in ("trial", "perf")) or r.get("perf") and (
             r["perf"].get("state") not in performance.STATES or not all(r["perf"].get(k) is None or _number(r["perf"][k]) for k in ("fps", "low"))) or r.get("trial") and not _is("word", r["trial"].get("id", "")):
         return False
+    if not _number(r.get("min")) or r["fps"] is None and not r.get("trial") or any(k in r and r[k] is None for k in _IF_THERE) or r.get("opt") and r.get("target") is None:
+        return False
     for k in ("ctx0", "ctx1"):
         c = r.get(k)
         if c is None and k in r and (k == "ctx1" or not r.get("opt")):  # (it couldn't be told, and then nothing's learned from it)
             continue
-        if k not in r and "id" not in r:  # (from before there was any)
+        if not {"ctx0", "ctx1", "id"} & set(r):  # (from before there was any)
             continue
         if not isinstance(c, dict) or not _written(c, "id" in r, bool(r.get("trial"))):
             return False

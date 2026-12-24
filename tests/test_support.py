@@ -384,9 +384,9 @@ def a_vote_nobody_noted_in_a_full_list():
     b = Life(entry=was, notes=notes)
     b.rows = list(s)
     eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "with none in between, it's known")
-    for x in ({"gpu": None}, {"min": 1}, {"mixed": True}, {"opt": None}):  # (they say nothing to who learns, and didn't vote)
+    for x in ({"gpu": "-"}, {"min": 1}, {"mixed": True}, {"opt": "-"}):  # (they say nothing to who learns, and didn't vote)
         b = Life(entry=was, notes=notes)
-        b.rows = [*s, {**session(60), **x}]
+        b.rows = [*s, {k: v for k, v in {**session(60), **x}.items() if v != "-"}]  # ("-": it isn't there)
         eq(b.votes(session(60), "settled", kind="ok")["credited"], True, str(x))
     # it needn't be full: what was there goes, and another one just like it comes
     c = Life()
@@ -537,8 +537,8 @@ def the_very_vote_damaged_anywhere():
     eq([P._sound(r), ask(r)], [True, True], "a trial whose limit moved")
     r["min"] = "x"
     eq([P._sound(r), ask(r)], [False, True], "and damaged, it still says whose it is")
-    for x in ({"ctx0": None, "opt": None}, {"ctx0": None, "ctx1": None, "opt": None}):
-        eq(P._sound({**session(), **x}), True, str(x))
+    for x in ({"ctx0": None}, {"ctx0": None, "ctx1": None}):
+        eq(P._sound({**{k: v for k, v in session().items() if k != "opt"}, **x}), True, str(x))
     eq([P._sound(x := {**session(doubt="unseen"), "ctx0": None}), ask(x)], [False, False], "learned from, with nothing said of how it was played")
     r = session(doubt="unseen")
     for c in ("ctx0", "ctx1"):
@@ -556,6 +556,24 @@ def the_very_vote_damaged_anywhere():
                     r[c].pop(k)
         eq(P._sound(r), True, str(without))
         assert ask(r) == (evidence.same_config(r) != a.said[-1]["votes"][0]["vote"]["as"]), without
+    # taken out or said to be nothing, place by place: only where main.py itself says so when it isn't known, or it's a session that says that nothing's learned from it
+    may = {("opt",), ("ctx1",), *((c, *x) for c in ("ctx0", "ctx1") for x in (("plugged",), ("version",), ("where", "screen"), ("where", "size"), ("power", "limit"), ("fps_limit", "value")))}
+    for how in ("named", "nameless", "older"):
+        like = session(doubt="unseen")
+        like.pop("id") if how == "older" else like["id"].update(sid=[]) if how == "nameless" else None
+        for at in [p for p in paths(like) if p and not isinstance(p[-1], int)]:
+            for gone in (True, False):
+                r = copy.deepcopy(like)
+                if gone:
+                    del got(r, at[:-1])[at[-1]]
+                else:
+                    put(r, at, None)
+                if gone and at == ("id",):
+                    continue  # (it's one from before, whole)
+                if not ask(r):
+                    continue
+                assert how != "nameless", (at, gone)
+                assert at in may and at != ("opt",) and not gone or gone and at in (("opt",), ("gpu",)) or at in (("build",), ("v0",)) or how == "older" and gone and at[1:] in (("where",), ("version",)), (how, at, gone)
     # something that's always said, and it isn't there
     for c in ("ctx0", "ctx1"):
         for at in [p for p in paths(session()[c]) if p and p[0] not in ("whole",) and p not in (("gfx", "at_goal"), ("power", "pending")) and len(p) < 3 and not isinstance(p[-1], int)]:
