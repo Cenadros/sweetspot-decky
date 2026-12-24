@@ -208,6 +208,28 @@ def a_session_that_doesnt_vote():
 
 
 @test
+def whose_each_vote_is():
+    """The notes next to the votes, one by one, as a session is counted or not."""
+    import origin_bench as OB
+    w = {"game": "1", "way": HERE, "device": "rog_ally_x", "mark": None}
+    v, u = {"kind": "ok", "fps": 60}, {"kind": "ok", "fps": 59}
+    n = lambda sid, x=v: OB.seal(w, sid, "vote", x)  # noqa: E731
+    say = lambda *x, sid="new": OB.grown(w, sid, "vote", *x)  # noqa: E731
+    eq(say([n("a")], [v], [v, u]), [n("a"), n("new", u)], "one more")
+    eq(say([n("a")], [v], [v, u], sid=None), [n("a"), None])
+    eq(say([n("a"), n("b")], [v, v], [v, v], sid=None), [n("a"), n("b")], "not counted")
+    eq(say([n(str(i)) for i in range(7)] + [n("7", u)], [v] * 7 + [u], [v] * 6 + [u, v]), [n(str(i)) for i in range(1, 7)] + [n("7", u), n("new")], "a full one, and the first goes")
+    full = [n(str(i)) for i in range(8)]
+    eq([bool(x) for x in say(full, [v] * 8, [v] * 8, sid=None)], [True] * 7 + [False], "all alike: it may be one more, of nobody")
+    eq([bool(x) for x in say([None, *full[1:]], [v] * 8, [v] * 8)], [False] + [True] * 7, "or none more, and the first one still there")
+    eq(say(full, [v] * 7 + [u], [v] * 7 + [u], sid=None), full, "not alike, and the same: not counted")
+    eq(say(full, [v] * 8, [u]), [n("new", u)], "started over, as with an update: the one there is, is this one's")
+    eq(say(full, [v] * 8, [u, u]), [None, None], "another list: nobody's")
+    eq(OB.ours(w, [n("a"), n("b", u)], "vote", [v, v]), [n("a"), None], "one that was changed isn't the one that was sealed")
+    eq(OB.ours(w, [n("a")], "vote", [v, v]), [None, None])
+
+
+@test
 def settled_again_with_votes_of_nobody():
     a = game()
     with Origins() as o:
