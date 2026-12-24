@@ -1337,7 +1337,9 @@ def _says_keys(spec: dict) -> bool:
 
 def _whole_spec(spec: dict) -> dict:
     """With the list of its settings, though it's empty: without it the file can still be read, and what a priority writes of it is said by each one."""
-    keys = spec.get("keys")
+    keys, skip = spec.get("keys"), spec.get("skip")
+    if "skip" in spec and not (isinstance(skip, list) and all(isinstance(k, str) for k in skip)):
+        spec = {k: v for k, v in spec.items() if k != "skip"}
     return spec if _says_keys(spec) else {**spec, "keys": [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []}
 
 
@@ -1394,6 +1396,9 @@ def _only_what_it_can(data: dict) -> dict:
             continue
         for k, kind in (("settings", dict), ("fitted", list)):
             if k in pr and not isinstance(pr[k], kind):
+                del pr[k]
+        for k in ("target_fps", "tdp_w"):
+            if pr.get(k) is not None and firstguess._n(pr[k]) is None and pr[k] != 0:  # (not a number: as if it didn't say)
                 del pr[k]
         if "files" in pr and (blind or not isinstance(pr["files"], list) or pr["files"] and not _writable_set(data["appid"], pr["files"], where, bad and not where)):
             del pr["files"]
@@ -1474,7 +1479,7 @@ def _found_file(appid: int) -> str | None:
 def _load_discovered(appid: int):
     """What was found by searching. None: nothing, or something this version can't read (_found_unread)."""
     d = _found(appid)
-    return d if _can_read(d) and _says_keys(d) else None
+    return _whole_spec(d) if _can_read(d) and _says_keys(d) else None
 
 
 def _found_unread(appid: int) -> bool:

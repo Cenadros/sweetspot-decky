@@ -476,6 +476,35 @@ def what_goes_along_with_it_of_another_shape():
 
 
 @test
+def numbers_and_lists_that_arent():
+    """Watts or FPS that aren't a number, in this console's profile or in another's, that's fitted to this one; and the settings the game reverts, in the profile or in what was found."""
+    junk = ("x", "60", [], [1], {}, {"a": 1}, True, False, float("nan"), float("inf"), None, 0)
+    for field in ("target_fps", "tdp_w"):
+        for dev in (None, "other_device"):
+            for bad in junk:
+                a, p = game(), plugin()
+                change(a, lambda d: (d["presets"][GOAL].update({field: copy.deepcopy(bad)}), d.update(device=dev) if dev else None))
+                ERRORS.clear()
+                g = seen(a)
+                run(play(p, a))
+                eq([g["can_apply_graphics"], rows(a)[0]["fps"], run(p.apply_graphics(a, LOW))["ok"], ERRORS], [True, 60, True, []], f"{field} {dev} {bad!r}")
+    for where in ("capture", "found"):
+        for bad in ("x", 5, {}, [1], [[1]], True, False, None, 0):
+            a, p = game(), plugin()
+            B.file_of(a).write_text(WORDS)
+            spec = {"file": "{user}/Docs/a.ini", "format": "ini", "keys": [S, R, T], "skip": copy.deepcopy(bad)}
+            if where == "capture":
+                change(a, lambda d: (d["capture"].update(spec), d.pop("presets")))
+            else:
+                profile_of(a).unlink()
+                (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps(spec))
+            ERRORS.clear()
+            g = seen(a)
+            run(play(p, a))
+            eq([g["can_apply_graphics"], rows(a)[0]["fps"], ERRORS], [True, 60, []], f"skip {where} {bad!r}")
+
+
+@test
 def what_a_file_says_of_it_isnt_believed():
     """"unsupported" is worked out each time: one that comes in the profile, whatever it is, neither breaks anything, nor takes away what can be done nor allows what can't."""
     a = game()

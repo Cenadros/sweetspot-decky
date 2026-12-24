@@ -160,7 +160,8 @@ game opened (`KeyError`), and the panel said its graphics were ready to be writt
 - **"unsupported" is worked out each time**: what a file says in it isn't believed.
 - **No word of its priorities isn't the same as a word that isn't one.** With none said they're filled in by themselves, as ever. With something else in their place, empty or null too, none is: it says something of
   them, and nobody knows what. The same with its file, but for a null, that shipped profiles use to say there's none.
-- **What goes along with it** (names, menus) of another shape is as if it weren't there. But not `not_in_menu`: without knowing which settings the game hides, none is written.
+- **What goes along with it** (names, menus) of another shape is as if it weren't there, and so are watts or FPS that aren't a number. But not `not_in_menu`: without knowing which settings the game
+  hides, none is written, but for what the player captured.
 - **A priority is written whole or not at all.** With one of its settings unknown, none of it is, and it isn't filled in with others, learned ones included. The other priorities are as they were. If the player had
   captured that priority, and it can be written, it's the player's that's used.
 - **What's of the very file that can't be read isn't written as if it were of another kind**, whatever its settings say and by whatever name or link they reach it; whether it's the profile that says that file or a search
