@@ -168,11 +168,12 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "counted": False, "writes": []}
     mark, foreign = game.get("mark"), identity.foreign(rec, game.get("mark"))
-    if not foreign:
-        # what it had concluded, on a console nobody knows, is of the installation it was concluded on: with another mark, it starts again
-        of = identity.sealed(mark, "watching") if identity._where(rec) == identity.UNKNOWN else None
-        if s.get("of") != of:
-            s.update(entries={}, notes={}, of=of)
+    if not foreign and (where := identity._where(rec)):  # (a copy that doesn't say where it was played says nothing of this either)
+        # what it had concluded, on a console nobody knows, is of the installation it was concluded on: with another mark, it starts again. "of": the seal of
+        # the first of its sessions
+        of = s.get("of")
+        if where != identity.UNKNOWN and of is not None or where == identity.UNKNOWN and not (of and of["install"] == identity.sealed(mark, of["sid"])):
+            s.update(entries={}, notes={}, of={k: rec["id"][k] for k in ("sid", "install")} if where == identity.UNKNOWN else None)
     s["known"].append(identity.brief(rec))
     last = len(s["known"]) - 1
     others = [s["known"][n] for n in next(g for g in identity.observations(s["known"]) if last in g) if n != last]
@@ -181,7 +182,7 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     # (another installation's says nothing of how it's played here: it's only kept to tell which are one session)
     out["counted"] = not foreign and rec.get("ctx0") is not None and all(o.get("ctx0") is None for o in others)
     # (one already seen that says the same takes nobody's place; one that doesn't has to be there to be seen)
-    if not others or out["counted"] or next(g for g in identity.sessions(s["known"]) if last in g["rows"])["why"]:
+    if not others and not foreign or out["counted"] or (others or not foreign) and next(g for g in identity.sessions(s["known"]) if last in g["rows"])["why"]:
         s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     s["known"] = s["known"][-KNOWN:]
     x = s["following"]
@@ -216,7 +217,7 @@ def read(d) -> bool:
         return isinstance(d, dict) and d["v"] == V and isinstance(d["rows"], list) and all(isinstance(r, dict) for r in d["rows"]) and len(d["rows"]) <= KEEP and isinstance(d["known"], list) and all(isinstance(r, dict) for r in d["known"]) and len(d["known"]) <= KNOWN and isinstance(d["notes"], dict) \
             and isinstance(d["entries"], dict) and all((e["settled"] is None or isinstance(e["settled"], list)) and "build" in e and len(e["votes"]) <= VOTES
                                                        and all(isinstance(v["kind"], str) and isinstance(v["power"], bool) and "as" in v for v in e["votes"]) for e in d["entries"].values()) \
-            and (d.get("of") is None or isinstance(d["of"], str)) and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
+            and (d.get("of") is None or isinstance(d["of"]["sid"], str) and isinstance(d["of"]["install"], str)) and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
     except (KeyError, TypeError, AttributeError):
         return False
 

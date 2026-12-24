@@ -49,7 +49,7 @@ its seal (`id.install`: a hash of the mark and the session's own name).
   doubt; after that they neither count for the graphics, the watts (by itself, asked for, with a search open or to get back what held), nor vote, nor move, pause or end what's going on. With no
   mark, no `generic` session counts. They're still not connected. `drain` isn't given it: whoever connects it has to leave out what's `foreign` first.
 - **What was going on under another mark** (`experiment.resume`, that whoever loads one has to use, and not `read`): it isn't gone on with, and nothing's concluded from it. If its change is in
-  the file, going back is still offered. `watching` starts its votes and notes over. If the mark can't be read for now, what's noted isn't to be written over.
+  the file, going back is still offered. `watching` starts its votes and notes over. What each keeps to know it is a seal of its own, never the same one twice. If the mark can't be read for now, what's noted isn't to be written over.
 - **Not solved here**: `proposals`' log and `gains`' notes have no session in them. Whoever keeps them has to start them over with another mark.
 - **Today's decisions go on as they were**: learning, proofs and the panel don't look at it.
 - **Another's that ended in the very same minute** as one of its own puts that one in doubt: both say `generic`, and `identity.names` goes by that too.

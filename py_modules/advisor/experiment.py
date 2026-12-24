@@ -97,11 +97,15 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
     fit = [_with_scene(history[n], None) for n in identity.proving(history)]
     x["sides"][0] = copy.deepcopy([r for r in fit if identity.ours(r, mark) and _why_not(x, r, 0) is None][-gains.MOST:])
     x["seal"] = _seal(x)
+    if identity.UNKNOWN in x["context"][FIELDS.index("device"):][:1] and identity.is_mark(mark):
+        x["of"] = identity.sealed(mark, x["seal"])
     return x if read(x) else None  # (what couldn't be read back would hold learning for nothing)
 
 
 def _own(x: dict, mark: str | None) -> bool:
-    """None of the sessions it goes by is of another installation (identity.foreign)."""
+    """It's this installation's, by its own seal and by that of each session it goes by (identity.foreign)."""
+    if x["context"][FIELDS.index("device")] == identity.UNKNOWN and not (identity.is_mark(mark) and x.get("of") == identity.sealed(mark, x["seal"])):
+        return False
     return not any(identity.foreign(r, mark) for rows in (*x["sides"], x["before"]) for r in rows)
 
 

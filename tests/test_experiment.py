@@ -941,6 +941,8 @@ def another_installations_test_isnt_gone_on_with():
     eq([ended["state"], bool(ended["end"]["result"] or ended["end"]["hint"])], ["ended", True])
     for x in (offered, accepted, applied, ended):
         eq(X.resume(saved(x), mark), x, "its own goes on as it was")
+    bare = X.accept(X.offer("e", e, TOP, [G.fingerprint(TOP), e["config"]], whole(TOP), FILES, ctx, [], mark), 0)
+    eq([X.resume(saved(bare), m_) for m_ in (mark, theirs, None)], [bare, None, None], "with no session yet either")
     for m_ in (theirs, None):
         eq([X.resume(x, m_) for x in (offered, accepted)], [None, None])
         for x in (applied, ended):

@@ -396,6 +396,16 @@ def an_unknown_consoles_by_this_installations_mark():
     for seal, has, says in ((mark, mark, S), (mark, None, None), (theirs, mark, None), (None, mark, None)):
         seen, r = through([seal, seal], has)
         eq([r["today"] and r["today"]["kind"], r["offer"] and r["offer"]["key"], r["counted"]], [says and "gfx", says, bool(says)], f"{seal} {has}")
+    # a copy, or a session whose context couldn't be read, says nothing of where: it takes nothing from the ones there were
+    for odd in (lambda r: {k: v for k, v in kept(r).items()}, lambda r: {**r, "at": "2026-12-31 10:00", "id": {**r["id"], "sid": "other"}, "ctx0": None}):
+        a_, b_ = at([close(TOP, 97, {}), close(TOP, 97, {})], mark)
+        seen = None
+        for i, r in enumerate((a_, odd(a_), b_)):
+            seen, o = W.look(saved(seen), r, game(TOP, mark=mark), i)
+        eq([o["today"] and o["today"]["kind"], o["offer"] and o["offer"]["key"]], ["gfx", S])
+    # nor do many of another's take the place of its own
+    seen, r = through([mark, *[theirs] * (W.KEEP + 5), mark])
+    eq([r["today"]["kind"], r["offer"] and r["offer"]["key"]], ["gfx", S])
     # one of each: another's isn't the second vote, and takes nothing from the ones there were
     seen, r = through([mark, theirs])
     eq([r["today"], r["offer"]], [None, None])
