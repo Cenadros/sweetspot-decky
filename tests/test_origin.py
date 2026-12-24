@@ -112,6 +112,11 @@ def an_offer_taken_back_that_had_changed_nothing():
     eq(O.accredited(e, ME), True)
     out = learn(e, lambda g: (g.clear(), g.update({k: copy.deepcopy(v) for k, v in was.items() if k != "origin"})), [], sid="s3", back=[was])
     eq([O.known(out, ME), out["origin"]], [O.known(before, ME), before["origin"]])
+    # the same in a row, decided again one by one: it's as it was kept
+    row = {"raised": [S, T]}
+    again = learn(row, lambda g: g.update(raised=[]), [])
+    again = learn(again, lambda g: g.update(raised=[S, T]), [("raised", S), ("raised", T)], sid="s2")
+    eq([O.accredited(again, ME), O.known(learn(again, lambda g: None, [], sid="s3", back=[O.kept(row, row)]), ME)], [True, {"raised": [False, False]}])
     eq([O.accredited(out, ME), O.known(out, ME)["spent"], O.known(out, ME)["gfx"]], [False, False, {T: False, S: True}])
 
 
@@ -305,6 +310,9 @@ def two_that_are_the_same():
     for first in (his, {"lowered": [21], "origin": {"lowered": [{"sid": "x", "of": "junk"}]}}):
         both = learn(first, lambda g: g["lowered"].append(21), [("lowered", 21)], NEW, "s2")
         eq([O.known(both, NEW), O.known(learn(both, lambda g: g["lowered"].pop(), [], NEW), NEW)], [{"lowered": [False, True]}, {"lowered": [False]}])
+    # both another's, and none of the two taken out: they're still its own
+    two = learn(his, lambda g: g["lowered"].append(21), [("lowered", 21)], {**NEW, "mark": THEIRS}, "s2")
+    eq(O.known(learn(two, lambda g: g["lowered"].append(19), [("lowered", 19)], NEW, "s3"), {**NEW, "mark": THEIRS}), {"lowered": [True, True, False]})
     # one that goes out at the start and another that comes in at the end aren't the same, though they say the same
     row = learn({}, lambda g: g.update(lowered=[21, 19, 18]), [("lowered", x) for x in (21, 19, 18)])
     eq(O.known(learn(row, lambda g: g.update(lowered=[19, 18, 21]), []), ME), {"lowered": [False] * 3})
