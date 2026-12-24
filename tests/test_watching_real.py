@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
-from watch_bench import GOAL, R, S, TEXT, Watch, gather, game, m, observed, play, watching  # noqa: E402
+from watch_bench import GOAL, R, S, TEXT, Watch, gather, game, m, observed, plain, play, watching  # noqa: E402
 
 from advisor import experiment as X, gains as G, identity as I  # noqa: E402
 
@@ -124,6 +124,23 @@ def what_today_does_is_what_it_says_of_it():
 
 
 @test
+def what_varies_is_left_out_and_nothing_else():
+    """Two runs are put side by side without what's of each one. A field that's lost, one more, or one that stops saying anything, isn't of a run: it's told."""
+    one = {"at": 1, "checked_at": "24/12 07:03", "backup": "20261224-070300-00", "sid": "ab", "n": 3, "rows": [{"at": 5, "launch": None}], "1888001": {"appid": 1888001, "file": "x/1888001/y"}}
+    two = {"at": 2, "checked_at": "24/12 07:04", "backup": "20261224-070400-00", "sid": "cd", "n": 3, "rows": [{"at": 6, "launch": None}], "1888002": {"appid": 1888002, "file": "x/1888002/y"}}
+    said = plain(one, 1888001)
+    eq([said, set(said)], [plain(two, 1888002), {"at", "checked_at", "backup", "sid", "n", "rows", "GAME"}])
+    for k in one:
+        assert plain({x: v for x, v in two.items() if x != ("1888002" if k == "1888001" else k)}, 1888002) != said, f"{k} is lost"
+        if k != "1888001":
+            assert plain({**two, k: None}, 1888002) != said, f"{k} says nothing"
+    for other in ({**two, "stamp": 1}, {**two, "stamp": None}, {**two, "n": 4}, {**two, "at": "2"}, {**two, "backup": ""}, {**two, "rows": [{"at": 6}]}, {**two, "rows": [{"at": 6, "launch": "x"}]}, {**two, "rows": [{"launch": None}]}):
+        assert plain(other, 1888002) != said, other
+    assert plain({"at": 1, "backup": "abc"}, 1) != plain({"at": 1}, 1) != plain({"at": None}, 1) != plain({}, 1)
+    eq(plain({"at": 1, "sid": "x"}, 7, ("at",)), {"at": "a number", "sid": "x"}, "and only of the ones it's told")
+
+
+@test
 def looking_changes_nothing():
     """The same sessions with it and without it: what's learned, the history, the proofs, the files and what the panel's told."""
     def story(on):
@@ -135,10 +152,9 @@ def looking_changes_nothing():
             for _ in range(3):
                 play(a, 1.0, 55)
         eq([len(w.said), w.wrote], [5 if on else 0, []])
-        say = lambda x: saved(json.loads(re.sub(r'"(?:at|stamp)": ("[^"]*"|[\d.]+)', '"at": ""', json.dumps(x, default=str)).replace(str(a), "1000000")))  # noqa: E731
         p = m.Plugin()
         rows = [I.bare(r) for r in B.rows(a)]
-        return say([m._load_tune()[str(a)], rows, B.file_of(a).read_text(), B.run(p.get_game(a))])
+        return plain([m._load_tune()[str(a)], rows, B.file_of(a).read_text(), B.run(p.get_game(a))], a, ("at", "checked_at", "stamp"))
     old = B.CLOCK
     try:
         out = []

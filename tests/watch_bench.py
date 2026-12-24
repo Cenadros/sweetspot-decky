@@ -36,6 +36,24 @@ def tree() -> dict:
     return out
 
 
+VARIES = ("at", "checked_at", "stamp", "date", "sid", "launch", "install", "backup")  # of one run and the next: when it was, and names given at random
+
+
+def plain(x, a, varies=VARIES):
+    """What was kept or told of a game, to be put next to another's that did the same. Each field keeps its name and what kind of thing it says: only what it says is left out, of the ones
+    that vary, and the game's number. One that says nothing (null) goes on saying nothing, and one that isn't there isn't."""
+    def kind(v):
+        return v if v is None or isinstance(v, (bool, dict, list)) else "a number" if isinstance(v, (int, float)) else "a text" if v else ""
+
+    def walk(v):
+        if isinstance(v, dict):
+            out = {k.replace(str(a), "GAME"): walk(kind(y) if k in varies else y) for k, y in v.items()}
+            assert len(out) == len(v), "two fields became one"
+            return out
+        return [walk(y) for y in v] if isinstance(v, list) else v.replace(str(a), "GAME") if isinstance(v, str) else "GAME" if type(v) is int and v == a else v
+    return walk(json.loads(json.dumps(x, default=str)))
+
+
 def way(a, rec: dict) -> list:
     return [a, m._rec_goal(rec) or m._game_goal(a), rec.get("target"), m.evidence.context(rec) if rec.get("ctx0") else None]
 
