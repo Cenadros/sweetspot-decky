@@ -191,15 +191,22 @@ def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bo
     return d
 
 
-def looks_unreal(file: str, text: str) -> bool:
-    """Unreal's settings file for another platform than Windows: right in that platform's folder, and with a section of Unreal's and a setting of its own in it. Neither is enough by itself: a file may have the name, or
-    be an old copy somewhere else."""
-    return bool(re.search(r"/Saved/Config/(?:WinGDK|Linux(?:NoEditor|Client)?)/GameUserSettings\.ini$", file)
-                and re.search(r"^\[(?:ScalabilityGroups|/Script/[^\]\n]+)\][ \t]*\r?$", text, re.M)
-                and re.search(r"^(?:sg\.\w+Quality|ResolutionSize[XY]|FullscreenMode|FrameRateLimit|bUseVSync)[ \t]*=", text, re.M))
+# The folder Unreal keeps its settings in, by platform: right under Saved/Config, and no other name
+_PLACE = re.compile(r"/Saved/Config/(Windows(?:NoEditor|Client)?|WinGDK|Linux(?:NoEditor|Client)?)/GameUserSettings\.ini$")
+_INSIDE = re.compile(r"^\[(?:ScalabilityGroups|/Script/[^\]\n]+)\][ \t]*\r?\n(?:(?!\[).*\n)*?(?:sg\.\w+Quality|ResolutionSize[XY]|FullscreenMode|FrameRateLimit|bUseVSync)[ \t]*=", re.M)
+
+
+def unreal_place(file) -> bool:
+    """A file with Unreal's name, in its place. It isn't enough to say it's Unreal's: see unreal_inside."""
+    return isinstance(file, str) and bool(_PLACE.search(file))
+
+
+def unreal_inside(text: str) -> bool:
+    """A setting of Unreal's, inside one of its sections."""
+    return bool(_INSIDE.search(text.removeprefix("\ufeff")))
 
 
 def is_unreal(spec) -> bool:
-    return bool(spec) and spec.get("format") == "ini" and (
-        spec.get("engine") == "Unreal Engine" or re.search(r"/Saved/Config/Windows[^/]*/GameUserSettings\.ini$",
-                                                           spec.get("file", "")))
+    """By what's said of it, and by its name. "unreal": False, that its file was looked at and it isn't (main.py, _truly_unreal)."""
+    return bool(spec) and spec.get("format") == "ini" and spec.get("unreal") is not False and (
+        spec.get("engine") == "Unreal Engine" or unreal_place(spec.get("file")) and "/Saved/Config/Windows" in spec["file"])

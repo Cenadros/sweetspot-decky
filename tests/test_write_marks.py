@@ -301,7 +301,7 @@ def nor_that_its_file_is_unreal_s():
                 eq([x in text for x in ("Scalability", "sg.", "[Player]", "7777", "ShadowQuality=Low")], [False] * 4 + [True], f"{user} {found} {bool(more)}")
     import watch_bench as W
     said = [f"{W.SEC}/bUseVSync", *(f"ScalabilityGroups/sg.{g}" for g in W.GROUPS)]
-    for engine, name in (("Unreal Engine", "Docs/a.ini"), (None, W.UE_FILE)):  # found as one, or in its place
+    for engine, name in (("Unreal Engine", W.UE_FILE.replace("Windows", "WinGDK")), (None, W.UE_FILE)):
         a = W.bare({name: W.unreal_text()})
         cap = {"file": "{user}/" + name, "format": "ini", "keys": ["Player/bUseVSync", *said], "engine": "x"}
         (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "capture": cap, "presets": {}}))
@@ -318,7 +318,7 @@ def nor_what_an_unreal_game_has():
     layer = [f"{W.SEC}/OverallScalabilityOption", *(f"{W.SEC}/CustomScalabilityGroupSettings[{i}]" for i in range(12)), f"{W.SEC}/ResolutionScaling", f"{W.SEC}/bIsVSyncEnabled"]
     plain = "\n".join(x for x in W.unreal_text().split("\n") if "OverallScalabilityOption" not in x and "CustomScalability" not in x)
     for text, there in ((plain, False), (W.unreal_text(), True)):
-        for folder in ("Windows", "WindowsClient", "WinGDK", "LinuxNoEditor"):
+        for folder in ("Windows", "WindowsNoEditor", "WindowsClient", "WinGDK", "Linux", "LinuxNoEditor", "LinuxClient"):
             name = f"AppData/Local/Made/Saved/Config/{folder}/GameUserSettings.ini"
             a = W.bare({name: text})
             cap = {"file": "{user}/" + name, "format": "ini", "keys": [f"{W.SEC}/bUseVSync", *layer]}
@@ -333,31 +333,52 @@ def nor_what_an_unreal_game_has():
             run(queued(plugin(), a))
             eq(m._expand(cap["file"], a).read_text(), before, f"{folder}: queued")
             eq(panel(a)["can_apply_graphics"], True)
+            # and one a search found, with no profile
+            b = W.bare({name: text})
+            m.DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+            (m.DISCOVERED_DIR / f"{b}.json").write_text(json.dumps({**cap, "engine": "Unreal Engine", "method": "auto", "rev": m.SPEC_REV}))
+            eq([m._load_profile(b)["presets"][GOAL]["engine_auto"], run(plugin().apply_graphics(b, GOAL))["ok"], "sg.ShadowQuality=" in m._expand(cap["file"], b).read_text()], ["Unreal Engine", True, True], folder)
 
 
 @test
 def nor_a_file_only_named_like_unreal_s():
     """GameUserSettings.ini somewhere under Saved/Config, or in a platform's own folder, with nothing of Unreal in it: it isn't Unreal's for its name. Whatever the profile says."""
     import watch_bench as W
-    texts = {"nothing of it": ("[Preferences]\nLanguage=es\n", ["Preferences/Language"]), "only a section": ("[/Script/Made.Notes]\nLanguage=es\n", ["/Script/Made.Notes/Language"]), "only its words": ("[Preferences]\nLanguage=es\nNote=ScalabilityGroups /Script/Engine\n", ["Preferences/Language"])}
-    places = [("Other/Preferences", x) for x in texts] + [("Archive/OldGame", x) for x in texts] + [(f, x) for f in ("WinGDK", "LinuxNoEditor", "Linux", "Other") for x in texts]
-    places += [(f, None) for f in ("Other/Preferences", "Archive/OldGame", "Archive/WinGDK", "WinGDK/Old", "Other", "")]  # an old copy of a real one isn't in its place either
+    texts = {"nothing of it": ("[Preferences]\nLanguage=es\n", ["Preferences/Language"]), "only a section": ("[/Script/Made.Notes]\nLanguage=es\n", ["/Script/Made.Notes/Language"]), "a setting somewhere else": ("[/Script/Made.Notes]\nLanguage=es\n[Preferences]\nFullscreenMode=1\nsg.ShadowQuality=3\n", ["/Script/Made.Notes/Language"]),
+             "only its words": ("[Preferences]\nLanguage=es\nNote=ScalabilityGroups /Script/Engine\n", ["Preferences/Language"])}
+    places = [("Other/Preferences", x) for x in texts] + [("Archive/OldGame", x) for x in texts] + [(f, x) for f in ("Windows", "WindowsNoEditor", "WindowsClient", "WinGDK", "LinuxNoEditor", "Linux", "WindowsArchiveCopy", "WindowsPreferences", "Other") for x in texts]
+    places += [(f, None) for f in ("Other/Preferences", "Archive/OldGame", "Archive/WinGDK", "WinGDK/Old", "Windows/Old", "WindowsArchiveCopy", "WindowsPreferences", "Windows_old", "Other", "")]  # an old copy of a real one isn't in its place either
     for folder, what in places:
-        for claims in ({}, {"engine": "Unreal Engine"}):
+        for claims, found in ((None, True), ({}, False), ({"engine": "Unreal Engine"}, False), ({}, True), ({"engine": "Unreal Engine"}, True)):  # found: a search did, and it goes by the name
             for user in (False, True):
                 text, keys = texts[what] if what else (W.unreal_text(), ["Preferences/Language"])
                 name = "/".join(x for x in ("AppData/Local/Made/Saved/Config", folder, "GameUserSettings.ini") if x)
                 a = W.bare({name: text})
                 to = m.USER_PROFILES_DIR if user else m.PROFILES_DIR
                 to.mkdir(parents=True, exist_ok=True)
-                (to / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "capture": {"file": "{user}/" + name, "format": "ini", "keys": keys, **claims}, "presets": {}}))
+                (to / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "capture": {"file": "{user}/" + name, "format": "ini", "keys": keys, **(claims or {})}, "presets": {}}))
+                if claims is None:  # no profile at all: only what the search said
+                    (to / f"{a}.json").unlink()
+                if found:
+                    m.DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+                    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps({"file": "{user}/" + name, "format": "ini", "keys": keys, "engine": "Unreal Engine", "method": "auto", "rev": m.SPEC_REV}))
                 f, B.LAUNCH[a] = m._expand("{user}/" + name, a), a
                 ERRORS.clear()
-                g, said = panel(a), f"{folder} {what} {claims} {user}"
+                g, said = panel(a), f"{folder} {what} {claims} {user} {found}"
                 eq([g["can_apply_graphics"], bool(g["eval"]["caps"]["graphics"]["writable"]), g["proposals"]], [False, False, {}], f"{said}: the panel")
                 r = run(plugin().apply_graphics(a, GOAL))
                 run(queued(plugin(), a))
                 eq([r["ok"], f.read_bytes(), (m.BACKUP_DIR / str(a)).exists(), ERRORS], [False, text.encode(), False, []], f"{said}: {r}")
+
+
+@test
+def another_engine_it_says_goes_on_holding_it_back():
+    """Of Unity it isn't known what its resolution and its textures mean: a profile that says it's one has them left alone."""
+    text, keys = "[Video]\nScreenWidth=1920\nScreenHeight=1080\nTextureQuality=3\n", ["Video/ScreenWidth", "Video/ScreenHeight", "Video/TextureQuality"]
+    a = game(lambda d: (d["capture"].update(keys=keys, engine="Unity"), d.update(presets={})), text=text)
+    refused(a, "Unity")
+    eq([run(plugin().apply_graphics(a, x))["ok"] for x in m.PRESETS], [False] * 4)
+    eq(B.file_of(a).read_text(), text)
 
 
 @test

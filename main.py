@@ -1698,7 +1698,7 @@ _WORKED_OUT = ("captured_at", "captured_count", "like", "like_why", "overridden"
 
 def _its_own_word(data: dict, disc: dict | None) -> None:
     """Takes out of a profile what only SweetSpot can say, that its file may say too: that a priority was captured by the player (CAPTURES_DIR does), that its values were worked
-    out from the game's own file (_load_profile does), or that the file is of an engine or was seen in use (disc, what was found here, does). Those let graphics nobody checked be written.
+    out from the game's own file (_load_profile does), that the file was seen in use (disc, what was found here, does), or that it's Unreal's (_truly_unreal does). Those let graphics nobody checked be written.
     A proposal of the research is kept as one: it's a profile of the player's, and each setting is of the file it was asked about."""
     cap, presets = data.get("capture"), data.get("presets")
     if data.get("adapter_verified") is not True:
@@ -1706,14 +1706,8 @@ def _its_own_word(data: dict, disc: dict | None) -> None:
             data["adapter_verified"] = False
         if isinstance(cap, dict):
             ours = disc if isinstance(disc, dict) and all(disc.get(k) == cap.get(k) for k in ("file", "format")) else {}
-            cap = data["capture"] = {k: v for k, v in cap.items() if k not in ("observed", "engine") and not (k == "method" and v in ("aprendizaje", "manual"))}
-            cap.update({k: ours[k] for k in ("method", "observed", "engine") if ours.get(k)})
-            if cap.get("format") == "ini" and not engines.is_unreal(cap) and isinstance(cap.get("file"), str):
-                try:  # (for a proposal on it, say, once what was found is forgotten: the file itself tells)
-                    if engines.looks_unreal(cap["file"], _read_raw(_expand(cap["file"], int(data["appid"])))):
-                        cap["engine"] = "Unreal Engine"
-                except (OSError, ValueError, KeyError):
-                    pass
+            cap = data["capture"] = {k: v for k, v in cap.items() if k != "observed" and (k, v) not in (("method", "aprendizaje"), ("method", "manual"), ("engine", "Unreal Engine"))}
+            cap.update({k: ours[k] for k in ("method", "observed") if ours.get(k)})
     for pr in presets.values() if isinstance(presets, dict) else ():
         if isinstance(pr, dict):
             for k in _WORKED_OUT:
@@ -1723,6 +1717,29 @@ def _its_own_word(data: dict, disc: dict | None) -> None:
                     f.pop("tuned_new", None)
             if "engine_auto" in pr and not _proposed(data, pr):
                 del pr["engine_auto"]
+
+
+def _truly_unreal(appid: int, spec: dict | None, data: dict, own: bool) -> dict | None:
+    """What's known of the settings file, once it's told whether it's Unreal's: that adds settings to it, and neither its name (what a search goes by) nor a profile's word is enough. It's in
+    its place, and there's a setting of Unreal's in it; not there yet, its place has to do, for nothing's written till it is. own: it's the profile that says which file it is, so it may be
+    Unreal's though nobody said. A checked profile that says its engine is believed."""
+    if not spec or spec.get("format") != "ini":
+        return spec
+    spec = {k: v for k, v in spec.items() if k != "unreal"}
+    checked, said = bool(data.get("adapter_verified")), engines.is_unreal(spec)
+    if checked and spec.get("engine") == "Unreal Engine":
+        return spec
+    there = engines.unreal_place(spec.get("file"))
+    if not said and not (there and own and not checked):
+        return spec
+    try:
+        path = _expand(spec["file"], appid)
+        inside = engines.unreal_inside(_read_raw(path)) if path.exists() else said
+    except (OSError, ValueError):
+        inside = False
+    if there and inside:
+        return spec if said else {**spec, "engine": "Unreal Engine"}
+    return {**{k: v for k, v in spec.items() if (k, v) != ("engine", "Unreal Engine")}, "unreal": False} if said else spec
 
 
 def _proposed(data: dict, pr: dict) -> bool:
@@ -1755,7 +1772,9 @@ def _load_profile(appid: int):
     said = {g for g in optimal.GOALS if ((data.get("presets") or {}).get(g) or {}).get("files")}
     if disc and not data.get("capture") and not (data.get("unsupported") or {}).get("file"):
         data["capture"] = disc
-    spec = data.get("capture")
+    spec = _truly_unreal(appid, data.get("capture"), data, data.get("capture") is not disc)
+    if spec is not None:
+        data["capture"] = spec
     if engines.is_unreal(spec) and spec["keys"]:  # (without them nobody says which section is the game's)
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
             if not data.get("adapter_verified"):  # the section, and what else the game has, are the ones its file says, not a profile that names them
