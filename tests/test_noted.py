@@ -269,7 +269,7 @@ def an_offer_taken_back():
 
 @test
 def an_estimate_of_another():
-    """What main.py works out for another charger, or from an older version's entry, with an offer in it: made of what they say alone, it's the same estimate, and it brings nobody's notes. With them in it, it'd bring them."""
+    """What main.py works out for another charger, or from an older version's entry, with an offer in it: made of what they say alone, it's the same estimate, and it brings nobody's notes. With them in it, the ones from an older version's entry would bring them."""
     a = game()
     fps, ctx = m._game_fps(a, GOAL), m._tune_ctx(a, GOAL)
     was = {"watts": 15, "lowered": [17], "gfx": {S: "3"}}
@@ -291,9 +291,11 @@ def an_estimate_of_another():
         eq(noted.apart(m._with_estimate(noted.plain(d), saved(kept), GOAL, fps, ctx)), (m._with_estimate({way: bare}, saved(kept), GOAL, fps, ctx), {}), name)
     eq(brought, {"of an older version, still on offer": True, "offered at another target": True, "of another charger": False}, "with the notes in it, the ones that take the offer or what there was in it do bring them")
     # one worked out from a higher target, scaled
-    above = {HERE.replace("60", "90"): noted.together({**saved(old), "place": PLACE, "at": 5}, n)}
+    bare = {**saved(old), "place": PLACE, "at": 5}
+    above = {HERE.replace("60", "90"): noted.together(bare, n)}
     out = m._tune_inherit(noted.plain(above), GOAL, fps, ctx)
-    eq([out["inherited"], noted.apart(out)], ["fps", (out, {})])
+    eq([out["inherited"], out, noted.apart(out)], ["fps", m._tune_inherit({HERE.replace("60", "90"): bare}, GOAL, fps, ctx), (out, {})])
+    eq(m._tune_inherit(saved(above), GOAL, fps, ctx), out, "(it only takes values, as for another charger: with the notes in it, it brings none either)")
     # once a session changes something of an estimate: what's taken from it is nobody's, and a step from what was played is its own
     a = game()
     retune(a, lambda g: g.update({f"{GOAL}@60": {"watts": 13, "lowered": [17, 15], "spent": "watts", "gfx": {S: "3"}, "build": "1"}}))
@@ -302,7 +304,7 @@ def an_estimate_of_another():
         eq([entries(a)[HERE]["watts"], "True" in str(M.known(o, a)), noted.apart(noted.together(entries(a)[HERE], M.notes(o, a)))[0]], [15, False, entries(a)[HERE]])
         go(a, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
         k = M.known(o, a)
-        eq([k["gfx"][S], k["watts"], k["floor"]], [entries(a)[HERE]["gfx"][S] != "3", False, False], entries(a)[HERE])
+        eq([entries(a)[HERE]["gfx"][S], k["gfx"][S], k["watts"], k["floor"]], ["2", True, False, False])
     eq(noted.plain({"x": 3, "y": None, "z": {"watts": 1, "origin": {}}}), {"x": 3, "y": None, "z": {"watts": 1}})
 
 
