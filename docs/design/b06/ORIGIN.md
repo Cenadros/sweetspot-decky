@@ -1,6 +1,6 @@
-# Block 06 · Where each learned value comes from: design
+# Block 06 · Where each learned value comes from
 
-**Status: a design, for a PR of its own. Nothing here is built.** Decided: what had been learned before isn't accredited, and watching goes on abstaining with it ([WATCHING](WATCHING.md)). Nothing is
+**Status: its first piece is built, a pure module (`advisor/origin.py`). Nothing calls it: `main.py`, what's kept, the panel and today's learning are as they were.** The rest of this is a design. Decided: what had been learned before isn't accredited, and watching goes on abstaining with it ([WATCHING](WATCHING.md)). Nothing is
 migrated, and nothing from before is given an origin.
 
 ## Why
@@ -36,19 +36,36 @@ watches can't say what today's learning will do next. `votes` don't: each one sa
 - What was there when this is installed, in any format: `goal@fps`, `goal@=…`, with `place` or without. No origin means unknown, for good, till a session decides that value again.
 - What the player sets (`overrides`) isn't learned, and isn't in here.
 
-## What it'd be
+## What it is (`origin.py`)
 
-Next to the values, in the same entry, `origin`: `{"watts": o, "floor": o, "cpu_limited": o, "gfx": {key: o}, "raised": {key: o}, "no_raise": {key: o}, "lowered": {value: o}}`. Each `o`:
+Next to the values, in the same entry, `origin`:
 
-| Field | |
+| Values | Their origins |
 |---|---|
-| `sid` | the session's own name (`id.sid`), random |
-| `of` | a seal of the value, the way of playing (the entry's key), the game and that `sid`: with this installation's mark on `generic`, with the console's model on a known one (`identity.signed`) |
+| one: `watts`, `floor`, `spent`, `cpu_limited`, `checked`, `settled`, `settled_as` | `{field: o}` |
+| one for each setting: `gfx`, `mirrors` | `{field: {key: o}}` |
+| in a row: `lowered`, `raised`, `no_raise` | `{field: [o or null, one for each, in the same order]}`. Not by its value, as was first thought: the same one may be there twice, learned here and not |
 
-- **It signs the value too.** An older SweetSpot writes values and leaves `origin` as it was: if the value isn't the one that was signed, it's unknown.
-- **By the game and the way of playing**, so one copied to another entry doesn't stand.
-- **The mark is never in it**, and neither the seal nor `sid` go to the panel, the log or what's exported.
-- With no mark that can be read on `generic`, or a session with no `id`: no origin. The value is learned all the same, as today.
+Each `o`: `sid`, the session's own name (`id.sid`), random; and `of`, a seal of the field, the key, the value, the way of playing (the entry's name), the game and that `sid`: with this installation's mark on
+`generic`, with the console's model on a known one (`identity.signed`).
+
+| | |
+|---|---|
+| `who(game, way, device, mark)` | whose a value is. Given each time and never kept |
+| `decided(was, now, learned, who, sid, back)` | the entry with its origins, after a change. `learned`: what the session decided, said by whoever decides it. `back`: what was kept to go back to |
+| `kept(part, entry)` | some of an entry's values with the origins they have, for `check` and `unspent["was"]` |
+| `known(entry, who)`, `accredited(entry, who)` | for each value, whether it was learned here; and whether all of them were |
+| `bare(entry)` | an entry with none of it, for what's shown, logged or taken out |
+
+- **What isn't said to be learned isn't**, though it's different. What's the same as it was keeps the origin it had. What's put back has the one it was kept with. All the rest has none.
+- **It signs the value too.** An older SweetSpot writes values and leaves `origin` as it was: if the value isn't the one that was signed, it's unknown. If it leaves the very one that was signed, it's known: it was
+  learned here, whoever wrote it last.
+- **By the field, the key, the way of playing and the game**, so one copied to another place, entry or game doesn't stand.
+- **In a row**, one added or taken out by who doesn't write origins leaves the whole row unknown. And of two that are the same, one known and one not, which one is left can't be told: it's unknown.
+- **An estimate has none while it's one** (`inherited`, `estimated`), and when a session changes a value of it, only that one gets it.
+- **Nothing's thrown away for not being this one's**: with another mark, or with none for a while, the origins stay as they were, and with the mark back they stand again.
+- With no mark that can be read on `generic`, no game, no way or no `sid`: no origin. The value is learned all the same, as today, and nobody will know later either.
+- **The mark is never in it**, nor the game, the console or the value; and neither the seal nor `sid` are to go to the panel, the log or what's exported (`bare`).
 - Two known consoles of the same model aren't told apart, as everywhere else.
 
 ## Who'd read it
@@ -56,10 +73,12 @@ Next to the values, in the same entry, `origin`: `{"watts": o, "floor": o, "cpu_
 Only `observed.learned_here`, instead of the watcher's own `origins`: every learned value it's given has to have its origin. One that hasn't, and it abstains, as now. **Today's learning would go on without
 looking at it**: it decides the same.
 
-## What it needs before it's built
+## What it needs before it's connected
 
-- `check` and `unspent["was"]` keeping origins, and what's cut from `lowered`, `raised` and `no_raise` (the last 8 or 20) taking theirs along.
+- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`.
+- `_tune_get`, that the panel is given whole, going through `bare`.
 - `_update_tune` told which session it is and which values were learned: today it only gets a function. Without that (the panel, `_withdraw_spend`), nothing new gets an origin.
 - Room: some 60 bytes for each value.
-- Tests: each row of the table; an estimate that's changed in part; a file from each older format, that stays unknown; an older version that writes in between and a newer one again; two installations with one
-  file; a shortcut that changes hands and comes back; and that what's learned, the panel and what Optimize writes are the same with it and without it.
+- A new word in an entry has to be told to be learned or not: a test looks for them in `main.py`.
+- Tests through the backend: that what's learned, the panel and what Optimize writes are the same with it and without it. The module's own (`tests/test_origin.py`) go over each row of the table, estimates changed
+  in part, each older shape, an older version that writes in between, two installations with one file, a shortcut that changes hands, and made-up lives where nothing's ever known that wasn't learned.
