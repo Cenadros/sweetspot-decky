@@ -9,7 +9,7 @@ logged, and says nothing of who the session is, the console nor the installation
 | | |
 |---|---|
 | `kind` | `gfx`, `power`, `settled`, `cause_pending` or `cant_reach`, as `learn.decide` says it; `checked` or `undo`, what a check came to; or none: it decided nothing |
-| `decided` | what it learned, one by one, as `origin.decided` takes it: `["watts"]`, `["gfx", key]`, `["lowered", value]`, `["raised", key]`… What a check puts back isn't in it: it's in `moved`. It gives them all the value the first one had, so it's only a return for the ones whose `was`, when the check `started`, is that one (whoever asks keeps it): for any other it's a value it never had |
+| `decided` | what it learned, one by one, as `origin.decided` takes it: `["watts"]`, `["gfx", key]`, `["lowered", value]`, `["raised", key]`… What a check puts back isn't in it: it's in `moved`. It gives them all the value the first one had, so it's only a return for the ones whose `was`, when the check `started`, is that one (whoever asks keeps it): for any other it's one the entry never had for it |
 | `moved` | the settings it moved, first the one it's about and then **the ones that go along**: `key`; `held` and `was`, whether the entry said something of it and what; `played`, what Optimize wrote; and `to` |
 | `taken` | what the value comes from, if it's one the entry had: `["lowered", watts]` or `["raised", key]` as something's undone, `["floor", watts]` if it's down to the floor the entry had, also when the step would get just there by itself |
 | `voted` | whether the session counts as one more vote. (A full list of votes all alike looks the same with one more) |
@@ -33,4 +33,5 @@ panel, the notices, the files and the log the same; and that nothing in the plug
 The origins' bench (`tests/origin_bench.py`, [ORIGIN](ORIGIN.md#on-the-bench)) goes by it now, and no longer by a function's name nor an empty answer. What it worked out before is still worked out, apart: the two have to
 agree in each decision, what it was and whether it's known what it was decided with, or its tests fail. They do, abstentions included, but for one thing, that's only said: **the setting that goes along with one that's
 lowered with no check of its own, if the entry doesn't name it**. Nobody did, it had no origin, and now it does. What's put side by side is `kind`, `decided`, `moved` (but for `played`), `votes`, `voted` (but with a full list that's as it was,
-where nothing else tells it), `check`, and whether what it went by is known. `taken` is by what comes of it.
+where nothing else tells it), `check`, and whether what it went by is known. `taken` is by what comes of it. The rest (`played`, `dropped`, `unsettled`, `forgot`, `estimate`) is only tried in
+`tests/test_decision.py`, and so is which of the two it is when there's nothing to lower and nothing's noted.

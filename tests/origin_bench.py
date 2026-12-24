@@ -232,10 +232,11 @@ class Origins:
         kind = "undo" if isinstance(change, dict) and change.get("undo") else change.get("kind") if isinstance(change, dict) else {"settled": "settled", "checked": "checked"}.get((seems or [[None]])[0][0])
         ended = {"undo": "failed", "checked": "passed"}.get(kind)
         spent = bool(had) and not left and not ended  # it decided something with its votes
-        if word["kind"] != kind and not (kind is None and spent and word["kind"] in ("cant_reach", "cause_pending")):  # (those are answered with nothing if they were said the last time)
+        again = (now.get("note") or {}).get("kind")  # (said the last time too, it's answered with nothing)
+        if word["kind"] != kind and not (kind is None and spent and word["kind"] in ((again,) if again in ("cant_reach", "cause_pending") else ("cant_reach",))):
             self.apart.append((name, "kind", word["kind"], kind))
         alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2 if spent else 0]
-        if [v["ago"] for v in word["votes"]] != alike or any(v["ago"] and had[-v["ago"]] != v["vote"] for v in word["votes"]):
+        if [v["ago"] for v in word["votes"]] != alike or any(had[-v["ago"]] != v["vote"] if v["ago"] else [v["vote"].get("fps"), v["vote"].get("as")] != [rec.get("fps"), sig] for v in word["votes"]):
             self.apart.append((name, "votes", word["votes"], alike))
         voted = None if left == had and len(had) == 8 else spent or bool(left) and left != had
         if voted is not None and word["voted"] != voted:
@@ -251,6 +252,9 @@ class Origins:
             self.apart.append((name, "check", looked, look))
         more, less = [x for x in says if x not in seems], [x for x in seems if x not in says]
         along = [("gfx", x["key"]) for x in word["moved"][1:]] if word["kind"] == "gfx" and not word["check"] and ("spent",) not in says else []
+        keys = [x[1] for x in says if x[0] == "gfx"] if kind == "gfx" else [check["key"], *(check.get("also") or [])] if kind == "undo" else []
+        if [x["key"] for x in word["moved"]] != keys:
+            self.apart.append((name, "moved", word["moved"], keys))
         for x in word["moved"]:
             if not origin._same((now.get("gfx") or {}).get(x["key"]), x["to"]) or x["held"] != (x["key"] in (was.get("gfx") or {})) or not origin._same((was.get("gfx") or {}).get(x["key"]), x["was"]):
                 self.apart.append((name, "moved", x))

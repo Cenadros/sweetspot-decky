@@ -834,6 +834,7 @@ def the_bench_would_tell():
     for name, lies in {"what wasn't decided": lambda k: {**k, "decided": [["watts"], *k["decided"]]} if k.get("decided") else k, "less than it was": lambda k: {**k, "decided": k["decided"][1:]} if k.get("decided") else k,
                        "votes of others": lambda k: {**k, "votes": []} if "votes" in k else k, "not from where it was taken": lambda k: {**k, "taken": None}, "another kind": lambda k: {**k, "kind": "power"} if k.get("kind") == "gfx" else k, "older votes": lambda k: {**k, "votes": [{**v, "ago": 0} for v in k["votes"]]} if k.get("votes") else k,
                        "no vote": lambda k: {**k, "voted": False} if "voted" in k else k, "no looks": lambda k: {**k, "check": {**k["check"], "used": []}} if k.get("check") else k,
+                       "one that moved, left out": lambda k: {**k, "moved": k["moved"][:-1]} if k.get("moved") else k, "its own vote": lambda k: {**k, "votes": [{"ago": 0, "vote": {"fps": 1}}, *k["votes"][1:]]} if k.get("votes") else k,
                        "it passed": lambda k: {**k, "check": {**k["check"], "event": "passed"}} if k.get("check") and k["check"]["event"] == "failed" else k,
                        "another start": lambda k: {**k, "check": {**k["check"], "base": 1}} if k.get("check") and k["check"]["event"] == "started" else k, "a look nobody took": lambda k: {**k, "check": None} if k.get("check") else k,
                        "a kind of nothing": lambda k: {**k, "kind": "power"} if "kind" in k and k["kind"] is None else k, "another check": lambda k: {**k, "check": {**k["check"], "before": "9"}} if k.get("check") and k["check"]["event"] != "started" else k, "moved from another": lambda k: {**k, "moved": [{**x, "was": "9"} for x in k["moved"]]} if k.get("moved") else k}.items():
@@ -846,6 +847,22 @@ def the_bench_would_tell():
                 refuses(lambda o: go(a, *seq), not_it)
         finally:
             m._tell = tell
+    # one that goes along, left out of what moved as it's undone, and that the entry had something of before
+    m._tell = lambda said, **k: tell(said, **({**k, "moved": k["moved"][:1]} if k.get("kind") == "undo" else k))
+    try:
+        a = pair()
+        retune(a, lambda g: g.update({HERE: {"gfx": {S: "3", R: "3"}, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+        refuses(lambda o: go(a, SHORT, SHORT, "optimize", SHORT, SHORT), not_it)
+    finally:
+        m._tell = tell
+    # what it says when there's nothing more to do, said again
+    m._tell = lambda said, **k: tell(said, **({**k, "kind": "cause_pending"} if k.get("kind") == "cant_reach" else k))
+    try:
+        a = game(((S, "0"), (R, "0")), limit=30)
+        go(a, SHORT, SHORT)
+        refuses(lambda o: go(a, SHORT, SHORT), not_it)
+    finally:
+        m._tell = tell
     # nothing more to try, and the votes it was said with
     m._tell = lambda said, **k: tell(said, **({**k, "votes": []} if k.get("votes") else k))
     try:
