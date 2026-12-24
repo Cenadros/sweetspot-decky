@@ -21,6 +21,11 @@ def _same(a, b) -> bool:
     return optimal._norm(a) == optimal._norm(b)
 
 
+def _alike(a, b) -> bool:
+    """One value, in either form: 2 and 2.0 (as main.py's _same_value)."""
+    return _same(a, b) or optimal._num(a) is not None and optimal._num(a) == optimal._num(b) and optimal._word(a) is None
+
+
 def table(rows: list, values: dict, fixed=()) -> list:
     """gains.propose()'s rows as learn.decide() takes them, the most expensive first: without what the player set nor what can't be moved."""
     out = []
@@ -47,6 +52,8 @@ def learned(game: dict, device: str | None) -> dict:
     limits, mark = game.get("limits") or {}, game.get("mark")
     if device == identity.UNKNOWN and not (identity.is_mark(mark) and limits.get("of") == identity.signed(mark, "learned", [limits.get(k) for k in LEARNED])):
         limits = {k: v for k, v in limits.items() if k not in LEARNED}
+        if any((game.get("limits") or {}).get(k) for k in LEARNED):
+            game = {**game, "unsure": True}
     no = limits.get("no_raise") or ()
     return {**game, "limits": limits, "rows": [{**r, "cap": True} if r["key"] in no else r for r in game["rows"]]}
 
@@ -86,6 +93,8 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
     d = learn.decide(kinds, {**limits, "limit": limit, "rows": table(game["rows"], game["values"], game.get("fixed") or ()), "priority": game["goal"], "power": len(votes) >= 2 and all(v["power"] for v in votes[-2:])})
     if not d:
         return kind, pair, None
+    if game.get("cpu_limited") and d["kind"] == "gfx" and d["steps"] < 0 and not d.get("undo_raise"):
+        d = {"kind": "cause_pending"}  # it checked already that lowering the graphics doesn't help here
     if d["kind"] == "settled":
         e["settled"] = sig
         return kind, pair, d
@@ -103,8 +112,22 @@ def _way(pair: list | None, goal: str) -> str | None:
     return "up" if pair == ["spare", "spare"] and goal in UP_FOR else None
 
 
-def _noted(exp: dict, game: dict, ctx: list, rows: list) -> dict | None:
-    return experiment.offer("watched", exp, game["values"], [gains.fingerprint(game["values"]), exp["config"]], game.get("whole"), game.get("files") or {}, ctx, rows, game.get("mark"))
+def real(game: dict) -> bool:
+    """The game comes with the prints of its files (prints.now, prints.steps), as sessions have them. Without them it's a simulation, and they're its values'."""
+    return game.get("print") is not None or game.get("prints") is not None
+
+
+def names(game: dict, values: dict) -> list:
+    """The prints those values may go by, the one they'd be written with first. None of them: it can't be told, and nothing is made up for it."""
+    mark, told = gains.fingerprint(values), game.get("prints")
+    if not real(game):
+        return [mark]
+    said = told.get(mark) if isinstance(told, dict) else None
+    return [x for x in said if isinstance(x, str) and x] if isinstance(said, list) else []
+
+
+def _noted(exp: dict, game: dict, ctx: list, rows: list, prints: list) -> dict | None:
+    return experiment.offer("watched", exp, game["values"], prints, game.get("whole"), game.get("files") or {}, ctx, rows, game.get("mark"))
 
 
 def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
@@ -117,7 +140,12 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
     exp = gains.propose(game["rows"], game["values"], s["notes"], ctx, dir=way, fixed=game.get("fixed") or (), limit=rec.get("limit"), hidden=game.get("hidden") or (), mark=game.get("mark"))
     if not exp:
         return None, "nothing_to_try"
-    x = _noted(exp, game, ctx, s["rows"])
+    here, there, on = names(game, game["values"]), names(game, exp["values"]), gains.print_of(rec)
+    if real(game) and on not in here:
+        return None, "graphics_moved" if on and here else "print_unknown"  # the file isn't as it was played, or nobody can say
+    if not there or set(there) & set(here):
+        return None, "print_unknown"  # nobody can say how it'd be left, or it couldn't be told from how it is
+    x = _noted(exp, game, ctx, s["rows"], [on if on in here else here[0], there[0]])
     if x is None:
         return None, "graphics_unknown"
     return (x, None) if len(x["sides"][0]) >= gains.NEED else (None, "reference_short")
@@ -142,18 +170,30 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
     if theirs:
         return experiment.edited(x, theirs)
     if x["state"] == "offered":
-        on = gains.print_of(rec) if news else x["prints"][0]
-        if on != x["prints"][1]:
+        on, here = gains.print_of(rec) if news else x["prints"][0], names(game, game["values"])
+        if real(game) and not (on and here):
+            return x  # how it was played, or how the file is, can't be told: that isn't a change
+        want, have = x["exp"]["values"], game["values"]
+        same = set(want) == set(have) and all(_alike(want[k], have[k]) for k in want)  # (the file has it, in this form or another)
+        was, to = x["prints"][0], {x["prints"][1], *(here if same else names(game, want))}
+
+        def again(prints, rows):
+            y = _noted(x["exp"], {"mark": game.get("mark"), "values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows, prints)
+            return y if y and len(y["sides"][0]) >= gains.NEED else None
+        if on not in to:
             # it goes on if it was played as it was offered from, and the file is still like that or has the very change it's waiting for
-            if on != x["prints"][0] or gains.fingerprint(game["values"]) not in x["prints"]:
+            if on != was or not {was, *to} & set(here):
                 return experiment.withdraw(x)
-            y = _noted(x["exp"], {"mark": game.get("mark"), "values": {**game["values"], **x["reference"]}, "whole": x["whole"], "files": {m["key"]: m["file"] for m in x["moves"]}}, x["context"], rows)
-            return y if y and len(y["sides"][0]) >= gains.NEED else experiment.withdraw(x)
+            return again(x["prints"], rows) or experiment.withdraw(x)
+        if on != x["prints"][1] and not (x := again([was, on], rows[:-1] if news else rows)):  # (this very session is looked at below)
+            return None  # (the same change, written in another form: it goes by the name it was played with)
         x = experiment.accept(x, now)
         if not experiment.may_apply(x, now, game.get("mark")):
             return None
         x = experiment.applied(x, now, game.get("mark"))
-    moved = [k for k in x["exp"]["keys"] if not _same(game["values"].get(k), x["exp"]["to"])]
+    if any(game["values"].get(k) is None for k in x["exp"]["keys"]):
+        return experiment.tick(x, now)  # the file can't be read, or doesn't say it: nobody knows that it was changed
+    moved = [k for k in x["exp"]["keys"] if not _alike(game["values"].get(k), x["exp"]["to"])]
     if moved:
         return experiment.edited(x, moved)
     return experiment.session(experiment.seen_context(x, gains.context(rec), now), rec, now, mark=game.get("mark")) if news else experiment.session(x, rec, now, since=False, mark=game.get("mark"))
@@ -173,12 +213,13 @@ def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) ->
 def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
-    min_w, max_w, step_w, fps_lower and what's been learned (LEARNED, with sign_learned's "of"; the limit is the session's), "fixed", "hidden"}.
+    min_w, max_w, step_w, fps_lower and what's been learned (LEARNED, with sign_learned's "of"; the limit is the session's), "fixed", "hidden"}. And of a real one (observed.game): "print", "prints" (names), "unsure": nobody knows where
+    what was learned comes from, "checking": today's learning is checking its first step, "cpu_limited": it saw that lowering doesn't help.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
     setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are
     compared), "following": the state of the one followed, "concluded": None | {"why",
-    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}, and "aside", only if there's any: [what can be offered to go
+    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}; "no_today", only if nothing could be said for it: "learned_unknown", "checking"; and "aside", only if there's any: [what can be offered to go
     back from a change that was being followed on another installation, and is in the file]."""
     if read(seen):
         try:
@@ -240,7 +281,11 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
                 s["notes"] = gains.conclude(s["notes"], x["exp"], said["hint"], x["context"], mark)
             x = None
     if out["counted"]:
-        out["kind"], pair, out["today"] = _today(s, rec, game)
+        # what today's learning goes by isn't known to be of this console, or it's busy with something that isn't looked at here: nothing is said for it
+        held = "learned_unknown" if game.get("unsure") else "checking" if game.get("checking") else None
+        out["kind"], pair, out["today"] = _today(s, rec, game) if not held else (None, None, None)
+        if held:
+            out["no_today"] = held
         way = None if experiment.holds_learning(x) else _way(pair, game["goal"])
         if way:
             x, out["no_offer"] = _offer(s, rec, game, way)

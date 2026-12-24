@@ -181,11 +181,7 @@ class _Choice:
 
     def prints_of(self, values: dict) -> list:
         """The prints those values may go by, the one they'd be written with first: with real ones, what's been worked out of the files (prints.steps); in made-up games, of the values."""
-        mark, told = gains.fingerprint(values), self.game.get("prints")
-        if self.game.get("print") is None and told is None:
-            return [mark]
-        names = told.get(mark) if isinstance(told, dict) else None
-        return [x for x in names if isinstance(x, str) and x] if isinstance(names, list) else []
+        return watching.names(self.game, values)
 
     def unforetold(self, p: dict) -> bool:
         """Graphics nobody can say how they'd be left: no print for that very change, or the one there is already. Whoever proposes it, a way back
