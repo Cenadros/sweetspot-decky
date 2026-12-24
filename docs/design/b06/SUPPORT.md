@@ -20,8 +20,9 @@ measured after it is put next to what they gave.
 - **The list doesn't say which vote went.** With eight alike, one more leaves it the same. It's told by `voted`; with nobody saying it, a full list is nobody's.
 - **A version that doesn't note may leave the list as it was**, with the notes of others: it lets one more in when there are eight alike, or it takes the votes out and another one just like them comes. If the history has a session that
   isn't noted and says the same as one of the votes a decision goes by, since the first of those, it isn't credited; also if that one really didn't vote, unless it says nothing to who learns. A step that came from such a vote isn't
-  credited as its check ends either. **A damaged row in there, with no name that can be one, goes by what can still be read of it**: if that says otherwise (other FPS, played in another way), it isn't that vote; if not, it may be, and it
-  isn't credited. With it out of the history too, nobody would know.
+  credited as its check ends either. **A damaged row in there goes by what can still be read of it**, with a name or without: with something in any place that `main.py` wouldn't write
+  there, only what's well said and is otherwise (other FPS, target, limit, charger, screen, graphics, version…) tells that it isn't that vote. If nothing does, it may be, and it isn't credited. What `main.py` itself writes when
+  something isn't known (no resolution, no version, whether it was plugged in) isn't damage: nothing's learned from such a session. With it out of the history too, nobody would know.
 - **A list that isn't how it'd be after that session is nobody's**, and a vote that was changed isn't the one that was sealed.
 - **An update of the game** takes the votes and the check, and their notes with them. Another target, screen or charger is another entry. Another game, console or installation can't open the seals; back at its own, they stand as they were.
 - A session that wasn't seen whole, that isn't known to be of here, or that says another thing than what's put down as its own, votes as ever and leaves its place empty.

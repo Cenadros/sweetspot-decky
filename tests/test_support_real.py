@@ -68,6 +68,7 @@ class Beside(Origins):
         plain = {k: v for k, v in saved(rec).items() if isinstance(v, (str, int, float))}
         row = next((r for r in reversed(rows) if all(r.get(k) == v for k, v in plain.items())), None) if step else None
         places = where(a)
+        assert all(support._sound(r) for r in rows), ("a session as main.py writes it isn't a damaged one", [r for r in rows if not support._sound(r)][:1])
         given = saved([mine, before, now, was, word, w, row, rows, places])
         j = support.judged(mine, was, word, w, row, rows, places) if step else None
         after = support.counted(mine, was, now, word if step else {"voted": False}, w, row)

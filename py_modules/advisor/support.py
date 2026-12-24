@@ -5,7 +5,7 @@ An entry keeps votes and looks, and not whose they are. Here each has a note nex
 and this console. Being noted isn't proving: that's asked each time, of the sessions there are (judged). Whatever's missing, unclear, old or wrong says nothing: it's nobody's."""
 import copy
 
-from . import evidence, identity, learn, origin
+from . import evidence, identity, learn, origin, performance
 
 KEY = "support"  # next to what an entry says: {"votes": [note or None, one for each], "step": [...], "after": [...]}
 VOTES = 8  # the ones main.py keeps
@@ -286,22 +286,85 @@ def _strays(used: list, known: set, first: int, rows: list) -> bool:
     return any(_sid(r) not in known and any(_may_be(r, v) for v in used) for r in rows[first:])
 
 
-def _may_be(r: dict, vote) -> bool:
-    """Whether a session nobody noted may have cast a vote. A whole row says it: what it measured, how it was played, and whether it's one that something's learned from. Of a damaged one, what can't
-    be read isn't taken for another thing: only what can, if it says otherwise, tells that it isn't."""
-    vote, fps, number = _dict(vote), r.get("fps"), isinstance(r.get("fps"), (int, float)) and not isinstance(r.get("fps"), bool) and r["fps"] == r["fps"]
-    how = _asks(evidence.same_config, r, default=_BROKEN)
-    broken = "fps" not in r or not number and fps is not None or "id" in r and (_sid(r) is None or "ctx0" not in r) or how is _BROKEN or any(k in r and not isinstance(r[k], dict) for k in ("ctx0", "ctx1"))
-    if number and fps != vote.get("fps") or how not in (None, _BROKEN) and identity._text_of(how) != identity._text_of(vote.get("as")):
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
+
+
+def _is(kind, v) -> bool:
+    """Whether something may be there, as main.py writes it: "word", "number", "yes" (or no), "names" (a list of them), "size"."""
+    return {"word": isinstance(v, str), "number": _number(v), "yes": isinstance(v, bool), "names": isinstance(v, list) and all(isinstance(x, str) for x in v),
+            "size": isinstance(v, (list, tuple)) and len(v) == 2 and all(map(_number, v))}[kind]
+
+
+# what's read of a session to tell how it was played and whether something's learned from it. In a context, (what it is, whether it always says it: 2, and never that it isn't known; 1, it may; 0, only when there is)
+_OF_ROW = {"fps": "number", "min": "number", "target": "number", "limit": "number", "w": "number", "gpu": "number", "temp": "number", "fps_n": "number", "build": "word", "goal": "word", "opt": "word", "v0": "word",
+           "mixed": "yes", "warm": "yes", "varied": "names", "lost": "names"}
+_OF_CONTEXT = {("goal",): ("word", 2), ("target",): ("number", 2), ("plugged",): ("yes", 1), ("version",): ("word", 1), ("fg",): ("word", 0), ("watts_on",): ("number", 0),
+               ("fps_limit", "value"): ("number", 1), ("fps_limit", "source"): ("word", 2), ("power", "source"): ("word", 2), ("power", "limit"): ("number", 1), ("power", "auto"): ("yes", 0),
+               ("power", "pending"): ("yes", 0), ("gfx", "state"): ("word", 2), ("gfx", "print"): ("word", 0), ("gfx", "at_goal"): ("yes", 0), ("where", "device"): ("word", 2), ("where", "screen"): ("word", 1), ("where", "size"): ("size", 1)}
+_NONE = object()
+
+
+def _at_(c: dict, path: tuple, default=None):
+    for k in path:
+        if not isinstance(c, dict) or k not in c:
+            return default
+        c = c[k]
+    return c
+
+
+def _written(c: dict) -> bool:
+    """Whether a context is one main.py writes."""
+    for path, (kind, always) in _OF_CONTEXT.items():
+        v = _at_(c, path, _NONE)
+        if v is _NONE and always or v is None and always == 2 or v not in (None, _NONE) and not _is(kind, v):
+            return False
+    return all(isinstance(c.get(k), dict) for k in ("fps_limit", "power", "gfx", "where")) and (c["gfx"]["state"] not in ("confirmed", "opaque") or bool(c["gfx"].get("print")))
+
+
+def _sound(r: dict) -> bool:
+    """Whether a row is one main.py may have written, in all that's read of it: not what it says, but that it can be what it's in the place of."""
+    if "fps" not in r or "id" in r and _sid(r) is None or not all(r.get(k) is None or _is(kind, r[k]) for k, kind in _OF_ROW.items()):
         return False
-    if broken:
+    if not all(r.get(k) is None or isinstance(r[k], dict) for k in ("trial", "perf")) or r.get("perf") and (
+            r["perf"].get("state") not in performance.STATES or not all(r["perf"].get(k) is None or _number(r["perf"][k]) for k in ("fps", "low"))) or r.get("trial") and not _is("word", r["trial"].get("id", "")):
+        return False
+    for k in ("ctx0", "ctx1"):
+        c = r.get(k)
+        if c is None or c == {}:  # (it couldn't be told, and then nothing's learned from it)
+            if r.get("opt") and "id" in r:
+                return False
+        elif not isinstance(c, dict) or "id" in r and not _written(c):
+            return False
+    return True
+
+
+def _otherwise(r: dict, vote: dict) -> bool:
+    """Whether something that can still be read of a damaged row says that it isn't the session of that vote."""
+    said = vote.get("as")
+    if _number(r.get("fps")) and _number(vote.get("fps")) and r["fps"] != vote["fps"]:
         return True
-    if not number or how is None or not r.get("opt") or not (_asks(evidence.graphics_ok, r) or (False,))[0]:
+    if not isinstance(said, list) or len(said) < 14:
         return False
-    return _asks(learn.classify, r, r.get("target"), r.get("limit"), float("inf"), default=_BROKEN) is not None  # (the most watts there are isn't known: as if there were more)
+    build, goal, target, value, plugged, source, limit, state, print_, _, device, screen, size, version = said[:14]
+    source = source.removesuffix(evidence.IN_FORCE) if isinstance(source, str) else source
+    there = [("word", r.get("build"), build), ("number", r.get("target"), target)]
+    for c in (_dict(r.get("ctx0")), _dict(r.get("ctx1"))):
+        there += [(_OF_CONTEXT[path][0], _at_(c, path), x) for path, x in {("goal",): goal, ("target",): target, ("fps_limit", "value"): value, ("plugged",): plugged, ("power", "source"): source, ("gfx", "state"): state,
+                                                                         ("gfx", "print"): print_, ("where", "device"): device, ("where", "screen"): screen, ("where", "size"): size, ("version",): version}.items()]
+        if _at_(c, ("power", "source")) == source != "panel" and _number(limit):  # (Power Control's is known by a look, at whichever end)
+            there.append(("number", _at_(c, ("power", "limit")), limit))
+    return any(v is not None and _is(kind, v) and identity._text_of(v) != identity._text_of(x) for kind, v, x in there)
 
 
-_BROKEN = object()  # nobody can look at it
+def _may_be(r: dict, vote) -> bool:
+    """Whether a session nobody noted may have cast a vote. One that's as it should be says it: what it measured, how it was played, and whether something's learned from it. In a damaged one, what can't
+    be read isn't taken for another thing: only what can, and says otherwise, tells that it isn't."""
+    vote = _dict(vote)
+    if not _sound(r):
+        return not _otherwise(r, vote)
+    return _fits(r, "vote", vote) and bool(r.get("opt")) and (_asks(evidence.graphics_ok, r) or (False,))[0] \
+        and _asks(learn.classify, r, r.get("target"), r.get("limit"), float("inf"), default="?") is not None  # (the most watts there are isn't known: as if there were more)
 
 
 def _between(step: list, proof: dict, rows: list) -> bool:

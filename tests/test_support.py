@@ -450,6 +450,86 @@ def a_damaged_row_in_between():
     eq([ask(session(doubt="unseen"))["credited"], ask(session(fps=47, doubt="unseen"))["credited"]], [False, True])
 
 
+def paths(x, at=()):
+    """Every place there is in something."""
+    yield at
+    for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
+        yield from paths(v, (*at, k))
+
+
+def put(x, at, v):
+    for k in at[:-1]:
+        x = x[k]
+    x[at[-1]] = copy.deepcopy(v)
+
+
+def got(x, at):
+    for k in at:
+        x = x[k]
+    return x
+
+
+@test
+def the_very_vote_damaged_anywhere():
+    """The session of a vote that nobody noted, with something that can't be there in any one of its places: it may be that vote each time, and it's never let by. And with one more thing that can be read
+    and says otherwise, it isn't, wherever the damage is."""
+    a = Life()
+    a.votes(first := session())
+    notes, was, last = saved(a.notes), saved(a.entry), session()
+    a.votes(last, "gfx")
+    ask = lambda r: P.judged(notes, was, a.said[-1], ME, last, [first, r, last], PLACES)["credited"]  # noqa: E731
+    wrong = {str: ([], {}, [1], {"a": 1}, 3, True), int: ("x", "48", [], {}, True, float("nan")), float: ("x", [], {}, True, float("nan")), bool: ("x", [], {}, 3), dict: ("x", [], [1], 3, True), list: ("x", {}, 3, [None]), type(None): ([], {}, [1], {"a": 1})}
+    n = 0
+    for named in (True, False):
+        like = session(doubt="unseen")
+        if not named:
+            like["id"]["sid"] = []
+        elsewhere = {"fps": ({"fps": 47}, ("fps",)), "limit": ({"limit": 17}, ("ctx0", "power")), "charger": ({"plugged": True}, ("ctx0", "plugged")), "priority": ({}, ("ctx0", "goal"))}
+        for at in [p for p in paths(like) if p]:
+            for v in wrong[type(got(like, at))]:
+                r = copy.deepcopy(like)
+                put(r, at, v)
+                eq(ask(r), False, f"{at} {v!r} {named}")
+                n += 1
+        for name, (k, where) in elsewhere.items():
+            other = {**session(**k), "id": copy.deepcopy(like["id"])}
+            if name == "priority":
+                other["ctx0"]["goal"] = other["ctx1"]["goal"] = other["goal"] = "calidad"
+            for at in [p for p in paths(other) if p and not (set(p) >= set(where)) and p[0] not in ("ctx0", "ctx1") or p[:1] == ("ctx0",) and len(p) == 2 and p[1] not in where]:
+                for v in wrong[type(got(other, at))]:
+                    r = copy.deepcopy(other)
+                    put(r, at, v)
+                    eq(ask(r), True, f"{name} {at} {v!r} {named}")
+    assert n > 200
+    # something that's always said, and it isn't there
+    for c in ("ctx0", "ctx1"):
+        for at in [p for p in paths(session()[c]) if p and p[0] not in ("whole",) and p not in (("gfx", "at_goal"), ("power", "pending")) and len(p) < 3 and not isinstance(p[-1], int)]:
+            r = session(doubt="unseen")
+            del got(r[c], at[:-1])[at[-1]]
+            eq(ask(r), False, f"{c} {at} isn't there")
+        for at in (("goal",), ("target",), ("fps_limit", "source"), ("power", "source"), ("gfx", "state"), ("where", "device")):
+            r = session(doubt="unseen")
+            put(r[c], at, None)
+            eq(ask(r), False, f"{c} {at} is never nothing")
+    # who sets the limit counts: Power Control's is known by a look at whichever end, and nobody's is the one in force
+    for source, limit, other, credited in (("panel", 15, 15, False), ("panel", 15, 17, False), ("steam", None, None, False)):
+        def seen(x, **k):
+            y = session(**k)
+            for c in ("ctx0", "ctx1"):
+                y[c]["power"] = {"source": source, "limit": x, "auto": False, "pending": False} if source == "panel" else {"source": source, "limit": None, "pending": False}
+                y[c]["watts_on"] = 15
+            return y
+        b = Life()
+        b.votes(one := seen(limit))
+        kept, had, end = saved(b.notes), saved(b.entry), seen(limit)
+        b.votes(end, "gfx")
+        odd = seen(other, doubt="unseen")
+        odd["ctx1"]["power"]["limit"] = limit
+        odd["min"] = "x"
+        eq(P.judged(kept, had, b.said[-1], ME, end, [one, end], PLACES)["credited"], True, source)
+        eq(P.judged(kept, had, b.said[-1], ME, end, [one, odd, end], PLACES)["credited"], credited, f"{source} {other}")
+
+
 @test
 def a_step_from_a_vote_nobody_knows():
     """What wasn't credited as it was decided isn't as it's checked either: whose the step's first vote was still can't be told."""
@@ -808,11 +888,6 @@ def damaged_things_break_nothing():
 def one_row_damaged_at_a_time():
     """All the rest as it should be, and anything at all in one place of one row: it never breaks."""
     rnd, junk = random.Random(5), [None, 0, -1, "", "x", [], {}, [1], {"a": 1}, True, float("nan"), 10 ** 400]
-
-    def paths(x, at=()):
-        yield at
-        for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
-            yield from paths(v, (*at, k))
     a = Life()
     a.votes(session())
     a.votes(session(), "gfx", check=True)
@@ -898,7 +973,7 @@ def asking_decides_nothing():
 def nobody_calls_it_and_it_touches_nothing():
     src = (ROOT / "py_modules/advisor/support.py").read_text()
     brings = lambda s: {a.name for n in ast.walk(ast.parse(s)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}  # noqa: E731
-    eq(brings(src), {"copy", "evidence", "identity", "learn", "origin"})
+    eq(brings(src), {"copy", "evidence", "identity", "learn", "origin", "performance"})
     calls = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))}
     assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time", "token_hex", "print"}, calls
     eq([p.name for p in (ROOT / "main.py", *(ROOT / "py_modules").rglob("*.py")) if "support" in brings(p.read_text())], [])
