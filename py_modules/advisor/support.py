@@ -5,20 +5,20 @@ An entry keeps votes and looks, and not whose they are. Here each has a note nex
 and this console. Being noted isn't proving: that's asked each time, of the sessions there are (judged). Whatever's missing, unclear, old or wrong says nothing: it's nobody's."""
 import copy
 
-from . import evidence, identity, origin
+from . import evidence, identity, learn, origin
 
 KEY = "support"  # next to what an entry says: {"votes": [note or None, one for each], "step": [...], "after": [...]}
 VOTES = 8  # the ones main.py keeps
-GOES_BY = {"gfx": 2, "power": 2, "settled": 3}  # how many votes learn.decide() goes by; what a check comes to goes by the last two looks, and the two sessions its step came from
+GOES_BY = {"gfx": 2, "power": 2, "settled": learn.SETTLED_AFTER}  # how many votes learn.decide() goes by; what a check comes to goes by the last two looks, and the two sessions its step came from
 
 # what's known of each thing a decision went by. Only the first is worth anything; none of the others says that it isn't of here
 PROVED = "proved"
 MISSING = "missing"          # nobody noted whose it is: from before, from a version that doesn't, or from a session nobody could name
 INVALID = "invalid"          # its seal isn't of this vote or look, game, way of playing or console
 GONE = "out_of_history"      # noted, and its session is no longer among the ones kept: nobody can ask it any more. Neither for nor against
-UNPROVEN = "unproven"        # its session isn't whole: it has parts, or two stories (identity.proving)
+UNPROVEN = "unproven"        # its session proves nothing: it has parts, two stories (identity.proving), or it's one nothing is learned from
 ELSEWHERE = "elsewhere"      # nor is it known to be of this console
-DISAGREES = "disagrees"      # the session says another thing than the vote or the look
+DISAGREES = "disagrees"      # the session says another thing than the vote or the look, or wasn't played like the others
 REPEATED = "repeated"        # it's already counted: one session is one
 
 
@@ -49,7 +49,7 @@ def _asks(f, *x, default=None):
     """What the pure modules say of a session. One so damaged that they can't look at it says nothing."""
     try:
         return f(*x)
-    except (TypeError, ValueError, AttributeError, KeyError, IndexError):
+    except (TypeError, ValueError, AttributeError, KeyError, IndexError, OverflowError):
         return default
 
 
@@ -137,10 +137,10 @@ def _at(had: list, votes: list, v: dict, w: dict) -> dict | None:
     return had[-ago] if _stands(had[-ago], w, "vote", votes[-ago]) else None
 
 
-def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row: dict | None, rows) -> dict:
-    """What a decision went by, and whether it can be said to be of here → {"credited": bool, "supports": [{"what": "vote" | "look" | "step", "ago", "state"}]}. notes, was: from before the
-    session. row: it, and rows: all the ones of the game that are kept, it among them. credited only with every one of them proved, no more nor fewer than what it goes by, and each a
-    different session. It says nothing of the values: whether the one it goes back to is known is origin.py's to say."""
+def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row: dict | None, rows, places: dict | None = None) -> dict:
+    """What a decision went by, and whether it can be said to be of here → {"credited": bool, "together": bool, "supports": [{"what": "vote" | "look" | "step", "ago", "state"}]}. notes, was: from before the
+    session. row: it, and rows: all the ones of the game that are kept, it among them. credited only with every one of them proved, each a different session, and together: they're the ones
+    it goes by, no more nor fewer, they were played alike, and they do say what was decided. places: {key: [the files it's in]}, of the settings of a step that's being checked: without it nobody can tell that they're all that changed. It says nothing of the values: whether the one it goes back to is known is origin.py's to say."""
     notes, was, said, w, row = _dict(notes), _dict(was), _dict(said), _dict(w), _dict(row)
     rows = [r for r in _list(rows) if isinstance(r, dict)]
     proving = set(_asks(identity.proving, rows, default=()))
@@ -148,7 +148,7 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
     for n, r in enumerate(rows):
         if isinstance(r.get("id"), dict) and isinstance(r["id"].get("sid"), str):
             named.setdefault(r["id"]["sid"], []).append(n)
-    out, taken = [], set()
+    out, taken, proof = [], set(), {}  # proof: {name: the row it's asked of}
 
     def state(note, what: str, x, own: bool = False) -> str:
         if own:  # this session: there's no note of it to look at yet
@@ -168,6 +168,10 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
         if not good:
             return UNPROVEN
         r = rows[good[0]]
+        if (r.get("trial") or {}).get("id") if isinstance(r.get("trial") or {}, dict) else True:
+            return UNPROVEN
+        if not (_asks(evidence.graphics_ok, r) or (False,))[0]:
+            return UNPROVEN
         if not _asks(identity.ours, r, w.get("mark")) or _device(r) != w.get("device"):
             return ELSEWHERE
         if what != "step" and not _fits(r, what, x) or what != "vote" and not _alike(r, row) or what == "step" and r.get("target") != x[4]:
@@ -175,6 +179,7 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
         if note["sid"] in taken:
             return REPEATED
         taken.add(note["sid"])
+        proof[note["sid"]] = r
         return PROVED
 
     kind, whole = said.get("kind") if isinstance(said.get("kind"), str) else None, False
@@ -189,7 +194,9 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
         step = _list(notes.get("step"))
         out += [{"what": "step", "ago": None, "state": state(n, "step", which)} for n in step]
         whole = look.get("event") == {"checked": "passed", "undo": "failed"}[kind] and look.get("after") == after and [look.get(k) for k in ("key", "also", "before", "base")] == [
-            check.get("key"), _list(check.get("also")), check.get("before"), check.get("base")] and len(used) == 2 and 0 in used and len(step) == 2 and _based(check, step, rows, named)
+            check.get("key"), _list(check.get("also")), check.get("before"), check.get("base")] and used == _last(after) and len(step) == 2 \
+            and _learned(check, after) == look.get("event") and bool(_asks(_the_step, check, _dict(was.get("gfx")), places, [proof.get(_dict(n).get("sid")) for n in step],
+                                                                             [proof.get(sid) for sid in [*(_dict(had[-1 - x]).get("sid") for x in used if x), _name(row, w)]]))
     elif kind in GOES_BY:
         anew = bool(was.get("build")) and bool(row) and _asks(evidence.version, row) not in (None, was["build"])
         votes = [] if anew else _list(was.get("votes"))
@@ -201,9 +208,11 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
                 out.append({"what": "vote", "ago": ago, "state": DISAGREES})
             else:
                 out.append({"what": "vote", "ago": ago, "state": state(had[-ago] if ago else None, "vote", vote, ago == 0) if fine else INVALID})
-        agos = [v.get("ago") for v in used]
-        whole = said.get("voted") is True and len(used) == GOES_BY[kind] and agos[0] == 0 and len({identity._text_of(_dict(v.get("vote")).get("as")) for v in used}) == 1
-    return {"credited": bool(whole and out and all(x["state"] == PROVED for x in out)), "supports": out}
+        mine = _dict(used[0].get("vote")) if used else {}
+        like = [0, *(n for n in range(1, len(votes) + 1) if mine.get("as") is not None and _dict(votes[-n]).get("as") == mine.get("as"))][:GOES_BY[kind]]
+        whole = said.get("voted") is True and len(used) == GOES_BY[kind] and [v.get("ago") for v in used] == like and all(type(v.get("ago")) is int for v in used) \
+            and (kind != "settled" or all(_dict(v.get("vote")).get("kind") == "ok" for v in used)) and not _strays(votes, had, mine, proof, rows, row)
+    return {"credited": bool(whole and out and all(x["state"] == PROVED for x in out)), "together": bool(whole), "supports": out}
 
 
 def _alike(a: dict, b: dict) -> bool:
@@ -212,20 +221,67 @@ def _alike(a: dict, b: dict) -> bool:
     return None not in x and x == y
 
 
-def _based(check: dict, step: list, rows: list, named: dict) -> bool:
-    """What the step is measured against is what those two sessions gave."""
-    fps = [rows[named[n["sid"]][0]].get("fps") for n in step if origin._o(n) and n["sid"] in named]
-    return len(fps) == 2 and all(isinstance(f, (int, float)) and not isinstance(f, bool) for f in fps) and round(sum(fps) / 2, 1) == check.get("base")
+def _last(after: list) -> list:
+    """The last two looks that measured something, by how many ago they were, the older first: the ones a check goes by."""
+    return [len(after) - 1 - n for n in [n for n, f in enumerate(after) if f is not None][-2:]]
+
+
+def _learned(check: dict, after: list) -> str | None:
+    """What learn.py makes of those looks."""
+    verdict = _asks(learn.check_step, check.get("base"), [f for f in after if f is not None], check.get("target"))
+    return {"pass": "passed", "fail": "failed"}.get(verdict)
+
+
+def _played(row: dict):
+    """How a session was played, but for its graphics. None: it isn't known."""
+    g = dict(row["ctx0"]["gfx"])
+    return evidence.same_config({**row, "ctx0": {**row["ctx0"], "gfx": {**g, "print": "-"}}}) if g.get("print") else None
+
+
+def _graphics(row: dict) -> dict | None:
+    """All the graphics a session was played with, if they were the same from its start to its end."""
+    a, b = row["ctx0"].get("whole"), _dict(row.get("ctx1")).get("whole")
+    return a if identity.compared(a, b)[0] == "same" else None
+
+
+def _the_step(check: dict, gfx: dict, places: dict | None, before: list, after: list) -> bool:
+    """Whether the sessions of a check were played alike but for the step: the two it came from with the same graphics, the two it was looked at in with the same ones too, and between them only
+    the settings that moved, that are where the step left them. And that the first two gave what it's measured against."""
+    if len(before) != 2 or len(after) != 2 or None in before or None in after:
+        return False
+    how = [_played(r) for r in (*before, *after)]
+    if None in how or any(h != how[0] for h in how) or before[0].get("limit") != check.get("limit"):
+        return False
+    if round(sum(r["fps"] for r in before) / 2, 1) != check.get("base"):
+        return False
+    a, b, x, y = (_graphics(r) for r in (*before, *after))
+    if identity.compared(a, b)[0] != "same" or identity.compared(x, y)[0] != "same":
+        return False
+    state, other = identity.compared(a, x)
+    moved = {identity._short("key", f, k): gfx.get(k) for k in (check["key"], *_list(check.get("also"))) for f in _list(_dict(places).get(k))}
+    return state == "other" and set(other) <= set(moved) and all(v is not None and x["marks"].get(me) == identity._short("value", me, identity._means(v)) for me, v in moved.items())
+
+
+def _strays(votes: list, had: list, mine: dict, proof: dict, rows: list, row: dict) -> bool:
+    """With a full list of votes all alike, one more that nobody noted leaves it as it was, and the notes one place off. If the history has a session like them, since the first one it went by, that
+    isn't noted, it can't be told: it may have voted."""
+    if len(votes) < VOTES or any(v != votes[0] for v in votes):
+        return False
+    known = {n["sid"] for n in had if n} | {_dict(row.get("id")).get("sid")}
+    first = min((n for n, r in enumerate(rows) if any(r is x for x in proof.values())), default=0)
+    return any(_dict(r.get("id")).get("sid") not in known and _fits(r, "vote", votes[0]) for r in rows[first:] if r != row)
 
 
 def bare(x):
     """Anything with none of this, nor of origin.py's, however deep: for the panel, the log or whatever leaves the console. Another one."""
+    if _of_ours(x):
+        return None
     if isinstance(x, dict):
-        return {k: bare(v) for k, v in x.items() if not (k in (KEY, "origin") and isinstance(v, dict)) and not _of_ours(v)}
+        return {k: bare(v) for k, v in x.items() if not (k in (KEY, "origin") and isinstance(v, (dict, list))) and not _of_ours(v)}
     if isinstance(x, (list, tuple)):
         return [bare(v) for v in x if not _of_ours(v)]
     return copy.deepcopy(x)
 
 
 def _of_ours(v) -> bool:
-    return isinstance(v, dict) and set(v) == {"sid", "of"}
+    return isinstance(v, dict) and {"sid", "of"} <= set(v)

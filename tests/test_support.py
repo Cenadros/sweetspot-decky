@@ -14,6 +14,8 @@ from advisor import evidence, identity as I, origin as O, support as P  # noqa: 
 
 TESTS, N = [], itertools.count(1)
 MARK, THEIRS = I.new_mark(), I.new_mark()
+FILE = "{user}/a.ini"
+PLACES = {"A/b": [FILE], "A/c": [FILE]}
 WAY = "equilibrado@=60|own|1920x1080|bat"
 ME = O.who("1", WAY, "rog_ally_x")
 NEW = O.who("1", WAY, "generic", MARK)
@@ -32,11 +34,13 @@ def saved(x):
     return json.loads(json.dumps(x))
 
 
-def session(fps=48, w=ME, limit=15, target=60, version="1", gfx="p1", launch=None, part=1, doubt=None, plugged=False, sid=None, installed=None) -> dict:
-    """A session's row, as the history has it."""
+def session(fps=48, w=ME, limit=15, target=60, version="1", gfx="3", other="1", launch=None, part=1, doubt=None, plugged=False, sid=None, installed=None) -> dict:
+    """A session's row, as the history has it. gfx: the setting that's tried, as it was played; other: another one of the game's."""
     n = next(N)
     c = {"goal": "equilibrado", "target": target, "fps_limit": {"value": target, "source": "confirmed"}, "plugged": plugged, "power": {"source": "steam", "limit": limit, "pending": False},
          "gfx": {"state": "confirmed", "print": gfx, "at_goal": True}, "where": {"device": w["device"], "screen": "own", "size": [1920, 1080]}, "version": version}
+    c["gfx"]["print"] = I.hashlib.sha256(f"{gfx} {other}".encode()).hexdigest()[:16]
+    c["whole"] = I.graphics([{"file": FILE, "key": k, "name": k, "value": v, "mine": True} for k, v in (("A/b", gfx), ("A/c", other))])
     sid = sid or f"s{n:06d}"
     i = {"sid": sid, "launch": launch or f"l{n}", "part": part, "doubt": doubt}
     if w["device"] == "generic" and (installed or w["mark"]):
@@ -71,7 +75,7 @@ class Life:
         does(now, said)
         self.rows = [*self.rows, row][-kept:]
         given = [saved(x) for x in (self.notes, was, now, said, self.w, row, self.rows)]
-        j = P.judged(*[saved(x) for x in (self.notes, was, said, self.w, row, self.rows)])
+        j = P.judged(*[saved(x) for x in (self.notes, was, said, self.w, row, self.rows, PLACES)])
         self.notes = saved(P.counted(self.notes, was, now, said, self.w, row))
         eq(given[1:4], [was, now, said], "what it's given isn't changed")
         self.entry = now
@@ -92,6 +96,7 @@ class Life:
                     base = round(sum(x["vote"]["fps"] for x in said["votes"]) / len(like), 1)
                     now["votes"] = []
                     if check:
+                        now["gfx"] = {**(now.get("gfx") or {}), "A/b": "2"}
                         now["check"] = {"key": "A/b", "also": [], "before": "3", "base": base, "target": row["target"], "limit": row["limit"], "after": []}
                         said["check"] = {"event": "started", **{k: now["check"][k] for k in ("key", "also", "before", "base", "after")}, "used": []}
         return self.over(row, saved_said(does))
@@ -144,7 +149,7 @@ def each_vote_has_its_session():
     eq(a.sids(), of(*s))
     last = session()
     j = a.votes(last, "gfx")
-    eq([j, a.notes], [{"credited": True, "supports": [{"what": "vote", "ago": 0, "state": "proved"}, {"what": "vote", "ago": 1, "state": "proved"}]}, {}], "it went by its own and the last one, and they're gone")
+    eq([j, a.notes], [{"credited": True, "together": True, "supports": [{"what": "vote", "ago": 0, "state": "proved"}, {"what": "vote", "ago": 1, "state": "proved"}]}, {}], "it went by its own and the last one, and they're gone")
 
 
 @test
@@ -202,17 +207,23 @@ def changed_by_somebody_else():
 @test
 def two_votes_and_three_to_settle():
     for kind, need in GOES_BY.items():
-        a = Life()
+        a, says = Life(), "ok" if kind == "settled" else "gpu"
         for _ in range(need - 1):
-            eq(a.votes(session()), {"credited": False, "supports": []}, "it decides nothing")
-        j = a.votes(session(), kind)
+            eq(a.votes(session(), kind=says), {"credited": False, "together": False, "supports": []}, "it decides nothing")
+        j = a.votes(session(), kind, kind=says)
         eq([j["credited"], states(j)], [True, ["proved"] * need], kind)
         # one fewer than it goes by, one more, another order, without its own, or one said not to have voted
-        said, was, row = saved(a.said[-1]), {"votes": [vote(r) for r in a.rows[:-1]], "build": "1"}, a.rows[-1]
-        notes = {"votes": [P._note(ME, "vote", vote(r), r["id"]["sid"]) for r in a.rows[:-1]]}
+        said, was, row = saved(a.said[-1]), {"votes": [vote(r, says) for r in a.rows[:-1]], "build": "1"}, a.rows[-1]
+        notes = {"votes": [P._note(ME, "vote", vote(r, says), r["id"]["sid"]) for r in a.rows[:-1]]}
         ask = lambda **k: P.judged(notes, was, {**said, **k}, ME, row, a.rows)  # noqa: E731
         eq(ask()["credited"], True)
         v = said["votes"]
+        # one that went before a nearer one that's just like it, though all of them are proved
+        more = session(47)
+        was2, notes2 = {**was, "votes": [*was["votes"], vote(more, says)]}, {"votes": [*notes["votes"], P._note(ME, "vote", vote(more, says), more["id"]["sid"])]}
+        skips = {**said, "votes": [v[0], *({**x, "ago": x["ago"] + 1} for x in v[1:])]}
+        j = P.judged(notes2, was2, skips, ME, row, [*a.rows[:-1], more, row])
+        eq([j["credited"], set(states(j))], [False, {"proved"}], "it left one out")
         for name, k in {"fewer": {"votes": v[:-1]}, "none": {"votes": []}, "another order": {"votes": v[::-1]}, "one twice": {"votes": [*v[:-1], v[0]]}, "more": {"votes": [*v, v[-1]]}, "not its own": {"votes": v[1:]}, "didn't vote": {"voted": False}, "no word": {"voted": None}, "no kind": {"kind": None},
                         "said nothing": {"kind": "cant_reach"}, "a wrong place": {"votes": [v[0], *({**x, "ago": 99} for x in v[1:])]}, "no place": {"votes": [v[0], *({**x, "ago": None} for x in v[1:])]}, "yes and no": {"votes": [v[0], *({**x, "ago": True} for x in v[1:])]},
                         "another vote": {"votes": [v[0], *({**x, "vote": {**x["vote"], "fps": 1}} for x in v[1:])]}, "its own another": {"votes": [{"ago": 0, "vote": {**v[0]["vote"], "fps": 1}}, *v[1:]]}, "a check": {"kind": "undo"}}.items():
@@ -243,31 +254,31 @@ def a_check_and_where_it_comes_from():
     for event, kind in (("passed", "checked"), ("failed", "undo")):
         a = life(s1 := session(48), s2 := session(47))
         eq([a.sids("step"), a.notes.get("votes"), a.entry["check"]["base"]], [of(s2, s1), None, 47.5], "the votes are gone, and whose the step is stays")
-        l1 = session(50, gfx="p2")
-        eq([a.looks(l1), a.sids("after")], [{"credited": False, "supports": []}, of(l1)], "one look says nothing yet")
-        a.quiet(session(gfx="p2"))
-        j = a.looks(session(51, gfx="p2"), event)
+        l1, l2 = (session(f, gfx="2") for f in ((50, 51) if event == "passed" else (48, 49)))
+        eq([a.looks(l1), a.sids("after")], [{"credited": False, "together": False, "supports": []}, of(l1)], "one look says nothing yet")
+        a.quiet(session(gfx="2"))
+        j = a.looks(l2, event)
         eq([a.said[-1]["kind"], j["credited"], [(x["what"], x["ago"]) for x in j["supports"]], set(states(j)), a.notes], [kind, True, [("look", 1), ("look", 0), ("step", None), ("step", None)], {"proved"}, {}])
     # a look that isn't known, one of the step's, or its own
     for which in range(4):
         d = ["unseen" if n == which else None for n in range(4)]
         a = life(session(48, doubt=d[0]), session(48, doubt=d[1]))
-        a.looks(session(50, gfx="p2", doubt=d[2]))
-        j = a.looks(session(50, gfx="p2", doubt=d[3]), "failed")
+        a.looks(session(50, gfx="2", doubt=d[2]))
+        j = a.looks(session(50, gfx="2", doubt=d[3]), "failed")
         eq([j["credited"], sorted(set(states(j)))], [False, ["proved", "unproven"] if which == 3 else ["missing", "proved"]], str(which))
     # one that measured nothing isn't used, and the ones that are, are
     a = life(session(48), session(48))
-    a.looks(session(50, gfx="p2"))
-    a.looks({**session(50, gfx="p2"), "fps": None})
-    j = a.looks(session(50, gfx="p2"), "failed")
+    a.looks(session(50, gfx="2"))
+    a.looks({**session(50, gfx="2"), "fps": None})
+    j = a.looks(session(50, gfx="2"), "failed")
     eq([j["credited"], [x["ago"] for x in j["supports"]][:2], a.said[-1]["check"]["after"]], [True, [2, 0], [50, None, 50]])
     # said to have come to something else, or gone by others
     a = life(session(48), session(48))
-    a.looks(session(50, gfx="p2"))
+    a.looks(session(50, gfx="2"))
     notes, was = saved(a.notes), saved(a.entry)
-    a.looks(session(50, gfx="p2"), "failed")
+    a.looks(session(50, gfx="2"), "failed")
     said, row = a.said[-1], a.rows[-1]
-    ask = lambda n=notes, e=was, k="undo", **c: P.judged(n, e, {**said, "kind": k, "check": {**said["check"], **c}}, ME, row, a.rows)["credited"]  # noqa: E731
+    ask = lambda n=notes, e=was, k="undo", **c: P.judged(n, e, {**said, "kind": k, "check": {**said["check"], **c}}, ME, row, a.rows, PLACES)["credited"]  # noqa: E731
     eq(ask(), True)
     for name, x in {"it helped": ask(event="passed"), "only looked": ask(event="looked"), "it says it helped": ask(k="checked"), "one look": ask(used=[0]), "none": ask(used=[]), "twice the same": ask(used=[0, 0]), "not its own": ask(used=[1, 1]), "a wrong one": ask(used=[5, 0]),
                     "a word": ask(used="10"), "others": ask(after=[50, 51]), "another base": ask(base=1), "another key": ask(key="x"), "no step": ask({**notes, "step": []}), "half of it": ask({**notes, "step": notes["step"][:1]}),
@@ -276,12 +287,94 @@ def a_check_and_where_it_comes_from():
 
 
 @test
+def a_check_played_with_something_else():
+    """The four sessions are of here and proved, and it isn't the step that made the difference, or nobody can tell."""
+    def life(step=({}, {}), looks=({}, {}), event="failed", fps=(48, 48), places=PLACES, spoil=None):
+        a = Life()
+        a.votes(session(48, **step[0]))
+        second = session(48, **step[1])
+
+        def both(now, said):
+            """It votes, and the step is said to come from the two, whatever they were played with: main.py never puts together two that aren't alike."""
+            v = vote(second)
+            said.update(kind="gfx", voted=True, votes=[{"ago": 0, "vote": v}, {"ago": 1, "vote": now["votes"][-1]}])
+            now.update(votes=[], gfx={"A/b": "2"}, check={"key": "A/b", "also": [], "before": "3", "base": 48.0, "target": 60, "limit": 15, "after": []})
+            said["check"] = {"event": "started", **{k: now["check"][k] for k in ("key", "also", "before", "base", "after")}, "used": []}
+        a.over(second, both)
+        eq(None in a.sids("step"), False)
+        a.looks(session(fps[0], **{"gfx": "2", **looks[0]}))
+        last = session(fps[1], **{"gfx": "2", **looks[1]})
+        was, notes, rows = saved(a.entry), saved(a.notes), [*a.rows, last]
+        a.looks(last, event)
+        if spoil:
+            spoil(rows)
+        return P.judged(notes, was, a.said[-1], ME, last, rows, places)
+    ok = life()
+    eq([ok["credited"], ok["together"]], [True, True])
+    eq(life(fps=(52, 52), event="passed")["credited"], True)
+    for name, k in {"the player changed another one half way": {"looks": ({}, {"other": "2"})}, "or before both": {"looks": ({"other": "2"}, {"other": "2"})}, "it was never put in": {"looks": ({"gfx": "3"}, {"gfx": "3"})},
+                    "only the second time": {"looks": ({"gfx": "3"}, {})}, "another value than the step's": {"looks": ({"gfx": "1"}, {"gfx": "1"})}, "the step came from two ways of playing": {"step": ({"other": "2"}, {})}, "or from two limits": {"step": ({"limit": 25}, {})}, "or both at another": {"step": ({"limit": 25}, {"limit": 25})},
+                    "nobody says where the setting is": {"places": None}, "or it's somewhere else": {"places": {"A/b": ["{user}/b.ini"]}}, "or only of another": {"places": {"A/c": [FILE]}},
+                    "it helped, and it's said it didn't": {"fps": (57, 57)}, "it didn't, and it's said it did": {"event": "passed"},
+                    "nobody knows all its graphics": {"spoil": lambda rows: rows[-1]["ctx0"].pop("whole")}, "nor at the end": {"spoil": lambda rows: rows[-1]["ctx1"].pop("whole")},
+                    "something nobody knows by its name is another": {"spoil": lambda rows: [x[c]["whole"].update(loose="x") for x in rows[2:] for c in ("ctx0", "ctx1")]}, "one that measured more than there is": {"spoil": lambda rows: rows[0].update(fps=10 ** 400)},
+                    "they changed while it was played": {"spoil": lambda rows: rows[2]["ctx1"].update(whole=rows[0]["ctx0"]["whole"])}}.items():
+        j = life(**k)
+        eq([j["credited"], j["together"]], [False, False], name)
+    eq(set(states(life(looks=({}, {"other": "2"})))), {"proved"}, "each of them is what it is")
+
+
+@test
+def sessions_nothing_is_learned_from():
+    """A trial's, one that was cut short, warmed up or mixed: main.py doesn't go by them, and noted they prove nothing."""
+    for x in ({"trial": {"id": "t"}}, {"trial": 3}, {"min": 1}, {"warm": True}, {"mixed": True}, {"fps_n": 1}):
+        a = Life()
+        a.votes(r := session())
+        a.rows = [{**saved(r), **x}]
+        j = a.votes(session(), "gfx")
+        eq([j["credited"], states(j)[0]], [False, "proved"], str(x))
+        assert states(j)[1] in ("unproven", "disagrees"), (x, j)
+    a = Life()
+    trial = {**session(), "trial": {"id": "t", "n": 1}}
+    a.votes(trial)
+    eq([a.sids(), states(a.votes({**session(), "trial": {"id": "t", "n": 2}}, "gfx"))], [of(trial), ["unproven", "unproven"]], "whose it is, is known")
+
+
+@test
+def what_was_decided_is_what_they_say():
+    a = Life()
+    for k in ("ok", "gpu"):
+        a.votes(session(60), kind=k)
+    j = a.votes(session(60), "settled", kind="ok")
+    eq([j["credited"], j["together"], set(states(j))], [False, False, {"proved"}], "it only settles with three that held")
+
+
+@test
+def a_vote_nobody_noted_in_a_full_list():
+    """A version that doesn't note lets one more in: the list is the same, and each note is one place off. The history has it, and with it it can't be told."""
+    a, s = Life(), [session(60) for _ in range(8)]
+    for r in s:
+        a.votes(r, kind="ok")
+    was, notes = saved(a.entry), saved(a.notes)
+    a.rows.append(session(60, doubt="unseen"))
+    last = session(60)
+    j = a.votes(last, "settled", kind="ok")
+    eq([j["credited"], j["together"], set(states(j))], [False, False, {"proved"}])
+    b = Life(entry=was, notes=notes)
+    b.rows = list(s)
+    eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "with none in between, it's known")
+    b = Life(entry=was, notes=notes)
+    b.rows = [*s, session(60, limit=17)]
+    eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "nor with one that was played otherwise")
+
+
+@test
 def under_way_already():
     """A check that was there before anybody noted: it's never known where it comes from."""
     ck = {"key": "A/b", "also": [], "before": "3", "base": 48.0, "target": 60, "limit": 15, "after": []}
     a = Life(entry={"build": "1", "check": ck})
-    a.looks(session(50, gfx="p2"))
-    j = a.looks(session(50, gfx="p2"), "failed")
+    a.looks(session(50, gfx="2"))
+    j = a.looks(session(50, gfx="2"), "failed")
     eq([j["credited"], states(j)], [False, ["proved", "proved"]], "its looks are, and what it's measured against isn't")
 
 
@@ -303,9 +396,9 @@ def each_seal_is_of_one_thing():
     # a look that isn't what its session says, or at another check than the one there was
     a.votes(session(48), "gfx", check=True)
     was = saved(a.entry)
-    a.looks(session(50, gfx="p2", limit=17))
+    a.looks(session(50, gfx="2", limit=17))
     eq(a.sids("after"), [None])
-    notes, l = a.notes, session(50, gfx="p2")
+    notes, l = a.notes, session(50, gfx="2")
     now = {**was, "check": {**was["check"], "before": "9", "after": [50]}}
     eq(P.counted(notes, was, now, {**NOTHING, "check": {"event": "looked"}}, ME, l), {"after": [None]}, "it was changed: whose it is and where it comes from, nobody says")
 
@@ -329,9 +422,9 @@ def the_sessions_say_otherwise_now():
     a = Life()
     a.votes(session(48))
     a.votes(session(48), "gfx", check=True)
-    a.looks(session(50, gfx="p2"))
+    a.looks(session(50, gfx="2"))
     a.rows[0] = {**a.rows[0], "fps": 20}
-    j = a.looks(session(50, gfx="p2"), "failed")
+    j = a.looks(session(50, gfx="2"), "failed")
     eq([j["credited"], states(j)], [False, ["proved"] * 4], "each one's there, and they don't add up")
     # two of here, and played in two ways: they don't say the same thing twice
     a = Life()
@@ -355,7 +448,7 @@ def another_version():
     eq([a.sids(), j["credited"]], [of(r), False], "they start over")
     j = a.votes(session(version="2"), "gfx", check=True)
     eq(j["credited"], True)
-    a.looks(session(gfx="p2", version="2"))
+    a.looks(session(gfx="2", version="2"))
     a.votes(r := session(version="3"))
     eq([a.notes, a.said[-1]["dropped"]], [{"votes": [P._note(ME, "vote", vote(r), r["id"]["sid"])]}, "version"], "and the check, with whose it was")
     # one of the old ones said to be used
@@ -386,11 +479,11 @@ def another_target_game_place_or_console():
     a = Life()
     a.votes(session())
     a.votes(session(), "gfx", check=True)
-    a.looks(session(50, gfx="p2"))
+    a.looks(session(50, gfx="2"))
     for x in ({"target": 45}, {"limit": 17}, {"key": "x"}, {"before": "9"}, {"also": ["y"]}):
         b = Life(notes=saved(a.notes), entry=saved({**a.entry, "check": {**a.entry["check"], **x}}))
         b.rows = list(a.rows)
-        j = b.looks(session(50, gfx="p2"), "failed")
+        j = b.looks(session(50, gfx="2"), "failed")
         eq([j["credited"], set(states(j)[2:]), states(j)[0]], [False, {"invalid"}, "invalid"], str(x))
 
 
@@ -419,13 +512,13 @@ def loaded_again_half_way():
         a.votes(one := session(launch="L"))
         eq(a.sids(), of(one), "it doesn't know yet")
         a.votes(session(launch="L", part=2, doubt="resumed", sid=one["id"]["sid"]) if same else session(launch="L"))
-        j = a.votes(session(), "settled")
+        j = a.votes(session(), "settled", kind="ok")
         eq([j["credited"], states(j)], [False, ["proved", "missing" if same else "unproven", "unproven"]], str(same))
     a = Life()
     a.votes(session())
     a.votes(session(launch="M"), "gfx", check=True)
-    a.looks(session(50, gfx="p2", launch="M"))  # the step's own session went on
-    j = a.looks(session(50, gfx="p2"), "failed")
+    a.looks(session(50, gfx="2", launch="M"))  # the step's own session went on
+    j = a.looks(session(50, gfx="2"), "failed")
     eq([j["credited"], states(j)], [False, ["unproven", "proved", "unproven", "proved"]])
 
 
@@ -436,7 +529,7 @@ def the_same_session_twice():
     a.votes(r)
     a.votes(r)
     a.rows = [r]
-    eq([a.sids(), states(a.votes(session(), "settled"))], [of(r, r), ["proved", "proved", "repeated"]])
+    eq([a.sids(), states(a.votes(session(), "settled", kind="ok"))], [of(r, r), ["proved", "proved", "repeated"]])
     # saved twice, it's one; saying two things, it's none
     a = Life()
     a.votes(r := session())
@@ -467,8 +560,8 @@ def it_says_another_thing():
         a = Life()
         a.votes(session())
         a.votes(session(), "gfx", check=True)
-        a.looks(session(50, gfx="p2", **x))
-        eq(a.looks(session(50, gfx="p2"), "failed")["credited"], False, str(x))
+        a.looks(session(50, gfx="2", **x))
+        eq(a.looks(session(50, gfx="2"), "failed")["credited"], False, str(x))
 
 
 @test
@@ -481,13 +574,13 @@ def out_of_the_history():
     eq([first in a.rows, a.sids()], [False, of(first)], "it's still noted")
     was, notes = saved(a.entry), saved(a.notes)
     j = a.votes(last := session(limit=15), "gfx")
-    eq(j, {"credited": False, "supports": [{"what": "vote", "ago": 0, "state": "proved"}, {"what": "vote", "ago": 1, "state": "out_of_history"}]})
+    eq(j, {"credited": False, "together": True, "supports": [{"what": "vote", "ago": 0, "state": "proved"}, {"what": "vote", "ago": 1, "state": "out_of_history"}]})
     # told apart from one nobody noted, and from one that's there and proves nothing; and with its row back, it does
     said = a.said[-1]
     eq([states(P.judged(n, was, said, ME, last, rows))[1] for n, rows in ((notes, [last]), ({}, [last]), (notes, [{**saved(first), "id": {**first["id"], "doubt": "unseen"}}, last]), (notes, [first, last]))],
        ["out_of_history", "missing", "unproven", "proved"])
     # not even its own, if it wasn't kept
-    eq(P.judged(notes, was, said, ME, last, [first]), {"credited": False, "supports": [{"what": "vote", "ago": 0, "state": "out_of_history"}, {"what": "vote", "ago": 1, "state": "proved"}]})
+    eq(P.judged(notes, was, said, ME, last, [first]), {"credited": False, "together": True, "supports": [{"what": "vote", "ago": 0, "state": "out_of_history"}, {"what": "vote", "ago": 1, "state": "proved"}]})
     for rows in ([], None, "x", [None, 3, {}]):
         eq(P.judged(notes, was, said, ME, last, rows)["credited"], False, str(rows))
 
@@ -504,7 +597,7 @@ def a_part_out_of_the_history():
     a.votes({**session(), "id": kept})
     a.votes({**session(), "id": second})
     a.rows = a.rows[1:]
-    eq(states(a.votes(session(), "settled")), ["proved", "missing", "unproven"])
+    eq(states(a.votes(session(), "settled", kind="ok")), ["proved", "missing", "unproven"])
 
 
 @test
@@ -525,7 +618,7 @@ def nothing_of_it_in_what_goes_out():
     a = Life(NEW)
     a.votes(session(w=NEW))
     a.votes(session(w=NEW), "gfx", check=True)
-    a.looks(session(50, w=NEW, gfx="p2"))
+    a.looks(session(50, w=NEW, gfx="2"))
     entry = {**a.entry, "watts": 15}
     told = O.decided({}, entry, [("watts",)], NEW, "s1")
     full = {**told, P.KEY: a.notes, "unspent": {"was": {"watts": 17, "origin": told["origin"]}}, "check": {**entry["check"], P.KEY: a.notes}}
@@ -542,8 +635,9 @@ def nothing_of_it_in_what_goes_out():
     eq(full["watts"], 15, "another one")
     # another module's word is left: evidence.json's samples say "origin": "session"
     eq(P.bare({"origin": "session", "support": 3, "rows": [{"sid": "x"}]}), {"origin": "session", "support": 3, "rows": [{"sid": "x"}]})
+    eq([P.bare(a.notes["after"][0]), P.bare({P.KEY: [a.notes["after"][0], None], "x": {**a.notes["after"][0], "more": 1}})], [None, {}], "by itself, in a list, or with something more")
     # nor does what's judged say who
-    j = json.dumps(a.looks(session(50, w=NEW, gfx="p2"), "failed"))
+    j = json.dumps(a.looks(session(50, w=NEW, gfx="2"), "failed"))
     assert not [r for r in a.rows if r["id"]["sid"] in j] and MARK not in j and "proved" in j, j
     # and the notes say nothing of the game, the console nor the mark
     assert not [x for x in ("rog", "generic", "equilibrado", "Video", "A/b", MARK, '"1"') if x in json.dumps(full[P.KEY])]
@@ -555,13 +649,13 @@ def damaged_things_break_nothing():
     a = Life()
     a.votes(session())
     a.votes(session(), "gfx", check=True)
-    a.looks(session(50, gfx="p2"))
+    a.looks(session(50, gfx="2"))
     a.votes(session())
     good = [a.notes, a.entry, a.entry, a.said[-1], ME, a.rows[-1], a.rows]
 
     def spoil(x, depth=0):
         if rnd.random() < 0.12 + depth * 0.05:
-            return rnd.choice([None, 0, -1, "x", [], {}, [1], {"a": 1}, float("nan"), True, 10 ** 30])
+            return rnd.choice([None, 0, -1, "x", [], {}, [1], {"a": 1}, float("nan"), True, 10 ** 30, 10 ** 400])
         if isinstance(x, dict):
             return {k: spoil(v, depth + 1) for k, v in x.items() if rnd.random() > 0.03}
         return [spoil(v, depth + 1) for v in x] if isinstance(x, list) else x
@@ -574,7 +668,7 @@ def damaged_things_break_nothing():
         for k in ("gfx", "undo", said.get("kind") if isinstance(said, dict) else None):
             j = P.judged(n, was, {**said, "kind": k} if isinstance(said, dict) else said, w, row, rows)
             fine += j["credited"]
-            assert set(j) == {"credited", "supports"} and j["credited"] in (True, False)
+            assert set(j) == {"credited", "together", "supports"} and j["credited"] in (True, False)
         P.bare([n, was, said])
     eq(fine, 0, "none of those was a decision")
 
@@ -607,7 +701,7 @@ def made_up_lives():
                 before = [t for t in truth if t[1] == evidence.same_config(r)]
                 kind = rnd.choice([None, "gfx", "power", "settled"])
                 kind = kind if kind and len(before) >= GOES_BY[kind] - 1 else None
-                j = a.votes(r, kind, check=kind == "gfx" and rnd.random() < 0.5)
+                j = a.votes(r, kind, kind="ok", check=kind == "gfx" and rnd.random() < 0.5)
                 truth = [*truth, (r, evidence.same_config(r), ok)][-8:]
                 eq(a.sids() if a.entry["votes"] else [], [t[0]["id"]["sid"] if t[2] else None for t in truth] if a.entry["votes"] else [], f"{life}")
                 if kind:
@@ -639,7 +733,7 @@ def asking_decides_nothing():
 def nobody_calls_it_and_it_touches_nothing():
     src = (ROOT / "py_modules/advisor/support.py").read_text()
     brings = lambda s: {a.name for n in ast.walk(ast.parse(s)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}  # noqa: E731
-    eq(brings(src), {"copy", "evidence", "identity", "origin"})
+    eq(brings(src), {"copy", "evidence", "identity", "learn", "origin"})
     calls = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))}
     assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time", "token_hex", "print"}, calls
     eq([p.name for p in (ROOT / "main.py", *(ROOT / "py_modules").rglob("*.py")) if "support" in brings(p.read_text())], [])

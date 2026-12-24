@@ -8,7 +8,7 @@ says whose they are, and whether they prove anything: they may be of another ins
 | | |
 |---|---|
 | `counted(notes, was, now, said, who, row)` | the notes of an entry once a session is over. `was`, `now`: the entry before it and after. `said`: what `main.py` says it decided. `who`: `origin.who()`. `row`: the session, as the history keeps it |
-| `judged(notes, was, said, who, row, rows)` | what a decision went by, one by one, and whether all of it is known to be of here: `{"credited", "supports": [{"what", "ago", "state"}]}`. `notes`, `was`: from before the session. `rows`: the game's history, with this session in it |
+| `judged(notes, was, said, who, row, rows, places)` | what a decision went by, one by one, and whether all of it is known to be of here: `{"credited", "together", "supports": [{"what", "ago", "state"}]}`. `notes`, `was`: from before the session. `rows`: the game's history, with this session in it. `places`: `{key: [files]}`, where the settings being checked are |
 | `bare(x)` | anything with none of this, nor of `origin.py`'s, however deep it is |
 
 ## The notes
@@ -18,6 +18,8 @@ target, screen, resolution and charger) and this console; or nothing, if it isn'
 measured after it is put next to what they gave.
 
 - **The list doesn't say which vote went.** With eight alike, one more leaves it the same. It's told by `voted`; with nobody saying it, a full list is nobody's.
+- **A version that doesn't note can go by unseen only there**: it lets one more in, the list is the same, and each note is one place off. If the history has a session like those that isn't noted, since the first one a decision
+  goes by, it can't be told, and it isn't credited. With that session out of the history too, nobody would know.
 - **A list that isn't how it'd be after that session is nobody's**, and a vote that was changed isn't the one that was sealed.
 - **An update of the game** takes the votes and the check, and their notes with them. Another target, screen or charger is another entry. Another game, console or installation can't open the seals; back at its own, they stand as they were.
 - A session that wasn't seen whole, that isn't known to be of here, or that says another thing than what's put down as its own, votes as ever and leaves its place empty.
@@ -25,26 +27,30 @@ measured after it is put next to what they gave.
 
 ## Whether it proves anything
 
-Asked each time it's needed, of the sessions there are then, and not once and for all: the first part of a launch doesn't know that it'll be cut. A decision is `credited` only with **everything it went by** proved, each a different session:
+Asked each time it's needed, of the sessions there are then, and not once and for all: the first part of a launch doesn't know that it'll be cut. A decision is `credited` only with **everything it went by** proved, each a different session, and `together`:
 
 | Decision | It goes by |
 |---|---|
-| a change in the graphics or in the watts | two votes, this session's and the last one like it |
-| it settled | three |
-| a check that ended (`checked`, `undo`) | two looks, and the two sessions its step came from, that gave the `base` it's measured against |
+| a change in the graphics or in the watts | two votes, this session's and the last one played just like it |
+| it settled | the last three, and all of them held (`ok`) |
+| a check that ended (`checked`, `undo`) | the last two looks that measured something, and the two sessions its step came from. Those gave the `base`; the four were played alike but for their graphics; the two of each side with the same ones; between the sides, only the settings of the step are others, and they're where the step left them; and `learn.py` makes of it what's said |
+
+**A check asks for more than whose they are**, for its sessions may all be of here and tell of something else: the player changes another setting half way, or never puts the step in. `main.py` decides all the same, as it always has, and this
+doesn't credit it. It's told by all the graphics each session was played with (`whole`, [IDENTITY](IDENTITY.md)): one that doesn't have them, or without knowing where the settings are, and it isn't known.
 
 | `state` | |
 |---|---|
 | `proved` | noted, whole by `identity.proving` with all the rest, of this console, and it says what's put down as its own |
 | `missing` | nobody noted whose it is: from before, or of a session nobody could name |
 | `invalid` | the seal isn't of this vote or look, game, way of playing or console, or there's no such vote |
-| `unproven` | its session has parts, or two stories |
+| `unproven` | its session has parts, two stories, or is one nothing is learned from (a trial's, cut short, warming up, with its graphics unconfirmed) |
 | `elsewhere` | it isn't known to be of this console |
-| `disagrees` | the session says another thing, or it was played with something else |
+| `disagrees` | the session says another thing, or it was another version or somewhere else |
 | `repeated` | it's already counted: one session is one |
 | `out_of_history` | see below |
 
 Whatever isn't `proved` is an abstention, and says nothing against it. Nor is `credited` all there is to ask: whether the value it goes back to is known is `origin.py`'s to say.
+What kind of vote each one was (`gpu`, `spare`…) and which change they ask for is taken on `main.py`'s word, but for settling. And that the rows are of that game and the entry is of that way of playing is for whoever asks.
 
 ## Out of the history
 
@@ -54,6 +60,7 @@ Whatever isn't `proved` is an abstention, and says nothing against it. Nor is `c
 - **It isn't said to be false either**, nor mistaken for one nobody noted (`missing`) or that proves nothing (`unproven`). Its note stays, and if its session is there again it's asked as any other.
 - **What was credited in its day isn't gone over again by this**: a value has its own origin, sealed as it was decided. Whoever reads it later, with its session out of the history, knows that it was credited then, and no more.
 - A launch in parts can't pass for a whole session by losing one: the first part goes out first, and the others say themselves that they aren't whole (`identity.opened`).
+  If a later part never got into the history, the first one does look whole.
 - `evidence.json` keeps some sessions longer, without everything that's asked here. They aren't taken in their place.
 
 ## Tried
@@ -61,12 +68,14 @@ Whatever isn't `proved` is an abstention, and says nothing against it. Nor is `c
 `tests/test_support.py`, on made-up sessions: whose each one is as it's cut, with votes all alike, another version, target, game, place, console and installation, and a launch that's loaded again half way; each reason not to believe one; decisions said to
 have gone by fewer, by others or by the same one twice; damaged data; nothing of it in what goes out; and random lives next to who really voted.
 
-`tests/test_support_real.py`, next to the origins' bench as the plugin's real learning goes through all its lives. The bench keeps its own notes and gives its own answer; the module looks at the same apart, and they have to agree in
-each decision and in whose each vote is. **The only differences allowed are where a test makes false what `main.py` says**, and there it's the module that doesn't believe it. Nothing's learned, shown nor written otherwise. A vote
-whose session is out of the history is the one thing in which they go by different rules: the bench has its notes and doesn't ask, and the module says that nobody can.
+`tests/test_support_real.py`, next to the origins' bench as the plugin's real learning goes through all its lives. The bench keeps its own notes and gives its own answer, of whose the votes, the looks and the step's sessions are; the
+module looks at the same apart, and they have to agree in each decision. **The only differences allowed are where a test makes false what `main.py` says of that very decision** (its real word is kept apart), and there it's the module that
+doesn't believe it. Nothing's learned, shown nor written otherwise. In two things they go by different rules, each with its own test: a session out of the history, that the bench doesn't ask; and a check played with something else, that
+it doesn't look at.
 
 ## What it needs before it's connected
 
 - `said` ([DECISION](DECISION.md)), and `judged` asked before the entry is written, with the session already in the history.
 - A place for the notes, that goes where the entry goes (`custody` too), and `bare` in all that leaves: `_tune_get`, that the panel is given whole, first.
 - What `main.py` leaves out of an entry before working on it doesn't touch its votes nor its check; if it ever did, the notes have to go through the same.
+- `main.py` doesn't write an entry that's left as it was, and with eight votes alike the notes do move: they have to be written all the same.
