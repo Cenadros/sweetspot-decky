@@ -43,8 +43,8 @@ With each session that closes it works out what block 06 would offer and conclud
   - **`place` doesn't say it.** An entry of `tune.json` says where it was played last: what came from an older version, or from another console, gets this one's at its next session.
   - **Only what was seen being learned is known** (`observed.attest`, `learned_here`): from an entry that held nothing, each close that's watched signs what it holds then. One thing in it that wasn't seen,
     and none of it is gone by, for good: till the player has it forgotten, or the plugin itself lets go of it. An estimate is never known.
-  - The signature is of that way of playing, that game, and the console: on `generic`, with this installation's mark. It's kept with what's watched (`origins`), and not in `tune.json`.
-- **If the plugin had votes before anybody watched**: `no_today: "started_late"`, till it starts counting again.
+  - The signature is of that way of playing, that game, and the console (a known one by its model, as everywhere else: two of the same one aren't told apart): on `generic`, with this installation's mark. It's kept with what's watched (`origins`), and not in `tune.json`.
+- **If the plugin's votes aren't the ones seen here** (it had some before anybody watched, or it wasn't watched for a while): `no_today: "started_late"`, till it starts counting again.
 - **After an update** what the plugin forgets is forgotten here before looking.
 - **While it checks its first step** (`_check_session`), that isn't looked at here: `no_today: "checking"`.
 

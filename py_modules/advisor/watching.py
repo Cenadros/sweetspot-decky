@@ -73,8 +73,12 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
         e.update(votes=[], settled=None)
     e["build"] = ver
     known, there = True, game.get("votes")
-    if there is not None and there != len(e["votes"]):  # it started watching later than the plugin learning, or the plugin started over
-        e["votes"], known = ([], True) if not there else (e["votes"], False)
+    if there is not None:  # it started watching later than the plugin learning, stopped for a while, or the plugin started over
+        if not there:
+            e["votes"] = []
+        if not game.get("settled"):
+            e["settled"] = None
+        known = there == [[v[k] for k in ("kind", "power", "as")] for v in e["votes"]] and bool(game.get("settled")) == (e["settled"] is not None)
     limits, limit, power = game.get("limits") or {}, rec.get("limit"), bool((ev.get("power") or {}).get("ok"))
     kind = learn.classify(rec if power else {**rec, "w": None}, rec.get("target"), limit if power else None, limits.get("max_w"))
     if not kind:
@@ -215,7 +219,7 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what's been learned (LEARNED, with sign_learned's "of"; the limit is the session's), "fixed", "hidden"}. And of a real one (observed.game): "print", "prints" (names), "unsure": nobody knows where
-    what was learned comes from, "checking": today's learning is checking its first step, "cpu_limited": it saw that lowering doesn't help, "votes": how many it has.
+    what was learned comes from, "checking": today's learning is checking its first step, "cpu_limited": it saw that lowering doesn't help, "votes": the ones it has ([kind, power, as]), "settled": it has nothing more to say, till that no longer holds.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
     setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are

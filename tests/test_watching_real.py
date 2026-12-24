@@ -427,6 +427,25 @@ def an_update_and_what_was_seen_late():
         for _ in range(3):
             play(a, 0.7, 97)
         assert set(contrast(w)[said:]) <= {"same", "abstained"}, contrast(w)
+    # it stopped for a while, and the plugin has as many votes as it had, and they're others
+    a = game()
+    with Watch() as w:
+        play(a)
+        w.on = False
+        for share, gpu in ((0.85, 80), (0.85, 80), (1.0, 55)):
+            play(a, share, gpu)
+        w.on = True
+        eq([v["kind"] for v in m._tune_get(a, GOAL)["votes"]], ["spare"])
+        play(a)
+        eq([last(w)["today"], last(w)["offer"], last(w)["no_today"], w.said[-1]["real"]], [None, None, "started_late", None])
+    # and it had nothing more to say, till it was forgotten
+    a = game()
+    with Watch() as w:
+        for _ in range(2):
+            for _ in range(3):
+                play(a, 1.0, 80)
+            retune(a, lambda g: g.clear())
+        eq([contrast(w), [(x["real"] or {}).get("kind") for x in w.said].count("settled")], [["same"] * 6, 2])
     # with nothing it could lower, that all's at its lowest isn't said
     a = game(limit=30)
     with Watch() as w:

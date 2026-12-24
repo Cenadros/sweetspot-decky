@@ -66,7 +66,7 @@ def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list
            "print": prints.now(look, io)["print"], "prints": prints.steps(look, io, table, values) if values else {},
            "limits": {**(limits or {}), "last_raised": (learned.get("raised") or [None])[-1], "last_lowered": (learned.get("lowered") or [None])[-1],
                       "undo_first": learned.get("spent"), "floor": learned.get("floor"), "no_raise": list(learned.get("no_raise") or [])},
-           "votes": len(learned.get("votes") or [])}
+           "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in learned.get("votes") or []], "settled": bool(learned.get("settled"))}
     if not sure:
         out["unsure"] = True
     elif device == identity.UNKNOWN:

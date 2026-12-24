@@ -117,7 +117,7 @@ class Watch:
             except Exception as e:
                 watch.failed.append(repr(e))  # (the backend only logs it: it'd look as if it had decided nothing)
                 raise
-            if watch.said:
+            if watch.said and watch.on:
                 after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
                 last["real"] = decided(before, after, last["game"])
                 last["moves"] = {k: v for k, v in (after.get("gfx") or {}).items() if (before.get("gfx") or {}).get(k) != v and k not in last["game"]["fixed"]}
