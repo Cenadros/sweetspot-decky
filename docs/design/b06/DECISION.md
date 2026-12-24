@@ -29,5 +29,6 @@ logged, and says nothing of who the session is, the console nor the installation
 `tests/test_decision.py`: each kind of decision next to what the file says it did; made-up lives where all that changed is told and all that's told happened; the same lives asked and not asked, with what's learned, the history, the
 panel, the notices, the files and the log the same; and that nothing in the plugin asks.
 
-With the origins' bench, in a folder of its own with both branches (that bench isn't in main yet, so these aren't in here): asked instead of worked out, it gives the same answer, abstentions included, in all its
-decisions but one kind. The setting that goes along with one that's lowered once the first step was checked had no origin, for nobody named it, and now it does.
+The origins' bench (`tests/origin_bench.py`, [ORIGIN](ORIGIN.md#on-the-bench)) goes by it now, and no longer by a function's name nor an empty answer. What it worked out before is still worked out, apart: the two have to
+agree in each decision, what it was and whether it's known what it was decided with, or its tests fail. They do, abstentions included, but for one thing, that's only said: **the setting that goes along with one that's
+lowered once the first step was checked**. Nobody named it, it had no origin, and now it does. Making either of them say another thing is told.

@@ -47,8 +47,8 @@ class Asked:
     def __enter__(self):
         self.real, me = m.Plugin._learn_from, self
 
-        async def learn(p, a, rec, gone=None):
-            said, was = {}, entry(a)
+        async def learn(p, a, rec, gone=None, said=None):
+            said, was = {} if said is None else said, entry(a)
             await (me.real(p, a, rec, gone, said) if me.on else me.real(p, a, rec, gone))
             me.said.append(said)
             me.was.append(was)
@@ -251,6 +251,9 @@ def a_check_that_ends_with_nothing():
                 m.performance.verdict = real
             out.append(saved([r, gt]))
         eq([out[0], said["check"]["event"], said["check"]["used"]], [out[1], event, used], str(after))
+        if event == "looked":
+            said["check"]["after"].append(1)
+            eq(gt["check"]["after"], after, "it's a copy: nothing of the entry is in the asker's hands")
         if event == "failed":
             eq(said["moved"], [moved("A/b", "1", "1", "3"), moved("A/d", None, None, "3")])
 
@@ -328,18 +331,6 @@ def made_up_lives():
     assert min(kinds[k] for k in ("gfx", "power", "started", "looked", "passed")) >= 5 and kinds["failed"] >= 2, kinds
 
 
-VARIES = ("at", "checked_at", "stamp", "date", "sid", "launch", "install", "backup")
-
-
-def plain(x, a):
-    """To be put next to another game's that did the same: of the fields that vary, that they're there and whether they say anything; and not the game's number."""
-    def walk(v):
-        if isinstance(v, dict):
-            return {k.replace(str(a), "GAME"): walk((type(y).__name__ if y else y) if k in VARIES and not isinstance(y, (dict, list)) else y) for k, y in v.items()}
-        return [walk(y) for y in v] if isinstance(v, list) else v.replace(str(a), "GAME") if isinstance(v, str) else "GAME" if type(v) is int and v == a else v
-    return walk(json.loads(json.dumps(x, default=str)))
-
-
 @test
 def asking_changes_nothing():
     """The same lives, asked and not: what's learned, the history, the proofs, the files, the panel, the notices and the log are the same."""
@@ -371,7 +362,7 @@ def asking_changes_nothing():
                     eq([bool(x) for x in q.said].count(True) > 0, on)
                     p = m.Plugin()
                     log = [(n, re.sub(rf"{a}|\d{{8}}-\d{{6}}-\d\d|\d{{4}}-\d\d-\d\d \d\d:\d\d", "", x)) for n, x in lines]
-                    out.append(plain([m._load_tune()[str(a)], B.rows(a), B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), m._load_profile(a), m._get_last(a), notes, B.file_of(a).read_text()], a) + [log])
+                    out.append(W.plain([m._load_tune()[str(a)], B.rows(a), B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), m._load_profile(a), m._get_last(a), notes, B.file_of(a).read_text()], a) + [log])
                 for name, x, y in zip(("learned", "history", "panel", "optimal", "profile", "last", "notices", "file", "log"), *out):
                     eq(x, y, f"{name} {seed} {make.__name__}")
                 assert out[0][6], "something was told to the player"
@@ -411,6 +402,27 @@ def nobody_asks_in_the_plugin():
         eq([q.now[-1]["gfx"], set(asked)], [{S: "3", R: "3"}, {None}])
     finally:
         m._moved, m._tell = real
+
+
+@test
+def one_looks_and_another_asks():
+    """The watching bench, put over the same session as who asks: it hands on the question. (It didn't, and the backend only logged that it had failed: nothing was learned.)"""
+    errors, real = [], m.decky.logger
+
+    class Log:
+        def __getattr__(self, name):
+            return (lambda msg, *x, **k: errors.append(str(msg))) if name == "error" else (lambda *x, **k: None)
+    m.decky.logger = Log()
+    try:
+        for first in (True, False):
+            a = game()
+            with (W.Watch() if first else Asked()) as x, (Asked() if first else W.Watch()) as y:
+                q, w = (y, x) if first else (x, y)
+                go(a, SHORT, SHORT)
+            eq([entry(a)["gfx"], errors, w.said[-1]["real"], w.wrote], [{S: "2"}, [], {"kind": "gfx", "key": S, "steps": -1}, []], first)
+            eq(q.said[-1]["decided"], [["gfx", S]], first)
+    finally:
+        m.decky.logger = real
 
 
 @test

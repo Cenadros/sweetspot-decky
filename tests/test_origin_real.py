@@ -214,17 +214,18 @@ def whose_each_vote_is():
     w = {"game": "1", "way": HERE, "device": "rog_ally_x", "mark": None}
     v, u = {"kind": "ok", "fps": 60}, {"kind": "ok", "fps": 59}
     n = lambda sid, x=v: OB.seal(w, sid, "vote", x)  # noqa: E731
-    say = lambda *x, sid="new": OB.grown(w, sid, "vote", *x)  # noqa: E731
+    say = lambda *x, sid="new", voted=True: OB.grown(w, sid, "vote", *x, voted)  # noqa: E731
     eq(say([n("a")], [v], [v, u]), [n("a"), n("new", u)], "one more")
     eq(say([n("a")], [v], [v, u], sid=None), [n("a"), None])
-    eq(say([n("a"), n("b")], [v, v], [v, v], sid=None), [n("a"), n("b")], "not counted")
+    eq(say([n("a"), n("b")], [v, v], [v, v], sid=None, voted=False), [n("a"), n("b")], "not counted")
     eq(say([n(str(i)) for i in range(7)] + [n("7", u)], [v] * 7 + [u], [v] * 6 + [u, v]), [n(str(i)) for i in range(1, 7)] + [n("7", u), n("new")], "a full one, and the first goes")
     full = [n(str(i)) for i in range(8)]
-    eq([bool(x) for x in say(full, [v] * 8, [v] * 8, sid=None)], [True] * 7 + [False], "all alike: it may be one more, of nobody")
-    eq([bool(x) for x in say([None, *full[1:]], [v] * 8, [v] * 8)], [False] + [True] * 7, "or none more, and the first one still there")
-    eq(say(full, [v] * 7 + [u], [v] * 7 + [u], sid=None), full, "not alike, and the same: not counted")
+    eq(say(full, [v] * 8, [v] * 8), [*full[1:], n("new")], "all alike, and it's one more: the list doesn't say, and main.py does")
+    eq(say(full, [v] * 8, [v] * 8, sid=None), [*full[1:], None], "of nobody")
+    eq(say(full, [v] * 8, [v] * 8, voted=False), full, "or none more")
     eq(say(full, [v] * 8, [u]), [n("new", u)], "started over, as with an update: the one there is, is this one's")
     eq(say(full, [v] * 8, [u, u]), [None, None], "another list: nobody's")
+    eq(say(full, [v] * 8, [u], voted=False), [None], "nor one that changed with nobody counted")
     eq(OB.ours(w, [n("a"), n("b", u)], "vote", [v, v]), [n("a"), None], "one that was changed isn't the one that was sealed")
     eq(OB.ours(w, [n("a")], "vote", [v, v]), [None, None])
 
@@ -522,14 +523,27 @@ def pair() -> int:
 
 @test
 def the_ones_that_go_along():
-    """main.py says which go with a setting as it checks its first step, and when it's raised. As it lowers it later on it doesn't: that one's nobody's, and it's said."""
+    """main.py says which ones move with a setting, also as it's lowered once its first step was checked: neither its answer nor the entry names them then."""
     a = pair()
     with Origins() as o:
         go(a, FAR, FAR)
         eq([entries(a)[HERE]["check"]["also"], known(o, a)], [[R], {"gfx": {S: True, R: True}}])
         go(a, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
-        eq([entries(a)[HERE]["gfx"], known(o, a), [x[1:] for x in o.unsure]], [{S: "0", R: "0"}, {"gfx": {S: True, R: False}, "checked": True}, [(("gfx", R), "nobody says it was decided")]])
-        eq(o.accredited(a), {HERE: False})
+        eq([entries(a)[HERE]["gfx"], known(o, a), [x[1:] for x in o.unsure]], [{S: "0", R: "0"}, {"gfx": {S: True, R: True}, "checked": True}, []])
+        eq([by(o, a, "gfx", S), by(o, a, "gfx", R), o.accredited(a)], [6, 6, {HERE: True}])
+        eq(o.log[-1]["learned"], [["gfx", S], ["gfx", R]])
+        whole(o)
+    # one that weren't named would be nobody's, and it'd be told
+    a, tell = pair(), m._tell
+    m._tell = lambda said, **k: tell(said, **{x: [y for y in v if R not in (y if isinstance(y, list) else y.values())] if x in ("decided", "moved") else v for x, v in k.items()})
+    try:
+        with Origins() as o:
+            go(a, FAR, FAR)
+            o.apart.clear()  # (that one it named by itself in its check: they don't agree)
+            go(a, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
+            eq([known(o, a)["gfx"], o.accredited(a), o.unsure[-1][1:]], [{S: True, R: False}, {HERE: False}, (("gfx", R), "nobody says it was decided")])
+    finally:
+        m._tell = tell
     # an old entry that says they go together, and they don't now: it already had the value the other one gets
     a = game()
     retune(a, lambda g: g.update({HERE: {"gfx": {S: "2", R: "1"}, "mirrors": {S: [R]}, "checked": True, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
@@ -737,31 +751,57 @@ def beside_the_watcher_s_own():
         eq([bool(w.origins), o.accredited(a)[HERE], "True" in str(known(o, a))], [False, False, True], "each value by itself says more, and all of it together the same")
 
 
+def refuses(fn, what: str):
+    """The bench, as it ends, says the two don't agree."""
+    try:
+        with Origins() as o:
+            fn(o)
+    except AssertionError as e:
+        assert what in str(e), e
+        return
+    raise RuntimeError(f"it wasn't told: {what}")
+
+
 @test
 def the_bench_would_tell():
-    """One that takes what's different for decided, or that forgets what was kept to go back to, is told apart from this one."""
+    """What main.py says it decided and what's worked out apart have to agree. Either of them saying another thing, it's told: neither is believed by itself."""
     import origin_bench as OB
-    real = OB.told
-    OB.told = lambda change, was, now, rec, fresh=(): [("watts",)] if now.get("watts") else []
-    try:
+    not_it = "isn't what it did"
+
+    def old():
         a = game()
         retune(a, SHAPES["with its place"])
         optimize(a)
-        with Origins() as o:
-            go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
-            eq(known(o, a)["watts"], True, "it'd say it's known")
-    finally:
-        OB.told = real
-    a = game()
+        return a
+    seq = (SHORT, SHORT, "optimize", SHORT, SHORT)
+    # one that takes what's there for decided, wherever it's from: each of the two sides
+    real = OB.worked_out
+    OB.worked_out = lambda change, was, now, rec, fresh=(): [("watts",)] if now.get("watts") else []
     try:
-        OB.told = lambda *x, **k: 1 / 0
-        with Origins() as o:
-            go(a, SHORT)
-        raise RuntimeError("it wasn't told")
-    except AssertionError as e:
-        assert "division" in str(e), e
+        a = old()
+        refuses(lambda o: go(a, *seq), not_it)
     finally:
-        OB.told = real
+        OB.worked_out = real
+    tell = m._tell
+    for name, lies in {"what wasn't decided": lambda k: {**k, "decided": [["watts"], *k["decided"]]} if k.get("decided") else k, "less than it was": lambda k: {**k, "decided": k["decided"][1:]} if k.get("decided") else k,
+                       "votes of others": lambda k: {**k, "votes": []} if "votes" in k else k, "not from where it was taken": lambda k: {**k, "taken": None}, "moved from another": lambda k: {**k, "moved": [{**x, "was": "9"} for x in k["moved"]]} if k.get("moved") else k}.items():
+        m._tell = lambda said, **k: tell(said, **lies(k))
+        try:
+            a = old() if name != "votes of others" else game()
+            if name == "votes of others":  # (one of them wasn't seen whole: it's the votes that say it can't be known)
+                refuses(lambda o: (late(a, SHORT), go(a, SHORT)), not_it)
+            else:
+                refuses(lambda o: go(a, *seq), not_it)
+        finally:
+            m._tell = tell
+    # an error of the bench's own isn't hidden, nor does it stop the backend
+    a = game()
+    OB.told = (lambda f: lambda *x, **k: 1 / 0)(told := OB.told)
+    try:
+        refuses(lambda o: go(a, SHORT, SHORT), "division")
+        eq(entries(a)[HERE]["gfx"], {S: "2"})
+    finally:
+        OB.told = told
 
 
 @test
