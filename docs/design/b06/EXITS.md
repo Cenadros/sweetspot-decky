@@ -35,6 +35,6 @@ the panel gets just what it'd get with nothing marked, for each priority, on bat
 ## What it depends on
 
 - **Whose the votes and the looks are** (`support.py`, #117) goes under `support`. With its real notes and `origin.py`'s, put where they'd be kept as games are learned, nothing leaves and it's learned the same (`tests/test_notes_out.py`),
-  `get_sessions` once a game has been updated included.
+  `get_sessions` once a game has been updated included; and so with the ones that `transition.py` gives of all of it together, `check["fresh"]` among them.
 - **They go by where they are, never by their name**: one that took them out by name, however deep, would take a game's own setting called `support` with them from `mirrors`. `outward.tune` is the one for an entry.
 - Keeping them is another step, and it has to look at what this one doesn't touch: `_withdraw_spend` and `_tune_inherit` put `unspent["was"]` back over the entry, with whatever it has.
