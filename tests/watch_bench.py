@@ -213,7 +213,7 @@ def decided(was: dict, now: dict, game: dict) -> dict | None:
         base, to = game["values"][r["key"]], now["gfx"][r["key"]]
         steps = next(n for n in (-1, 1, -2, 2, -3, 3) if m._same_value(m.optimal.shift(r["scale"], base, n), to))
         return {"kind": "gfx", "key": r["key"], "steps": steps}
-    if now.get("watts") != was.get("watts"):
+    if now.get("watts") and now["watts"] != was.get("watts"):  # (one it let go of, that wasn't its own, is no decision)
         return {"kind": "power", "watts": now["watts"]}
     note, fps = (now.get("note") or {}).get("kind"), (now.get("note") or {}).get("fps")
     # (each time it decides something its votes start over, though it's the note that was already there)
