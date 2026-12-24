@@ -87,6 +87,8 @@ def why_blind(profile: dict | None, formats, there: bool, entries: list) -> str 
     spec = (profile or {}).get("capture")
     if not profile:
         return "no_profile"  # nothing known of it yet: a new game, or one with nothing to be found
+    if (profile.get("unsupported") or {}).get("file"):
+        return "format_unknown"  # (who read it says so, and left it out)
     if not spec or not spec.get("file"):
         return "no_settings_file"
     if spec.get("format") not in formats:

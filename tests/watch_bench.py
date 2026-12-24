@@ -145,9 +145,9 @@ class Watch:
             return rec
 
         async def learn(p, a, rec, gone=None):
-            goal, where = m._rec_goal(rec), m.evidence.context(rec)
-            before, was = json.loads(json.dumps(m._tune_get(a, goal, rec.get("target"), where))), would(a)
             try:
+                goal, where = m._rec_goal(rec), m.evidence.context(rec)
+                before, was = json.loads(json.dumps(m._tune_get(a, goal, rec.get("target"), where))), would(a)
                 await watch.learn(p, a, rec, gone)
                 if watch.said and watch.on:
                     after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
@@ -173,8 +173,8 @@ class Watch:
         assert not self.failed, self.failed
 
     def turn(self, a):
-        """What's noted is of a game, and a shortcut's id may be another's now: each one's waits apart, as the rest of its data does."""
-        key = (a, m._tenant(m._who(a)))
+        """What's noted is of a game, and a shortcut's id may be another's now: each one's waits apart, when the rest of its data does (_standing)."""
+        key = (a, m._standing(a))
         if self.key is not None and key != self.key:
             self.kept[self.key] = self.seen, self.origins
             self.seen, self.origins = self.kept.pop(key, (None, {}))

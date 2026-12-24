@@ -14,7 +14,7 @@ older version, has this console's place after one session. An estimate (`inherit
 none. What's different was decided by this session **only in `step()` and `_check_session`**: being different isn't enough (`_withdraw_spend`, below), so whoever changes it has to say which values it learned.
 
 `_change_hands` (`custody.put_away`, `bring_back`) doesn't go through it: it moves whole entries as a shortcut's id becomes another game's, and back. The origins go inside, untouched; as they're signed for the
-game, one that ended up in another's says nothing.
+game, one that ended up in another's says nothing. **The game isn't its id**: two that share a shortcut's id have the same one, so for a shortcut it's the program too (`_standing`).
 
 | Who changes it, through `_update_tune` | What it changes | Its origin |
 |---|---|---|

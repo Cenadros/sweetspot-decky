@@ -44,7 +44,7 @@ time is up: it isn't ended while going back can't be told.
 |---|---|
 | `no_profile` | nothing's known of it: just installed, or what it writes can't be read |
 | `no_settings_file` | there's a profile, and it doesn't say which file |
-| `format_unknown` | a format that isn't read. No profile there is says one, and the backend itself stops (`_on_start`, `GETTERS[…]`) if one did: seen in the bench, and left as it is |
+| `format_unknown` | a format that isn't read. No profile there is says one. The backend itself stopped if one did (`_on_start`): seen here, and put right apart |
 | `file_missing` | it isn't where it says |
 | `not_editable` | it's read, and there's nothing its priority would write |
 

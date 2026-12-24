@@ -93,6 +93,7 @@ def with_nothing_to_go_by_it_says_so_and_the_session_is_kept():
     eq(gather(B.plugin(), 1888999, {})["blind"], "no_profile", "one that isn't even installed")
     eq([observed.why_blind(p, m.GETTERS, True, [1]) for p in (None, {}, {"capture": None}, {"capture": {"format": "ini"}}, {"capture": {"file": "x"}}, {"capture": {"file": "x", "format": "ini"}})],
        ["no_profile", "no_profile", "no_settings_file", "no_settings_file", "format_unknown", None])
+    eq(observed.why_blind({"unsupported": {"file": True}}, m.GETTERS, False, []), "format_unknown", "or if the profile, as it's read, says so itself")
 
 
 @test
@@ -349,23 +350,23 @@ def the_bench_would_tell():
         eq([w.said[-1]["real"]["key"], how(w.said[-1])], [S, "other"])
     finally:
         observed.rows = real
-    a, real = W.game(), W.would
-    n = []
+    for at_ in (1, 2):  # before the lesson and after it
+        a, real, n = W.game(), W.would, []
 
-    def breaks(x):
-        n.append(1)
-        if len(n) == 2:
-            raise KeyError("made up")
-        return real(x)
-    W.would = breaks
-    try:
-        with Watch() as w:
-            play(a)
-        raise AssertionError("it wasn't told")
-    except AssertionError as e:
-        assert "made up" in str(e), e
-    finally:
-        W.would = real
+        def breaks(x):
+            n.append(1)
+            if len(n) == at_:
+                raise KeyError("made up")
+            return real(x)
+        W.would = breaks
+        try:
+            with Watch() as w:
+                play(a)
+            raise AssertionError("it wasn't told")
+        except AssertionError as e:
+            assert "made up" in str(e), (at_, e)
+        finally:
+            W.would = real
 
 
 @test
