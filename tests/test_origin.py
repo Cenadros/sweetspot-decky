@@ -463,7 +463,7 @@ def nobody_calls_it_and_it_touches_nothing():
     eq(brings(src), {"collections", "copy", "identity"})
     calls = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))}
     assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time", "token_hex"}, calls
-    eq([p.name for p in (ROOT / "main.py", *(ROOT / "py_modules").rglob("*.py")) if {"origin", "support"} & brings(p.read_text())], ["support.py"], "but for one that nobody calls either (test_support.py)")
+    eq({p.name for p in (ROOT / "main.py", *(ROOT / "py_modules").rglob("*.py")) if {"origin", "support"} & brings(p.read_text())}, {"support.py", "transition.py"}, "but for two that nobody calls either (test_support.py, test_transition.py)")
 
 
 def main():

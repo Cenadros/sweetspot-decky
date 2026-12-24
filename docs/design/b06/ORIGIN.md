@@ -76,6 +76,8 @@ Each `o`: `sid`, the session's own name (`id.sid`), random; and `of`, a seal of 
 
 ## On the bench
 
+How it goes together with whose the votes are, each time an entry changes: [TRANSITION](TRANSITION.md).
+
 `tests/origin_bench.py` follows the real backend through made-up sessions (they open, they're measured, they close, and today's learning decides). Each time `main.py` changes an entry, it looks at what it had, what it
 left and what it answered, and notes the origins apart, never in the file. `tests/test_origin_real.py` checks them against what was really decided: graphics and watts, down, up, undone and withdrawn; `lowered` cut at
 eight; an update; what was learned before, in each shape; estimates of another charger and of another FPS target; a console nobody knows, with its mark, without it and with another; a shortcut that opens another

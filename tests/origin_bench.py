@@ -238,6 +238,8 @@ class Origins:
         alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2 if spent else 0]
         if [v["ago"] for v in word["votes"]] != alike or any(had[-v["ago"]] != v["vote"] if v["ago"] else [v["vote"].get("fps"), v["vote"].get("as")] != [rec.get("fps"), sig] for v in word["votes"]):
             self.apart.append((name, "votes", word["votes"], alike))
+        if not origin._same(word["watts"], now.get("watts") if word["kind"] == "power" else None):
+            self.apart.append((name, "watts", word["watts"], now.get("watts")))
         voted = None if left == had and len(had) == 8 else spent or bool(left) and left != had
         if voted is not None and word["voted"] != voted:
             self.apart.append((name, "voted", word["voted"], had, left))

@@ -115,7 +115,7 @@ def a_step_in_the_graphics_and_its_check():
     a = pair()
     with Asked() as q:
         go(a, FAR, FAR)
-        eq(q.said[0], {"kind": None, "decided": [], "moved": [], "taken": None, "voted": True, "votes": [], "check": None, "dropped": None, "unsettled": False, "forgot": [], "estimate": None})
+        eq(q.said[0], {"kind": None, "decided": [], "moved": [], "watts": None, "taken": None, "voted": True, "votes": [], "check": None, "dropped": None, "unsettled": False, "forgot": [], "estimate": None})
         x = q.said[1]
         eq(few(x, "kind", "decided", "moved", "taken"), {"kind": "gfx", "decided": [["gfx", S], ["gfx", R]], "moved": [moved(S, None, "3", "1"), moved(R, None, "3", "1")], "taken": None})
         eq([ago(x), [v["vote"]["fps"] for v in x["votes"]], [v["vote"] for v in x["votes"]][1]], [[0, 1], [36, 36], q.was[1]["votes"][0]], "the votes it went by, this one's first")
@@ -155,19 +155,19 @@ def the_watts():
     a = game()
     with Asked() as q:
         go(a, SPARE, SPARE)
-        eq(few(q.said[-1], "kind", "decided", "taken", "check"), {"kind": "power", "decided": [["watts"], ["lowered", 15], ["spent"]], "taken": None, "check": None})
+        eq(few(q.said[-1], "kind", "decided", "watts", "taken", "check"), {"kind": "power", "decided": [["watts"], ["lowered", 15], ["spent"]], "watts": 13, "taken": None, "check": None})
         go(a, "optimize", SHORT, SHORT)
-        eq([few(q.said[-1], "kind", "decided", "taken"), ago(q.said[-1])], [{"kind": "power", "decided": [["watts"], ["floor"]], "taken": ["lowered", 15]}, [0, 1]], "back to one the entry had")
+        eq([few(q.said[-1], "kind", "decided", "watts", "taken"), ago(q.said[-1])], [{"kind": "power", "decided": [["watts"], ["floor"]], "watts": 15, "taken": ["lowered", 15]}, [0, 1]], "back to one the entry had")
     a = game()
     with Asked() as q:
         go(a, POWER, POWER)
-        eq(few(q.said[-1], "kind", "decided", "taken"), {"kind": "power", "decided": [["watts"]], "taken": None})
+        eq(few(q.said[-1], "kind", "decided", "watts", "taken"), {"kind": "power", "decided": [["watts"]], "watts": q.now[-1]["watts"], "taken": None})
     for floor, taken in ((14, ["floor", 14]), (13, ["floor", 13]), (9, None)):
         a = game()
         retune(a, lambda g: g.update({HERE: {"floor": floor, "place": PLACE}}))
         with Asked() as q:
             go(a, SPARE, SPARE)
-            eq([q.said[-1]["taken"], q.now[-1]["watts"]], [taken, max(floor, 13)], f"a floor of {floor}: one that's just where the step gets to, too")
+            eq([q.said[-1]["taken"], q.said[-1]["watts"], q.now[-1]["watts"]], [taken, max(floor, 13), max(floor, 13)], f"a floor of {floor}: one that's just where the step gets to, too")
 
 
 @test
@@ -321,6 +321,7 @@ def room_to_spare_that_isnt_sure():
 
 def fits(said: dict, was: dict, now: dict, first: dict):
     """What's told is what the file says it did, field by field; and all it did is told. was, now: the entry before and after. first: what the entry was worked from (an estimate, or it)."""
+    eq(said["watts"], now["watts"] if said["kind"] == "power" else None, "how many watts, and only if it's them")
     for x in said["decided"]:
         f, key = x[0], x[1] if len(x) > 1 else None
         assert now.get(f) is not None and (key is None or (key in now[f] if f in EACH else now[f][-1] == key)), (x, now)

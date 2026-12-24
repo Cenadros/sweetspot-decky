@@ -8368,7 +8368,7 @@ class Plugin:
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
-            _tell(said, kind=None, decided=[], moved=[], taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, forgot=[], estimate=gt.get("inherited"))
+            _tell(said, kind=None, decided=[], moved=[], watts=None, taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, forgot=[], estimate=gt.get("inherited"))
             ver, at = evidence.version(rec), evidence.place(rec)
             gt["place"] = at
             if ver and not gt.get("build"):
@@ -8446,13 +8446,13 @@ class Plugin:
                     gt["lowered"] = ((gt.get("lowered") or []) + [rec["limit"]])[-8:]  # where it held: the way back
                     gt["spent"] = "watts"
                     if said is not None:
-                        _tell(said, decided=[["watts"], ["lowered", rec["limit"]], ["spent"]], taken=["floor", d["watts"]] if gt.get("floor") == d["watts"] else None)
+                        _tell(said, decided=[["watts"], ["lowered", rec["limit"]], ["spent"]], watts=d["watts"], taken=["floor", d["watts"]] if gt.get("floor") == d["watts"] else None)
                 elif gt["dir"] == "back":
-                    _tell(said, decided=[["watts"], ["floor"]], taken=["lowered", d["watts"]])
+                    _tell(said, decided=[["watts"], ["floor"]], watts=d["watts"], taken=["lowered", d["watts"]])
                     gt["lowered"] = (gt.get("lowered") or [])[:-1]
                     gt["floor"] = d["watts"]  # under it, it didn't hold: not offered again
                 else:
-                    _tell(said, decided=[["watts"]])
+                    _tell(said, decided=[["watts"]], watts=d["watts"])
                 gt.pop("note", None)
                 return {**d, "from": rec.get("limit")}
             if d["kind"] == "gfx":

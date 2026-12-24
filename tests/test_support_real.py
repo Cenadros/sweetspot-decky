@@ -304,7 +304,7 @@ def nobody_brings_it():
     root = Path(__file__).resolve().parent.parent
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
         t = f.read_text()
-        assert f.name == "support.py" or not any("support" in x.split("#")[0].replace(",", " ").split() for x in t.splitlines() if x.lstrip().startswith(("import ", "from "))), f
+        assert f.name in ("support.py", "transition.py") or not any("support" in x.split("#")[0].replace(",", " ").split() for x in t.splitlines() if x.lstrip().startswith(("import ", "from "))), f
 
 
 def main():
