@@ -478,11 +478,13 @@ def the_very_vote_damaged_anywhere():
     notes, was, last = saved(a.notes), saved(a.entry), session()
     a.votes(last, "gfx")
     ask = lambda r: P.judged(notes, was, a.said[-1], ME, last, [first, r, last], PLACES)["credited"]  # noqa: E731
-    wrong = {str: ([], {}, [1], {"a": 1}, 3, True), int: ("x", "48", [], {}, True, float("nan")), float: ("x", [], {}, True, float("nan")), bool: ("x", [], {}, 3), dict: ("x", [], [1], 3, True), list: ("x", {}, 3, [None]), type(None): ([], {}, [1], {"a": 1})}
+    wrong = {str: ("", [], {}, [1], {"a": 1}, 3, True), int: ("x", "48", [], {}, True, float("nan")), float: ("x", [], {}, True, float("nan")), bool: ("x", [], {}, 3), dict: ("x", [], [1], 3, True), list: ("x", {}, 3, [None]), type(None): ([], {}, [1], {"a": 1})}
     n = 0
-    for named in (True, False):
+    for named in (True, False, None):  # (with a name nobody noted, with something else in its place, or from before they had one)
         like = session(doubt="unseen")
-        if not named:
+        if named is None:
+            like.pop("id")
+        elif not named:
             like["id"]["sid"] = []
         elsewhere = {"fps": ({"fps": 47}, ("fps",)), "limit": ({"limit": 17}, ("ctx0", "power")), "charger": ({"plugged": True}, ("ctx0", "plugged")), "priority": ({}, ("ctx0", "goal"))}
         for at in [p for p in paths(like) if p]:
@@ -492,7 +494,9 @@ def the_very_vote_damaged_anywhere():
                 eq(ask(r), False, f"{at} {v!r} {named}")
                 n += 1
         for name, (k, where) in elsewhere.items():
-            other = {**session(**k), "id": copy.deepcopy(like["id"])}
+            other = {**session(**k), "id": copy.deepcopy(like.get("id"))}
+            if named is None:
+                other.pop("id")
             if name == "priority":
                 other["ctx0"]["goal"] = other["ctx1"]["goal"] = other["goal"] = "calidad"
             for at in [p for p in paths(other) if p and not (set(p) >= set(where)) and p[0] not in ("ctx0", "ctx1") or p[:1] == ("ctx0",) and len(p) == 2 and p[1] not in where]:
@@ -501,6 +505,42 @@ def the_very_vote_damaged_anywhere():
                     put(r, at, v)
                     eq(ask(r), True, f"{name} {at} {v!r} {named}")
     assert n > 200
+    # a word main.py doesn't use there, or a number that can't be
+    for at, v in ((("goal",), "x"), (("target",), 0), (("fps_limit", "source"), "x"), (("fps_limit", "value"), -1), (("power", "source"), "x"), (("power", "limit"), 0), (("gfx", "state"), "x"), (("where", "screen"), "x"), (("where", "size"), [0, 1080]), (("where", "size"), [1])):
+        for c in ("ctx0", "ctx1"):
+            for old in (False, True):
+                r = session(doubt="unseen")
+                put(r[c], at, v)
+                r.pop("id") if old else None
+                eq(ask(r), False, f"{c} {at} {v!r}")
+    # what it does write as something isn't known, or in a trial: they taught nothing
+    r = session(doubt="unseen")
+    r["ctx1"] = None
+    eq([P._sound(r), ask(r)], [True, True], "the context at its close couldn't be read")
+    r = {**session(doubt="unseen"), "trial": {"id": "t", "n": 1}}
+    r["ctx1"]["power"]["limit"] = "moved"
+    eq([P._sound(r), ask(r)], [True, True], "a trial whose limit moved")
+    r["min"] = "x"
+    eq([P._sound(r), ask(r)], [False, True], "and damaged, it still says whose it is")
+    for x in ({"ctx0": None, "opt": None}, {"ctx0": None, "ctx1": None, "opt": None}):
+        eq(P._sound({**session(), **x}), True, str(x))
+    eq([P._sound(x := {**session(doubt="unseen"), "ctx0": None}), ask(x)], [False, False], "learned from, with nothing said of how it was played")
+    r = session(doubt="unseen")
+    for c in ("ctx0", "ctx1"):
+        r[c]["gfx"] = {"state": "unknown"}
+    eq([P._sound(r), ask(r)], [True, True], "its graphics couldn't be read")
+    # one from before there was a name, a place or a version, or any context: it says less, and it isn't damaged. main.py didn't put it with these
+    for without in (("where",), ("version",), ("gfx",), None):
+        r = session()
+        r.pop("id")
+        for c in ("ctx0", "ctx1"):
+            if without is None:
+                r.pop(c)
+            else:
+                for k in without:
+                    r[c].pop(k)
+        eq(P._sound(r), True, str(without))
+        assert ask(r) == (evidence.same_config(r) != a.said[-1]["votes"][0]["vote"]["as"]), without
     # something that's always said, and it isn't there
     for c in ("ctx0", "ctx1"):
         for at in [p for p in paths(session()[c]) if p and p[0] not in ("whole",) and p not in (("gfx", "at_goal"), ("power", "pending")) and len(p) < 3 and not isinstance(p[-1], int)]:

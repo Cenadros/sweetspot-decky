@@ -291,17 +291,21 @@ def _number(v) -> bool:
 
 
 def _is(kind, v) -> bool:
-    """Whether something may be there, as main.py writes it: "word", "number", "yes" (or no), "names" (a list of them), "size"."""
-    return {"word": isinstance(v, str), "number": _number(v), "yes": isinstance(v, bool), "names": isinstance(v, list) and all(isinstance(x, str) for x in v),
-            "size": isinstance(v, (list, tuple)) and len(v) == 2 and all(map(_number, v))}[kind]
+    """Whether something may be there, as main.py writes it: one of some words, or a "word", a "number", "some" (more than zero), "yes" (or no), "names" (a list of them), "size"."""
+    if isinstance(kind, tuple):
+        return isinstance(v, str) and v in kind
+    return {"word": isinstance(v, str) and v != "", "number": _number(v) and v >= 0, "some": _number(v) and v > 0, "yes": isinstance(v, bool), "names": isinstance(v, list) and all(isinstance(x, str) for x in v),
+            "size": isinstance(v, (list, tuple)) and len(v) == 2 and all(_number(x) and x > 0 for x in v)}[kind]
 
 
 # what's read of a session to tell how it was played and whether something's learned from it. In a context, (what it is, whether it always says it: 2, and never that it isn't known; 1, it may; 0, only when there is)
-_OF_ROW = {"fps": "number", "min": "number", "target": "number", "limit": "number", "w": "number", "gpu": "number", "temp": "number", "fps_n": "number", "build": "word", "goal": "word", "opt": "word", "v0": "word",
+_GOALS = ("bateria", "equilibrado", "rendimiento", "calidad")
+_OF_ROW = {"fps": "number", "min": "number", "target": "some", "limit": "some", "w": "number", "gpu": "number", "temp": "number", "fps_n": "number", "build": "word", "goal": _GOALS, "opt": _GOALS, "v0": "word",
            "mixed": "yes", "warm": "yes", "varied": "names", "lost": "names"}
-_OF_CONTEXT = {("goal",): ("word", 2), ("target",): ("number", 2), ("plugged",): ("yes", 1), ("version",): ("word", 1), ("fg",): ("word", 0), ("watts_on",): ("number", 0),
-               ("fps_limit", "value"): ("number", 1), ("fps_limit", "source"): ("word", 2), ("power", "source"): ("word", 2), ("power", "limit"): ("number", 1), ("power", "auto"): ("yes", 0),
-               ("power", "pending"): ("yes", 0), ("gfx", "state"): ("word", 2), ("gfx", "print"): ("word", 0), ("gfx", "at_goal"): ("yes", 0), ("where", "device"): ("word", 2), ("where", "screen"): ("word", 1), ("where", "size"): ("size", 1)}
+_OF_CONTEXT = {("goal",): (_GOALS, 2), ("target",): ("some", 2), ("plugged",): ("yes", 1), ("version",): ("word", 1), ("fg",): ("word", 0), ("watts_on",): ("some", 0),
+               ("fps_limit", "value"): ("some", 1), ("fps_limit", "source"): (("confirmed", "saved", "unverified", "pending", "none"), 2), ("power", "source"): (("panel", "steam", "helper", "none"), 2), ("power", "limit"): ("some", 1),
+               ("power", "auto"): ("yes", 0), ("power", "pending"): ("yes", 0), ("gfx", "state"): (("confirmed", "opaque", "unknown"), 2), ("gfx", "print"): ("word", 0), ("gfx", "at_goal"): ("yes", 0),
+               ("where", "device"): ("word", 2), ("where", "screen"): (("own", "external"), 1), ("where", "size"): ("size", 1)}
 _NONE = object()
 
 
@@ -313,13 +317,15 @@ def _at_(c: dict, path: tuple, default=None):
     return c
 
 
-def _written(c: dict) -> bool:
-    """Whether a context is one main.py writes."""
+def _written(c: dict, named: bool, trial: bool) -> bool:
+    """Whether a context is one main.py writes. named: by a version that gives sessions a name, that always says the same things; one from before may say fewer. A trial's says that its limit moved."""
     for path, (kind, always) in _OF_CONTEXT.items():
         v = _at_(c, path, _NONE)
-        if v is _NONE and always or v is None and always == 2 or v not in (None, _NONE) and not _is(kind, v):
+        if named and (v is _NONE and always or v is None and always == 2) or v not in (None, _NONE) and not _is(kind, v) and not (trial and path == ("power", "limit") and v == "moved"):
             return False
-    return all(isinstance(c.get(k), dict) for k in ("fps_limit", "power", "gfx", "where")) and (c["gfx"]["state"] not in ("confirmed", "opaque") or bool(c["gfx"].get("print")))
+    if not all(isinstance(c.get(k), dict) or not named and c.get(k) is None for k in ("fps_limit", "power", "gfx", "where")):
+        return False
+    return not named or c["gfx"]["state"] == "unknown" or bool(c["gfx"].get("print"))
 
 
 def _sound(r: dict) -> bool:
@@ -331,10 +337,11 @@ def _sound(r: dict) -> bool:
         return False
     for k in ("ctx0", "ctx1"):
         c = r.get(k)
-        if c is None or c == {}:  # (it couldn't be told, and then nothing's learned from it)
-            if r.get("opt") and "id" in r:
-                return False
-        elif not isinstance(c, dict) or "id" in r and not _written(c):
+        if c is None and k in r and (k == "ctx1" or not r.get("opt")):  # (it couldn't be told, and then nothing's learned from it)
+            continue
+        if k not in r and "id" not in r:  # (from before there was any)
+            continue
+        if not isinstance(c, dict) or not _written(c, "id" in r, bool(r.get("trial"))):
             return False
     return True
 
@@ -346,14 +353,14 @@ def _otherwise(r: dict, vote: dict) -> bool:
         return True
     if not isinstance(said, list) or len(said) < 14:
         return False
-    build, goal, target, value, plugged, source, limit, state, print_, _, device, screen, size, version = said[:14]
+    build, goal, target, value, plugged, source, limit, state, print_, trial, device, screen, size, version = said[:14]
     source = source.removesuffix(evidence.IN_FORCE) if isinstance(source, str) else source
-    there = [("word", r.get("build"), build), ("number", r.get("target"), target)]
+    there = [("word", r.get("build"), build), ("some", r.get("target"), target), ("word", _dict(r.get("trial")).get("id"), trial)]
     for c in (_dict(r.get("ctx0")), _dict(r.get("ctx1"))):
         there += [(_OF_CONTEXT[path][0], _at_(c, path), x) for path, x in {("goal",): goal, ("target",): target, ("fps_limit", "value"): value, ("plugged",): plugged, ("power", "source"): source, ("gfx", "state"): state,
                                                                          ("gfx", "print"): print_, ("where", "device"): device, ("where", "screen"): screen, ("where", "size"): size, ("version",): version}.items()]
         if _at_(c, ("power", "source")) == source != "panel" and _number(limit):  # (Power Control's is known by a look, at whichever end)
-            there.append(("number", _at_(c, ("power", "limit")), limit))
+            there.append(("some", _at_(c, ("power", "limit")), limit))
     return any(v is not None and _is(kind, v) and identity._text_of(v) != identity._text_of(x) for kind, v, x in there)
 
 
