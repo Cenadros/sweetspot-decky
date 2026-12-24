@@ -283,9 +283,11 @@ def one_launch_in_two_parts():
         go(a, SHORT)
         go(a, SHORT, launch=777011)
         go(a, "optimize")
+        limit(a, 17)  # (at another one, the second part isn't a look at the step)
         go(a, STEADY, launch=777011)
-        go(a, SHORT)
-        eq([known(o, a), "check" in entries(a)[HERE]], [{"gfx": {S: False}, "cpu_limited": False}, False] if entries(a)[HERE].get("cpu_limited") else [{"gfx": {S: False}, "checked": False}, False])
+        limit(a, 15)
+        go(a, SHORT, SHORT)
+        eq([known(o, a), "check" in entries(a)[HERE]], [{"gfx": {S: False}, "cpu_limited": False}, False])
 
 
 @test
