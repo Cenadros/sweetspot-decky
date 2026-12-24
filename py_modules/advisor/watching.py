@@ -32,8 +32,27 @@ def table(rows: list, values: dict, fixed=()) -> list:
     return out
 
 
+LEARNED = ("floor", "last_raised", "last_lowered", "undo_first", "no_raise")  # of "limits": what today's learning had recommended, or left out
+
+
+def sign_learned(limits: dict, mark: str | None) -> dict:
+    """limits, with what was learned here signed as this installation's: for whoever keeps it, as it's learned. Another dict."""
+    out = {k: v for k, v in limits.items() if k != "of"}
+    return {**out, "of": identity.signed(mark, "learned", [out.get(k) for k in LEARNED])} if identity.is_mark(mark) else out
+
+
+def learned(game: dict, device: str | None) -> dict:
+    """The game with its "limits" as they can be gone by: on a console nobody knows, what was recommended only if it's signed by this installation. What the console takes is
+    of the console, and stays. The settings in "no_raise" (raised once, and it didn't hold) are at their most: a row's own "cap" is only what its menu or its table says."""
+    limits, mark = game.get("limits") or {}, game.get("mark")
+    if device == identity.UNKNOWN and not (identity.is_mark(mark) and limits.get("of") == identity.signed(mark, "learned", [limits.get(k) for k in LEARNED])):
+        limits = {k: v for k, v in limits.items() if k not in LEARNED}
+    no = limits.get("no_raise") or ()
+    return {**game, "limits": limits, "rows": [{**r, "cap": True} if r["key"] in no else r for r in game["rows"]]}
+
+
 def new() -> dict:
-    return {"v": V, "rows": [], "known": [], "entries": {}, "notes": {}, "following": None, "of": None}
+    return {"v": V, "rows": [], "known": [], "entries": {}, "notes": {}, "following": None}
 
 
 def _today(s: dict, rec: dict, game: dict) -> tuple:
@@ -43,7 +62,10 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
     ev, where = rec.get("ev") or {}, evidence.context(rec)
     if where is None or not rec.get("opt") or not (ev.get("graphics") or {}).get("ok"):
         return None, None, None
-    e = s["entries"].setdefault(json.dumps([rec["opt"], rec.get("target"), where]), {"votes": [], "settled": None, "build": None})
+    of = [rec["opt"], rec.get("target"), where]
+    if identity._where(rec) == identity.UNKNOWN:
+        of.append(identity.signed(game["mark"], "votes", of))  # each installation's are its own (only its own sessions get here)
+    e = s["entries"].setdefault(json.dumps(of), {"votes": [], "settled": None, "build": None})
     ver = evidence.version(rec)
     if e["build"] is not None and e["build"] != ver:
         e.update(votes=[], settled=None)
@@ -92,7 +114,7 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
         return None, "context_unknown"
     if way == "up" and not evidence.certain(evidence.same_config(rec)):
         return None, "resolution_unknown"  # as today (block 03): no margin is spent on sessions that may not have been drawn alike
-    exp = gains.propose(game["rows"], game["values"], s["notes"], ctx, dir=way, fixed=game.get("fixed") or (), limit=rec.get("limit"), hidden=game.get("hidden") or ())
+    exp = gains.propose(game["rows"], game["values"], s["notes"], ctx, dir=way, fixed=game.get("fixed") or (), limit=rec.get("limit"), hidden=game.get("hidden") or (), mark=game.get("mark"))
     if not exp:
         return None, "nothing_to_try"
     x = _noted(exp, game, ctx, s["rows"])
@@ -151,7 +173,7 @@ def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) ->
 def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     """A session closed → (what's noted, the report). game: what's in the game's files now, and what's known of it: {"goal", "values":
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
-    min_w, max_w, step_w, fps_lower and what it was raised or lowered to (the limit is the session's), "fixed", "hidden"}.
+    min_w, max_w, step_w, fps_lower and what's been learned (LEARNED, with sign_learned's "of"; the limit is the session's), "fixed", "hidden"}.
     Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
     setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are
@@ -167,13 +189,8 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     out = {"kind": None, "today": None, "today_moves": {}, "offer": None, "no_offer": None, "beside": None, "following": None, "concluded": None, "repeated": False, "counted": False, "writes": []}
+    game = learned(game, identity._where(rec))
     mark, foreign = game.get("mark"), identity.foreign(rec, game.get("mark"))
-    if not foreign and (where := identity._where(rec)):  # (a copy that doesn't say where it was played says nothing of this either)
-        # what it had concluded, on a console nobody knows, is of the installation it was concluded on: with another mark, it starts again. "of": the seal of
-        # the first of its sessions
-        of = s.get("of")
-        if where != identity.UNKNOWN and of is not None or where == identity.UNKNOWN and not (of and of["install"] == identity.sealed(mark, of["sid"])):
-            s.update(entries={}, notes={}, of={k: rec["id"][k] for k in ("sid", "install")} if where == identity.UNKNOWN else None)
     s["known"].append(identity.brief(rec))
     last = len(s["known"]) - 1
     others = [s["known"][n] for n in next(g for g in identity.observations(s["known"]) if last in g) if n != last]
@@ -193,9 +210,9 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
         if x and x["state"] == "ended":
             said = experiment.outcome(x, game["values"])
             out["concluded"] = {"why": x["end"]["why"], "result": said["conclusion"], "hint": said["hint"], "offers": said["offers"]}
-            s["notes"] = experiment.remember(s["notes"], x)
+            s["notes"] = experiment.remember(s["notes"], x, mark)
             if said["hint"]:
-                s["notes"] = gains.conclude(s["notes"], x["exp"], said["hint"], x["context"])
+                s["notes"] = gains.conclude(s["notes"], x["exp"], said["hint"], x["context"], mark)
             x = None
     if out["counted"]:
         out["kind"], pair, out["today"] = _today(s, rec, game)
@@ -217,7 +234,7 @@ def read(d) -> bool:
         return isinstance(d, dict) and d["v"] == V and isinstance(d["rows"], list) and all(isinstance(r, dict) for r in d["rows"]) and len(d["rows"]) <= KEEP and isinstance(d["known"], list) and all(isinstance(r, dict) for r in d["known"]) and len(d["known"]) <= KNOWN and isinstance(d["notes"], dict) \
             and isinstance(d["entries"], dict) and all((e["settled"] is None or isinstance(e["settled"], list)) and "build" in e and len(e["votes"]) <= VOTES
                                                        and all(isinstance(v["kind"], str) and isinstance(v["power"], bool) and "as" in v for v in e["votes"]) for e in d["entries"].values()) \
-            and (d.get("of") is None or isinstance(d["of"]["sid"], str) and isinstance(d["of"]["install"], str)) and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
+            and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
     except (KeyError, TypeError, AttributeError):
         return False
 

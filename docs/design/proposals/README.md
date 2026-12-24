@@ -51,6 +51,7 @@ Power Control, an Auto-TDP or no known steps.
 
 - `answer(log, proposal, how)` notes `refused`, `applied`, `ended` (`kept` as applied; `tested` notes nothing), and says what'd be recommended from then on: **only
   after applying it or keeping it**. Offering it doesn't touch what's recommended.
+- On a console nobody knows, only the answers given on this installation count (`answer(…, mark)`, [IDENTITY](../b06/IDENTITY.md)). The rest stay in the log.
 - What was answered isn't offered again by itself in that version, objective, screen, resolution and hands on the power. The limit and the charger
   aren't another place. Another cause is news: another session that says the same isn't.
 - It's **one way of one setting from where it is**, whatever the size of the step. The rest stay open: with one left out, the next one is asked for.
@@ -96,7 +97,7 @@ how the game is, or with something in it that isn't what it should be, nothing's
 | A session's own name and whole print | step 1 of block 06's INTEGRATION. Till then no test can be offered, and it's all today's |
 | Where the log is kept | by game, whole or not at all, and along with a shortcut that changes hands |
 | An accepted search of a limit, with an end | `searching` is given from outside. Nothing starts it nor ends it |
-| What today's learning remembers | `last_raised`, `last_lowered`, `undo_first`, `floor` and each row's `cap` come from `tune.json`; its settling, its check of the first step (`_check_session`) and its votes since the last change aren't here |
+| What today's learning remembers | `last_raised`, `last_lowered`, `undo_first`, `floor` and `no_raise` (that the plugin mixes with each row's `cap` today) come from `tune.json`, and on a console nobody knows they have to be signed as they're learned (`watching.sign_learned`); its settling, its check of the first step (`_check_session`) and its votes since the last change aren't here |
 | What else Optimize would write | `pending`, worked out from the file |
 | With a test's change on, or undecided | those sessions aren't at the priority's graphics and teach nothing (`not_at_goal`): the target and its notices are told, and no cause is |
 | The words and where it's shown | block 06's screens, not built |

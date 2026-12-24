@@ -306,13 +306,13 @@ def outcome(x: dict, values: dict | None = None) -> dict:
     return out
 
 
-def remember(notes: dict, x: dict) -> dict:
+def remember(notes: dict, x: dict, mark: str | None = None) -> dict:
     """What's known of each setting, with this one's conclusion if it's strong. A hint goes nowhere near it: it doesn't put a candidate
-    before another, nor takes one for seen."""
+    before another, nor takes one for seen. mark: this installation's: another's test teaches nothing here, and on a console nobody knows what's learned is kept as its own (gains.key_of)."""
     end = x.get("end") or {}
-    if not end.get("result"):
+    if not end.get("result") or not _own(x, mark):
         return copy.deepcopy(notes or {})
-    return gains.conclude(notes, x["exp"], {**end["result"], "ids": [[gains.id_of(r) for r in s] for s in x["sides"]], "sessions": [len(s) for s in x["sides"]]}, x["context"])
+    return gains.conclude(notes, x["exp"], {**end["result"], "ids": [[gains.id_of(r) for r in s] for s in x["sides"]], "sessions": [len(s) for s in x["sides"]]}, x["context"], mark)
 
 
 def _time(v) -> bool:

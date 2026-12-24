@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
-from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P  # noqa: E402
+from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P, watching as W  # noqa: E402
 from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
 from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
 from test_one_session import kept_now  # noqa: E402
@@ -191,6 +191,68 @@ def another_installations_test_isnt_gone_on_with_here():
     here = at(gpu(values=low), b)
     o = choose(here, game(here, low, mark=b), test=X.applied(x, 1, a))
     eq([[u["do"] for u in o["undecided"]], o["exits"]], [["back", "mine"], []])
+
+
+@test
+def another_installations_answers_arent_gone_by():
+    """What was turned down, applied or ended on another console says nothing here; and it's kept, in case its mark is back."""
+    a, b = "a" * 32, "b" * 32
+    mine, theirs = at(gpu(), a), at(gpu(), b)
+    ga, gb = game(mine, mark=a), game(theirs, mark=b)
+    p = choose(mine, ga)["proposal"]
+    for how in ("refused", "applied", "ended"):
+        log = saved(P.answer([], p, how, a)["log"])
+        eq([len(log), "of" in log[0], a in json.dumps(log)], [1, True, False], how)
+        here, there = says(choose(mine, ga, log=log)), says(choose(theirs, gb, log=log))
+        eq([here != says(choose(mine, ga)), there], [True, says(choose(theirs, gb))], how)
+        # from before there was a mark, altered since, or signed for another answer
+        for odd in ({k: v for k, v in log[0].items() if k != "of"}, {**log[0], "said": None}, {**log[0], "of": "x"}, {**log[0], "of": P.answer([], p, "applied" if how != "applied" else "ended", a)["log"][0]["of"]}):
+            eq(says(choose(mine, ga, log=[odd])), says(choose(mine, ga)), f"{how} {str(odd)[-40:]}")
+    # both on one log: each goes by its own, and reads the other's back as it was
+    log = P.answer(P.answer([], p, "refused", a)["log"], choose(theirs, gb)["proposal"], "refused", b)["log"]
+    eq([len(log), P.read(saved(log)), P.read(saved(log), a), P.read(saved(log), b)], [2, log, log, log])
+    eq([says(choose(mine, ga, log=log)), says(choose(theirs, gb, log=log))], [says(choose(mine, ga, log=log[:1])), says(choose(theirs, gb, log=log[1:]))])
+    # answered with no mark: noted, and gone by for nobody. What's recommended is what they accepted, all the same
+    o = P.answer([], p, "applied")
+    eq([len(o["log"]), "of" in o["log"][0], o["recommend"], says(choose(mine, ga, log=o["log"]))], [1, False, {S: "2"}, says(choose(mine, ga))])
+    # however many of another's there are, they don't take the place of its own, nor its own of theirs
+    many = [{**log[1], "to": str(n)} for n in range(P.MOST + 20)]
+    many = [{**e, "of": P._sign(e, b)} for e in many]
+    kept_ = P.read([log[0], *many], a)
+    eq([kept_[0], len(kept_), len(P.read([log[0], *many])), len(P.read([log[0], *many], b))], [log[0], P.MOST + 1, P.MOST + 21, P.MOST + 1])
+    # a known console's: no signature, whatever the mark is
+    known = gpu()
+    q = choose(known)["proposal"]
+    eq([P.answer([], q, "refused", m)["log"] for m in (a, b)], [P.answer([], q, "refused")["log"]] * 2)
+    eq("of" in P.answer([], q, "refused", a)["log"][0], False)
+
+
+@test
+def another_installations_learning_isnt_gone_by():
+    """What had been recommended there: raised, lowered, its floor, and what didn't hold. The way back to what held here is still there, by its own sessions."""
+    a, b = "a" * 32, "b" * 32
+    rows = at(power(), a)
+    learned = {**LIMITS, "last_raised": R}
+    g = lambda m, limits, rows=rows, *x, **k: game(rows, *x, mark=m, limits=limits, **k)  # noqa: E731
+    want = ("today", {R: "2", R2: "2"})
+    eq(says(choose(rows, g(a, W.sign_learned(learned, a)))), want)
+    for limits in (learned, W.sign_learned(learned, b), {**W.sign_learned(learned, a), "last_raised": S}, {**learned, "of": 3}):
+        eq(says(choose(rows, g(a, limits))), says(choose(rows, g(a, {}))), str(limits)[-50:])
+    eq([W.sign_learned(learned, None), W.sign_learned({**learned, "of": "x"}, None)], [learned, learned])
+    held = at(spare(limit=17), a) + at(power(limit=15), a)
+    o = choose(held, g(a, {"last_lowered": 19}, held))
+    eq([says(o)[1], o["proposal"]["back"]], [{"watts": 17}, True], "to what it saw hold, not to what another had")
+    # its floor, and what was raised once and didn't hold
+    down = at(spare(values=MID, goal="bateria"), a)
+    eq([says(choose(down, g(a, x, down, MID, "bateria"))) for x in ({"floor": 15}, W.sign_learned({**LIMITS, "floor": 15}, b))], [says(choose(down, g(a, {}, down, MID, "bateria")))] * 2)
+    assert says(choose(down, g(a, W.sign_learned({**LIMITS, "floor": 15}, a), down, MID, "bateria"))) != says(choose(down, g(a, {}, down, MID, "bateria")))
+    up = at(spare(values=MID, goal="calidad"), a)
+    free = says(choose(up, g(a, {}, up, MID, "calidad")))
+    no = {**LIMITS, "no_raise": [next(iter(free[1]))]}
+    eq([says(choose(up, g(a, x, up, MID, "calidad"))) == free for x in (no, W.sign_learned(no, b), W.sign_learned(no, a))], [True, True, False])
+    # a known console: signed or not, the same
+    known = power()
+    eq(len({json.dumps(choose(known, game(known, limits=x, mark=m))) for x in (learned, W.sign_learned(learned, a)) for m in (a, b, None)}), 1)
 
 
 @test

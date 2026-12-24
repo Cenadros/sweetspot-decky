@@ -422,11 +422,40 @@ def an_unknown_consoles_by_this_installations_mark():
     eq(r["following"], "applied")
     votes = saved(follows["entries"])
     none, r = through([mark], None, follows, low)
-    eq([none["following"], none["entries"], none["of"], r["following"]], [follows["following"], votes, follows["of"], "applied"], "with no mark nothing moves")
+    eq([none["following"], none["entries"], none["notes"], r["following"]], [follows["following"], votes, follows["notes"], "applied"], "with no mark nothing moves")
     other, r = through([theirs], theirs, follows, low)
     eq([other["following"], r["concluded"]["why"], r["concluded"]["result"], [o["do"] for o in r["concluded"]["offers"]]], [None, "another_install", None, ["back", "mine"]])
-    eq([sum(len(e["votes"]) for e in other["entries"].values()), other["notes"], r["today"], other["of"] != follows["of"]], [1, {}, None, True], "its votes start over")
-    assert mark not in json.dumps(follows)
+    eq([r["today"], {k: v for k, v in other["entries"].items() if k in votes}, [len(e["votes"]) for k, e in other["entries"].items() if k not in votes]], [None, votes, [1]], "its votes are its own, and the other's are as they were")
+    assert mark not in json.dumps(follows) and theirs not in json.dumps(other)
+
+
+@test
+def two_consoles_nobody_knows_and_one_history():
+    """One's data brought to the other and back: neither goes by what the other found, and nothing's lost."""
+    a, b = "a" * 32, "b" * 32
+
+    def lives(mark, seen, n=10, values=TOP):
+        reports = []
+        for i in range(n):
+            seen, r = W.look(saved(seen), at([close(values, 97, {S: 0.0, R: 5.0})], mark)[0], game(values, mark=mark), i)
+            d = r["today"]
+            # (a player that waits to know what a change gave before making another)
+            values = moved(values, d["key"], d["steps"]) if d and d["kind"] == "gfx" and r["following"] != "applied" else values
+            reports.append(r)
+        return seen, reports
+    first, told = lives(a, None)
+    assert first["notes"] and any(r["concluded"] and r["concluded"]["hint"] for r in told), "it found something, if only a hint (nobody confirmed the place)"
+    second, again = lives(b, first)
+    alone, fresh = lives(b, None)
+    # (what it was following ends as another's, and the rest comes out as if it had come with nothing)
+    eq([[r[k] for k in ("today", "offer", "following")] for r in again], [[r[k] for k in ("today", "offer", "following")] for r in fresh])
+    eq({k: v for k, v in second["notes"].items() if k in first["notes"]}, first["notes"], "the first one's notes are as they were")
+    assert set(second["notes"]) - set(first["notes"]) and not set(alone["notes"]) & set(first["notes"])
+    ctx = G.context(at([close(TOP, 97, {})], a)[0])
+    eq([G.key_of(ctx, a) in second["notes"], G.key_of(ctx, b) in second["notes"], G.key_of(ctx, None), G.key_of(ctx, a) == G.key_of(ctx, b)], [True, True, None, False])
+    # from before there was a mark: by the name they had, and not gone by
+    old = {**W.new(), "notes": {G.key_of(ctx, a).partition("-")[0]: next(iter(first["notes"].values()))}}
+    eq([[r[k] for k in ("today", "offer")] for r in lives(a, old)[1]], [[r[k] for k in ("today", "offer")] for r in told])
 
 
 @test

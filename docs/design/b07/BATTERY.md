@@ -36,6 +36,9 @@ Two sessions of each side at least, each counted once. **Everything has to be th
 or the graphics): as `evidence.same_config`, and besides, the place the player said, the screen's light and its refresh, held still in each
 session. Less than the noise is no difference. Draining less by not holding the target is told (`held`), and it's no saving.
 
+**On a console nobody knows** only this installation's sessions count (`mark`, [IDENTITY](../b06/IDENTITY.md)): another one has another battery. The rest are `another_install`, once they've
+been looked at to tell which are one session and whether they agree. For `lasts` too, and it isn't played now as another's session was.
+
 ## Hours (`lasts`)
 
 **Always an estimate, and it says so**: the energy there is, or what it holds when full, over what was measured in two sessions at least

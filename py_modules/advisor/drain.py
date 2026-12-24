@@ -184,15 +184,17 @@ def _two_stories(recs: list) -> bool:
     return any(said.setdefault(k, v) != v for r in recs for k, v in _tells(r).items())
 
 
-def usable(rows: list) -> tuple:
+def usable(rows: list, mark: str | None = None) -> tuple:
     """([(session, its drain, how it was played)], each session once; {why: how many were left out}). Of one saved several times, all of them
-    have to agree, whichever comes first; and it's the one that says more of its battery that's looked at, as it is."""
+    have to agree, whichever comes first; and it's the one that says more of its battery that's looked at, as it is. mark: this installation's: on a console nobody knows only its own
+    sessions are of this battery (identity.foreign), and the rest are left out once they've been grouped and agree."""
     out, left = [], {}
     if (bad := sum(not _sound(r) for r in rows)):
         left["damaged"], rows = bad, [r for r in rows if _sound(r)]
     for s in identity.sessions(rows):
         why = s["why"] or ("battery_conflict" if _two_stories([rows[n] for n in s["rows"]]) else None)
         best = None if why else max(s["rows"], key=lambda n: (rows[n].get("ctx0") is not None, len(_tells(rows[n])), n == s["best"], len(identity._says(rows[n])), identity._text_of(rows[n])))
+        why = why or ("another_install" if identity.foreign(rows[best], mark) else None)
         r = None if why else rows[best]
         d = drained(r) if r is not None else {"why": why}
         p, why = played(r) if r is not None and "w" in d else (None, d.get("why"))
@@ -203,7 +205,7 @@ def usable(rows: list) -> tuple:
     return [x[1:] for x in sorted(out, key=lambda x: x[0])], left
 
 
-def compare(a: list, b: list, differs: str | None = None) -> dict:
+def compare(a: list, b: list, differs: str | None = None, mark: str | None = None) -> dict:
     """The drain of two sides, each its sessions, oldest first. differs: the one thing that's another between them ("limit" or "graphics"); all
     the rest has to be the same, in every session of both.
     → {"state": "less" | "more" (b drains less or more than a), "same" (nothing to tell from the noise), "unclear" (their sessions overlap),
@@ -215,7 +217,7 @@ def compare(a: list, b: list, differs: str | None = None) -> dict:
     a, b, bad = [r for r in a if _sound(r)], [r for r in b if _sound(r)], sum(not _sound(r) for r in (*a, *b))
     if any({n >= len(a) for n in s["rows"]} == {True, False} for s in identity.sessions([*a, *b])):
         return {**out, "why": "session_on_both_sides"}
-    (xa, la), (xb, lb) = usable(a), usable(b)
+    (xa, la), (xb, lb) = usable(a, mark), usable(b, mark)
     out["left_out"] = {k: la.get(k, 0) + lb.get(k, 0) for k in {*la, *lb}} | ({"damaged": bad} if bad else {})
     if len(xa) < NEED or len(xb) < NEED:
         return {**out, "state": "need_more", "why": "two_of_each", **({"a": _side(xa)} if xa else {}), **({"b": _side(xb)} if xb else {})}
@@ -237,7 +239,7 @@ def compare(a: list, b: list, differs: str | None = None) -> dict:
     return {**out, "state": "less" if delta < 0 else "more", "why": "measured"}
 
 
-def lasts(rows: list, now: dict, battery: dict) -> dict:
+def lasts(rows: list, now: dict, battery: dict, mark: str | None = None) -> dict:
     """How long it would last, played as now. rows: the game's sessions. now: one played as it'd be now, or how (played()'s). battery:
     sensors.battery(), as it's at the moment, with "from" as in a session's.
     → {"estimated": True, always, "why", "drain": {"w", "from", "to", "sessions"} | None, "left": {"hours", "from", "to", "wh"} | None: with what
@@ -253,11 +255,11 @@ def lasts(rows: list, now: dict, battery: dict) -> dict:
             me = next(s for s in identity.sessions(all_) if len(all_) - 1 in s["rows"])
             # (a doubt about which session it is is no matter here, unless they say it was played in other ways)
             other = me["why"] == "identity_in_doubt" and any(h and _differs(h, how, ()) for h in (played(all_[n])[0] for n in me["rows"]))
-            why = "identity_conflict" if other or me["why"] == "identity_conflict" else "battery_conflict" if _two_stories([all_[n] for n in me["rows"]]) else None
+            why = "identity_conflict" if other or me["why"] == "identity_conflict" else "battery_conflict" if _two_stories([all_[n] for n in me["rows"]]) else "another_install" if identity.foreign(now, mark) else None
             how = None if why else how
     if how is None:
         return {**out, "why": why}
-    xs, out["left_out"] = usable(rows)
+    xs, out["left_out"] = usable(rows, mark)
     like = [x for x in xs if not _differs(x[2], how, ())]
     near = [x for x in like if max(x[2]["light"][1], how["light"][1]) - min(x[2]["light"][0], how["light"][0]) <= SAME_LIGHT + 1e-9]
     if len(xs) > len(near):
