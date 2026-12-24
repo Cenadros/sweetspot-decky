@@ -1571,6 +1571,9 @@ def _its_own_word(data: dict, disc: dict | None) -> None:
         if isinstance(pr, dict):
             for k in _WORKED_OUT:
                 pr.pop(k, None)
+            for f in pr["files"] if isinstance(pr.get("files"), list) else ():
+                if isinstance(f, dict):
+                    f.pop("tuned_new", None)
             if "engine_auto" in pr and not _proposed(data, pr):
                 del pr["engine_auto"]
 
@@ -2838,6 +2841,8 @@ def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) 
             out[k] = sc
     if profile and (profile.get("checked") or profile.get("adapter_verified")):
         for pr in (profile.get("presets") or {}).values():
+            if not _allowed(profile, pr):
+                continue  # what couldn't be written from here isn't by way of the values worked out of it
             for f in pr.get("files") or []:
                 sc = optimal.scale_from_options(f.get("options") or {})
                 if sc and f.get("key") in current:
@@ -4147,7 +4152,7 @@ def _apply_tune(appid: int, data: dict):
             if k in have or pr.get("files") is None:
                 continue
             # another goal's entry for it has the menu's name and options; else one from the file SweetSpot reads
-            tpl = next((dict(f) for p in (data.get("presets") or {}).values() if not p.get("captured_at")
+            tpl = next((dict(f) for p in (data.get("presets") or {}).values() if _allowed(data, p) and not p.get("captured_at")
                         for f in p.get("files") or [] if f["key"] == k), None)
             v = mine.get(k, v)
             e = {**tpl, "value": v} if tpl else _tune_entry(data.get("capture"), k, v)

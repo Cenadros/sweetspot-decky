@@ -254,6 +254,49 @@ def nor_that_its_file_was_seen_in_use():
             eq([r["ok"], "ShadowQuality=Low" in f.read_text()], [True, True], f"{said} {name}: {r}")
 
 
+def lists(d, **said):
+    """One priority says what to write, with its menu; the other one, nothing."""
+    d["capture"].update(keys=KEYS)
+    d.update(presets={GOAL: {"tdp_w": 12}, "calidad": {"files": [entry(KEYS[0], "77", options={"77": "Low", "78": "Medium", "79": "High", "80": "Ultra"})]}}, **said)
+
+
+@test
+def nor_by_way_of_another():
+    """What a priority that can't be written says doesn't get to the file as the values of one that can."""
+    for user in (False, True):
+        for said in ({"checked": True}, {"checked": "no"}, {"checked": "menu", "adapter_verified": "true"}, {}):
+            for how in ("now", "queued"):
+                a = game(lambda d: lists(d, **said), user)
+                p = plugin()
+                run(p.apply_graphics(a, GOAL) if how == "now" else queued(p, a))
+                eq([f"ShadowQuality={n}" in B.file_of(a).read_text() for n in (77, 78, 79, 80)], [False] * 4, f"{said} {user} {how}")
+                eq(any(str(sc).count("78") for sc in m._scales(a, m._load_profile(a)["capture"], {KEYS[0]: "2"}, m._load_profile(a)).values()), False, f"{said}")
+    a = game(lambda d: lists(d, checked=True, adapter_verified=True))
+    eq([run(plugin().apply_graphics(a, GOAL))["ok"], "ShadowQuality=78" in B.file_of(a).read_text()], [True, True], "a checked one's is the game's scale, as ever")
+    # nor its file, by way of a learned setting
+    real = m._tune_get
+    try:
+        for ok in (False, True):
+            a = game(lambda d: (d["capture"].update(keys=[*KEYS, "Video/MotionBlurQuality"]), d.update(adapter_verified=ok, presets={
+                GOAL: {} if not ok else {"files": [entry(KEYS[0], "1")]}, "calidad": {"files": [entry("Video/MotionBlurQuality", "0", create=True) | {"file": "{user}/Docs/other.ini"}]}})), text=WORDS)
+            m._tune_get = lambda x, g, *k, **kw: {"gfx": {"Video/MotionBlurQuality": "0"}} if g == GOAL else {}
+            files = m._load_profile(a)["presets"][GOAL]["files"]
+            eq([{f["file"] for f in files if f["key"] == "Video/MotionBlurQuality"}], [{"{user}/Docs/other.ini"} if ok else {FILE}], f"checked {ok}")
+    finally:
+        m._tune_get = real
+
+
+@test
+def unreal_s_levels():
+    """A profile that says a level for each group, and no settings: they're worked out as Unreal's own keys."""
+    import watch_bench as W
+    words = {label: "Low" for label in m.engines._CURATED_GROUP}
+    a = W.bare({W.UE_FILE: W.unreal_text()})
+    (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "presets": {GOAL: {"settings": words, "engine_auto": "x", "tdp_w": 12}}}))
+    pr = panel(a)["profile"]["presets"][GOAL]
+    eq([pr["engine_auto"], run(plugin().apply_graphics(a, GOAL))["ok"], "sg.ShadowQuality=0" in m._expand(m._load_profile(a)["capture"]["file"], a).read_text()], [m.tr("engine.unrealCurated"), True, True])
+
+
 @test
 def what_let_it_be_written_has_to_be_there_still():
     """The capture is taken out as it waits for the game to close, and the profile says the very same values: they're the ones accepted, and nobody lets them be written any more."""
@@ -293,6 +336,8 @@ def what_else_is_worked_out_here():
     a, b = game(lambda d: d.update(adapter_verified=True)), game(lambda d: (d.update(adapter_verified=True), pr_of(d).update(marks)))
     one, two = (panel(x)["profile"]["presets"][GOAL] for x in (a, b))
     eq(two, one)
+    a = game(lambda d: (d.update(adapter_verified=True), pr_of(d)["files"][0].update(tuned_new=True)))
+    eq(any(r.get("tuned") for r in panel(a)["diffs"][GOAL]), False)
     # with it, a value changed after it was accepted wouldn't be told
     eq(m._proposal(m._load_profile(b), GOAL), m._proposal(m._load_profile(a), GOAL))
     for bad in ("x", 5, [1], None):

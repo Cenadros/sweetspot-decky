@@ -80,17 +80,21 @@ mod's tool) says nothing.
 
 ### What lets a priority be written (R)
 
-Optimize writes a priority's graphics with one of these, and a profile's own file is only believed for the first:
+Optimize writes a priority's graphics with one of these, and `captured_at` or `engine_auto` in a profile's file are none of them:
 
 | | Who says it |
 |---|---|
 | A checked profile | its `adapter_verified`, that has to be `true`: another word, or a number, isn't |
 | The player's capture | what's kept of it here (`captures/`), for that priority |
 | Values worked out from the game's own file | whoever works them out, each time the profile is loaded |
+| Unreal's levels | the same: with a profile that says a level for each quality group (`settings`) and no settings of its own, checked or not, those levels and its resolution are what's worked out. They're Unreal's own keys, of the file that's known |
 | A proposal of the research | the player's own profile, kept as the research leaves it: every setting is of the file it was asked about |
 
 - `captured_at`, `engine_auto` and the rest of what's worked out as a profile is loaded (what was learned, changed by the player or started from another priority) are taken out of the file's words first.
-- A profile nobody checked doesn't say either that its file was seen in use (`method`, `observed`): what was found here does. Without it, a template or a saved game isn't written.
+- What a priority that can't be written says isn't written by way of another: its option lists aren't taken as the game's scale (`_scales`, that `checked` opens), nor its entries as
+  the ones of a learned setting (`_apply_tune`).
+- A profile nobody checked doesn't say either that its file was seen in use (`method`, `observed`): what was found here does. Without it, a template or a saved game isn't written: a proposal made on a file that was
+  learned waits, after "Search again", for it to be learned again.
 - It's looked at again right before writing, with the copy made: a capture that's gone meanwhile leaves nothing written, and no copy.
 - A proposal written by hand in the player's own folder, just as the research would leave it, can't be told from one: it's theirs.
 
