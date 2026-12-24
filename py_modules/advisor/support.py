@@ -58,11 +58,17 @@ def _which(check: dict) -> list:
     return [check.get(k) for k in ("key", "also", "before", "base", "target", "limit")]
 
 
+def _sid(row) -> str | None:
+    """The name a session's row says, if it's one: a damaged row may have anything there."""
+    sid = _dict(_dict(row).get("id")).get("sid")
+    return sid if isinstance(sid, str) and sid else None
+
+
 def _name(row, w: dict) -> str | None:
     """The name of a session that may be noted: seen whole as far as it says itself, and of this console."""
     row = _dict(row)
     here = isinstance(row.get("id"), dict) and _asks(identity.whole, row) and _asks(identity.ours, row, _dict(w).get("mark")) and _device(row) == _dict(w).get("device")
-    return row["id"]["sid"] if here else None
+    return _sid(row) if here else None
 
 
 def _device(row: dict):
@@ -143,12 +149,12 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
     it goes by, no more nor fewer, they were played alike, and they do say what was decided. places: {key: [[file, key], ...]}, where each setting of a step that's being checked is written, with the second place that some have
     (Unreal's): without it nobody can tell that they're all that changed. It says nothing of the values: whether the one it goes back to is known is origin.py's to say."""
     notes, was, said, w, row = _dict(notes), _dict(was), _dict(said), _dict(w), _dict(row)
-    rows = [r for r in _list(rows) if isinstance(r, dict)]
+    rows = [r if isinstance(r, dict) else {} for r in _list(rows)]  # (one that isn't a session's keeps its place: it was something)
     proving = set(_asks(identity.proving, rows, default=()))
     named: dict = {}
     for n, r in enumerate(rows):
-        if isinstance(r.get("id"), dict) and isinstance(r["id"].get("sid"), str):
-            named.setdefault(r["id"]["sid"], []).append(n)
+        if (sid := _sid(r)):
+            named.setdefault(sid, []).append(n)
     out, taken, proof = [], set(), {}  # proof: {name: the row it's asked of}
 
     def state(note, what: str, x, own: bool = False) -> str:
@@ -192,12 +198,13 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
         for ago in used:
             fine = type(ago) is int and 0 <= ago < len(after)
             out.append({"what": "look", "ago": ago, "state": state(had[-1 - ago], "look", [which, after[-1 - ago]], ago == 0) if fine else INVALID})
-        step = _list(notes.get("step"))
+        step = [origin._o(n) for n in _list(notes.get("step"))]
         out += [{"what": "step", "ago": None, "state": state(n, "step", which)} for n in step]
         whole = look.get("event") == {"checked": "passed", "undo": "failed"}[kind] and look.get("after") == after and [look.get(k) for k in ("key", "also", "before", "base")] == [
             check.get("key"), _list(check.get("also")), check.get("before"), check.get("base")] and used == _last(after) and len(step) == 2 \
-            and _learned(check, after) == look.get("event") and bool(_asks(_the_step, check, _dict(was.get("gfx")), places, [proof.get(_dict(n).get("sid")) for n in step],
-                                                                             [proof.get(sid) for sid in [*(_dict(had[-1 - x]).get("sid") for x in used if x), _name(row, w)]]))
+            and _learned(check, after) == look.get("event") and bool(_asks(_the_step, check, _dict(was.get("gfx")), places, [proof.get(n["sid"]) if n else None for n in step],
+                                                                             [proof.get(sid) for sid in [*(_dict(had[-1 - x]).get("sid") for x in used if x), _name(row, w)]])) \
+            and not _between(step, proof, rows)
     elif kind in GOES_BY:
         anew = bool(was.get("build")) and bool(row) and _asks(evidence.version, row) not in (None, was["build"])
         votes = [] if anew else _list(was.get("votes"))
@@ -212,7 +219,7 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
         mine = _dict(used[0].get("vote")) if used else {}
         like = [0, *(n for n in range(1, len(votes) + 1) if mine.get("as") is not None and _dict(votes[-n]).get("as") == mine.get("as"))][:GOES_BY[kind]]
         whole = said.get("voted") is True and len(used) == GOES_BY[kind] and [v.get("ago") for v in used] == like and all(type(v.get("ago")) is int for v in used) \
-            and (kind != "settled" or all(_dict(v.get("vote")).get("kind") == "ok" for v in used)) and not _strays([v.get("vote") for v in used], had, proof, rows, row)
+            and (kind != "settled" or all(_dict(v.get("vote")).get("kind") == "ok" for v in used)) and not _strays([v.get("vote") for v in used], {n["sid"] for n in had if n} | {_sid(row)}, _first(proof, rows), rows)
     return {"credited": bool(whole and out and all(x["state"] == PROVED for x in out)), "together": bool(whole), "supports": out}
 
 
@@ -268,13 +275,40 @@ def _the_step(check: dict, gfx: dict, places: dict | None, before: list, after: 
     return set(other) <= set(left) and all(x["marks"].get(me) == v for me, v in left.items()) and bool(began) and all(me in other and a["marks"].get(me) == v for me, v in began.items())
 
 
-def _strays(used: list, had: list, proof: dict, rows: list, row: dict) -> bool:
-    """A version that doesn't note lets a session in, or takes votes out and lets others in, and the list may end up as it was, with the notes of others. If the history has a session that says the same
-    as one of the votes it goes by, since the first of those, and it isn't noted, it can't be told whose that vote is. One that says nothing to who learns doesn't count."""
-    known = {n["sid"] for n in had if n} | {_dict(row.get("id")).get("sid")}
-    first = min((n for n, r in enumerate(rows) if any(r is x for x in proof.values())), default=0)
-    may = lambda r: r.get("opt") and (_asks(evidence.graphics_ok, r) or (False,))[0] and _asks(learn.classify, r, r.get("target"), r.get("limit"), float("inf")) is not None  # noqa: E731  (the most watts there are isn't known: as if there were more)
-    return any(_dict(r.get("id")).get("sid") not in known and any(_fits(r, "vote", v) for v in used) and may(r) for r in rows[first:] if r != row)
+def _first(proof: dict, rows: list) -> int:
+    """Where in the history the first session of those is."""
+    return min((n for n, r in enumerate(rows) if any(r is x for x in proof.values())), default=0)
+
+
+def _strays(used: list, known: set, first: int, rows: list) -> bool:
+    """A version that doesn't note lets a session in, or takes votes out and lets others in, and the list may end up as it was, with the notes of others. If the history has a session that may be one of
+    the votes a decision goes by, from the first of those on, and it isn't noted, it can't be told whose that vote is."""
+    return any(_sid(r) not in known and any(_may_be(r, v) for v in used) for r in rows[first:])
+
+
+def _may_be(r: dict, vote) -> bool:
+    """Whether a session nobody noted may have cast a vote. A whole row says it: what it measured, how it was played, and whether it's one that something's learned from. Of a damaged one, what can't
+    be read isn't taken for another thing: only what can, if it says otherwise, tells that it isn't."""
+    vote, fps, number = _dict(vote), r.get("fps"), isinstance(r.get("fps"), (int, float)) and not isinstance(r.get("fps"), bool) and r["fps"] == r["fps"]
+    how = _asks(evidence.same_config, r, default=_BROKEN)
+    broken = "fps" not in r or not number and fps is not None or "id" in r and (_sid(r) is None or "ctx0" not in r) or how is _BROKEN or any(k in r and not isinstance(r[k], dict) for k in ("ctx0", "ctx1"))
+    if number and fps != vote.get("fps") or how not in (None, _BROKEN) and identity._text_of(how) != identity._text_of(vote.get("as")):
+        return False
+    if broken:
+        return True
+    if not number or how is None or not r.get("opt") or not (_asks(evidence.graphics_ok, r) or (False,))[0]:
+        return False
+    return _asks(learn.classify, r, r.get("target"), r.get("limit"), float("inf"), default=_BROKEN) is not None  # (the most watts there are isn't known: as if there were more)
+
+
+_BROKEN = object()  # nobody can look at it
+
+
+def _between(step: list, proof: dict, rows: list) -> bool:
+    """The same of the first vote a step came from, once it's gone: between that session and the one that decided the step."""
+    at = sorted(next((n for n, r in enumerate(rows) if r is proof.get(s["sid"])), 0) for s in step if s)
+    first = rows[at[0]] if at else {}
+    return bool(at) and _strays([{"fps": first.get("fps"), "as": _asks(evidence.same_config, first)}], {s["sid"] for s in step if s}, at[0], rows[:at[-1] + 1])
 
 
 def bare(x):

@@ -407,6 +407,99 @@ def a_vote_nobody_noted_in_a_full_list():
 
 
 @test
+def a_damaged_row_in_between():
+    """It can't be told whose it is. If it may be the very vote, by what can still be read of it, nobody knows whose that vote is; if it says another thing, it's nothing to do with it."""
+    a = Life()
+    a.votes(first := session())
+    notes, was = saved(a.notes), saved(a.entry)
+    last = session()
+    a.votes(last, "gfx")
+    said = a.said[-1]
+    ask = lambda *between, before=(): P.judged(notes, was, said, ME, last, [*before, first, *between, last], PLACES)  # noqa: E731
+    eq(ask()["credited"], True)
+    names = ([], {}, [1], {"a": 1}, None, 3, 1.5, True, "", float("nan"))
+    for sid in names:
+        same, other, limit = (session(**k) for k in ({}, {"fps": 47}, {"limit": 17}))
+        for r in (same, other, limit):
+            r["id"]["sid"] = copy.deepcopy(sid)
+        j = ask(same)
+        eq([j["credited"], j["together"], set(states(j))], [False, False, {"proved"}], f"{sid!r}: it may be that one")
+        eq([ask(other)["credited"], ask(limit)["credited"], ask(other, limit)["credited"]], [True] * 3, f"{sid!r}: and these aren't")
+        eq(ask(before=(same,))["credited"], True, f"{sid!r}: nor one from before the first it goes by")
+    for id_ in names[:-1]:
+        same, other = session(), session(fps=47)
+        same["id"], other["id"] = copy.deepcopy(id_), copy.deepcopy(id_)
+        eq([ask(same)["credited"], ask(other)["credited"]], [False, True], f"id {id_!r}")
+    # what can't be read of it isn't taken for another thing
+    for name, spoil in {"no context": lambda r: r.pop("ctx0"), "a broken one": lambda r: r.update(ctx0="x"), "at its end": lambda r: r.update(ctx1=[1]), "no figures": lambda r: r.pop("fps"), "a word for them": lambda r: r.update(fps="48"), "a list": lambda r: r.update(fps=[]),
+                        "broken inside": lambda r: r["ctx0"].update(gfx="x"), "nothing said of being learned from": lambda r: r.pop("opt")}.items():
+        r = session()
+        r["id"]["sid"] = []
+        spoil(r)
+        eq(ask(r)["credited"], False, name)
+        if name != "nothing said of being learned from":  # (with a name nobody noted: that one says by itself that nothing was learned from it)
+            r = session(doubt="unseen")
+            spoil(r)
+            eq(ask(r)["credited"], False, f"{name}, with its name")
+    r = session(doubt="unseen")
+    r["gpu"], r["perf"] = "x", None
+    eq(ask(r)["credited"], False, "nor what nobody can say whether it was a vote")
+    for junk in (None, 3, "x", [], [1], {}, True):
+        eq([ask(junk)["credited"], ask(before=(junk,))["credited"]], [False, True], f"{junk!r} in a session's place")
+    # whole ones that aren't noted go by the same rule as ever
+    eq([ask(session(doubt="unseen"))["credited"], ask(session(fps=47, doubt="unseen"))["credited"]], [False, True])
+
+
+@test
+def a_step_from_a_vote_nobody_knows():
+    """What wasn't credited as it was decided isn't as it's checked either: whose the step's first vote was still can't be told."""
+    for extra, credited in ((None, True), ({}, False), ({"fps": 47}, True), ({"sid": []}, False), ({"sid": [], "fps": 47}, True), ({"limit": 17}, True)):
+        a = Life()
+        a.votes(session())
+        if extra is not None:
+            r = session(**{k: v for k, v in extra.items() if k != "sid"}, doubt="unseen")
+            if "sid" in extra:
+                r["id"]["sid"] = extra["sid"]
+            a.rows.append(r)
+        eq(a.votes(session(), "gfx", check=True)["credited"], credited, str(extra))
+        a.rows.append(session())  # (the step wasn't put in yet: it's no vote of its)
+        a.looks(session(48, gfx="2"))
+        eq(a.looks(session(48, gfx="2"), "failed")["credited"], credited, f"{extra} as it ends")
+
+
+@test
+def names_that_arent():
+    """The session that decides, and whose the step is, with something else in the place of a name: nobody's, and nothing breaks."""
+    for sid in ([], {}, [1], {"a": 1}, None, 3, True, ""):
+        a = Life()
+        a.votes(session())
+        r = session()
+        r["id"]["sid"] = copy.deepcopy(sid)
+        j = a.votes(r, "gfx", check=True)
+        eq([j["credited"], states(j), a.sids("step")], [False, ["unproven", "proved"], [None, of(a.rows[0])[0]]], repr(sid))
+        a.looks(session(48, gfx="2"))
+        eq(a.looks(session(48, gfx="2"), "failed")["credited"], False, repr(sid))
+        # in the notes, and as the check ends
+        for what in ("step", "after"):
+            b = Life()
+            b.votes(session())
+            b.votes(session(), "gfx", check=True)
+            b.looks(session(48, gfx="2"))
+            b.notes[what][0] = {**b.notes[what][0], "sid": copy.deepcopy(sid)}
+            j = b.looks(session(48, gfx="2"), "failed")
+            eq([j["credited"], states(j).count("missing")], [False, 1], f"{what} {sid!r}")
+        b = Life()
+        b.votes(session())
+        b.votes(session(), "gfx", check=True)
+        b.looks(session(48, gfx="2"))
+        end = session(48, gfx="2")
+        end["id"]["sid"] = copy.deepcopy(sid)
+        eq(b.looks(end, "failed")["credited"], False, repr(sid))
+        n = {"votes": [{"sid": copy.deepcopy(sid), "of": "x"}]}
+        eq(P.counted(n, was := {"votes": [vote(session())]}, was, {**NOTHING}, ME, session()), {"votes": [None]}, repr(sid))
+
+
+@test
 def under_way_already():
     """A check that was there before anybody noted: it's never known where it comes from."""
     ck = {"key": "A/b", "also": [], "before": "3", "base": 48.0, "target": 60, "limit": 15, "after": []}
@@ -709,6 +802,40 @@ def damaged_things_break_nothing():
             assert set(j) == {"credited", "together", "supports"} and j["credited"] in (True, False)
         P.bare([n, was, said])
     eq(fine, 0, "none of those was a decision")
+
+
+@test
+def one_row_damaged_at_a_time():
+    """All the rest as it should be, and anything at all in one place of one row: it never breaks."""
+    rnd, junk = random.Random(5), [None, 0, -1, "", "x", [], {}, [1], {"a": 1}, True, float("nan"), 10 ** 400]
+
+    def paths(x, at=()):
+        yield at
+        for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
+            yield from paths(v, (*at, k))
+    a = Life()
+    a.votes(session())
+    a.votes(session(), "gfx", check=True)
+    a.looks(session(48, gfx="2"))
+    b = Life()
+    b.votes(session())
+    for life, end in ((a, lambda r: a.looks(r, "failed")), (b, lambda r: b.votes(r, "gfx"))):
+        notes, was, last = saved(life.notes), saved(life.entry), session(48, gfx="2" if life is a else "3")
+        assert end(last)["credited"]
+        rows = [*life.rows[:-1], session(47), last]
+        for n, r in enumerate(rows):
+            for at in list(paths(r)):
+                for v in rnd.sample(junk, 4):
+                    bad = copy.deepcopy(rows)
+                    if not at:
+                        bad[n] = v
+                    else:
+                        x = bad[n]
+                        for k in at[:-1]:
+                            x = x[k]
+                        x[at[-1]] = copy.deepcopy(v)
+                    j = P.judged(notes, was, life.said[-1], ME, last if n < len(rows) - 1 else bad[n], bad, PLACES)
+                    assert at or life is a and n == len(rows) - 2 or not j["credited"], (n, at, v)  # (after the step was decided, what's in between isn't one of its votes)
 
 
 @test
