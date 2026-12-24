@@ -1317,8 +1317,9 @@ def _stored_research(appid: int) -> dict | None:
 
 def _ai_keys(stored: dict | None) -> dict:
     """{preset: setting keys whose value the AI proposed}, for the table's "AI" mark (design 24)."""
-    return {k: {f.get("key") for f in (pr.get("files") or [])}
-            for k, pr in ((stored or {}).get("presets") or {}).items()}
+    presets = (stored or {}).get("presets")
+    return {k: {f["key"] for f in pr["files"] if isinstance(f, dict) and isinstance(f.get("key"), str)}
+            for k, pr in (presets.items() if isinstance(presets, dict) else ()) if isinstance(pr, dict) and isinstance(pr.get("files"), list)}
 
 
 def _knows(fmt) -> bool:
@@ -1330,15 +1331,20 @@ def _can_read(spec) -> bool:
     return isinstance(spec, dict) and isinstance(spec.get("file"), str) and bool(spec["file"]) and _knows(spec.get("format"))
 
 
+def _says_keys(spec: dict) -> bool:
+    return isinstance(spec.get("keys"), list) and all(isinstance(k, str) for k in spec["keys"])
+
+
 def _whole_spec(spec: dict) -> dict:
     """With the list of its settings, though it's empty: without it the file can still be read, and what a priority writes of it is said by each one."""
     keys = spec.get("keys")
-    return spec if isinstance(keys, list) and all(isinstance(k, str) for k in keys) else {**spec, "keys": [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []}
+    return spec if _says_keys(spec) else {**spec, "keys": [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []}
 
 
 def _can_write(f) -> bool:
     """One of a priority's settings, whole and in a format this version knows."""
-    return isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k] for k in ("file", "key")) and _knows(f.get("format")) and "value" in f
+    return isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k] for k in ("file", "key")) and _knows(f.get("format")) and "value" in f \
+        and isinstance(f.get("options") or {}, dict) and all(f.get(k) is None or isinstance(f[k], str) for k in ("label", "setting"))
 
 
 def _is_that_file(appid: int, one: str, other: str) -> bool:
@@ -1405,7 +1411,7 @@ def _read_profile_file(appid: int):
                 data["_source"] = "usuario" if d == USER_PROFILES_DIR else "incluido"
                 data["appid"] = int(appid)  # one profile may serve several shortcuts: each answers as itself
                 return _only_what_it_can(data)
-            except (OSError, json.JSONDecodeError) as e:
+            except (OSError, ValueError) as e:
                 decky.logger.error(f"Invalid profile {f}: {e}")
     return None
 
@@ -1415,7 +1421,7 @@ def _load_captures(appid: int) -> dict:
     f = CAPTURES_DIR / f"{appid}.json"
     try:
         d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):  # (not JSON, or not even text)
         return {}
     return d if isinstance(d, dict) else {}
 
@@ -1437,7 +1443,7 @@ def _found(appid: int):
     f = DISCOVERED_DIR / f"{appid}.json"
     try:
         return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):  # (not JSON, or not even text)
         return None
 
 
@@ -1450,13 +1456,13 @@ def _found_file(appid: int) -> str | None:
 def _load_discovered(appid: int):
     """What was found by searching. None: nothing, or something this version can't read (_found_unread)."""
     d = _found(appid)
-    return _whole_spec(d) if _can_read(d) else None
+    return d if _can_read(d) and _says_keys(d) else None
 
 
 def _found_unread(appid: int) -> bool:
     """A file was found, by another version, and this one can't read it: it's kept as it is, and none is looked for in its place."""
-    d = _found(appid)
-    return bool(d) and not _can_read(d)
+    d = _found(appid)  # (a search always says which settings it found: without them it isn't one of this version's)
+    return bool(d) and not (_can_read(d) and _says_keys(d))
 
 
 def _save_discovered(appid: int, cand: dict, method: str) -> dict:
@@ -1685,7 +1691,7 @@ def _load_profile(appid: int):
     if disc and not data.get("capture") and not (data.get("unsupported") or {}).get("file"):
         data["capture"] = disc
     spec = data.get("capture")
-    if engines.is_unreal(spec):
+    if engines.is_unreal(spec) and spec["keys"]:  # (without them nobody says which section is the game's)
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
             sec = engines.unreal_settings_section(spec["keys"])
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
@@ -1718,7 +1724,7 @@ def _load_profile(appid: int):
                 pr["resolution"] = "{}x{}".format(*device.detect()["res_native"])
             pr.setdefault("tdp_w", device.detect()["tdp_defaults"][preset])
             _unreal_optimal(appid, spec, data, pr, preset)
-    elif spec and spec.get("format") in GETTERS:
+    elif spec and spec["keys"] and spec.get("format") in GETTERS:
         try:
             base = _baseline(appid, spec)
         except Exception as e:
@@ -5280,17 +5286,15 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
     else:
         if (no := profile.get("unsupported") or {}).get("file"):
             gf["file_exists"] = _expand(no["where"], appid).exists() if no.get("where") else None
-        gf["gave_up"] = _probe(appid, "gave_up", profile, lambda: _gfx_gave_up(appid, profile))
+        gf["gave_up"] = bool(no.get("file")) or _probe(appid, "gave_up", profile, lambda: _gfx_gave_up(appid, profile))
 
         def binary():
-            if (profile.get("unsupported") or {}).get("file"):
-                return True
             try:
                 files = _known_locations(appid)["files"]
                 return bool(files) and all(f["format"] == "binario" for f in files)
             except Exception:
                 return None
-        gf["binary"] = _probe(appid, "binary", profile, binary)
+        gf["binary"] = bool(no.get("file")) or _probe(appid, "binary", profile, binary)
     g_cap = capabilities.graphics(gf)
 
     # Power: the panel's observation when it has one; otherwise what the backend alone can tell
@@ -8734,8 +8738,8 @@ class Plugin:
         rows = await asyncio.to_thread(_compare_applied, appid, rec)
         if gone and await gone():
             return False
-        if not rows and len(_known_changes(rec)) < len(rec.get("changes") or []):
-            return False  # nothing of it can be read back: that isn't a change, nor a check
+        if len(_known_changes(rec)) < len(rec.get("changes") or []):
+            return False  # part of it can't be read back: neither changed nor as it was left can be said of the whole
         known = rec.get("known") or {}
         # Differences already reported (same value as last time) are not reported again
         new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]

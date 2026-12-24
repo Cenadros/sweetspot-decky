@@ -310,7 +310,8 @@ def found_by_another_version_and_a_priority_unknown():
     f.parent.mkdir(parents=True)
     f.write_text("[ScalabilityGroups]\n" + "".join(f"sg.{g}=3\n" for g in m.engines.UE_GROUP_LABEL))
     d = m.DISCOVERED_DIR / f"{a}.json"
-    for what in ({"file": "{user}/Docs/a.ini", "format": "not_supported", "keys": []}, ["a list"], "a word", {"file": 5, "format": "ini"}):
+    for what in ({"file": "{user}/Docs/a.ini", "format": "not_supported", "keys": []}, ["a list"], "a word", {"file": 5, "format": "ini"}, {"file": "{user}/Docs/a.ini", "format": "ini", "keys": {"Video": ["ShadowQuality"]}, "method": "auto", "rev": 99},
+                 {"file": "{user}/Docs/a.ini", "format": "ini", "method": "auto", "rev": 99}):
         d.write_text(json.dumps(what))
         kept = d.read_bytes()
         was = change(a, lambda x: (x.pop("capture"), x["presets"][GOAL]["files"][0].update(format="other")))
@@ -337,6 +338,47 @@ def with_no_list_of_its_settings():
         eq([r["fps"], r["ctx0"]["gfx"]["state"], r["ctx0"]["whole"]["why"]], [60, "confirmed", None], name)
         assert run(p.apply_graphics(a, LOW))["ok"], name
         eq([m._get_ini(B.file_of(a).read_text(), S), ERRORS], ["0", []], name)
+
+
+@test
+def an_unreal_game_with_no_list_of_its_settings():
+    """Which section is the game's is told by that list: without it nothing is worked out for its priorities, and nothing is written in another section. What a priority says is."""
+    a, p = game(), plugin()
+    f = B.file_of(a).parent.parent / UE
+    f.parent.mkdir(parents=True)
+    f.write_text("[/Script/Made.MadeSettings]\nResolutionSizeX=1920\nResolutionSizeY=1080\n[ScalabilityGroups]\nsg.ShadowQuality=3\n")
+    text, spec = f.read_bytes(), {"file": "{user}/" + UE, "format": "ini", "engine": "Unreal Engine"}
+    mine = {"file": spec["file"], "format": "ini", "key": "ScalabilityGroups/sg.ShadowQuality", "value": "1", "label": "x"}
+    change(a, lambda d: d.update(capture=spec, presets={LOW: {"files": [mine], "tdp_w": 9}}))
+    ERRORS.clear()
+    g = seen(a)
+    eq([[k for k, v in g["profile"]["presets"].items() if v.get("files")], run(p.apply_graphics(a, GOAL))["ok"], f.read_bytes()], [[LOW], False, text])
+    run(play(p, a))
+    assert run(p.apply_graphics(a, LOW))["ok"]
+    eq([f.read_text(), ERRORS], [text.decode().replace("ShadowQuality=3", "ShadowQuality=1"), []])
+
+
+@test
+def not_even_text():
+    """Files that aren't text at all, and an AI proposal of any shape: nothing breaks, and they're kept."""
+    a, p = game(), plugin()
+    m.CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+    for f in (m.CAPTURES_DIR / f"{a}.json", m.DISCOVERED_DIR / f"{a}.json"):
+        f.write_bytes(b"\xff\xfe\x00")
+        ERRORS.clear()
+        seen(a)
+        run(play(p, a))
+        eq([f.read_bytes(), rows(a)[-1]["fps"], ERRORS], [b"\xff\xfe\x00", 60, []], f.parent.name)
+        f.unlink()
+    f = m.USER_PROFILES_DIR / f"{a}.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    for presets in ({GOAL: "x"}, {GOAL: {"files": ["x"]}}, {GOAL: {"files": 5}}, ["x"], {GOAL: {"files": [{**entry(S, "1"), "options": ["a"]}]}}, {GOAL: {"files": [{**entry(S, "1"), "label": 7}]}}):
+        f.write_text(json.dumps({"appid": a, "research": {"at": "x"}, "presets": presets, "capture": json.loads(profile_of(a).read_text())["capture"]}))
+        ERRORS.clear()
+        seen(a)
+        run(play(p, a))
+        eq([rows(a)[-1]["fps"], run(p.apply_graphics(a, GOAL))["ok"], ERRORS], [60, False, []], str(presets))
+    f.unlink()
 
 
 @test
@@ -408,7 +450,7 @@ def what_another_version_wrote_isnt_told_as_changed():
         finally:
             m.decky.emit = emit
         said = [json.loads(d) for k, d in told if k == "status"]
-        eq([[x["total"], x["kept"], x["n_outside"], x["by"]] for x in said], [[1, 1, 0, "ok"]] if some else [], str(some))
+        eq([said, m._get_last(a).get("verified")], [[], None], f"{some}: nor to be as it was left, with only part of it looked at")
         eq([json.loads(f.read_text())["changes"], ERRORS], [rec["changes"], []])
     f.write_text("[1]")
     run(play(p, a))
@@ -470,6 +512,12 @@ def what_another_version_found():
     f.write_text(json.dumps({**found, "format": "not_supported"}))
     run(p.forget_detection(a))
     assert "unsupported" not in (m._load_profile(a) or {})
+    B.file_of(a).unlink()
+    d = {**found, "format": "not_supported"}
+    f.write_text(json.dumps(d))
+    eq(run(p.get_game(a))["eval"]["caps"]["graphics"]["reason"], "binary")
+    run(p.forget_detection(a))
+    assert run(p.get_game(a))["eval"]["caps"]["graphics"]["reason"] != "binary", "said at once, and not when an earlier look runs out"
 
 
 @test
