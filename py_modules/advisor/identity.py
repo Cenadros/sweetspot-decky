@@ -110,6 +110,11 @@ def sealed(mark: str, sid: str) -> str:
     return hashlib.sha256(json.dumps(["install", mark, sid]).encode()).hexdigest()[:16]
 
 
+def signed(mark: str, what: str, data) -> str:
+    """The same seal for something that isn't a session: an answer, what's known of a setting, a vote. what: which kind it is, so that one's is never another's."""
+    return sealed(mark, f"{what}:{_text_of(data)}")
+
+
 def ours(rec: dict, mark: str | None) -> bool:
     """Whether a session can be taken as played on this console, as far as telling it apart goes. A known console says which it is, and its context is
     compared as ever; "generic" is the name of all the others: only with this installation's seal. One from before there was any, brought from another, or

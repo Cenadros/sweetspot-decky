@@ -102,7 +102,7 @@ def offer(id_: str, exp: dict, reference: dict, prints: list, whole: dict | None
     return x if read(x) else None  # (what couldn't be read back would hold learning for nothing)
 
 
-def _own(x: dict, mark: str | None) -> bool:
+def own(x: dict, mark: str | None) -> bool:
     """It's this installation's, by its own seal and by that of each session it goes by (identity.foreign)."""
     if x["context"][FIELDS.index("device")] == identity.UNKNOWN and not (identity.is_mark(mark) and x.get("of") == identity.sealed(mark, x["seal"])):
         return False
@@ -113,7 +113,12 @@ def resume(d, mark: str | None = None) -> dict | None:
     """What was noted, to go on with it: read(), and that it's this installation's. mark: its own. Another's (its data was brought here, or the mark is another since) isn't
     gone on with, nor is anything concluded from it: if its change was applied, only the way back is left, as with a damaged one; if not, nothing. With no mark to tell by it's the same, for now: what's noted isn't to be written over then."""
     x = read(d)
-    return x if x is None or _own(x, mark) else _try(_way_back, x)
+    return x if x is None or own(x, mark) else _try(_way_back, x)
+
+
+def left_of(x: dict) -> dict | None:
+    """What's left of one that isn't gone on with here: only the way back, if its change was applied."""
+    return _try(_way_back, x)
 
 
 def holds_learning(x: dict | None) -> bool:
@@ -171,7 +176,7 @@ def applied(x: dict, now: float, mark: str | None = None) -> dict:
     if y["state"] == "ended":
         return {**y, "end": {**y["end"], "applied": True}}
     y = _new(y, state="applied")
-    return _settle(y) if _own(y, mark) else _way_back(y) or y
+    return _settle(y) if own(y, mark) else _way_back(y) or y
 
 
 def _settle(x: dict) -> dict:
@@ -212,7 +217,7 @@ def session(x: dict, rec: dict, now: float, here: bool | None = None, since: boo
     x = tick(x, now)
     if x["state"] not in OPEN:
         return x
-    if not _own(x, mark):
+    if not own(x, mark):
         return resume(x, mark) if identity.is_mark(mark) else x  # (with no mark to tell by, nothing moves)
     x, foreign = _new(x), identity.foreign(rec, mark)
     side = 1 if x["state"] == "applied" else 0
@@ -306,13 +311,13 @@ def outcome(x: dict, values: dict | None = None) -> dict:
     return out
 
 
-def remember(notes: dict, x: dict) -> dict:
+def remember(notes: dict, x: dict, mark: str | None = None) -> dict:
     """What's known of each setting, with this one's conclusion if it's strong. A hint goes nowhere near it: it doesn't put a candidate
-    before another, nor takes one for seen."""
+    before another, nor takes one for seen. mark: this installation's: another's test teaches nothing here, and on a console nobody knows what's learned is kept as its own (gains.key_of)."""
     end = x.get("end") or {}
-    if not end.get("result"):
+    if not end.get("result") or not own(x, mark):
         return copy.deepcopy(notes or {})
-    return gains.conclude(notes, x["exp"], {**end["result"], "ids": [[gains.id_of(r) for r in s] for s in x["sides"]], "sessions": [len(s) for s in x["sides"]]}, x["context"])
+    return gains.conclude(notes, x["exp"], {**end["result"], "ids": [[gains.id_of(r) for r in s] for s in x["sides"]], "sessions": [len(s) for s in x["sides"]]}, x["context"], mark)
 
 
 def _time(v) -> bool:
@@ -387,7 +392,7 @@ def _way_back(d: dict) -> dict | None:
         return None
     keys, was = d["exp"]["keys"], d.get("edited")
     known = _all(was, str) and set(was) <= set(keys) and (was or d["state"] == "applied" or end.get("why") in ENDS and end["why"] != "edited")  # (if it can't be told what was edited, all of it may have been)
-    y = {**{k: d[k] for k in (*FIXED, "seal")}, "state": "ended", "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": 0,
+    y = {**{k: d[k] for k in (*FIXED, "seal")}, **({"of": d["of"]} if isinstance(d.get("of"), str) else {}), "state": "ended", "sides": [[], []], "before": [], "known": [], "thrown": [], "place": None, "paused": None, "gone": 0, "seen": 0,
          "edited": sorted(set(was if known else keys)), "end": {"why": "damaged", "applied": True, "result": None, "hint": None}}
     return copy.deepcopy(y) if _shaped(y) and _one_change(y) and _where_it_is(y) else None
 

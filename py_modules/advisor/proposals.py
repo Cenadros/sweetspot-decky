@@ -31,38 +31,61 @@ def place(cfg: list | None) -> list | None:
     return [gains._goal(v) if n == 1 else v for n, v in enumerate(cfg) if n not in (evidence.PLUG, evidence.WATTS, evidence.WATTS + 2, evidence.WATTS + 3)]
 
 
+DEVICE = 6  # where place() says the console
+
+
+def _unknown(e: dict) -> bool:
+    return len(e["place"]) > DEVICE and e["place"][DEVICE] == identity.UNKNOWN
+
+
+def _sign(e: dict, mark: str) -> str:
+    return identity.signed(mark, "log", {k: v for k, v in e.items() if k != "of"})
+
+
+def own(e: dict, mark: str | None) -> bool:
+    """An answer given on this installation, as far as telling it goes: on a console nobody knows, only with its signature. One from before there was any,
+    another's, or with the mark lost is kept, and says nothing."""
+    return not _unknown(e) or identity.is_mark(mark) and e.get("of") == _sign(e, mark)
+
+
 def _entry(e) -> dict | None:
-    """An answer that can be gone by. Anything else is dropped, by itself."""
+    """An answer that makes sense. Anything else is dropped, by itself."""
     try:
         ok = e["how"] in HOW and e["kind"] in ("gfx", "power") and isinstance(e["key"], str) and e["dir"] in ("up", "down") and isinstance(e["place"], list) \
             and e["said"] in (*SHORT, ROOM, None) and isinstance(e["at"], list) and len(e["at"]) == 2 and isinstance(e["at"][0], list)
-        return json.loads(json.dumps({k: e[k] for k in ("how", "kind", "key", "from", "to", "dir", "place", "said", "at")})) if ok else None
+        out = json.loads(json.dumps({k: e[k] for k in ("how", "kind", "key", "from", "to", "dir", "place", "said", "at")})) if ok else None
+        return {**out, "of": e["of"]} if out and _unknown(out) and isinstance(e.get("of"), str) else out
     except (KeyError, TypeError, ValueError):
         return None
 
 
-def read(log) -> list:
-    """The answers noted, as they can be gone by: each one that's damaged is left out alone, and none is there twice."""
+def read(log, mark: str | None = None) -> list:
+    """The answers noted, whoever's: each one that's damaged is left out alone, and none is there twice. The last MOST that can be gone by (own), and as many of
+    the rest: neither takes the others' place. With no mark to tell them apart, on a console nobody knows none is let go."""
     out = []
     for e in log if isinstance(log, list) else []:
         e = _entry(e)
         if e and e not in out:
             out.append(e)
-    return out[-MOST:]
+    mine, rest = [e for e in out if own(e, mark)][-MOST:], [e for e in out if not own(e, mark)]
+    rest = rest[-MOST:] if identity.is_mark(mark) else rest
+    return [e for e in out if e in mine or e in rest]
 
 
-def _note(p: dict, how: str) -> dict:
-    return {"how": how, "kind": p["kind"], "key": p["key"], "from": p["from"], "to": p["to"], "dir": p["dir"], "place": p["place"], "said": p["said"], "at": p["at"]}
+def _note(p: dict, how: str, mark: str | None) -> dict:
+    e = {"how": how, "kind": p["kind"], "key": p["key"], "from": p["from"], "to": p["to"], "dir": p["dir"], "place": p["place"], "said": p["said"], "at": p["at"]}
+    return {**e, "of": _sign(e, mark)} if _unknown(e) and identity.is_mark(mark) else e
 
 
-def answer(log, p: dict, how: str) -> dict:
+def answer(log, p: dict, how: str, mark: str | None = None) -> dict:
     """What the player did with a proposal → {"log": the new one, "recommend": what becomes the priority's own from then on, or None}.
     how: "refused"; "applied", without comparing it; "tested", they start the test; "ended", the test is over without its change kept;
-    "kept", a confirmed gain. Only applying it or keeping it changes what's recommended: neither offering it, nor starting its test."""
+    "kept", a confirmed gain. Only applying it or keeping it changes what's recommended: neither offering it, nor starting its test.
+    mark: this installation's: on a console nobody knows the answer is signed with it (own). Without it, it's noted all the same, and won't be gone by."""
     if how not in ("refused", "applied", "tested", "ended", "kept"):
         raise ValueError(how)
     new = {"refused": "refused", "applied": "applied", "kept": "applied", "ended": "ended"}.get(how)
-    return {"log": read([*read(log), _note(p, new)]) if new else read(log), "recommend": dict(p["moves"]) if how in ("applied", "kept") else None}
+    return {"log": read([*(log if isinstance(log, list) else []), _note(p, new, mark)], mark) if new else read(log, mark), "recommend": dict(p["moves"]) if how in ("applied", "kept") else None}
 
 
 class _Seen:
@@ -131,8 +154,9 @@ class _Choice:
         self.apart, self.asking = apart, False
         self.seen, self.game, self.notes, self.asked = seen, game, notes or {}, asked
         self.values, self.locked = game["values"], {*(game.get("fixed") or ()), *(game.get("hidden") or ())}
-        self.limit, self.limits = (game.get("power") or {}).get("limit"), game.get("limits") or {}
-        self.log = [e for e in log if e["place"] == seen.where]
+        self.limit = (game.get("power") or {}).get("limit")
+        self.limits = game.get("limits") or {}
+        self.log = [e for e in log if e["place"] == seen.where and own(e, game.get("mark"))]
         self.at = [list(dict.fromkeys([now[evidence.WATTS + 2], *self.prints_of(self.values)])) if now else [], now[evidence.WATTS] if now else self.limit]  # (as the sessions say it, whoever sets it)
         self.left = {json.dumps([x, e["at"][1]]) for e in self.log if e["how"] == "applied" for x in e["at"][0]} | seen.been
         self.said, self.none, self.kinds, self.energy = _said(seen.alike, self.limits.get("max_w"))
@@ -245,7 +269,7 @@ class _Choice:
             return None
         rows = [r for r in self.game["rows"] if r["key"] not in but and (only is None or r["key"] == only)]
         for _ in range(len(rows)):
-            e = gains.propose(rows, self.values, {} if only else self.notes, self.ctx, dir=dir_, fixed=self.locked, limit=self.limit)
+            e = gains.propose(rows, self.values, {} if only else self.notes, self.ctx, dir=dir_, fixed=self.locked, limit=self.limit, mark=self.game.get("mark"))
             if not e:
                 return None
             p = self.make("test", "gfx", e["key"], e["from"], e["to"], {k: e["to"] for k in e["keys"]}, dir_, exp=e)
@@ -342,7 +366,7 @@ def _sound(notes, seen: _Seen, game: dict) -> dict:
         return {}
     try:
         for dir_ in ("up", "down"):
-            gains.propose(game["rows"], game["values"], notes, ctx, dir=dir_)
+            gains.propose(game["rows"], game["values"], notes, ctx, dir=dir_, mark=game.get("mark"))
         return notes
     except (KeyError, TypeError, AttributeError, ValueError, IndexError):
         return {}
@@ -400,7 +424,7 @@ OUT = {"proposal": None, "why": "game_unknown", "said": None, "target": None, "n
 def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: dict | None = None, searching: bool = False, asked: dict | None = None) -> dict:
     """The one proposal there'd be now. rows: one game's sessions, oldest first. game: {"goal", "values": {key: value} in the file, "rows":
     gains.propose()'s, "fixed": what the player set, "hidden", "whole", "files", "mark" (experiment.offer's), "limits": learn.decide()'s min_w, max_w,
-    step_w, fps_lower, floor, last_raised, last_lowered, undo_first, "power": powersearch.search()'s now, "steps": the limits the console takes,
+    step_w, fps_lower, and what's been learned (watching.LEARNED, with sign_learned's "of"), "power": powersearch.search()'s now, "steps": the limits the console takes,
     "context": how it'd be played now (evidence.same_config), or None, "pending": what else Optimize would write, "print": how
     a session would name the graphics in the file now (prints.now), if it isn't gains.fingerprint, and then "prints": {gains.fingerprint of
     the values there'd be: [the prints they may go by]} (prints.steps): one that isn't there isn't offered}. notes: gains.conclude()'s.
@@ -414,7 +438,7 @@ def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: di
     x = experiment.resume(test, game.get("mark") if isinstance(game, dict) else None) if test else None
     if _known(game):
         try:
-            return _choose([r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else [], game, read(log), notes, x, searching, asked)
+            return _choose([r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else [], game, read(log, game.get("mark")), notes, x, searching, asked)
         except (KeyError, TypeError, AttributeError, ValueError, IndexError):
             pass  # something inside it isn't what it should be
     # nothing can be proposed without knowing how the game is; what's going on can be stopped all the same
@@ -424,6 +448,7 @@ def choose(rows: list, game: dict, log=None, notes: dict | None = None, test: di
 def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching: bool, asked) -> dict:
     out, open_ = json.loads(json.dumps(OUT)), experiment.holds_learning(x)
     now = game.get("context") if place(game.get("context")) else None
+    game = watching.learned(game, place(now)[DEVICE] if now else None)
     apart = _apart(now, game)
     now = None if apart else now
     mine = _theirs(x, game)
@@ -440,7 +465,8 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
         out["notices"].append({"kind": "short", "cause": c.said if c.said in SHORT else None})
     if x and x["state"] == "ended":
         out["undecided"] = experiment.outcome(x, game["values"])["offers"]
-        if out["undecided"] or x["edited"] and asked is None:  # (undone by the player: it isn't offered again right away, unless they ask)
+        # (undone by the player: it isn't offered again right away, unless they ask. Undone on another console, that says nothing here)
+        if out["undecided"] or x["edited"] and asked is None and experiment.own(x, game.get("mark")):
             c.locked |= set(x["exp"]["keys"])  # its own card is where that's decided: nothing else moves it meanwhile
     if not open_ and not searching:
         out["proposal"], out["why"] = c.pick()

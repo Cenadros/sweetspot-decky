@@ -418,6 +418,58 @@ def nobody_calls_it_and_it_reads_nothing():
     eq(rows, before)
 
 
+def unknown(rows, mark):
+    """On a console nobody knows, of the installation that has that mark (None: from before there was any)."""
+    rows = saved(rows)
+    for r in rows:
+        r["id"] = {**r["id"], **({"install": I.sealed(mark, r["id"]["sid"])} if mark else {})}
+        for k in ("ctx0", "ctx1"):
+            r[k]["where"]["device"] = "generic"
+    return rows
+
+
+@test
+def another_consoles_battery_isnt_this_one():
+    a, b = "a" * 32, "b" * 32
+    mine, theirs, older = unknown(on_battery(20, 2), a), unknown(on_battery(10, 3), b), unknown(on_battery(10, 3), None)
+    now, full = unknown(on_battery(20), a)[0], {"now_wh": 40, "full_wh": 80, "status": "Discharging", "from": "energy"}
+    alone = D.lasts(mine, now, full, a)
+    eq([alone["drain"]["w"], alone["left"]["hours"]], [20, 2.0])
+    for rest in (theirs, older):
+        for rows in ([*rest, *mine], [*mine, *rest]):
+            x = D.lasts(rows, now, full, a)
+            eq([{**x, "left_out": {}}, x["left_out"]], [alone, {"another_install": 3}])
+    for m in (b, None):
+        x = D.lasts(mine, D.played(now)[0], full, m)
+        eq([x["drain"], x["left"], x["why"], x["left_out"]], [None, None, "need_more", {"another_install": 2}], "with another mark or none, there's nothing to go by; and nothing is thrown away")
+    eq(D.lasts(mine, theirs[0], full, a)["why"], "another_install", "nor is it played now as another's was")
+    # comparing, whichever side they're on
+    low, high = unknown(on_battery(15, 2, limit=10), a), unknown(on_battery(20, 2, limit=15), a)
+    want = D.compare(high, low, "limit", a)
+    eq([want["state"], want["left_out"]], ["less", {}])
+    far = unknown(on_battery(5, 2, limit=10), b)
+    x = D.compare(high, [*low, *far], "limit", a)
+    eq([{**x, "left_out": {}}, x["left_out"]], [want, {"another_install": 2}])
+    eq([D.compare(high, far, "limit", a)[k] for k in ("state", "why", "b")], ["need_more", "two_of_each", None])
+    eq(D.compare(high, low, "limit")["state"], "need_more")
+    # they're still looked at to tell which are one session, and whether they agree
+    eq(D.compare([*high, far[0]], [*low, far[0]], "limit", a)["why"], "session_on_both_sides")
+    twice = changed(saved(mine[0]), readings={"w": 21, "n": 60, "secs": 1800})
+    twice["id"].pop("install")
+    eq(D.usable([*mine, twice], a)[1], {"battery_conflict": 1}, "one session, told in two ways: nobody's")
+    half = {**saved(mine[0]), "at": "2026-12-30 10:00", "id": {k: v for k, v in {**mine[0]["id"], "part": 2, "doubt": "resumed"}.items() if k != "install"}}
+    eq(D.usable([*mine, half], a)[1], {"identity_in_doubt": 1})
+
+
+@test
+def a_known_console_is_as_ever():
+    rows, now = on_battery(20, 3), on_battery(20)[0]
+    full = {"now_wh": 40, "full_wh": 80, "status": "Discharging", "from": "energy"}
+    other = on_battery(15, 2, limit=10)
+    eq(len({json.dumps([D.lasts(rows, now, full, m), D.compare(rows, other, "limit", m), D.usable(rows, m)]) for m in ("a" * 32, "b" * 32, None, "x")}), 1)
+    eq(D.lasts(rows, now, full)["left_out"], {})
+
+
 def main():
     bad = 0
     for f in TESTS:

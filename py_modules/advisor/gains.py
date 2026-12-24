@@ -20,6 +20,7 @@ IMAGE_FOR = 0.05  # Balanced: at least one more step of image is worth up to thi
 # all, and not for each step
 NEVER_UP = {"raytracing", "camera", "vsync", "textures"}
 VERSION = 11  # where context() says it; Steam's build is also the first
+DEVICE = 8    # and the console
 MEASURES = ("fps", "low", "w", "temp")
 
 
@@ -40,9 +41,16 @@ def context(rec: dict) -> list | None:
     return [cfg[0], _goal(cfg[1]), *cfg[2:8], *cfg[10:]]  # (without the graphics' fingerprint nor the trial's id)
 
 
-def key_of(ctx: list | None) -> str | None:
-    """A context's name in the notes, without the game's version: what's known of another version waits to be seen again."""
-    return None if ctx is None else hashlib.sha256(json.dumps([*ctx[1:VERSION], *ctx[VERSION + 1:]]).encode()).hexdigest()[:16]
+def key_of(ctx: list | None, mark: str | None = None) -> str | None:
+    """A context's name in the notes, without the game's version: what's known of another version waits to be seen again. mark: this installation's. On a
+    console nobody knows each installation has its own names (identity.signed): what another one found is there, untouched, and isn't found. None: with no
+    mark nobody can tell whose it'd be."""
+    if ctx is None:
+        return None
+    k = hashlib.sha256(json.dumps([*ctx[1:VERSION], *ctx[VERSION + 1:]]).encode()).hexdigest()[:16]
+    if len(ctx) <= DEVICE or ctx[DEVICE] != identity.UNKNOWN:
+        return k
+    return f"{k}-{identity.signed(mark, 'notes', k)}" if identity.is_mark(mark) else None
 
 
 def build_of(ctx: list | None):
@@ -278,14 +286,14 @@ def _hint_of(here: dict, ctx: list, key: str, step: str) -> dict | None:
     return ((hints.get("keys") or {}).get(key) or {}).get(step) if hints.get("build") == build_of(ctx) else None
 
 
-def conclude(notes: dict, exp: dict, res: dict, ctx: list) -> dict:
+def conclude(notes: dict, exp: dict, res: dict, ctx: list, mark: str | None = None) -> dict:
     """notes with an experiment's conclusion in its context: {context: {"build", "keys": {setting: {step: {...}}}, "seen": {config:
     state}}}. Each step of a setting, each way, has its own: one doesn't write over another. From another version of the game, what was
     known there is only kept as something to see again ("before"). A new dict.
     A weak one is told apart ("hints": {"build", "keys": {setting: {step: {...}}}}): it's no try, takes no set of values for seen, and
     changes nothing of what's known, of this version or another. A strong one of the same step takes its place."""
     out = json.loads(json.dumps(notes or {}))
-    k = key_of(ctx)
+    k = key_of(ctx, mark)
     if k is None or res["state"] not in ("better", "worse", "same", "unclear"):
         return out
     here, s = out.setdefault(k, {"build": build_of(ctx), "keys": {}, "seen": {}}), _step(exp["dir"], exp["from"], exp["to"])
@@ -349,15 +357,15 @@ def _may(r: dict, keys: list, values: dict, to, dir: str) -> bool:
     return True
 
 
-def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down", fixed=(), limit=None, hidden=()) -> dict | None:
+def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down", fixed=(), limit=None, hidden=(), mark: str | None = None) -> dict | None:
     """The one change to try next → an experiment: {"key", "keys": [every key that moves with it], "from", "to", "dir", "steps",
     "category", "values": the whole candidate, "reference", "config", "limit", "hypothesis": "gave" | "gave_before" | "cost", "hint": what a weak try of
     this very step seemed to say, or None: only to be told, it doesn't change which one comes}, or None.
     rows: [{"key", "category", "scale", "also": the keys its engine keeps with it, "scales": {key: its own, if it has one}, "cap": it's at
     its most}]. fixed: what the player set, hidden: what the game's menu doesn't show: never moved, by any of its keys. limit: the power
     limit, that stays. It never goes to a set of values already seen here (A → B → A), nor up in what nobody can answer for, nor
-    moves a setting of no known kind, or said in two places that don't agree."""
-    here = (notes or {}).get(key_of(ctx)) or {}
+    moves a setting of no known kind, or said in two places that don't agree. mark: key_of's."""
+    here = (notes or {}).get(key_of(ctx, mark)) or {}
     same = here.get("build") == build_of(ctx)
     known, before = (here.get("keys") or {}, here.get("before") or {}) if same else ({}, here.get("keys") or {})
     seen, ref, out = {*(here.get("seen") or {})} if same else set(), fingerprint(values), []

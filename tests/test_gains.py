@@ -695,6 +695,29 @@ def a_hint_doesnt_change_what_is_known():
     assert json.loads(json.dumps(after)) == after
 
 
+@test
+def on_an_unknown_console_each_installation_has_its_own_notes():
+    """What one found doesn't say what to try on another, nor bars it; and it's there, as it was, for whoever has its mark."""
+    from advisor import identity as I
+    a, b = "a" * 32, "b" * 32
+    known = G.context(play(TOP, 1, GAME)[0])
+    ctx = [*known[:G.DEVICE], "generic", *known[G.DEVICE + 1:]]
+    e = G.propose(ROWS, TOP, {}, ctx, mark=a)
+    flat = {"state": "same", "why": "noise", "confidence": "strong", "held": [0, 0]}
+    notes = G.conclude({}, e, flat, ctx, a)
+    first = lambda n, m: (lambda x: x and x["key"])(G.propose(ROWS, TOP, n, ctx, mark=m))  # noqa: E731
+    eq([first(notes, a) != e["key"], first(notes, b), first(notes, None)], [True, e["key"], e["key"]], "only its own bars it")
+    both = G.conclude(notes, e, {**flat, "state": "better", "why": "fps", "fps": {"delta": 5, "rel": 0.1, "way": 1}}, ctx, b)
+    eq([{k: both[k] for k in notes}, len(both), first(both, a) != e["key"]], [notes, 2, True])
+    eq(json.loads(json.dumps(both)), both)
+    eq(G.conclude(both, e, flat, ctx), both, "with no mark nobody knows whose it'd be: nothing is noted, and nothing is lost")
+    old = {k.partition("-")[0]: v for k, v in notes.items()}
+    eq([first(old, a), G.conclude(old, e, flat, ctx, a).keys() >= old.keys()], [e["key"], True], "from before there was a mark: kept, and not gone by")
+    assert a not in json.dumps(both) and I.sealed(a, "x") != I.signed(a, "x", None)
+    # a known console: with one, with another or with none, all the same
+    eq(len({json.dumps([G.key_of(known, m), G.conclude({}, e, flat, known, m), G.propose(ROWS, TOP, G.conclude({}, e, flat, known), known, mark=m)]) for m in (a, b, None)}), 1)
+
+
 def main():
     bad = 0
     for f in TESTS:

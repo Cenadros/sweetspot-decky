@@ -422,11 +422,82 @@ def an_unknown_consoles_by_this_installations_mark():
     eq(r["following"], "applied")
     votes = saved(follows["entries"])
     none, r = through([mark], None, follows, low)
-    eq([none["following"], none["entries"], none["of"], r["following"]], [follows["following"], votes, follows["of"], "applied"], "with no mark nothing moves")
+    eq([none["following"], none["entries"], none["notes"], r["following"]], [follows["following"], votes, follows["notes"], "applied"], "with no mark nothing moves")
     other, r = through([theirs], theirs, follows, low)
     eq([other["following"], r["concluded"]["why"], r["concluded"]["result"], [o["do"] for o in r["concluded"]["offers"]]], [None, "another_install", None, ["back", "mine"]])
-    eq([sum(len(e["votes"]) for e in other["entries"].values()), other["notes"], r["today"], other["of"] != follows["of"]], [1, {}, None, True], "its votes start over")
-    assert mark not in json.dumps(follows)
+    eq([r["today"], {k: v for k, v in other["entries"].items() if k in votes}, [len(e["votes"]) for k, e in other["entries"].items() if k not in votes]], [None, votes, [1]], "its votes are its own, and the other's are as they were")
+    assert mark not in json.dumps(follows) and theirs not in json.dumps(other)
+
+
+@test
+def two_consoles_nobody_knows_and_one_history():
+    """One's data brought to the other and back: neither goes by what the other found, and nothing's lost."""
+    a, b = "a" * 32, "b" * 32
+
+    def lives(mark, seen, n=10, values=TOP):
+        reports = []
+        for i in range(n):
+            seen, r = W.look(saved(seen), at([close(values, 97, {S: 0.0, R: 5.0})], mark)[0], game(values, mark=mark), i)
+            d = r["today"]
+            # (a player that waits to know what a change gave before making another)
+            values = moved(values, d["key"], d["steps"]) if d and d["kind"] == "gfx" and r["following"] != "applied" else values
+            reports.append(r)
+        return seen, reports
+    first, told = lives(a, None)
+    assert first["notes"] and any(r["concluded"] and r["concluded"]["hint"] for r in told), "it found something, if only a hint (nobody confirmed the place)"
+    second, again = lives(b, first)
+    alone, fresh = lives(b, None)
+    # (what it was following ends as another's, and the rest comes out as if it had come with nothing)
+    eq([[r[k] for k in ("today", "offer", "following")] for r in again], [[r[k] for k in ("today", "offer", "following")] for r in fresh])
+    eq({k: v for k, v in second["notes"].items() if k in first["notes"]}, first["notes"], "the first one's notes are as they were")
+    assert set(second["notes"]) - set(first["notes"]) and not set(alone["notes"]) & set(first["notes"])
+    ctx = G.context(at([close(TOP, 97, {})], a)[0])
+    eq([G.key_of(ctx, a) in second["notes"], G.key_of(ctx, b) in second["notes"], G.key_of(ctx, None), G.key_of(ctx, a) == G.key_of(ctx, b)], [True, True, None, False])
+    # what was being followed waits for its mark, with its change in the file, and going back is told each time
+    seen, r = None, None
+    low = moved(TOP, S, -1)
+    for i, values in enumerate((TOP, TOP, low)):
+        seen, r = W.look(saved(seen), at([close(values, 97, {})], a)[0], game(values, mark=a), i)
+    was = seen["following"]
+    eq(was["state"], "applied")
+    for i in range(3):
+        seen, r = W.look(saved(seen), at([close(low, 97, {})], b)[0], game(low, mark=b), 3 + i)
+        eq([[[o["do"] for o in x] for x in r["aside"]], seen["aside"], W.read(saved(seen))], [[["back", "mine"]], [was], True], str(i))
+        eq(bool(r["concluded"]), i == 0)
+    eq(seen["following"]["state"], "offered", "and here another one is offered meanwhile")
+    theirs = seen["following"]
+    # with no mark, or with the change no longer in the file, it still waits
+    blank, r = W.look(saved(seen), at([close(low, 97, {})], b)[0], game(low), 7)
+    eq([blank["aside"], blank["following"]], [[was], theirs])
+    gone, r = W.look(saved(seen), at([close(TOP, 97, {})], b)[0], game(TOP, mark=b), 7)
+    eq([gone["aside"], r.get("aside")], [[was], None])
+    # its mark is back: it goes on where it was, and the other's waits
+    back, r = W.look(saved(seen), at([close(low, 97, {})], a)[0], game(low, mark=a), 8)
+    eq([r["following"], len(back["following"]["sides"][1]), back["following"]["seal"], back["aside"]], ["applied", len(was["sides"][1]) + 1, was["seal"], [theirs]])
+    late, r = W.look(saved(seen), at([close(low, 97, {})], a)[0], game(low, mark=a), 8 + 10 * X.IDLE_S)
+    eq([r["following"], late["following"]["gone"]], ["applied", 0], "however long it waited")
+    # a copy that doesn't say where it was played: nobody's set aside nor taken up by it, with a mark or with none
+    for m_ in (a, b, None):
+        for s_ in (seen, {**saved(seen), "following": was, "aside": [theirs]}):
+            s, _ = W.look(saved(s_), kept(at([close(low, 97, {})], a)[0]), game(low, mark=m_), 9)
+            eq([s["aside"], s["following"]["seal"], s["following"]["state"]], [s_["aside"], s_["following"]["seal"], s_["following"]["state"]], str(m_))
+    # brought to a known console, that has no mark: it holds nothing there, and it still waits
+    s, o, day = {**saved(seen), "following": was, "aside": []}, None, 24 * 3600
+    got, plain = [], None
+    for i in range(3):
+        rec = close(low, 97, {})
+        s, o = W.look(saved(s), rec, game(low), i * day)
+        plain, p_ = W.look(saved(plain), rec, game(low), i * day)
+        got.append([o[k] == p_[k] for k in ("today", "offer", "following", "beside")] + [len(s["aside"]), len(o["aside"])])
+    eq(got, [[True] * 4 + [1, 1]] * 3, "as if it had come with nothing")
+    back, r = W.look(saved(s), at([close(low, 97, {})], a)[0], game(low, mark=a), 4 * day)
+    eq([r["following"], back["following"]["seal"]], ["applied", was["seal"]])
+    assert "aside" not in alone and "aside" not in first
+    # a damaged one that waits is left out alone
+    eq(W.look({**saved(seen), "aside": [{"v": 1}, was]}, at([close(low, 97, {})], b)[0], game(low, mark=b), 9)[0]["aside"], [was])
+    # from before there was a mark: by the name they had, and not gone by
+    old = {**W.new(), "notes": {G.key_of(ctx, a).partition("-")[0]: next(iter(first["notes"].values()))}}
+    eq([[r[k] for k in ("today", "offer")] for r in lives(a, old)[1]], [[r[k] for k in ("today", "offer")] for r in told])
 
 
 @test

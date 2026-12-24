@@ -47,13 +47,36 @@ its seal (`id.install`: a hash of the mark and the session's own name).
   damaged (another is made), or couldn't be read when they were played: they stay in the history, and are no reference nor candidate. Nothing's migrated nor sealed afterwards.
 - **Who goes by it**: `experiment`, `watching`, `powersearch` and `proposals` are given the mark. Another's sessions are only looked at to tell which are one session and which are in
   doubt; after that they neither count for the graphics, the watts (by itself, asked for, with a search open or to get back what held), nor vote, nor move, pause or end what's going on. With no
-  mark, no `generic` session counts. They're still not connected. `drain` isn't given it: whoever connects it has to leave out what's `foreign` first.
+  mark, no `generic` session counts. `drain` too: another battery's drain says nothing of this one's.
+  They're still not connected.
 - **What was going on under another mark** (`experiment.resume`, that whoever loads one has to use, and not `read`): it isn't gone on with, and nothing's concluded from it. If its change is in
-  the file, going back is still offered. `watching` starts its votes and notes over. What each keeps to know it is a seal of its own, never the same one twice. If the mark can't be read for now, what's noted isn't to be written over.
-- **Not solved here**: `proposals`' log and `gains`' notes have no session in them. Whoever keeps them has to start them over with another mark.
+  the file, going back is still offered. If the mark can't be read for now, what's noted isn't to be written over.
+- **What isn't a session is signed too** (`identity.signed`): next section.
 - **Today's decisions go on as they were**: learning, proofs and the panel don't look at it.
 - **Another's that ended in the very same minute** as one of its own puts that one in doubt: both say `generic`, and `identity.names` goes by that too.
 - **What it can't tell**: somebody who copies the plugin's working files too takes the mark with them.
+
+## What's learned and answered on a console nobody knows
+
+The contract for whoever connects it. Everything's given the mark (`game["mark"]`, or the last argument), and nothing keeps it: only seals.
+
+| | How it's told whose it is | With another mark, with none, or from before there was any |
+|---|---|---|
+| `proposals`' log of answers | each answer has `of`: the seal of all it says | kept in the log, and says nothing: neither what was turned down, applied nor ended |
+| `gains`' notes (what each setting gave, tries, what was seen, hints) | the context's name has the seal at its end (`key_of`) | kept under its own name, and isn't found. With no mark nothing new is noted |
+| `watching`'s votes | as the notes | the same |
+| Today's learning, as it's given in `limits` (`floor`, `last_raised`, `last_lowered`, `undo_first`, `no_raise`) | whoever keeps it signs it as it's learned (`watching.sign_learned`) | left out. What the console takes (`min_w`, `max_w`, `step_w`) stays |
+| A test going on | `experiment.resume` | not gone on with; with its change in the file, going back is still offered. That the player undid it there bars nothing here. `watching` sets it `aside`, whole, and takes it up again when it's played there again, however long it waited. The same between a known console and one nobody knows |
+
+- **A session's seal is another each time; these aren't.** The same thing said twice by one installation has the same seal, in another game too: they'd say it's one, so they mustn't leave it.
+  And what was learned of a game has to be given for that one: its signature doesn't say which.
+- **`gains.compare` isn't given the mark**: who calls it gives it only this installation's sessions, as `experiment` does.
+- **Nothing's deleted.** Its mark back, what was its own is gone by again. In the log the last 100 of its own and the last 100 of the rest are kept, so that neither takes the other's place; with no
+  mark none is let go.
+- **Getting back what held** goes on by this installation's own sessions (`powersearch`), whatever is left out of what was learned.
+- **An answer altered since doesn't match its seal**, and says nothing.
+- **A row's `cap` is only what its menu or its table says.** What was raised once and didn't hold goes in `limits["no_raise"]`, signed: mixed with `cap` it couldn't be told apart.
+- **A known console**: nothing's signed, and it's all as it was, with a mark, with another or with none.
 
 ## What it says of the player
 
