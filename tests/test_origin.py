@@ -104,6 +104,26 @@ def an_offer_taken_back():
 
 
 @test
+def an_offer_taken_back_that_had_changed_nothing():
+    """A step that decides again what there already was, and is undone: it's as it was before it, known or not. The origin the step gave goes with it."""
+    before = learn({"spent": "watts", "gfx": {T: 2}}, lambda g: (g.update(watts=19, lowered=[21]), g["gfx"].update({S: 1})), [("watts",), ("lowered", 21), ("gfx", S)])
+    was = O.kept({k: v for k, v in before.items() if k != "origin"}, before)
+    e = learn(before, lambda g: (g.update(watts=17, lowered=[21, 19]), g["gfx"].update({S: 2, T: 2})), [("watts",), ("lowered", 19), ("spent",), ("gfx", S), ("gfx", T)], sid="s2")
+    eq(O.accredited(e, ME), True)
+    out = learn(e, lambda g: (g.clear(), g.update({k: copy.deepcopy(v) for k, v in was.items() if k != "origin"})), [], sid="s3", back=[was])
+    eq([O.known(out, ME), out["origin"]], [O.known(before, ME), before["origin"]])
+    eq([O.accredited(out, ME), O.known(out, ME)["spent"], O.known(out, ME)["gfx"]], [False, False, {T: False, S: True}])
+
+
+@test
+def the_first_step_doesnt_help():
+    """With nothing learned of a setting before its step, undoing it is this session's own decision: it's told as learned. Without that, nobody would know where it comes from."""
+    e = learn({}, lambda g: g.update(gfx={S: 2}, raised=[S]), [("gfx", S), ("raised", S)])
+    undo = lambda g: (g["gfx"].update({S: 3}), g.update(cpu_limited={"base": 40}))  # noqa: E731
+    eq([O.accredited(learn(e, undo, x, sid="s2"), ME) for x in ([("cpu_limited",), ("gfx", S)], [("cpu_limited",)])], [True, False])
+
+
+@test
 def what_changes_nothing_of_it():
     e = learn({}, lambda g: g.update(watts=17, floor=15, new=["watts"], votes=[1]), [("watts",), ("floor",)])
     e2 = learn(e, lambda g: (g.pop("new"), g.update(votes=[], at=5, note={"kind": "x"}, place=["x"])), [])
@@ -280,6 +300,16 @@ def two_that_are_the_same():
     e = learn(learn({}, lambda g: g.update(lowered=[21]), [("lowered", 21)]), lambda g: g["lowered"].append(21), [("lowered", 21)], sid="s2")
     one = learn(e, lambda g: g.update(lowered=[21]), [])
     eq([O.accredited(one, ME), one["origin"]["lowered"][0]["sid"]], [True, "s2"], "and it's said to be the last one")
+    # one learned here and one that's another's, or nonsense: the one that's left isn't said to be from here
+    his = learn({}, lambda g: g.update(lowered=[21]), [("lowered", 21)], {**NEW, "mark": THEIRS})
+    for first in (his, {"lowered": [21], "origin": {"lowered": [{"sid": "x", "of": "junk"}]}}):
+        both = learn(first, lambda g: g["lowered"].append(21), [("lowered", 21)], NEW, "s2")
+        eq([O.known(both, NEW), O.known(learn(both, lambda g: g["lowered"].pop(), [], NEW), NEW)], [{"lowered": [False, True]}, {"lowered": [False]}])
+    # one that goes out at the start and another that comes in at the end aren't the same, though they say the same
+    row = learn({}, lambda g: g.update(lowered=[21, 19, 18]), [("lowered", x) for x in (21, 19, 18)])
+    eq(O.known(learn(row, lambda g: g.update(lowered=[19, 18, 21]), []), ME), {"lowered": [False] * 3})
+    # and nothing was added to a row that's as it was, whatever's said
+    eq(O.known(learn({"lowered": [21]}, lambda g: None, [("lowered", 21)]), ME), {"lowered": [False]})
     # more of them than there were, and nobody says they were learned
     eq(O.known(learn(e, lambda g: g.update(lowered=[21, 21, 21]), []), ME), {"lowered": [False] * 3})
 
@@ -327,62 +357,54 @@ def whatever_happens_it_never_knows_more_than_it_should():
     rnd, sure, held = random.Random(7), 0, 0
     marks = {"me": NEW, "his": {**NEW, "mark": THEIRS}, "lost": {**NEW, "mark": None}}
     for life in range(400):
-        e, truth, n, keep = {}, {}, 0, None  # truth: {(field, key, text of the value): who learned it, all of those there are}
+        e, truth, n, keep = {}, {}, 0, None  # truth: who learned the value there is now: {(field, key): who}, {field: [who, one for each]}
         for _ in range(rnd.randrange(3, 25)):
             n += 1
-            does, by, now, learned = rnd.choice(["learn"] * 5 + ["foreign", "cut", "keep", "back", "guess"]), rnd.choice(["me"] * 4 + ["his", "lost"]), copy.deepcopy(e), []
-            back = []
+            does, by, now, learned, back = rnd.choice(["learn"] * 5 + ["foreign", "cut", "keep", "back", "guess"]), rnd.choice(["me"] * 4 + ["his", "lost"]), copy.deepcopy(e), [], []
             if does in ("learn", "foreign"):
-                f = rnd.choice(["watts", "floor", "gfx", "lowered", "raised"])
-                v = rnd.randrange(3)
-                if f in O.ONE:
-                    now[f], learned = v + 7, [(f,)]
-                    v, k = v + 7, None
-                elif f == "gfx":
-                    k = rnd.choice([S, R])
-                    now.setdefault(f, {})[k] = v
-                    learned = [(f, k)]
-                else:
-                    now[f], learned, k = [*now.get(f, []), v][-3:], [(f, v)], None
-                who_ = by if does == "learn" else "nobody"
+                f, v, who_ = rnd.choice(["watts", "floor", "gfx", "lowered", "raised"]), rnd.randrange(3), by if does == "learn" else "nobody"
                 if f in O.ROW:
-                    truth.setdefault((f, None, str(v)), set()).add(who_)
-                elif does == "learn" or (truth.get((f, k)) or [None])[0] != str(v) or (e.get(f) if k is None else (e.get(f) or {}).get(k)) != v:  # (written again as it was, it's still the one it was)
-                    truth[(f, k)] = (str(v), who_)
-                if does == "foreign":  # an older version, or another way of writing it: nobody says it was learned
+                    now[f], learned = [*now.get(f, []), v][-3:], [(f, v)]
+                    if now[f] != e.get(f):  # (the same, one by one, can't be told from nothing having happened)
+                        truth[f] = [*truth.get(f, []), who_][-3:]
+                else:
+                    k = rnd.choice([S, R]) if f == "gfx" else None
+                    there = (e.get(f) or {}).get(k) if k else e.get(f)
+                    if k:
+                        now.setdefault(f, {})[k] = v
+                    else:
+                        now[f] = v = v + 7
+                    learned = [(f, k) if k else (f,)]
+                    if does == "learn" or there != v:  # (written again as it was, it's still the one it was)
+                        truth[(f, k)] = who_
+                if does == "foreign":  # an older version: nobody says it was learned
                     learned = []
             elif does == "cut":
                 for f in ("lowered", "raised"):
                     if now.get(f):
-                        now[f].pop(rnd.randrange(len(now[f])))
+                        at = rnd.randrange(len(now[f]))
+                        now[f].pop(at)
+                        truth[f] = [x for i, x in enumerate(truth[f]) if i != at]
             elif does == "keep":
-                keep = (saved(O.kept({k: e[k] for k in ("watts", "gfx", "lowered") if k in e}, e)), dict(truth))
+                keep = (saved(O.kept({k: e[k] for k in ("watts", "gfx", "lowered") if k in e}, e)), copy.deepcopy(truth))
             elif does == "back" and keep:
                 for f in ("watts", "gfx", "lowered"):
                     now.pop(f, None)
                     if f in keep[0]:
                         now[f] = copy.deepcopy(keep[0][f])
-                for p, x in keep[1].items():
-                    is_, put = ((d.get(p[0]) if p[1] is None else (d.get(p[0]) or {}).get(p[1])) for d in (e, now)) if p[0] in ("watts", "gfx") else (0, 0)
-                    if is_ != put:  # (one that's as it was isn't put back)
-                        truth[p] = x
+                # what's put back is what it was then, also when it says the same as now
+                truth = {**{p: x for p, x in truth.items() if p in (("floor", None), "raised")}, **{p: x for p, x in copy.deepcopy(keep[1]).items() if p not in (("floor", None), "raised")}}
                 back = [keep[0]]
             elif does == "guess" and e:
-                now["inherited"] = "context"
-                e = now
-                now = {k: v for k, v in e.items() if k != "inherited"}
-                truth = {p: (x[0], "nobody") if isinstance(x, tuple) else {"nobody"} for p, x in truth.items()}
-                keep = None
+                now, e = e, {**e, "inherited": "context"}
+                truth, keep = {p: ["nobody"] * len(x) if isinstance(x, list) else "nobody" for p, x in truth.items()}, None
             e = saved(O.decided(e, now, learned, marks[by], f"s{n}", back))
             for name in ("me", "his"):
-                k = O.known(e, marks[name])
-                for f, v in k.items():
-                    for key, ok, value in ([(None, v, e[f])] if f in O.ONE else [(x, y, e[f][x]) for x, y in v.items()] if f in O.EACH else [(None, y, x) for x, y in zip(e[f], v)]):
+                for f, v in O.known(e, marks[name]).items():
+                    for p, ok, t in ([(f, v, truth[(f, None)])] if f in O.ONE else [(x, y, truth[(f, x)]) for x, y in v.items()] if f in O.EACH else [(f, y, x) for x, y in zip(truth[f], v, strict=True)]):
                         held += 1
-                        if ok:
-                            sure += 1
-                            t = truth[(f, None, str(value))] if f in O.ROW else truth[(f, key)]
-                            assert (name in t) if f in O.ROW else t == (str(value), name), (life, n, f, key, value, t, name)
+                        sure += ok
+                        assert not ok or t == name, (life, n, does, f, p, t, name, e, truth)
     assert sure > 2000 and held > 3 * sure / 2, (sure, held)
 
 

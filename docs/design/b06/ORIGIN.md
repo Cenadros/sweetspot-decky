@@ -20,7 +20,7 @@ game, one that ended up in another's says nothing. **The game isn't its id**: tw
 |---|---|---|
 | `_learn_from`, `step()`: a step in the graphics | `gfx[key]` and those that go with it, `raised`, `no_raise`, `mirrors`, `spent` | the session, for each key that moves |
 | The same: a step in the watts | `watts`, `lowered` (what's added), `floor`, `spent` | the session, for each value |
-| `_check_session`: lowering didn't help | `gfx[key]` (back to what it was), `cpu_limited` | the session for `cpu_limited`; `gfx[key]` goes back to the origin its value had before, that `check` has to keep |
+| `_check_session`: lowering didn't help | `gfx[key]` (back to what it was), `cpu_limited` | the session for `cpu_limited`; `gfx[key]` goes back to the origin its value had before, that `check` has to keep. If the entry had nothing of that setting before the step, undoing it is this session's decision too, and it's told as learned |
 | `_withdraw_spend`, from `_reconsider` | puts back `unspent["was"]` | the ones they had: `was` has to keep them next to the values |
 | `_withdraw_spend`, with an offer from before `unspent` was noted | sets `watts` to the limit it was being played at, or takes keys out of `gfx` and `raised` | **none** for that `watts`: it's what there was, and nobody learned it. What's taken out takes its origin along |
 | Applying it or opening the panel (`gt.pop("new")`) | nothing that's learned | as they were |
@@ -61,9 +61,13 @@ Each `o`: `sid`, the session's own name (`id.sid`), random; and `of`, a seal of 
 - **It signs the value too.** An older SweetSpot writes values and leaves `origin` as it was: if the value isn't the one that was signed, it's unknown. If it leaves the very one that was signed, it's known: it was
   learned here, whoever wrote it last.
 - **By the field, the key, the way of playing and the game**, so one copied to another place, entry or game doesn't stand.
-- **In a row**, one added or taken out by who doesn't write origins leaves the whole row unknown. And of two that are the same, one known and one not, which one is left can't be told: it's unknown.
+- **What's undone is as it was before the step**, also when the step had decided again the very value there was: the origin the step gave it goes with it. And what isn't known now isn't known for having been kept
+  with an origin.
+- **In a row**, one added or taken out by who doesn't write origins leaves the whole row unknown, and so does any other order. Of two that are the same, which one is left can't be told: unless all of them were
+  learned here, it's unknown.
 - **An estimate has none while it's one** (`inherited`, `estimated`), and when a session changes a value of it, only that one gets it.
-- **Nothing's thrown away for not being this one's**: with another mark, or with none for a while, the origins stay as they were, and with the mark back they stand again.
+- **Nothing's thrown away for not being this one's**: with another mark, or with none for a while, the origins of what isn't touched stay as they were, and with the mark back they stand again. (But for two that are
+  the same in a row, when one's cut.) What's decided meanwhile, though it's the same value, has none.
 - With no mark that can be read on `generic`, no game, no way or no `sid`: no origin. The value is learned all the same, as today, and nobody will know later either.
 - **The mark is never in it**, nor the game, the console or the value; and neither the seal nor `sid` are to go to the panel, the log or what's exported (`bare`).
 - Two known consoles of the same model aren't told apart, as everywhere else.
@@ -75,7 +79,10 @@ looking at it**: it decides the same.
 
 ## What it needs before it's connected
 
-- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`.
+- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`. `check` only has `before` today: it'd need its values as an entry has them (`gfx`, with the setting and the ones that go with it), and `bare`
+  to take that out too.
+- `decided` called once the entry no longer says it's an estimate, or nothing of it would get one.
+- What filters `lowered` and `raised` before a step (`_sound`, `_no_generated`) going through it as well: if not, the row no longer goes with its origins and is unknown from then on.
 - `_tune_get`, that the panel is given whole, going through `bare`.
 - `_update_tune` told which session it is and which values were learned: today it only gets a function. Without that (the panel, `_withdraw_spend`), nothing new gets an origin.
 - Room: some 60 bytes for each value.

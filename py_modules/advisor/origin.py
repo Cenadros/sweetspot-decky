@@ -23,6 +23,9 @@ def who(game, way, device: str | None, mark: str | None = None) -> dict:
     return {"game": game, "way": way, "device": device, "mark": mark}
 
 
+NOT = object()  # it isn't that value
+
+
 def _signs(w: dict) -> str | None:
     """What it's signed with. None: nobody could tell it from another's."""
     if not isinstance(w, dict) or w.get("game") in (None, "") or w.get("way") in (None, "", []):
@@ -85,20 +88,22 @@ def _said(entry) -> dict:
 
 
 def _row(field: str, before: list, now: list, fresh: collections.Counter, w: dict, sid) -> list:
-    """The origins of values in a row, after some were added at its end, taken out of it or cut from its start. Which of two that are the same is the one that's left can't be told: if one of
-    them isn't known, none is. before: [(value, its origin or None)]."""
-    was, out = collections.defaultdict(list), [None] * len(now)
-    for v, o in before:
-        was[identity._text_of(v)].append(o)
-    at = collections.defaultdict(list)
-    for n, v in enumerate(now):
-        at[identity._text_of(v)].append(n)
-    for text, ns in at.items():
-        added = min(fresh[text], len(ns))
-        for n in ns[len(ns) - added:]:
-            out[n] = _new(w, sid, field, None, now[n])
-        left, had = ns[:len(ns) - added], was[text]
-        if left and len(left) <= len(had) and all(had):
+    """The origins of values in a row, after some were added at its end, taken out of it or cut from its start. Changed in any other way, nobody's. Which of two that are the same is the one
+    that's left can't be told: if they weren't all learned here, it isn't known. before: [(value, its origin or None)]."""
+    out, old, new = [None] * len(now), [identity._text_of(v) for v, _ in before], [identity._text_of(v) for v in now]
+    if old == new:
+        return [o for _, o in before]
+    fresh, end = collections.Counter(fresh), len(now)
+    while end and fresh[new[end - 1]]:
+        end -= 1
+        fresh[new[end]] -= 1
+        out[end] = _new(w, sid, field, None, now[end])
+    rest = iter(old)
+    if not all(x in rest for x in new[:end]):  # (what's left has to be in the order it was)
+        return out
+    for text in set(new[:end]):
+        left, had = [n for n in range(end) if new[n] == text], [o for (_, o), x in zip(before, old) if x == text]
+        if len(left) == len(had) or all(_stands(o, w, field, None, now[left[0]]) for o in had):
             for n, o in zip(left, had[len(had) - len(left):]):
                 out[n] = o
     return out
@@ -109,7 +114,8 @@ def decided(was: dict | None, now: dict, learned=(), w: dict | None = None, sid:
     decides it, for being different isn't enough: ("watts",), ("gfx", key), ("lowered", the value added). sid: the session's name. back: what was kept to go back to (kept): a value that's put back
     has the origin it had there.
 
-    What's the same as before keeps its own, whoever's it is, though nobody can check it now: with the mark lost for a while, or another's, nothing's thrown away. All the rest has none."""
+    What's the same as before keeps its own, whoever's it is, though nobody can check it now: with the mark lost for a while, or another's, nothing's thrown away. But if it's also what's
+    put back, the origin it has now is of the step that's being undone: it goes back to the one it was kept with, known or not. All the rest has none."""
     was, out = was if isinstance(was, dict) else {}, {k: copy.deepcopy(v) for k, v in (now if isinstance(now, dict) else {}).items() if k != "origin"}
     one, rows = set(), {f: collections.Counter() for f in ROW}
     for x in learned:
@@ -122,13 +128,16 @@ def decided(was: dict | None, now: dict, learned=(), w: dict | None = None, sid:
     def of(place: tuple, value):
         if place in one:
             return _new(w or {}, sid, place[0], place[1] if len(place) > 1 else None, value)
+        there = []
         for entry, said in (*before, *kept_):
             v = entry.get(place[0])
             if len(place) > 1:
                 v = v.get(place[1]) if isinstance(v, dict) else None
-            if v is not None and _same(v, value):
-                return said.get(place)  # (the one there was, or none: what was kept is only for what isn't as it was)
-        return None
+            there.append(said.get(place) if v is not None and _same(v, value) else NOT)
+        now_, put = there[0], next((o for o in there[1:] if o is not NOT), NOT)
+        if now_ is NOT:
+            return None if put is NOT else put
+        return now_ if put is NOT or now_ is None else put  # (what isn't known isn't by having been kept the same)
     for f in ONE:
         if _holds(out.get(f)) and (o := of((f,), out[f])):
             origin[f] = o
@@ -139,9 +148,11 @@ def decided(was: dict | None, now: dict, learned=(), w: dict | None = None, sid:
         if isinstance(out.get(f), list) and out[f]:
             has = [(entry[f], said.get(f) or [None] * len(entry[f])) for entry, said in (*before, *kept_) if isinstance(entry.get(f), list)]
             # (put back whole, it's as it was kept; if not, it comes from what there was)
-            whole = next((list(zip(v, o)) for v, o in has[1 if isinstance(was.get(f), list) else 0:] if _same(v, out[f])), None) if not rows[f] else None
-            mine = list(zip(*has[0])) if isinstance(was.get(f), list) else []
-            os_ = _row(f, whole if whole is not None and not _same(was.get(f), out[f]) else mine, out[f], rows[f], w or {}, sid)
+            put = next((list(zip(v, o)) for v, o in has[1 if isinstance(was.get(f), list) else 0:] if _same(v, out[f])), None) if not rows[f] else None
+            now_ = list(zip(*has[0])) if isinstance(was.get(f), list) else []
+            if put is not None and _same(was.get(f), out[f]):
+                put = [(v, o and x) for (v, o), (_, x) in zip(now_, put)]  # (as it was, and as it was kept: as above, one by one)
+            os_ = _row(f, now_ if put is None else put, out[f], rows[f], w or {}, sid)
             if any(os_):
                 origin[f] = os_
     if origin and not _guess(out):
@@ -179,7 +190,7 @@ def accredited(entry: dict, w: dict) -> bool:
 
 def bare(entry: dict) -> dict:
     """An entry with none of this, nor what it keeps to go back to: for the panel, the log or anything that leaves the console. Another dict."""
-    out = {k: copy.deepcopy(v) for k, v in entry.items() if k != "origin"}
+    out = {k: copy.deepcopy(v) for k, v in (entry if isinstance(entry, dict) else {}).items() if k != "origin"}
     if isinstance(out.get("check"), dict):
         out["check"].pop("origin", None)
     if isinstance(out.get("unspent"), dict) and isinstance(out["unspent"].get("was"), dict):
