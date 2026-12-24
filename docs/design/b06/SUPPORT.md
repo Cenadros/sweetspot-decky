@@ -80,7 +80,7 @@ it doesn't look at.
 ## What it needs before it's connected
 
 - `said` ([DECISION](DECISION.md)), and `judged` asked before the entry is written, with the session already in the history.
-- A place for the notes, that goes where the entry goes (`custody` too). What leaves the plugin is already without them ([EXITS](EXITS.md)): they go under `support`, in the entry and in what it keeps of a check or of an offer, and `outward.tune` takes them out by
+- A place for the notes, that goes where the entry goes (`custody` too). What leaves the plugin is already without them ([EXITS](EXITS.md)): they go under `support`, in the entry and nowhere else ([NOTES](NOTES.md)), and `outward.tune` takes them out by
   where they are. Not by their name wherever it is: a game may have a setting called just that.
 - What `main.py` leaves out of an entry before working on it doesn't touch its votes nor its check; if it ever did, the notes have to go through the same.
 - `main.py` doesn't write an entry that's left as it was, and with eight votes alike the notes do move: they have to be written all the same.

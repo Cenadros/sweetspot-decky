@@ -1,5 +1,5 @@
 """What's learned, as it leaves the plugin (plan block 06, docs/design/b06/EXITS.md). Pure. An entry of tune.json may hold whose each thing in it is: that's the plugin's own, for deciding what
-to believe, and it isn't for the panel, a log nor whatever is handed to somebody. It's taken out here, on the way out, and nowhere else: what's kept has it whole."""
+to believe, and it isn't for the panel, a log nor whatever is handed to somebody. It's taken out here, and what's kept has it whole: on the way out, and as what's learned is read (noted.py)."""
 import copy
 
 INTERNAL = ("origin", "support")  # whose each value is (origin.py), and whose each vote and look at a step is
