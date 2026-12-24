@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, optimal, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, optimal, outward, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -5880,7 +5880,7 @@ class Plugin:
             "can_apply_graphics": can_apply,
             "gfx_gave_up": await asyncio.to_thread(_gfx_gave_up, appid, profile),
             "gfx_manual": await asyncio.to_thread(_graphics_manual, appid, profile),
-            "tune": {g: _tune_get(appid, g) for g in optimal.GOALS},  # at the game's FPS stop
+            "tune": {g: outward.tune(_tune_get(appid, g)) for g in optimal.GOALS},  # at the game's FPS stop
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
             "fps_target": _fps_user(appid),  # None: Automatic FPS
