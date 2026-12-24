@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
 import watch_bench as W  # noqa: E402
-from origin_bench import Origins, entries, origin, saved, who  # noqa: E402
+from origin_bench import ELSEWHERE, NOBODY, Origins, entries, origin, saved, who  # noqa: E402
 from watch_bench import GOAL, R, S, T, Watch, game, m, play  # noqa: E402
 
 TESTS = []
@@ -161,6 +161,69 @@ def a_step_that_goes_back_to_one_that_was_learned():
         whole(o)
 
 
+def limit(a, watts):
+    m._set_last(a, steam={"fps": m._game_fps(a, GOAL), "watts": watts})
+
+
+@test
+def settled_again_for_another_way_of_playing():
+    a = game()
+    with Origins() as o:
+        go(a, STEADY, STEADY)
+        limit(a, 17)
+        go(a, STEADY, STEADY, STEADY)
+        eq([by(o, a, "settled"), by(o, a, "settled_as")], [5, 5])
+        limit(a, 15)
+        go(a, STEADY)
+        eq([known(o, a), by(o, a, "settled"), by(o, a, "settled_as")], [{"settled": True, "settled_as": True}, 6, 6])
+        whole(o)
+
+
+@test
+def votes_that_look_the_same():
+    """Eight alike, and one more: the list doesn't change, and it's another session's."""
+    a = game()
+    with Origins() as o:
+        go(a, *[STEADY] * 8)
+        late(a, STEADY)
+        late(a, STEADY)
+        limit(a, 17)
+        go(a, STEADY)
+        limit(a, 15)
+        go(a, STEADY)
+        eq([known(o, a), {x[2] for x in o.unsure}], [{"settled": False, "settled_as": False}, {ELSEWHERE}])
+
+
+@test
+def one_launch_in_two_parts():
+    """The plugin was loaded again half way: two rows, and one session. It decides nothing by itself, and if it had, it no longer says."""
+    a = game()
+    with Origins() as o:
+        go(a, SHORT, launch=777000)
+        go(a, SHORT, launch=777000)
+        eq([entries(a)[HERE]["gfx"], known(o, a), {x[2] for x in o.unsure}], [{S: "2"}, {"gfx": {S: False}}, {NOBODY}])
+    a = game()
+    with Origins() as o:
+        go(a, SHORT)
+        go(a, SHORT, launch=777001)
+        eq(known(o, a), {"gfx": {S: True}})
+        go(a, STEADY, launch=777001)
+        eq(known(o, a), {"gfx": {S: False}}, "the one that decided it turned out to be cut")
+
+
+@test
+def followed_from_half_way():
+    """It starts being noted with a step under way: what it's checked with isn't known, and nothing breaks."""
+    for x, left in ((SHORT, {"gfx": {S: False}, "cpu_limited": False}), (STEADY, {"gfx": {S: False}, "checked": False})):
+        a = game()
+        with Origins() as o:
+            o.on = False
+            go(a, SHORT, SHORT, "optimize")
+            o.on = True
+            go(a, x, x)
+            eq(["check" in entries(a)[HERE], known(o, a), {y[2] for y in o.unsure}], [False, left, {ELSEWHERE}])
+
+
 def low() -> int:
     """One with room to raise."""
     return game(((S, "0"), (R, "0")))
@@ -249,30 +312,44 @@ SHAPES = {"by stops": lambda g: g.update({"equilibrado@60": dict(OLD)}), "with i
 
 @test
 def what_was_there_before():
-    """Learned before anybody noted where: by an older version, in any of its shapes. Today's learning goes on with it, and what it says isn't known till a session decides it again."""
+    """Learned before anybody noted where: by an older version, in any of its shapes. Today's learning goes on with it, and nothing it says is known; nor what's taken from it, though a
+    session here decides to go back to it. Only what's worked out from what was played."""
     for name, fn in SHAPES.items():
         a = game()
         retune(a, fn)
         optimize(a)
-        old = json.dumps(saved(entries(a)))
         with Origins() as o:
             eq([any(o.accredited(a).values()), "True" in str(o.known(a))], [False, False], name)
-            for _ in range(2):
-                go(a, SHORT)
-                e = entries(a)[HERE]
-                eq(origin.accredited({**held(o, a), **m._tune_get(a, GOAL)} if e.get("estimated") else held(o, a), who(a, HERE)), False, name)
-            assert json.dumps(entries(a)) != old, "today's learning did go on"
-            e, k = held(o, a), known(o, a)
-            told = {(x[0], x[1] if len(x) > 1 else None) for r in o.log for x in r["learned"]}
-            for f, v in k.items():
-                for key, ok in v.items() if isinstance(v, dict) else [(None, v)]:
-                    if isinstance(ok, list):
-                        eq(ok, [(f, x) in told for x in e[f]], f"{name} {f}")
-                    else:
-                        eq(ok, (f, key) in told, f"{name} {f} {key}")
-            assert told and "True" in str(k) and "False" in str(k), (name, k, e)
-            eq([v for w, v in o.accredited(a).items() if w != HERE and entries(a)[w].get("watts")], [False] * (name == "by stops"), "and the old one stays as it was")
-            whole(o)
+            go(a, SHORT)
+            eq("True" in str(o.known(a)), False, name)
+            go(a, SHORT)  # what was spent goes back first: to the 21 W it says, or without the raise it says
+            e, back = entries(a)[HERE], {"watts": 21, "floor": 21} if name != "with graphics" else {"no_raise": [R]}
+            eq([{k: e[k] for k in back}, "True" in str(o.known(a)), {x[2] for x in o.unsure}], [back, False, {ELSEWHERE}], f"{name}: {e}")
+            go(a, "optimize", SHORT, SHORT)
+            e, k = entries(a)[HERE], known(o, a)
+            eq([e["gfx"][S], k["gfx"].pop(S), "True" in str(k), o.accredited(a)[HERE]], ["2", True, False, False], f"{name}: a step from what's played is its own, and nothing else is")
+            eq([v for w, v in o.accredited(a).items() if w != HERE], [False] * (name == "by stops"), "and the old one stays as it was")
+            eq(o.wrote, [])
+    # down to a floor nobody knows
+    a = game()
+    retune(a, lambda g: g.update({HERE: {"floor": 14, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Origins() as o:
+        go(a, SPARE, SPARE)
+        eq([entries(a)[HERE]["watts"], known(o, a)], [14, {"watts": False, "lowered": [False], "spent": False, "floor": False}])
+
+
+@test
+def going_back_to_an_estimate():
+    """The watts it goes back to were scaled from another FPS target: nobody ever played at them."""
+    a = game()
+    retune(a, SHAPES["by stops"])
+    B.run(m.Plugin().set_fps_target(a, 45))
+    top = m._tune_get(a, GOAL)["lowered"][-1]
+    m._set_last(a, steam={"fps": 45, "watts": m._tune_get(a, GOAL)["watts"]}, fps_cap=45)
+    with Origins() as o:
+        go(a, SHORT, SHORT)
+        there = HERE.replace("60", "45")
+        eq([entries(a)[there]["watts"], "True" in str(o.known(a))], [top, False])
 
 
 @test
@@ -321,7 +398,7 @@ def when_its_not_known_who_decided_it():
     with Origins() as o:
         late(a, SHORT)
         go(a, SHORT)
-        eq([entries(a)[HERE]["gfx"], known(o, a), [x[1:] for x in o.unsure]], [{S: "2"}, {"gfx": {S: False}}, [(("gfx", S), "decided with sessions nobody knows to be of here")]])
+        eq([entries(a)[HERE]["gfx"], known(o, a), [x[1:] for x in o.unsure]], [{S: "2"}, {"gfx": {S: False}}, [(("gfx", S), ELSEWHERE)]])
     # nor what's concluded from checking a step with one that wasn't
     a = game()
     with Origins() as o:
@@ -374,6 +451,28 @@ def the_ones_that_go_along():
         go(a, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
         eq([entries(a)[HERE]["gfx"], known(o, a), [x[1:] for x in o.unsure]], [{S: "0", R: "0"}, {"gfx": {S: True, R: False}, "checked": True}, [(("gfx", R), "nobody says it was decided")]])
         eq(o.accredited(a), {HERE: False})
+    # an old entry that says they go together, and they don't now: it already had the value the other one gets
+    a = game()
+    retune(a, lambda g: g.update({HERE: {"gfx": {S: "2", R: "1"}, "mirrors": {S: [R]}, "checked": True, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    optimize(a)
+    with Origins() as o:
+        go(a, SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], known(o, a)["gfx"]], [{S: "1", R: "1"}, {S: True, R: False}])
+    # raised together, and then the menu tells them apart: the one that stays isn't of the session that lowers the other
+    a = game(((S, "0"), (R, "0")))
+    f = m.PROFILES_DIR / f"{a}.json"
+    apart = f.read_text()
+    d = json.loads(apart)
+    for e in d["presets"][GOAL]["files"]:
+        e["label"] = "Same"
+    f.write_text(json.dumps(d))
+    with Origins() as o:
+        go(a, SPARE, SPARE)
+        eq([entries(a)[HERE]["gfx"], known(o, a)], [{S: "1", R: "1"}, {"gfx": {S: True, R: True}, "mirrors": {S: True}, "raised": [True], "spent": True}])
+        f.write_text(apart)
+        go(a, "optimize", SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], by(o, a, "gfx", S), by(o, a, "gfx", R)], [{S: "0", R: "1"}, 4, 2])
+        whole(o)
     a = pair()
     with Origins() as o:
         go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
@@ -403,7 +502,7 @@ def on_a_console_nobody_knows():
             go(a, SHORT)
             k = known(o, a, way)
             eq([entries(a)[way]["gfx"], k], [{S: "3"}, {"gfx": {S: False}, "cpu_limited": False}], "decided here, with what the other one had measured: nobody's")
-            assert {x[2] for x in o.unsure} == {"decided with sessions nobody knows to be of here"}, o.unsure
+            assert {x[2] for x in o.unsure} == {ELSEWHERE}, o.unsure
     finally:
         B.forget()
 
@@ -447,7 +546,7 @@ def plain(x, a) -> dict:
 @test
 def looking_changes_nothing():
     """The same sessions with it and without it: what's learned, the history, the panel and the file are the same. And nothing of what's noted is in any of them, nor in the log."""
-    lines = []
+    lines, logs = [], {}
 
     class Log:
         def __getattr__(self, name):
@@ -455,10 +554,12 @@ def looking_changes_nothing():
     seq = (SPARE, SPARE, "optimize", SPARE, SPARE, SHORT, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
 
     def story(on, a, seq=seq):
+        lines.clear()
         with Origins() as o:
             o.on = on
             go(a, *seq)
         eq(o.wrote, [])
+        logs[on] = [re.sub(rf"{a}|\d{{8}}-\d{{6}}-\d\d|\d{{4}}-\d\d-\d\d \d\d:\d\d", "", x) for x in lines]
         p = m.Plugin()
         out = plain([entries(a), B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), m._load_profile(a), [m.identity.bare(r) for r in B.rows(a)]], a)
         out[4] = [{k: v for k, v in r.items() if k != "id"} for r in out[4]]
@@ -469,6 +570,7 @@ def looking_changes_nothing():
             a, b = make(), make()
             with_it, o = story(True, a)
             eq(with_it, story(False, b)[0], make.__name__)
+            eq(logs[True], logs[False], "nor does the log say another thing")
             seals = {x["of"] for n in o.notes.values() for x in walk(n)}
             assert len(o.log) >= 5 and seals, "there was something to note"
             kept = "\n".join(p.read_text(errors="replace") for root in {m.SESSIONS.parent, m.OPEN_SESSIONS.parent, m.STEAM, m.PROFILES_DIR} for p in root.rglob("*") if p.is_file())
@@ -533,13 +635,15 @@ def check(o, a, left: dict):
                 continue
             x, value = e["origin"][f] if key is None else e["origin"][f][key], e[f] if key is None else e[f][key]
             was, now = left[x["sid"]]
+            if f in ("watts", "floor") and now.get("dir") == "back" and value == now.get("watts") and was.get("watts") != value:  # it went back to a limit: one that a session here had left
+                assert any(q.get("lowered", []).count(value) > p.get("lowered", []).count(value) for p, q in left.values()), (f, value, "it was there from before")
             assert was != now, (f, key, "that session changed nothing")
             if f in origin.ROW:
                 assert now.get(f, []).count(value) > was.get(f, []).count(value) or len(now[f]) == len(was[f]) and now[f][-1] == value, (f, value, was.get(f), now.get(f))
             else:
                 then = now.get(f) if key is None else (now.get(f) or {}).get(key)
                 assert m._same_value(then, value) if not isinstance(value, (list, dict, bool)) else then == value, (f, key, value, then)
-                assert f in ("spent", "checked", "settled", "settled_as", "cpu_limited") or (was.get(f) if key is None else (was.get(f) or {}).get(key)) != then, (f, key, "it was already so")
+                assert f == "spent" or f == "settled" and was.get("settled_as") != now["settled_as"] or (was.get(f) if key is None else (was.get(f) or {}).get(key)) != then, (f, key, "it was already so")
 
 
 @test
@@ -554,7 +658,7 @@ def beside_the_watcher_s_own():
     retune(a, SHAPES["with its place"])
     optimize(a)
     with Watch() as w, Origins() as o:
-        go(a, SHORT, SHORT)
+        go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
         eq([bool(w.origins), o.accredited(a)[HERE], "True" in str(known(o, a))], [False, False, True], "each value by itself says more, and all of it together the same")
 
 
@@ -563,13 +667,13 @@ def the_bench_would_tell():
     """One that takes what's different for decided, or that forgets what was kept to go back to, is told apart from this one."""
     import origin_bench as OB
     real = OB.told
-    OB.told = lambda change, was, now, rec, fresh=(): ([(k,) for k in origin.ONE if now.get(k)], [])
+    OB.told = lambda change, was, now, rec, fresh=(): [("watts",)] if now.get("watts") else []
     try:
         a = game()
         retune(a, SHAPES["with its place"])
         optimize(a)
         with Origins() as o:
-            go(a, SHORT, SHORT)
+            go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
             eq(known(o, a)["watts"], True, "it'd say it's known")
     finally:
         OB.told = real

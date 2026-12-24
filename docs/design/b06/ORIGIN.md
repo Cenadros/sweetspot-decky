@@ -81,18 +81,24 @@ left and what it answered, and notes the origins apart, never in the file. `test
 eight; an update; what was learned before, in each shape; estimates of another charger and of another FPS target; a console nobody knows, with its mark, without it and with another; a shortcut that opens another
 game and goes back; and made-up lives.
 
-- **Every new value has the session that decided it**, and with one installation that was followed from the start nothing's left without. What's put back or cut keeps the one it had.
-- **What was there before, and estimates, are never known** till a session decides that value there.
-- **Nothing's different for being followed**: what's learned, the history, the panel and what Optimize writes. No seal, nor any session's name, gets to the panel, the log or `tune.json`.
+- **A new value has the session that decided it**, and with one installation that was followed from the start nothing's left without. What's put back or cut keeps the one it had.
+- **What was there before, and estimates, are never known**, nor is a value that's taken from them: the limit it goes back to, the setting whose raise is undone, or a floor nobody knows it stops at. One that's worked
+  out from what was played here is, though the rest of the entry isn't.
+- **Nothing's different for being followed**: what's learned, the history, the panel, the log and what Optimize writes. No seal, nor any session's name, gets to the panel, the log or `tune.json`.
 
-**What was decided is told by what `main.py` answered**, not by what's different. What it doesn't say, or can't be known, is left with no origin:
+**What was decided is told by what `main.py` answered**, not by what's different. All that's different and nobody said, or that's decided with something that isn't known to be of here, has no origin, and the bench
+lists it with why:
 
 | It can't be told | What's missing |
 |---|---|
-| The settings that go with one that's lowered once the first step was checked (with `checked`). The step moves them, and neither its answer nor the entry names them: `check` does the first time, `mirrors` when it's raised | `step()` saying the keys it moved, all of them |
-| **What it was decided with.** The session that decides is known, but it goes by two votes (three to settle), and the entry doesn't say whose the others are: they may be of another installation, of an older version, or of a session that wasn't seen whole. The same with the sessions a step is checked with (`check["after"]`) | the session of each vote and of each look, signed as a value is. The bench notes them apart, and with one that isn't known to be of here, what's decided has no origin |
+| The settings that go with one that's lowered, once the first step was checked (with `checked`). The step moves them, and neither its answer nor the entry names them: `check` does the first time, `mirrors` when it was raised | `step()` saying the keys it moved, all of them |
+| **What it was decided with.** The session that decides is known, but it goes by two votes (three to settle), and the entry doesn't say whose the others are: they may be of another installation, of an older version, or of a session that wasn't seen whole. The same with the sessions a step is checked with (`check["after"]`) | the session of each vote and of each look, signed as a value is. The bench notes them apart |
 | That it settled, and that the first step did help: it's answered with nothing, as when nothing's decided. The bench takes them from the entry, for only that sets them | `step()` saying them too |
-| A session that was already open as the plugin loaded, or cut in parts: what it decides is nobody's | nothing: that's how it should be |
+| A session that was already open as the plugin loaded, or one of the parts of a launch: what it decides is nobody's | nothing: that's how it should be. But the first part doesn't know that it'll be cut: what it had decided stops being known once the second one is in the history. With the history gone, nobody would tell |
+
+**Known, and yet something from before had a say**: not in the value, but in what was chosen. A setting that isn't raised for an old `no_raise`, a step that isn't checked for an old `checked`, whether the watts or the
+graphics go back first for an old `spent`, or that a note's given instead of a step for an old `cpu_limited`. The same with a step taken from an old value: it was played here as it was, and it's one step from it.
+Whoever needs all of it to be of here has to ask for the whole entry (`accredited`), that says no while any of that is in it.
 
 ## Who'd read it
 
@@ -106,7 +112,10 @@ looking at it**: it decides the same.
 - `decided` called once the entry no longer says it's an estimate, or nothing of it would get one.
 - What filters `lowered` and `raised` before a step (`_sound`, `_no_generated`) going through it as well: if not, the row no longer goes with its origins and is unknown from then on.
 - `_tune_get`, that the panel is given whole, going through `bare`.
-- `votes` and `check["after"]` saying whose each one is, or what's decided with them can't be said to be of here ([above](#on-the-bench)).
+- `votes` and `check["after"]` saying whose each one is, or what's decided with them can't be said to be of here ([above](#on-the-bench)); and whoever counts them asking whether each session proves anything (`identity.proving`), not only whether it
+  seemed whole.
+- A value that's taken from the entry, as the limit it goes back to, told only if the one it's taken from is known.
+- A `check` that was already under way, with nothing kept to go back to: what it leaves isn't known.
 - `_update_tune` told which session it is and which values were learned, the settings that go along too: today it only gets a function. Without that (the panel, `_withdraw_spend`), nothing new gets an origin.
 - Room: some 60 bytes for each value.
 - A new word in an entry has to be told to be learned or not: a test looks for them in `main.py`.
