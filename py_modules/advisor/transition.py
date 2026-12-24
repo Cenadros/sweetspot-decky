@@ -27,7 +27,7 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
     if event == SESSION and (said.get("kind") in KINDS or support._list(said.get("decided"))):
         learned = _left(said, start, now, row)
         if learned is None:  # (what's different is nobody's, and what's as it was goes on being whose it was)
-            credited, why, learned = False, "said", []
+            credited, why, learned = False, "said", _added(start, now)
         else:
             credited, why = _stands(support.judged(notes.get("support"), was, said, w, row, rows, places), said, start, w)
         sid = support._sid(row) if credited else None
@@ -36,7 +36,10 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
             back = [_step(was.get("check"), had["check"])]
     elif event == BACK and isinstance(was.get("unspent"), dict) and "unspent" not in now:  # (still there, it wasn't taken back)
         back = [{**support._dict(was["unspent"].get("was")), "origin": support._dict(had["unspent"].get("origin"))}]
-    out = {"origin": origin.decided(start, now, learned, w, sid, back).get("origin"),
+    signed = origin.decided(start, now, learned, w, sid, back).get("origin") or {}
+    if ("settled",) not in learned and not origin._same(start.get("settled_as"), now.get("settled_as")):
+        signed.pop("settled", None)  # (it says yes before and after, and it's of another way of playing: not the one that was settled)
+    out = {"origin": signed,
            "support": support.counted(notes.get("support"), was, now, {"voted": False} if nothing else said, w, row)}
     if isinstance(now.get("check"), dict):
         out["check"] = _checking(start, now["check"], had["check"], w, row if event == SESSION and support._dict(said.get("check")).get("event") == "started" else None)
@@ -94,6 +97,16 @@ def _fresh(notes: dict, backing, was: dict, w: dict) -> list:
     check, step = support._dict(was.get("check")), {n["sid"] for n in map(origin._o, support._list(support._dict(backing).get("step"))) if n}
     said = {k: support._dict(notes.get("fresh")).get(k) for k in _keys(check)}
     return [k for k, n in said.items() if support._stands(n, w, "fresh", [support._which(check), k]) and n["sid"] in step]
+
+
+def _added(start: dict, now: dict) -> list:
+    """What an entry has one more of at the end of a row, by itself: the others go on being whose they were."""
+    out = []
+    for f in origin.ROW:
+        old, new = ([identity._text_of(x) for x in support._list(e.get(f))] for e in (start, now))
+        if new and new != old and len(new) >= len(old) and new[:-1] == old[len(old) - len(new) + 1:]:
+            out.append((f, now[f][-1]))
+    return out
 
 
 def _places(said: dict) -> list:

@@ -13,7 +13,7 @@ import test_session_ids as B  # noqa: E402
 import test_support_real as X  # noqa: E402
 import watch_bench as W  # noqa: E402
 from origin_bench import entries, m, origin, saved, who  # noqa: E402
-from test_origin_real import FAR, GOAL, HERE, OLD, POWER, R, S, SHORT, SPARE, STEADY, eq, game, go, late, low, optimize, pair, retune, updated  # noqa: E402, F401
+from test_origin_real import FAR, GOAL, HERE, OLD, POWER, R, S, SHORT, SPARE, STEADY, eq, game, go, late, low, limit as limit_, optimize, pair, retune, updated  # noqa: E402, F401
 
 from advisor import support, transition  # noqa: E402
 
@@ -529,6 +529,27 @@ def what_wasnt_written_or_isnt_said_whole():
             for n in (1, 2):
                 args[n]["lowered" if name == "power back" else "raised"].append(99)
             eq(transition.moved(*args)["why"], "said", name)
+        # written, and not told right: what's new is nobody's, and what there was goes on being whose it was
+        for wrong in (lambda s: s.update(taken="x"), lambda s: s.update(decided=[["watts"]] if name != "power up" else [["floor"]]), lambda s: s.update(decided="x")):
+            args = saved(given)
+            wrong(args[6])
+            n, whole_, before_ = (transition.moved(*x)["notes"].get("origin") or {} for x in (args, given, [given[0], given[2], given[2], given[2], given[4], transition.OTHER, None, None, given[8], None]))
+            for f in origin.ROW:
+                eq(n.get(f) or [], [o if o in (before_.get(f) or []) else None for o in whole_.get(f) or []] if any(o in (before_.get(f) or []) for o in whole_.get(f) or []) else [], f"{name}: {f}")
+    # settled for one way of playing, and in one session for another: it says yes before and after
+    a = game()
+    with Through() as o:
+        for watts, times in ((17, 2), (15, 3), (17, 1)):
+            limit_(a, watts)
+            go(a, *[STEADY] * times)
+        eq([said(o)[-1], by(o, a, "settled"), by(o, a, "settled_as")], [("settled", True, None), 6, 6])
+    given = o.calls[-1]
+    eq([given[2]["settled"], origin._same(given[2]["settled_as"], given[3]["settled_as"])], [True, False])
+    for wrong in ({"taken": "x"}, {"decided": [["settled"]]}, {"decided": []}, {"votes": []}):
+        args = saved(given)
+        args[6].update(wrong)
+        eq(what(args), set(), str(wrong))
+    eq(what([*given[:5], transition.OTHER, None, None, given[8], None]), set())
     # taken from something nobody knows, and not said: in each older shape, and down to a floor
     for shape, fn in {**T.SHAPES, "a floor": lambda g: g.update({HERE: {"floor": 14, "place": ["rog_ally_x", "own", [1920, 1080]]}})}.items():
         a = game()
