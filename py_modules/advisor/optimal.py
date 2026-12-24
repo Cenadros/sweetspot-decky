@@ -406,6 +406,11 @@ def is_custom(v) -> bool:
     return re.sub(r"[\s_\-]", "", _norm(v).lower()) in CUSTOM_WORDS
 
 
+def alike(a, b) -> bool:
+    """One value, written either way: 2 and 2.0 (as main.py's _same_value)."""
+    return _norm(a) == _norm(b) or _num(a) is not None and _num(a) == _num(b) and _word(a) is None
+
+
 def rows(settings: list, scales: dict, current: dict, goal: str, skip=()) -> dict:
     """The table: settings = [(key, name)], current = {key: value}.
     → {"rows": [{key, name, category, yours, optimal, ok, yours_text, optimal_text}], "unknown": [(key, name)]}

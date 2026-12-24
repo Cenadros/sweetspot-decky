@@ -302,7 +302,7 @@ def outcome(x: dict, values: dict | None = None) -> dict:
     if not end["applied"] or values is None:
         return out
     exp, to = x["exp"], x["exp"]["to"]
-    if not all(k not in x["edited"] and k in values and gains.optimal._norm(values[k]) == gains.optimal._norm(to) for k in exp["keys"]):
+    if not all(k not in x["edited"] and k in values and gains.optimal.alike(values[k], to) for k in exp["keys"]):
         return {**out, "left": list(exp["keys"])}
     there, back = {k: to for k in exp["keys"]}, {"do": "back", "values": dict(x["reference"])}
     worth = end["result"] and gains.after(exp, end["result"], x["reference"])["do"] == "keep"

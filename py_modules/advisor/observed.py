@@ -1,0 +1,91 @@
+"""What the plugin knows of a game as a session closes, as watching.look() takes it (plan block 06, docs/design/b06/WATCHING.md, step 2). Pure: it's given what
+main.py's own functions read, it opens nothing, writes nothing, and nothing in the plugin calls it.
+
+What's learned is told apart from what the game's menu or its table say. And it's only gone by if it was seen being learned: an entry of tune.json says where it was played last, and
+not where what's in it was learned."""
+from . import identity, optimal, prints, watching
+
+LEARNED = ("watts", "lowered", "floor", "gfx", "raised", "no_raise", "spent", "cpu_limited")  # of an entry of tune.json
+AN_UPDATE = ("settled", "check", "cpu_limited", "floor", "no_raise")  # what main.py forgets with another version of the game
+
+
+def _holds(gt: dict) -> list:
+    return [gt.get(k) or None for k in LEARNED]
+
+
+def _seal(way: list, gt: dict, device: str, mark: str | None) -> str | None:
+    """Of what an entry holds, for that way of playing on this very console. None: nobody could say it's this one."""
+    if device == identity.UNKNOWN and not identity.is_mark(mark):
+        return None
+    return identity.signed(mark if device == identity.UNKNOWN else device, "origin", [way, _holds(gt)])
+
+
+def learned_here(origins: dict | None, way: list, gt: dict, device: str, mark: str | None = None) -> bool:
+    """Whether all that an entry holds was seen being learned here. Holding nothing, there's nothing to know. way: [game, priority, target, evidence.context()]."""
+    seal = _seal(way, gt, device, mark)
+    return not any(_holds(gt)) or seal is not None and (origins or {}).get(_name(way)) == seal
+
+
+def _name(way: list) -> str:
+    return identity.signed("", "way", way)
+
+
+def attest(origins: dict | None, way: list, before: dict, after: dict, device: str, mark: str | None = None) -> dict:
+    """A session that was watched is over: what the entry holds now was learned here if what it held before was, for all that came since came of it. If it wasn't, none of it is: what
+    came from elsewhere is still in there. → the new origins, to be kept with what's watched. The first one always comes from an entry with nothing in it."""
+    out = {k: v for k, v in (origins or {}).items() if k != _name(way)}
+    seal = _seal(way, after, device, mark)
+    return {**out, _name(way): seal} if any(_holds(after)) and seal is not None and learned_here(origins, way, before, device, mark) else out
+
+
+def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=()) -> list:
+    """gains.propose()'s rows, from the reference table (main.py's _optimal_table): the ones today's learning would move. written: {key: what Optimize writes}. fixed: the player's.
+    capped: at their most by the table alone (never by what was learned: that's limits["no_raise"]). skip: the ones it can't write, or that would bring frame generation."""
+    out = []
+    for r in table:
+        sc = scales.get(r["key"])
+        base = written.get(r["key"], r.get("optimal"))
+        if r["key"] in fixed or r["key"] in skip or None in (optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)):
+            continue
+        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": list(r.get("also") or []), "cap": r["key"] in capped})
+    return out
+
+
+def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list, learned: dict, whole: dict | None = None, mark: str | None = None, hidden=(), limits: dict | None = None,
+         sure: bool = False, version=None, target=None) -> dict:
+    """watching.look()'s game. values: {key: value}, all the file says now, or {} if it can't be read. look, io: prints.now()'s. table: rows()'s. learned: the entry of
+    tune.json for this way of playing, as it was before this session taught it anything. sure: learned_here(). version, target: the session's. limits: what the console takes ("min_w", "max_w", "step_w") and "fps_lower"."""
+    if version and learned.get("build") and learned["build"] != version:
+        learned = {**{k: v for k, v in learned.items() if k not in AN_UPDATE}, "votes": []}
+    places: dict = {}
+    for e in look["entries"]:
+        places.setdefault(e["key"], set()).add(e["file"])
+    out = {"goal": goal, "values": dict(values), "rows": table, "fixed": sorted(look.get("fixed") or ()), "hidden": sorted(hidden), "mark": mark, "whole": whole,
+           # (a key that's in two files: nobody says which, and it isn't followed)
+           "files": {k: next(iter(fs)) for k, fs in places.items() if len(fs) == 1},
+           "print": prints.now(look, io)["print"], "prints": prints.steps(look, io, table, values) if values else {},
+           "limits": {**(limits or {}), "last_raised": (learned.get("raised") or [None])[-1], "last_lowered": (learned.get("lowered") or [None])[-1],
+                      "undo_first": learned.get("spent"), "floor": learned.get("floor"), "no_raise": list(learned.get("no_raise") or [])},
+           "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in learned.get("votes") or []], "settled": bool(learned.get("settled"))}
+    if not sure:
+        out["unsure"] = True
+    elif device == identity.UNKNOWN:
+        out["limits"] = watching.sign_learned(out["limits"], mark)
+    for k, v in (("checking", (learned.get("check") or {}).get("target", target) == target and learned.get("check")), ("cpu_limited", learned.get("cpu_limited"))):
+        if v:
+            out[k] = True
+    return out
+
+
+def beside_real(said: dict, real: dict | None, moves: dict | None = None) -> str:
+    """What watching said of today's learning, next to what it really did with the same session. real: {"kind", and "key", "steps" or "watts"}, or None. moves: {key: value} it
+    left recommended: two steps down from the last but one are the same as one. "same" | "abstained" (it said why: no_today) | "other"."""
+    if said.get("no_today"):
+        return "abstained"
+    mine, real = said.get("today") or {}, real or {}
+    if mine.get("kind") != real.get("kind") or mine.get("watts") != real.get("watts") or mine.get("key") != real.get("key") \
+            or mine.get("kind") == "cant_reach" and mine.get("fps") != real.get("fps"):
+        return "other"
+    if moves is None:
+        return "same" if mine.get("steps") == real.get("steps") else "other"
+    return "same" if {k: optimal._norm(v) for k, v in said["today_moves"].items()} == {k: optimal._norm(v) for k, v in moves.items()} else "other"

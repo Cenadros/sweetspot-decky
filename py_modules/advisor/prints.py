@@ -9,9 +9,7 @@ from . import evidence, gains, identity, optimal
 UE_COPY = "CustomScalabilityGroupSettings"  # Unreal's second place for the sg.* groups: main.py moves it along by its label
 
 
-def _alike(a, b) -> bool:
-    """One value, written either way (as main.py's _same_value)."""
-    return optimal._norm(a) == optimal._norm(b) or optimal._num(a) is not None and optimal._num(a) == optimal._num(b) and optimal._word(a) is None
+_alike = optimal.alike
 
 
 def _own(e: dict) -> str:
