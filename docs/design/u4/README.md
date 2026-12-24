@@ -87,7 +87,7 @@ Optimize writes a priority's graphics with one of these, and `captured_at` or `e
 | A checked profile | its `adapter_verified`, that has to be `true`: another word, or a number, isn't |
 | The player's capture | what's kept of it here (`captures/`), for that priority |
 | Values worked out from the game's own file | whoever works them out, each time the profile is loaded |
-| Unreal's levels | the same: with a profile that says a level for each quality group (`settings`) and no settings of its own, checked or not, those levels and its resolution are what's worked out. They're Unreal's own keys, in a file that's Unreal's by its place or by what was found here, never because the profile says so. The section they go in, and what only some games have, are the ones the file has; with no section of its own, Unreal's |
+| Unreal's levels | the same: with a profile that says a level for each quality group (`settings`) and no settings of its own, checked or not, those levels and its resolution are what's worked out. They're Unreal's own keys. With a profile nobody checked, in a file that's Unreal's by its place or by what was found here, never because the profile says so; and the section they go in, and what only some games have, are the ones the file has; with no section of its own, Unreal's |
 | A proposal of the research | the player's own profile, kept as the research leaves it: every setting is of the file it was asked about |
 
 - `captured_at`, `engine_auto` and the rest of what's worked out as a profile is loaded (what was learned, changed by the player or started from another priority) are taken out of the file's words first.
