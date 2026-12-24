@@ -50,7 +50,7 @@ def marked(e: dict) -> dict:
     """An entry with it in every place it goes."""
     e = {**saved(e), **whose()}
     if isinstance(e.get("check"), dict):
-        e["check"].update(whose())
+        e["check"].update(whose(), fresh={S: note(), "fresh": note()})
     if isinstance(e.get("unspent"), dict):
         e["unspent"].update(whose())
         if isinstance(e["unspent"].get("was"), dict):
@@ -86,11 +86,33 @@ def all_of_it_goes_and_nothing_else():
 @test
 def settings_called_the_same():
     """A game's own: by where they are, they aren't it."""
-    e = {**saved(FULL), "gfx": {"origin": "1", "support": "2"}, "mirrors": {"origin": ["support"], "support": ["origin"]}, "raised": ["origin", "support"], "no_raise": ["support"], "new": ["origin"]}
-    e["check"] = {**e["check"], "key": "origin", "also": ["support"], "label": "support"}
-    e["unspent"]["was"] = {"gfx": {"origin": "0", "support": "1"}, "raised": ["origin"]}
-    e["note"] = {"kind": "x", "label": "origin", "origin": "kept", "support": 1}
-    eq([outward.tune(e), outward.tune(marked(e))], [e, e])
+    e = {**saved(FULL), "gfx": {"origin": "1", "support": "2", "fresh": "3"}, "mirrors": {"origin": ["support"], "support": ["origin"], "fresh": ["origin"]}, "raised": ["origin", "support", "fresh"], "no_raise": ["support", "fresh"], "new": ["origin", "fresh"]}
+    e["check"] = {**e["check"], "key": "origin", "also": ["support", "fresh"], "label": "support"}
+    e["unspent"]["was"] = {"gfx": {"origin": "0", "support": "1", "fresh": "2"}, "raised": ["origin", "fresh"]}
+    e["note"] = {"kind": "x", "label": "origin", "origin": "kept", "support": 1, "fresh": "kept"}
+    given = marked(e)
+    was = copy.deepcopy(given)
+    eq([outward.tune(e), outward.tune(given), given], [e, e, was])
+    for key in ("origin", "support", "fresh"):  # each of them the one it's about
+        one = {**e, "check": {**e["check"], "key": key, "also": [], "label": key, "before": key}}
+        eq(outward.tune(marked(one)), one, key)
+
+
+@test
+def fresh_is_only_a_checks():
+    """In a step being checked it's the plugin's own. Anywhere else nobody writes it, and it isn't taken for that."""
+    e = {**saved(FULL), "fresh": 1}
+    e["unspent"].update(fresh=2)
+    e["unspent"]["was"].update(fresh=3)
+    given = saved(e)
+    for x in ({S: note()}, {}, None, [note()], "x", 3):
+        given["check"]["fresh"] = x
+        was = copy.deepcopy(given)
+        eq([outward.tune(given), given], [e, was], repr(x))
+    # it isn't a thing that a check has said until now: with it there, nothing of a check's own goes
+    tree = ast.parse((ROOT / "main.py").read_text())
+    said = [{k.value for k in x.value.keys if isinstance(k, ast.Constant)} for x in ast.walk(tree) if isinstance(x, ast.Assign) and isinstance(x.value, ast.Dict) and any(isinstance(y, ast.Subscript) and ast.unparse(y) == "gt['check']" for y in x.targets)]
+    eq([len(said), {"key", "also", "before", "after"} <= said[0], said[0] & {*outward.INTERNAL, *outward.OF_A_CHECK}], [1, True, set()])
 
 
 @test
@@ -231,22 +253,22 @@ def the_panel_gets_what_it_did():
 
 @test
 def a_game_with_settings_called_the_same():
-    """origin and support in its own file: learned, shown and written as any other."""
-    a = W.bare({"Docs/a.cfg": "origin 3\nsupport 3\nother 3\n"})
+    """origin, support and fresh in its own file: learned, shown and written as any other."""
+    a = W.bare({"Docs/a.cfg": "origin 3\nsupport 3\nfresh 3\nother 3\n"})
     f, levels = "{user}/Docs/a.cfg", W.LEVELS
-    files = [{"file": f, "format": "kv", "key": k, "value": "3", "label": k, "options": levels} for k in ("origin", "support")]
-    (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": f"Game{a}", "adapter_verified": True, "capture": {"file": f, "format": "kv", "keys": ["origin", "support", "other"]}, "presets": {GOAL: {"files": files, "tdp_w": 15}}}))
-    e = {"gfx": {"origin": "1", "support": "2"}, "raised": ["origin", "support"], "mirrors": {"support": ["origin"], "origin": ["support"]}, "no_raise": ["support"], "new": ["support"], "dir": "up", "place": PLACE,
-         "check": {"key": "origin", "also": ["support"], "before": "3", "after": []}, "unspent": {"as": ["1", GOAL, 60], "was": {"gfx": {"origin": "0"}, "raised": ["origin"]}}}
+    files = [{"file": f, "format": "kv", "key": k, "value": "3", "label": k, "options": levels} for k in ("origin", "support", "fresh")]
+    (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": f"Game{a}", "adapter_verified": True, "capture": {"file": f, "format": "kv", "keys": ["origin", "support", "fresh", "other"]}, "presets": {GOAL: {"files": files, "tdp_w": 15}}}))
+    e = {"gfx": {"origin": "1", "support": "2", "fresh": "1"}, "raised": ["origin", "support", "fresh"], "mirrors": {"support": ["origin"], "origin": ["support"], "fresh": ["origin"]}, "no_raise": ["support", "fresh"], "new": ["support"], "dir": "up", "place": PLACE,
+         "check": {"key": "fresh", "also": ["support", "origin"], "before": "3", "after": []}, "unspent": {"as": ["1", GOAL, 60], "was": {"gfx": {"origin": "0", "fresh": "0"}, "raised": ["origin", "fresh"]}}}
     way = m._tune_key(GOAL, m._game_fps(a, GOAL), m._tune_ctx(a, GOAL))  # (its file says no resolution)
     retune(a, lambda g: g.update({way: saved(e)}))
     mark_all(a)
     g = B.run(m.Plugin().get_game(a, True))
     eq(g["tune"][GOAL], e)
-    eq({x["key"]: x["value"] for x in g["profile"]["presets"][GOAL]["files"]}, {"origin": "1", "support": "2"})
+    eq({x["key"]: x["value"] for x in g["profile"]["presets"][GOAL]["files"]}, {"origin": "1", "support": "2", "fresh": "1"})
     assert MARK not in json.dumps(g, default=str)
     eq(B.run(m.Plugin().apply_graphics(a, GOAL))["ok"], True)
-    eq(m._expand(f, a).read_text(), "origin 1\nsupport 2\nother 3\n")
+    eq(m._expand(f, a).read_text(), "origin 1\nsupport 2\nfresh 1\nother 3\n")
 
 
 def clear(x):
@@ -321,7 +343,7 @@ def nobody_else_hands_it_out():
     eq([len(re.findall(r'"tune": \{g: outward\.tune\(_tune_get\(', src)), len(re.findall(r"outward\.", src))], [1, 1], "at the one way out, and nowhere on the way in")
     # the diagnosis is made of counts, and nobody calls it yet
     d = (ROOT / "py_modules/advisor/diagnostics.py").read_text()
-    assert not re.search(r"""["'](tune|origin|support|unspent)["']""", d) and "diagnostics" not in src
+    assert not re.search(r"""["'](tune|origin|support|fresh|unspent)["']""", d) and "diagnostics" not in src
 
 
 def main():

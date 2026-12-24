@@ -3,6 +3,7 @@ to believe, and it isn't for the panel, a log nor whatever is handed to somebody
 import copy
 
 INTERNAL = ("origin", "support")  # whose each value is (origin.py), and whose each vote and look at a step is
+OF_A_CHECK = ("fresh",)  # and only in a step that's being checked: which of its settings the entry said nothing of before, noted by the session that started it
 
 
 def tune(entry) -> dict:
@@ -13,4 +14,7 @@ def tune(entry) -> dict:
         if isinstance(part, dict):
             for k in INTERNAL:
                 part.pop(k, None)
+    if isinstance(out.get("check"), dict):
+        for k in OF_A_CHECK:
+            out["check"].pop(k, None)
     return out

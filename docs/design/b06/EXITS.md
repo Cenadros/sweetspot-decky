@@ -3,8 +3,9 @@
 **Status: built, and there's nothing to take out yet.** Nobody keeps whose each learned value is ([ORIGIN](ORIGIN.md)), nor of which session each vote and each look is. Before anybody does, this is what stops it from leaving: an entry of
 `tune.json` will hold sessions' names and seals, that are the plugin's own, for deciding what to believe.
 
-`outward.tune(entry)`: an entry without them, another one. **By where they go, not by their name wherever it is**: `origin` and `support` in the entry, in its `check`, in its `unspent` and in `unspent["was"]`. A game may have settings called
-`origin` or `support`: in `gfx`, `mirrors`, `raised`, `no_raise`, `new`, `check["key"]` or a note, they're its own, and they stay.
+`outward.tune(entry)`: an entry without them, another one. **By where they go, not by their name wherever it is**: `origin` and `support` in the entry, in its `check`, in its `unspent` and in `unspent["was"]`; and
+`fresh` in its `check`, and nowhere else: which settings of the step the entry said nothing of before, each noted by the session that started it. A game may have settings called
+`origin`, `support` or `fresh`: in `gfx`, `mirrors`, `raised`, `no_raise`, `new`, `check["key"]` or a note, they're its own, and they stay.
 
 **Only on the way out.** What's kept has it whole, and who decides reads it as it's kept.
 
