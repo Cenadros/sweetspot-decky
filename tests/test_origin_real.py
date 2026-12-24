@@ -195,6 +195,43 @@ def votes_that_look_the_same():
 
 
 @test
+def a_session_that_doesnt_vote():
+    """It says nothing (no reading of the GPU), and it was played like the others: its name isn't put on a vote of another."""
+    a = game()
+    with Origins() as o:
+        late(a, STEADY)
+        go(a, STEADY)
+        play(a, 1.0, None, watts=10.0)
+        eq(len(entries(a)[HERE]["votes"]), 2)
+        go(a, STEADY)
+        eq([entries(a)[HERE]["settled"], known(o, a)], [True, {"settled": False, "settled_as": False}])
+
+
+@test
+def settled_again_with_votes_of_nobody():
+    a = game()
+    with Origins() as o:
+        late(a, STEADY)
+        late(a, STEADY)
+        limit(a, 17)
+        go(a, STEADY, STEADY, STEADY)
+        eq(known(o, a), {"settled": True, "settled_as": True})
+        limit(a, 15)
+        go(a, STEADY)
+        eq([known(o, a), sorted(x[1][0] for x in o.unsure)], [{"settled": False, "settled_as": False}, ["settled", "settled_as"]], "nor of the one that had settled it before")
+
+
+@test
+def an_old_offer_taken_back():
+    """From before what there was got noted: it goes to the limit it's being played at, that nobody learned."""
+    a = game()
+    retune(a, lambda g: g.update({HERE: {"watts": 13, "lowered": [15], "new": ["watts"], "dir": "down", "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Origins() as o:
+        go(a, SHORT)
+        eq([entries(a)[HERE]["watts"], known(o, a), [x[1] for x in o.unsure]], [15, {"watts": False, "lowered": [False]}, [("watts",)]])
+
+
+@test
 def one_launch_in_two_parts():
     """The plugin was loaded again half way: two rows, and one session. It decides nothing by itself, and if it had, it no longer says."""
     a = game()
@@ -209,6 +246,24 @@ def one_launch_in_two_parts():
         eq(known(o, a), {"gfx": {S: True}})
         go(a, STEADY, launch=777001)
         eq(known(o, a), {"gfx": {S: False}}, "the one that decided it turned out to be cut")
+    # nor what's taken from it later
+    a = game()
+    with Origins() as o:
+        go(a, SPARE)
+        go(a, SPARE, launch=777010)
+        go(a, "optimize")
+        go(a, STEADY, launch=777010)
+        eq(known(o, a), {"watts": False, "lowered": [False], "spent": False})
+        go(a, SHORT, SHORT)
+        eq([entries(a)[HERE]["watts"], "True" in str(known(o, a)), {x[1][0] for x in o.unsure}], [15, False, {"watts", "floor"}])
+    a = game()
+    with Origins() as o:  # a step that's being checked
+        go(a, SHORT)
+        go(a, SHORT, launch=777011)
+        go(a, "optimize")
+        go(a, STEADY, launch=777011)
+        go(a, SHORT)
+        eq([known(o, a), "check" in entries(a)[HERE]], [{"gfx": {S: False}, "cpu_limited": False}, False] if entries(a)[HERE].get("cpu_limited") else [{"gfx": {S: False}, "checked": False}, False])
 
 
 @test

@@ -81,7 +81,7 @@ left and what it answered, and notes the origins apart, never in the file. `test
 eight; an update; what was learned before, in each shape; estimates of another charger and of another FPS target; a console nobody knows, with its mark, without it and with another; a shortcut that opens another
 game and goes back; and made-up lives.
 
-- **A new value has the session that decided it**, and with one installation that was followed from the start nothing's left without. What's put back or cut keeps the one it had.
+- **A new value has the session that decided it**. With one installation, followed from the start and each session seen whole, nothing's left without but for the first row of the table. What's put back or cut keeps the one it had.
 - **What was there before, and estimates, are never known**, nor is a value that's taken from them: the limit it goes back to, the setting whose raise is undone, or a floor nobody knows it stops at. One that's worked
   out from what was played here is, though the rest of the entry isn't.
 - **Nothing's different for being followed**: what's learned, the history, the panel, the log and what Optimize writes. No seal, nor any session's name, gets to the panel, the log or `tune.json`.
@@ -94,7 +94,7 @@ lists it with why:
 | The settings that go with one that's lowered, once the first step was checked (with `checked`). The step moves them, and neither its answer nor the entry names them: `check` does the first time, `mirrors` when it was raised | `step()` saying the keys it moved, all of them |
 | **What it was decided with.** The session that decides is known, but it goes by two votes (three to settle), and the entry doesn't say whose the others are: they may be of another installation, of an older version, or of a session that wasn't seen whole. The same with the sessions a step is checked with (`check["after"]`) | the session of each vote and of each look, signed as a value is. The bench notes them apart |
 | That it settled, and that the first step did help: it's answered with nothing, as when nothing's decided. The bench takes them from the entry, for only that sets them | `step()` saying them too |
-| A session that was already open as the plugin loaded, or one of the parts of a launch: what it decides is nobody's | nothing: that's how it should be. But the first part doesn't know that it'll be cut: what it had decided stops being known once the second one is in the history. With the history gone, nobody would tell |
+| A session that was already open as the plugin loaded, or one of the parts of a launch: what it decides is nobody's | nothing: that's how it should be. But the first part doesn't know that it'll be cut: what it had decided, and what's taken from it later, stops being known once the second one is in the history. With the history gone, nobody would tell |
 
 **Known, and yet something from before had a say**: not in the value, but in what was chosen. A setting that isn't raised for an old `no_raise`, a step that isn't checked for an old `checked`, whether the watts or the
 graphics go back first for an old `spent`, or that a note's given instead of a step for an old `cpu_limited`. The same with a step taken from an old value: it was played here as it was, and it's one step from it.

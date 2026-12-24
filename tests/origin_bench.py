@@ -89,14 +89,26 @@ def ours(w: dict, notes: list | None, what: str, xs: list) -> list:
     return [n if n and n == seal(w, n["sid"], what, x) else None for n, x in zip(notes, xs)]
 
 
-def grown(w: dict, sid: str | None, what: str, had: list, was: list, now: list, cast: bool = False) -> list:
-    """Their notes once the session is counted: the ones there were, and its own at the end. cast: it's one more though they look the same (the last ones are kept, and all were alike)."""
-    if now == was and not cast:
-        return had
+FULL = 8  # the votes an entry keeps
+
+
+def grown(w: dict, sid: str | None, what: str, had: list, was: list, now: list) -> list:
+    """Their notes once the session is counted: the ones there were, and its own at the end. With the list as it was, it wasn't counted; but for a full one of votes all alike, that's the
+    same with one more: it can't be told, and only what's known either way is."""
+    if now == was:
+        either = len(now) >= FULL and all(x == now[0] for x in now)
+        return [h if n else None for h, n in zip(had, [*had[1:], seal(w, sid, what, now[-1])])] if either else had
     return [*had, seal(w, sid, what, now[-1])][-len(now):] if now and now[:-1] == [*was, None][-len(now):-1] else [None] * len(now)
 
 
 NOW = contextvars.ContextVar("origin_bench_now", default=("other", {}, None))  # what's going on: each game's own, though two close at once
+
+
+def without(o, parts: set):
+    """Origins, or something kept with them, without the ones of sessions that turned out to be a part of another (its launch went on)."""
+    if isinstance(o, dict) and set(o) == {"sid", "of"}:
+        return None if o["sid"] in parts else o
+    return {k: without(v, parts) for k, v in o.items()} if isinstance(o, dict) else [without(x, parts) for x in o] if isinstance(o, list) else o
 
 
 class Origins:
@@ -172,27 +184,26 @@ class Origins:
     def _note(self, a, way: str, before: dict, now: dict, was: dict, said, step: bool):
         w, (how, rec, sid) = who(a, way), NOW.get()
         name = (str(a), w["game"], way)
-        had = self.notes.get(name) or {}
+        had = without(self.notes.get(name) or {}, self.parts(a))
         checked = had.get("check") or {}
         was = origin.decided({**before, "origin": had.get("origin")}, was)  # what main.py leaves out of it before (_sound), or puts in it (_tune_inherit)
         learned, back, note, why = [], [], {}, None
         if step:
-            old, sig, parts = was.get("check") or {}, m.evidence.same_config(rec), self.parts(a)
-            alive = lambda notes: [n if n and n["sid"] not in parts else None for n in notes]  # noqa: E731  (one that turned out to be a part of another isn't)
-            votes = alive(ours(w, had.get("votes"), "vote", was.get("votes") or []))
-            looks = alive(ours(w, checked.get("after"), "after", old.get("after") or []))
-            tail = (now.get("votes") or [{}])[-1]
-            note["votes"] = grown(w, sid, "vote", votes, was.get("votes") or [], now.get("votes") or [], tail.get("fps") == rec.get("fps") and tail.get("as") == sig)
+            old, sig = was.get("check") or {}, m.evidence.same_config(rec)
+            votes = ours(w, had.get("votes"), "vote", was.get("votes") or [])
+            looks = ours(w, checked.get("after"), "after", old.get("after") or [])
+            note["votes"] = grown(w, sid, "vote", votes, was.get("votes") or [], now.get("votes") or [])
             learned = told(said, was, now, rec, checked.get("fresh") or ())
             if learned and not self.stands(w, was, now, sig, votes, looks, learned):
-                learned, why = [], ELSEWHERE
+                sid, why = None, ELSEWHERE if sid else NOBODY  # (decided again, and by nobody: nor is it of the one before)
             back = [checked["was"]] if isinstance(said, dict) and said.get("undo") and checked.get("was") else []
         else:
             note["votes"] = had.get("votes") if now.get("votes") else None
             back = [had["unspent"]] if how == "again" and said and had.get("unspent") else []
         out = origin.decided(was, now, learned, w, sid if step else None, back)
-        if step:
-            self.unsure += [(name, x, (why or UNSURE) if sid else NOBODY) for x in changed(was, now) if nameless(out, x)]
+        if step or how == "again" and said and not back:  # (what's put back is as it was, known or not)
+            again = [x for x in learned if x not in changed(was, now) and origin._holds(now.get(x[0]))]
+            self.unsure += [(name, x, why or (UNSURE if sid else NOBODY) if step else UNSURE) for x in [*changed(was, now), *again] if nameless(out, x)]
         note["origin"] = out.get("origin")
         if (un := now.get("unspent")):
             note["unspent"] = had.get("unspent") if un == was.get("unspent") else origin.kept(un.get("was") or {}, was)
@@ -224,16 +235,10 @@ class Origins:
         return len(mine) >= n and all(mine[-n:])
 
     def held(self, a) -> dict:
-        """{way of playing: its entry, with its origins}, as they'd be kept together. One of a session that turned out to be a part of another (its launch went on) says nothing any more."""
-        parts = self.parts(a)
-
-        def good(o):
-            if isinstance(o, dict) and "sid" in o:
-                return o if o["sid"] not in parts else None
-            return {k: good(v) for k, v in o.items()} if isinstance(o, dict) else [good(x) for x in o] if isinstance(o, list) else o
-        out = {}
+        """{way of playing: its entry, with its origins}, as they'd be kept together."""
+        out, parts = {}, self.parts(a)
         for way, e in entries(a).items():
-            o = good((self.notes.get((str(a), who(a, way)["game"], way)) or {}).get("origin"))
+            o = without((self.notes.get((str(a), who(a, way)["game"], way)) or {}).get("origin"), parts)
             out[way] = {**e, **({"origin": o} if o else {})}
         return out
 
