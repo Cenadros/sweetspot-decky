@@ -130,8 +130,8 @@ def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
     if kind == "power" and not all(evidence._of("amount", x) for x in (said.get("watts"), watts)) or not origin._same(said.get("watts"), watts if kind == "power" else None):
         return None
     if kind == "power" and evidence._of("amount", limit) and now.get("new") == ["watts"] and not went:
-        if way == "down":
-            leaves, fine = [("watts",), ("lowered", limit), ("spent",)], watts < limit and origin._same(last("lowered"), limit) and now.get("spent") == "watts"
+        if way == "down":  # (never under the floor there was: learn.decide)
+            leaves, fine = [("watts",), ("lowered", limit), ("spent",)], watts < limit and (not support._number(start.get("floor")) or watts >= start["floor"]) and origin._same(last("lowered"), limit) and now.get("spent") == "watts"
             taken = ["floor", watts] if origin._same(start.get("floor"), watts) else None
         elif way == "back":
             leaves, fine, taken = [("watts",), ("floor",)], origin._same(now.get("floor"), watts) and origin._same(last("lowered", start), watts), ["lowered", watts]

@@ -19,7 +19,8 @@ in the tests' bench. `moved()` is that, in one place, so that whoever connects i
   all the same and it's nobody's. `why` is the first thing missing: one of `support.py`'s words, `together` (each is fine, and they aren't what the decision goes by), `said`, `step` or `taken`.
 - **What's said has to be what such a decision leaves, whole and once, and the entry has to have it**: which way it went (`dir`, `new`), the votes gone, each setting where it says it moved it, the limit it was lowered from, and what it was taken from if that kind is taken from
   something. If not (`why` is `said`: it wasn't written, or it isn't told right), nothing of it is signed. Of the watts, the entry has to have
-  **the very figure the decision says** (`watts`), and one that can be; missing, different or impossible, on either side, and nothing's signed. It's `main.py`'s word: with the same good figure put in both, in place of the one it decided, nobody could tell.
+  **the very figure the decision says** (`watts`), and one that can be; missing, different or impossible, on either side, and nothing's signed. Going back, it's also the last one of
+  `lowered`; down, under the limit it was played at and not under the floor there was; up, over that limit. Within that it's `main.py`'s word: with another good figure put in both sides nobody could tell, for how big a step is and how far a console goes aren't given.
 - **What's put back has the notes it was kept with**, known or not: of a step, in `check`; of an offer, in `unspent`. With those lost, or an older entry that had none, it isn't known, though a session of here put it back.
 - **`fresh`**: the settings of a step that the entry said nothing of before it. As the step is undone it's that session that gives them a value, and it's signed as its own. It's noted as the check starts, sealed with that very check, the setting, the game,
   the way of playing and the console, and by one of the two sessions its step came from: another check's, or another installation's, says nothing.
@@ -41,7 +42,7 @@ Not tried on a console, nor with real data.
 
 ## What it needs before it's connected
 
-- A place for the notes. The ones of `check` and `unspent` go where [EXITS](EXITS.md) already takes them out: `check["origin"]`, `unspent["was"]["origin"]`. **`fresh` has no place there yet**: `outward.tune` would have to know of it first.
+- A place for the notes. The ones of `check` and `unspent` go where [EXITS](EXITS.md) already takes them out: `check["origin"]`, `unspent["was"]["origin"]`. `fresh` goes in `check["fresh"]`, and `outward.tune` has to take it out from there too, and nowhere else, before anything is kept.
 - `_update_tune` giving it the entry before its filters, after them and **as it was really written**, the event, and `said` whole; the session's own row, already in the history as it's asked; and `places`, where each setting is written: without it no check that ends is ever signed.
 - Not calling it, or saying `{}`, for a session that taught nothing: with nobody saying whether it voted (`None`), a full list of votes stops being known.
 - `_tune_inherit` and `_withdraw_spend` put `unspent["was"]` back over the entry with all it has: if its notes are in it, they'd go over the entry's own.

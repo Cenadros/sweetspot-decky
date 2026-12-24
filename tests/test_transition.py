@@ -628,6 +628,24 @@ def the_very_watts_that_were_decided():
     args[3]["watts"] = args[3]["floor"] = args[6]["watts"] = 14
     args[6]["taken"] = ["lowered", 14]
     eq([transition.moved(*args)["why"], what(args) & {("watts",), ("floor",)}], ["said", set()])
+    # never under the floor there was, whatever both say, nor without saying that it got to it
+    for floor in (13, 14):
+        a = game()
+        retune(a, lambda g: g.update({HERE: {"floor": floor, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+        with Through() as o:
+            go(a, SPARE, SPARE)
+        given = o.calls[-1]
+        eq([given[3]["watts"], given[6]["watts"], given[6]["taken"], transition.moved(*given)["why"]], [floor, floor, ["floor", floor], "taken"])
+        for v, taken in ((12, None), (12, ["floor", 12]), (12, ["floor", floor]), (floor, None)):
+            args = saved(given)
+            args[3]["watts"] = args[6]["watts"] = v
+            args[6]["taken"] = taken
+            eq([transition.moved(*args)["why"], what(args)], ["said", set()], f"{v} with a floor of {floor}, {taken}")
+    # and what can't be told: another good figure on both sides, on its side of the limit. It's main.py's word, and TRANSITION.md says so
+    for name, v in (("power down", 12), ("power up", 18)):
+        args = saved(every[name])
+        args[3]["watts"] = args[6]["watts"] = v
+        eq(transition.moved(*args)["credited"], True, name)
     # another kind of decision decides no watts
     for name in set(every) - {"power down", "power up", "power back"}:
         args = saved(every[name])
