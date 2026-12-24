@@ -22,7 +22,8 @@ measured after it is put next to what they gave.
   isn't noted and says the same as one of the votes a decision goes by, since the first of those, it isn't credited; also if that one really didn't vote, unless it says nothing to who learns. A step that came from such a vote isn't
   credited as its check ends either. **A damaged row in there goes by what can still be read of it**, with a name or without: with something in any place that `main.py` wouldn't write
   there, only what's well said and is otherwise (other FPS, target, limit, charger, screen, graphics, version…) tells that it isn't that vote. If nothing does, it may be, and it isn't credited. What `main.py` itself writes when
-  something isn't known (no resolution, no version, whether it was plugged in, no context at the close), a trial's, or what an older version didn't say isn't damage. A value that could be there and is wrong can't be told from a good one. With it out of the history too, nobody would know.
+  something isn't known (no resolution, no version, whether it was plugged in, no context at the close), a trial's, or what an older version didn't say isn't damage. A session
+  that says it was played optimized and nothing of how is refused too, though `main.py` may leave one so if the game was never open by itself. A value that could be there and is wrong can't be told from a good one. With it out of the history too, nobody would know.
 - **A list that isn't how it'd be after that session is nobody's**, and a vote that was changed isn't the one that was sealed.
 - **An update of the game** takes the votes and the check, and their notes with them. Another target, screen or charger is another entry. Another game, console or installation can't open the seals; back at its own, they stand as they were.
 - A session that wasn't seen whole, that isn't known to be of here, or that says another thing than what's put down as its own, votes as ever and leaves its place empty.

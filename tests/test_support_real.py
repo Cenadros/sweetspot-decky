@@ -264,6 +264,22 @@ def a_vote_out_of_the_history():
 
 
 @test
+def rows_of_other_kinds():
+    """Sessions that main.py writes in its other ways aren't taken for damaged ones: in a scene the player marked, played with nothing learned from it, with its context cut at the close."""
+    a = game()
+    with Watched() as o:
+        go(a, STEADY)
+        T.play(a, 1.0, 80, during=lambda ses: ses.update(trial={"scene": "s", "confirmed": True}))
+        T.play(a, 1.0, 80, during=lambda ses: ses.update(varied=["fps_limit"]))
+        T.play(a, 1.0, 80, during=lambda ses: ses.update(lost=["plugged"]))
+        T.play(a, 1.0, None)
+        go(a, STEADY, STEADY)
+        rows = B.rows(a)
+        eq([support._sound(r) for r in rows], [True] * len(rows))
+        assert any((r.get("trial") or {}).get("scene") for r in rows) and any(r.get("mixed") for r in rows) and any(r.get("lost") for r in rows), rows
+
+
+@test
 def eight_alike_through_the_backend():
     a = game()
     with Watched() as o:

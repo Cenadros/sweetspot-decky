@@ -384,7 +384,7 @@ def a_vote_nobody_noted_in_a_full_list():
     b = Life(entry=was, notes=notes)
     b.rows = list(s)
     eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "with none in between, it's known")
-    for x in ({"gpu": "-"}, {"min": 1}, {"mixed": True}, {"opt": "-"}):  # (they say nothing to who learns, and didn't vote)
+    for x in ({"gpu": "-"}, {"fps_n": 1}, {"trial": {"scene": "s", "confirmed": True}, "opt": "-"}, {"mixed": True}, {"opt": "-"}):  # (they say nothing to who learns, and didn't vote)
         b = Life(entry=was, notes=notes)
         b.rows = [*s, {k: v for k, v in {**session(60), **x}.items() if v != "-"}]  # ("-": it isn't there)
         eq(b.votes(session(60), "settled", kind="ok")["credited"], True, str(x))
@@ -516,6 +516,10 @@ def the_very_vote_damaged_anywhere():
                     put(r, (c, *at), v)
                     r.pop("id") if how == "older" else r["id"].update(sid=[]) if how == "nameless" else None
                     eq(ask(r), False, f"{c} {at} {v!r} {how}")
+        for minutes in (0, 1, 1.5, -3, 12.5):
+            r = {**session(doubt="unseen"), "min": minutes}
+            r.pop("id") if how == "older" else r["id"].update(sid=[]) if how == "nameless" else None
+            eq(ask(r), False, f"{minutes} minutes {how}")
         for fps in (-1, float("inf"), float("-inf"), float("nan"), 10 ** 400, 1e15, True):
             r = {**session(doubt="unseen"), "fps": fps}
             r.pop("id") if how == "older" else r["id"].update(sid=[]) if how == "nameless" else None
@@ -573,7 +577,7 @@ def the_very_vote_damaged_anywhere():
                 if not ask(r):
                     continue
                 assert how != "nameless", (at, gone)
-                assert at in may and at != ("opt",) and not gone or gone and at in (("opt",), ("gpu",)) or at in (("build",), ("v0",)) or how == "older" and gone and at[1:] in (("where",), ("version",)), (how, at, gone)
+                assert at in may and at != ("opt",) and not gone or gone and at in (("opt",), ("gpu",), ("v0",)) or not gone and at in (("build",), ("v0",)) or how == "older" and gone and at[1:] in (("where",), ("version",)), (how, at, gone)
     # something that's always said, and it isn't there
     for c in ("ctx0", "ctx1"):
         for at in [p for p in paths(session()[c]) if p and p[0] not in ("whole",) and p not in (("gfx", "at_goal"), ("power", "pending")) and len(p) < 3 and not isinstance(p[-1], int)]:
