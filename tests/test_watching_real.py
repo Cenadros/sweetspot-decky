@@ -135,7 +135,7 @@ def looking_changes_nothing():
             for _ in range(3):
                 play(a, 1.0, 55)
         eq([len(w.said), w.wrote], [5 if on else 0, []])
-        say = lambda x: saved(json.loads(re.sub(r'"(?:at|stamp)": ("[^"]*"|[\d.]+)', '"at": ""', json.dumps(x, default=str)).replace(str(a), "1000000")))  # noqa: E731
+        say = lambda x: saved(json.loads(re.sub(r'"(?:at|checked_at|stamp)": ("[^"]*"|[\d.]+)', '"at": ""', json.dumps(x, default=str)).replace(str(a), "1000000")))  # noqa: E731
         p = m.Plugin()
         rows = [I.bare(r) for r in B.rows(a)]
         return say([m._load_tune()[str(a)], rows, B.file_of(a).read_text(), B.run(p.get_game(a))])

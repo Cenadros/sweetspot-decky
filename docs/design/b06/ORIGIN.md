@@ -1,6 +1,7 @@
 # Block 06 · Where each learned value comes from
 
-**Status: its first piece is built, a pure module (`advisor/origin.py`). Nothing calls it: `main.py`, what's kept, the panel and today's learning are as they were.** The rest of this is a design. Decided: what had been learned before isn't accredited, and watching goes on abstaining with it ([WATCHING](WATCHING.md)). Nothing is
+**Status: its first piece is built, a pure module (`advisor/origin.py`). Nothing in the plugin calls it: `main.py`, what's kept, the panel and today's learning are as they were. It's been tried on a
+bench over the plugin's real learning ([below](#on-the-bench)).** The rest of this is a design. Decided: what had been learned before isn't accredited, and watching goes on abstaining with it ([WATCHING](WATCHING.md)). Nothing is
 migrated, and nothing from before is given an origin.
 
 ## Why
@@ -73,6 +74,26 @@ Each `o`: `sid`, the session's own name (`id.sid`), random; and `of`, a seal of 
 - **The mark is never in it**, nor the game, the console or the value; and neither the seal nor `sid` are to go to the panel, the log or what's exported (`bare`).
 - Two known consoles of the same model aren't told apart, as everywhere else.
 
+## On the bench
+
+`tests/origin_bench.py` follows the real backend through made-up sessions (they open, they're measured, they close, and today's learning decides). Each time `main.py` changes an entry, it looks at what it had, what it
+left and what it answered, and notes the origins apart, never in the file. `tests/test_origin_real.py` checks them against what was really decided: graphics and watts, down, up, undone and withdrawn; `lowered` cut at
+eight; an update; what was learned before, in each shape; estimates of another charger and of another FPS target; a console nobody knows, with its mark, without it and with another; a shortcut that opens another
+game and goes back; and made-up lives.
+
+- **Every new value has the session that decided it**, and with one installation that was followed from the start nothing's left without. What's put back or cut keeps the one it had.
+- **What was there before, and estimates, are never known** till a session decides that value there.
+- **Nothing's different for being followed**: what's learned, the history, the panel and what Optimize writes. No seal, nor any session's name, gets to the panel, the log or `tune.json`.
+
+**What was decided is told by what `main.py` answered**, not by what's different. What it doesn't say, or can't be known, is left with no origin:
+
+| It can't be told | What's missing |
+|---|---|
+| The settings that go with one that's lowered once the first step was checked (with `checked`). The step moves them, and neither its answer nor the entry names them: `check` does the first time, `mirrors` when it's raised | `step()` saying the keys it moved, all of them |
+| **What it was decided with.** The session that decides is known, but it goes by two votes (three to settle), and the entry doesn't say whose the others are: they may be of another installation, of an older version, or of a session that wasn't seen whole. The same with the sessions a step is checked with (`check["after"]`) | the session of each vote and of each look, signed as a value is. The bench notes them apart, and with one that isn't known to be of here, what's decided has no origin |
+| That it settled, and that the first step did help: it's answered with nothing, as when nothing's decided. The bench takes them from the entry, for only that sets them | `step()` saying them too |
+| A session that was already open as the plugin loaded, or cut in parts: what it decides is nobody's | nothing: that's how it should be |
+
 ## Who'd read it
 
 Only `observed.learned_here`, instead of the watcher's own `origins`: every learned value it's given has to have its origin. One that hasn't, and it abstains, as now. **Today's learning would go on without
@@ -85,8 +106,9 @@ looking at it**: it decides the same.
 - `decided` called once the entry no longer says it's an estimate, or nothing of it would get one.
 - What filters `lowered` and `raised` before a step (`_sound`, `_no_generated`) going through it as well: if not, the row no longer goes with its origins and is unknown from then on.
 - `_tune_get`, that the panel is given whole, going through `bare`.
-- `_update_tune` told which session it is and which values were learned: today it only gets a function. Without that (the panel, `_withdraw_spend`), nothing new gets an origin.
+- `votes` and `check["after"]` saying whose each one is, or what's decided with them can't be said to be of here ([above](#on-the-bench)).
+- `_update_tune` told which session it is and which values were learned, the settings that go along too: today it only gets a function. Without that (the panel, `_withdraw_spend`), nothing new gets an origin.
 - Room: some 60 bytes for each value.
 - A new word in an entry has to be told to be learned or not: a test looks for them in `main.py`.
-- Tests through the backend: that what's learned, the panel and what Optimize writes are the same with it and without it. The module's own (`tests/test_origin.py`) go over each row of the table, estimates changed
+- The bench's tests with it in its place, instead of beside it: the same is learned, shown and written. The module's own (`tests/test_origin.py`) go over each row of the table, estimates changed
   in part, each older shape, an older version that writes in between, two installations with one file, a shortcut that changes hands, and made-up lives where nothing's ever known that wasn't learned.
