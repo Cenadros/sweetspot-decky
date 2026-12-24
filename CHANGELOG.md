@@ -23,6 +23,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Applying and restoring settings is all or nothing: if anything fails (no permission, no space, a file that can't be
   written, the console stopping halfway) your files stay as they were, the next change puts back anything left
   halfway, and you see what went wrong.
+- SweetSpot only changes a game's graphics with a checked profile, your own capture, values it worked out itself or an AI proposal you
+  asked for. Before, a profile's file could say it was one of those, and it was believed.
 - When two of a game's settings paths lead to the same file (a linked folder or file), SweetSpot changes nothing and tells you why. Before, one
   change could undo the other, or a link could be replaced.
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
@@ -148,6 +150,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Aplicar y restaurar ajustes es todo o nada: si algo falla (sin permiso, sin espacio, un archivo que no se puede
   escribir, la consola que se apaga a medias) tus archivos quedan como estaban, el siguiente cambio deshace lo que
   quedara a medias y ves qué ha fallado.
+- SweetSpot solo cambia los gráficos de un juego con un perfil comprobado, una captura tuya, valores que ha calculado él mismo o una
+  propuesta de la IA que pediste. Antes, el archivo de un perfil podía decir que era uno de esos, y se le creía.
 - Si dos rutas de ajustes de un juego llevan al mismo archivo (una carpeta o un archivo enlazado), SweetSpot no cambia nada y te
   dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.

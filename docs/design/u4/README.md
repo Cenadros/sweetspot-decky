@@ -78,6 +78,22 @@ A linked folder is another install's when it is, holds or is inside a Steam game
 folder of another shortcut's program. A program in the home folder, at a card's root or inside this game's folder (a
 mod's tool) says nothing.
 
+### What lets a priority be written (R)
+
+Optimize writes a priority's graphics with one of these, and a profile's own file is only believed for the first:
+
+| | Who says it |
+|---|---|
+| A checked profile | its `adapter_verified`, that has to be `true`: another word, or a number, isn't |
+| The player's capture | what's kept of it here (`captures/`), for that priority |
+| Values worked out from the game's own file | whoever works them out, each time the profile is loaded |
+| A proposal of the research | the player's own profile, kept as the research leaves it: every setting is of the file it was asked about |
+
+- `captured_at`, `engine_auto` and the rest of what's worked out as a profile is loaded (what was learned, changed by the player or started from another priority) are taken out of the file's words first.
+- A profile nobody checked doesn't say either that its file was seen in use (`method`, `observed`): what was found here does. Without it, a template or a saved game isn't written.
+- It's looked at again right before writing, with the copy made: a capture that's gone meanwhile leaves nothing written, and no copy.
+- A proposal written by hand in the player's own folder, just as the research would leave it, can't be told from one: it's theirs.
+
 ## 4. A bundled profile on a shortcut
 
 A shortcut's ID changes with its name and program, so it isn't enough; neither is its name. A profile offers itself to

@@ -1551,6 +1551,38 @@ UE_FITTED = ("FullscreenMode", "LastConfirmedFullscreenMode", "PreferredFullscre
              "sg.ResolutionQuality", "ResolutionQuality")
 
 
+# What's worked out of a priority as it's loaded: never what a file says of it
+_WORKED_OUT = ("captured_at", "captured_count", "like", "like_why", "overridden", "fitted", "target_user", "tdp_profile", "tdp_tuned", "tdp_new", "tdp_estimate", "tdp_first", "tdp_before")
+
+
+def _its_own_word(data: dict, disc: dict | None) -> None:
+    """Takes out of a profile what only SweetSpot can say, that its file may say too: that a priority was captured by the player (CAPTURES_DIR does), that its values were worked
+    out from the game's own file (_load_profile does), or that the file was seen in use (disc, what was found here, does). Those let graphics nobody checked be written.
+    A proposal of the research is kept as one: it's a profile of the player's, and each setting is of the file it was asked about."""
+    cap, presets = data.get("capture"), data.get("presets")
+    if data.get("adapter_verified") is not True:
+        if "adapter_verified" in data:
+            data["adapter_verified"] = False
+        if isinstance(cap, dict):
+            ours = disc if isinstance(disc, dict) and all(disc.get(k) == cap.get(k) for k in ("file", "format")) else {}
+            cap = data["capture"] = {k: v for k, v in cap.items() if k != "observed" and not (k == "method" and v in ("aprendizaje", "manual"))}
+            cap.update({k: ours[k] for k in ("method", "observed") if ours.get(k)})
+    for pr in presets.values() if isinstance(presets, dict) else ():
+        if isinstance(pr, dict):
+            for k in _WORKED_OUT:
+                pr.pop(k, None)
+            if "engine_auto" in pr and not _proposed(data, pr):
+                del pr["engine_auto"]
+
+
+def _proposed(data: dict, pr: dict) -> bool:
+    """A priority as the research leaves it (research.to_profile)."""
+    cap, files = data.get("capture"), pr.get("files")
+    return bool(data.get("_source") == "usuario" and data.get("research") and pr["engine_auto"] == "IA" and isinstance(cap, dict) and isinstance(cap.get("keys"), list)
+                and isinstance(files, list) and files and all(isinstance(f, dict) and not f.get("create") and f.get("key") in cap["keys"]
+                                                             and all(f.get(k) == cap.get(k) for k in ("file", "format")) for f in files))
+
+
 def _load_profile(appid: int):
     """Game profile with the user's captured settings merged in."""
     data = _read_profile_file(appid)
@@ -1560,6 +1592,7 @@ def _load_profile(appid: int):
     if not data:
         data = {"appid": appid, "presets": {}, "_source": "auto"}
     refs = {g: _reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
+    _its_own_word(data, disc)
     said = {g for g in optimal.GOALS if ((data.get("presets") or {}).get(g) or {}).get("files")}
     if disc and not data.get("capture"):
         data["capture"] = disc
@@ -3509,9 +3542,14 @@ def _effective_table(appid: int, goal: str) -> dict:
             "to_change": sum(1 for x in rows if not x["ok"]), "can_apply": _writable(appid, profile, pr)}
 
 
+def _allowed(profile: dict | None, pr: dict | None) -> bool:
+    """This priority's graphics may be written: somebody checked how, the player captured them, or they were worked out here (_its_own_word). As _load_profile gives them."""
+    return bool(profile and pr and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto")))
+
+
 def _writable(appid: int, profile: dict, pr: dict) -> bool:
-    """Optimize can write this priority's graphics: somebody checked how, or the player captured them, and its files are there."""
-    return bool(pr.get("files") and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto")) and _files_there(appid, pr))
+    """Optimize can write this priority's graphics: it may, and its files are there."""
+    return bool(pr.get("files") and _allowed(profile, pr) and _files_there(appid, pr))
 
 
 _TUNE_LOCK = threading.Lock()
@@ -5598,10 +5636,7 @@ class Plugin:
         await asyncio.to_thread(_prune_backups, appid)  # copies left from before the limit existed
         backups = await asyncio.to_thread(_backup_list, appid)
         can_apply = await asyncio.to_thread(lambda: bool(profile and any(
-            (pr := (profile.get("presets", {}).get(p) or {})).get("files")
-            and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto"))
-            and _files_there(appid, pr)  # what Optimize would write must be there
-            for p in PRESETS)))
+            _writable(appid, profile, profile.get("presets", {}).get(p) or {}) for p in PRESETS)))
         consent = await asyncio.to_thread(_research_consent)
         research_on = aiprovider.enabled(consent)
         stored = await asyncio.to_thread(_stored_research, appid)
@@ -6630,9 +6665,7 @@ class Plugin:
         if (no := _not_its_turn(appid)):
             return no
         profile = _load_profile(appid)
-        pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
-        if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
-                               or pr_data.get("engine_auto")):
+        if not _allowed(profile, ((profile or {}).get("presets") or {}).get(preset)):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
         asked = {k: asked[k] for k in ("goal", "target") if k in asked} if asked else None  # (the values, by their fingerprint)
         accepted, want, stood = _accepted_for(appid), seen or _proposal(profile, preset), {}
@@ -6656,6 +6689,8 @@ class Plugin:
                         same = _proposal(now, preset) == want
                 if same:
                     if not quick:
+                        if not _allowed(now, ((now or {}).get("presets") or {}).get(preset)):  # the same values, and what let them be written is gone
+                            return {"ok": False, "error": tr("err.noVerifiedAdapter")}
                         stood.update(at=at, profile=now)
                     return None
                 if None not in at.values() and (not quick or None not in stood["at"].values()):
