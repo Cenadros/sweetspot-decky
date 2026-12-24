@@ -2540,8 +2540,10 @@ def _regression(sessions: list, goal: str | None = None, fps: int | None = None)
             continue
         g = _rec_goal(r)
         t_ = _rec_target(r, g) if g else None
-        if not g or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
+        if g not in optimal.GOAL_OF_PRESET.values() or not t_ or (goal and fps and (g != goal or t_ != int(fps))):
             continue
+        if any("goal" in c and optimal.GOAL_OF_PRESET.get(c["goal"], c["goal"]) != g or "target" in c and c["target"] != t_ for c in (r.get("ctx0"), r.get("ctx1")) if c):
+            continue  # its context says another priority or target than the session does, or that it isn't known
         sides.setdefault((g, t_, k), ([], []))[builds.index(r["build"])].append(evidence.legible({"at": "", **r}))  # (its watts, only if they're any)
     for (g, t_, _k), (r0, r1) in sides.items():
         m0, m1 = sum(r.get("min") or 0 for r in r0), sum(r.get("min") or 0 for r in r1)

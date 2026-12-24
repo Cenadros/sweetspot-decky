@@ -401,20 +401,23 @@ def observed(recs: list, limit: int = 3) -> list:
     return out
 
 
+BEYOND = 10000  # FPS or watts that nothing here gets anywhere near: a figure that's been damaged. Under 0.1 there's none either: they're kept with one decimal
+
+
 def _number(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12  # (nor one with no end, nor nothing at all)
 
 
 def _of(kind: str, v) -> bool:
-    return {"word": isinstance(v, str), "number": _number(v), "count": _number(v) and v >= 0, "amount": _number(v) and v > 0, "yes": isinstance(v, bool), "names": isinstance(v, list) and all(isinstance(x, str) for x in v), "part": isinstance(v, dict),
-            "size": isinstance(v, (list, tuple)) and len(v) == 2 and all(_number(x) and x > 0 for x in v)}[kind]
+    return {"word": isinstance(v, str), "number": _number(v), "count": _number(v) and v >= 0, "amount": _number(v) and 0.1 <= v < BEYOND, "target": _number(v) and 0 <= v < BEYOND, "yes": isinstance(v, bool), "names": isinstance(v, list) and all(isinstance(x, str) for x in v), "part": isinstance(v, dict),
+            "size": isinstance(v, (list, tuple)) and len(v) == 2 and all(_number(x) and 200 <= x <= 16000 and x == int(x) for x in v)}[kind]
 
 
 # what a session's record has in each place, of all that's read of it. None in any of them is "not known"
 _PLACES = {(): {**dict.fromkeys(("preset", "goal", "opt", "build", "v0", "tool", "situ"), "word"), **dict.fromkeys(("temp", "tmax", "bat"), "number"),
-                **dict.fromkeys(("min", "low", "fps_n", "apu_n", "gpu", "gpu_n", "target"), "count"), **dict.fromkeys(("fps", "w", "limit"), "amount"),  # (an old one's target may be 0: its priority's own)
+                **dict.fromkeys(("min", "low", "fps_n", "apu_n", "gpu", "gpu_n"), "count"), "target": "target", **dict.fromkeys(("fps", "w", "limit"), "amount"),  # (an old one's target may be 0: its priority's own)
                 **dict.fromkeys(("mixed", "warm", "power_user"), "yes"), "varied": "names", "lost": "names", **dict.fromkeys(("ctx0", "ctx1", "perf", "trial", "id"), "part")},
-           ("ctx",): {**dict.fromkeys(("goal", "version", "fg"), "word"), "target": "count", "watts_on": "amount", "plugged": "yes", **dict.fromkeys(("fps_limit", "power", "gfx", "where", "whole"), "part")},
+           ("ctx",): {**dict.fromkeys(("goal", "version", "fg"), "word"), "target": "target", "watts_on": "amount", "plugged": "yes", **dict.fromkeys(("fps_limit", "power", "gfx", "where", "whole"), "part")},
            ("ctx", "fps_limit"): {"value": "amount", "source": "word"}, ("ctx", "power"): {"source": "word", "limit": "amount", "auto": "yes", "pending": "yes"},
            ("ctx", "gfx"): {"state": "word", "print": "word", "at_goal": "yes"}, ("ctx", "where"): {"device": "word", "screen": "word", "size": "size"},
            ("perf",): {"state": "word", "fps": "count", "low": "count", "stable": "yes", "reasons": "names"}, ("trial",): {"id": "word", "scene": "word", "confirmed": "yes", "n": "number"}}
@@ -424,7 +427,7 @@ _DOUBT = ("varied", "lost", "trial", "id", "n")  # without these nobody can say 
 
 
 def legible(rec) -> dict | None:
-    """A session's record with only what can be read of it: something else in the place of a figure, a word or a part, or a figure that can't be (FPS or watts of 0 or less), isn't known, and the rest is as it was → another one, equal to it if nothing's wrong.
+    """A session's record with only what can be read of it: something else in the place of a figure, a word or a part, or a figure that can't be (FPS or watts of nothing or less, or of thousands and thousands), isn't known, and the rest is as it was → another one, equal to it if nothing's wrong.
     None: not even when it was. If it can't be read whether something changed while it was played, it's taken that it did. For looking at a history that has something damaged in it: nothing's written back."""
     doubt = []
 
@@ -465,18 +468,22 @@ def regression_key(rec: dict):
     if rec.get("mixed") or rec.get("varied") or rec.get("power_user"):
         return None
     c0, c1 = rec.get("ctx0"), rec.get("ctx1")
-    if not c0 and not c1:
-        return ("legacy",)
-    if not c0 or not c1 or _changed(rec) or not plug_known(rec) or generated(rec):
+    if any(v not in (None, rec.get("build")) for v in (rec.get("v0"), (c0 or {}).get("version"))) or not plug_known(rec):
         return None
-    if any(v not in (None, rec.get("build")) for v in (rec.get("v0"), c0.get("version"))):
+    if "ctx0" not in rec and "ctx1" not in rec:  # (with one that says nothing, it couldn't be read: that's not an older session)
+        return ("legacy", *((k, rec[k]) for k in ("limit", "situ") if rec.get(k)))  # (what those did say of how they were played)
+    if not c0 or not c1 or _changed(rec) or generated(rec):
         return None
     fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
+    if pw.get("source") not in ("steam", "helper", "panel", "none") or pw.get("limit") == "moved" or pw["source"] == "none" and pw.get("limit") is not None:
+        return None  # nobody knows whose it is, or it says one thing and the opposite
+    if "fps_limit" in c0 and (fl.get("source") == "none" if fl.get("value") else fl.get("source") not in ("none", "confirmed")):
+        return None  # the same of the FPS limit: that there's none is only known when it's said
     if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
-            or (pw.get("source") == "panel" and pw.get("auto") is None) or any("fps_limit" in c and not any((c["fps_limit"] or {}).get(k) for k in ("value", "source")) for c in (c0, c1)):
+            or (pw.get("source") == "panel" and pw.get("auto") is None) or ("fps_limit" in c0) != ("fps_limit" in c1):
         return None
     power = _power_seen(rec)
-    if power is None or power[0] is None or "gfx" in c0 and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
+    if power is None or "gfx" in c0 and (g.get("state") not in ("confirmed", "opaque") or not g.get("print")):
         return None
     at = ("before",)  # (from before it was noted where)
     if "where" in c0 or "where" in c1:

@@ -139,14 +139,14 @@ def when_it_isnt_known_it_abstains():
 def figures_that_cant_be():
     """Readings that nobody could have got: the session's FPS aren't compared, or, being only its watts, they're compared with no watts. Its row stays, and says of them that they aren't known."""
     nowatts = {**DROP, "w_before": None, "w_after": None}
-    for k, vs in {"fps": (-10, 0, -0.5), "fps_n": (0, 4, -1, None), "min": (-15, 0), "target": (-60,)}.items():
+    for k, vs in {"fps": (-10, 0, -0.5, 0.04, 1e9), "fps_n": (0, 4, -1, None), "min": (-15, 0), "target": (-60, 1e9)}.items():
         for v in vs:
             for rows in ([ses(), {**then(), k: v}], [{**ses(fps=80.0), k: v}, then()]):
                 for goal in (GOAL, None):
                     out = asked(rows, goal)
                     eq([out["regress"], len(out["history"]), len(out["sids"])], [None, 2, 2], f"{k} {v}")
             eq(asked([ses(), {**then(), "at": "2026-01-03 12:00", k: v}, then()])["regress"], DROP, f"{k} {v}: and the good one beside it is")
-    for k, vs in {"w": (-1, 0, "x", None), "apu_n": (0, -3, "x", None)}.items():
+    for k, vs in {"w": (-1, 0, 1e6, "x", None), "apu_n": (0, -3, "x", None)}.items():
         for v in vs:
             for rows in ([ses(), {**then(), k: v}], [{**ses(), k: v}, then()], [{**ses(), k: v}, {**then(), k: v}]):
                 out = asked(rows)
@@ -160,6 +160,8 @@ def figures_that_cant_be():
     auto = m._goal_fps(GOAL)
     eq([(asked([{**old, **x}, {**after, **x}], GOAL, auto)["regress"] or {}).get("w_after") for x in ({}, {"target": 0}, {"w": -1})], [12.0, 12.0, None], "older ones don't say how many readings")
     eq(asked([old, {**after, "w": -1}], GOAL, auto)["regress"]["fps_after"], 48.0)
+    eq([asked([{**old, **x}, {**after, **y}], GOAL, auto)["regress"] is None for x, y in (({"limit": 25}, {"limit": 8}), ({"situ": "tv"}, {"situ": "bateria"}), ({}, {"v0": "9"}), ({}, {"lost": ["plugged"]}), ({"limit": 15, "situ": "tv"},) * 2)], [True] * 4 + [False], "what they did say")
+    eq([asked([{**old, "target": v}, {**after, "target": v}], None)["regress"] is None for v in (-60, 1e9, 60)], [True, True, False], "a target nobody could ask for")
     eq([asked([old, {**after, **x}], GOAL, auto)["regress"] for x in ({"fps": -10}, {"fps_n": 0})], [None, None])
 
 
@@ -167,7 +169,10 @@ def figures_that_cant_be():
 def said_not_to_be_known_isnt_never_noted():
     """A context that says it doesn't know something abstains, on one side or on both; one from before it was noted is another thing."""
     for name, c in {"its limit can't be": {"power": {"source": "steam", "limit": -5}}, "nor be none by a figure": {"power": {"source": "steam", "limit": 0}}, "nor the one in force": {"power": {"source": "steam", "limit": None, "pending": False}, "watts_on": -8},
-                    "where": {"where": None}, "where, with nothing in it": {"where": {}}, "the FPS limit can't be": {"fps_limit": {"value": -60, "source": "confirmed"}}, "the FPS limit": {"fps_limit": None}, "the FPS limit, with nothing in it": {"fps_limit": {"value": None}}}.items():
+                    "where": {"where": None}, "where, with nothing in it": {"where": {}}, "the FPS limit can't be": {"fps_limit": {"value": -60, "source": "confirmed"}}, "the FPS limit": {"fps_limit": None}, "the FPS limit, with nothing in it": {"fps_limit": {"value": None}},
+                    "an FPS limit that's none and 60": {"fps_limit": {"value": 60, "source": "none"}}, "one never handed over, of nothing": {"fps_limit": {"value": None, "source": "unverified"}}, "of who knows whom": {"fps_limit": {"value": None, "source": "unknown"}},
+                    "whose the power is": {"power": {"source": "unknown", "limit": None}}, "nor by a figure": {"power": {"source": "unknown", "limit": 15}}, "a limit of nobody's": {"power": {"source": "none", "limit": 15}}, "it moved": {"power": {"source": "steam", "limit": "moved"}},
+                    "its priority": {"goal": None}, "another priority": {"goal": "calidad"}, "its target": {"target": None}, "another target": {"target": 40}, "a target of 0": {"target": 0}, "a size that can't be": {"where": {"device": "rog_ally_x", "screen": "own", "size": [0.5, 0.5]}}}.items():
         for rows in ([ses(**c), then(**c)], [ses(), then(**c)], [ses(**c), then()]):
             for goal in (GOAL, None):
                 out = asked(rows, goal)
@@ -182,9 +187,41 @@ def said_not_to_be_known_isnt_never_noted():
             y[1][end][k] = None
             eq(asked(y)["regress"], None, f"{k}: and said not to be known at one end")
         eq(asked([rows[0], then()])["regress"], None, f"{k}: noted in only one of them")
+    # the whole of it: it couldn't be read, and that's no older session
+    old = {k: v for k, v in ses().items() if k not in ("ctx0", "ctx1")}
+    for none in (None, {}):
+        for ends in (("ctx0", "ctx1"), ("ctx0",), ("ctx1",)):
+            x = dict.fromkeys(ends, none)
+            for rows in ([{**ses(), **x}, {**then(), **x}], [ses(), {**then(), **x}], [{**ses(), **x}, then()], [old, {**then(), **x}], [{**old, **x}, {**old, **x, "fps": 48.0, "build": "2", "v0": "2", "at": "2026-01-03 10:00"}]):
+                for goal in (GOAL, None):
+                    out = asked(rows, goal)
+                    eq([out["regress"], len(out["history"])], [None, 2], f"{ends} {none}")
     # no limit at all is something that's known
     free = {"fps_limit": {"value": None, "source": "none"}}
     eq(asked([ses(**free), then(**free)])["regress"], DROP)
+
+
+@test
+def a_context_that_couldnt_be_read():
+    """By the backend itself: when it can't be read how it's played, main.py keeps that it isn't known. There's a history, and no notice."""
+    real = m.Plugin._session_ctx
+
+    def fails(self, a):
+        raise OSError("made up")
+    m.Plugin._session_ctx = fails
+    try:
+        a = game()
+        go(a, STEADY)
+        updated(a)
+        go(a, SHORT)
+    finally:
+        m.Plugin._session_ctx = real
+    eq([(r["ctx0"], r["ctx1"]) for r in B.rows(a)], [(None, None)] * 2)
+    for args in ((a, GOAL, 60), (a,)):
+        out = B.run(m.Plugin().get_sessions(*args))
+        eq([out["regress"], sorted(x["fps"] for x in out["history"])], [None, [48.0, 60.0]])
+    x = {"goal": "foo"}
+    eq(asked([{**ses(**x), **x}, {**then(**x), **x}], None)["regress"], None, "a priority there isn't")
 
 
 @test
