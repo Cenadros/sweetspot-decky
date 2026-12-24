@@ -417,6 +417,36 @@ def whatever_happens_it_never_knows_more_than_it_should():
 
 
 @test
+def with_only_this_one_nothing_is_lost():
+    """Made-up lives of one installation that always has its mark, with steps like main.py's: down, back, up, undone, forgotten. All of it is known at each moment."""
+    rnd, undone = random.Random(11), 0
+    for life in range(300):
+        e, was = {}, None
+        for n in range(rnd.randrange(2, 20)):
+            does, now, learned, back = rnd.choice(["down", "up", "failed", "undo", "update"]), copy.deepcopy(e), [], []
+            w, k = e.get("watts", 25), rnd.choice([S, R])
+            if does in ("down", "up"):
+                was = saved(O.kept({x: v for x, v in e.items() if x != "origin"}, e))
+            if does == "down":
+                now.update(watts=w - 1, lowered=[*e.get("lowered", []), w][-8:], spent="watts")
+                learned = [("watts",), ("lowered", w), ("spent",)]
+            elif does == "up":
+                now.setdefault("gfx", {}).update({k: n % 3, T: n % 3})
+                now.update(raised=[*e.get("raised", []), k][-8:], spent="gfx")
+                learned = [("gfx", k), ("gfx", T), ("raised", k), ("spent",)]
+            elif does == "failed" and e.get("lowered"):
+                now.update(watts=now["lowered"].pop(), floor=w + 1)
+                learned = [("watts",), ("floor",)]
+            elif does == "undo" and was is not None:
+                now, back, was, undone = {x: v for x, v in was.items() if x != "origin"}, [was], None, undone + 1
+            elif does == "update":
+                now.pop("floor", None)
+            e = learn(e, lambda g: (g.clear(), g.update(copy.deepcopy(now))), learned, NEW, f"s{n}", back)
+            assert O.accredited(e, NEW), (life, n, does, O.known(e, NEW), e)
+    assert undone > 200, undone
+
+
+@test
 def every_word_of_an_entry_is_one_or_the_other():
     """What main.py keeps in an entry of tune.json: a new one has to be told here whether it's learned."""
     t = (ROOT / "main.py").read_text()
