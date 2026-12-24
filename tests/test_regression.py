@@ -229,8 +229,12 @@ def said_not_to_be_known_isnt_never_noted():
     eq(asked([ses(**limit("unverified")), ses(at="2026-01-02 12:00"), then()])["regress"], DROP, "nor does an older one hide the ones that go together")
     eq(asked([ses(fps=80.0, **limit("unverified")), ses(at="2026-01-02 12:00"), then()])["regress"], DROP, "nor are they put together")
     # no limit at all is something that's known
-    free = {"fps_limit": {"value": None, "source": "none"}}
-    eq(asked([ses(**free), then(**free)])["regress"], DROP)
+    none, steam = ({"fps_limit": {"value": None, "source": x}} for x in ("none", "confirmed"))
+    never = [ses(), then()]
+    for x in never:
+        del x["ctx0"]["fps_limit"], x["ctx1"]["fps_limit"]
+    before, after = [ses(**none), ses(**steam), never[0]], [then(**none), then(**steam), never[1]]
+    eq([[asked([x, y])["regress"] for y in after] for x in before], [[DROP if i == j else None for j in range(3)] for i in range(3)], "none noted, none in Steam, and never looked at: each with its like")
 
 
 @test

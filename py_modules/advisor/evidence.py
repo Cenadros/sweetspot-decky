@@ -453,14 +453,14 @@ def legible(rec) -> dict | None:
     return {**out, "mixed": True} if doubt else out
 
 
-LIMITED = ("confirmed", "saved", "unverified")  # who may say an FPS limit's figure (main.py's _fps_limit_now): Steam's profile, SweetSpot for a shortcut, or an older version that never handed it to Steam
+LIMITED = ("confirmed", "saved", "unverified")  # who may say an FPS limit's figure (main.py's _fps_limit_now): Steam, SweetSpot for a shortcut that Steam says nothing of, or an older version that never handed it to Steam
 
 
 def regression_key(rec: dict):
     """The context a session's FPS can be compared in across game builds (block U2.1, the update notice): None when
-    it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an FPS limit nobody says whose it is (one an older version saved and never
-    handed to Steam isn't the same as one Steam holds, with the same figure), an
-    external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
+    it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an FPS limit nobody
+    says whose it is (one an older version saved and never handed to Steam isn't the same as one Steam holds, with the
+    same figure; nor is having noted none the same as Steam saying there's none, or as never having looked), an external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
     context recorded) are compared only among themselves. Watts aren't needed. What isn't known (the graphics, the power in force,
     the FPS limit, the screen, the game's resolution) isn't the same as another that isn't known either; what an older session
     doesn't have at all is another thing, and it's compared with the ones that don't either. Nor does a session serve that was
@@ -495,4 +495,4 @@ def regression_key(rec: dict):
         if at is None or at[1] not in ("own", "external") or at[0] == "unknown" or at[2] is None:
             return None
         at = (*at[:2], tuple(at[2]))  # (from JSON it's a list, and this is a key)
-    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), *([fl["source"]] if fl.get("value") else []), c0.get("plugged"), *power, g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))
+    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), fl.get("source"), c0.get("plugged"), *power, g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))
