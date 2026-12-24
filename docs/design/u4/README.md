@@ -60,15 +60,17 @@ it out of there or into another install's folder.
 **Where a copy goes back.** Each copy records, for every file, the folder it was in, where that folder really led, the
 file's path inside it, the inodes on the way and the digests of what the copy holds and what was written. If the folder
 leads elsewhere now (a link in its place), a name shows nothing, and neither does the same program: the file must be on
-the same inodes (moved within its drive) or hold what SweetSpot knows (copied to another drive). Otherwise Restore
+the same inodes, with something of them unchanged since by the disk's own word (moved within its drive), or hold what
+SweetSpot knows in a folder where Steam has opened the game (copied to another drive). What it holds isn't enough by itself, nor are
+the inodes: [b02/WRITER.md](../b02/WRITER.md). Otherwise Restore
 refuses and the copy stays. A file in the home folder whose folder name another install now answers to must also hold
 what SweetSpot knows. Copies from earlier versions recorded nothing: they go back where their path says, and through a
 link only if the link is older than the copy or the system's own (SteamOS makes a card's old path again at each start).
 
 **Where Optimize writes.** The first time a game is looked at, where its install folder and its prefix lead is
 remembered. If a link takes one elsewhere later, it isn't searched or written until something shows it's still the
-game's: the same inodes, a settings file SweetSpot knows, or a session of a minute there, since Steam opens the game in
-those folders. The same programs aren't enough: two games may ship one engine. What was known isn't forgotten
+game's: the same inodes, unchanged since, or a session of a minute there, since Steam opens the game in
+those folders. A settings file SweetSpot knows doesn't: another game's may be the same. The same programs aren't enough: two games may ship one engine. What was known isn't forgotten
 meanwhile, and the game still counts as one with a prefix. A folder Steam's own manifest names, with no link, needs no
 proof (a game moved to another library).
 

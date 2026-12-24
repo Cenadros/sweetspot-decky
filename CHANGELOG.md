@@ -23,6 +23,15 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Applying and restoring settings is all or nothing: if anything fails (no permission, no space, a file that can't be
   written, the console stopping halfway) your files stay as they were, the next change puts back anything left
   halfway, and you see what went wrong.
+- When two of a game's settings paths lead to the same file (a linked folder or file), SweetSpot changes nothing and tells you why. Before, one
+  change could undo the other, or a link could be replaced.
+- If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
+  leads elsewhere since the copy was made, or nowhere, nothing is touched and the copy is kept.
+- While it writes a game's settings, SweetSpot never uses, follows or removes a temporary file that isn't its own.
+- If a game's folder leads somewhere else, SweetSpot no longer takes it for the same one just because its settings match: it changes nothing,
+  keeps the copy and tells you why. If you moved the game to another drive, open it from Steam once first.
+- In Unreal games that keep each quality group twice, what you set by hand in the second place stays: what SweetSpot learns no longer
+  changes it.
 - After updating, a settings file an earlier version picked from a backup or template folder is checked again and
   set aside, so SweetSpot writes your game's real file and leaves the copy alone.
 - Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
@@ -139,6 +148,15 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Aplicar y restaurar ajustes es todo o nada: si algo falla (sin permiso, sin espacio, un archivo que no se puede
   escribir, la consola que se apaga a medias) tus archivos quedan como estaban, el siguiente cambio deshace lo que
   quedara a medias y ves qué ha fallado.
+- Si dos rutas de ajustes de un juego llevan al mismo archivo (una carpeta o un archivo enlazado), SweetSpot no cambia nada y te
+  dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
+- Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.
+  Si desde la copia el enlace lleva a otro sitio, o a ninguno, no se toca nada y la copia se conserva.
+- Al escribir los ajustes de un juego, SweetSpot nunca usa, sigue ni borra un archivo temporal que no sea suyo.
+- Si la carpeta de un juego lleva a otro sitio, SweetSpot ya no la da por la misma solo porque sus ajustes coincidan: no cambia nada, conserva
+  la copia y te dice por qué. Si has movido el juego a otra unidad, ábrelo antes una vez desde Steam.
+- En los juegos de Unreal que guardan cada grupo de calidad en dos sitios, lo que fijas a mano en el segundo se queda: lo que SweetSpot
+  aprende ya no lo cambia.
 - Tras actualizar, si una versión anterior eligió un archivo de una carpeta de copias o plantillas, se revisa otra vez
   y se aparta: SweetSpot escribe el archivo real de tu juego y deja la copia intacta.
 - Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),

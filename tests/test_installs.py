@@ -239,6 +239,7 @@ def an_unknown_platform_waits_for_a_session():
 
 async def session(p, a, play, secs=3600):
     """The watcher's open and close of a game, with what the game does in between."""
+    p._watch_ticked = True  # (the plugin was there as it opened)
     await p._on_start(a)
     ses = p._sessions[a]
     for k in ("m0", "boot0", "t0"):
@@ -2206,11 +2207,23 @@ def a_stale_learn_original_is_never_written_elsewhere():
 
 @test
 def inodes_used_again_are_not_the_same_folder():
-    was = {"dev": 1, "chain": [10, 11], "held": {"a": 1, "b": 2, "c": 3}}
-    same = m.installs.same_marks
+    was = {"dev": 1, "chain": [10, 11], "held": {"a": 1, "b": 2, "c": 3}, "changed": {"chain": [5, 6], "held": {"a": 7, "b": 8, "c": 9}}}
+    same, like = m.installs.same_marks, m.installs._like_marks
     for now, ok in (({**was, "held": {"a": 1, "b": 2, "c": 9}}, True), ({**was, "held": {"a": 7, "b": 8, "c": 9}}, False),
                     ({**was, "chain": [10, 12]}, False), ({**was, "dev": 2}, False), ({}, False)):
-        eq(same(was, now), ok, now)
+        eq((same(was, now), like(was, now)), (ok, ok), now)
+    # half of them, or all, with no change of theirs, is another folder in the first one's place
+    new = {"chain": [15, 16], "held": {"a": 17, "b": 18, "c": 19}}
+    two = {**was, "held": {"a": 1, "b": 2}}
+    for held in ({"a": 1, "b": 9}, {"a": 1, "b": 2}):
+        eq((same(two, {**two, "held": held, "changed": new}), like(two, {**two, "held": held, "changed": new})), (False, True), held)
+    eq(same(two, {**two, "held": {"a": 1, "b": 9}, "changed": {**new, "held": {"a": 7, "b": 18}}}), True, "one of two is written anew, and the other is as it was")
+    eq((same(was, {**was, "changed": new}), like(was, {**was, "changed": new})), (False, True))
+    for some in ({**new, "chain": [15, 6]}, {**new, "held": {"a": 17, "b": 8, "c": 19}}):
+        eq(same(was, {**was, "changed": some}), True, "the game goes on writing in some of them")
+    eq(same(was, {**was, "held": {"a": 1, "b": 2, "c": 9}, "changed": {**new, "held": {"a": 17, "b": 18, "c": 9}}}), False, "of another entry with its name")
+    old = {k: v for k, v in was.items() if k != "changed"}
+    eq([(same(x, y), like(x, y)) for x, y in ((old, was), (was, old), (old, old))], [(False, True)] * 3, "noted before that was")
     eq((same({}, was), same(None, was), same({**was, "held": {}}, {**was, "held": {}})), (False, False, False))
 
 
@@ -2680,7 +2693,8 @@ def a_namesake_folder_is_not_the_same_game():
 @test
 def a_move_that_can_be_shown():
     """A link left in place of the game's folder or its prefix. The same folder, by its inodes, even if the game
-    rewrote the file; or on another drive (a copy, then deleted) while the file is the one SweetSpot knows."""
+    rewrote the file; or on another drive (a copy, then deleted) once Steam has opened the game there, while the file is the
+    one SweetSpot knows. Until then what it holds isn't enough by itself: it may be another game's with the very same settings."""
     p = m.Plugin()
     for i, (where, copied, legacy) in enumerate((w, c, l) for w in ("install", "prefix") for c in (False, True)
                                                 for l in (False, True)):
@@ -2704,6 +2718,12 @@ def a_move_that_can_be_shown():
         root.symlink_to(far)
         if not copied:
             put(f, f.read_text() + "Played=1\n")
+        if copied:
+            written, copies = f.read_bytes(), m._stamps(a)
+            r = run(p.restore_last(a))
+            eq((r["ok"], r["code"], r["error"], f.read_bytes(), m._stamps(a)), (False, "outside", m.tr("err.restore.moved") if not legacy else r["error"], written, copies), (where, legacy))
+            assert not look(a)[0]["can_apply_graphics"] and not run(p.apply_graphics(a, "calidad"))["ok"] and f.read_bytes() == written, (where, "nor is it written")
+            run(session(p, a, lambda: None))
         r = run(p.restore_last(a))
         eq(r["ok"], not legacy, (where, copied, legacy, r))  # (an old copy recorded nothing to show it by)
         if not legacy:

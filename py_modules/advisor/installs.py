@@ -7,6 +7,8 @@ import os
 import re
 import shlex
 import struct
+import sys
+import time
 from pathlib import Path
 
 MAX_ENTRIES = 4000  # looked at when telling an install folder's platform
@@ -563,27 +565,80 @@ def _same_game(folder: str, name: str) -> bool:
                                                                                    and b.startswith(a)))
 
 
+# disks that note by themselves when something of a file or a folder last changed (st_ctime), kept as it's renamed and never as it's copied. On others
+# (a card in exFAT, a network folder) it may be the date of its contents, that a copy brings along
+KEEPS_CHANGES = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "bcachefs", "zfs", "tmpfs", "overlay"}
+
+
+_MOUNTS: dict = {}  # {"at", "rows"}: looked at again after a few seconds
+
+
+def _keeps_changes(path: Path) -> bool:
+    if not _MOUNTS or not 0 <= time.monotonic() - _MOUNTS["at"] < 5:
+        try:
+            rows = Path("/proc/self/mountinfo").read_text(errors="surrogateescape").splitlines()
+        except OSError:
+            return sys.platform != "linux"  # (macOS, tests only: its disks do)
+        _MOUNTS.update(at=time.monotonic(), rows=rows)
+    rows = _MOUNTS["rows"]
+    best, kind = -1, None
+    for r in rows:
+        a, _, b = r.partition(" - ")
+        at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), a.split(" ")[4]) if len(a.split(" ")) > 4 else None
+        if at and b and len(at) >= best and Path(path).is_relative_to(at):
+            best, kind = len(at), b.split(" ")[0]  # (the last one mounted there)
+    return kind in KEEPS_CHANGES
+
+
 def marks(root, folder=None) -> dict:
     """What says a folder is the same one after being renamed or moved within its drive: the inodes from root down to
-    `folder`, and those of what root holds. A copy of it, or another folder with its name, has others."""
+    `folder`, and those of what root holds, each with when it was last changed, as the disk notes it ("changed": nobody can set it, a copy has its own,
+    and what's inside a renamed folder keeps it). Not the dates of the contents, that a copy may bring along."""
     root, folder = Path(root), Path(folder or root)
     try:
-        chain, d = [], root
+        chain, since, d = [], [], root
         dev = root.stat().st_dev
         for part in ("", *folder.relative_to(root).parts):
             d = d / part
-            chain.append(d.stat().st_ino)
-        held = {e.name: e.inode() for e in sorted(os.scandir(root), key=lambda e: e.name)[:16]}
+            st = d.stat()
+            chain.append(st.st_ino)
+            since.append(st.st_ctime_ns)
+        held, inside = {}, {}
+        for e in sorted(os.scandir(root), key=lambda e: e.name)[:16]:
+            try:
+                held[e.name], inside[e.name] = e.inode(), e.stat(follow_symlinks=False).st_ctime_ns
+            except OSError:  # gone in between
+                held.pop(e.name, None)
     except (OSError, ValueError):
         return {}
-    return {"dev": dev, "chain": chain, "held": held}
+    return {"dev": dev, "chain": chain, "held": held, **({"changed": {"chain": since, "held": inside}} if _keeps_changes(root.resolve()) else {})}
+
+
+def _like_marks(was: dict | None, now: dict | None) -> bool:
+    """The inodes agree: the way down, and at least half of what it held (the game's updates change some, and so does writing its
+    settings). It doesn't show it's the same folder: a disk gives the inodes of what was deleted to what's made afterwards, all of them maybe."""
+    if not was or not now or was.get("dev") != now.get("dev") or not was.get("chain") or was["chain"] != now.get("chain"):
+        return False
+    held = was.get("held") or {}
+    return bool(held) and 2 * sum(now["held"].get(n) == i for n, i in held.items()) >= len(held)
 
 
 def same_marks(was: dict | None, now: dict | None) -> bool:
-    if not was or not now or was.get("dev") != now.get("dev") or not was.get("chain") or was["chain"] != now.get("chain"):
+    """The same folder: its inodes agree, and one of them at least hasn't changed since, by the disk's own word. A folder made later in its place, a
+    copy of it with all its dates included, has none. What was noted without that (before it was, or on a disk that doesn't say) shows nothing."""
+    if not _like_marks(was, now):
         return False
-    held = was.get("held") or {}  # (the game's updates change some; an inode used again for another folder, all)
-    return bool(held) and 2 * sum(now["held"].get(n) == i for n, i in held.items()) >= len(held)
+    a, b = was.get("changed") or {}, now.get("changed") or {}
+    pairs = [*zip(a.get("chain") or [], b.get("chain") or []),
+             *((x, (b.get("held") or {}).get(n)) for n, x in (a.get("held") or {}).items() if now["held"].get(n) == was["held"].get(n))]
+    return any(x is not None and x == y for x, y in pairs)
+
+
+def still_marks(was: dict | None, now: dict | None) -> bool:
+    """In its own place, a folder is the one that was noted, and not another one put there since."""
+    if not was or not now or was.get("dev") != now.get("dev") or not was.get("chain") or was["chain"][0] != (now.get("chain") or [None])[0]:
+        return False
+    return same_marks(was, now) or "changed" not in was or "changed" not in now
 
 
 def system_link(p: Path, st) -> bool:
