@@ -704,6 +704,10 @@ def nobody_brings_it():
         assert brings(x), x
     assert not brings("from advisor import trial  # a transition\nx = 'a transition of it'")
     root = Path(__file__).resolve().parent.parent
+    code = ast.parse((root / "py_modules/advisor/transition.py").read_text())
+    eq({y.name for x in ast.walk(code) if isinstance(x, (ast.Import, ast.ImportFrom)) for y in x.names}, {"identity", "origin", "support"}, "nor does it reach for anything")
+    calls = {x.func.id if isinstance(x.func, ast.Name) else x.func.attr for x in ast.walk(code) if isinstance(x, ast.Call) and isinstance(x.func, (ast.Name, ast.Attribute))}
+    assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time", "token_hex", "print"}, calls
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
         assert not brings(f.read_text()), f
 
