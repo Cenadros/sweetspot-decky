@@ -1,5 +1,5 @@
 """Whose each learned value is (origin.py), and of which session each vote and each look is (support.py), as they'd be kept: the real notes of real learning, put in tune.json where they go, on
-made-up games. None of it leaves the plugin (outward.py, docs/design/b06/EXITS.md), what's kept has it whole, and it's learned the same. A game's own settings called origin and support stay.
+made-up games; and the ones that transition.py gives of all of it together. None of it leaves the plugin (outward.py, docs/design/b06/EXITS.md), what's kept has it whole, and it's learned the same. A game's own settings called origin and support stay.
 Usage: python3 tests/test_notes_out.py"""
 import itertools
 import json
@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
 import test_support_real as X  # noqa: E402
+import test_transition as M  # noqa: E402
 import watch_bench as W  # noqa: E402
 from test_origin_real import SHORT, SPARE, STEADY, entries, game, go, optimize, pair, retune, updated  # noqa: E402
 from test_outward import Out  # noqa: E402
@@ -48,6 +49,27 @@ def with_notes(e: dict, values: dict, sessions: dict) -> dict:
     return e
 
 
+def moved_of(o, a) -> dict:
+    """{way of playing: (all that's known of it, as transition.moved() gave it,)}."""
+    return {k[2]: (v,) for k, v in o.mine.items() if k[0] == str(a)}
+
+
+def with_moved(e: dict, notes: dict | None = None) -> dict:
+    """An entry with those, each where TRANSITION.md says it goes. One that isn't known here has to be given a place, and a way out."""
+    notes, e = notes or {}, {k: v for k, v in e.items() if k not in ("origin", "support")}  # (in the place of the ones there were, not on top of them)
+    of = {k: set(notes.get(k) or {}) for k in ("check", "unspent")}
+    assert set(notes) <= {"origin", "support", "check", "unspent"} and of["check"] <= {"origin", "fresh"} and of["unspent"] <= {"origin"}, (set(notes), of)
+    e = {**e, **{k: notes[k] for k in ("origin", "support") if notes.get(k)}}
+    if e.get("check"):
+        e["check"] = {**{k: v for k, v in e["check"].items() if k not in ("origin", "fresh")}, **(notes.get("check") or {})}
+    if e.get("unspent"):
+        e["unspent"] = {**e["unspent"], "was": {**{k: v for k, v in (e["unspent"].get("was") or {}).items() if k != "origin"}, **(notes.get("unspent") or {})}}
+    return e
+
+
+APART, TOGETHER = (X.Watched, notes_of, with_notes, ({}, {})), (M.Through, moved_of, with_moved, ({},))  # who gives them: the bench and support.py each its own, or transition.py all of them
+
+
 def secrets(x) -> set:
     """Every name and seal there is in some notes."""
     if isinstance(x, dict):
@@ -58,7 +80,7 @@ def secrets(x) -> set:
 def places(e: dict) -> set:
     """Where an entry has any."""
     un = e.get("unspent") or {}
-    return {f"{n}.{k}" for n, x in (("entry", e), ("check", e.get("check") or {}), ("was", un.get("was") or {})) for k in outward.INTERNAL if x.get(k)}
+    return {f"{n}.{k}" for n, x in (("entry", e), ("check", e.get("check") or {}), ("was", un.get("was") or {})) for k in (*outward.INTERNAL, *(outward.OF_A_CHECK if n == "check" else ())) if x.get(k)}
 
 
 def names(a) -> set:
@@ -71,19 +93,19 @@ def asked(a) -> list:
     return [B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), B.run(p.game_status(a)), B.run(p.get_sessions(a, GOAL, 60)), B.run(p.energy_evidence(a, GOAL, 60)), [x for x in B.run(p.list_games()) if x["appid"] == a]]
 
 
-def life(a, seq, keep: bool, extra=()):
+def life(a, seq, keep: bool, extra=(), by=APART):
     """Sessions of a game, with the notes kept in the file as each one ends or, not keeping them, beside it. → (all that came out, what's kept, where there were notes, their names and seals)"""
-    where, known = set(), set()
-    with X.Watched() as o:
+    where, known, (bench, notes_, put, none) = set(), set(), by
+    with bench() as o:
         for x in seq:
             with Out() as out:
                 updated(a) if x == "update" else go(a, x)
                 if not entries(a):
                     continue
-                every = notes_of(o, a)
+                every = notes_(o, a)
                 known |= secrets([list(every.values())])
                 if keep:
-                    retune(a, lambda g: [g.update({k: with_notes(e, *every.get(k, ({}, {})))}) for k, e in list(g.items())])
+                    retune(a, lambda g: [g.update({k: put(e, *every.get(k, none))}) for k, e in list(g.items())])
                     kept = m.TUNE_FILE.read_text()
                     said = asked(a)
                     eq(m.TUNE_FILE.read_text(), kept, "asking doesn't touch what's kept")
@@ -104,12 +126,24 @@ SEQ = (SHORT, SHORT, "optimize", "update", SHORT, SHORT, "optimize", SHORT, SHOR
 @test
 def none_of_it_leaves():
     """After each session, with that session's own notes in the file: every answer, event and line of the log. And all of it's just what it is with nothing kept, and so is what's learned."""
+    # (what there was before an offer has no votes of its own: a_games_own_settings_stay puts them there too)
+    eq(kept_and_not(APART), {"entry.origin", "entry.support", "check.origin", "check.support", "was.origin"}, "there were some in every place they go")
+
+
+@test
+def nor_of_what_transition_gives():
+    """The same with the notes transition.py gives, from one state of the entry to the next: also which settings of a step were new, that only a check has."""
+    eq(kept_and_not(TOGETHER), {"entry.origin", "entry.support", "check.origin", "check.fresh", "was.origin"}, "there were some in every place they go")
+
+
+def kept_and_not(by) -> set:
+    """The same life with the notes in the file and with none, on each kind of game → where there were."""
     every = set()
     for name, make in KINDS.items():
         told, left = [], []
         for keep in (False, True):
             a, B.CLOCK, life.told = make(), itertools.count(1), []  # (both end at the same minutes)
-            where, known = life(a, SEQ, keep)
+            where, known = life(a, SEQ, keep, by=by)
             assert known, "there were notes"
             told.append(life.told)
             sessions = [x[0][3] for x in life.told]
@@ -117,11 +151,11 @@ def none_of_it_leaves():
             left.append(plain([{k: outward.tune(e) for k, e in entries(a).items()}, W.settings(a).read_text()], a))
             if keep:
                 every |= where
+                assert by is APART or "check.fresh" in where, f"{name}: a step was being checked, with what was new in it"
                 assert any(places(e) for e in entries(a).values()), f"{name}: they're where they were put"
         eq(left[0], left[1], name)
         eq(told[0], told[1], name)
-    # (what there was before an offer has no votes of its own: a_games_own_settings_stay puts them there too)
-    eq(every, {"entry.origin", "entry.support", "check.origin", "check.support", "was.origin"}, "there were some in every place they go")
+    return every
 
 
 @test
@@ -201,12 +235,24 @@ def it_would_be_told():
     real = outward.tune
     broken = {"nothing taken out": lambda e: json.loads(json.dumps(e)), "not in the check": lambda e: {**real(e), **({"check": e["check"]} if "check" in e else {})}, "not in what there was": lambda e: {**real(e), **({"unspent": e["unspent"]} if "unspent" in e else {})},
               "only one of them": lambda e: {**real(e), **({support.KEY: e[support.KEY]} if support.KEY in e else {})}}
-    for name, f in broken.items():
+    # each of the places where what transition.py gives goes, forgotten by itself
+    def but(at: tuple, k: str):
+        def f(e):
+            out = real(e)
+            x, y = e, out
+            for p in at:
+                x, y = (x or {}).get(p), (y or {}).get(p)
+            if x and y is not None and x.get(k):
+                y[k] = x[k]
+            return out
+        return f
+    each = {f"{'.'.join(at) or 'entry'}.{k}": but(at, k) for at, k in (((), "origin"), ((), "support"), (("check",), "origin"), (("check",), "fresh"), (("unspent", "was"), "origin"))}
+    for name, f, by in [*((n, f, APART) for n, f in broken.items()), ("nothing taken out", broken["nothing taken out"], TOGETHER), *((n, f, TOGETHER) for n, f in each.items())]:
         a = game()
         m.outward = types.SimpleNamespace(tune=f)  # (main.py's: what's looked at beside goes on by the real one)
         life.told = []
         try:
-            life(a, SEQ, True)
+            life(a, SEQ, True, by=by)
         except AssertionError as e:
             assert "an answer" in str(e), (name, e)
         else:

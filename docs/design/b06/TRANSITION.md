@@ -38,11 +38,13 @@ in the tests' bench. `moved()` is that, in one place, so that whoever connects i
 - Each kind of decision with something of what's said missing, false or twice, or not written: it isn't signed.
 - The same sessions with it looking and not: what's learned, the history, the panel and the game's file are the same.
 
+`tests/test_notes_out.py`: these notes put in `tune.json`, each in its place, as games are learned. No name nor seal in any of the answers it asks for, the events or the log, and all of it, what's learned included, as with none; and with a way out that takes nothing out, or forgets any one of those places, it's told.
+
 Not tried on a console, nor with real data.
 
 ## What it needs before it's connected
 
-- A place for the notes. The ones of `check` and `unspent` go where [EXITS](EXITS.md) already takes them out: `check["origin"]`, `unspent["was"]["origin"]`. `fresh` goes in `check["fresh"]`, and `outward.tune` has to take it out from there too, and nowhere else, before anything is kept.
+- A place for the notes: `origin` and `support` in the entry, `check["origin"]`, `check["fresh"]` and `unspent["was"]["origin"]`. That's where [EXITS](EXITS.md) takes them out as they leave, and with the notes of real learning put there none of them does (`tests/test_notes_out.py`). Nobody keeps them yet. They go **in the place of the ones there were**, not on top of them: one that's no longer given is no longer so.
 - `_update_tune` giving it the entry before its filters, after them and **as it was really written**, the event, and `said` whole; the session's own row, already in the history as it's asked; and `places`, where each setting is written: without it no check that ends is ever signed.
 - Not calling it, or saying `{}`, for a session that taught nothing: with nobody saying whether it voted (`None`), a full list of votes stops being known.
 - `_tune_inherit` and `_withdraw_spend` put `unspent["was"]` back over the entry with all it has: if its notes are in it, they'd go over the entry's own.
