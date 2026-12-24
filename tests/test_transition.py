@@ -1,0 +1,538 @@
+"""What's known of an entry as it goes from one state to the next (advisor/transition.py, docs/design/b06/TRANSITION.md), with the real decisions of the plugin's backend on made-up games. The origins' bench
+goes on beside it, with its own notes and its own answer. Nothing's kept, shown nor connected.  Usage: python3 tests/test_transition.py"""
+import json
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import origin_bench as OB  # noqa: E402
+import test_origin_real as T  # noqa: E402
+import test_session_ids as B  # noqa: E402
+import test_support_real as X  # noqa: E402
+import watch_bench as W  # noqa: E402
+from origin_bench import entries, m, origin, saved, who  # noqa: E402
+from test_origin_real import FAR, GOAL, HERE, OLD, POWER, R, S, SHORT, SPARE, STEADY, eq, game, go, late, low, optimize, pair, retune, updated  # noqa: E402, F401
+
+from advisor import support, transition  # noqa: E402
+
+TESTS = []
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+class Through(X.Watched):
+    """The bench and support.py's contrast as they are, and every change through transition.moved(), with its own notes out as JSON and back."""
+    lives: list = []
+
+    def __init__(self):
+        super().__init__()
+        self.mine, self.more, self.less, self.told, self.calls = {}, [], [], [], []
+
+    def _note(self, a, way, before, now, was, said, step):
+        w, (how, rec, _, word) = who(a, way), OB.NOW.get()
+        name = (str(a), w["game"], way)
+        rows = m._sessions_all().get(str(a)) or []
+        plain = {k: v for k, v in saved(rec).items() if isinstance(v, (str, int, float))}
+        row = next((r for r in reversed(rows) if all(r.get(k) == v for k, v in plain.items())), None) if step else None
+        event = transition.SESSION if step else transition.BACK if how == "again" and said else transition.OTHER
+        given = saved([self.mine.get(name), before, was, now, w, event, word if step else None, row, rows, X.where(a)])
+        kept = saved(given)
+        r = transition.moved(*given)
+        assert given == kept, "nothing it's given is touched"
+        assert set(r) == {"notes", "credited", "why"} and set(r["notes"]) <= {"origin", "support", "check", "unspent"}, r
+        super()._note(a, way, before, now, was, said, step)
+        self.mine[name] = saved(r["notes"])
+        self.calls.append(given)
+        self.told.append({"kind": word.get("kind") if step else event, "credited": r["credited"], "why": r["why"]})
+        # what it knows, the bench has to know: never more. And less, only if it says what's missing
+        ours, theirs = (dict(flat(origin.known(e, w))) for e in ({**now, "origin": r["notes"].get("origin")}, {**now, "origin": self.notes[name].get("origin")}))
+        self.more += [(self.told[-1], k) for k, v in ours.items() if v and not theirs.get(k)]
+        self.less += [(self.told[-1], k) for k, v in theirs.items() if v and not ours.get(k)]
+        if step:
+            assert r["credited"] is None or (r["why"] is None) == r["credited"], r
+
+    def __exit__(self, *x):
+        super().__exit__(*x)
+        Through.lives.append(self)
+        assert not self.more, ("it believes what the bench doesn't", self.more[:3])
+
+
+def flat(x, at=()):
+    for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
+        if isinstance(v, (dict, list)):
+            yield from flat(v, (*at, k))
+        else:
+            yield (*at, k), v
+
+
+def notes(o, a, way=HERE) -> dict:
+    return o.mine.get((str(a), who(a, way)["game"], way)) or {}
+
+
+def known(o, a, way=HERE) -> dict:
+    return {k: v for k, v in origin.known({**entries(a)[way], "origin": notes(o, a, way).get("origin")}, who(a, way)).items() if v not in ([], {})}
+
+
+def by(o, a, field, key=None, way=HERE):
+    """Which session a value says it's of: its place among the game's."""
+    x = (notes(o, a, way).get("origin") or {}).get(field)
+    x = (x or {}).get(key) if key else x
+    n = lambda y: T.sids(a).index(y["sid"]) + 1 if y else None  # noqa: E731
+    return [n(y) for y in x] if isinstance(x, list) else n(x)
+
+
+def said(o) -> list:
+    return [(x["kind"], x["credited"], x["why"]) for x in o.told if x["credited"] is not None]
+
+
+def clear_history():
+    m.SESSIONS.write_text("{}")
+    m.TUNE_FILE.write_text("{}")
+    m.EVIDENCE.write_text(json.dumps(m.proofs.empty()))
+
+
+@test
+def the_same_as_the_bench_in_all_its_lives():
+    """All of the origins' bench's own lives. It never knows what the bench doesn't, and it only knows less where what main.py says was made false, or it says what's missing."""
+    real, T.Origins, Through.lives = T.Origins, Through, []
+    try:
+        for f in T.TESTS:
+            f()
+            clear_history()
+    finally:
+        T.Origins = real
+    told = [x for o in Through.lives for x in said(o)]
+    eq({k for k, credited, _ in told if credited}, {"gfx", "power", "settled", "checked", "undo"}, "each kind of decision was signed")
+    assert {k for k, credited, _ in told if not credited} >= {"gfx", "power", "settled", "undo"}, "and each was refused some time"
+    assert {why for *_, why in told} >= {None, "missing", "unproven", "taken"}, {why for *_, why in told}
+    eq([x for o in Through.lives for x in o.less], [], "with all the sessions there, it knows as much")
+
+
+@test
+def from_nothing():
+    """The first session teaches nothing, and the second decides: its values are its own, on each kind of file. With none of its sessions in the history, nobody's."""
+    for name, make in {"ini": game, "json": W.in_json, "unreal": W.unreal, "pair": pair}.items():
+        a = make()
+        with Through() as o:
+            go(a, SHORT)
+            eq([known(o, a), said(o), set(notes(o, a))], [{}, [], {"support"}], name)
+            go(a, SHORT)
+            e = entries(a)[HERE]
+            eq([said(o), known(o, a), {by(o, a, "gfx", k) for k in e["gfx"]}], [[("gfx", True, None)], {"gfx": dict.fromkeys(e["gfx"], True)}, {2}], name)
+            eq([set(notes(o, a)), set(notes(o, a)["check"]), set(notes(o, a)["check"]["fresh"])], [{"origin", "support", "check"}, {"fresh"}, set(e["gfx"])], f"{name}: it goes back to nothing the entry had")
+
+
+@test
+def undone():
+    """A step that didn't help. What the entry had goes back to whose it was, known or not; what it said nothing of is of the session that puts it."""
+    a = game()
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize", SHORT)
+        eq([known(o, a), "check" in notes(o, a)], [{"gfx": {S: True}}, True])
+        go(a, SHORT)
+        eq([entries(a)[HERE]["gfx"], known(o, a), by(o, a, "gfx", S), by(o, a, "cpu_limited"), set(notes(o, a))], [{S: "3"}, {"gfx": {S: True}, "cpu_limited": True}, 4, 4, {"origin"}])
+    # it had one, and nobody knows whose
+    a = game()
+    retune(a, lambda g: g.update({HERE: {"gfx": {S: "3"}, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Through() as o:
+        go(a, SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], known(o, a), set(notes(o, a))], [{S: "2"}, {"gfx": {S: True}}, {"origin", "support"}], "the step is its own, and there's nothing to note of what it goes back to")
+        go(a, "optimize", SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], known(o, a)], [{S: "3"}, {"gfx": {S: False}, "cpu_limited": True}], "it's as unknown as it was, though a session of here put it back")
+    # it had one learned here: it goes back to being of the session that learned it, not of the one that undoes the step
+    a = game()
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize")
+        updated(a)
+        go(a, SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], by(o, a, "gfx", S), set(notes(o, a)["check"])], [{S: "1"}, 4, {"origin"}])
+        go(a, "optimize", SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], known(o, a), by(o, a, "gfx", S), by(o, a, "cpu_limited")], [{S: "2"}, {"gfx": {S: True}, "cpu_limited": True}, 2, 6])
+
+
+@test
+def a_step_whose_notes_were_lost():
+    """The check was already there, and nobody noted what it goes back to, or whose it was: what it leaves isn't known."""
+    for part in ("check", "support", "origin", "all"):
+        a = game()
+        with Through() as o:
+            go(a, SHORT, SHORT, "optimize", SHORT)
+            for n in o.mine.values():
+                [n.pop(k, None) for k in ([part] if part != "all" else list(n))]
+            go(a, SHORT)
+            eq(entries(a)[HERE]["gfx"], {S: "3"})
+            want = {"check": ({"gfx": {S: False}, "cpu_limited": True}, ("undo", True, None)), "support": ({"gfx": {S: False}, "cpu_limited": False}, ("undo", False, "missing")),
+                    "origin": ({"gfx": {S: False}, "cpu_limited": False}, ("undo", False, "step")), "all": ({"gfx": {S: False}, "cpu_limited": False}, ("undo", False, "missing"))}[part]
+            eq((known(o, a), said(o)[-1]), want, part)
+
+
+@test
+def an_offer_taken_back():
+    """unspent["was"] is put back with whose it was. With its notes lost, or a part of it, what's put back isn't known: that a session of here took it back says nothing of who learned it."""
+    def life():
+        a = game()
+        go(a, SPARE, SPARE, "optimize", SPARE, SPARE)
+        return a
+    for lost in (None, "unspent", "origin"):
+        with Through() as o:
+            a = life()
+            n = notes(o, a)
+            eq([entries(a)[HERE]["unspent"]["was"]["watts"], set(n["unspent"]["origin"]), by(o, a, "watts")], [13, {"watts", "lowered", "spent"}, 4])
+            if lost:
+                n.pop(lost)
+            go(a, SHORT)
+            eq([entries(a)[HERE]["watts"], entries(a)[HERE]["lowered"], "unspent" in entries(a)[HERE], o.told[-1]["credited"]], [13, [15], False, None], str(lost))
+            eq([known(o, a), "unspent" in notes(o, a)], [dict(watts=lost != "unspent", lowered=[lost != "unspent"], spent=lost is None), False], str(lost))  # (`spent` is the same before and after: not known now, it isn't by having been kept)
+            if not lost:
+                eq([by(o, a, k) for k in ("watts", "lowered", "spent")], [2, [2], 2])
+    # what there was before the offer was already nobody's
+    a = game()
+    retune(a, lambda g: g.update({HERE: {**OLD, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Through() as o:
+        go(a, SPARE, SPARE)
+        eq([entries(a)[HERE]["watts"], known(o, a)], [13, {"watts": True, "lowered": [False, True], "spent": True}])
+        go(a, SHORT)
+        eq([entries(a)[HERE]["watts"], known(o, a)], [15, {"watts": False, "lowered": [False], "spent": False}])
+    # an offer that only kept a part of it, and one from before that kept nothing
+    for name, fn in {"a part": lambda e: e["unspent"]["was"].pop("lowered"), "nothing": lambda e: e.pop("unspent")}.items():
+        with Through() as o:
+            a = life()
+            retune(a, lambda g: fn(g[HERE]))
+            go(a, SHORT)
+            k = known(o, a)
+            eq([k.get("watts"), k.get("spent")], [name == "a part", True], f"{name}: {k} {entries(a)[HERE]}")
+
+
+@test
+def what_was_there_before():
+    """Entries of older versions, in each of their shapes, and what's learned over them: only what this decides from what was played is known, and never by being the same."""
+    for name, fn in T.SHAPES.items():
+        a = game()
+        retune(a, fn)
+        optimize(a)
+        with Through() as o:
+            go(a, SHORT, SHORT)
+            eq(["True" in str(known(o, a)), said(o)[-1][1:]], [False, (False, "taken")], name)
+            go(a, "optimize", SHORT, SHORT)
+            k = known(o, a)
+            eq([k["gfx"].pop(S), "True" in str(k)], [True, False], name)
+
+
+@test
+def with_a_part_of_the_notes_it_never_knows_more():
+    """Each change of some lives, given again with notes that are missing here and there, of another entry, or with one value's in another's place: what's known is some of what's known with all, and it says no more."""
+    rng, n = random.Random(6), 0
+    for make, kinds in ((game, (SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SPARE, SPARE, "optimize", SPARE, SPARE, SHORT)), (pair, (FAR, FAR, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)), (low, (SPARE, SPARE, "optimize", SHORT, SHORT))):
+        a = make()
+        with Through() as o:
+            go(a, *kinds)
+        every = [c[0] for c in o.calls if c[0]]
+        for given in o.calls:
+            full = what(given)
+            again = [[drop(given[0], rng) or None, *given[1:]] for _ in range(12)] + [[None, *given[1:]]]
+            for args in again:
+                assert what(args) <= full, (what(args) - full, args[0])
+                n += what(args) < full
+            for other in rng.sample(every, min(4, len(every))):  # (the notes of another moment of the same entry are true of what they say)
+                transition.moved(other, *given[1:])
+            for elsewhere in ({"game": "1"}, {"way": "calidad@=60|own|1920x1080|bat"}, {"device": "steam_deck_lcd"}, {"device": "generic", "mark": None}, {"game": None}):
+                w = {**given[4], **elsewhere}
+                r = transition.moved(*given[:4], w, *given[5:])
+                if given[0] or not r["credited"]:
+                    eq([r["credited"] or False, "True" in str(origin.known({**given[3], "origin": r["notes"].get("origin")}, w))], [False, False], str(elsewhere))
+        eq(what(o.calls[-1]), {k for k, v in flat(known(o, a)) if v})
+    assert n > 50, n
+
+
+def what(args) -> set:
+    r = transition.moved(*args)
+    return {k for k, v in flat(origin.known({**args[3], "origin": r["notes"].get("origin")}, args[4])) if v}
+
+
+def drop(x, rng):
+    """Some notes, with some missing."""
+    if isinstance(x, dict) and set(x) == {"sid", "of"}:
+        return None if rng.random() < 0.25 else {**x, "of": "0" * len(x["of"])} if rng.random() < 0.15 else x
+    if isinstance(x, dict):
+        return {k: drop(v, rng) for k, v in x.items() if rng.random() > 0.15}
+    return [drop(v, rng) for v in x][:len(x) - (rng.random() < 0.1)] if isinstance(x, list) else x
+
+
+@test
+def the_ones_that_go_along():
+    """Two settings under one name of the menu, lowered, checked and undone, and raised: each has its own note, and one that's called as a note is stays a setting."""
+    a = pair()
+    with Through() as o:
+        go(a, FAR, FAR)
+        eq([known(o, a), set(notes(o, a)["check"]["fresh"])], [{"gfx": {S: True, R: True}}, {S, R}])
+        go(a, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
+        eq([known(o, a), by(o, a, "gfx", S), by(o, a, "gfx", R)], [{"gfx": {S: True, R: True}, "checked": True}, 6, 6])
+    a = pair()
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
+        eq([known(o, a), by(o, a, "gfx", S), by(o, a, "gfx", R)], [{"gfx": {S: True, R: True}, "cpu_limited": True}, 4, 4])
+    # one of them was there from before
+    a = pair()
+    retune(a, lambda g: g.update({HERE: {"gfx": {R: "3"}, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], known(o, a)["gfx"]], [{S: "3", R: "3"}, {S: True, R: False}])
+    # raised together
+    files = game(((S, "0"), (R, "0")))
+    f = m.PROFILES_DIR / f"{files}.json"
+    d = json.loads(f.read_text())
+    for x in d["presets"][GOAL]["files"]:
+        x["label"] = "Same"
+    f.write_text(json.dumps(d))
+    with Through() as o:
+        go(files, SPARE, SPARE)
+        eq([entries(files)[HERE]["mirrors"], known(o, files)], [{S: [R]}, {"gfx": {S: True, R: True}, "mirrors": {S: True}, "raised": [True], "spent": True}])
+        go(files, SHORT)
+        eq([entries(files)[HERE].get("gfx"), known(o, files), by(o, files, "mirrors", S)], [None, {"mirrors": {S: True}}, 2], "taken back, which ones go together is all that's left")
+    # the same life in a game whose settings are called as the notes are: they're settings, each with its own
+    def named(x):
+        text = json.dumps(x)
+        for k, v in {S: "origin", R: "support"}.items():
+            text = text.replace(json.dumps(k), json.dumps(v))
+        return json.loads(text)
+    left, way = {}, []
+    for given in o.calls:
+        plain, other = transition.moved(left.get("plain"), *given[1:]), transition.moved(left.get("other"), *named(given[1:]))
+        left = {"plain": plain["notes"], "other": other["notes"]}
+        eq([other["credited"], what([None, *named(given[1:])]) <= set(), named([[k, 1] for k, v in flat(origin.known({**given[3], "origin": plain["notes"].get("origin")}, given[4])) if v])],
+           [plain["credited"], what([None, *given[1:]]) <= set(), [[list(k), 1] for k, v in flat(origin.known({**named(given[3]), "origin": other["notes"].get("origin")}, given[4])) if v]])
+        way.append(other["notes"].get("origin"))
+    eq([set(x["gfx"]) for x in way if x and "gfx" in x], [{"origin", "support"}] * sum("gfx" in (x or {}) for x in way))
+    assert any(x and set(x.get("mirrors") or ()) == {"origin"} for x in way), way
+
+
+@test
+def another_installation():
+    """On a console nobody knows, the notes are of the installation. With another's, nothing's known nor decided on it, also half way through a check; with its own back, it's all there."""
+    B.forget()
+    try:
+        with B.Unknown():
+            a = game()
+            with Through() as o:
+                go(a, SHORT, SHORT, "optimize", SHORT)
+                way, mark, had = next(iter(entries(a))), m.INSTALL_MARK.read_text(), None
+                had = saved(notes(o, a, way))
+                eq(known(o, a, way), {"gfx": {S: True}})
+                assert mark.strip() not in json.dumps(had)
+                B.forget()
+                go(a, SHORT)  # the look that ends it: played here, and all the rest was measured by the other one
+                assert m.INSTALL_MARK.read_text() != mark
+                eq([entries(a)[way]["gfx"], known(o, a, way), said(o)[-1][1]], [{S: "3"}, {"gfx": {S: False}, "cpu_limited": False}, False])
+            # an offer of the other's, taken back here; and with the first mark back
+            a = game()
+            with Through() as o:
+                go(a, SPARE, SPARE, "optimize", SPARE, SPARE)
+                way, mark = next(iter(entries(a))), m.INSTALL_MARK.read_text()
+                assert "unspent" in notes(o, a, way)
+                B.forget()
+                go(a, SHORT)
+                eq([entries(a)[way]["watts"], "True" in str(known(o, a, way))], [13, False])
+                m.INSTALL_MARK.write_text(mark)
+                eq(known(o, a, way), {"watts": True, "lowered": [True], "spent": True}, "what it had learned is still its own")
+    finally:
+        B.forget()
+
+
+@test
+def votes_that_are_gone():
+    """Votes cut at eight, and votes whose session is no longer in the history: nobody can ask them, and nothing decided with them is signed. It's decided just the same."""
+    a = game()
+    with Through() as o:
+        go(a, *[STEADY] * 11)
+        e = entries(a)[HERE]
+        eq([len(e["votes"]), len(notes(o, a)["support"]["votes"]), None in notes(o, a)["support"]["votes"], "settled" in e], [8, 8, False, True])
+        eq([known(o, a).get("settled"), by(o, a, "settled")], [True, by(o, a, "settled")])
+        assert by(o, a, "settled") in range(2, 12)
+    for keep, credited, why in ((9, True, None), (0, False, "out_of_history")):
+        clear_history()
+        a = game()
+        with Through() as o:
+            go(a, SHORT)
+            d = json.loads(m.SESSIONS.read_text())
+            d[str(a)] = d[str(a)][-keep:] if keep else []
+            m.SESSIONS.write_text(json.dumps(d))
+            go(a, SHORT)
+            eq([entries(a)[HERE]["gfx"], said(o), known(o, a)], [{S: "2"}, [("gfx", credited, why)], {"gfx": {S: credited}}], f"{keep} kept")
+            # what was signed with its sessions there goes on being so once they're gone
+            if credited:
+                m.SESSIONS.write_text("{}")
+                go(a, STEADY)
+                eq(known(o, a)["gfx"], {S: True})
+            else:
+                eq(o.less[0][0]["why"], why)
+    # the ones a step came from, gone while it's checked; and a list somebody cut
+    a = game()
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize", SHORT)
+        d = json.loads(m.SESSIONS.read_text())
+        d[str(a)] = d[str(a)][-1:]
+        m.SESSIONS.write_text(json.dumps(d))
+        go(a, SHORT)
+        eq([said(o)[-1], known(o, a)], [("undo", False, "out_of_history"), {"gfx": {S: False}, "cpu_limited": False}])
+    a = game()
+    with Through() as o:
+        go(a, STEADY, STEADY, SHORT)
+        retune(a, lambda g: g[HERE].update(votes=g[HERE]["votes"][-1:]))
+        go(a, SHORT)
+        eq([said(o)[-1][:2], known(o, a)], [("gfx", False), {"gfx": {S: False}}])
+
+
+@test
+def only_what_was_decided_and_with_what():
+    """What a session is said to have learned, past what that kind of decision learns or the settings it moved, isn't signed; nor what's taken from a value nobody knows; nor does a check's note serve another."""
+    a = game()
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
+    first = next(c for c in o.calls if c[6].get("kind") == "gfx")
+    for place, change in {("floor",): lambda e: e.update(floor=9), ("gfx", T.T): lambda e: e["gfx"].update({T.T: "1"}), ("settled",): lambda e: e.update(settled=True)}.items():
+        given = saved(first)
+        change(given[3])
+        given[6]["decided"].append(list(place))
+        eq(what(given), what(first), str(place))
+    undo = o.calls[-1]
+    eq([undo[6]["kind"], what(undo)], ["undo", {("gfx", S), ("cpu_limited",)}])
+    b = game()
+    with Through() as other:
+        go(b, SHORT, SHORT, "optimize", SHORT)
+    for note in (notes(other, b)["check"]["fresh"][S], {**undo[0]["check"]["fresh"][S], "of": "0" * 64}):
+        given = saved(undo)
+        given[0]["check"]["fresh"][S] = note
+        eq(what(given), {("cpu_limited",)}, "that it was new is only so if it's noted of this very check")
+    looked = saved(o.calls[-2])
+    assert looked[0]["check"] and looked[3]["check"]
+    eq(transition.moved(*looked)["notes"].get("check"), looked[0]["check"])
+    looked[3]["check"]["before"] = "9"
+    eq(transition.moved(*looked)["notes"].get("check"), None, "another check")
+    # down to a floor nobody knows, and a row that main.py cuts before it works on it
+    a = game()
+    retune(a, lambda g: g.update({HERE: {"floor": 14, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Through() as o:
+        go(a, SPARE, SPARE)
+        eq([entries(a)[HERE]["watts"], known(o, a), said(o)[-1]], [14, {"watts": False, "lowered": [False], "spent": False, "floor": False}, ("power", False, "taken")])
+    clear_history()
+    a = game()
+    with Through() as o:
+        go(a, SPARE, SPARE, "optimize", SPARE, SPARE)
+    given = saved(o.calls[-1])
+    n, before, w = transition.moved(*given)["notes"], given[3], given[4]
+    cut = {**before, "lowered": before["lowered"][1:]}
+    r = transition.moved(n, before, cut, {**cut, "votes": []}, w, transition.SESSION, {"voted": False})
+    eq([len(n["origin"]["lowered"]), r["notes"]["origin"]["lowered"]], [2, n["origin"]["lowered"][1:]], "the ones that are left go on being whose they were")
+
+
+@test
+def one_launch_in_two_parts():
+    """A session that turns out to be a part of another proves nothing, and nor does what it had decided, once the history says so. In a history that can't be read, nobody's asked."""
+    a = game()
+    with Through() as o:
+        go(a, SHORT, SHORT)
+    given = saved(o.calls[-1])
+    r = transition.moved(*given)
+    now, w, rows = given[3], given[4], given[8]
+    after = lambda rows: transition.moved(r["notes"], now, now, now, w, transition.OTHER, None, None, rows)["notes"]  # noqa: E731
+    knows = lambda n: origin.known({**now, "origin": n.get("origin")}, w)["gfx"]  # noqa: E731
+    cut = saved(rows)
+    cut.append(saved(rows[-1]))
+    cut[-1]["id"].update(sid="another", part=2)
+    eq([knows(after(rows)), knows(after(cut)), knows(after([])), knows(after(None))], [{S: True}, {S: False}, {S: True}, {S: True}])
+
+
+@test
+def whatever_its_given():
+    """Junk in any one place of what it's given: it answers, touches nothing of it, and signs nothing that it wouldn't otherwise."""
+    rng, n = random.Random(7), 0
+    a = game()
+    with Through() as o:
+        go(a, SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SPARE, SPARE, "optimize", SPARE, SPARE, SHORT)
+    for given in o.calls:
+        full = what(given)
+        for i in range(len(given)):
+            spots = [at for at in deep(given[i]) if len(at) < 6]
+            for at in rng.sample(spots, min(12, len(spots))):
+                args = saved(given)
+                junk = rng.choice((None, "x", 3, [], {}, [1], {"a": 1}, True, float("nan"), [None], [["watts"]]))
+                put(args, (i, *at), junk)
+                text = repr(args)
+                r = transition.moved(*args)
+                eq(repr(args), text)
+                json.dumps(r)
+                n += 1
+                if i in (0, 1, 2, 6, 7, 9):  # (its notes, what there was, what's said, the session and the places. With another value, name or history it's another question)
+                    entry = args[3] if isinstance(args[3], dict) else {}
+                    got = {k for k, v in flat(origin.known({**entry, "origin": r["notes"].get("origin")}, args[4] if isinstance(args[4], dict) else {})) if v}
+                    assert got <= full, (i, at, junk, got - full)
+    assert n > 500, n
+    for x in (None, [], "x", 3):
+        eq(transition.moved(x, x, x, x, x, x, x, x, x, x), {"notes": {}, "credited": None, "why": None})
+
+
+def deep(x, at=()):
+    yield at
+    for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
+        yield from deep(v, (*at, k))
+
+
+def put(x, at, v):
+    for k in at[:-1]:
+        x = x[k]
+    x[at[-1]] = v
+
+
+@test
+def nothing_is_decided_otherwise():
+    """The same sessions with this looking and with nobody: what's learned, the history, the panel and the game's file are the same, none of it is in them, and it has no entry to give back."""
+    kinds = (SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SPARE, SPARE, "optimize", SPARE, SPARE, SHORT, STEADY, STEADY, STEADY)
+    for make in (game, pair):
+        out, sealed = [], set()
+        for look in (False, True):
+            a = make()
+            if look:
+                with Through() as o:
+                    go(a, *kinds)
+                    sealed = {v for k, v in flat(list(o.mine.values())) if k[-1] in ("sid", "of")}
+                eq(o.wrote, [])
+            else:
+                go(a, *kinds)
+            panel = B.run(m.Plugin().get_game(a, True))["tune"]
+            out.append([W.plain([entries(a), B.rows(a), panel], a), W.settings(a).read_text()])
+            if look:
+                text = json.dumps([entries(a), panel])
+                assert sealed and not any(x in text for x in sealed)
+        eq(out[0], out[1], make.__name__)
+
+
+@test
+def nobody_brings_it():
+    root = Path(__file__).resolve().parent.parent
+    for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
+        assert not any("transition" in x.split("#")[0].replace(",", " ").split() for x in f.read_text().splitlines() if x.lstrip().startswith(("import ", "from "))), f
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            tb, at = e.__traceback__, []
+            while tb:
+                if tb.tb_frame.f_code.co_filename == __file__:
+                    at.append(tb.tb_lineno)
+                tb = tb.tb_next
+            print("FAIL ", f.__name__, at[1:], type(e).__name__, str(e)[:900])
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

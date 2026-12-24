@@ -105,6 +105,8 @@ looking at it**: it decides the same.
 
 ## What it needs before it's connected
 
+How it goes together with whose the votes are, each time an entry changes: [TRANSITION](TRANSITION.md).
+
 - `check` and `unspent["was"]` kept with `kept`, and given back to `decided`. `check` only has `before` today: it'd need its values as an entry has them (`gfx`, with the setting and the ones that go with it), and `bare`
   to take that out too.
 - `decided` called once the entry no longer says it's an estimate, or nothing of it would get one.

@@ -885,8 +885,8 @@ def nothing_of_it_is_in_the_plugin():
     root = Path(__file__).resolve().parent.parent
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
         t = f.read_text()
-        assert "origin_bench" not in t and not re.search(r"import[^\n]*\bsupport\b", t), f
-        assert f.name == "support.py" or not re.search(r"import[^\n]*\borigin\b", t), f  # (that nobody brings either)
+        assert "origin_bench" not in t and (f.name == "transition.py" or not re.search(r"import[^\n]*\bsupport\b", t)), f
+        assert f.name in ("support.py", "transition.py") or not re.search(r"import[^\n]*\borigin\b", t), f  # (that nobody brings either)
 
 
 def main():
