@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import origin_bench as OB  # noqa: E402
 import test_origin_real as T  # noqa: E402
 import test_session_ids as B  # noqa: E402
+import watch_bench as W  # noqa: E402
 from origin_bench import Origins, entries, m, origin, saved, who, without  # noqa: E402
 from test_origin_real import HERE, POWER, SHORT, SPARE, STEADY, eq, game, go, late, limit, optimize, pair, retune  # noqa: E402, F401
 
@@ -23,6 +24,17 @@ ENDS = ("passed", "failed")
 def test(f):
     TESTS.append(f)
     return f
+
+
+def where(a) -> dict:
+    """{key: [[file, key], ...]}: where Optimize writes each setting, with its second place."""
+    files, out = ((m._load_profile(a) or {}).get("presets") or {}).get(T.GOAL, {}).get("files") or [], {}
+    second = m._second_places(files)
+    for f in files:
+        out.setdefault(f["key"], []).append([f["file"], f["key"]])
+        if (group := second.get(m._gkey(f))) and group["key"] != f["key"]:
+            out.setdefault(group["key"], []).append([f["file"], f["key"]])
+    return out
 
 
 class Beside(Origins):
@@ -55,8 +67,7 @@ class Beside(Origins):
         rows = m._sessions_all().get(str(a)) or []
         plain = {k: v for k, v in saved(rec).items() if isinstance(v, (str, int, float))}
         row = next((r for r in reversed(rows) if all(r.get(k) == v for k, v in plain.items())), None) if step else None
-        files = ((m._load_profile(a) or {}).get("presets") or {}).get(T.GOAL, {}).get("files") or []
-        places = {k: sorted({f["file"] for f in files if f["key"] == k}) for k in {f["key"] for f in files}}
+        places = where(a)
         given = saved([mine, before, now, was, word, w, row, rows, places])
         j = support.judged(mine, was, word, w, row, rows, places) if step else None
         after = support.counted(mine, was, now, word if step else {"voted": False}, w, row)
@@ -136,6 +147,29 @@ def a_step_in_doubt():
         go(a, SHORT, "optimize", SHORT, SHORT)
         eq(entries(a)[HERE]["gfx"], {T.S: "3"})
         return o
+
+
+@test
+def each_kind_of_file():
+    """A check that's just what it seems, on each kind of game: Unreal says each group twice, a JSON has numbers, and two settings may go by one name."""
+    for name, make in {"ini": game, "json": W.in_json, "unreal": W.unreal, "pair": pair}.items():
+        for ends, kind in ((SHORT, "undo"), ((0.95, 97, 10.0), "checked")):
+            a = make()
+            with Watched() as o:
+                go(a, SHORT, SHORT, "optimize", ends, ends)
+                eq([o.last["credited"], {x["state"] for x in o.last["supports"]}, Beside.seen[-1]["kind"]], [True, {"proved"}, kind], f"{name} {kind}")
+
+
+@test
+def a_companion_that_didnt_move():
+    """The entry says that it went along, and the player had it fixed at another value: the two sides aren't the step, whole. With the very value the step gives, it's where the step says."""
+    for value, credited in (("1", False), ("2", True)):
+        a = pair()
+        B.run(m.Plugin().set_override(a, T.GOAL, T.R, value))
+        optimize(a)
+        with Beside() as o:
+            go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
+            eq([Beside.seen[-1]["kind"], o.last["credited"], {x["state"] for x in o.last["supports"]}], ["undo", credited, {"proved"}], value)
 
 
 @test

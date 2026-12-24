@@ -8,7 +8,7 @@ says whose they are, and whether they prove anything: they may be of another ins
 | | |
 |---|---|
 | `counted(notes, was, now, said, who, row)` | the notes of an entry once a session is over. `was`, `now`: the entry before it and after. `said`: what `main.py` says it decided. `who`: `origin.who()`. `row`: the session, as the history keeps it |
-| `judged(notes, was, said, who, row, rows, places)` | what a decision went by, one by one, and whether all of it is known to be of here: `{"credited", "together", "supports": [{"what", "ago", "state"}]}`. `notes`, `was`: from before the session. `rows`: the game's history, with this session in it. `places`: `{key: [files]}`, where the settings being checked are |
+| `judged(notes, was, said, who, row, rows, places)` | what a decision went by, one by one, and whether all of it is known to be of here: `{"credited", "together", "supports": [{"what", "ago", "state"}]}`. `notes`, `was`: from before the session. `rows`: the game's history, with this session in it. `places`: `{key: [[file, key], …]}`, where each of the settings being checked is written, with the second place that Unreal's have, and the file by the name the session's print uses (the first, if it has several) |
 | `bare(x)` | anything with none of this, nor of `origin.py`'s, however deep it is |
 
 ## The notes
@@ -18,8 +18,8 @@ target, screen, resolution and charger) and this console; or nothing, if it isn'
 measured after it is put next to what they gave.
 
 - **The list doesn't say which vote went.** With eight alike, one more leaves it the same. It's told by `voted`; with nobody saying it, a full list is nobody's.
-- **A version that doesn't note can go by unseen only there**: it lets one more in, the list is the same, and each note is one place off. If the history has a session like those that isn't noted, since the first one a decision
-  goes by, it can't be told, and it isn't credited. With that session out of the history too, nobody would know.
+- **A version that doesn't note may leave the list as it was**, with the notes of others: it lets one more in when there are eight alike, or it takes the votes out and another one just like them comes. If the history has a session that
+  isn't noted and says the same as one of the votes a decision goes by, since the first of those, it isn't credited; also if that one really didn't vote, unless it says nothing to who learns. With it out of the history too, nobody would know.
 - **A list that isn't how it'd be after that session is nobody's**, and a vote that was changed isn't the one that was sealed.
 - **An update of the game** takes the votes and the check, and their notes with them. Another target, screen or charger is another entry. Another game, console or installation can't open the seals; back at its own, they stand as they were.
 - A session that wasn't seen whole, that isn't known to be of here, or that says another thing than what's put down as its own, votes as ever and leaves its place empty.
@@ -33,9 +33,9 @@ Asked each time it's needed, of the sessions there are then, and not once and fo
 |---|---|
 | a change in the graphics or in the watts | two votes, this session's and the last one played just like it |
 | it settled | the last three, and all of them held (`ok`) |
-| a check that ended (`checked`, `undo`) | the last two looks that measured something, and the two sessions its step came from. Those gave the `base`; the four were played alike but for their graphics; the two of each side with the same ones; between the sides, only the settings of the step are others, and they're where the step left them; and `learn.py` makes of it what's said |
+| a check that ended (`checked`, `undo`) | the last two looks that measured something, and the two sessions its step came from. Those gave the `base`; the four were played alike but for their graphics; the two of each side with the same ones; between the sides, only the settings of the step are others: the one it's about goes from `before` to where the step left it, and the ones that go along are where the step left them; and `learn.py` makes of it what's said |
 
-**A check asks for more than whose they are**, for its sessions may all be of here and tell of something else: the player changes another setting half way, or never puts the step in. `main.py` decides all the same, as it always has, and this
+**A check asks for more than whose they are**, for its sessions may all be of here and tell of something else: the player changes another setting half way, or never puts the step in; or one that the entry says went along didn't, for the player has it fixed at another value or the game sets it by itself. `main.py` decides all the same, as it always has, and this
 doesn't credit it. It's told by all the graphics each session was played with (`whole`, [IDENTITY](IDENTITY.md)): one that doesn't have them, or without knowing where the settings are, and it isn't known.
 
 | `state` | |

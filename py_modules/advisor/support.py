@@ -140,7 +140,8 @@ def _at(had: list, votes: list, v: dict, w: dict) -> dict | None:
 def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row: dict | None, rows, places: dict | None = None) -> dict:
     """What a decision went by, and whether it can be said to be of here → {"credited": bool, "together": bool, "supports": [{"what": "vote" | "look" | "step", "ago", "state"}]}. notes, was: from before the
     session. row: it, and rows: all the ones of the game that are kept, it among them. credited only with every one of them proved, each a different session, and together: they're the ones
-    it goes by, no more nor fewer, they were played alike, and they do say what was decided. places: {key: [the files it's in]}, of the settings of a step that's being checked: without it nobody can tell that they're all that changed. It says nothing of the values: whether the one it goes back to is known is origin.py's to say."""
+    it goes by, no more nor fewer, they were played alike, and they do say what was decided. places: {key: [[file, key], ...]}, where each setting of a step that's being checked is written, with the second place that some have
+    (Unreal's): without it nobody can tell that they're all that changed. It says nothing of the values: whether the one it goes back to is known is origin.py's to say."""
     notes, was, said, w, row = _dict(notes), _dict(was), _dict(said), _dict(w), _dict(row)
     rows = [r for r in _list(rows) if isinstance(r, dict)]
     proving = set(_asks(identity.proving, rows, default=()))
@@ -211,7 +212,7 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
         mine = _dict(used[0].get("vote")) if used else {}
         like = [0, *(n for n in range(1, len(votes) + 1) if mine.get("as") is not None and _dict(votes[-n]).get("as") == mine.get("as"))][:GOES_BY[kind]]
         whole = said.get("voted") is True and len(used) == GOES_BY[kind] and [v.get("ago") for v in used] == like and all(type(v.get("ago")) is int for v in used) \
-            and (kind != "settled" or all(_dict(v.get("vote")).get("kind") == "ok" for v in used)) and not _strays(votes, had, mine, proof, rows, row)
+            and (kind != "settled" or all(_dict(v.get("vote")).get("kind") == "ok" for v in used)) and not _strays([v.get("vote") for v in used], had, proof, rows, row)
     return {"credited": bool(whole and out and all(x["state"] == PROVED for x in out)), "together": bool(whole), "supports": out}
 
 
@@ -258,18 +259,22 @@ def _the_step(check: dict, gfx: dict, places: dict | None, before: list, after: 
     if identity.compared(a, b)[0] != "same" or identity.compared(x, y)[0] != "same":
         return False
     state, other = identity.compared(a, x)
-    moved = {identity._short("key", f, k): gfx.get(k) for k in (check["key"], *_list(check.get("also"))) for f in _list(_dict(places).get(k))}
-    return state == "other" and set(other) <= set(moved) and all(v is not None and x["marks"].get(me) == identity._short("value", me, identity._means(v)) for me, v in moved.items())
-
-
-def _strays(votes: list, had: list, mine: dict, proof: dict, rows: list, row: dict) -> bool:
-    """With a full list of votes all alike, one more that nobody noted leaves it as it was, and the notes one place off. If the history has a session like them, since the first one it went by, that
-    isn't noted, it can't be told: it may have voted."""
-    if len(votes) < VOTES or any(v != votes[0] for v in votes):
+    mark = lambda at, v: (identity._short("key", *at), identity._short("value", identity._short("key", *at), identity._means(v)))  # noqa: E731
+    spots = {k: [at for at in _list(_dict(places).get(k)) if isinstance(at, (list, tuple)) and len(at) == 2] for k in (check["key"], *_list(check.get("also")))}
+    if state != "other" or any(not s or gfx.get(k) is None for k, s in spots.items()):
         return False
+    left = dict(mark(at, gfx[k]) for k, s in spots.items() for at in s)
+    began = dict(mark(at, check.get("before")) for at in spots[check["key"]] if at[1] == check["key"])
+    return set(other) <= set(left) and all(x["marks"].get(me) == v for me, v in left.items()) and bool(began) and all(me in other and a["marks"].get(me) == v for me, v in began.items())
+
+
+def _strays(used: list, had: list, proof: dict, rows: list, row: dict) -> bool:
+    """A version that doesn't note lets a session in, or takes votes out and lets others in, and the list may end up as it was, with the notes of others. If the history has a session that says the same
+    as one of the votes it goes by, since the first of those, and it isn't noted, it can't be told whose that vote is. One that says nothing to who learns doesn't count."""
     known = {n["sid"] for n in had if n} | {_dict(row.get("id")).get("sid")}
     first = min((n for n, r in enumerate(rows) if any(r is x for x in proof.values())), default=0)
-    return any(_dict(r.get("id")).get("sid") not in known and _fits(r, "vote", votes[0]) for r in rows[first:] if r != row)
+    may = lambda r: r.get("opt") and (_asks(evidence.graphics_ok, r) or (False,))[0] and _asks(learn.classify, r, r.get("target"), r.get("limit"), None) is not None  # noqa: E731
+    return any(_dict(r.get("id")).get("sid") not in known and any(_fits(r, "vote", v) for v in used) and may(r) for r in rows[first:] if r != row)
 
 
 def bare(x):

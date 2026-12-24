@@ -15,7 +15,7 @@ from advisor import evidence, identity as I, origin as O, support as P  # noqa: 
 TESTS, N = [], itertools.count(1)
 MARK, THEIRS = I.new_mark(), I.new_mark()
 FILE = "{user}/a.ini"
-PLACES = {"A/b": [FILE], "A/c": [FILE]}
+PLACES = {"A/b": [[FILE, "A/b"]], "A/c": [[FILE, "A/c"]]}
 WAY = "equilibrado@=60|own|1920x1080|bat"
 ME = O.who("1", WAY, "rog_ally_x")
 NEW = O.who("1", WAY, "generic", MARK)
@@ -45,7 +45,7 @@ def session(fps=48, w=ME, limit=15, target=60, version="1", gfx="3", other="1", 
     i = {"sid": sid, "launch": launch or f"l{n}", "part": part, "doubt": doubt}
     if w["device"] == "generic" and (installed or w["mark"]):
         i["install"] = I.sealed(installed or w["mark"], sid)
-    return {"at": f"2026-01-{1 + n // 1440 % 28:02d} {n // 60 % 24:02d}:{n % 60:02d}", "min": 12, "fps": fps, "low": fps - 3, "w": 9.0, "target": target, "limit": limit, "build": version, "v0": version, "goal": "equilibrado",
+    return {"at": f"2026-01-{1 + n // 1440 % 28:02d} {n // 60 % 24:02d}:{n % 60:02d}", "min": 12, "fps": fps, "low": fps - 3, "w": 9.0, "gpu": 80 if fps == 60 else 97, "opt": "equilibrado", "perf": {"state": "met" if fps >= target else "below", "fps": fps, "low": fps - 3}, "target": target, "limit": limit, "build": version, "v0": version, "goal": "equilibrado",
             "id": i, "ctx0": c, "ctx1": copy.deepcopy(c)}
 
 
@@ -115,7 +115,8 @@ class Life:
         return self.over(row, saved_said(does))
 
     def quiet(self, row):
-        return self.over(row, lambda now, said: None)
+        """It wasn't played optimized: it's in the history, and says nothing to who learns."""
+        return self.over({k: v for k, v in row.items() if k != "opt"}, lambda now, said: None)
 
     def sids(self, what="votes") -> list:
         return [n and n["sid"] for n in self.notes.get(what) or []]
@@ -289,7 +290,7 @@ def a_check_and_where_it_comes_from():
 @test
 def a_check_played_with_something_else():
     """The four sessions are of here and proved, and it isn't the step that made the difference, or nobody can tell."""
-    def life(step=({}, {}), looks=({}, {}), event="failed", fps=(48, 48), places=PLACES, spoil=None):
+    def life(step=({}, {}), looks=({}, {}), event="failed", fps=(48, 48), places=PLACES, spoil=None, also=(), before="3"):
         a = Life()
         a.votes(session(48, **step[0]))
         second = session(48, **step[1])
@@ -298,7 +299,7 @@ def a_check_played_with_something_else():
             """It votes, and the step is said to come from the two, whatever they were played with: main.py never puts together two that aren't alike."""
             v = vote(second)
             said.update(kind="gfx", voted=True, votes=[{"ago": 0, "vote": v}, {"ago": 1, "vote": now["votes"][-1]}])
-            now.update(votes=[], gfx={"A/b": "2"}, check={"key": "A/b", "also": [], "before": "3", "base": 48.0, "target": 60, "limit": 15, "after": []})
+            now.update(votes=[], gfx={k: "2" for k in ("A/b", *also)}, check={"key": "A/b", "also": [*also], "before": before, "base": 48.0, "target": 60, "limit": 15, "after": []})
             said["check"] = {"event": "started", **{k: now["check"][k] for k in ("key", "also", "before", "base", "after")}, "used": []}
         a.over(second, both)
         eq(None in a.sids("step"), False)
@@ -313,8 +314,8 @@ def a_check_played_with_something_else():
     eq([ok["credited"], ok["together"]], [True, True])
     eq(life(fps=(52, 52), event="passed")["credited"], True)
     for name, k in {"the player changed another one half way": {"looks": ({}, {"other": "2"})}, "or before both": {"looks": ({"other": "2"}, {"other": "2"})}, "it was never put in": {"looks": ({"gfx": "3"}, {"gfx": "3"})},
-                    "only the second time": {"looks": ({"gfx": "3"}, {})}, "another value than the step's": {"looks": ({"gfx": "1"}, {"gfx": "1"})}, "the step came from two ways of playing": {"step": ({"other": "2"}, {})}, "or from two limits": {"step": ({"limit": 25}, {})}, "or both at another": {"step": ({"limit": 25}, {"limit": 25})},
-                    "nobody says where the setting is": {"places": None}, "or it's somewhere else": {"places": {"A/b": ["{user}/b.ini"]}}, "or only of another": {"places": {"A/c": [FILE]}},
+                    "only the second time": {"looks": ({"gfx": "3"}, {})}, "another value than the step's": {"looks": ({"gfx": "1"}, {"gfx": "1"})}, "the step came from two ways of playing": {"step": ({"other": "2"}, {})}, "it was played with another before": {"step": ({"gfx": "5"}, {"gfx": "5"})}, "or with the step's already": {"step": ({"gfx": "2"}, {"gfx": "2"})}, "or from two limits": {"step": ({"limit": 25}, {})}, "or both at another": {"step": ({"limit": 25}, {"limit": 25})},
+                    "nobody says where the setting is": {"places": None}, "or it's somewhere else": {"places": {"A/b": [["{user}/b.ini", "A/b"]]}}, "or only of another": {"places": {"A/c": [[FILE, "A/c"]]}}, "or it isn't said how": {"places": {"A/b": [FILE]}},
                     "it helped, and it's said it didn't": {"fps": (57, 57)}, "it didn't, and it's said it did": {"event": "passed"},
                     "nobody knows all its graphics": {"spoil": lambda rows: rows[-1]["ctx0"].pop("whole")}, "nor at the end": {"spoil": lambda rows: rows[-1]["ctx1"].pop("whole")},
                     "something nobody knows by its name is another": {"spoil": lambda rows: [x[c]["whole"].update(loose="x") for x in rows[2:] for c in ("ctx0", "ctx1")]}, "one that measured more than there is": {"spoil": lambda rows: rows[0].update(fps=10 ** 400)},
@@ -322,6 +323,26 @@ def a_check_played_with_something_else():
         j = life(**k)
         eq([j["credited"], j["together"]], [False, False], name)
     eq(set(states(life(looks=({}, {"other": "2"})))), {"proved"}, "each of them is what it is")
+    # with one that goes along: where it is has to be known too, and it's the first one that has to move
+    along = {"also": ("A/c",), "looks": ({"other": "2"}, {"other": "2"})}
+    eq([life(**along)["credited"], life(**along, places={"A/b": PLACES["A/b"]})["credited"], life(also=("A/c",), places={"A/b": PLACES["A/b"]})["credited"]], [True, False, False])
+    eq([life(**along, step=({"gfx": "2"}, {"gfx": "2"}), before="2")["credited"], life(step=({"gfx": "2"}, {"gfx": "2"}), looks=({"other": "2"}, {"other": "2"}), places={"A/b": [[FILE, "A/c"]]})["credited"]], [False, False])
+
+
+@test
+def a_setting_in_two_places():
+    """Unreal's groups are said twice: Optimize moves both, and the entry only names the group."""
+    def life(second="2", places=None, before="3"):
+        a = Life()
+        what = lambda x, y: {"gfx": x, "other": y}  # noqa: E731
+        a.votes(session(**what("3", before)))
+        a.votes(session(**what("3", before)), "gfx", check=True)
+        a.looks(session(48, **what("2", second)))
+        last = session(48, **what("2", second))
+        was, notes = saved(a.entry), saved(a.notes)
+        a.looks(last, "failed")
+        return P.judged(notes, was, a.said[-1], ME, last, a.rows, places or {"A/b": [[FILE, "A/b"], [FILE, "A/c"]]})["credited"]
+    eq([life(), life(places=PLACES), life(second="1"), life(before="2")], [True, False, False, True], "both, one that nobody says, one that went somewhere else, and one that was already there")
 
 
 @test
@@ -363,6 +384,17 @@ def a_vote_nobody_noted_in_a_full_list():
     b = Life(entry=was, notes=notes)
     b.rows = list(s)
     eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "with none in between, it's known")
+    for x in ({"gpu": None}, {"min": 1}, {"mixed": True}, {"opt": None}):  # (they say nothing to who learns, and didn't vote)
+        b = Life(entry=was, notes=notes)
+        b.rows = [*s, {**session(60), **x}]
+        eq(b.votes(session(60), "settled", kind="ok")["credited"], True, str(x))
+    # it needn't be full: what was there goes, and another one just like it comes
+    c = Life()
+    c.votes(one := session(60), kind="ok")
+    c.rows += [session(48), session(48), session(60, doubt="unseen")]
+    c.votes(session(60), kind="ok")
+    j = c.votes(session(60), "settled", kind="ok")
+    eq([j["credited"], set(states(j))], [False, {"proved"}])
     b = Life(entry=was, notes=notes)
     b.rows = [*s, session(60, limit=17)]
     eq(b.votes(session(60), "settled", kind="ok")["credited"], True, "nor with one that was played otherwise")
