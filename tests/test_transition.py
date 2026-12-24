@@ -591,6 +591,56 @@ def what_wasnt_written_or_isnt_said_whole():
 
 
 @test
+def the_very_watts_that_were_decided():
+    """Down, up and back: the entry has just the watts that main.py says it decided, or none of it is signed. Whatever's put in one side, or something that can't be in both."""
+    every = decisions()
+    odd = (-10, 0, -0.5, 0.05, 10000, 10 ** 400, float("nan"), float("inf"), True, False, None, "", "13", [13], {"w": 13})
+    for name, right, near in (("power down", 13, (12, 14, 13.5, 9)), ("power up", 17, (18, 16, 16.5, 25)), ("power back", 13, (12, 14, 13.5, 15))):
+        given = every[name]
+        eq([given[6]["watts"], given[3]["watts"], transition.moved(*given)["credited"], ("watts",) in what(given)], [right, right, True, True], name)
+        sid = given[7]["id"]["sid"]
+
+        def refused(args, how):
+            r = transition.moved(*args)
+            eq([r["credited"], r["why"], sid in json.dumps(r["notes"].get("origin") or {}), ("watts",) in what(args)], [False, "said", False, False], f"{name}: {how}")
+        for v in (*near, *odd):
+            entry, says, both = saved(given), saved(given), saved(given)
+            entry[3]["watts"] = says[6]["watts"] = v
+            refused(entry, f"the entry has {v!r}")
+            refused(says, f"it says {v!r}")
+            if v in odd or name == "power back":  # (what it goes back to is in the entry already: another in both isn't that)
+                both[3]["watts"] = both[6]["watts"] = v
+                refused(both, f"{v!r} on both sides")
+        for side in (3, 6):
+            args = saved(given)
+            args[side].pop("watts")
+            refused(args, "missing")
+        args = saved(given)
+        args[3]["watts"], args[6]["watts"] = near[0], near[1]
+        refused(args, "each says another")
+        # on the wrong side of the limit it was played at, though both say it
+        if name != "power back":
+            args = saved(given)
+            args[3]["watts"] = args[6]["watts"] = 16 if name == "power down" else 14
+            refused(args, "that's not the way it went")
+    # and back, with all that goes with it moved along but what the entry had
+    args = saved(every["power back"])
+    args[3]["watts"] = args[3]["floor"] = args[6]["watts"] = 14
+    args[6]["taken"] = ["lowered", 14]
+    eq([transition.moved(*args)["why"], what(args) & {("watts",), ("floor",)}], ["said", set()])
+    # another kind of decision decides no watts
+    for name in set(every) - {"power down", "power up", "power back"}:
+        args = saved(every[name])
+        eq(args[6]["watts"], None, name)
+        args[6]["watts"] = 13
+        eq(transition.moved(*args)["why"], "said", name)
+    # the figure's the same written in another way of a number
+    args = saved(every["power down"])
+    args[3]["watts"] = 13.0
+    eq(transition.moved(*args)["credited"], origin._same(13, 13.0))
+
+
+@test
 def nothing_taken_back_and_nothing_taught():
     """Told that an offer was taken back when it's still there, or of a session that taught nothing, all is as it was."""
     a = game()
@@ -705,7 +755,7 @@ def nobody_brings_it():
     assert not brings("from advisor import trial  # a transition\nx = 'a transition of it'")
     root = Path(__file__).resolve().parent.parent
     code = ast.parse((root / "py_modules/advisor/transition.py").read_text())
-    eq({y.name for x in ast.walk(code) if isinstance(x, (ast.Import, ast.ImportFrom)) for y in x.names}, {"identity", "origin", "support"}, "nor does it reach for anything")
+    eq({y.name for x in ast.walk(code) if isinstance(x, (ast.Import, ast.ImportFrom)) for y in x.names}, {"evidence", "identity", "origin", "support"}, "nor does it reach for anything")
     calls = {x.func.id if isinstance(x.func, ast.Name) else x.func.attr for x in ast.walk(code) if isinstance(x, ast.Call) and isinstance(x.func, (ast.Name, ast.Attribute))}
     assert not calls & {"open", "read_text", "write_text", "write_bytes", "exec", "eval", "time", "token_hex", "print"}, calls
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):

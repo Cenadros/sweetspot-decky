@@ -4,7 +4,7 @@ what's learned. It reads and writes nothing, and nothing in the plugin calls it.
 
 A value a session decided is signed only if what's said was decided is just what that kind of decision leaves, and the entry has it so; and if all that it was decided with is known to be of here too: its votes or
 its looks (support.judged), the step that was being checked, and the value it was taken from. If any of it isn't, the value is nobody's: it's learned all the same, and nobody says where."""
-from . import identity, origin, support
+from . import evidence, identity, origin, support
 
 # what's happened to an entry
 SESSION = "session"  # one taught it something, or nothing: said has it
@@ -120,14 +120,16 @@ KINDS = ("power", "gfx", "settled", "checked", "undo")  # the decisions that lea
 
 def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
     """What was decided, as origin.decided() takes it, if it's all that such a decision leaves, once each, it's what the entry has, and it says what it was taken from. None: it isn't, or it wasn't written.
-    (How many watts were decided isn't said: the ones there are, as far as they go with the rest.)"""
+    Of the watts, the very ones it says it decided, and a figure that can be."""
     kind, says, went = said.get("kind"), _places(said), [support._dict(x) for x in support._list(said.get("moved"))]
     keys, way, votes, last = [x.get("key") for x in went], now.get("dir"), support._list(now.get("votes")), lambda f, e=now: (support._list(e.get(f)) or [None])[-1]
     gfx, watts, limit = support._dict(now.get("gfx")), now.get("watts"), row.get("limit")
     if len(says) != len(support._list(said.get("decided"))) or kind != "settled" and (votes or now.get("votes") is None) or not all(isinstance(k, str) and k in gfx and "to" in x and origin._same(gfx[k], x["to"]) for k, x in zip(keys, went)):
         return None
     leaves, fine, taken = [], False, None
-    if kind == "power" and support._number(watts) and support._number(limit) and now.get("new") == ["watts"] and not went:
+    if kind == "power" and not all(evidence._of("amount", x) for x in (said.get("watts"), watts)) or not origin._same(said.get("watts"), watts if kind == "power" else None):
+        return None
+    if kind == "power" and evidence._of("amount", limit) and now.get("new") == ["watts"] and not went:
         if way == "down":
             leaves, fine = [("watts",), ("lowered", limit), ("spent",)], watts < limit and origin._same(last("lowered"), limit) and now.get("spent") == "watts"
             taken = ["floor", watts] if origin._same(start.get("floor"), watts) else None

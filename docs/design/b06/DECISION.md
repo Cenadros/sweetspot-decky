@@ -11,6 +11,7 @@ logged, and says nothing of who the session is, the console nor the installation
 | `kind` | `gfx`, `power`, `settled`, `cause_pending` or `cant_reach`, as `learn.decide` says it; `checked` or `undo`, what a check came to; or none: it decided nothing |
 | `decided` | what it learned, one by one, as `origin.decided` takes it: `["watts"]`, `["gfx", key]`, `["lowered", value]`, `["raised", key]`… What a check puts back isn't in it: it's in `moved`. It gives them all the value the first one had, so it's only a return for the ones whose `was`, when the check `started`, is that one (whoever asks keeps it): for any other it's one the entry never had for it |
 | `moved` | the settings it moved, first the one it's about and then **the ones that go along**: `key`; `held` and `was`, whether the entry said something of it and what; `played`, what Optimize wrote; and `to` |
+| `watts` | how many watts it decided, if that's what it decided (`power`): the ones it leaves in the entry. None in any other |
 | `taken` | what the value comes from, if it's one the entry had: `["lowered", watts]` or `["raised", key]` as something's undone, `["floor", watts]` if it's down to the floor the entry had, also when the step would get just there by itself |
 | `voted` | whether the session counts as one more vote. (A full list of votes all alike looks the same with one more) |
 | `votes` | the ones it went by, the last first: `ago`, how many votes ago (0 is this session's), and the `vote`. Two to change something, three to settle |

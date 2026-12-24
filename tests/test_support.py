@@ -53,7 +53,7 @@ def vote(row, kind="gpu") -> dict:
     return {"kind": kind, "fps": row["fps"], "power": True, "as": evidence.same_config(row)}
 
 
-NOTHING = {"kind": None, "decided": [], "moved": [], "taken": None, "voted": False, "votes": [], "check": None, "dropped": None, "unsettled": False, "forgot": [], "estimate": None}
+NOTHING = {"kind": None, "decided": [], "moved": [], "watts": None, "taken": None, "voted": False, "votes": [], "check": None, "dropped": None, "unsettled": False, "forgot": [], "estimate": None}
 GOES_BY = {"gfx": 2, "power": 2, "settled": 3}
 
 
