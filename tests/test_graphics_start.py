@@ -134,7 +134,7 @@ def a_session_with_generated_frames_proves_nothing_of_what_was_drawn():
     def rec(a, b="same", **k):
         b = a if b == "same" else b
         where = {"device": "x", "screen": "own", "size": [1920, 1080]}
-        ctx = [{"goal": "calidad", "target": 60, "fps_limit": {"value": 60}, "plugged": True, "power": {"source": "steam", "limit": 15, "auto": False}, "where": where, "version": "1",
+        ctx = [{"goal": "calidad", "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": True, "power": {"source": "steam", "limit": 15, "auto": False}, "where": where, "version": "1",
                 "gfx": {"state": "confirmed", "print": "p", "at_goal": True}, **({"fg": f} if f else {})} for f in (a, b)]
         return {"min": 20, "fps": 60, "fps_n": 90, "target": 60, "w": 14, "apu_n": 90, "build": "1", "ctx0": ctx[0], "ctx1": ctx[1], **k}
     for a, b, why in ((None, "same", None), ("off", "same", None), ("on", "same", "fg_on"), ("ambiguous", "same", "fg_ambiguous"), ("off", "on", "fg_on"), (None, "off", "fg_ambiguous")):

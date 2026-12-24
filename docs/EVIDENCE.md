@@ -253,8 +253,14 @@ other context at two different limits, and the panel says so when there is none.
 session's identity) so a comparison is shown only against the history it comes from. The update regression notice
 (`regress`, kept under its old name) finds the game's two latest builds over all its sessions first, then compares
 only sessions of those builds at the same priority and FPS target and in the same known context
-(`evidence.regression_key`: confirmed FPS limit, power source and limit, plugged, graphics fingerprint; nothing
-changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it abstains. Watts aren't
+(`evidence.regression_key`: FPS limit and who holds it, power in force and whose it is, plugged, graphics fingerprint, console,
+screen and resolution; nothing changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it
+abstains. Two that aren't known aren't the same, so without a known resolution there's no notice. Nor is a session compared that
+was all warm-up, that names two versions of the game, that says it had fewer than five FPS readings, or that has something damaged or impossible in what it's compared by
+(FPS or a limit of nothing or less, a target below 0, any of them of ten thousand and more; a size out of 200 to 16000 a side; whose FPS or power limit it is not known; a context that says another
+priority or target than the session); watts that can't be, or with no reading behind them, are left out and the FPS still count; the history goes on (`evidence.legible`); sessions from before a context was
+recorded, or where, are compared only among themselves, with the same power limit and situation (battery, plugged in, TV) if they say any. One whose context
+couldn't be read isn't one of those: it isn't compared. Watts aren't
 needed, and W are given only when both sides measured them. It names its `goal` and `target`; with goal and fps it is
 that view's only, and the panel shows it (and the tab's mark) only for the view on screen, as a neutral observation
 that doesn't name a cause nor suggest a change. FPS are shown with their decimal, as recorded, so a reading and its verdict never disagree.
