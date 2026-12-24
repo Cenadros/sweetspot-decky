@@ -191,7 +191,35 @@ def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bo
     return d
 
 
+# The folder Unreal keeps its settings in, by platform: right under Saved/Config, and no other name
+_PLACE = re.compile(r"/Saved/Config/(Windows(?:NoEditor|Client)?|WinGDK|Linux(?:NoEditor|Client)?)/GameUserSettings\.ini$")
+# Its settings' class: one in code, /Script/Game.Class, or a blueprint, /Game/Path/BP.BP_C
+_CLASS = re.compile(r"/Script/.+|/.+\..+_C")
+_OF_CLASS = re.compile(r"(?:LastUserConfirmed)?ResolutionSize[XY]|(?:LastConfirmed|Preferred)?FullscreenMode|DesiredScreen(?:Width|Height)|FrameRateLimit|bUseVSync")
+
+
+def unreal_place(file) -> bool:
+    """A file with Unreal's name, in its place. It isn't enough to say it's Unreal's: see unreal_inside."""
+    return isinstance(file, str) and bool(_PLACE.search(file))
+
+
+def unreal_inside(text: str) -> bool:
+    """A setting of Unreal's, inside one of its sections, told line by line as the file is read and written (main.py, _get_ini and _set_ini). After a line that opens like a section and
+    doesn't close like one, whose the settings are isn't known."""
+    cur = ""
+    for line in text.removeprefix("\ufeff").splitlines():
+        st = line.strip()
+        if st.startswith("["):
+            cur = st[1:-1] if st.endswith("]") else ""
+            continue
+        name, eq, _ = st.partition("=")
+        name = name.rstrip()
+        if eq and (cur == "ScalabilityGroups" and re.fullmatch(r"sg\.\w+Quality", name) or _CLASS.fullmatch(cur) and _OF_CLASS.fullmatch(name)):
+            return True
+    return False
+
+
 def is_unreal(spec) -> bool:
-    return bool(spec) and spec.get("format") == "ini" and (
-        spec.get("engine") == "Unreal Engine" or re.search(r"/Saved/Config/Windows[^/]*/GameUserSettings\.ini$",
-                                                           spec.get("file", "")))
+    """By what's said of it, and by its name. "unreal": False, that its file was looked at and it isn't (main.py, _truly_unreal)."""
+    return bool(spec) and spec.get("format") == "ini" and spec.get("unreal") is not False and (
+        spec.get("engine") == "Unreal Engine" or unreal_place(spec.get("file")) and "/Saved/Config/Windows" in spec["file"])

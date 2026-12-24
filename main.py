@@ -1692,6 +1692,64 @@ UE_FITTED = ("FullscreenMode", "LastConfirmedFullscreenMode", "PreferredFullscre
              "sg.ResolutionQuality", "ResolutionQuality")
 
 
+# What's worked out of a priority as it's loaded: never what a file says of it
+_WORKED_OUT = ("captured_at", "captured_count", "like", "like_why", "overridden", "fitted", "target_user", "tdp_profile", "tdp_tuned", "tdp_new", "tdp_estimate", "tdp_first", "tdp_before")
+
+
+def _its_own_word(data: dict, disc: dict | None) -> None:
+    """Takes out of a profile what only SweetSpot can say, that its file may say too: that a priority was captured by the player (CAPTURES_DIR does), that its values were worked
+    out from the game's own file (_load_profile does), that the file was seen in use (disc, what was found here, does), or that it's Unreal's (_truly_unreal does). Those let graphics nobody checked be written.
+    A proposal of the research is kept as one: it's a profile of the player's, and each setting is of the file it was asked about."""
+    cap, presets = data.get("capture"), data.get("presets")
+    if data.get("adapter_verified") is not True:
+        if "adapter_verified" in data:
+            data["adapter_verified"] = False
+        if isinstance(cap, dict):
+            ours = disc if isinstance(disc, dict) and all(disc.get(k) == cap.get(k) for k in ("file", "format")) else {}
+            cap = data["capture"] = {k: v for k, v in cap.items() if k != "observed" and (k, v) not in (("method", "aprendizaje"), ("method", "manual"), ("engine", "Unreal Engine"))}
+            cap.update({k: ours[k] for k in ("method", "observed") if ours.get(k)})
+    for pr in presets.values() if isinstance(presets, dict) else ():
+        if isinstance(pr, dict):
+            for k in _WORKED_OUT:
+                pr.pop(k, None)
+            for f in pr["files"] if isinstance(pr.get("files"), list) else ():
+                if isinstance(f, dict):
+                    f.pop("tuned_new", None)
+            if "engine_auto" in pr and not _proposed(data, pr):
+                del pr["engine_auto"]
+
+
+def _truly_unreal(appid: int, spec: dict | None, data: dict, own: bool) -> dict | None:
+    """What's known of the settings file, once it's told whether it's Unreal's: that adds settings to it, and neither its name (what a search goes by) nor a profile's word is enough. It's in
+    its place, and there's a setting of Unreal's in it; not there yet, its place has to do, for nothing's written till it is. own: it's the profile that says which file it is, so it may be
+    Unreal's though nobody said. A checked profile that says its engine is believed."""
+    if not spec or spec.get("format") != "ini":
+        return spec
+    spec = {k: v for k, v in spec.items() if k != "unreal"}
+    checked, said = bool(data.get("adapter_verified")), engines.is_unreal(spec)
+    if checked and spec.get("engine") == "Unreal Engine":
+        return spec
+    there = engines.unreal_place(spec.get("file"))
+    if not said and not (there and own and not checked):
+        return spec
+    try:
+        path = _expand(spec["file"], appid)
+        inside = engines.unreal_inside(_read_raw(path)) if path.exists() else said
+    except (OSError, ValueError):
+        inside = False
+    if there and inside:
+        return spec if said else {**spec, "engine": "Unreal Engine"}
+    return {**{k: v for k, v in spec.items() if (k, v) != ("engine", "Unreal Engine")}, "unreal": False} if said else spec
+
+
+def _proposed(data: dict, pr: dict) -> bool:
+    """A priority as the research leaves it (research.to_profile)."""
+    cap, files = data.get("capture"), pr.get("files")
+    return bool(data.get("_source") == "usuario" and data.get("research") and pr["engine_auto"] == "IA" and isinstance(cap, dict) and isinstance(cap.get("keys"), list)
+                and isinstance(files, list) and files and all(isinstance(f, dict) and not f.get("create") and f.get("key") in cap["keys"]
+                                                             and all(f.get(k) == cap.get(k) for k in ("file", "format")) for f in files))
+
+
 def _load_profile(appid: int):
     """Game profile with the user's captured settings merged in."""
     data = _read_profile_file(appid)
@@ -1710,12 +1768,18 @@ def _load_profile(appid: int):
         data["unsupported"] = {"file": True, "where": where, "goals": sorted(goals)}
     off = set((data.get("unsupported") or {}).get("goals") or [])  # these aren't filled in with anything else
     refs = {g: _reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
+    _its_own_word(data, disc)
     said = {g for g in optimal.GOALS if ((data.get("presets") or {}).get(g) or {}).get("files")}
     if disc and not data.get("capture") and not (data.get("unsupported") or {}).get("file"):
         data["capture"] = disc
-    spec = data.get("capture")
+    spec = _truly_unreal(appid, data.get("capture"), data, data.get("capture") is not disc)
+    if spec is not None:
+        data["capture"] = spec
     if engines.is_unreal(spec) and spec["keys"]:  # (without them nobody says which section is the game's)
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
+            if not data.get("adapter_verified"):  # the section, and what else the game has, are the ones its file says, not a profile that names them
+                has = _read_values(appid, spec)
+                spec = {**spec, "keys": [k for k in spec["keys"] if has.get(k) is not None]}
             sec = engines.unreal_settings_section(spec["keys"])
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
                 + ["ScalabilityGroups/sg.ResolutionQuality"]
@@ -2974,6 +3038,8 @@ def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) 
             out[k] = sc
     if profile and (profile.get("checked") or profile.get("adapter_verified")):
         for pr in (profile.get("presets") or {}).values():
+            if not _allowed(profile, pr):
+                continue  # what couldn't be written from here isn't by way of the values worked out of it
             for f in pr.get("files") or []:
                 sc = optimal.scale_from_options(f.get("options") or {})
                 if sc and f.get("key") in current:
@@ -3606,17 +3672,22 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
             r["ok"] = _same_value(v, current.get(r["key"]))
             r["new"] = r["key"] in (gt.get("new") or [])
     # The game's own words when the profile has them (checked profiles name settings like the menu)
-    menu = {}
+    menu, ours = {}, {}
     for pr in (profile.get("presets") or {}).values():
         for f in pr.get("files") or []:
             if f.get("key") and f.get("label"):
                 menu.setdefault(f["key"], f["label"])
+                if _allowed(profile, pr):
+                    ours.setdefault(f["key"], f["label"])
     m = i18n.display_map(_read_profile_file(appid))
-    names = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}
+    names, one = (profile.get("menu_names") or {}) if i18n.get_lang() == "es" else {}, {}
     for r in res["rows"]:
         lab = menu.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", ""))
         lab = i18n.tx(lab or autoprofile.label_for(r["name"]), m) if lab not in names else lab
         r["label"] = names.get(lab, lab)
+        # what goes together is learned and written together: a profile nobody checked may name two settings the same, not make them one
+        one[r["key"]] = r["label"] if profile.get("adapter_verified") else i18n.tx(
+            ours.get(r["key"]) or engines.UE_GROUP_LABEL.get(r["name"].replace("sg.", "")) or autoprofile.label_for(r["name"]), i18n.display_map(None))
         r["yours_text"], r["optimal_text"] = (names.get(x, x) for x in (r["yours_text"], r["optimal_text"]))
     # "Don't know yet" lists graphics quality settings only, not FOV, window mode, subtitles…
     # and not those the profile sets or the player sees in the table already
@@ -3635,11 +3706,11 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
     # Two keys behind one menu option (bUseVSync and IsVSyncEnabled): one row, changed if either is
     rows, by_label = [], {}
     for r in res["rows"]:
-        if r["label"] in by_label:
-            by_label[r["label"]]["ok"] &= r["ok"]
-            by_label[r["label"]].setdefault("also", []).append(r["key"])
+        if (lab := one[r["key"]]) in by_label:
+            by_label[lab]["ok"] &= r["ok"]
+            by_label[lab].setdefault("also", []).append(r["key"])
             continue
-        by_label[r["label"]] = r
+        by_label[lab] = r
         rows.append(r)
     res["rows"] = rows
     known = len(res["rows"])
@@ -3680,9 +3751,14 @@ def _effective_table(appid: int, goal: str) -> dict:
             "to_change": sum(1 for x in rows if not x["ok"]), "can_apply": _writable(appid, profile, pr)}
 
 
+def _allowed(profile: dict | None, pr: dict | None) -> bool:
+    """This priority's graphics may be written: somebody checked how, the player captured them, or they were worked out here (_its_own_word). As _load_profile gives them."""
+    return bool(profile and pr and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto")))
+
+
 def _writable(appid: int, profile: dict, pr: dict) -> bool:
-    """Optimize can write this priority's graphics: somebody checked how, or the player captured them, and its files are there."""
-    return bool(pr.get("files") and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto")) and _files_there(appid, pr))
+    """Optimize can write this priority's graphics: it may, and its files are there."""
+    return bool(pr.get("files") and _allowed(profile, pr) and _files_there(appid, pr))
 
 
 _TUNE_LOCK = threading.Lock()
@@ -4299,7 +4375,7 @@ def _apply_tune(appid: int, data: dict):
             if k in have or pr.get("files") is None:
                 continue
             # another goal's entry for it has the menu's name and options; else one from the file SweetSpot reads
-            tpl = next((dict(f) for p in (data.get("presets") or {}).values() if not p.get("captured_at")
+            tpl = next((dict(f) for p in (data.get("presets") or {}).values() if _allowed(data, p) and not p.get("captured_at")
                         for f in p.get("files") or [] if f["key"] == k), None)
             v = mine.get(k, v)
             e = {**tpl, "value": v} if tpl else _tune_entry(data.get("capture"), k, v)
@@ -5791,10 +5867,7 @@ class Plugin:
         await asyncio.to_thread(_prune_backups, appid)  # copies left from before the limit existed
         backups = await asyncio.to_thread(_backup_list, appid)
         can_apply = await asyncio.to_thread(lambda: bool(profile and any(
-            (pr := (profile.get("presets", {}).get(p) or {})).get("files")
-            and (profile.get("adapter_verified") or pr.get("captured_at") or pr.get("engine_auto"))
-            and _files_there(appid, pr)  # what Optimize would write must be there
-            for p in PRESETS)))
+            _writable(appid, profile, profile.get("presets", {}).get(p) or {}) for p in PRESETS)))
         consent = await asyncio.to_thread(_research_consent)
         research_on = aiprovider.enabled(consent)
         stored = await asyncio.to_thread(_stored_research, appid)
@@ -6823,9 +6896,7 @@ class Plugin:
         if (no := _not_its_turn(appid)):
             return no
         profile = _load_profile(appid)
-        pr_data = ((profile or {}).get("presets") or {}).get(preset) or {}
-        if not profile or not (profile.get("adapter_verified") or pr_data.get("captured_at")
-                               or pr_data.get("engine_auto")):
+        if not _allowed(profile, ((profile or {}).get("presets") or {}).get(preset)):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
         asked = {k: asked[k] for k in ("goal", "target") if k in asked} if asked else None  # (the values, by their fingerprint)
         accepted, want, stood = _accepted_for(appid), seen or _proposal(profile, preset), {}
@@ -6849,6 +6920,8 @@ class Plugin:
                         same = _proposal(now, preset) == want
                 if same:
                     if not quick:
+                        if not _allowed(now, ((now or {}).get("presets") or {}).get(preset)):  # the same values, and what let them be written is gone
+                            return {"ok": False, "error": tr("err.noVerifiedAdapter")}
                         stood.update(at=at, profile=now)
                     return None
                 if None not in at.values() and (not quick or None not in stood["at"].values()):
