@@ -125,6 +125,20 @@ def none_of_it_leaves():
 
 
 @test
+def nor_in_the_notice_of_a_drop():
+    """A drop after an update is told, with the notes of that very entry in the file: what it says is what it says without them."""
+    told = []
+    for keep in (False, True):
+        a, B.CLOCK, life.told = game(), itertools.count(1), []
+        where, known = life(a, (STEADY, STEADY, "update", SHORT, SHORT), keep)
+        assert known and (not keep or {"entry.support"} <= where), where
+        told.append([x[0][3]["regress"] for x in life.told])
+    eq(told[0], told[1])
+    eq([x and (x["fps_before"], x["fps_after"], x["build"]) for x in told[1][-2:]], [(60.0, 48.0, "2")] * 2)
+    eq(set(told[1][-1]), {"preset", "goal", "target", "fps_before", "fps_after", "w_before", "w_after", "build"})
+
+
+@test
 def nor_on_a_console_nobody_knows():
     """There the notes are sealed with this installation's mark, and each session with it too."""
     B.forget()
