@@ -1752,10 +1752,9 @@ def _load_profile(appid: int):
     spec = data.get("capture")
     if engines.is_unreal(spec) and spec["keys"]:  # (without them nobody says which section is the game's)
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
-            if not data.get("adapter_verified"):  # the section is one its file has, not one that's only said
-                sure = [k for k in spec["keys"] if k.rpartition("/")[2] in engines.SECTION_KEYS]
-                has = _read_values(appid, {**spec, "keys": sure}) if sure else {}
-                spec = {**spec, "keys": [k for k in spec["keys"] if k not in sure or has.get(k) is not None]}
+            if not data.get("adapter_verified"):  # the section, and what else the game has, are the ones its file says, not a profile that names them
+                has = _read_values(appid, spec)
+                spec = {**spec, "keys": [k for k in spec["keys"] if has.get(k) is not None]}
             sec = engines.unreal_settings_section(spec["keys"])
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
                 + ["ScalabilityGroups/sg.ResolutionQuality"]

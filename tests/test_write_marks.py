@@ -312,6 +312,23 @@ def nor_that_its_file_is_unreal_s():
 
 
 @test
+def nor_what_an_unreal_game_has():
+    """Some have a layer of their own over Unreal's groups. A profile that names it doesn't put it there."""
+    import watch_bench as W
+    layer = [f"{W.SEC}/OverallScalabilityOption", *(f"{W.SEC}/CustomScalabilityGroupSettings[{i}]" for i in range(12)), f"{W.SEC}/ResolutionScaling", f"{W.SEC}/bIsVSyncEnabled"]
+    plain = "\n".join(x for x in W.unreal_text().split("\n") if "OverallScalabilityOption" not in x and "CustomScalability" not in x)
+    for text, there in ((plain, False), (W.unreal_text(), True)):
+        for folder in ("Windows", "WindowsClient", "WinGDK", "LinuxNoEditor"):
+            name = f"AppData/Local/Made/Saved/Config/{folder}/GameUserSettings.ini"
+            a = W.bare({name: text})
+            cap = {"file": "{user}/" + name, "format": "ini", "keys": [f"{W.SEC}/bUseVSync", *layer]}
+            (m.PROFILES_DIR / f"{a}.json").write_text(json.dumps({"appid": a, "name": "Made up", "adapter_verified": False, "capture": cap, "presets": {}}))
+            eq([m._load_profile(a)["presets"][GOAL]["engine_auto"], run(plugin().apply_graphics(a, GOAL))["ok"]], ["Unreal Engine", True], folder)
+            now = m._expand(cap["file"], a).read_text()
+            eq([x in now for x in ("CustomScalabilityGroupSettings[0]", "OverallScalabilityOption", "ResolutionScaling", "bIsVSyncEnabled")], [there, there, False, False], f"{folder} {there}")
+
+
+@test
 def nor_that_two_settings_are_one():
     """What goes together is learned and written together."""
     for ok in (False, True):

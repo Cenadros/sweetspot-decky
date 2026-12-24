@@ -115,14 +115,11 @@ def fit_current(preset: str, cfg: dict, cur: dict, borderless: bool = False) -> 
     return cfg
 
 
-SECTION_KEYS = ("ResolutionSizeX", "FrameRateLimit", "bUseVSync")  # they say which section is the game's
-
-
 def unreal_settings_section(keys: list) -> str:
     """Section where the game stores resolution/FPS (may be a game-specific subclass)."""
     for k in keys:
         sec, _, name = k.rpartition("/")
-        if name in SECTION_KEYS:
+        if name in ("ResolutionSizeX", "FrameRateLimit", "bUseVSync"):
             return sec
     return "/Script/Engine.GameUserSettings"
 
@@ -196,5 +193,5 @@ def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bo
 
 def is_unreal(spec) -> bool:
     return bool(spec) and spec.get("format") == "ini" and (
-        spec.get("engine") == "Unreal Engine" or re.search(r"/Saved/Config/Windows[^/]*/GameUserSettings\.ini$",
+        spec.get("engine") == "Unreal Engine" or re.search(r"/Saved/Config/(?:.*/)?GameUserSettings\.ini$",
                                                            spec.get("file", "")))
