@@ -5226,29 +5226,63 @@ async def between(name):
 
 
 async def launches(p):
-    """A launch says how the game is once, a few seconds later: not if it's closed by then, nor twice if it was opened again."""
-    a, got, was, wait = IDS["JSON"], [], p._notice, m.LAUNCH_NOTICE_S
+    """A launch says how the game is once, a few seconds later: not if it's closed by then, nor twice if it was opened again. No real time goes by:
+    each notice is counted as it's made and held where it'd wait, till every step is over, however long they take; then they go on one by one, the oldest
+    first and the newest first. "by": which of them said it."""
+    a, was, wait, sleep, tell = IDS["JSON"], p._notice, m.LAUNCH_NOTICE_S, asyncio.sleep, p._launch_notice
+    made, got = [], []
+
+    def me():
+        return next((n for n in made if n["task"] is asyncio.current_task()), None)
+
+    def notice(appid):  # called as the task is made
+        n = {"task": None, "there": asyncio.Event(), "go": asyncio.Event()}
+        made.append(n)
+
+        async def _launch_notice():
+            n["task"] = asyncio.current_task()
+            try:
+                await tell(appid)
+            finally:
+                n["there"].set()
+        return _launch_notice()
+
+    async def held(s, *x):
+        if s is not m.LAUNCH_NOTICE_S or me() is None:
+            return await sleep(s, *x)
+        me()["there"].set()
+        await me()["go"].wait()
 
     async def keep(appid, d):
-        got.append([appid, d["kind"]])
+        n = me()
+        got.append([made.index(n) if n else None, appid, d["kind"]])  # (None: said by something that isn't a launch's notice)
     out = {}
-    p._notice, m.LAUNCH_NOTICE_S = keep, 0.2
+    p._notice, p._launch_notice, asyncio.sleep, m.LAUNCH_NOTICE_S = keep, notice, held, float("inf")  # (whatever isn't held would never end)
     m._set_last(a, preset="bateria", goal_key="bateria")
     try:
         for name, steps in (("once", "o"), ("closed", "oc"), ("again", "oco"), ("both", "oo")):
-            got.clear()
-            p._sessions = {}
-            for s in steps:
-                if s == "o":
-                    await p._on_start(a)
-                    p._sessions[a].pop("late", None)
-                else:
-                    p._sessions.pop(a)
-            notices = [x for x in asyncio.all_tasks() if getattr(x.get_coro(), "__name__", "") == "_launch_notice"]
-            await asyncio.gather(*notices)
-            out[name] = [len(notices), [list(x) for x in got if x[0] == a]]
+            for order in (1, -1):
+                made.clear()
+                got.clear()
+                p._sessions = {}
+                for s in steps:
+                    if s == "o":
+                        await p._on_start(a)
+                        p._sessions[a].pop("late", None)
+                    else:
+                        p._sessions.pop(a)
+                for n in made:
+                    await n["there"].wait()
+                early = [x for x in made if x["task"].done()]
+                for n in made[::order]:
+                    n["go"].set()
+                    await n["task"]
+                out.setdefault(name, []).append({"made": len(made), "early": len(early), "said": [[x, k] for _, x, k in got if x == a], "by": [n for n, x, _ in got if x == a]})
     finally:
-        p._notice, m.LAUNCH_NOTICE_S = was, wait
+        for n in made:
+            n["go"].set()
+        p._notice, asyncio.sleep, m.LAUNCH_NOTICE_S = was, sleep, wait
+        del p._launch_notice
         p._sessions = {}
     return out
 

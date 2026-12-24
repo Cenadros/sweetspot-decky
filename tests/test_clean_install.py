@@ -1441,8 +1441,12 @@ def nothing_of_one_scenario_happens_in_the_next():
 @test
 def a_launch_says_how_the_game_is_once():
     for (dev, var), res in R.items():
-        got = {k: [n, [x[1] for x in v]] for k, (n, v) in res["launches"].items()}
-        eq(got, {"once": [1, ["status"]], "closed": [1, []], "again": [2, ["status"]], "both": [2, ["status"]]}, f"{dev}/{var}")
+        for n, order in enumerate(("the oldest first", "the newest first")):
+            one = {k: v[n] for k, v in res["launches"].items()}
+            got = {k: [v["made"], [x[1] for x in v["said"]]] for k, v in one.items()}
+            eq(got, {"once": [1, ["status"]], "closed": [1, []], "again": [2, ["status"]], "both": [2, ["status"]]}, f"{dev}/{var}, {order}")
+            eq({k: v["by"] for k, v in one.items()}, {"once": [0], "closed": [], "again": [1], "both": [1]}, f"{dev}/{var}, {order}: said by its own session's")
+            eq([v["early"] for v in one.values()], [0] * 4, f"{dev}/{var}, {order}: none was over before the steps were")
 
 
 @test
