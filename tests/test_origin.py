@@ -164,6 +164,23 @@ def an_estimate_isnt_learned():
 
 
 @test
+def turned_into_an_estimate():
+    """It takes the origins away: they don't stand again once it's no longer said to be one."""
+    e = learn({}, lambda g: g.update(watts=17, lowered=[19]), [("watts",), ("lowered", 19)])
+    guess = learn(e, lambda g: g.update(estimated=True), [("watts",)], sid="s2")
+    eq(["origin" in guess, O.accredited({k: v for k, v in guess.items() if k != "estimated"}, ME)], [False, False])
+
+
+@test
+def what_was_kept_is_only_for_what_isnt_as_it_was():
+    """One that's as it was goes on as it was, known or not, though the same had been kept with an origin."""
+    kept = O.kept({"watts": 17, "gfx": {S: 2}, "lowered": [19]}, learn({}, lambda g: g.update(watts=17, gfx={S: 2}, lowered=[19]), [("watts",), ("gfx", S), ("lowered", 19)]))
+    here = {"watts": 17, "gfx": {S: 2}, "lowered": [19]}
+    eq("origin" in O.decided(here, here, [], ME, "s2", [kept]), False)
+    eq(O.accredited(O.decided({"watts": 15, "gfx": {S: 1}, "lowered": [21]}, here, [], ME, "s2", [kept]), ME), True, "and put back, it has it")
+
+
+@test
 def no_mark_or_no_name():
     """The value is learned all the same, and nobody will know: not even later, with the mark back."""
     for w, sid in ((O.who("1", WAY, "generic", None), "s1"), (O.who("1", WAY, "generic", "not a mark"), "s1"), (NEW, None), (NEW, ""), (NEW, 5), (O.who("1", WAY, None, MARK), "s1"),
@@ -261,7 +278,8 @@ def two_that_are_the_same():
         eq(O.known(cut, ME)["lowered"], [False, True][:len(left)] if len(left) == 2 else [False])
     # both known: it doesn't matter which
     e = learn(learn({}, lambda g: g.update(lowered=[21]), [("lowered", 21)]), lambda g: g["lowered"].append(21), [("lowered", 21)], sid="s2")
-    eq(O.accredited(learn(e, lambda g: g.update(lowered=[21]), []), ME), True)
+    one = learn(e, lambda g: g.update(lowered=[21]), [])
+    eq([O.accredited(one, ME), one["origin"]["lowered"][0]["sid"]], [True, "s2"], "and it's said to be the last one")
     # more of them than there were, and nobody says they were learned
     eq(O.known(learn(e, lambda g: g.update(lowered=[21, 21, 21]), []), ME), {"lowered": [False] * 3})
 
