@@ -1,6 +1,7 @@
 """Not a test: block 06's origins (advisor/origin.py, docs/design/b06/ORIGIN.md) next to what today's learning really decides, on made-up games in a folder of the run's own. Each
-session goes through the backend's own steps (test_session_ids.py, watch_bench.py); each time main.py changes an entry of tune.json, what it had, what it left and what it answered are
-looked at, and the origins of its values are noted here, never in the file. Only this looks: nothing of it is in the plugin."""
+session goes through the backend's own steps (test_session_ids.py, watch_bench.py); each time main.py changes an entry of tune.json, the origins of its values are noted here, never in the
+file. What a session decided, and what with, is what main.py says of it when it's asked (docs/design/b06/DECISION.md). It's also worked out apart, from what it answers and what the entry had
+and has: the two have to agree. Only this looks: nothing of it is in the plugin."""
 import contextvars
 import json
 
@@ -36,9 +37,14 @@ def who(a, way: str) -> dict:
     return origin.who(game, way, m.device.detect()["id"], W.the_mark())
 
 
-def told(change, was: dict, now: dict, rec: dict, fresh=()) -> list:
-    """What a session decided, as origin.decided() takes it: from what main.py's step() answered and what it noted of its own decision, not from what's different. The settings that go along
-    are the ones it names, and moved. fresh: the ones the entry said nothing of before the step that's being undone."""
+def told(said: dict, fresh=()) -> list:
+    """What a session decided, as origin.decided() takes it and main.py says it. fresh: the settings the entry said nothing of before the step that's being undone: it's this session that gives
+    them a value; the others go back to the one they had."""
+    return [tuple(x) for x in said["decided"]] + ([("gfx", x["key"]) for x in said["moved"] if x["key"] in fresh] if said["kind"] == "undo" else [])
+
+
+def worked_out(change, was: dict, now: dict, rec: dict, fresh=()) -> list:
+    """The same with nobody saying it: from what main.py's step() answered and what it noted of its own decision. The settings that go along are the ones it names, and moved. fresh: the ones the entry said nothing of before the step that's being undone."""
     kind = change.get("kind") if isinstance(change, dict) else None
     if kind and change.get("undo"):  # _check_session: lowering didn't help
         return [("cpu_limited",), *(("gfx", k) for k in fresh)]
@@ -89,19 +95,15 @@ def ours(w: dict, notes: list | None, what: str, xs: list) -> list:
     return [n if n and n == seal(w, n["sid"], what, x) else None for n, x in zip(notes, xs)]
 
 
-FULL = 8  # the votes an entry keeps
+def grown(w: dict, sid: str | None, what: str, had: list, was: list, now: list, counted: bool) -> list:
+    """Their notes once the session is over: the ones there were and, if it was counted (main.py says it), its own at the end. One that isn't how it would be, and none is anybody's."""
+    if not counted:
+        return had if now == was else [None] * len(now)
+    kept = len(now) - 1
+    return [*had[len(had) - kept:], seal(w, sid, what, now[-1])] if now and (now[:-1] == was[len(was) - kept:] if kept else True) else [None] * len(now)
 
 
-def grown(w: dict, sid: str | None, what: str, had: list, was: list, now: list) -> list:
-    """Their notes once the session is counted: the ones there were, and its own at the end. With the list as it was, it wasn't counted; but for a full one of votes all alike, that's the
-    same with one more: it can't be told, and only what's known either way is."""
-    if now == was:
-        either = len(now) >= FULL and all(x == now[0] for x in now)
-        return [h if n else None for h, n in zip(had, [*had[1:], seal(w, sid, what, now[-1])])] if either else had
-    return [*had, seal(w, sid, what, now[-1])][-len(now):] if now and now[:-1] == [*was, None][-len(now):-1] else [None] * len(now)
-
-
-NOW = contextvars.ContextVar("origin_bench_now", default=("other", {}, None))  # what's going on: each game's own, though two close at once
+NOW = contextvars.ContextVar("origin_bench_now", default=("other", {}, None, {}))  # what's going on: each game's own, though two close at once
 
 
 def without(o, parts: set):
@@ -115,21 +117,22 @@ class Origins:
     """Follows every change of tune.json, with what's noted going out as JSON and back each time."""
 
     def __init__(self):
-        self.notes, self.on, self.failed, self.unsure, self.wrote, self.log = {}, True, [], [], [], []
+        self.notes, self.on, self.failed, self.unsure, self.wrote, self.log, self.apart = {}, True, [], [], [], [], []
 
     def __enter__(self):
         self.update, self.learn, self.again = m._update_tune, m.Plugin._learn_from, m.Plugin.__dict__["_reconsider"]
         me = self
 
-        async def learn(p, a, rec, gone=None):
-            token = NOW.set(("learn", rec, me.sid(a, rec)))
+        async def learn(p, a, rec, gone=None, said=None):
+            said = {} if said is None else said
+            token = NOW.set(("learn", rec, me.sid(a, rec), said))
             try:
-                return await me.learn(p, a, rec, gone)
+                return await (me.learn(p, a, rec, gone, said) if me.on else me.learn(p, a, rec, gone))
             finally:
                 NOW.reset(token)
 
         def again(a, rec):
-            token = NOW.set(("again", rec, me.sid(a, rec)))
+            token = NOW.set(("again", rec, me.sid(a, rec), {}))
             try:
                 return me.again.__func__(a, rec)
             finally:
@@ -148,7 +151,7 @@ class Origins:
                 return seen["said"]
             out = me.update(a, goal, look, fps, ctx)
             try:
-                me.note(a, way, before, seen, getattr(fn, "__name__", "") == "step")
+                me.note(a, way, before, seen)
             except Exception as e:  # (told at the end, and the backend goes on as if nobody looked)
                 me.failed.append(repr(e))
             return out
@@ -158,6 +161,7 @@ class Origins:
     def __exit__(self, *_):
         m._update_tune, m.Plugin._learn_from, m.Plugin._reconsider = self.update, self.learn, self.again
         assert not self.failed, self.failed
+        assert not self.apart, ("what main.py says it decided isn't what it did", self.apart)
 
     @staticmethod
     def parts(a) -> set:
@@ -173,16 +177,16 @@ class Origins:
         sid = ((row or {}).get("id") or {}).get("sid")
         return sid if sid and sid not in self.parts(a) and identity.ours(row, W.the_mark()) else None
 
-    def note(self, a, way: str, before: dict, seen: dict, step: bool):
+    def note(self, a, way: str, before: dict, seen: dict):
         """One change: before, the file's entries; seen, what main.py worked on (its own filters gone through, or an estimate) and what it answered."""
-        files, after = W.tree(), entries(a)
+        files, after, step = W.tree(), entries(a), bool(NOW.get()[3])  # (it's only said as a session decides)
         if way in after and (step or after[way] != before.get(way)):  # (a session may leave it as it was, and be one more)
             self._note(a, way, before.get(way) or {}, after[way], seen["was"], seen["said"], step)
         now = W.tree()
         self.wrote += [k for k in {**files, **now} if files.get(k) != now.get(k)]
 
     def _note(self, a, way: str, before: dict, now: dict, was: dict, said, step: bool):
-        w, (how, rec, sid) = who(a, way), NOW.get()
+        w, (how, rec, sid, word) = who(a, way), NOW.get()
         name = (str(a), w["game"], way)
         had = without(self.notes.get(name) or {}, self.parts(a))
         checked = had.get("check") or {}
@@ -192,9 +196,11 @@ class Origins:
             old, sig = was.get("check") or {}, m.evidence.same_config(rec)
             votes = ours(w, had.get("votes"), "vote", was.get("votes") or [])
             looks = ours(w, checked.get("after"), "after", old.get("after") or [])
-            note["votes"] = grown(w, sid, "vote", votes, was.get("votes") or [], now.get("votes") or [])
-            learned = told(said, was, now, rec, checked.get("fresh") or ())
-            if learned and not self.stands(w, was, now, sig, votes, looks, learned):
+            note["votes"] = grown(w, sid, "vote", votes, was.get("votes") or [], now.get("votes") or [], word["voted"]) if now.get("votes") else []
+            fresh = checked.get("fresh") or ()
+            learned = told(word, fresh)
+            self.beside(name, word, said, rec, sig, was, now, learned, worked_out(said, was, now, rec, fresh), self.stands(w, was, word, votes, looks), self.stood(w, was, now, sig, votes, looks, learned))
+            if learned and not self.stands(w, was, word, votes, looks):
                 sid, why = None, ELSEWHERE if sid else NOBODY  # (decided again, and by nobody: nor is it of the one before)
             back = [checked["was"]] if isinstance(said, dict) and said.get("undo") and checked.get("was") else []
         else:
@@ -210,16 +216,65 @@ class Origins:
         if (ck := now.get("check")):
             old = was.get("check") or {}
             if all(old.get(k) == ck.get(k) for k in ("key", "before", "base")):
-                note["check"] = {**checked, **({"after": grown(w, sid, "after", looks, old.get("after") or [], ck.get("after") or [])} if step else {})}
+                note["check"] = {**checked, **({"after": grown(w, sid, "after", looks, old.get("after") or [], ck.get("after") or [], bool(word["check"]))} if step else {})}
             else:
                 keys = [ck["key"], *(ck.get("also") or [])]
                 note["check"] = {"was": origin.kept({"gfx": {k: ck.get("before") for k in keys}}, was), "fresh": [k for k in keys if k not in (was.get("gfx") or {})]}
         self.notes[name] = saved({k: v for k, v in note.items() if v})
         self.log.append({"way": way, "sid": sid, "learned": saved(learned), "said": saved(said) if step else None, "was": saved(was), "now": saved(now), "how": "step" if step else how})
 
+    def beside(self, name, word: dict, change, rec: dict, sig, was: dict, now: dict, says: list, seems: list, stands: bool, stood: bool):
+        """What main.py says next to what's worked out apart: what it learned and what kind of thing it decided, the settings it moved, the votes and looks it went by, whether it voted, and
+        whether what it went by is known. They're the same, but for the settings that go along with one that's lowered with no check of its own, if the entry doesn't name them: those, and no
+        others, are only said; and they did move, all to the same value, from what it says they had."""
+        anew = bool(was.get("build")) and now.get("build") != was["build"]  # (an update of the game: its votes and its check start over)
+        had, left, check, looked = [] if anew else was.get("votes") or [], now.get("votes") or [], {} if anew else was.get("check") or {}, word["check"]
+        kind = "undo" if isinstance(change, dict) and change.get("undo") else change.get("kind") if isinstance(change, dict) else {"settled": "settled", "checked": "checked"}.get((seems or [[None]])[0][0])
+        ended = {"undo": "failed", "checked": "passed"}.get(kind)
+        spent = bool(had) and not left and not ended  # it decided something with its votes
+        again = (now.get("note") or {}).get("kind")  # (said the last time too, it's answered with nothing)
+        if word["kind"] != kind and not (kind is None and spent and word["kind"] in ((again,) if again in ("cant_reach", "cause_pending") else ("cant_reach",))):
+            self.apart.append((name, "kind", word["kind"], kind))
+        alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2 if spent else 0]
+        if [v["ago"] for v in word["votes"]] != alike or any(had[-v["ago"]] != v["vote"] if v["ago"] else [v["vote"].get("fps"), v["vote"].get("as")] != [rec.get("fps"), sig] for v in word["votes"]):
+            self.apart.append((name, "votes", word["votes"], alike))
+        voted = None if left == had and len(had) == 8 else spent or bool(left) and left != had
+        if voted is not None and word["voted"] != voted:
+            self.apart.append((name, "voted", word["voted"], had, left))
+        fields, kept = ("key", "also", "before", "base"), now.get("check") or {}
+        after = [*(check.get("after") or []), rec.get("fps")]
+        if ended or kept and kept.get("after") == after and check:
+            used = [i for i, f in enumerate(reversed(after)) if f is not None][:2][::-1] if ended else []
+            look = {**{k: check.get(k) for k in fields}, "also": check.get("also") or [], "event": ended or "looked", "after": after, "used": used}
+        else:
+            look = {**{k: kept.get(k) for k in fields}, "also": kept.get("also") or [], "event": "started", "after": [], "used": []} if kept and kept != check else None
+        if looked != look:
+            self.apart.append((name, "check", looked, look))
+        more, less = [x for x in says if x not in seems], [x for x in seems if x not in says]
+        along = [("gfx", x["key"]) for x in word["moved"][1:]] if word["kind"] == "gfx" and not word["check"] and ("spent",) not in says else []
+        keys = [x[1] for x in says if x[0] == "gfx"] if kind == "gfx" else [check["key"], *(check.get("also") or [])] if kind == "undo" else []
+        if [x["key"] for x in word["moved"]] != keys:
+            self.apart.append((name, "moved", word["moved"], keys))
+        for x in word["moved"]:
+            if not origin._same((now.get("gfx") or {}).get(x["key"]), x["to"]) or x["held"] != (x["key"] in (was.get("gfx") or {})) or not origin._same((was.get("gfx") or {}).get(x["key"]), x["was"]):
+                self.apart.append((name, "moved", x))
+        if less or any(x not in along for x in more) or says and stands != stood:
+            self.apart.append((name, {"says": says, "seems": seems, "stands": stands, "stood": stood}))
+
     @staticmethod
-    def stands(w: dict, was: dict, now: dict, sig, votes: list, looks: list, learned: list) -> bool:
-        """Whether what it was decided with is known to be of here too, and not only the session that decided it.
+    def stands(w: dict, was: dict, word: dict, votes: list, looks: list) -> bool:
+        """Whether what it was decided with is known to be of here too, and not only the session that decided it: the votes or the looks main.py says it went by, the step that was being
+        checked, and the value it was taken from, if the entry had it."""
+        knows, check = origin.known(was, w), word["check"] or {}
+        if check.get("event") in ("passed", "failed"):
+            return all((knows.get("gfx") or {}).get(k) for k in (check["key"], *check["also"])) and all(looks[len(looks) - n] for n in check["used"] if n)
+        if word["taken"] and not (knows.get("floor") if word["taken"][0] == "floor" else (knows.get(word["taken"][0]) or [False])[-1]):
+            return False
+        return all(votes[len(votes) - v["ago"]] for v in word["votes"] if v["ago"])
+
+    @staticmethod
+    def stood(w: dict, was: dict, now: dict, sig, votes: list, looks: list, learned: list) -> bool:
+        """The same with nobody saying it.
         A check: the step it's about, and the sessions played with it. Anything else: the votes learn.decide() goes by, the last ones played just like this one. And what's gone back to, or
         is as far as it goes: a value taken from the entry is as known as the one it's taken from."""
         fields, knows = {x[0] for x in learned}, origin.known(was, w)
