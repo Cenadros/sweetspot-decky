@@ -61,8 +61,9 @@ Whatever isn't `proved` is an abstention, and says nothing against it. Nor is `c
 `tests/test_support.py`, on made-up sessions: whose each one is as it's cut, with votes all alike, another version, target, game, place, console and installation, and a launch that's loaded again half way; each reason not to believe one; decisions said to
 have gone by fewer, by others or by the same one twice; damaged data; nothing of it in what goes out; and random lives next to who really voted.
 
-With the origins' bench, in a folder of its own with the branch that says what's decided (it isn't in main yet, so that isn't in here): this in the place of the bench's own notes. All of that bench's tests pass with it: what's learned, shown,
-written and logged is the same, and it credits the same decisions. It only refuses more where what's said was made false on purpose.
+`tests/test_support_real.py`, next to the origins' bench as the plugin's real learning goes through all its lives. The bench keeps its own notes and gives its own answer; the module looks at the same apart, and they have to agree in
+each decision and in whose each vote is. **The only differences allowed are where a test makes false what `main.py` says**, and there it's the module that doesn't believe it. Nothing's learned, shown nor written otherwise. A vote
+whose session is out of the history is the one thing in which they go by different rules: the bench has its notes and doesn't ask, and the module says that nobody can.
 
 ## What it needs before it's connected
 

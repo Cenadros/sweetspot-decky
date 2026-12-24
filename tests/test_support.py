@@ -213,7 +213,7 @@ def two_votes_and_three_to_settle():
         ask = lambda **k: P.judged(notes, was, {**said, **k}, ME, row, a.rows)  # noqa: E731
         eq(ask()["credited"], True)
         v = said["votes"]
-        for name, k in {"fewer": {"votes": v[:-1]}, "none": {"votes": []}, "one twice": {"votes": [*v[:-1], v[0]]}, "more": {"votes": [*v, v[-1]]}, "not its own": {"votes": v[1:]}, "didn't vote": {"voted": False}, "no word": {"voted": None}, "no kind": {"kind": None},
+        for name, k in {"fewer": {"votes": v[:-1]}, "none": {"votes": []}, "another order": {"votes": v[::-1]}, "one twice": {"votes": [*v[:-1], v[0]]}, "more": {"votes": [*v, v[-1]]}, "not its own": {"votes": v[1:]}, "didn't vote": {"voted": False}, "no word": {"voted": None}, "no kind": {"kind": None},
                         "said nothing": {"kind": "cant_reach"}, "a wrong place": {"votes": [v[0], *({**x, "ago": 99} for x in v[1:])]}, "no place": {"votes": [v[0], *({**x, "ago": None} for x in v[1:])]}, "yes and no": {"votes": [v[0], *({**x, "ago": True} for x in v[1:])]},
                         "another vote": {"votes": [v[0], *({**x, "vote": {**x["vote"], "fps": 1}} for x in v[1:])]}, "its own another": {"votes": [{"ago": 0, "vote": {**v[0]["vote"], "fps": 1}}, *v[1:]]}, "a check": {"kind": "undo"}}.items():
             eq(ask(**k)["credited"], False, f"{kind} {name}")
@@ -286,6 +286,66 @@ def under_way_already():
 
 
 # ---------------------------------------------------------------- what changes in between
+
+@test
+def each_seal_is_of_one_thing():
+    a = Life()
+    a.votes(s1 := session(48))
+    a.votes(s2 := session(48))
+    x = ["A/b", 1]
+    eq(len({P._seal(ME, what, x, "s") for what in ("vote", "look", "step")}), 3, "one of a vote isn't one of a look")
+    # a step that comes from a vote that was changed: that one's nobody's, and so the check
+    b = Life(notes=saved(a.notes), entry=saved(a.entry))
+    b.entry["votes"][-1]["power"] = False
+    b.rows = [s1, s2]
+    b.votes(s3 := session(48), "gfx", check=True)
+    eq(b.sids("step"), [*of(s3), None])
+    # a look that isn't what its session says, or at another check than the one there was
+    a.votes(session(48), "gfx", check=True)
+    was = saved(a.entry)
+    a.looks(session(50, gfx="p2", limit=17))
+    eq(a.sids("after"), [None])
+    notes, l = a.notes, session(50, gfx="p2")
+    now = {**was, "check": {**was["check"], "before": "9", "after": [50]}}
+    eq(P.counted(notes, was, now, {**NOTHING, "check": {"event": "looked"}}, ME, l), {"after": [None]}, "it was changed: whose it is and where it comes from, nobody says")
+
+
+@test
+def the_sessions_say_otherwise_now():
+    """What was noted is right, and the history isn't what it was."""
+    for w, other in ((ME, {"device": "steam_deck_lcd"}), (NEW, None)):
+        a = Life(w)
+        a.votes(r := session(w=w))
+        x = saved(r)
+        if other:
+            x["ctx0"]["where"].update(other)
+            x["ctx1"]["where"].update(other)
+        else:
+            x["id"]["install"] = I.sealed(THEIRS, x["id"]["sid"])
+        a.rows = [x]
+        j = a.votes(session(w=w), "gfx")
+        eq([j["credited"], states(j)], [False, ["proved", "elsewhere"]], w["device"])
+    # the two sessions a step came from don't give what it's measured against
+    a = Life()
+    a.votes(session(48))
+    a.votes(session(48), "gfx", check=True)
+    a.looks(session(50, gfx="p2"))
+    a.rows[0] = {**a.rows[0], "fps": 20}
+    j = a.looks(session(50, gfx="p2"), "failed")
+    eq([j["credited"], states(j)], [False, ["proved"] * 4], "each one's there, and they don't add up")
+    # two of here, and played in two ways: they don't say the same thing twice
+    a = Life()
+    a.votes(session(48, limit=17))
+    was, notes, row = saved(a.entry), saved(a.notes), session(48)
+    j = P.judged(notes, was, {**NOTHING, "kind": "gfx", "voted": True, "votes": [{"ago": 0, "vote": vote(row)}, {"ago": 1, "vote": was["votes"][0]}]}, ME, row, [*a.rows, row])
+    eq([j["credited"], states(j)], [False, ["proved", "proved"]])
+    # a vote said to be another than the one there is
+    a = Life()
+    a.votes(session(48))
+    was, notes, row = saved(a.entry), saved(a.notes), session(48)
+    said = {**NOTHING, "kind": "gfx", "voted": True, "votes": [{"ago": 0, "vote": vote(row)}, {"ago": 1, "vote": {**was["votes"][0], "kind": "ok"}}]}
+    eq(states(P.judged(notes, was, said, ME, row, [*a.rows, row])), ["proved", "disagrees"])
+
 
 @test
 def another_version():
