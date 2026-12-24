@@ -115,7 +115,7 @@ def played_otherwise_it_isnt_compared():
 
 @test
 def every_way_of_playing_thats_known_is_compared():
-    """What main.py writes on each kind of console, and older versions did: none of what's refused elsewhere takes these with it."""
+    """In the shape main.py writes on each kind of console, and older versions did: none of what's refused elsewhere takes these with it."""
     power = lambda s, w, **k: {"power": {"source": s, "limit": w, "pending": False, **k}}  # noqa: E731
     for name, c in {"by the helper": power("helper", 15), "in force, with the helper": {**power("helper", None), "watts_on": 17}, "Power Control's": power("panel", 15, auto=False), "nobody's": power("none", None), "Steam's, none of the game's own": {**power("steam", None), "watts_on": 17},
                     "no FPS limit in Steam": {"fps_limit": {"value": None, "source": "confirmed"}}, "a shortcut's": {"fps_limit": {"value": 60, "source": "saved"}}, "graphics by themselves": {"gfx": {"state": "opaque", "print": "o1", "at_goal": None}}, "on a TV": {"where": {"device": "steam_deck_lcd", "screen": "external", "size": [3840, 2160]}, "plugged": True},

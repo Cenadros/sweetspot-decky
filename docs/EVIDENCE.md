@@ -257,7 +257,7 @@ only sessions of those builds at the same priority and FPS target and in the sam
 screen and resolution; nothing changed, noted as varied, pending or under an Auto-TDP), ≥10 min on each side; otherwise it
 abstains. Two that aren't known aren't the same, so without a known resolution there's no notice. Nor is a session compared that
 was all warm-up, that names two versions of the game, that says it had fewer than five FPS readings, or that has something damaged or impossible in what it's compared by
-(FPS, a target or a limit of nothing or less, or of ten thousand and more; a size no screen has; whose power limit it is not known; a context that says another
+(FPS or a limit of nothing or less, a target below 0, any of them of ten thousand and more; a size out of 200 to 16000 a side; whose power limit it is not known; a context that says another
 priority or target than the session); watts that can't be, or with no reading behind them, are left out and the FPS still count; the history goes on (`evidence.legible`); sessions from before a context was
 recorded, or where, are compared only among themselves, with the same power limit and situation (battery, plugged in, TV) if they say any. One whose context
 couldn't be read isn't one of those: it isn't compared. Watts aren't
