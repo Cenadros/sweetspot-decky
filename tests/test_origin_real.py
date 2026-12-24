@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
 import watch_bench as W  # noqa: E402
 from origin_bench import ELSEWHERE, NOBODY, Origins, entries, origin, saved, who  # noqa: E402
-from watch_bench import GOAL, R, S, T, Watch, game, m, play  # noqa: E402
+from watch_bench import GOAL, R, S, T, Watch, game, m, plain, play  # noqa: E402
 
 TESTS = []
 SHORT, FAR, SPARE, POWER, STEADY = (0.8, 97, 10.0), (0.6, 97, 10.0), (1.0, 55, 9.0), (0.85, 70, 14.9), (1.0, 80, 10.0)
@@ -618,10 +618,6 @@ def a_shortcut_that_opens_another_game():
 
 # ---------------------------------------------------------------- it changes nothing, and it isn't seen
 
-def plain(x, a) -> dict:
-    return saved(json.loads(re.sub(r'"(?:at|checked_at|stamp|date|sid|launch|install|backup)": ("[^"]*"|[\d.]+|null)', '"at": ""', json.dumps(x, default=str)).replace(str(a), "1000000")))
-
-
 @test
 def looking_changes_nothing():
     """The same sessions with it and without it: what's learned, the history, the panel and the file are the same. And nothing of what's noted is in any of them, nor in the log."""
@@ -640,8 +636,7 @@ def looking_changes_nothing():
         eq(o.wrote, [])
         logs[on] = [re.sub(rf"{a}|\d{{8}}-\d{{6}}-\d\d|\d{{4}}-\d\d-\d\d \d\d:\d\d", "", x) for x in lines]
         p = m.Plugin()
-        out = plain([entries(a), B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), m._load_profile(a), [m.identity.bare(r) for r in B.rows(a)]], a)
-        out[4] = [{k: v for k, v in r.items() if k != "id"} for r in out[4]]
+        out = plain([entries(a), B.run(p.get_game(a, True)), B.run(p.get_optimal(a, GOAL)), m._load_profile(a), B.rows(a)], a)
         return [out, B.file_of(a).read_text()], o
     log, m.decky.logger = m.decky.logger, Log()
     try:
@@ -650,6 +645,7 @@ def looking_changes_nothing():
             with_it, o = story(True, a)
             eq(with_it, story(False, b)[0], make.__name__)
             eq(logs[True], logs[False], "nor does the log say another thing")
+            assert all(r["id"]["sid"] and "launch" in r["id"] for r in with_it[0][4]), "the history whole, with its sessions' names"
             seals = {x["of"] for n in o.notes.values() for x in walk(n)}
             assert len(o.log) >= 5 and seals, "there was something to note"
             kept = "\n".join(p.read_text(errors="replace") for root in {m.SESSIONS.parent, m.OPEN_SESSIONS.parent, m.STEAM, m.PROFILES_DIR} for p in root.rglob("*") if p.is_file())
