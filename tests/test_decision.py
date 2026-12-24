@@ -115,7 +115,7 @@ def a_step_in_the_graphics_and_its_check():
     a = pair()
     with Asked() as q:
         go(a, FAR, FAR)
-        eq(q.said[0], {"kind": None, "decided": [], "moved": [], "taken": None, "voted": True, "votes": [], "check": None, "dropped": None, "unsettled": False, "estimate": None})
+        eq(q.said[0], {"kind": None, "decided": [], "moved": [], "taken": None, "voted": True, "votes": [], "check": None, "dropped": None, "unsettled": False, "forgot": [], "estimate": None})
         x = q.said[1]
         eq(few(x, "kind", "decided", "moved", "taken"), {"kind": "gfx", "decided": [["gfx", S], ["gfx", R]], "moved": [moved(S, None, "3", "1"), moved(R, None, "3", "1")], "taken": None})
         eq([ago(x), [v["vote"]["fps"] for v in x["votes"]], [v["vote"] for v in x["votes"]][1]], [[0, 1], [36, 36], q.was[1]["votes"][0]], "the votes it went by, this one's first")
@@ -139,6 +139,12 @@ def a_step_that_didnt_help():
         eq(few(x, "kind", "decided", "moved", "voted"), {"kind": "undo", "decided": [["cpu_limited"]], "moved": [moved(S, "2", "2", "3"), moved(R, "2", "2", "3")], "voted": False})
         eq(few(x["check"], "event", "key", "also", "before", "used"), {"event": "failed", "key": S, "also": [R], "before": "3", "used": [1, 0]})
         eq(q.now[-1]["gfx"], {S: "3", R: "3"})
+        # what it was played with is what Optimize wrote, though the player had set another than what was learned
+        b = game()
+        go(b, SHORT, SHORT, "optimize")
+        B.run(m.Plugin().set_override(b, GOAL, S, "0"))
+        go(b, "optimize", SHORT, SHORT)
+        eq([q.said[-1]["kind"], q.said[-1]["moved"]], ["undo", [moved(S, "2", "0", "3")]])
         # and after it, lowering isn't what's said
         go(a, "optimize", SHORT, SHORT)
         eq(few(q.said[-1], "kind", "decided", "moved"), {"kind": "cause_pending", "decided": [], "moved": []})
@@ -156,12 +162,12 @@ def the_watts():
     with Asked() as q:
         go(a, POWER, POWER)
         eq(few(q.said[-1], "kind", "decided", "taken"), {"kind": "power", "decided": [["watts"]], "taken": None})
-    for floor, taken in ((14, ["floor", 14]), (13, None), (9, None)):
+    for floor, taken in ((14, ["floor", 14]), (13, ["floor", 13]), (9, None)):
         a = game()
         retune(a, lambda g: g.update({HERE: {"floor": floor, "place": PLACE}}))
         with Asked() as q:
             go(a, SPARE, SPARE)
-            eq([q.said[-1]["taken"], q.now[-1]["watts"]], [taken, max(floor, 13)], f"a floor of {floor}")
+            eq([q.said[-1]["taken"], q.now[-1]["watts"]], [taken, max(floor, 13)], f"a floor of {floor}: one that's just where the step gets to, too")
 
 
 @test
@@ -223,7 +229,17 @@ def a_check_that_ends_with_nothing():
         go(a, SHORT, SHORT, "optimize")
         updated(a)
         go(a, SHORT)
-        eq([few(q.said[-1], "dropped", "check", "voted"), "check" in q.now[-1]], [{"dropped": "version", "check": None, "voted": True}, False])
+        eq([few(q.said[-1], "dropped", "forgot", "check", "voted"), "check" in q.now[-1]], [{"dropped": "version", "forgot": [], "check": None, "voted": True}, False])
+        b = game()
+        go(b, STEADY, STEADY, STEADY)
+        updated(b)
+        go(b, STEADY)
+        eq([few(q.said[-1], "dropped", "forgot", "unsettled"), "settled" in q.now[-1]], [{"dropped": None, "forgot": ["settled"], "unsettled": False}, False])
+        c = game()
+        go(c, SPARE, SPARE, "optimize", SHORT, SHORT)
+        updated(c)
+        go(c, "optimize", STEADY)
+        eq([few(q.said[-1], "forgot"), "floor" in q.now[-1]], [{"forgot": ["floor"]}, False])
     # one of another FPS target, that an older version may have left there
     a = game()
     with Asked() as q:
@@ -255,7 +271,7 @@ def a_check_that_ends_with_nothing():
             said["check"]["after"].append(1)
             eq(gt["check"]["after"], after, "it's a copy: nothing of the entry is in the asker's hands")
         if event == "failed":
-            eq(said["moved"], [moved("A/b", "1", "1", "3"), moved("A/d", None, None, "3")])
+            eq(said["moved"], [moved("A/b", "1", None, "3"), moved("A/d", None, None, "3")])
 
 
 @test
@@ -267,6 +283,27 @@ def an_estimate_says_so():
             go(a, SHORT, SHORT)
             eq([x["estimate"] for x in q.said], [None, None, "context", "context"])
             eq(few(q.said[-1], "decided"), {"decided": [["gfx", S]]}, "the watts it starts from are nobody's decision here")
+
+
+@test
+def nothing_more_to_try():
+    """All at its lowest and at the most watts there are: it's said, and nothing's learned. The votes are gone."""
+    a = game(((S, "0"), (R, "0")), limit=30)
+    with Asked() as q:
+        go(a, SHORT, SHORT)
+        eq([few(q.said[-1], "kind", "decided", "moved"), ago(q.said[-1]), q.now[-1]["votes"], q.now[-1]["note"]["kind"]], [{"kind": "cant_reach", "decided": [], "moved": []}, [0, 1], [], "cant_reach"])
+        # said again, main.py answers nothing: what's decided is still told
+        go(a, SHORT, SHORT)
+        eq([q.said[-1]["kind"], ago(q.said[-1])], ["cant_reach", [0, 1]])
+    # a step that has nowhere to go
+    a, real = game(), m.learn.decide
+    m.learn.decide = lambda kinds, ctx: {"kind": "gfx", "key": S, "steps": 0} if len(kinds) > 1 else None
+    try:
+        with Asked() as q:
+            go(a, SHORT, SHORT)
+            eq([few(q.said[-1], "kind", "decided", "moved"), ago(q.said[-1]), q.now[-1].get("gfx"), q.now[-1]["votes"]], [{"kind": None, "decided": [], "moved": []}, [0, 1], None, []])
+    finally:
+        m.learn.decide = real
 
 
 @test
@@ -377,7 +414,7 @@ def nobody_asks_in_the_plugin():
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     name = lambda n: n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)  # noqa: E731
     eq([[len(n.args), [k.arg for k in n.keywords]] for n in calls if name(n) == "_learn_from"], [[3, []]], "the one call says nothing of it")
-    eq([ast.unparse(n.args[-1]) for n in calls if name(n) == "_check_session"], ["said"], "and step() only hands on what it was given")
+    eq([ast.unparse(n.args[5]) for n in calls if name(n) == "_check_session"], ["said"], "and step() only hands on what it was given")
     # what's told goes to the one that asked, and nowhere else
     uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "said" and isinstance(n.ctx, ast.Load)]
     fns = {f.name: f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name in ("_learn_from", "_check_session", "_tell")}

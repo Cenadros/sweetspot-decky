@@ -3855,12 +3855,12 @@ def _moved(keys: list, was: dict, now: dict, played: dict) -> list:
     return [{"key": k, "held": k in was, "was": was.get(k), "played": played.get(k), "to": now.get(k)} for k in keys]
 
 
-def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal: str | None = None, said: dict | None = None) -> dict | None:
+def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal: str | None = None, said: dict | None = None, played: dict | None = None) -> dict | None:
     """A session while the first graphics step down is checked (USER_JOURNEY.md, "Learning from sessions"): only
     sessions with the step applied, at the goal's target and the power limit that asked for it, and with a verdict of
     their own (performance.py), count. Two of them that neither gain 6 % nor reach the target undo the step (a new
     recommendation) and note for the goal that lowering the graphics didn't help ("cpu_limited", its name since before:
-    it says nothing about the processor). Returns the change to tell the player, or None. said: see _tell."""
+    it says nothing about the processor). Returns the change to tell the player, or None. said: see _tell; played: {key: what Optimize writes}, for it."""
     if gt.get("new") or rec.get("target") != ck.get("target") or rec.get("limit") != ck.get("limit"):
         return None
     if performance.verdict(rec)["state"] == "unknown":
@@ -3881,11 +3881,11 @@ def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal
         return None
     after = [f for f in ck["after"] if f is not None][-2:]
     g = gt.setdefault("gfx", {})
-    was = dict(g)
+    was = dict(g) if said is not None else {}
     for k in [ck["key"]] + (ck.get("also") or []):
         g[k] = ck.get("before")
     if said is not None:
-        _tell(said, kind="undo", decided=[["cpu_limited"]], moved=_moved([ck["key"], *(ck.get("also") or [])], was, g, was))
+        _tell(said, kind="undo", decided=[["cpu_limited"]], moved=_moved([ck["key"], *(ck.get("also") or [])], was, g, played or {}))
     gt["new"], gt["dir"] = [ck["key"]], "undo"
     gt["cpu_limited"] = {"label": ck.get("label"), "base": ck.get("base"), "after": round(sum(after) / 2, 1)}
     gt["note"] = {"kind": "cause_pending", "via": "check", "avg": round(sum(after) / 2, 1), "target": ck.get("target"),
@@ -8369,7 +8369,7 @@ class Plugin:
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
-            _tell(said, kind=None, decided=[], moved=[], taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, estimate=gt.get("inherited"))
+            _tell(said, kind=None, decided=[], moved=[], taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, forgot=[], estimate=gt.get("inherited"))
             ver, at = evidence.version(rec), evidence.place(rec)
             gt["place"] = at
             if ver and not gt.get("build"):
@@ -8377,8 +8377,8 @@ class Plugin:
             if ver and gt["build"] != ver:
                 gt["votes"], gt["build"] = [], ver  # an update can change how the game runs: start over
                 # (not what was raised or lowered: it's still in place, and if the update makes it too much, the way back)
-                if gt.get("check"):
-                    _tell(said, dropped="version")
+                if said is not None:
+                    _tell(said, dropped="version" if gt.get("check") else None, forgot=[k for k in ("settled", "cpu_limited", "floor", "no_raise") if gt.get(k)])
                 for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent"):
                     gt.pop(k, None)
             for k in ("kinds", "fpss", "pws"):
@@ -8391,7 +8391,7 @@ class Plugin:
                 _tell(said, dropped="target")
                 ck = None
             if ck:  # the first graphics step down is being checked: nothing else until it is
-                return _check_session(gt, ck, rec, lower, goal, said)
+                return _check_session(gt, ck, rec, lower, goal, said, written)
             if not kind:
                 return None  # says nothing: neither a vote nor a gap between two others
             # one entry a session, with all it's judged by, so nothing can get out of step
@@ -8447,7 +8447,7 @@ class Plugin:
                     gt["lowered"] = ((gt.get("lowered") or []) + [rec["limit"]])[-8:]  # where it held: the way back
                     gt["spent"] = "watts"
                     if said is not None:
-                        _tell(said, decided=[["watts"], ["lowered", rec["limit"]], ["spent"]], taken=["floor", d["watts"]] if (gt.get("floor") or 0) > max(lo, rec["limit"] - _tdp_step()) else None)
+                        _tell(said, decided=[["watts"], ["lowered", rec["limit"]], ["spent"]], taken=["floor", d["watts"]] if gt.get("floor") == d["watts"] else None)
                 elif gt["dir"] == "back":
                     _tell(said, decided=[["watts"], ["floor"]], taken=["lowered", d["watts"]])
                     gt["lowered"] = (gt.get("lowered") or [])[:-1]
@@ -8463,7 +8463,7 @@ class Plugin:
                     _tell(said, kind=None)  # (its votes are gone all the same)
                     return None
                 g = gt.setdefault("gfx", {})
-                was = dict(g)
+                was = dict(g) if said is not None else {}
                 for k in [r["key"]] + r["also"]:
                     g[k] = v
                 if said is not None:

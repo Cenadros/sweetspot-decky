@@ -419,6 +419,36 @@ def what_was_there_before():
 
 
 @test
+def a_floor_just_where_the_step_gets_to():
+    """The limit it was put back to by a session nobody saw whole is the floor, and one step down from the next one is just there: nobody knows that it's of here, though the step would get there by itself."""
+    a = game()
+    with Origins() as o:
+        go(a, SPARE, SPARE, "optimize", SHORT)
+        late(a, SHORT)
+        eq([entries(a)[HERE]["floor"], known(o, a)["floor"]], [15, False])
+        go(a, "optimize", POWER, POWER, "optimize")
+        eq([entries(a)[HERE]["watts"], known(o, a)["watts"]], [17, True])
+        go(a, SPARE, SPARE)
+        eq([entries(a)[HERE]["watts"], known(o, a)["watts"], known(o, a)["floor"], o.unsure[-1][2]], [15, False, False, ELSEWHERE])
+    a = game()
+    retune(a, lambda g: g.update({HERE: {"floor": 13, "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    with Origins() as o:
+        go(a, SPARE, SPARE)
+        eq([entries(a)[HERE]["watts"], "True" in str(known(o, a))], [13, False])
+
+
+@test
+def raised_by_an_older_version_that_didnt_say_with_what():
+    """What goes along isn't in the entry, and main.py names it as it's undone."""
+    a = pair()
+    retune(a, lambda g: g.update({HERE: {"gfx": {S: "2", R: "2"}, "raised": [S], "spent": "gfx", "place": ["rog_ally_x", "own", [1920, 1080]]}}))
+    optimize(a)
+    with Origins() as o:
+        go(a, SHORT, SHORT)
+        eq([entries(a)[HERE]["gfx"], o.log[-1]["said"]["undo_raise"], "True" in str(known(o, a)), sorted(x[1] for x in o.unsure)], [{S: "1", R: "1"}, True, False, [("gfx", R), ("gfx", S), ("no_raise", S)]])
+
+
+@test
 def going_back_to_an_estimate():
     """The watts it goes back to were scaled from another FPS target: nobody ever played at them."""
     a = game()
@@ -784,10 +814,12 @@ def the_bench_would_tell():
         OB.worked_out = real
     tell = m._tell
     for name, lies in {"what wasn't decided": lambda k: {**k, "decided": [["watts"], *k["decided"]]} if k.get("decided") else k, "less than it was": lambda k: {**k, "decided": k["decided"][1:]} if k.get("decided") else k,
-                       "votes of others": lambda k: {**k, "votes": []} if "votes" in k else k, "not from where it was taken": lambda k: {**k, "taken": None}, "moved from another": lambda k: {**k, "moved": [{**x, "was": "9"} for x in k["moved"]]} if k.get("moved") else k}.items():
+                       "votes of others": lambda k: {**k, "votes": []} if "votes" in k else k, "not from where it was taken": lambda k: {**k, "taken": None}, "another kind": lambda k: {**k, "kind": "power"} if k.get("kind") == "gfx" else k, "older votes": lambda k: {**k, "votes": [{**v, "ago": 0} for v in k["votes"]]} if k.get("votes") else k,
+                       "no vote": lambda k: {**k, "voted": False} if "voted" in k else k, "no looks": lambda k: {**k, "check": {**k["check"], "used": []}} if k.get("check") else k,
+                       "another check": lambda k: {**k, "check": {**k["check"], "before": "9"}} if k.get("check") and k["check"]["event"] != "started" else k, "moved from another": lambda k: {**k, "moved": [{**x, "was": "9"} for x in k["moved"]]} if k.get("moved") else k}.items():
         m._tell = lambda said, **k: tell(said, **lies(k))
         try:
-            a = old() if name != "votes of others" else game()
+            a = old() if name not in ("votes of others", "no looks", "another check") else game()
             if name == "votes of others":  # (one of them wasn't seen whole: it's the votes that say it can't be known)
                 refuses(lambda o: (late(a, SHORT), go(a, SHORT)), not_it)
             else:

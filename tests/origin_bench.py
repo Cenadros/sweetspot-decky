@@ -199,7 +199,7 @@ class Origins:
             note["votes"] = grown(w, sid, "vote", votes, was.get("votes") or [], now.get("votes") or [], word["voted"]) if now.get("votes") else []
             fresh = checked.get("fresh") or ()
             learned = told(word, fresh)
-            self.beside(name, word, was, now, learned, worked_out(said, was, now, rec, fresh), self.stands(w, was, word, votes, looks), self.stood(w, was, now, sig, votes, looks, learned))
+            self.beside(name, word, said, rec, sig, was, now, learned, worked_out(said, was, now, rec, fresh), self.stands(w, was, word, votes, looks), self.stood(w, was, now, sig, votes, looks, learned))
             if learned and not self.stands(w, was, word, votes, looks):
                 sid, why = None, ELSEWHERE if sid else NOBODY  # (decided again, and by nobody: nor is it of the one before)
             back = [checked["was"]] if isinstance(said, dict) and said.get("undo") and checked.get("was") else []
@@ -223,9 +223,26 @@ class Origins:
         self.notes[name] = saved({k: v for k, v in note.items() if v})
         self.log.append({"way": way, "sid": sid, "learned": saved(learned), "said": saved(said) if step else None, "was": saved(was), "now": saved(now), "how": "step" if step else how})
 
-    def beside(self, name, word: dict, was: dict, now: dict, says: list, seems: list, stands: bool, stood: bool):
-        """What main.py says next to what's worked out apart. They're the same, but for the settings that go along with one that's lowered with no check, that nobody named before: those, and
-        no others, are only said; and they did move, all to the same value, from what it says they had."""
+    def beside(self, name, word: dict, change, rec: dict, sig, was: dict, now: dict, says: list, seems: list, stands: bool, stood: bool):
+        """What main.py says next to what's worked out apart: what it learned and what kind of thing it decided, the settings it moved, the votes and looks it went by, whether it voted, and
+        whether what it went by is known. They're the same, but for the settings that go along with one that's lowered with no check of its own, if the entry doesn't name them: those, and no
+        others, are only said; and they did move, all to the same value, from what it says they had."""
+        had, left, check = was.get("votes") or [], now.get("votes") or [], was.get("check") or {}
+        looked, kind = word["check"] or {}, "undo" if isinstance(change, dict) and change.get("undo") else change.get("kind") if isinstance(change, dict) else {"settled": "settled", "checked": "checked"}.get((seems or [[None]])[0][0])
+        if word["kind"] != kind and (kind or says):  # (answered with nothing, and nothing learned: it may have said the same as the last time)
+            self.apart.append((name, "kind", word["kind"], kind))
+        if word["votes"] or kind in ("gfx", "power", "settled"):
+            alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2]
+            if [v["ago"] for v in word["votes"]] != alike or any(v["ago"] and had[-v["ago"]] != v["vote"] for v in word["votes"]):
+                self.apart.append((name, "votes", word["votes"], alike))
+        voted = None if left == had and len(had) == 8 else bool(left) and left != had or bool(had) and not left and kind not in ("undo", "checked")  # (a check that ends starts them over, with none of its own)
+        if voted is not None and word["voted"] != voted:
+            self.apart.append((name, "voted", word["voted"], had, left))
+        if looked and looked["event"] != "started":
+            after = [*(check.get("after") or []), rec.get("fps")]
+            used = [i for i, f in enumerate(reversed(after)) if f is not None][:2][::-1] if says else []
+            if [looked[k] for k in ("key", "also", "before", "base", "after", "used")] != [check.get("key"), check.get("also") or [], check.get("before"), check.get("base"), after, used]:
+                self.apart.append((name, "check", looked, check))
         more, less = [x for x in says if x not in seems], [x for x in seems if x not in says]
         along = [("gfx", x["key"]) for x in word["moved"][1:]] if word["kind"] == "gfx" and not word["check"] and ("spent",) not in says else []
         for x in word["moved"]:
