@@ -84,8 +84,10 @@ UNREAD = {
     "a format nobody knows": capture(lambda c: c.update(format="not_supported")),
     "no format": capture(lambda c: c.pop("format")),
     "a format that isn't a word": capture(lambda c: c.update(format=None)),
-    "no list of settings": capture(lambda c: c.pop("keys")),
+    "a format that's a list": capture(lambda c: c.update(format=["ini"])),
+    "a format that's something else": capture(lambda c: c.update(format={"a": 1})),
     "no file": capture(lambda c: c.pop("file")),
+    "a file that's a number": capture(lambda c: c.update(file=5)),
     "nothing like it": lambda d: d.update(capture=["ini"]),
 }
 
@@ -122,7 +124,8 @@ def what_the_panel_is_told():
         eq({k: v for k, v in cap.items() if k != "graphics"}, {k: v for k, v in was.items() if k != "graphics"}, f"{name}: its power, its FPS and its measures are as they were")
         eq([g["can_apply_graphics"], g["can_capture"], g["capture_info"], g["proposals"], g["diffs"], g["gfx_gave_up"]], [False, False, None, {}, {}, True], name)
         eq([{k: v.get("tdp_w") for k, v in g["profile"]["presets"].items()}, g["fps_target"], g["auto_fps"]], [{k: v.get("tdp_w") for k, v in good["profile"]["presets"].items() if k in g["profile"]["presets"]}, good["fps_target"], good["auto_fps"]], name)
-        eq([f["format"] for f in g["known_locations"]["files"]], ["binario"], name)
+        told = "file" not in name and "nothing like" not in name
+        eq([[f["format"] for f in g["known_locations"]["files"]], cap["graphics"]["exists"]], [["binario"] * told, True], name)
         eq([tree(a), ERRORS], [before, []], name)
         run(m.Plugin().get_editor(a, GOAL))
         run(m.Plugin().get_sessions(a, GOAL, 60))
@@ -211,6 +214,8 @@ MIXED = {
     "a setting in a format nobody knows": lambda fs: fs[1].update(format="not_supported"),
     "a setting with no format": lambda fs: fs[1].pop("format"),
     "a setting with no file": lambda fs: fs[0].pop("file"),
+    "a setting whose format is a list": lambda fs: fs[1].update(format=["ini"]),
+    "a setting that's a word": lambda fs: fs.append("x"),
     "a setting with no value": lambda fs: fs[0].pop("value"),
     "one more, in a file of another kind": lambda fs: fs.append({"file": "{user}/Docs/b.bin", "format": "other", "key": "x", "value": 1}),
 }
@@ -227,7 +232,8 @@ def a_priority_with_part_of_it_unknown():
         g = seen(a)
         eq([sorted(k for k in g["proposals"] if k in (GOAL, LOW)), GOAL in g["diffs"], g["profile"]["unsupported"]["goals"], g["profile"]["unsupported"]["file"]], [[LOW], False, [GOAL], False], name)
         assert "files" not in g["profile"]["presets"][GOAL] and g["profile"]["presets"][GOAL]["tdp_w"], name
-        eq([g["eval"]["caps"]["graphics"]["writable"], g["can_apply_graphics"]], [False, True], f"{name}: not this one, and another can")
+        c = g["eval"]["caps"]["graphics"]
+        eq([c["writable"], c["reason"], c["next"] if "next" in c else None, g["can_apply_graphics"]], [False, "manual", None, True], f"{name}: not this one, no learning would put it right, and another can")
         r = run(p.apply_graphics(a, GOAL))
         eq([r["ok"], B.file_of(a).read_bytes()], [False, text], name)
         run(play(p, a))
@@ -256,6 +262,166 @@ def the_file_unknown_and_its_priorities_not():
     eq(m._load_profile(a)["unsupported"], {"file": True, "where": "{user}/Docs/a.ini", "goals": [GOAL]})
     eq([run(p.apply_graphics(a, GOAL))["ok"], run(p.apply_graphics(a, LOW))["ok"]], [False, True])
     eq([B.file_of(a).read_bytes(), m._get_ini(other.read_text(), S), ERRORS], [text, "0", []])
+
+
+@test
+def that_very_file_by_any_name():
+    """The one that can't be read, said in another way, through a link or by another name of it: it isn't written. The same when it's what was found that can't be read."""
+    def linked(f):
+        f.with_name("link.ini").symlink_to(f)
+        return "{user}/Docs/link.ini"
+
+    def twin(f):
+        B.os.link(f, f.with_name("twin.ini"))
+        return "{user}/Docs/twin.ini"
+
+    def folder(f):
+        f.parent.with_name("Other").symlink_to(f.parent)
+        return "{user}/Other/a.ini"
+    for name, how in (("another way", lambda f: "{prefix}/drive_c/users/steamuser/Docs/a.ini"), ("a link", linked), ("a twin", twin), ("a linked folder", folder), ("itself", lambda f: "{user}/Docs/a.ini")):
+        for where in ("profile", "found"):
+            a, p = game(), plugin()
+            as_ = how(B.file_of(a))
+            text = B.file_of(a).read_bytes()
+
+            def fn(d):
+                d["presets"] = {g: {**pr, "files": [{**e, "file": as_} for e in pr["files"]]} for g, pr in d["presets"].items()}
+                d["capture"].update(format="not_supported")
+                if where == "found":
+                    (m.DISCOVERED_DIR / f"{a}.json").write_text(json.dumps(d.pop("capture")))
+            change(a, fn)
+            ERRORS.clear()
+            g = seen(a)
+            eq([g["can_apply_graphics"], g["eval"]["caps"]["graphics"]["reason"], g["profile"]["unsupported"]["goals"]], [False, "binary", [LOW, GOAL]], f"{name}, {where}")
+            eq([run(p.apply_graphics(a, x))["ok"] for x in (GOAL, LOW)] + [B.file_of(a).read_bytes(), ERRORS], [False, False, text, []], f"{name}, {where}")
+
+
+    a = game()  # and before it's there
+    folder(B.file_of(a))
+    B.file_of(a).unlink()
+    eq([m._is_that_file(a, "{user}/Docs/a.ini", x) for x in ("{user}/Other/a.ini", "{prefix}/drive_c/users/steamuser/Docs/a.ini", "{user}/Docs/b.ini")], [True, True, False])
+
+
+@test
+def found_by_another_version_and_a_priority_unknown():
+    """Both at once: what was found is kept, though a search would find something now."""
+    a, p = game(), plugin()
+    f = B.file_of(a).parent.parent / UE
+    f.parent.mkdir(parents=True)
+    f.write_text("[ScalabilityGroups]\n" + "".join(f"sg.{g}=3\n" for g in m.engines.UE_GROUP_LABEL))
+    d = m.DISCOVERED_DIR / f"{a}.json"
+    for what in ({"file": "{user}/Docs/a.ini", "format": "not_supported", "keys": []}, ["a list"], "a word", {"file": 5, "format": "ini"}):
+        d.write_text(json.dumps(what))
+        kept = d.read_bytes()
+        was = change(a, lambda x: (x.pop("capture"), x["presets"][GOAL]["files"][0].update(format="other")))
+        ERRORS.clear()
+        g = seen(a)
+        run(play(p, a))
+        eq([d.read_bytes(), g["profile"]["unsupported"]["file"], GOAL in g["profile"]["unsupported"]["goals"], ERRORS], [kept, True, True, []], str(what))
+        assert all(isinstance(x["file"], str) for x in g["known_locations"]["files"]), what
+        m._claims(a, {})
+        profile_of(a).write_text(was)
+
+
+@test
+def with_no_list_of_its_settings():
+    """The format is known, and each priority says all it writes: it's read and optimized as ever. Only what'd be worked out from that list isn't."""
+    for name, fn in (("none", lambda c: c.pop("keys")), ("null", lambda c: c.update(keys=None)), ("not all words", lambda c: c.update(keys=[S, 3, None, R])), ("a word", lambda c: c.update(keys="x"))):
+        a, p = game(), plugin()
+        change(a, capture(fn))
+        ERRORS.clear()
+        g = seen(a)
+        eq([g["eval"]["caps"]["graphics"]["status"], g["can_apply_graphics"], "unsupported" in g["profile"]], ["ready", True, False], name)
+        run(play(p, a))
+        (r,) = rows(a)
+        eq([r["fps"], r["ctx0"]["gfx"]["state"], r["ctx0"]["whole"]["why"]], [60, "confirmed", None], name)
+        assert run(p.apply_graphics(a, LOW))["ok"], name
+        eq([m._get_ini(B.file_of(a).read_text(), S), ERRORS], ["0", []], name)
+
+
+@test
+def nothing_of_the_right_shape():
+    """Lists where there'd be names, words where there'd be lists: the session is measured all the same, and nothing is written nor lost."""
+    for name, fn in (("priorities that are a list", lambda d: d.update(presets=[1])), ("a priority that's a word", lambda d: d["presets"].update({GOAL: "x"})),
+                     ("a priority whose settings are a word", lambda d: d["presets"][GOAL].update(files="x")), ("a priority whose settings are one by one", lambda d: d["presets"][GOAL].update(files={"a": 1}))):
+        a, p = game(), plugin()
+        m._load_profile(a)  # (its original values are kept the first time, as ever)
+        change(a, fn)
+        before = tree(a)
+        ERRORS.clear()
+        g = seen(a)
+        eq([GOAL in g["profile"]["unsupported"]["goals"], run(p.apply_graphics(a, GOAL))["ok"]], [True, False], name)
+        run(play(p, a))
+        eq([rows(a)[0]["fps"], tree(a), ERRORS], [60, before, []], name)
+    a, p = game(), plugin()
+    m.CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
+    f = m.CAPTURES_DIR / f"{a}.json"
+    for what in ({GOAL: {}}, {GOAL: {"files": None}}, {GOAL: ["x"]}, {GOAL: {"files": ["x"]}}, {GOAL: "x"}, ["x"], "x"):
+        f.write_text(json.dumps(what))
+        ERRORS.clear()
+        eq(["files" in m._load_profile(a)["presets"][GOAL], run(p.apply_graphics(a, GOAL))["ok"]], [not isinstance(what, dict)] * 2, str(what))
+        run(play(p, a))
+        eq([json.loads(f.read_text()), ERRORS], [what, []], str(what))
+    # captured again: what there was is kept apart
+    assert run(p.capture_preset(a, GOAL))["ok"]
+    eq([json.loads(x.read_text()) for x in m.CAPTURES_DIR.glob(f"{a}.json.damaged-*")], ["x"])
+
+
+@test
+def captured_by_the_player_where_it_can():
+    """In place of a priority that can't be written, or in another file than the one that can't be read: it's the player's, and it can be."""
+    a, p = game(), plugin()
+    assert run(p.capture_preset(a, GOAL))["ok"]
+    change(a, lambda d: d["presets"][GOAL]["files"][0].update(format="other"))
+    ERRORS.clear()
+    eq(["unsupported" in m._load_profile(a), run(p.apply_graphics(a, GOAL))["ok"]], [False, True])
+    a = game()
+    other = B.file_of(a).with_name("b.ini")
+    other.write_text(INI)
+    (m.CAPTURES_DIR / f"{a}.json").write_text(json.dumps({GOAL: {"captured_at": "x", "files": [entry(S, "1", file="{user}/Docs/b.ini")]}}))
+    change(a, UNREAD["a format nobody knows"])
+    text = B.file_of(a).read_bytes()
+    eq([m._load_profile(a)["unsupported"]["goals"], run(p.apply_graphics(a, GOAL))["ok"], m._get_ini(other.read_text(), S), B.file_of(a).read_bytes(), ERRORS], [[LOW], True, "1", text, []])
+
+
+@test
+def what_another_version_wrote_isnt_told_as_changed():
+    """The record of what was applied has settings that can't be read back: they aren't said to be other now, and they stay in it."""
+    told, a, p = [], game(), plugin()
+    assert run(p.apply_graphics(a, LOW))["ok"]
+    f, emit = m._applied_file(a), m.decky.emit
+
+    async def hears(_e, kind, _a, data):
+        told.append((kind, data))
+    good = json.loads(f.read_text())
+    for some in (False, True):
+        rec = copy.deepcopy(good)
+        rec["at"] -= 9999
+        for c in rec["changes"][1 if some else 0:]:
+            c["format"] = "other"
+        f.write_text(json.dumps(rec))
+        told.clear()
+        ERRORS.clear()
+        m.decky.emit = hears
+        try:
+            run(play(p, a))
+        finally:
+            m.decky.emit = emit
+        said = [json.loads(d) for k, d in told if k == "status"]
+        eq([[x["total"], x["kept"], x["n_outside"], x["by"]] for x in said], [[1, 1, 0, "ok"]] if some else [], str(some))
+        eq([json.loads(f.read_text())["changes"], ERRORS], [rec["changes"], []])
+    f.write_text("[1]")
+    run(play(p, a))
+    eq(ERRORS, [])
+
+
+@test
+def one_that_isnt_there_isnt_said_to_be():
+    a = game()
+    change(a, UNREAD["a format nobody knows"])
+    B.file_of(a).unlink()
+    g = seen(a)
+    eq([g["eval"]["caps"]["graphics"]["exists"], g["known_locations"]["files"], g["gfx_gave_up"]], [False, [], True])
 
 
 @test
@@ -335,6 +501,7 @@ def unsupported_as_the_game_runs():
     async def go():
         await play(p, a, end=False)
         r = await p.queue_graphics(a, LOW)
+        assert r and m._get_last(a)["gfx_pending"] == LOW, r
         text = B.file_of(a).read_bytes()
         change(a, UNREAD["a format nobody knows"])
         ERRORS.clear()
@@ -352,9 +519,10 @@ def unsupported_as_the_game_runs():
 def a_profile_that_can_be_read_is_untouched():
     """Every one the plugin ships, and one with no settings file or with nothing in it, comes out as it went in."""
     for f in sorted((Path(m.__file__).parent / "profiles").glob("*.json")):
-        d = json.loads(f.read_text())
+        d = {**json.loads(f.read_text()), "appid": 1}
         eq(m._only_what_it_can(copy.deepcopy(d)), d, f.name)
     for d in ({}, {"presets": {}}, {"capture": None, "presets": {GOAL: {"files": []}}}, {"presets": {GOAL: {"files": [entry(S, "1")]}}}):
+        d["appid"] = 1
         eq(m._only_what_it_can(copy.deepcopy(d)), d)
 
 

@@ -153,14 +153,19 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
 A profile, what was found by searching or what the player captured may come from another version, or be written by hand, and say a format there's no reader for, or none. The backend stopped as the
 game opened (`KeyError`), and the panel said its graphics were ready to be written.
 
-- **It's left out as it's read** (`_only_what_it_can`, `_load_discovered`), in one place, so that nothing further on is given a format it doesn't know. No general exception is caught for it: what's asked is
-  whether it can be read (`_can_read`: which file, a known format, which settings) and written (`_can_write`).
-- **It's said**: `profile["unsupported"]`: `{"file", "where", "goals"}`. The panel says what it already did of a format that can't be read, and nothing new.
-- **A priority is written whole or not at all.** With one of its settings unknown, none of it is, and it isn't filled in with others, learned ones included. The other priorities are as they were.
-- **What's of the very file that can't be read isn't written as if it were of another kind**, whatever its settings say. What's of another file, in a known format, is.
+- **It's left out as it's read** (`_only_what_it_can`, `_load_discovered`, `_load_captures`), so that nothing further on is given a format it doesn't know, nor a list where there'd be a name. No general
+  exception is caught for it: what's asked is whether it can be read (`_can_read`: which file, in a known format) and written (`_can_write`: file, key, format and value).
+- **It's said**: `profile["unsupported"]`: `{"file", "where", "goals"}`. The panel uses the words it had: "a format I can't read" for the file, and "I can't change it: you decide it in its menu" for a priority that
+  has part of it unknown.
+- **A priority is written whole or not at all.** With one of its settings unknown, none of it is, and it isn't filled in with others, learned ones included. The other priorities are as they were. If the player had
+  captured that priority, and it can be written, it's the player's that's used.
+- **What's of the very file that can't be read isn't written as if it were of another kind**, whatever its settings say and by whatever name or link they reach it; whether it's the profile that says that file or a search
+  that had found it. What's of another file, in a known format, is.
+- **With a known format and no list of its settings** it's read and optimized as ever: each setting of a priority says its own. Only what's worked out from that list isn't.
 - **Nothing else is looked for in its place**, opening, closing nor from the panel: it was found, and it can't be read. The player can still ask to search again.
+- **What another version found, captured or wrote stays in its file.** What it wrote and can't be read back isn't said to have changed, nor to be as it was left.
 - **The rest of the game goes on**: the session, its FPS and its watts, the limits, the history and the way back to an earlier copy. Of its graphics, resolution and whole print nothing's said, so it's proof of nothing.
-- **Nothing's changed in what's kept**: with a version, or a profile, that can be read it's all back.
+- **With a version, or a profile, that can be read it's all back.** But graphics that were waiting for the game to close, if they can't be written then, aren't kept waiting: as with any other order that can't be done.
 
 ## 5. Limits
 

@@ -886,7 +886,7 @@ def _claims(appid: int, note: dict, certain: bool = False) -> dict:
         return {}
     paths = {e["path"] for stamp in _stamps(appid) for e in _manifest(appid, stamp).get("files") or []}
     paths |= {note["file"]} if note.get("file") else set()
-    spec = (_found(appid) or {}).get("file") or "{install}"  # (which file it is, though it can't be read)
+    spec = _found_file(appid) or "{install}"
     paths |= {str(_expand(spec, appid))} if "{install}" not in spec else set()  # ({install} is the new program's now)
     knows = {(x, h) for stamp in _stamps(appid) for x, w in (_manifest(appid, stamp).get("where") or {}).items()
              for h in w.get("sha") or []} if certain else set()
@@ -1220,10 +1220,10 @@ def _known_locations(appid: int) -> dict:
 
 
 def _known_files(appid: int, profile: dict | None) -> dict:
-    """_known_locations, for the panel. With a file that this version can't read, that's what there is: one that's there in a format that can't be read, as any other such."""
+    """_known_locations, for the panel. With a file that this version can't read, that's what there is: one in a format that can't be read, as any other such, if it's there."""
     out = _known_locations(appid)
     if (no := (profile or {}).get("unsupported") or {}).get("file"):
-        out["files"] = [{"file": no.get("where") or "", "format": "binario"}]
+        out["files"] = [{"file": no["where"], "format": "binario"}] if no.get("where") and _expand(no["where"], appid).exists() else []
     return out
 
 
@@ -1321,37 +1321,68 @@ def _ai_keys(stored: dict | None) -> dict:
             for k, pr in ((stored or {}).get("presets") or {}).items()}
 
 
+def _knows(fmt) -> bool:
+    return isinstance(fmt, str) and fmt in GETTERS and fmt in SETTERS
+
+
 def _can_read(spec) -> bool:
-    """A game's settings file as a profile or a search says it, that this version knows how to read: which file, in a format it has a reader for, and which settings."""
-    return isinstance(spec, dict) and isinstance(spec.get("file"), str) and bool(spec["file"]) and spec.get("format") in GETTERS and isinstance(spec.get("keys"), list)
+    """A game's settings file as a profile or a search says it, that this version knows how to read: which file, in a format it knows."""
+    return isinstance(spec, dict) and isinstance(spec.get("file"), str) and bool(spec["file"]) and _knows(spec.get("format"))
+
+
+def _whole_spec(spec: dict) -> dict:
+    """With the list of its settings, though it's empty: without it the file can still be read, and what a priority writes of it is said by each one."""
+    keys = spec.get("keys")
+    return spec if isinstance(keys, list) and all(isinstance(k, str) for k in keys) else {**spec, "keys": [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []}
 
 
 def _can_write(f) -> bool:
-    """One of a priority's settings, whole and in a format there's a writer for."""
-    return isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k] for k in ("file", "key")) and f.get("format") in SETTERS and "value" in f
+    """One of a priority's settings, whole and in a format this version knows."""
+    return isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k] for k in ("file", "key")) and _knows(f.get("format")) and "value" in f
+
+
+def _is_that_file(appid: int, one: str, other: str) -> bool:
+    """Two ways of saying a file that are the same one, whatever links or names there are in between."""
+    a, b = _expand(one, appid), _expand(other, appid)
+    if os.path.realpath(a) == os.path.realpath(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _writable_set(appid: int, files, unread: str | None = None, nowhere: bool = False) -> bool:
+    """A set that can be written whole. unread: a file that's there in a format nobody here knows: what's of it isn't written as if it were another. nowhere: there's one, and it
+    doesn't say which."""
+    return isinstance(files, list) and all(map(_can_write, files)) and not nowhere and not (unread and any(_is_that_file(appid, f["file"], unread) for f in files))
 
 
 def _only_what_it_can(data: dict) -> dict:
     """A profile without what this version can't read nor write (another version's, or written by hand): its file, and each priority whole, never half of one. They're
     left out as it's read, so nothing further on takes a format it doesn't know, and it's said ("unsupported"): not being able to touch the graphics isn't not having found
     them, and nothing else is looked for in their place. The rest of the game goes on: its measurements, its watts and its FPS. The file itself isn't changed."""
-    cap = data.get("capture")
+    cap, presets, off = data.get("capture"), data.get("presets"), set()
     bad = bool(cap) and not _can_read(cap)
-    where = cap.get("file") if bad and isinstance(cap, dict) else None
-    off = []
-    for goal, pr in (data.get("presets") or {}).items():
-        files = pr.get("files") if isinstance(pr, dict) else None
-        # (what's of the very file that can't be read, or of nobody knows which, isn't written in another format)
-        if files and (not isinstance(files, list) or not all(map(_can_write, files)) or bad and (not where or any(f["file"] == where for f in files))):
+    where = cap["file"] if bad and isinstance(cap, dict) and isinstance(cap.get("file"), str) and cap["file"] else None
+    if presets and not isinstance(presets, dict):
+        presets, off = data["presets"], off = {}, set(optimal.GOALS)
+    for goal, pr in list((presets or {}).items()):
+        if not isinstance(pr, dict):
+            del presets[goal]
+            off.add(goal)
+        elif pr.get("files") and not _writable_set(data["appid"], pr["files"], where, bad and not where):
             del pr["files"]
-            off.append(goal)
+            off.add(goal)
     if bad:
         del data["capture"]
+    elif cap:
+        data["capture"] = _whole_spec(cap)
     if bad or off:
-        data["unsupported"] = {"file": bad, "where": where if isinstance(where, str) else None, "goals": sorted(off)}
-        if (said := (data.get("appid"), bad, *sorted(off))) not in _UNSUPPORTED_SAID:  # (its profile is asked for all the time)
+        data["unsupported"] = {"file": bad, "where": where, "goals": sorted(off)}
+        if (said := (data["appid"], bad, *sorted(off))) not in _UNSUPPORTED_SAID:  # (its profile is asked for all the time)
             _UNSUPPORTED_SAID.add(said)
-            decky.logger.info(f"Settings of {data.get('appid')} this version can't read or write: file {bad}, priorities {sorted(off)}")
+            decky.logger.info(f"Settings of {data['appid']} this version can't read or write: file {bad}, priorities {sorted(off)}")
     return data
 
 
@@ -1366,6 +1397,9 @@ def _read_profile_file(appid: int):
         if f and f.exists():
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    decky.logger.error(f"Invalid profile {f}: not a game's")
+                    continue
                 if d == USER_PROFILES_DIR and data.get("research") and _bundled_checked(appid):
                     continue
                 data["_source"] = "usuario" if d == USER_PROFILES_DIR else "incluido"
@@ -1377,31 +1411,52 @@ def _read_profile_file(appid: int):
 
 
 def _load_captures(appid: int) -> dict:
+    """{priority: what the player captured}, as it's kept: one that can't be written now is there too (_load_profile)."""
     f = CAPTURES_DIR / f"{appid}.json"
     try:
-        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     except (OSError, json.JSONDecodeError):
         return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _captures_to_change(appid: int) -> dict:
+    """_load_captures, to be written again: a file that isn't what it should be is kept apart first."""
+    f = CAPTURES_DIR / f"{appid}.json"
+    try:
+        whole = not f.exists() or isinstance(json.loads(f.read_text(encoding="utf-8")), dict)
+    except ValueError:
+        whole = False
+    if not whole:
+        _aside(f, "not captured settings")
+    return _load_captures(appid)
+
+
+def _found(appid: int):
+    """What was found by searching, as it's kept, whatever it says. None: nothing."""
+    f = DISCOVERED_DIR / f"{appid}.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _found_file(appid: int) -> str | None:
+    """Which file it is, though it can't be read."""
+    d = _found(appid)
+    return d["file"] if isinstance(d, dict) and isinstance(d.get("file"), str) and d["file"] else None
 
 
 def _load_discovered(appid: int):
     """What was found by searching. None: nothing, or something this version can't read (_found_unread)."""
     d = _found(appid)
-    return d if _can_read(d) else None
+    return _whole_spec(d) if _can_read(d) else None
 
 
 def _found_unread(appid: int) -> bool:
     """A file was found, by another version, and this one can't read it: it's kept as it is, and none is looked for in its place."""
     d = _found(appid)
     return bool(d) and not _can_read(d)
-
-
-def _found(appid: int):
-    f = DISCOVERED_DIR / f"{appid}.json"
-    try:
-        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
-    except (OSError, json.JSONDecodeError):
-        return None
 
 
 def _save_discovered(appid: int, cand: dict, method: str) -> dict:
@@ -1508,7 +1563,7 @@ def _drop_wrong_file(appid: int):
 
 def _auto_detect(appid: int):
     """Automatic detection (only if there is no capture spec yet)."""
-    if _not_its_turn(appid):
+    if _not_its_turn(appid) or _found_unread(appid):
         return None
     _other_program(appid)  # (notes whose it is, if nothing did)
     owner = _standing(appid)
@@ -1616,8 +1671,14 @@ def _load_profile(appid: int):
         return None
     if not data:
         data = {"appid": appid, "presets": {}, "_source": "auto"}
-    if unread and not data.get("capture") and not data.get("unsupported"):
-        data["unsupported"] = {"file": True, "where": (_found(appid) or {}).get("file"), "goals": []}
+    if unread and not data.get("capture") and not (data.get("unsupported") or {}).get("file"):
+        # (a profile that doesn't say its file, and the one that was found can't be read: what's of it isn't written either)
+        where, goals = _found_file(appid), set((data.get("unsupported") or {}).get("goals") or [])
+        for goal, pr in (data.get("presets") or {}).items():
+            if pr.get("files") and not _writable_set(appid, pr["files"], where, not where):
+                del pr["files"]
+                goals.add(goal)
+        data["unsupported"] = {"file": True, "where": where, "goals": sorted(goals)}
     off = set((data.get("unsupported") or {}).get("goals") or [])  # these aren't filled in with anything else
     refs = {g: _reference(data, g) for g in optimal.GOALS}  # as its file says it, before anything below fills it in
     said = {g for g in optimal.GOALS if ((data.get("presets") or {}).get(g) or {}).get("files")}
@@ -1703,16 +1764,23 @@ def _load_profile(appid: int):
     data["menus"] = _menus(data)  # what each value is called, to read the file by: whatever is written or left out below
     _leave_generated(appid, data)
     _start_lighter(appid, data, refs, said)
+    no = data.get("unsupported") or {}
     for preset, cap in _load_captures(appid).items():
         pr = data.setdefault("presets", {}).setdefault(preset, {})
         pr.pop("like", None)
-        if (data.get("unsupported") or {}).get("file") or not all(map(_can_write, cap["files"])):
+        files = cap.get("files") if isinstance(cap, dict) else None
+        if not files or not _writable_set(appid, files, no.get("where"), bool(no.get("file")) and not no.get("where")):
             pr.pop("files", None)  # the player's own, that can't be written now: kept, and no other in its place
-            data["unsupported"] = {**(data.get("unsupported") or {"file": False, "where": None}), "goals": sorted({*((data.get("unsupported") or {}).get("goals") or []), preset})}
+            no = {"file": False, "where": None, **no, "goals": sorted({*(no.get("goals") or []), preset})}
             continue
-        pr["files"] = cap["files"]
+        if preset in (no.get("goals") or []):
+            no = {**no, "goals": [g for g in no["goals"] if g != preset]}  # (it has the player's now, that can be)
+        pr["files"] = files
         pr["captured_at"] = cap.get("captured_at")
-        pr["captured_count"] = len(cap["files"])
+        pr["captured_count"] = len(files)
+    data.pop("unsupported", None)
+    if no.get("file") or no.get("goals"):
+        data["unsupported"] = no
     for preset, ov in _load_overrides(appid).items():
         pr = (data.get("presets") or {}).get(preset)
         if not pr or not pr.get("files"):
@@ -2710,6 +2778,8 @@ def _applied_file(appid: int) -> Path:
 def _get_applied(appid: int):
     try:
         rec = json.loads(_applied_file(appid).read_text())
+        if not isinstance(rec, dict):
+            return None
         rec.setdefault("at", 0)
         rec.setdefault("known", {})
         return rec
@@ -2733,10 +2803,15 @@ def _gkey(c: dict) -> str:
     return f"{c['file']}::{c['key']}"
 
 
+def _known_changes(rec: dict) -> list:
+    """What was written, of what this version can read back. The rest (another version's) can't be told to have changed, nor not to: it's left out, and stays in the record."""
+    return [c for c in rec.get("changes") or [] if _can_write(c)]
+
+
 def _compare_applied(appid: int, rec: dict) -> list:
     """Every setting SweetSpot wrote (except those the game sets itself) against its file, by meaning."""
     game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
-    changes = [c for c in rec.get("changes") or [] if _gkey(c) not in game_sets]
+    changes = [c for c in _known_changes(rec) if _gkey(c) not in game_sets]
     texts = {}
 
     def read(c):
@@ -2759,7 +2834,7 @@ def _write_times(appid: int, rec: dict) -> dict:
     Wine registry, the timestamp Wine keeps on each section, because wineserver rewrites user.reg all the time
     (and only flushes it every ~30 s), so the file's own time says nothing about the game."""
     out, regs = {}, {}
-    for c in rec.get("changes") or []:
+    for c in _known_changes(rec):
         path = _expand(c["file"], appid)
         if c["format"] == "reg":
             sec = c["key"].partition("|")[0]
@@ -5192,7 +5267,8 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         gf["template"] = bool(spec.get("template") and not profile.get("adapter_verified") and not _seen_in_use(spec))
         gf["source"] = "profile" if profile.get("adapter_verified") else spec.get("method") or "discovered"
         if not gf["writable"]:
-            gf["manual"] = _probe(appid, "manual", profile, lambda: _graphics_manual(appid, profile))
+            # (part of what this priority writes is in a format this version doesn't know: no learning puts that right)
+            gf["manual"] = goal in ((profile.get("unsupported") or {}).get("goals") or []) or _probe(appid, "manual", profile, lambda: _graphics_manual(appid, profile))
             if not gf["manual"]:
                 def learnable():
                     try:
@@ -5202,6 +5278,8 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
                         return False
                 gf["learnable"] = _probe(appid, "learnable", profile, learnable)
     else:
+        if (no := profile.get("unsupported") or {}).get("file"):
+            gf["file_exists"] = _expand(no["where"], appid).exists() if no.get("where") else None
         gf["gave_up"] = _probe(appid, "gave_up", profile, lambda: _gfx_gave_up(appid, profile))
 
         def binary():
@@ -6926,7 +7004,7 @@ class Plugin:
                 files.append({"file": spec["file"], "format": spec["format"], "key": key, "value": val})
         if not files:
             return {"ok": False, "error": tr("err.noSettingsInFile")}
-        caps = _load_captures(appid)
+        caps = _captures_to_change(appid)
         caps[preset] = {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}
         CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
         (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
@@ -7008,7 +7086,7 @@ class Plugin:
         return {"ok": True}
 
     async def clear_capture(self, appid: int, preset: str) -> dict:
-        caps = _load_captures(appid)
+        caps = _captures_to_change(appid)
         if preset in caps:
             del caps[preset]
             (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
@@ -8629,7 +8707,7 @@ class Plugin:
         if _changed_since(appid, owner):
             return
         _mark_confirmed(appid, touched)
-        by_key = {c["key"]: _place(appid, c) for c in rec.get("changes") or []}
+        by_key = {c["key"]: _place(appid, c) for c in _known_changes(rec)}
         for r in rows:
             if not r["kept"] and r["key"] not in g["first"]:
                 when = touched.get(by_key.get(r["key"])) or time.time()
@@ -8656,6 +8734,8 @@ class Plugin:
         rows = await asyncio.to_thread(_compare_applied, appid, rec)
         if gone and await gone():
             return False
+        if not rows and len(_known_changes(rec)) < len(rec.get("changes") or []):
+            return False  # nothing of it can be read back: that isn't a change, nor a check
         known = rec.get("known") or {}
         # Differences already reported (same value as last time) are not reported again
         new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]
@@ -8945,7 +9025,7 @@ class Plugin:
                 best, _ = discovery.choose(found, sc["hints"], _closes(appid))
             if await gone():
                 return await self._session_lost(appid, who)
-            if best:
+            if best and not _found_unread(appid):
                 (LEARN_DIR / f"{appid}.closes").unlink(missing_ok=True)
                 spec = _save_discovered(appid, best, "automático")
                 await decky.emit("ally_event", "detected", appid, str(len(spec["keys"])))
