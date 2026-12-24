@@ -188,9 +188,15 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     return _look(new(), rec, game, now)
 
 
-def _back(x: dict, mark: str | None, values: dict) -> list:
-    """What's left to offer of one that isn't this installation's (experiment.resume)."""
-    y = experiment.resume(x, mark)
+def _here(x: dict, where: str, mark: str | None) -> bool:
+    """Whether what's followed is of the console it's being played on. Between two known ones it's their context that says so, as ever; a known one and
+    one nobody knows are two; and among these, by the mark. where: the session's."""
+    return (where == identity.UNKNOWN) == (x["context"][gains.DEVICE] == identity.UNKNOWN) and experiment.own(x, mark)
+
+
+def _back(x: dict, values: dict) -> list:
+    """What's left to offer of one that isn't of this console."""
+    y = experiment.left_of(x)
     return experiment.outcome(y, values)["offers"] if y else []
 
 
@@ -210,18 +216,21 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
         s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     s["known"] = s["known"][-KNOWN:]
     x, aside = s["following"], [y for y in s.pop("aside", None) or [] if experiment.read(y) == y]
-    if identity.is_mark(mark):
-        # one followed on another installation waits, whole, for its mark to be back; meanwhile its change may be in the file, and going back is told each time
-        if x and experiment.resume(x, mark) != x:
-            out["concluded"] = {"why": "another_install", "result": None, "hint": None, "offers": _back(x, mark, game["values"])}
+    where = identity._where(rec)
+    lost = where == identity.UNKNOWN and not identity.is_mark(mark)  # with no mark to tell by, everything's left as it is
+    if where and not lost:  # (a copy that doesn't say where it was played decides nothing of this)
+        # one followed on another installation waits, whole, till it's played there again; meanwhile its change may be in the file, and going back is told each time
+        if x and not _here(x, where, mark):
+            out["concluded"] = {"why": "another_install", "result": None, "hint": None, "offers": _back(x, game["values"])}
             aside, x = [*aside, x], None
-        if not x and (mine := [y for y in aside if experiment.resume(y, mark) == y]):
-            x, aside = mine[0], [y for y in aside if y is not mine[0]]
+        if not x and (mine := [y for y in aside if _here(y, where, mark)]):
+            # (what it waited wasn't time with nothing done)
+            x, aside = {**mine[0], "seen": mine[0]["seen"] if mine[0]["seen"] is None else now}, [y for y in aside if y is not mine[0]]
     if aside:
         s["aside"] = aside
-        if (backs := [b for y in aside if (b := _back(y, mark, game["values"]))]):
+        if (backs := [b for y in aside if (b := _back(y, game["values"]))]):
             out["aside"] = backs
-    if x and experiment.own(x, mark):  # (with no mark to tell by, it's left as it is)
+    if x and not lost and experiment.own(x, mark):
         x = _follow(x, rec, game, now, s["rows"], out["counted"])
         if x and x["state"] == "ended":
             said = experiment.outcome(x, game["values"])

@@ -66,7 +66,7 @@ The contract for whoever connects it. Everything's given the mark (`game["mark"]
 | `gains`' notes (what each setting gave, tries, what was seen, hints) | the context's name has the seal at its end (`key_of`) | kept under its own name, and isn't found. With no mark nothing new is noted |
 | `watching`'s votes | as the notes | the same |
 | Today's learning, as it's given in `limits` (`floor`, `last_raised`, `last_lowered`, `undo_first`, `no_raise`) | whoever keeps it signs it as it's learned (`watching.sign_learned`) | left out. What the console takes (`min_w`, `max_w`, `step_w`) stays |
-| A test going on | `experiment.resume` | not gone on with; with its change in the file, going back is still offered. That the player undid it there bars nothing here. `watching` sets it `aside`, whole, and takes it up again if its mark is back |
+| A test going on | `experiment.resume` | not gone on with; with its change in the file, going back is still offered. That the player undid it there bars nothing here. `watching` sets it `aside`, whole, and takes it up again when it's played there again, however long it waited. The same between a known console and one nobody knows |
 
 - **A session's seal is another each time; these aren't.** The same thing said twice by one installation has the same seal, in another game too: they'd say it's one, so they mustn't leave it.
   And what was learned of a game has to be given for that one: its signature doesn't say which.

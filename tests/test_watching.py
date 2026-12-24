@@ -474,6 +474,24 @@ def two_consoles_nobody_knows_and_one_history():
     # its mark is back: it goes on where it was, and the other's waits
     back, r = W.look(saved(seen), at([close(low, 97, {})], a)[0], game(low, mark=a), 8)
     eq([r["following"], len(back["following"]["sides"][1]), back["following"]["seal"], back["aside"]], ["applied", len(was["sides"][1]) + 1, was["seal"], [theirs]])
+    late, r = W.look(saved(seen), at([close(low, 97, {})], a)[0], game(low, mark=a), 8 + 10 * X.IDLE_S)
+    eq([r["following"], late["following"]["gone"]], ["applied", 0], "however long it waited")
+    # a copy that doesn't say where it was played: nobody's set aside nor taken up by it, with a mark or with none
+    for m_ in (a, b, None):
+        for s_ in (seen, {**saved(seen), "following": was, "aside": [theirs]}):
+            s, _ = W.look(saved(s_), kept(at([close(low, 97, {})], a)[0]), game(low, mark=m_), 9)
+            eq([s["aside"], s["following"]["seal"], s["following"]["state"]], [s_["aside"], s_["following"]["seal"], s_["following"]["state"]], str(m_))
+    # brought to a known console, that has no mark: it holds nothing there, and it still waits
+    s, o, day = {**saved(seen), "following": was, "aside": []}, None, 24 * 3600
+    got, plain = [], None
+    for i in range(3):
+        rec = close(low, 97, {})
+        s, o = W.look(saved(s), rec, game(low), i * day)
+        plain, p_ = W.look(saved(plain), rec, game(low), i * day)
+        got.append([o[k] == p_[k] for k in ("today", "offer", "following", "beside")] + [len(s["aside"]), len(o["aside"])])
+    eq(got, [[True] * 4 + [1, 1]] * 3, "as if it had come with nothing")
+    back, r = W.look(saved(s), at([close(low, 97, {})], a)[0], game(low, mark=a), 4 * day)
+    eq([r["following"], back["following"]["seal"]], ["applied", was["seal"]])
     assert "aside" not in alone and "aside" not in first
     # a damaged one that waits is left out alone
     eq(W.look({**saved(seen), "aside": [{"v": 1}, was]}, at([close(low, 97, {})], b)[0], game(low, mark=b), 9)[0]["aside"], [was])

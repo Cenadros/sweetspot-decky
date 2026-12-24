@@ -116,6 +116,11 @@ def resume(d, mark: str | None = None) -> dict | None:
     return x if x is None or own(x, mark) else _try(_way_back, x)
 
 
+def left_of(x: dict) -> dict | None:
+    """What's left of one that isn't gone on with here: only the way back, if its change was applied."""
+    return _try(_way_back, x)
+
+
 def holds_learning(x: dict | None) -> bool:
     """Today's learning recommends nothing new meanwhile. Never for one that was only offered, nor once it ended."""
     return bool(x) and x.get("state") in OPEN
