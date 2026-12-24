@@ -113,6 +113,9 @@ def fresh_is_only_a_checks():
     tree = ast.parse((ROOT / "main.py").read_text())
     said = [{k.value for k in x.value.keys if isinstance(k, ast.Constant)} for x in ast.walk(tree) if isinstance(x, ast.Assign) and isinstance(x.value, ast.Dict) and any(isinstance(y, ast.Subscript) and ast.unparse(y) == "gt['check']" for y in x.targets)]
     eq([len(said), {"key", "also", "before", "after"} <= said[0], said[0] & {*outward.INTERNAL, *outward.OF_A_CHECK}], [1, True, set()])
+    later = {ast.literal_eval(y.slice) for x in ast.walk(tree) if isinstance(x, (ast.Assign, ast.AugAssign)) for y in (x.targets if isinstance(x, ast.Assign) else [x.target])
+             if isinstance(y, ast.Subscript) and ast.unparse(y.value) in ("ck", "gt['check']") and isinstance(y.slice, ast.Constant)}
+    eq(later, {"after"}, "nor is anything else put in it later")
 
 
 @test
