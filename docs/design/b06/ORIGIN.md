@@ -105,8 +105,7 @@ looking at it**: it decides the same.
 
 ## What it needs before it's connected
 
-- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`. `check` only has `before` today: it'd need its values as an entry has them (`gfx`, with the setting and the ones that go with it), and `bare`
-  to take that out too.
+- `check` and `unspent["was"]` kept with `kept`, and given back to `decided`. `check` only has `before` today: it'd need its values as an entry has them (`gfx`, with the setting and the ones that go with it).
 - `decided` called once the entry no longer says it's an estimate, or nothing of it would get one.
 - What filters `lowered` and `raised` before a step (`_sound`, `_no_generated`) going through it as well: if not, the row no longer goes with its origins and is unknown from then on.
 - `votes` and `check["after"]` saying whose each one is, or what's decided with them can't be said to be of here ([above](#on-the-bench)); and whoever counts them asking whether each session proves anything (`identity.proving`), not only whether it
