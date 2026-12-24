@@ -84,6 +84,8 @@ class Beside(Origins):
         for x in (rest, rest.get("check"), (rest.get("unspent") or {}).get("was")):
             if x:
                 x.pop(support.KEY, None)
+        if rest.get("check"):
+            rest["check"].pop("fresh", None)  # (and the one that's only a check's)
         assert outward.tune({**now, support.KEY: after}) == rest, "nothing of it in what goes out, and all the rest is"
         if not step:
             return
