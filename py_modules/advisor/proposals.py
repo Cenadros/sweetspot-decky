@@ -465,7 +465,8 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
         out["notices"].append({"kind": "short", "cause": c.said if c.said in SHORT else None})
     if x and x["state"] == "ended":
         out["undecided"] = experiment.outcome(x, game["values"])["offers"]
-        if out["undecided"] or x["edited"] and asked is None:  # (undone by the player: it isn't offered again right away, unless they ask)
+        # (undone by the player: it isn't offered again right away, unless they ask. Undone on another console, that says nothing here)
+        if out["undecided"] or x["edited"] and asked is None and experiment.own(x, game.get("mark")):
             c.locked |= set(x["exp"]["keys"])  # its own card is where that's decided: nothing else moves it meanwhile
     if not open_ and not searching:
         out["proposal"], out["why"] = c.pick()

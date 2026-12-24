@@ -178,13 +178,20 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
     setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are
     compared), "following": the state of the one followed, "concluded": None | {"why",
-    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}."""
+    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}, and "aside", only if there's any: [what can be offered to go
+    back from a change that was being followed on another installation, and is in the file]."""
     if read(seen):
         try:
             return _look(copy.deepcopy(seen), rec, game, now)
         except (KeyError, TypeError, AttributeError, ValueError, IndexError):
             pass  # what was noted is damaged inside: it starts again, as it was only watching
     return _look(new(), rec, game, now)
+
+
+def _back(x: dict, mark: str | None, values: dict) -> list:
+    """What's left to offer of one that isn't this installation's (experiment.resume)."""
+    y = experiment.resume(x, mark)
+    return experiment.outcome(y, values)["offers"] if y else []
 
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
@@ -202,10 +209,19 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     if not others and not foreign or out["counted"] or (others or not foreign) and next(g for g in identity.sessions(s["known"]) if last in g["rows"])["why"]:
         s["rows"] = [*s["rows"], copy.deepcopy(rec)][-KEEP:]
     s["known"] = s["known"][-KNOWN:]
-    x = s["following"]
-    if x and identity.is_mark(mark) and (own := experiment.resume(x, mark)) != x:
-        out["concluded"], x = {"why": "another_install", "result": None, "hint": None, "offers": experiment.outcome(own, game["values"])["offers"] if own else []}, None
-    if x:
+    x, aside = s["following"], [y for y in s.pop("aside", None) or [] if experiment.read(y) == y]
+    if identity.is_mark(mark):
+        # one followed on another installation waits, whole, for its mark to be back; meanwhile its change may be in the file, and going back is told each time
+        if x and experiment.resume(x, mark) != x:
+            out["concluded"] = {"why": "another_install", "result": None, "hint": None, "offers": _back(x, mark, game["values"])}
+            aside, x = [*aside, x], None
+        if not x and (mine := [y for y in aside if experiment.resume(y, mark) == y]):
+            x, aside = mine[0], [y for y in aside if y is not mine[0]]
+    if aside:
+        s["aside"] = aside
+        if (backs := [b for y in aside if (b := _back(y, mark, game["values"]))]):
+            out["aside"] = backs
+    if x and experiment.own(x, mark):  # (with no mark to tell by, it's left as it is)
         x = _follow(x, rec, game, now, s["rows"], out["counted"])
         if x and x["state"] == "ended":
             said = experiment.outcome(x, game["values"])
@@ -234,7 +250,7 @@ def read(d) -> bool:
         return isinstance(d, dict) and d["v"] == V and isinstance(d["rows"], list) and all(isinstance(r, dict) for r in d["rows"]) and len(d["rows"]) <= KEEP and isinstance(d["known"], list) and all(isinstance(r, dict) for r in d["known"]) and len(d["known"]) <= KNOWN and isinstance(d["notes"], dict) \
             and isinstance(d["entries"], dict) and all((e["settled"] is None or isinstance(e["settled"], list)) and "build" in e and len(e["votes"]) <= VOTES
                                                        and all(isinstance(v["kind"], str) and isinstance(v["power"], bool) and "as" in v for v in e["votes"]) for e in d["entries"].values()) \
-            and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
+            and isinstance(d.get("aside") or [], list) and (d["following"] is None or experiment.read(d["following"]) == d["following"] and d["following"]["state"] != "ended")
     except (KeyError, TypeError, AttributeError):
         return False
 

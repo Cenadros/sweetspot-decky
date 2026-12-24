@@ -187,6 +187,11 @@ def another_installations_test_isnt_gone_on_with_here():
     here = at(gpu(), b)
     o = choose(here, game(here, mark=b), test=x)
     eq([o["exits"], says(o)], [[], ("test", {S: "2"})], "another's holds nothing here")
+    # undone by the player there: it's as turned down for that one, and says nothing here
+    undone = X.edited(X.applied(x, 1, a), [S])
+    eq([says(choose(rows, g, test=undone))[1], says(choose(here, game(here, mark=b), test=undone)), says(choose(here, game(here, mark=b)))], [{R: "2", R2: "2"}, ("test", {S: "2"}), ("test", {S: "2"})])
+    # (its own, damaged and with only the way back left, still says it was undone)
+    eq(says(choose(rows, g, test={**saved(undone), "known": [[1]]}))[1], {R: "2", R2: "2"})
     low = {**TOP, S: "2"}
     here = at(gpu(values=low), b)
     o = choose(here, game(here, low, mark=b), test=X.applied(x, 1, a))

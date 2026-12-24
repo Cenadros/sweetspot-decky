@@ -453,6 +453,30 @@ def two_consoles_nobody_knows_and_one_history():
     assert set(second["notes"]) - set(first["notes"]) and not set(alone["notes"]) & set(first["notes"])
     ctx = G.context(at([close(TOP, 97, {})], a)[0])
     eq([G.key_of(ctx, a) in second["notes"], G.key_of(ctx, b) in second["notes"], G.key_of(ctx, None), G.key_of(ctx, a) == G.key_of(ctx, b)], [True, True, None, False])
+    # what was being followed waits for its mark, with its change in the file, and going back is told each time
+    seen, r = None, None
+    low = moved(TOP, S, -1)
+    for i, values in enumerate((TOP, TOP, low)):
+        seen, r = W.look(saved(seen), at([close(values, 97, {})], a)[0], game(values, mark=a), i)
+    was = seen["following"]
+    eq(was["state"], "applied")
+    for i in range(3):
+        seen, r = W.look(saved(seen), at([close(low, 97, {})], b)[0], game(low, mark=b), 3 + i)
+        eq([[[o["do"] for o in x] for x in r["aside"]], seen["aside"], W.read(saved(seen))], [[["back", "mine"]], [was], True], str(i))
+        eq(bool(r["concluded"]), i == 0)
+    eq(seen["following"]["state"], "offered", "and here another one is offered meanwhile")
+    theirs = seen["following"]
+    # with no mark, or with the change no longer in the file, it still waits
+    blank, r = W.look(saved(seen), at([close(low, 97, {})], b)[0], game(low), 7)
+    eq([blank["aside"], blank["following"]], [[was], theirs])
+    gone, r = W.look(saved(seen), at([close(TOP, 97, {})], b)[0], game(TOP, mark=b), 7)
+    eq([gone["aside"], r.get("aside")], [[was], None])
+    # its mark is back: it goes on where it was, and the other's waits
+    back, r = W.look(saved(seen), at([close(low, 97, {})], a)[0], game(low, mark=a), 8)
+    eq([r["following"], len(back["following"]["sides"][1]), back["following"]["seal"], back["aside"]], ["applied", len(was["sides"][1]) + 1, was["seal"], [theirs]])
+    assert "aside" not in alone and "aside" not in first
+    # a damaged one that waits is left out alone
+    eq(W.look({**saved(seen), "aside": [{"v": 1}, was]}, at([close(low, 97, {})], b)[0], game(low, mark=b), 9)[0]["aside"], [was])
     # from before there was a mark: by the name they had, and not gone by
     old = {**W.new(), "notes": {G.key_of(ctx, a).partition("-")[0]: next(iter(first["notes"].values()))}}
     eq([[r[k] for k in ("today", "offer")] for r in lives(a, old)[1]], [[r[k] for k in ("today", "offer")] for r in told])
