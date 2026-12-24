@@ -453,9 +453,13 @@ def legible(rec) -> dict | None:
     return {**out, "mixed": True} if doubt else out
 
 
+LIMITED = ("confirmed", "saved", "unverified")  # who may say an FPS limit's figure (main.py's _fps_limit_now): Steam's profile, SweetSpot for a shortcut, or an older version that never handed it to Steam
+
+
 def regression_key(rec: dict):
     """The context a session's FPS can be compared in across game builds (block U2.1, the update notice): None when
-    it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an
+    it can't serve: changed mid-game (noted or between start and close), a pending FPS limit or power limit, an FPS limit nobody says whose it is (one an older version saved and never
+    handed to Steam isn't the same as one Steam holds, with the same figure), an
     external Auto-TDP, Panel de Control's Auto-TDP unknown, or a player's power change. Sessions from before U2 (no
     context recorded) are compared only among themselves. Watts aren't needed. What isn't known (the graphics, the power in force,
     the FPS limit, the screen, the game's resolution) isn't the same as another that isn't known either; what an older session
@@ -477,9 +481,9 @@ def regression_key(rec: dict):
     fl, pw, g = c0.get("fps_limit") or {}, c0.get("power") or {}, c0.get("gfx") or {}
     if pw.get("source") not in ("steam", "helper", "panel", "none") or pw.get("limit") == "moved" or pw["source"] == "none" and pw.get("limit") is not None:
         return None  # nobody knows whose it is, or it says one thing and the opposite
-    if "fps_limit" in c0 and (fl.get("source") == "none" if fl.get("value") else fl.get("source") not in ("none", "confirmed")):
-        return None  # the same of the FPS limit: that there's none is only known when it's said
-    if fl.get("source") == "pending" or pw.get("pending") or pw.get("auto") \
+    if any("fps_limit" in c and (c["fps_limit"] or {}).get("source") not in (LIMITED if (c["fps_limit"] or {}).get("value") else ("none", "confirmed")) for c in (c0, c1)):
+        return None  # the same of the FPS limit: a figure is of somebody who's known, and that there's none is only known when it's said
+    if pw.get("pending") or pw.get("auto") \
             or (pw.get("source") == "panel" and pw.get("auto") is None) or ("fps_limit" in c0) != ("fps_limit" in c1):
         return None
     power = _power_seen(rec)
@@ -491,4 +495,4 @@ def regression_key(rec: dict):
         if at is None or at[1] not in ("own", "external") or at[0] == "unknown" or at[2] is None:
             return None
         at = (*at[:2], tuple(at[2]))  # (from JSON it's a list, and this is a key)
-    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), c0.get("plugged"), *power, g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))
+    return ("ctx", c0.get("goal"), c0.get("target"), fl.get("value"), *([fl["source"]] if fl.get("value") else []), c0.get("plugged"), *power, g.get("state"), g.get("print"), *at, *([FG_OFF] if frames(rec) else []))

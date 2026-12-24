@@ -213,6 +213,21 @@ def said_not_to_be_known_isnt_never_noted():
                 for goal in (GOAL, None):
                     out = asked(rows, goal)
                     eq([out["regress"], len(out["history"])], [None, 2], f"{ends} {none}")
+    # whose the FPS limit is: a figure alone doesn't say it, on one side, on both, nor at one end
+    limit = lambda *s, v=60: {"fps_limit": {"value": v, **({"source": s[0]} if s else {})}}  # noqa: E731
+    for bad in (limit(), limit(None), limit(""), limit("unknown"), limit("none"), limit("pending"), limit("Confirmed")):
+        for rows in ([ses(), then(**bad)], [ses(**bad), then()], [ses(**bad), then(**bad)]):
+            for goal in (GOAL, None):
+                out = asked(rows, goal)
+                eq([out["regress"], len(out["history"])], [None, 2], str(bad))
+        for end in ("ctx0", "ctx1"):
+            y = then()
+            y[end].update(saved(bad))
+            eq(asked([ses(), y])["regress"], None, f"{bad}, at one end")
+    said = ("confirmed", "saved", "unverified")
+    eq([[asked([ses(**limit(x)), then(**limit(y))])["regress"] for y in said] for x in said], [[DROP if x == y else None for y in said] for x in said], "the same figure held by another isn't the same limit")
+    eq(asked([ses(**limit("unverified")), ses(at="2026-01-02 12:00"), then()])["regress"], DROP, "nor does an older one hide the ones that go together")
+    eq(asked([ses(fps=80.0, **limit("unverified")), ses(at="2026-01-02 12:00"), then()])["regress"], DROP, "nor are they put together")
     # no limit at all is something that's known
     free = {"fps_limit": {"value": None, "source": "none"}}
     eq(asked([ses(**free), then(**free)])["regress"], DROP)
