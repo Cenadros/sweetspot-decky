@@ -3,6 +3,7 @@ out from the game's own file, or a proposal of the research. Never a word a prof
 Usage: python3 tests/test_write_marks.py"""
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -345,6 +346,8 @@ def nor_a_file_only_named_like_unreal_s():
     """GameUserSettings.ini somewhere under Saved/Config, or in a platform's own folder, with nothing of Unreal in it: it isn't Unreal's for its name. Whatever the profile says."""
     import watch_bench as W
     texts = {"nothing of it": ("[Preferences]\nLanguage=es\n", ["Preferences/Language"]), "only a section": ("[/Script/Made.Notes]\nLanguage=es\n", ["/Script/Made.Notes/Language"]), "a setting somewhere else": ("[/Script/Made.Notes]\nLanguage=es\n[Preferences]\nFullscreenMode=1\nsg.ShadowQuality=3\n", ["/Script/Made.Notes/Language"]),
+             "another section, two spaces in": ("[/Script/Made.Notes]\nTitle=abc\n  [Preferences]\nLanguage=es\nFullscreenMode=1\n", ["Preferences/Language"]),
+             "another section, a tab in": ("[/Script/Made.Notes]\nTitle=abc\n\t[Preferences]\t\nLanguage=es\nFullscreenMode=1\n", ["Preferences/Language"]),
              "only its words": ("[Preferences]\nLanguage=es\nNote=ScalabilityGroups /Script/Engine\n", ["Preferences/Language"])}
     places = [("Other/Preferences", x) for x in texts] + [("Archive/OldGame", x) for x in texts] + [(f, x) for f in ("Windows", "WindowsNoEditor", "WindowsClient", "WinGDK", "LinuxNoEditor", "Linux", "WindowsArchiveCopy", "WindowsPreferences", "Other") for x in texts]
     places += [(f, None) for f in ("Other/Preferences", "Archive/OldGame", "Archive/WinGDK", "WinGDK/Old", "Windows/Old", "WindowsArchiveCopy", "WindowsPreferences", "Windows_old", "Other", "")]  # an old copy of a real one isn't in its place either
@@ -378,9 +381,30 @@ def unreal_s_file_in_its_other_shapes():
     for text, is_ in ((f"[/Script/Engine.GameUserSettings]\n{keys}", True), (f"[/Script/Made.MadeSettings]\n\n; a note\nLanguage=es\n{keys}", True), (f"[/Game/Core/BP_Settings.BP_Settings_C]\n{keys}", True),
                       ("[/Script/Made.MadeSettings]\nLastUserConfirmedResolutionSizeX=1920\n", True), ("[/Script/Made.MadeSettings]\nLastConfirmedFullscreenMode=1\n", True), ("[ScalabilityGroups]\nsg.ShadowQuality=3", True),
                       (f"[Empty]\n[/Script/Made.MadeSettings]\n{keys}", True), ("", False), (keys, False), (f"[/home/x]\n{keys}", False), (f"[Preferences]\n{keys}", False), ("[/Script/Made.Notes]\nLanguage=es\n", False),
-                      ("[/Script/Made.Notes]\nLanguage=es\n[Video]\nbUseVSync=True\n", False), ("; [ScalabilityGroups]\n; sg.ShadowQuality=3\n", False)):
+                      ("[/Script/Made.Notes]\nLanguage=es\n[Video]\nbUseVSync=True\n", False), ("; [ScalabilityGroups]\n; sg.ShadowQuality=3\n", False),
+                      # sections are told as the file's read: with spaces and tabs around
+                      *((f"[/Script/Made.Notes]\nTitle=abc\n{x}[Preferences]{y}\nLanguage=es\n{keys}sg.ShadowQuality=3\n", False) for x in ("", "  ", "\t", " \t ") for y in ("", "  ", "\t")),
+                      *((f"[Preferences]\nLanguage=es\n{x}[/Script/Made.MadeSettings]{y}\n{x}ResolutionSizeX{y}={y}1920\n", True) for x in ("", "  ", "\t", " \t ") for y in ("", "  ", "\t")),
+                      *((f"[Preferences]\nLanguage=es\n{x}[ScalabilityGroups]{y}\n{x}sg.ShadowQuality{y}=3\n", True) for x in ("", "  ", "\t") for y in ("", "  ", "\t")),
+                      (f"[/Script/Made.Notes]\nTitle=abc\n[Preferences] ; mine\n{keys}", False), (f"[/Script/Made.Notes]\n[Preferences\n{keys}", False), ("[/Script/Made.Notes]\n[]\nbUseVSync=True\n", False),
+                      ("[/Script/Made.Notes]\nMyFullscreenMode=1\nTitle=bUseVSync=1\n;bUseVSync=1\n", False), ("[ScalabilityGroups]\nbUseVSync=True\n", False), ("[/Script/Made.Notes]\nsg.ShadowQuality=3\n", False)):
         for form in (text, text.replace("\n", "\r\n"), "\ufeff" + text):
             eq(m.engines.unreal_inside(form), is_, repr(form))
+            if is_ and form == text:  # told as they're read
+                at = [k for s in re.findall(r"\[([^\]\n]+)\]", text) for k in (f"{s}/ResolutionSizeX", f"{s}/sg.ShadowQuality", f"{s}/LastUserConfirmedResolutionSizeX", f"{s}/LastConfirmedFullscreenMode")]
+                assert any(m._get_ini(text, k) is not None for k in at), text
+
+
+@test
+def an_indented_file_of_unreal_s_is_written_in_place():
+    """With its sections and settings two spaces or a tab in: it's Unreal's, and nothing's said twice."""
+    import watch_bench as W
+    for by in ("  ", "\t"):
+        a = W.bare({W.UE_FILE: "".join(f"{by}{x}\n" if x else "\n" for x in W.unreal_text().split("\n"))})
+        B.LAUNCH[a] = a
+        eq([panel(a)["can_apply_graphics"], run(plugin().apply_graphics(a, GOAL))["ok"]], [True, True])
+        text = m._expand("{user}/" + W.UE_FILE, a).read_text()
+        eq([text.count("[ScalabilityGroups]"), text.count(f"[{W.SEC}]"), text.count("sg.ShadowQuality=")], [1, 1, 1], repr(by))
 
 
 @test

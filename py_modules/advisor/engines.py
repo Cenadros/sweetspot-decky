@@ -193,9 +193,9 @@ def unreal_display(preset: str, cfg: dict | None = None, keys=(), borderless: bo
 
 # The folder Unreal keeps its settings in, by platform: right under Saved/Config, and no other name
 _PLACE = re.compile(r"/Saved/Config/(Windows(?:NoEditor|Client)?|WinGDK|Linux(?:NoEditor|Client)?)/GameUserSettings\.ini$")
-# (its settings' class is one in code, /Script/Game.Class, or a blueprint, /Game/Path/BP.BP_C)
-_INSIDE = re.compile(r"^\[(?:ScalabilityGroups|/Script/[^\]\n]+|/[^\]\n]+\.[^\]\n]+_C)\][ \t]*\r?\n(?:(?!\[).*\n)*?"
-                     r"(?:sg\.\w+Quality|(?:LastUserConfirmed)?ResolutionSize[XY]|(?:LastConfirmed|Preferred)?FullscreenMode|DesiredScreen(?:Width|Height)|FrameRateLimit|bUseVSync)[ \t]*=", re.M)
+# Its settings' class: one in code, /Script/Game.Class, or a blueprint, /Game/Path/BP.BP_C
+_CLASS = re.compile(r"/Script/.+|/.+\..+_C")
+_OF_CLASS = re.compile(r"(?:LastUserConfirmed)?ResolutionSize[XY]|(?:LastConfirmed|Preferred)?FullscreenMode|DesiredScreen(?:Width|Height)|FrameRateLimit|bUseVSync")
 
 
 def unreal_place(file) -> bool:
@@ -204,8 +204,19 @@ def unreal_place(file) -> bool:
 
 
 def unreal_inside(text: str) -> bool:
-    """A setting of Unreal's, inside one of its sections."""
-    return bool(_INSIDE.search(text.removeprefix("\ufeff")))
+    """A setting of Unreal's, inside one of its sections, told line by line as the file is read and written (main.py, _get_ini and _set_ini). After a line that opens like a section and
+    doesn't close like one, whose the settings are isn't known."""
+    cur = ""
+    for line in text.removeprefix("\ufeff").splitlines():
+        st = line.strip()
+        if st.startswith("["):
+            cur = st[1:-1] if st.endswith("]") else ""
+            continue
+        name, eq, _ = st.partition("=")
+        name = name.rstrip()
+        if eq and (cur == "ScalabilityGroups" and re.fullmatch(r"sg\.\w+Quality", name) or _CLASS.fullmatch(cur) and _OF_CLASS.fullmatch(name)):
+            return True
+    return False
 
 
 def is_unreal(spec) -> bool:
