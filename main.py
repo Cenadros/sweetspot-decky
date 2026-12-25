@@ -804,6 +804,16 @@ def _whose(appid: int) -> str:
     return hashlib.sha256(who.encode("utf-8", "surrogateescape")).hexdigest()[:16] if who else ""
 
 
+_HANDS: dict = {}  # how many times each shortcut's data has changed hands since the plugin started
+READ_TRIES = 3
+
+
+def _held(appid: int) -> tuple | None:
+    """What stays the same while a shortcut goes on being the same game's, and doesn't come back to what it was if it's another's for a
+    while (A → B → A): taken before and after reading in several steps, it says whether all of it was read of one. None: a Steam game."""
+    return (_HANDS.get(int(appid), 0), _standing(appid), installs.written(STEAM)) if int(appid) >= STEAM_SHORTCUT_MIN else None
+
+
 def _of_another(appid: int, told: dict | None) -> bool:
     """What the panel says was worked out from another game's data: the shortcut changed hands since it was given them, or it doesn't say
     whose they were."""
@@ -936,6 +946,7 @@ def _change_hands(appid: int, fresh: bool = False):
     values, history and AI proposals. Finished on the next call if cut short.
     fresh: the player asked to start over with the options it has now."""
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
+        _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1  # (before anything's moved: cut short, it's been touched all the same)
         now, note = _who(appid), _owner(appid)
         dirs, shared = _stores()
         copies = BACKUP_DIR / str(appid)
@@ -3413,6 +3424,14 @@ def _prune_backups(appid: int, protect: str | None = None):
         shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
 
 
+def _prune_of(appid: int, owner: str):
+    """The same from a thread: the copies are still those of owner's (_standing) up to the last one deleted. Two games may have one of the
+    same name."""
+    with _INSTALLS_LOCK:
+        if owner == _standing(appid):
+            _prune_backups(appid)
+
+
 def _copy_ok(appid: int, stamp: str) -> bool:
     """A copy can be put back: it lists files, its saved files are there and the game's folders still exist."""
     files = _manifest(appid, stamp).get("files") or []
@@ -3602,12 +3621,7 @@ def _settled(fn):
 
     @functools.wraps(fn)
     async def wrapper(self, appid, *a, **k):
-        try:
-            if not _IN_OPERATION.get() and int(appid) >= STEAM_SHORTCUT_MIN and _other_program(appid):
-                async with self.__dict__.setdefault("_file_locks", {}).setdefault(int(appid), asyncio.Lock()):
-                    self._settle_install(appid)
-        except Exception as e:  # noqa: BLE001  (what writes the game's files checks again, and stops)
-            decky.logger.error(f"What belongs to {appid}'s program: {e}")
+        await self._settle_first(appid)
         return await fn(self, appid, *a, **k)
     return wrapper
 
@@ -5646,6 +5660,10 @@ class _TrialPort:
         return max(lo, rng[0]), rng[1], _tdp_step()
 
 
+# What a view shows of its game besides get_game's (Plugin.look)
+LOOKS = ("get_sessions", "energy_evidence", "get_battery", "get_crashes", "get_optimal", "get_editor", "presets_status", "trial_get", "research_preview", "tdp_pending_shown")
+
+
 class Plugin:
     _tdp_base = None  # TDP from before our own TDP changed it
     _base_held = False  # it couldn't be put back yet (outside what the system takes)
@@ -5857,10 +5875,58 @@ class Plugin:
 
 
     async def get_game(self, appid: int, fresh: bool = False) -> dict:
-        """Profile + ProtonDB data + backup status. fresh: look again at everything (no reused looks)."""
-        whose = _whose(appid)  # (from before anything's read: with a change meanwhile, what the panel makes of it is nobody's)
+        """Profile + ProtonDB data + backup status, all of the game that `whose` says. fresh: look again at everything (no reused looks).
+        A shortcut that won't stay the same one while it's read: {"unsteady": True} and nothing else; the panel asks again (src/looks.ts)."""
         if fresh:
             _probes_drop(int(appid))
+        got = await self._read_of_one(appid, lambda: self._read_game(appid))
+        if not got:
+            return {"appid": appid, "whose": None, "unsteady": True}
+        last = _get_last(appid) or {}
+        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid):
+            asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
+        return got[0]
+
+    async def _settle_first(self, appid: int):
+        """What's kept under a shortcut's id belongs to the program it opens now, unless it can't be seen to."""
+        try:
+            if not _IN_OPERATION.get() and int(appid) >= STEAM_SHORTCUT_MIN and _other_program(appid):
+                async with self.__dict__.setdefault("_file_locks", {}).setdefault(int(appid), asyncio.Lock()):
+                    self._settle_install(appid)
+        except Exception as e:  # noqa: BLE001  (what writes the game's files checks again, and stops)
+            decky.logger.error(f"What belongs to {appid}'s program: {e}")
+
+    async def _read_of_one(self, appid: int, read) -> tuple | None:
+        """(what `read` gives,), when all of it was of one game: a shortcut may be another's between any two of its steps, and the first
+        one's again by the end. Else it's read again from the start, READ_TRIES times at most; None: it wouldn't stay. No lock is held as
+        it's read, so that nothing waits for it, nor it for a write under way but to be told whose the data are."""
+        for i in range(READ_TRIES):
+            if i:
+                _probes_drop(int(appid))  # (one from the middle of a change may be the other's)
+                await self._settle_first(appid)
+            was = _held(appid)
+            out = await read()
+            if was is None or (was == _held(appid) and not _other_program(appid)):
+                return (out,)
+        _probes_drop(int(appid))
+        decky.logger.info(f"{appid} doesn't stay the same game while it's read: nothing is told of it")
+        return None
+
+    async def look(self, appid: int, whose: str | None, name: str, args: list | None = None) -> dict:
+        """What a view shows besides get_game's (LOOKS), for the game it's of. → {"done": True, "out"}, or {"done": False}: the shortcut is
+        another one's by now, or the view doesn't say whose it is."""
+        if name not in LOOKS:
+            return {"done": False}
+
+        async def read():
+            if _of_another(appid, {"whose": whose}):
+                return None
+            return (await getattr(self, name)(appid, *(args or [])),)
+        got = await self._read_of_one(appid, read)
+        return {"done": True, "out": got[0][0]} if got and got[0] else {"done": False}
+
+    async def _read_game(self, appid: int) -> dict:
+        whose, owner = _whose(appid), _standing(appid)
         try:
             await asyncio.to_thread(_drop_wrong_file, appid)
         except Exception as e:
@@ -5872,21 +5938,18 @@ class Plugin:
                     profile = _load_profile(appid)
             except Exception as e:
                 decky.logger.error(f"Detection {appid}: {e}")
-        if int(appid) >= STEAM_SHORTCUT_MIN and (cap := (profile or {}).get("capture")):
+        if int(appid) >= STEAM_SHORTCUT_MIN and (cap := (profile or {}).get("capture")) and owner == _standing(appid) and not _other_program(appid):
             try:
                 _install_note(appid, file=str(_expand(cap["file"], appid)))
             except OSError as e:
                 decky.logger.error(f"The settings file of {appid} couldn't be noted: {e}")
-        last = _get_last(appid) or {}
-        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid):
-            asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
         protondb = None
         if appid < 2**31:  # Steam games only
             try:
                 protondb = await asyncio.to_thread(_http_json, PROTONDB_SUMMARY.format(appid=appid))
             except Exception as e:  # no network or no reports
                 decky.logger.info(f"ProtonDB {appid}: {e}")
-        await asyncio.to_thread(_prune_backups, appid)  # copies left from before the limit existed
+        await asyncio.to_thread(_prune_of, appid, owner)  # copies left from before the limit existed
         backups = await asyncio.to_thread(_backup_list, appid)
         can_apply = await asyncio.to_thread(lambda: bool(profile and any(
             _writable(appid, profile, profile.get("presets", {}).get(p) or {}) for p in PRESETS)))
@@ -5964,13 +6027,13 @@ class Plugin:
     async def game_state(self, appid: int, obs: dict) -> dict | None:
         """The panel's observations, which only it can see (Panel de Control's power limit: who owns it, whether it
         matches the recommendation), in; the game's state, decided here, out. The game list, the library label and the
-        launch notice use the same answer with the last observations. It says whose it is ("whose": None, it changed as it was looked at)."""
+        launch notice use the same answer with the last observations. It says whose it is ("whose": None, it changed as it was looked at, and nothing else is said)."""
         appid = int(appid)
 
         async def looked():
-            whose = _whose(appid)
+            whose, was = _whose(appid), _held(appid)
             ev = await self._eval_safe(appid)
-            return {**ev, "whose": whose if whose == _whose(appid) else None} if ev else None
+            return ({**ev, "whose": whose} if was == _held(appid) else {"whose": None}) if ev else None
         if _of_another(appid, obs):
             return await looked()  # what it saw was with another game: nothing's kept of it
         owner = _standing(appid)
@@ -7264,6 +7327,10 @@ class Plugin:
             return out
         except Exception:
             return {}
+
+    async def tdp_pending_shown(self, appid: int) -> dict | None:
+        """This game's in get_tdp_pending."""
+        return (await self.get_tdp_pending()).get(str(appid))
 
     async def set_tdp_pending(self, appid: int, key: str | None = None, watts: int | None = None,
                               fps: int | None = None, asked: dict | None = None):

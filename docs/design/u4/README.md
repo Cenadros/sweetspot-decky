@@ -175,8 +175,11 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
     program, and it comes back with it. Of another game, or with a shortcut that doesn't say, nothing's kept.
     `game_state` says whose its answer is too: the panel (`src/looks.ts`) shows and announces only the answers to its newest look, of the game whose data are on screen, and if it's another's it loads them again, once.
     With another game's data under the same id, what was chosen, shown or half saved goes, as with another id.
+  - What's read for the panel in several steps (`get_game`, and what else a view shows, `Plugin.look` with `LOOKS`) is all of one game. `_held` is taken before and after: how many times the data have changed hands, whose they are and
+    when Steam last wrote its file; so B in the middle is seen though it's A again at the end. If it isn't the same, everything is read again, `READ_TRIES` times at most, and then nothing of anybody's is told
+    (`unsteady`; the panel asks again, `STEADY_TRIES` times, and keeps what it had). No lock is held meanwhile. `look` is told whose the view is: another's by then, it gets nothing and its data are loaded again.
   - `_update_tune` looks at whose it is once, without waiting: if Steam is writing its file at that very moment, that session's improvement stays as new, or its offer isn't taken back, until the next one that says the same.
-  - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none.
+  - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none where something is written; what's read for the panel does tell them.
 
 ### A format this version doesn't know (R)
 

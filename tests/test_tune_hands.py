@@ -4,6 +4,7 @@ import ast
 import asyncio
 import itertools
 import json
+import shutil
 import re
 import sys
 import threading
@@ -594,6 +595,273 @@ def every_change_says_whose_it_goes_by():
     closing = next(f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef) and any(isinstance(x, ast.Call) and ast.unparse(x.func) == "self._learn_from" for x in ast.walk(f)))
     text = ast.unparse(closing)
     assert "self._reconsider, appid, rec, owner)" in text and "self._learn_from(appid, rec, gone, owner=owner)" in text
+
+
+# ---------------------------------------------------------------- what's read in several steps is all of one game
+
+class Between:
+    """Lets something else of the event loop's run right after main.py's nth wait for a thread, the once (or after every one). n: how many there were."""
+
+    def __init__(self, then, nth=1, every=False):
+        self.then, self.nth, self.every, self.n, self.inside = then, nth, every, 0, False
+
+    def __enter__(self):
+        self.real = asyncio.to_thread
+
+        async def to_thread(fn, *x, **k):
+            out = await self.real(fn, *x, **k)
+            if not self.inside:
+                self.n += 1
+                if self.n == self.nth or self.every:
+                    self.inside = True
+                    try:
+                        await self.then()
+                    finally:
+                        self.inside = False
+            return out
+        asyncio.to_thread = to_thread
+        return self
+
+    def __exit__(self, *x):
+        asyncio.to_thread = self.real
+
+
+def told(r: dict) -> dict:
+    """What it says, without what the clock changes, nor how many times what the panel saw has been left behind (_obs_stale: once each change of hands)."""
+    out = json.loads(json.dumps({k: v for k, v in r.items() if k != "situation"}, default=str))
+    for x in ("last_applied", "eval"):
+        (out.get(x) or {}).pop("obs_epoch", None)
+    return out
+
+
+def unlike(x, y, at="") -> list:
+    """Where two of those differ: [(where, x's, y's)]"""
+    if isinstance(x, dict) and isinstance(y, dict):
+        return [d for k in sorted({*x, *y}) for d in unlike(x.get(k), y.get(k), f"{at}/{k}")]
+    return [] if x == y else [(at, x, y)]
+
+
+def two_unlike() -> tuple:
+    """A and B with nothing alike: settings, copies, priority and FPS target. → (the two, at A; what's told of each)"""
+    t = Two()
+    p = m.Plugin()
+    for which, goal, fps in (("B", "bateria", 41), ("A", "calidad", 57)):
+        t.to(which)
+        t.plays_its_own(which == "B")
+        optimize(t.a)
+        B.run(p.set_game_goal(t.a, goal))
+        B.run(p.set_fps_target(t.a, fps))
+    t.to("B")
+    b = told(t.look())
+    t.to("A")
+    a = told(t.look())
+    for k in ("whose", "backups", "goal", "fps_target", "last_applied"):
+        assert a[k] != b[k], k
+    return t, {a["whose"]: a, b["whose"]: b}, a["whose"], b["whose"]
+
+
+async def there_and_back(t, seen=True):
+    for x in ("B", "A"):
+        t.opens(x)
+        if seen:
+            await m.Plugin().get_game(t.a)
+
+
+@test
+def a_look_that_changes_halfway_as_it_was_reported():
+    """The shortcut's B's right after the first wait of get_game, and somebody looks: what's told of A isn't B's data with A's name."""
+    t = Two()
+    a, p, got = t.look(), m.Plugin(), []
+
+    async def to_b():
+        t.opens("B")
+        got.append(await p.get_game(t.a))
+    with Between(to_b):
+        r = B.run(p.get_game(t.a))
+    b, = got
+    assert a["whose"] != b["whose"] and a["profile"] != b["profile"]
+    eq([r["whose"], told(r)], [b["whose"], told(b)], "it's read again, all of it")
+
+
+@test
+def whatever_the_wait_its_all_of_one():
+    """After each of get_game's waits, one by one: B from then on, B and back to A, and that without anybody looking at B. What's told is all A's or all B's, as it's told when nothing changes, and of the one it opens by then."""
+    t, of, a, b = two_unlike()
+
+    async def to_b():
+        t.opens("B")
+        await m.Plugin().get_game(t.a)
+    with Between(to_b, nth=0) as n:
+        t.look()
+    waits = n.n
+    assert waits >= 10, waits
+    for name, then, whose in (("A, B", to_b, b), ("A, B unseen", lambda: asyncio.sleep(0, t.opens("B")), b), ("A, B, A", lambda: there_and_back(t), a), ("A, B, A unseen", lambda: there_and_back(t, False), a)):
+        for nth in range(1, waits + 1):
+            with Between(then, nth) as x:
+                r = told(t.look())
+            assert waits < x.n <= 2 * waits + 2, (name, nth, x.n, "read twice, and no more")
+            eq(r["whose"], whose, f"{name}, {nth}")
+            eq(unlike(r, of[whose]), [], f"{name}, {nth}")
+            t.to("A")
+
+
+@test
+def one_that_wont_stay_isnt_told():
+    """It changes after every wait: after a few times it's left, with nothing of anybody's told, nor a lock left taken; and once it stays, it's told."""
+    t, of, a, _ = two_unlike()
+    with Between(lambda: there_and_back(t), every=True) as x:
+        r = t.look()
+    eq([r, x.n % m.READ_TRIES], [{"appid": t.a, "whose": None, "unsteady": True}, 0])
+    eq([taken(y) for y in (m._INSTALLS_LOCK, m._PROFILES_LOCK, m._TUNE_LOCK, m._LAST_LOCK)], [False] * 4)
+    eq(unlike(told(t.look()), of[a]), [])
+
+
+@test
+def a_look_waits_for_nobody_it_neednt():
+    """With an operation of the game's files under way, its lock taken, it's read all the same; if it changes hands then, it waits for it to be done, and it's B's."""
+    t, of, a, b = two_unlike()
+
+    async def both():
+        p = m.Plugin()
+        lock = p.__dict__.setdefault("_file_locks", {}).setdefault(t.a, asyncio.Lock())
+        async with lock:
+            first = await asyncio.wait_for(p.get_game(t.a), 60)
+            t.opens("B")
+            asked = asyncio.get_running_loop().create_task(p.get_game(t.a))
+            await asyncio.sleep(0.05)
+            assert not asked.done()
+        return first, await asyncio.wait_for(asked, 60)
+    first, then = B.run(both())
+    eq([unlike(told(first), of[a]), unlike(told(then), of[b])], [[], []])
+
+
+@test
+def the_copies_to_drop_are_its_own():
+    """Too many copies left from before, of both, with the same names: those that go as A's are looked at are A's, though it's B's by the time they'd be deleted. B's are all there."""
+    t, of, a, b = two_unlike()
+
+    def more():
+        root = m.BACKUP_DIR / str(t.a)
+        for i in range(m.KEEP_BACKUPS + 4):
+            shutil.copytree(root / m._stamps(t.a)[0], root / f"20300101-0000{i:02d}-00")
+        return m._stamps(t.a)
+    t.to("B")
+    its = more()
+    t.to("A")
+    more()
+    owner, real = m._standing(t.a), m._prune_of
+
+    async def look():
+        loop, p, did = asyncio.get_running_loop(), m.Plugin(), []
+
+        def late(appid, whose):
+            if not did:
+                did.append(whose)
+                t.opens("B")
+                asyncio.run_coroutine_threadsafe(on_the_loop(), loop).result(30)
+            return real(appid, whose)
+
+        async def on_the_loop():
+            p._settle_install(t.a)
+            did.append(m._stamps(t.a))
+            real(t.a, owner)
+            did.append(m._stamps(t.a))
+        m._prune_of = late
+        try:
+            r = await p.get_game(t.a)
+        finally:
+            m._prune_of = real
+        return r, did
+    r, did = B.run(look())
+    eq([did[0], did[1], did[2], r["whose"]], [owner, its, its, b], "nothing of B's goes as A's")
+
+
+@test
+def what_else_a_view_shows():
+    """Everything else that's read for A's view (Plugin.look): A's, whole, or that it's another's; also when it's back at A by the end. Only what's in LOOKS, and a view that doesn't say whose it is gets nothing."""
+    t, of, a, b = two_unlike()
+    p, args = m.Plugin(), {"get_optimal": ["calidad"], "get_editor": ["calidad"], "energy_evidence": ["calidad", 57], "research_preview": ["Made"]}
+
+    def look(name, whose):
+        out = B.run(p.look(t.a, whose, name, args.get(name, [])))
+        out.get("out") and isinstance(out["out"], dict) and out["out"].pop("power_w", None)
+        return told(out)
+
+    async def to_b():
+        t.opens("B")
+        await m.Plugin().get_game(t.a)
+    for name in m.LOOKS:
+        mine = look(name, a)
+        eq([mine["done"], look(name, b), look(name, None), look(name, "")], [True] + [{"done": False}] * 3, name)
+        real, did = getattr(m.Plugin, name), []
+        for then, want in ((to_b, {"done": False}), (lambda: there_and_back(t), mine)):
+            for before in (True, False):  # (some have no wait of their own: right before and right after it)
+                did.clear()
+
+                async def late(self, appid, *x, then=then, before=before):
+                    first = not did
+                    did.append(1)
+                    if first and before:
+                        await then()
+                    out = await real(self, appid, *x)
+                    if first and not before:
+                        await then()
+                    return out
+                setattr(m.Plugin, name, late)
+                try:
+                    eq(look(name, a), want, f"{name}, {before}")
+                finally:
+                    setattr(m.Plugin, name, real)
+                t.to("A")
+    eq([B.run(p.look(t.a, a, x, []))["done"] for x in ("get_game", "restore_last", "_read_game", "look")], [False] * 4)
+
+
+@test
+def the_state_looked_at_there_and_back():
+    """game_state with B in the middle and A at both ends: what came out may be of either, and it isn't told as A's."""
+    t, of, a, _ = two_unlike()
+    with Between(lambda: there_and_back(t)):
+        eq(B.run(m.Plugin().game_state(t.a, {"whose": a})), {"whose": None})
+    r = B.run(m.Plugin().game_state(t.a, {"whose": a}))
+    eq([r["whose"], r["goal"]], [a, "calidad"])
+
+
+@test
+def when_what_it_has_cant_be_seen_to():
+    """The shortcut opens B and A's data can't be put away (no room): what's under the id is neither's whole, and nothing's told of it nor of the rest of the view; once it can, B's. And data that change hands with Steam's file as it was are told apart too."""
+    t, of, a, b = two_unlike()
+    real = m._change_hands
+
+    def full(*x):
+        raise OSError("no room, made up")
+    t.opens("B")
+    m._change_hands = full
+    try:
+        eq([t.look(), B.run(m.Plugin().look(t.a, a, "get_crashes"))], [{"appid": t.a, "whose": None, "unsteady": True}, {"done": False}])
+    finally:
+        m._change_hands = real
+    eq(unlike(told(t.look()), of[b]), [])
+    was = m._held(t.a)
+    m.Plugin()._settle_once(t.a, fresh=True)
+    now = m._held(t.a)
+    eq([was[1:] == now[1:], was == now], [True, False])
+
+
+@test
+def a_steam_game_is_read_once():
+    """There's nothing that may change: neither looked at again nor Steam's shortcuts asked for, whatever's written meanwhile."""
+    a = game()
+    real, asked = m.installs.written, []
+    m.installs.written = lambda *x: asked.append(x) or real(*x)
+    try:
+        with Between(lambda: asyncio.sleep(0), nth=0) as x:
+            one = B.run(m.Plugin().get_game(a))
+        with Between(lambda: asyncio.sleep(0, W.write_shortcuts()), every=True) as y:
+            r = B.run(m.Plugin().get_game(a))
+        eq([told(r), y.n, asked, m._held(a)], [told(one), x.n, [], None])
+        eq([B.run(m.Plugin().look(a, w, "get_crashes"))["done"] for w in ("", None)], [True, True])
+    finally:
+        m.installs.written = real
 
 
 @test

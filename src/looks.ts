@@ -44,3 +44,40 @@ export function looks() {
     if (kept) p.saved(s.appid);
   };
 }
+
+/** What a view shows besides get_game's was of another game: the shortcut opens another one by now. */
+export class Another extends Error {}
+
+export type Look = (appid: number, whose: string | null, name: string, args: unknown[]) => Promise<{ done: boolean; out?: any }>;
+
+/** Reads for the view of `whose` (Plugin.look): each gives that game's, or throws Another. */
+export const readsOf = (look: Look, whose: string | undefined) => <R,>(name: string) => async (appid: number, ...args: unknown[]): Promise<R> => {
+  const r = await look(appid, whose ?? null, name, args);
+  if (r?.done !== true) throw new Another(name);
+  return r.out as R;
+};
+
+/** get_game, asked again a few times if the shortcut wouldn't stay the same game while it was read. It ends as any load that fails: what
+ * was on screen stays, and nothing's shown of what came. */
+export const STEADY_TRIES = 3;
+export async function steady<G extends { unsteady?: boolean }>(ask: () => Promise<G>, pause: () => Promise<void>): Promise<G> {
+  for (let i = 0; i < STEADY_TRIES; i++) {
+    if (i) await pause();
+    const g = await ask();
+    if (!g?.unsteady) return g;
+  }
+  throw new Error("the shortcut doesn't stay the same game");
+}
+
+/** The view turns out to be another game's: its data are loaded again, once for each `whose` until something of it is read well. */
+export function strays(again: (id: number) => Promise<unknown>, here: (id: number, whose: string | undefined) => boolean) {
+  const asked = new Map<number, string | undefined>();
+  return {
+    met: (id: number, whose: string | undefined) => {
+      if (!here(id, whose) || (asked.has(id) && asked.get(id) === whose)) return;
+      asked.set(id, whose);
+      void again(id).catch(() => asked.delete(id));
+    },
+    fine: (id: number) => void asked.delete(id),
+  };
+}

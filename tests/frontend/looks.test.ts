@@ -2,7 +2,7 @@
 // the ones that come late, or are of the game the shortcut opened before, show and announce nothing.
 // Run: node --experimental-strip-types tests/frontend/looks.test.ts (CI: frontend job).
 import { readFileSync } from "node:fs";
-import { another, looks, type Answered } from "../../src/looks.ts";
+import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, type Answered } from "../../src/looks.ts";
 
 let passed = 0, failed = 0;
 async function test(name: string, f: () => Promise<void> | void) {
@@ -216,6 +216,61 @@ await test("Content uses it, and nothing else shows or announces those answers",
   eq(i > 0 && src.slice(i, i + 700).includes("{ ...panelToSend.s, whose }") && src.slice(i, i + 700).includes("{ ...panelToSend.obs, whose }"), true, "both say whose");
   eq((src.match(/new CustomEvent\(PANEL_SAVED/g) || []).length, 1);
   eq(/setInfo\(g\);\s*shownWhose\.current = g\.whose;/.test(src), true, "whose is on screen goes with what is");
+});
+
+await test("get_game that won't stay the same game: asked again, a few times and no more; what came of it is never shown", async () => {
+  for (const [bad, asked, ends] of [[0, 1, "B"], [1, 2, "B"], [2, 3, "B"], [9, STEADY_TRIES, "failed"]] as const) {
+    let n = 0, pauses = 0;
+    const got = await steady(async () => (n++ < bad ? { unsteady: true, whose: null } : { whose: "B" }) as { unsteady?: boolean; whose: string | null }, async () => void pauses++)
+      .then((g) => g.whose, () => "failed");
+    eq([got, n, pauses], [ends, asked, asked - 1], `${bad}`);
+  }
+  let n = 0;
+  eq(await steady(async () => { n++; throw new Error("no"); }, async () => {}).catch((e) => e.message), "no");
+  eq(n, 1, "an error of another kind is as ever: not asked again");
+});
+
+await test("what else a view shows says whose it's for, and another's is never given", async () => {
+  const asked: unknown[] = [];
+  const read = readsOf(async (...x) => (asked.push(x), x[1] === "A" ? { done: true, out: null } : { done: false }), "A");
+  eq([await read("get_crashes")(7), asked], [null, [[7, "A", "get_crashes", []]]]);
+  for (const [whose, says] of [["B", { done: false }], [undefined, { done: false }], ["A", null], ["A", {}]] as const) {
+    let e: unknown;
+    await readsOf(async () => says as any, whose)("get_editor")(7, "calidad").catch((x) => (e = x));
+    eq(e instanceof Another, true, `${whose} ${JSON.stringify(says)}`);
+  }
+});
+
+await test("a view that turns out to be another's: loaded again once, not round and round, and only if it's still there", async () => {
+  const again: number[] = [];
+  let here = true, fails = false;
+  const s = strays(async (id) => { again.push(id); if (fails) throw new Error("no"); }, () => here);
+  s.met(7, "A"); s.met(7, "A"); s.met(7, "A");
+  eq(again, [7], "three of its reads, one load");
+  s.met(7, "B");
+  eq(again.length, 2, "another view of the same id");
+  s.fine(7); s.met(7, "B");
+  eq(again.length, 3, "it had been read well since");
+  here = false; s.met(8, "A");
+  eq(again.length, 3, "nobody's looking at it");
+  here = fails = true; s.met(9, "A");
+  await new Promise((r) => setTimeout(r));
+  s.met(9, "A");
+  eq(again.length, 5, "not loaded: the next one tries again");
+});
+
+await test("the panel reads nothing of a game's any other way", () => {
+  const src = (f: string) => readFileSync(new URL(`../../src/${f}`, import.meta.url), "utf8");
+  const main = readFileSync(new URL("../../main.py", import.meta.url), "utf8");
+  const names = [...main.slice(main.indexOf("LOOKS = ("), main.indexOf("class Plugin:")).matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+  eq(names.length, 10);
+  const all = ["index.tsx", "trialui.tsx", "researchui.tsx"].map(src).join("\n");
+  for (const x of [...names, "get_tdp_pending"]) eq(new RegExp(`callable<[^;]*>\\(\\s*"${x}"`).test(all), false, x);
+  for (const x of names) eq(all.includes(`("${x}")`), true, `${x} is read with whose view it's for`);
+  eq(/steady\(\(\) => getGame\(a, f\), \(\) => pause\(1000\)\)/.test(all), true);
+  eq((all.match(/\bgetGame\(/g) || []).length, 1, "and get_game once, there");
+  eq(/if \(stray\) return strayed\.met\(id, whose\);[^]*setPdc\(t\);/.test(all), true, "nothing's put of a view that isn't it");
+  eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(all), true, "nor another's trial");
 });
 
 console.log(`${passed}/${passed + failed} passed`);

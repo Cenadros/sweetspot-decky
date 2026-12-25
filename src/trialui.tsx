@@ -6,12 +6,13 @@ import { callable, toaster } from "@decky/api";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaCheck, FaExclamationTriangle, FaFlask, FaInfoCircle, FaUndo } from "react-icons/fa";
 import { locale, t } from "./i18n";
+import { look } from "./look";
+import { Another, readsOf } from "./looks";
 import * as TR from "./trial";
 
 export type TrialData = { trial: TR.TrialView | null; offer: TR.Offer | null; store_ok: boolean };
 type Answer = { ok: boolean; why?: string | null; trial?: TR.TrialView | null };
 
-const trialGet = callable<[appid: number], TrialData>("trial_get");
 const trialPrepare = callable<[appid: number, scene: string | null, confirmed: boolean, limit_b: number | null], Answer>(
   "trial_prepare",
 );
@@ -72,29 +73,34 @@ function setAck(appid: number, key: string) {
 // controller (its manual way out), and the result screen once seen are the only ones "Entendido" can hide
 const FOLDABLE = new Set(["restore_pending", "restore_on_launch", "ready_2", "done", "cancelled", "expired"]);
 
-/** The game's trial, reloaded while the panel is open (faster while it is being played) and on every notice. */
-export function useTrial(appid: number, active: boolean, running: boolean) {
-  const [d, setD] = useState<{ appid: number; d: TrialData } | null>(null);
+/** The game's trial, reloaded while the panel is open (faster while it is being played) and on every notice.
+ * whose: the game its id stands for (get_game): another one's trial goes with it. onStray: it's another one's by now. */
+export function useTrial(appid: number, active: boolean, running: boolean, whose: string | undefined,
+  onStray: (appid: number, whose: string | undefined) => void) {
+  const [d, setD] = useState<{ appid: number; whose?: string; d: TrialData } | null>(null);
   const [err, setErr] = useState(false);
   const seq = useRef(0);
-  const cur = useRef(appid);
-  cur.current = appid;
+  const cur = useRef({ appid, whose });
+  cur.current = { appid, whose };
   const load = () => {
     const n = ++seq.current;
     const a = appid;
-    trialGet(a)
+    const still = () => n === seq.current && a === cur.current.appid && whose === cur.current.whose;
+    readsOf(look, whose)<TrialData>("trial_get")(a)
       .then((x) => {
         // a late answer (or a modal's reload) for another game never replaces this one's
-        if (n === seq.current && a === cur.current) (setD({ appid: a, d: x }), setErr(false));
+        if (still()) (setD({ appid: a, whose, d: x }), setErr(false));
       })
-      .catch(() => {
-        if (n === seq.current && a === cur.current) setErr(true);
+      .catch((e) => {
+        if (!still()) return;
+        if (e instanceof Another) onStray(a, whose);
+        else setErr(true);
       });
   };
   useEffect(() => {
     setD(null);
     setErr(false);
-  }, [appid]);
+  }, [appid, whose]);
   useEffect(() => {
     if (!active) return;
     load();
@@ -105,9 +111,9 @@ export function useTrial(appid: number, active: boolean, running: boolean) {
       clearInterval(iv);
       listeners.delete(f);
     };
-  }, [appid, active, running]);
+  }, [appid, active, running, whose]);
   const [ackV, setAckV] = useState(0);
-  const data = d?.appid === appid ? d.d : null;
+  const data = d?.appid === appid && d.whose === whose ? d.d : null;
   const tv = data?.trial ?? null;
   const acked = !!tv && FOLDABLE.has(tv.state) && acks()[String(appid)] === ackKey(tv);
   const m = data ? TR.model(tv, data.store_ok === false ? { ok: false, why: "store" } : data.offer, acked, num) : null;

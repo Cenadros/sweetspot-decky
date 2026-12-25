@@ -5,13 +5,14 @@ import { DialogButton, Focusable, ModalRoot, ToggleField, showModal } from "@dec
 import { Fragment, useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import * as RS from "./research";
+import { look } from "./look";
+import { Another, readsOf } from "./looks";
 
 const getSettings = callable<[], RS.Settings>("get_research_settings");
 const getInstall = callable<[], { ludusavi: { present: boolean; entries: number; licence: boolean } }>("get_install_info");
 const setResearch = callable<[enabled: boolean, version: number], { ok: boolean; code?: string; error?: string } & Partial<RS.Settings>>("set_research");
 const closeNotice = callable<[], RS.Settings>("close_research_notice");
 const deleteAll = callable<[], { ok: boolean; code?: string; error?: string; games?: number; failed?: number[] }>("delete_research_results");
-const preview = callable<[appid: number, name: string], RS.Preview>("research_preview");
 const start = callable<[appid: number, name: string, digest: string], { ok: boolean; code?: string; error?: string; keys?: number }>("research_game");
 const cancel = callable<[appid: number], { ok: boolean }>("cancel_research");
 const discard = callable<[appid: number], { ok: boolean; code?: string | null }>("discard_research");
@@ -588,14 +589,16 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
   );
 }
 
-async function openPreview(appid: number, game: string, device: string, reload: () => void) {
-  const p = await preview(appid, game).catch((e) => ({ ok: false, error: String(e) }) as RS.Preview);
+async function openPreview(appid: number, whose: string | undefined, game: string, device: string, reload: () => void) {
+  const p = await readsOf(look, whose)<RS.Preview>("research_preview")(appid, game)
+    .catch((e) => (e instanceof Another ? null : ({ ok: false, error: String(e) }) as RS.Preview));
+  if (!p) return reload(); // what it would send is another game's by now
   showModal(<PreviewModal appid={appid} game={game} device={device} p={p} onStarted={reload} />);
 }
 
 // ----- the game's card on Optimize
-export function ResearchCard({ appid, game, device, research, applied, busyName, reload }: {
-  appid: number; game: string; device: string; research: RS.GameResearch | null | undefined; applied: boolean;
+export function ResearchCard({ appid, whose, game, device, research, applied, busyName, reload }: {
+  appid: number; whose?: string; game: string; device: string; research: RS.GameResearch | null | undefined; applied: boolean;
   busyName: string; reload: () => void;
 }) {
   // Redraws on research changes; the game's data is reloaded once per event by the panel (index.tsx), not here
@@ -605,7 +608,7 @@ export function ResearchCard({ appid, game, device, research, applied, busyName,
   const c = RS.gameCard(research ?? null, outcomes.get(appid) ?? null, now, applied, busyName);
   if (!c) return null;
   const on = async (id: string) => {
-    if (id === "preview") return openPreview(appid, game, device, reload);
+    if (id === "preview") return openPreview(appid, whose, game, device, reload);
     if (id === "table") return document.getElementById("aa-gfx-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (id === "cancel") {
       setBusy(true);
