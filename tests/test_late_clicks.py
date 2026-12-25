@@ -426,6 +426,114 @@ def changed_or_not_known():
     eq(m._why_refused(t.a, both), "unknown")
 
 
+class Native:
+    """SweetSpot's own power limit, with nothing of the console's: `then` is done on the event loop as _native_ok is waited for, the once. What's written to the hardware or asked of Steam is only noted."""
+
+    def __init__(self, a, then=None, backend="helper"):
+        self.a, self.then, self.backend, self.wrote, self.n = a, then, backend, [], 0
+
+    def __enter__(self):
+        P = m.Plugin
+        self.real = {k: P.__dict__[k] for k in ("_native_ok", "_native_write", "_power_off", "_power_backend", "_steam_want")}
+        self.p = P()
+        self.p._sessions = {self.a: {"power_w": 15}}
+
+        def ok(p):
+            self.n += 1
+            if self.then and self.n == 1:
+                asyncio.run_coroutine_threadsafe(self.then(self.p), self.loop).result(30)
+            return True
+        P._native_ok, P._power_backend = ok, lambda p: self.backend
+        P._native_write = lambda p, w, a: self.wrote.append((a, w)) or True
+        P._power_off = lambda p, a: self.wrote.append((a, None))
+        P._steam_want = lambda p, a, **k: self.wrote.append((a, k.get("watts")))
+        return self
+
+    def __exit__(self, *x):
+        for k, v in self.real.items():
+            setattr(m.Plugin, k, v)
+
+    def asks(self, whose, *args):
+        async def go():
+            self.loop = asyncio.get_running_loop()
+            return await self.p.order(self.a, whose, "set_native_tdp", list(args))
+        return B.run(go())
+
+    def left(self):
+        return m._native_get().get(str(self.a)), self.p._sessions[self.a]["power_w"], self.wrote
+
+
+@test
+def a_limit_accepted_for_something_else_by_then():
+    """SweetSpot's own limit waits to know whether it can write it, and the player chooses another priority or FPS target meanwhile: it isn't kept, nor written, nor told as done. With the same ones, or the limit taken away, it is."""
+    async def goal(p):
+        assert await p.set_game_goal(a, "bateria")
+
+    async def fps(p):
+        assert await p.set_fps_target(a, 40)
+
+    async def same(p):
+        assert await p.set_game_goal(a, GOAL) and await p.set_fps_target(a, 60)
+    for backend in ("helper", "steamos-manager"):
+        for then, kept in ((goal, False), (fps, False), (same, True), (None, True)):
+            a = game()
+            B.run(m.Plugin().set_game_goal(a, GOAL))
+            B.run(m.Plugin().set_fps_target(a, 60))
+            at = f"{backend}, {then and then.__name__}"
+            with Native(a, then, backend) as x:
+                was, last = m._native_get().get(str(a)), (m._get_last(a) or {}).get("watts_for")
+                eq(x.asks("", 9, {"goal": GOAL, "target": 60}), {"done": True, "out": kept}, at)
+                eq(x.left(), (9, 9, [(a, 9)]) if kept else (was, 15, []), at)
+                kept or eq((m._get_last(a) or {}).get("watts_for"), last, f"{at}: nor what it was accepted for")
+        # taken away: it's the player's word, whatever they choose next
+        for then in (goal, fps):
+            a = game()
+            with Native(a, None, backend) as x:
+                x.asks("", 9)
+                x.then, x.n, x.wrote[:] = then, 0, []
+                eq([x.asks("", None), x.left()], [{"done": True, "out": True}, (None, None, [(a, None)])], f"{backend}, {then.__name__}")
+
+
+@test
+def a_limit_taken_away_while_another_waits():
+    """The one pressed last is the one that stays: a limit that was still waiting doesn't come back over it."""
+    async def away(p):
+        assert await p.set_native_tdp(a, None)
+
+    async def another(p):
+        assert await p.set_native_tdp(a, 11)
+    for then, want in ((away, None), (another, 11)):
+        a = game()
+        with Native(a, then) as x:
+            eq([x.asks("", 9), x.left()], [{"done": True, "out": False}, (want, want, [(a, want)])], then.__name__)
+    a = game()
+    with Native(a, another) as x:
+        eq([x.asks("", None)["out"], x.left()], [False, (11, 11, [(a, 11)])], "nor is the last one taken away by one from before")
+
+
+@test
+def a_limit_for_a_shortcut_that_changes_while_it_waits():
+    """It opens B by the time it could be written, or it can't be told what it opens: nothing's kept nor written of either, whether it's a limit or none; and it's said why."""
+    f, wait = m.STEAM / "userdata/1/config/shortcuts.vdf", m.SHORTCUTS_WAIT
+    m.SHORTCUTS_WAIT = 0
+    try:
+        for watts in (9, None):
+            for name, out in (("B", NO), ("cut", UNKNOWN), (None, None)):
+                t = on_screen()
+                t.opens("A")
+                t.look()
+
+                async def then(p):
+                    t.opens("B") if name == "B" else f.write_bytes(f.read_bytes()[:40]) if name else None
+                with Native(t.a, then) as x:
+                    m.NATIVE_TDP.write_text(json.dumps({**m._native_get(), str(t.a): 13}))
+                    eq(x.asks(t.view["whose"], watts), out or {"done": True, "out": True}, f"{name}, {watts}")
+                    eq(x.left(), (13, 15, []) if name else (watts, watts, [(t.a, watts)]), f"{name}, {watts}")
+                t.opens("A")
+    finally:
+        m.SHORTCUTS_WAIT = wait
+
+
 def main():
     bad = 0
     for f in TESTS:

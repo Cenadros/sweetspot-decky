@@ -8085,11 +8085,20 @@ class Plugin:
 
     async def set_native_tdp(self, appid: int, watts, asked: dict | None = None) -> bool:
         """Save the game's TDP (None = remove it). Applied now if the game is running; otherwise when it starts. asked: as
-        set_fps_cap."""
+        set_fps_cap: looked at again once it's known that it can be written, right before it's kept."""
         if watts is not None and _moved_on(int(appid), asked):
             return False
+        owner, turns = _standing(appid), self.__dict__.setdefault("_native_turns", {"last": 0, "kept": {}})
+        turns["last"] = mine = turns["last"] + 1
         if not await asyncio.to_thread(self._native_ok):
             return False
+        if int(appid) >= STEAM_SHORTCUT_MIN and _changed_since(appid, owner):
+            if _ORDERED.get() == int(appid):
+                raise _AnothersGame
+            return False
+        if watts is not None and _moved_on(int(appid), asked) or turns["kept"].get(int(appid), 0) > mine:
+            return False  # (or one pressed later, a limit or none, is already kept)
+        turns["kept"][int(appid)] = mine
         d = _native_get()
         self._accept_limit(int(appid), "watts", int(watts) if watts is not None else None, d.get(str(appid)))
         if watts is None:
