@@ -114,6 +114,7 @@ PRESETS_SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "presets_seen"  # wha
 SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
 CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
 LIMITS_TTL_S = 1     # what the system takes as a power limit is read again after this long
+TRIAL_AGAIN_S = 0.2  # before the trial that's judged at a close is read a second time, and the last
 QUEUE_POLL_S = 1     # how often a game with something queued is looked for until the watcher (every 5 s) takes it over
 QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace for Wine to save and exit)
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
@@ -6411,7 +6412,8 @@ class Plugin:
 
     def _trial_judge(self, appid: int, rec: dict, out: dict, tr: dict | None = None) -> dict:
         """Whether a trial session counts: 10 minutes of valid window with its readings, valid for energy, the limit
-        unchanged while measuring; session 2 must also compare with session 1 at a lower limit. tr: the trial, already read."""
+        unchanged while measuring; session 2 must also compare with session 1 at a lower limit. tr: the trial, already read (never here,
+        that's on the event loop); None: it couldn't be, and there's no verdict."""
         if out.get("why"):
             return out
         if (out.get("win_min") or 0) < trial.WINDOW_MIN:
@@ -6420,7 +6422,8 @@ class Plugin:
         if not ok:
             return {**out, "why": why}
         if out["n"] == 2:
-            tr = tr if tr is not None else self._tr().get(appid) or {}
+            if tr is None:
+                raise OSError("the trial couldn't be read")
             sa = tr.get("session_a") or {}
             rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
             ra = next((r for r in reversed(rows) if (r.get("trial") or {}).get("id") == tr.get("id")
@@ -9457,11 +9460,15 @@ class Plugin:
                 decky.logger.error(f"Learning context {appid}: {e}")
         if ses is not None and ses.get("whole0"):
             ses["whole1"] = await asyncio.to_thread(self._whole, appid)
-        if ses is not None and (ses.get("trial") or {}).get("id"):
-            try:  # (never on the event loop: it may be waiting for the console)
-                ses["trial_read"] = await asyncio.to_thread(self._tr().get, appid) or {}
-            except Exception as e:  # noqa: BLE001
-                decky.logger.error(f"Trial at close {appid}: {e}")
+        if ses is not None and (ses.get("trial") or {}).get("n") == 2:  # (what its second session is judged by)
+            for again in (True, False):  # never on the event loop: it may be waiting for the console. Whether it's cancelled meanwhile is looked at after
+                try:
+                    ses["trial_read"] = await asyncio.to_thread(self._tr().get, appid) or {}
+                    break
+                except Exception as e:  # noqa: BLE001
+                    decky.logger.error(f"Trial at close {appid}: {e}")
+                    if again:
+                        await asyncio.sleep(TRIAL_AGAIN_S)
         if await gone():
             return await self._session_lost(appid, who)
         try:
