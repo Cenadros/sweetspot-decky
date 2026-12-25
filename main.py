@@ -7360,7 +7360,8 @@ class Plugin:
             await asyncio.to_thread(_op_set, int(appid), "graphics", "unexpected")
             raise
         code = r.get("code")
-        if not r.get("ok") and (code in OP_ATTENTION or "rolled_back" in r):
+        # ("busy" is said and not kept: the other process may have applied them by now, and what it noted is what stands)
+        if not r.get("ok") and code != "busy" and (code in OP_ATTENTION or "rolled_back" in r):
             await asyncio.to_thread(_op_set, int(appid), "graphics", code or "write_failed")
         return r
 

@@ -295,7 +295,7 @@ def one_that_never_ends_isnt_waited_for_ever():
         for ask in (lambda p: p.apply_graphics(a, GOAL), lambda p: p.restore_last(a), lambda p: p.restore_backup(a, "20000101-000000-00")):
             got = [x for x in impatient(lambda says: says("got", run(ask(m.Plugin())))) if x[0] == "got"][0][1]
             eq([got.get("ok"), got.get("code"), got.get("error")], [False, "busy", m.tr("err.write.busy")])
-        eq(m._op_get(a), {"graphics": "busy"}, "the one just asked for is still to be done")
+            eq(m._op_get(a), {}, "nor is it noted: the other one may have applied them by then")
         on.open()
         eq(A.end(), [["did", "ok"], ["told", "gfx_applied"]])
     finally:
