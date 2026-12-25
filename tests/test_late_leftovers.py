@@ -1122,7 +1122,7 @@ def the_copy_is_of_its_own_file():
             eq([k == was[0] for k in kept], [True] * len(kept), f"{name}, {what}: what the copy holds")
             # by a link its own is still where it was seen to be, and it's copied from there; with its very folder led elsewhere there's no telling: nothing's written
             fine = name == "a link"
-            eq([r["ok"], r.get("code"), len(kept), other.read_bytes()], [fine, None if fine else "backup_failed", int(fine), was[1]], f"{name}, {what}: {r}")
+            eq([r["ok"], r.get("code"), len(kept), other.read_bytes()], [fine, None if fine else "backup_failed" if what == "copy2" else "file_changed", int(fine), was[1]], f"{name}, {what}: {r}")
             if fine:
                 eq(run(p.restore_last(a))["ok"], True, name)
             eq([own.read_bytes(), other.read_bytes()], was, f"{name}, {what}: back")
@@ -1170,7 +1170,7 @@ def an_automatic_way_back_is_to_its_own():
                 fs.commit({p: b"new A\n"}, at, journal, real=lands, finish=False)
                 wrote = True
             except fs.Failed as e:
-                eq([e.code, e.rolled_back], ["backup_failed", True], elsewhere)
+                eq([e.code, e.rolled_back], ["file_changed", True], elsewhere)
                 wrote = False
             eq(wrote, given or elsewhere == "A", f"{elsewhere}, {given}")
             man = json.loads((at / fs.PENDING).read_text())["files"]
@@ -1234,6 +1234,147 @@ def what_its_changed_from_is_what_was_copied():
     finally:
         m._snapshot = real
     eq([r["ok"], own.read_text(), m._stamps(a), list((m.BACKUP_DIR / str(a)).glob("2*"))], [False, now, [], []], str(r))
+
+
+@test
+def whats_queued_isnt_lost_for_a_file_saved_meanwhile():
+    """Left for the close by Optimize, and the file's saved once more (its launcher, Steam's cloud) between its read and its copy: it's worked out again from what's there now. Saved every time, it goes on waiting, with nothing
+    failed nor told, until it can be. A Steam game's and a shortcut's. A copy that can't be made at all is still a failure."""
+    for name, a, leads, own, other in places():
+        for times in (1, 99):
+            p, told, n = m.Plugin(), [], []
+            own.write_text(INI)
+
+            async def notice(appid, what, told=told):
+                told.append(what["kind"])
+            p._notice = notice
+            m._set_last(a, preset=None, gfx_pending=GOAL, gfx_id=f"made{times}")
+            real = m._snapshot
+
+            def later(*x, n=n, times=times, own=own, real=real, **k):
+                n.append(1)
+                if len(n) <= times:
+                    own.write_text(INI + f"Played={len(n)}\n")
+                return real(*x, **k)
+            m._snapshot = later
+            try:
+                run(p._write_queued(a, GOAL))
+            finally:
+                m._snapshot = real
+            last = m._get_last(a)
+            what = f"{name}, {times}: {last}"
+            eq(len(n), 2, what)
+            if times == 99:
+                eq([told, last.get("gfx_pending"), bool(last.get("gfx_waits")), own.read_text(), m._op_get(a).get("graphics"), m._stamps(a)],
+                   [[], GOAL, True, INI + "Played=2\n", None, []], what)
+                run(p._write_queued(a, GOAL))  # (the next look or close)
+                last = m._get_last(a)
+            eq([told, last.get("gfx_pending"), last.get("gfx_waits"), "ShadowQuality=High" in own.read_text(), f"Played={min(times, 2)}\n" in own.read_text()],
+               [["gfx_applied"], None, None, False, True], what)
+            eq(run(p.restore_last(a))["ok"], True, what)
+            eq(own.read_text(), INI + f"Played={min(times, 2)}\n", what)
+            shutil.rmtree(m.BACKUP_DIR / str(a), True)
+        real = m.filesafe.IO.copy2
+        for how, bad, end in (("saved as it's copied", 1, "gfx_applied"), ("a disk that fails once", 1, "gfx_applied"), ("saved each time it's copied", 99, None), ("a disk that fails", 99, "gfx_failed")):
+            own.write_text(INI)
+            m._set_last(a, preset=None, gfx_pending=GOAL, gfx_id=how)
+            n = []
+
+            def fails(src, dst, *x, how=how, bad=bad, n=n, own=own, real=real):
+                n.append(1)
+                if len(n) > bad:
+                    return real(src, dst, *x)
+                if how[0] == "a":
+                    raise OSError(5, "made up")
+                real(src, dst, *x)
+                own.write_text(INI + f"Played=yes{len(n)}\n")
+            m.filesafe.IO.copy2 = staticmethod(fails)
+            told.clear()
+            try:
+                run(p._write_queued(a, GOAL))
+            finally:
+                m.filesafe.IO.copy2 = staticmethod(real)
+            eq([told, m._get_last(a).get("gfx_pending"), len(n)], [[end] if end else [], None if end else GOAL, 2], f"{name}: {how}")
+            eq(m._op_get(a).get("graphics"), "backup_failed" if end == "gfx_failed" else None, f"{name}: {how}")  # (a real failure is told, once)
+            eq("Played=yes" in own.read_text(), how[0] == "s", f"{name}: {how}")
+
+
+@test
+def tried_again_only_for_the_request_that_waits():
+    """The queued write is tried again, and the player cancels it or asks again for the same priority (another request): right after the first refusal, as the second try makes its copy, or right after that's refused too. The old one doesn't
+    write, nor leaves the new one waiting, nor removes it, nor says anything failed."""
+    for code in ("file_changed", "backup_failed"):
+        for when in ("between", "copying", "after"):
+            for new in (False, True):
+                a, _, _, _ = two_known()
+                own, p, told, tries, copies = HOME / f"Juegos/one{a}/settings.ini", m.Plugin(), [], [], []
+                what = f"{code}, {when}, {'asked again' if new else 'cancelled'}"
+
+                async def notice(appid, x, told=told):
+                    told.append(x["kind"])
+                p._notice = notice
+                m._set_last(a, goal=GOAL)
+                eq(run(p.queue_graphics(a, GOAL)), True, what)
+                old, was = m._get_last(a)["gfx_req"], own.read_bytes()
+
+                async def changes(p=p, a=a, new=new):
+                    eq(await p.queue_graphics(a, GOAL if new else None), True)
+                tried, snapshot = p.apply_graphics, m._snapshot
+
+                async def tries_it(*x, tried=tried, tries=tries, when=when, changes=changes, **k):
+                    r = await tried(*x, **k)
+                    tries.append(r.get("code"))
+                    if (when, len(tries)) in (("between", 1), ("after", 2)):
+                        await changes()
+                    return r
+
+                def snaps(*x, copies=copies, when=when, code=code, snapshot=snapshot, changes=changes, **k):
+                    copies.append(1)
+                    if len(copies) == 2 and when == "copying":
+                        run(changes())  # (another thread than the loop's: its own)
+                        return snapshot(*x, **k)
+                    raise m.filesafe.Failed(code, "made up")
+                p.apply_graphics, m._snapshot = tries_it, snaps
+                try:
+                    more = run(p._write_queued(a, GOAL))
+                finally:
+                    m._snapshot = snapshot
+                last = m._get_last(a)
+                eq([len(copies), tries], [1 if when == "between" else 2, {"between": [code], "copying": [code, "superseded"], "after": [code, code]}[when]], what)
+                eq([own.read_bytes(), m._stamps(a), last.get("gfx_waits"), last.get("gfx_pending"), bool(last.get("gfx_req")), last.get("gfx_req") == old],
+                   [was, [], None, GOAL if new else None, new, False], what)
+                eq([told, m._op_get(a).get("graphics")], [[], None], what)
+                if new:
+                    eq(bool(more), True, f"{what}: the new one is still to be written")
+                    p.apply_graphics = tried
+                    run(p._write_queued(a, GOAL))
+                    eq([told, own.read_bytes() != was, m._get_last(a).get("gfx_pending")], [["gfx_applied"], True, None], what)
+
+
+@test
+def one_left_halfway_is_never_tried_again():
+    """A write that failed with some file holding the new contents: once, told, and its copy kept."""
+    a, _, _, _ = two_known()
+    own, p, told, n, real = HOME / f"Juegos/one{a}/settings.ini", m.Plugin(), [], [], m.filesafe.commit
+
+    async def notice(appid, x):
+        told.append(x["kind"])
+    p._notice = notice
+    m._set_last(a, goal=GOAL)
+    run(p.queue_graphics(a, GOAL))
+    was = own.read_text()
+
+    def half(targets, *x, **k):
+        n.append(1)
+        own.write_bytes(targets[next(iter(targets))])
+        raise m.filesafe.Failed("partial", "made up", rolled_back=False)
+    m.filesafe.commit = half
+    try:
+        run(p._write_queued(a, GOAL))
+    finally:
+        m.filesafe.commit = real
+    eq([len(n), told, m._op_get(a).get("graphics"), m._get_last(a).get("gfx_pending")], [1, ["gfx_failed"], "partial", None])
+    eq([(x / "0.bak").read_text() for x in (m.BACKUP_DIR / str(a)).glob("2*")], [was], "the way back")
 
 
 @test

@@ -22,7 +22,8 @@ A path that is itself a link is never replaced: the file it led to when the oper
 noted in the journal, and only that very file is written or put back. A link that leads elsewhere since, or nowhere, is left as
 it is, and so is what it leads to.
 
-Every failure is raised as Failed(code): "same_file", "permission", "no_space", "backup_failed", "write_failed" or "partial" (it
+Every failure is raised as Failed(code): "same_file", "permission", "no_space", "backup_failed", "write_failed", "file_changed" (it isn't
+what the change was worked out from, or what was copied: nothing's written, and it can be tried again) or "partial" (it
 failed and the files couldn't all be put back: the copy stays, so Restore can do it). Pure: paths in, files out.
 """
 import base64
@@ -401,11 +402,13 @@ def backup(bdir: Path, paths, meta: dict, real: dict | None = None, was: dict | 
                 dst = bdir / f"{i}.bak"
                 IO.copy2(src, dst)
                 held = dst.read_bytes()
-                if held != src.read_bytes():
+                if held != (now := src.read_bytes()):
+                    if was is not None and path in was and now != was[path]:
+                        raise Failed("file_changed", "saved again as it was copied")
                     raise OSError(errno.EIO, "the copy differs from the file")
                 entry["backup"] = dst.name
             if was is not None and path in was and held != was[path]:
-                raise Failed("backup_failed", "it isn't what the change was worked out from")
+                raise Failed("file_changed", "it isn't what the change was worked out from")
             man["files"].append(entry)
         tmp = bdir / "manifest.json.tmp"
         IO.write_bytes(tmp, json.dumps(man, indent=2).encode())
@@ -574,7 +577,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     lands = {p: Path(d) for p, d in (real or landings(targets)).items()}
     paths = list(targets)
     if (bad := _not_copied(bdir, lands)) is not None:
-        raise Failed("backup_failed", f"{bad}: the copy isn't of what would be replaced")
+        raise Failed("file_changed", f"{bad}: the copy isn't of what would be replaced")
     noted = {str(p): str(d) for p, d in lands.items()}
     started, state, removing = [], "staging", None
 

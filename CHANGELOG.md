@@ -78,7 +78,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Graphics waiting for a shortcut's game to close aren't lost any more if the drive was full just as the shortcut was
   changed: they're applied once there's room.
 - The copy Restore goes back to is always of the game's own file: if its folder leads somewhere else while the copy's
-  made, nothing is changed.
+  made, nothing is changed. What was left for when the game closes is tried again, and goes on waiting if it must.
 - If a link takes a game's folder to another install, even for a moment, SweetSpot doesn't show, keep or write anything by
   the other one's settings.
 - If a shortcut's launch options change in a way that may open another game, SweetSpot changes nothing, not even your
@@ -219,7 +219,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Los gráficos que esperan a que se cierre el juego de un acceso directo ya no se pierden si el disco estaba lleno justo
   al cambiarlo: se aplican cuando vuelve a haber sitio.
 - La copia a la que vuelve Restaurar es siempre del archivo del propio juego: si su carpeta lleva a otro sitio mientras se
-  hace la copia, no se cambia nada.
+  hace la copia, no se cambia nada. Lo que quedó para cuando se cierre el juego se reintenta y, si hace
+  falta, sigue en espera.
 - Si un enlace lleva la carpeta de un juego a otra instalación, aunque sea un momento, SweetSpot no muestra, guarda ni
   escribe nada según los ajustes de la otra.
 - Si las opciones de lanzamiento de un acceso directo cambian de forma que podrían abrir otro juego, SweetSpot no

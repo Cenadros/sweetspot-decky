@@ -7152,7 +7152,13 @@ class Plugin:
             x = _get_last(appid) or {}
             return bool(x.get("gfx_pending")) and _queue_id(x) != qid
 
+        def still() -> bool:  # (not cancelled, nor asked for again)
+            x = _get_last(appid) or {}
+            return bool(x.get("gfx_pending")) and _queue_id(x) == qid
+
         def waits():
+            if another():
+                return
             self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))  # (there may be no room to note it)
             x = _get_last(appid) or {}
             if x.get("gfx_pending") and not x.get("gfx_waits"):
@@ -7200,6 +7206,14 @@ class Plugin:
                     return
                 if r.get("unsettled"):
                     waits()  # (it couldn't be seen to whose it is: nothing was even tried)
+                    return
+                if r.get("code") in ("file_changed", "backup_failed") and (again or r["code"] == "file_changed" or not still()):
+                    _op_set(appid, "graphics", told)  # nothing failed: it's tried again, it waits, or it's another's turn
+                    if not still():
+                        return another()
+                    if again:
+                        continue  # saved once more, or led elsewhere, right before writing: worked out again from what's there now
+                    waits()
                     return
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("rolled_back") is False or r.get("code") not in BEFORE_WRITING:
                     break
