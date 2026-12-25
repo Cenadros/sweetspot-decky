@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
 from origin_bench import m, saved  # noqa: E402
 from test_origin_real import GOAL, eq, game  # noqa: E402
-from test_tune_hands import Two, options  # noqa: E402
+from test_tune_hands import OTHER, Two, options, other_account  # noqa: E402
 
 TESTS = []
 S1 = "ScalabilityGroups/sg.ShadowQuality"
@@ -77,7 +77,8 @@ ALL = {  # every order there is, with something that would show in B's
     "dismiss_live": [], "save_launch_original": ["-a"], "pop_launch_original": [], "learn_cancel": [], "capture_preset": [GOAL], "learn_start": [], "learn_finish": [], "set_native_tdp": [9, ASKED], "discard_research": [],
     "trial_prepare": [None, True, None], "trial_set_limit": [9], "trial_cancel": [], "trial_retry": [], "trial_keep": [], "apply_graphics": [GOAL, SEEN, ASKED], "restore_last": [], "restore_backup": [lambda t: t.copy_],
     "queue_graphics": [GOAL, SEEN, ASKED], "forget_detection": [], "learn_presets": [], "research_game": ["Made", "x"], "cancel_research": [], "presets_cancel": []}
-NO = {"done": False, "error": m.tr("err.write.unknownGame")}
+NO = {"done": False, "why": "changed", "maybe": False}  # (it's been seen that it opens another one)
+UNKNOWN = {**NO, "why": "unknown"}
 
 
 @test
@@ -156,9 +157,9 @@ def not_known_which_game_it_is():
             t.its = state(t)
             for order in ("set_game_goal", "apply_graphics", "restore_last", "queue_graphics", "trial_prepare"):
                 (out,), other = pressed(t, ordered(order, *ALL[order]))
-                eq([out["done"], bool(out["error"]), other], [False, True, []], f"{name}: {order}")
+                eq([out, other], [UNKNOWN, []], f"{name}: {order}")
             for order in ("set_game_goal", "restore_last", "forget_detection"):
-                eq(pressed(t, ordered(order, *ALL[order], whose=lambda t: "")), ([NO], []), f"{name}: {order}, with nobody's view")
+                eq(pressed(t, ordered(order, *ALL[order], whose=lambda t: "")), ([UNKNOWN], []), f"{name}: {order}, with nobody's view")
             if name == "other options":
                 eq(pressed(t, ordered("forget_detection"))[0][0]["done"], True)
     finally:
@@ -374,6 +375,55 @@ def a_failure_to_queue_isnt_the_others():
         m._load_profile = real
     t.look()
     eq([k for k, v in state(t).items() if v != t.its[k]], [])
+
+
+@test
+def changed_or_not_known():
+    """"It opens another game now" is said only of what's been seen: a view whose game gave way to another one. A view nobody knows of, two accounts that disagree, or the player starting over with the same program, aren't that."""
+    t = on_screen()
+    t.look()
+    a, b = t.view["whose"], t.look()["whose"]
+    eq([m._why_refused(t.a, x) for x in (a, "0" * 16, "", None)], ["changed", "unknown", "unknown", "unknown"])
+    # what it opens is a link that leads nowhere for now (a card taken out): it isn't known what's behind
+    away = t.second.with_name("away")
+    t.second.rename(away)
+    t.second.symlink_to(t.second.with_name("not there.exe"))
+    eq([m._unknown_owner(t.a), m._why_refused(t.a, a)], [True, "unknown"])
+    t.second.unlink()
+    away.rename(t.second)
+    eq(m._why_refused(t.a, a), "changed")
+    t.to("A")
+    eq([m._why_refused(t.a, b), pressed(t, ordered("set_game_goal", "bateria", whose=lambda t: b))[0]], ["changed", [NO]], "B's view, once it's A's again")
+    # one that began and stopped halfway may have left something; one that says it was put back, or never began, not
+    for out, maybe in (({"ok": False, "code": "outside", "rolled_back": True}, False), ({"ok": False, "code": "unexpected"}, True)):
+        t.to("A")
+        real = m.Plugin.apply_graphics
+
+        async def stops(self, appid, *x, out=out):
+            t.opens("B")
+            self._settle_install(appid)
+            return out
+        m.Plugin.apply_graphics = stops
+        try:
+            eq(B.run(m.Plugin().order(t.a, a, "apply_graphics", [GOAL])), {**NO, "maybe": maybe})
+        finally:
+            m.Plugin.apply_graphics = real
+    t.to("A")
+    # the same program with other options, that the player started over with, and as it was again: it may well be the same game
+    whole = (m.STEAM / "userdata/1/config/shortcuts.vdf").read_bytes()
+    options(t, "-something new")
+    B.run(m.Plugin().forget_detection(t.a))
+    other = t.look()["whose"]
+    (m.STEAM / "userdata/1/config/shortcuts.vdf").write_bytes(whole)
+    back = t.look()["whose"]
+    assert other not in (a, back)
+    eq([m._why_refused(t.a, x) for x in (other, b)], ["unknown", "changed"])
+    # two accounts that disagreed, and don't any more: nobody knew which one it was
+    other_account(t)
+    both = t.look()["whose"]
+    OTHER.unlink()
+    assert t.look()["whose"] != both
+    eq(m._why_refused(t.a, both), "unknown")
 
 
 def main():

@@ -4,7 +4,10 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { applyFpsCap } from "../../src/fpscap.ts";
 import * as O from "../../src/optimize.ts";
-import { ordersOn, orElse, Refused, type Answer } from "../../src/orders.ts";
+import { lowerTo } from "../../src/lower.ts";
+import { en } from "../../src/i18n/en.ts";
+import { es } from "../../src/i18n/es.ts";
+import { ordersOn, orElse, Refused, saidOf, type Answer, type Stopped } from "../../src/orders.ts";
 
 let passed = 0, failed = 0;
 async function test(name: string, f: () => Promise<void> | void) {
@@ -27,7 +30,7 @@ function backend(now: string, nth = Infinity, then = "B", answers: Record<string
   const call = async (_id: number, whose: string | null, name: string, _args: unknown[]): Promise<Answer> => {
     asked.push([name, whose]);
     if (asked.length >= nth) now = then;
-    if (whose !== now) return { done: false, error: then === "?" ? "it can't be told" : null };
+    if (whose !== now) return { done: false, why: then === "?" ? "unknown" : "changed", maybe: false };
     did.push(`${now} ${name}`);
     return { done: true, out: name in answers ? answers[name] : name === "apply_graphics" ? { ok: true } : true };
   };
@@ -41,11 +44,11 @@ await test("each order says whose the view was, and gives what it answers", asyn
 });
 
 await test("another game's by now: refused, and nothing else of that press is even asked", async () => {
-  for (const [whose, then, said] of [["A", "B", ""], [undefined, "B", ""], ["A", "?", "it can't be told"]] as const) {
+  for (const [whose, then, said] of [["A", "B", "changed"], [undefined, "B", "changed"], ["A", "?", "unknown"]] as const) {
     const b = backend("A", 1, then), o = ordersOn(b.call, whose);
     let e: unknown;
     await o("restore_last")(7).catch((x) => (e = x));
-    eq([e instanceof Refused, o.refused(), (e as Error).message], [true, said, said]);
+    eq([e instanceof Refused, o.refused()], [true, { why: said, kept: [], maybe: false }]);
     await o("set_fps_cap")(7, null).catch((x) => (e = x));
     eq([e instanceof Refused, b.asked.length, b.did], [true, 1, []], "one asked, none done");
   }
@@ -105,7 +108,8 @@ await test("Optimize with the change before each of its steps: nothing's done in
       eq(b.asked.length, n, `none asked after it, ${n}`);
       const is = (part: string) => rs.find((r) => r.part === part)!.state;
       eq([is("graphics") === (running ? "pending" : "applied"), is("power") === "applied", is("fps_limit") === "applied"], [n > 2, n > 5, n > 6], `said, ${n}`);
-      eq(o.refused(), "", `${n}`);
+      const gfx = running ? "queued" : "graphics", kept = ["goal", gfx, gfx, gfx, "power", "fps_limit"].slice(0, n - 1);
+      eq(o.refused(), { why: "changed", kept: [...new Set(kept)], maybe: false }, `${n}`);
     }
 });
 
@@ -131,8 +135,90 @@ await test("the answer that comes late, with B's view on screen by then: it was 
   const said = orElse(o<boolean | "changed">("set_game_goal")(7, "calidad"), "changed");
   const b = ordersOn(async (_i, whose) => (asked.push(whose), { done: true, out: true }), "B"); // (a press on the new view: its own)
   eq([await b("set_game_goal")(7, "bateria"), b.refused()], [true, null]);
-  let_go({ done: false, error: null });
-  eq([await said, o.refused(), b.refused(), asked], ["changed", "", null, ["A", "B"]]);
+  let_go({ done: false, why: "changed" });
+  eq([await said, o.refused(), b.refused(), asked], ["changed", { why: "changed", kept: [], maybe: false }, null, ["A", "B"]]);
+});
+
+/** As src/refused.ts, that needs the interface's language */
+const text = (words: Record<string, string>, s: Stopped) => saidOf(s).map((x) => {
+  if (!words[x.key]) throw new Error(`no text for ${x.key}`);
+  const w = (x.parts ?? []).map((p) => { if (!words[`refused.part.${p}`]) throw new Error(`no text for ${p}`); return words[`refused.part.${p}`]; });
+  return words[x.key].replace("{parts}", w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} ${words["caps.and"]} ${w[w.length - 1]}`);
+}).join(" ");
+
+await test("what's said: whether it's known to be another game, and what had been kept; never that nothing changed", () => {
+  const none = { kept: [], maybe: false };
+  eq(text(es, { why: "changed", ...none }), "Este acceso directo ahora abre otro juego. Se detuvo la operación.");
+  eq(text(es, { why: "unknown", ...none }), "No se pudo confirmar qué juego abre este acceso directo. Se detuvo la operación.");
+  eq(text(en, { why: "changed", ...none }), "This shortcut opens another game now. The operation was stopped.");
+  eq(text(en, { why: "unknown", ...none }), "It couldn't be confirmed which game this shortcut opens. The operation was stopped.");
+  eq(text(es, { why: "changed", kept: ["goal", "target"], maybe: false }), "Este acceso directo ahora abre otro juego. Se detuvo la operación. Ya se había guardado en el juego anterior: prioridad y FPS objetivo.");
+  eq(text(es, { why: "unknown", kept: [], maybe: true }), "No se pudo confirmar qué juego abre este acceso directo. Se detuvo la operación. Revisa los ajustes del juego anterior.");
+  eq(text(en, { why: "changed", kept: ["goal"], maybe: true }), "This shortcut opens another game now. The operation was stopped. Already saved in the previous game: priority. Check the previous game's settings.");
+  for (const p of ["goal", "target", "graphics", "queued", "power", "waiting", "fps_limit", "edits"]) for (const w of [es, en]) text(w, { why: "changed", kept: [p], maybe: false });
+  const said = Object.entries({ ...es }).concat(Object.entries({ ...en })).filter(([k]) => /^refused\.(changed|unknown|kept|review)$/.test(k)).map(([, v]) => v).join(" ");
+  eq(/no modific|nada|nothing|isn't changed|not changed/i.test(said), false);
+});
+
+await test("Lower to N FPS, with the change before each of its steps: what's said is what had been kept by then", async () => {
+  const steps = ["set_game_goal", "set_fps_target", "asked_stands", "set_tdp_pending", "set_fps_cap"];
+  const lower = async (b: ReturnType<typeof backend>) => {
+    const o = ordersOn(b.call, "A");
+    const rs = await lowerTo(o, 7, "calidad", 40, async () => {
+      if ((await orElse(o<boolean>("asked_stands")(7), false)) !== true) return { part: "power", state: "failed" };
+      const ok = await orElse<any>(o("set_tdp_pending")(7, "k", 9, 40), "changed");
+      return ok === "changed" ? { part: "power", state: "failed", reason: "proposal_changed" } : { part: "power", state: "pending" };
+    }, () => applyFpsCap({ setFpsCap: (i, f) => o<boolean>("set_fps_cap")(i, f), readConfig: async () => ({ applied: true, current: 40 }), sleep: async () => {} }, 7, 40, false));
+    return { rs, o };
+  };
+  const all = await lower(backend("A", Infinity, "B", { set_tdp_pending: { 7: { watts: 9 } } }));
+  eq([all.rs!.map((r) => r.state), all.o.refused()], [["pending"], null]);
+  for (const then of ["B", "?"] as const)
+    for (let n = 1; n <= steps.length; n++) {
+      const b = backend("A", n, then, { set_tdp_pending: { 7: { watts: 9 } } }), { rs, o } = await lower(b);
+      const kept = ["goal", "target", "target", "waiting"].slice(0, n - 1).filter((x, i, a) => a.indexOf(x) === i);
+      eq([b.did, b.asked.length], [steps.slice(0, n - 1).map((x) => `A ${x}`), n], `${then} ${n}`);
+      eq(o.refused(), { why: then === "B" ? "changed" : "unknown", kept, maybe: false }, `${then} ${n}`);
+      eq(rs === null, n <= 2, "the limits don't go without the target");
+      const said = text(es, o.refused()!);
+      eq([said.includes("Ya se había guardado"), said.includes("prioridad"), said.includes("FPS objetivo"), said.includes("límite de potencia")], [n > 1, n > 1, n > 2, n > 4], said);
+    }
+  // a step that isn't kept for another reason: it's not a refusal, and the limits are left alone
+  const b = backend("A", Infinity, "B", { set_fps_target: false }), r = await lower(b);
+  eq([r.rs, r.o.refused(), b.did.length], [null, null, 2]);
+});
+
+await test("when it can't be told whether a step was kept, it's said to look", async () => {
+  const one = async (first: () => Promise<Answer>, name = "set_fps_target") => {
+    let n = 0;
+    const o = ordersOn(async () => (n++ ? { done: false, why: "changed" } : first()), "A");
+    await o(name)(7).catch(() => {});
+    await o("set_fps_cap")(7).catch(() => {});
+    return o.refused();
+  };
+  const see = (kept: string[], maybe: boolean) => ({ why: "changed", kept, maybe });
+  eq(await one(async () => { throw new Error("no answer"); }), see([], true), "its answer was lost");
+  eq(await one(async () => ({ done: true, out: undefined })), see([], true), "or says nothing");
+  eq(await one(async () => ({ done: true, out: "unknown" }), "set_tdp_pending"), see([], true));
+  eq(await one(async () => ({ done: true, out: false })), see([], false), "it said no");
+  eq(await one(async () => ({ done: true, out: false }), "set_native_tdp"), see([], true), "not put now, but it may be kept for the next launch");
+  eq([await one(async () => ({ done: true, out: true }), "tdp_pending_done"), await one(async () => ({ done: true, out: false }), "tdp_pending_done")], [see([], true), see([], false)], "what waited isn't there any more");
+  eq([await one(async () => ({ done: true, out: true }), "queue_graphics")], [see([], true)], "(with nothing to queue: taken back)");
+  eq(await one(async () => ({ done: true, out: { ok: false, code: "x", rolled_back: true } }), "apply_graphics"), see([], false), "put back");
+  eq(await one(async () => ({ done: true, out: { ok: false, code: "x" } }), "apply_graphics"), see([], true));
+  eq(await one(async () => { throw new Error("no answer"); }, "asked_stands"), see([], false), "it only asked");
+  const half = ordersOn(async () => ({ done: false, why: "changed", maybe: true }), "A");
+  await half("restore_last")(7).catch(() => {});
+  eq(half.refused(), see([], true), "the backend says it had begun");
+  // one still on its way, given up on
+  const o = ordersOn((_i, _w, name) => (name === "set_tdp_pending" ? new Promise(() => {}) : Promise.resolve({ done: false, why: "changed" } as Answer)), "A");
+  void o("set_tdp_pending")(7);
+  await o("set_fps_cap")(7).catch(() => {});
+  eq(o.refused(), see([], true));
+  const p = ordersOn(async () => ({ done: false, why: "unknown" }), "A");
+  p.perhaps();
+  await p("panel_left")(7).catch(() => {});
+  eq(p.refused(), { why: "unknown", kept: [], maybe: true }, "Power Control's");
 });
 
 await test("the panel gives no order any other way, and each says the view it's given on; in a dialog, the one it was opened on", () => {
@@ -161,6 +247,7 @@ await test("the panel gives no order any other way, and each says the view it's 
     const before = index.slice(Math.max(0, m.index! - 700), m.index!);
     eq(/if \(!\(await stands\(\)\)\) return;\s*$|"save_launch_original"[^]*=== null\) return;\s*$|if \(orig === null\) return;\s*$/.test(before), true, index.slice(m.index!, m.index! + 60));
   }
+  eq(/doFpsCap\(null, o\)[^]{0,120}?if \(o\.refused\(\) !== null\) return sayRefused\(o\);[^]{0,80}?toaster\.toast/.test(index), true, "a restore stopped before its FPS limit says it was");
   eq(/setBattery\(null\)/.test(index.slice(index.indexOf("const forgetGame = "), index.indexOf("const reloadPdc = "))), true, "nor the other one's battery");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(trial) && /whose === cur\.current\.whose/.test(trial), true, "nor its trial, on screen or come late");
 });

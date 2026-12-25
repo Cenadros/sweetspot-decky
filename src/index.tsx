@@ -56,6 +56,8 @@ import { loadGame, perGame } from "./loads";
 import { look } from "./look";
 import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./looks";
 import { order } from "./order";
+import { refusedText } from "./refused";
+import { lowerTo } from "./lower";
 import { ordersOn, orElse, Refused, type Orders } from "./orders";
 import { steamGameId } from "./gameid";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
@@ -303,7 +305,7 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const onScreen: { appid: number | null; whose?: string; preset: string; fps: number | null; draft: boolean } = { appid: null, preset: "", fps: null, draft: false };
 /** An order wasn't for the game the shortcut opens now, or that isn't known: said as what it is, and never as done. */
 const sayRefused = (o: Orders) =>
-  void toaster.toast({ title: "SweetSpot", body: o.refused() || t("common.error") });
+  void toaster.toast({ title: "SweetSpot", body: refusedText(o.refused() ?? { why: "unknown", kept: [], maybe: true }) });
 const oneAtATime = O.once(); // Optimize, Restore and "Lower to N FPS" of a game, never two at once
 
 // ------------------------------------------------------------ Steam (internal)
@@ -740,7 +742,7 @@ function Content() {
         power: powerOrder(power),
         fps: capOk ? recFps : null,
       });
-      if (o.refused() !== null && !rs.some((x) => x.state === "applied" || x.state === "pending")) sayRefused(o);
+      if (o.refused() !== null) sayRefused(o); // (with what had been kept by then)
       else sayResult(rs, appName(appid));
     } catch (e) {
       console.error("SweetSpot optimize", e);
@@ -793,20 +795,18 @@ function Content() {
     setBusy(true);
     try {
       // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
-      if (!(await o<boolean>("set_game_goal")(appid, preset).catch(() => false)) || !(await o<boolean>("set_fps_target")(appid, fps).catch(() => false))) {
-        if (o.refused() !== null) sayRefused(o);
-        else toaster.toast({ title: "SweetSpot", body: t("common.error") });
-        return; // the limits go with the target: without it, they stay as they were
-      }
-      const rs: O.Result[] = [];
       const asked: O.Asked = { goal: preset, target: fps };
       // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
       const on = () => onScreen.appid !== appid || (onScreen.whose === info.whose && onScreen.preset === preset && fpsSeq.current === seq);
-      if (pdc?.own && pdc.auto && !power.known) rs.push({ part: "power", state: "failed", reason: "no_answer" }); // whose it is isn't known
-      else if (pdc?.own && pdc.auto) rs.push(await O.savePower(powerDeps(o, power.mine ? asked : { ...asked, over: liveLimit(pdc) }, on, power.mine), appid, pdc.watts, fps));
-      if (capOk) {
-        const cap = await doFpsCap(fps, o, asked, autoTarget(rs[0], fps)).catch((): FpsOutcome => "failed");
-        if (cap === "failed") rs.push({ part: "fps_limit", state: "failed", reason: "rejected" });
+      const rs = await lowerTo(o, appid, preset, fps,
+        !(pdc?.own && pdc.auto) ? null
+          : !power.known ? async () => ({ part: "power", state: "failed", reason: "no_answer" }) // whose it is isn't known
+          : () => O.savePower(powerDeps(o, power.mine ? asked : { ...asked, over: liveLimit(pdc) }, on, power.mine), appid, pdc.watts, fps),
+        capOk ? (pw) => doFpsCap(fps, o, asked, autoTarget(pw, fps)) : null);
+      if (!rs) {
+        if (o.refused() !== null) sayRefused(o);
+        else toaster.toast({ title: "SweetSpot", body: t("common.error") });
+        return; // the limits go with the target: without it, they stay as they were
       }
       const bad = rs.filter((x) => x.state === "failed");
       if (o.refused() !== null) sayRefused(o);
@@ -822,6 +822,7 @@ function Content() {
     const r = await what.catch((e) => ({ ok: false, error: String(e) }));
     if (o.refused() !== null) return sayRefused(o); // another game's by now: nothing was put back
     const left = r.ok && capOk && (await doFpsCap(null, o).catch((): FpsOutcome => "failed")) === "failed";
+    if (o.refused() !== null) return sayRefused(o); // since then: with what was put back
     toaster.toast({
       title: "SweetSpot",
       body: r.ok ? [t("toast.gfx.restored"), left ? t("caps.line.notApplied", { parts: partList(["fps_limit"]) }) : ""].filter(Boolean).join(". ")
@@ -2861,7 +2862,10 @@ const pushPendingTdp = O.oneMore((appid: number) => pushTdp(appid));
 /** A write of Power Control's limit for a game (src/power.ts, claim). mine: it will be SweetSpot's; not an Auto-TDP of the player's
  * that they asked to move. o: the orders of the press it's for; without them, it's what waited for the game to open. */
 const panelWrite = (id: number, key: string, w: number, fps: number | null, live: () => boolean, mine = true, o?: Orders) => {
-  const write = (accepted = () => {}) => (fps ? pdcWriteAuto(key, fps, w, live, accepted) : pdcWriteTdp(key, w, live, accepted));
+  const write = (accepted = () => {}) => {
+    o?.perhaps(); // Power Control's to say from here
+    return fps ? pdcWriteAuto(key, fps, w, live, accepted) : pdcWriteTdp(key, w, live, accepted);
+  };
   if (!mine) return { write: () => write(), seen: async () => false, end: async () => {} };
   const intent = o ? o<boolean>("panel_intent") : panelIntent, left = o ? o<boolean>("panel_left") : panelLeft;
   const kept = (p: Promise<boolean>) => O.within(p, false).catch(() => false);

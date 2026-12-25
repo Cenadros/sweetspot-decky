@@ -10,6 +10,7 @@ import { look } from "./look";
 import { Another, readsOf } from "./looks";
 import * as TR from "./trial";
 import { order } from "./order";
+import { refusedText } from "./refused";
 import { ordersOn } from "./orders";
 
 export type TrialData = { trial: TR.TrialView | null; offer: TR.Offer | null; store_ok: boolean };
@@ -129,7 +130,7 @@ async function act(whose: string | undefined, name: string, appid: number, args:
   const o = ordersOn(order, whose);
   const r = await o<Answer>(name)(appid, ...args).catch(() => ({ ok: false, why: null }) as Answer);
   const no = o.refused(); // another game's by now, or not known: never said as done
-  if (no !== null) toaster.toast({ title: "SweetSpot", body: no || t("common.error") });
+  if (no !== null) toaster.toast({ title: "SweetSpot", body: refusedText(no) });
   else if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.why ? t("tr.prep.err" as any, { why: why(r.why) }) : t("tr.err" as any) });
   else if (okText) toaster.toast({ title: "SweetSpot", body: okText });
   reload();

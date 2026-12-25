@@ -8,6 +8,7 @@ import * as RS from "./research";
 import { look } from "./look";
 import { Another, readsOf } from "./looks";
 import { order } from "./order";
+import { refusedText } from "./refused";
 import { ordersOn } from "./orders";
 
 const getSettings = callable<[], RS.Settings>("get_research_settings");
@@ -24,7 +25,7 @@ async function ask<T extends { ok: boolean }>(whose: string | undefined, name: s
   const o = ordersOn(order, whose);
   const r = await o<T>(name)(appid, ...args).catch((e) => ({ ok: false, error: String(e) }) as any);
   const no = o.refused();
-  return (no === null ? r : { ok: false, code: "outside", error: no || t("common.error") }) as T & { code?: string | null; error?: string };
+  return (no === null ? r : { ok: false, code: "outside", error: refusedText(no) }) as T & { code?: string | null; error?: string };
 }
 
 // ----- the last outcome of each game's research (the backend's "research" event), shown on its card
@@ -546,7 +547,7 @@ export function PreviewModal({ appid, whose, game, device, p, closeModal, onStar
     } else if (RS.startError(r.code ?? undefined) === "changed") {
       outcomes.set(appid, { ok: false, code: "changed" });
     } else {
-      toast(t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
+      toast(r.code === "outside" ? r.error ?? "" : t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
     }
     changed(appid, { mutated: true });
     onStarted?.();
@@ -631,7 +632,7 @@ export function ResearchCard({ appid, whose, game, device, research, applied, bu
         <ConfirmDelete title={t("rs.discard.title" as any)} body={t("rs.discard.body" as any, { game })}
           onOK={async () => {
             const r = await ask<{ ok: boolean }>(whose, "discard_research", appid);
-            toast(r.ok ? t("rs.toast.discarded" as any) : t("rs.toast.failed" as any, { error: (r as any).error || r.code || "" }));
+            toast(r.ok ? t("rs.toast.discarded" as any) : r.code === "outside" ? r.error ?? "" : t("rs.toast.failed" as any, { error: (r as any).error || r.code || "" }));
             if (r.ok) outcomes.delete(appid);
             changed(null, { mutated: true });
             reload();

@@ -805,6 +805,7 @@ def _whose(appid: int) -> str:
 
 
 _HANDS: dict = {}  # how many times each shortcut's data has changed hands since the plugin started
+_LEFT: dict = {}  # {shortcut: {_whose of what's given way to another one since the plugin started: its _game_of}}
 READ_TRIES = 3
 
 
@@ -961,6 +962,7 @@ def _change_hands(appid: int, fresh: bool = False):
     values, history and AI proposals. Finished on the next call if cut short.
     fresh: the player asked to start over with the options it has now."""
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
+        left, was = _whose(appid), _game_of(_owner(appid))
         try:
             _hand_over(appid, fresh)
         except BaseException:
@@ -969,6 +971,7 @@ def _change_hands(appid: int, fresh: bool = False):
                 _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1  # cut short, but not before touching what it has
             raise
         _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1
+        _LEFT.setdefault(int(appid), {})[left] = was
 
 
 def _hand_over(appid: int, fresh: bool):
@@ -3659,6 +3662,27 @@ def _ordered_for(appid: int):
     """Inside an order: raises if its game isn't the one that what's kept under this id belongs to by now."""
     if _ORDERED.get() == int(appid) and _MEANT_FOR.get() != _standing(appid):
         raise _AnothersGame
+
+
+def _game_of(who: dict | None) -> tuple | None:
+    """The program, and what its options are known to say of the game; None: it isn't known. (Other options may be the same game's.)"""
+    return (who["real"], who.get("picks") or "") if who and who.get("real") and not who.get("conflict") else None
+
+
+def _why_refused(appid: int, whose: str | None) -> str:
+    """Why an order given on the view of `whose` isn't followed: "changed", the shortcut opens another game now, and that's been seen; or
+    "unknown", for anything short of it."""
+    try:
+        now, was = _who(appid), _owner(appid)
+        if not whose or not now or now.get("conflict") or _unknown_owner(appid):
+            return "unknown"
+        if whose == _whose(appid):  # its data couldn't be put away yet
+            theirs = _game_of(was) if _other_program(appid) else None
+        else:
+            theirs = _LEFT.get(int(appid), {}).get(whose)
+        return "changed" if theirs and theirs != _game_of(now) else "unknown"
+    except OSError:
+        return "unknown"
 
 
 def _on_its_own():
@@ -6854,38 +6878,41 @@ class Plugin:
     async def order(self, appid: int, whose: str | None, name: str, args: list | None = None) -> dict:
         """What the player asks for on a game's view (a Steam game's is always its own: just done). whose: which game that was (get_game's, as the view was drawn: in a dialog, as it was
         opened). A shortcut that opens another one by now, doesn't say whose it was, or that isn't known to open the same: nothing's
-        done. → {"done": True, "out": what it answers} or {"done": False, "error": why, if there's something to say}."""
+        done. → {"done": True, "out": what it answers} or {"done": False, "why": _why_refused's, "maybe": it had begun, and may have left
+        something in the game it was for}. The panel says it (src/orders.ts)."""
         appid, how = int(appid), ORDERS.get(name)
         if not how:
-            return {"done": False, "error": tr("err.write.unexpected")}
+            return {"done": False, "why": "unknown", "maybe": False}
         if appid < STEAM_SHORTCUT_MIN:
             return {"done": True, "out": await getattr(self, name)(appid, *(args or []))}
 
-        def refused():
+        def no(maybe=False):
+            return {"done": False, "why": _why_refused(appid, whose), "maybe": maybe}
+
+        def refused() -> bool:
             if whose != _whose(appid) or _not_its_own(appid) or _owner(appid).get("moving"):  # (or its data couldn't be put away)
-                return {"done": False, "error": tr("err.write.unknownGame")}
-            # (searching again is the player's word on which game it is)
-            no = _not_its_turn(appid) if name != "forget_detection" else None
-            return {"done": False, "error": no["error"]} if no else None
-        if (no := refused()):
-            return no
+                return True
+            return name != "forget_detection" and bool(_not_its_turn(appid))  # (searching again is the player's word on which game it is)
+        if refused():
+            return no()
         lock = self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()) if how == "held" else contextlib.nullcontext()
         async with lock:
             if how == "held":
                 self._settle_install(appid)
-                if (no := refused()):  # its turn took a while
-                    return no
+                if refused():  # its turn took a while
+                    return no()
             owner = _standing(appid)
             tokens = [(_MEANT_FOR, _MEANT_FOR.set(owner)), (_ORDERED, _ORDERED.set(appid)), (_IN_OPERATION, _IN_OPERATION.set(how != "own"))]
             try:
                 out = await getattr(self, name)(appid, *(args or []))
-            except _AnothersGame:
-                return {"done": False, "error": tr("err.write.unknownGame")}
+            except _AnothersGame:  # (before it wrote anything)
+                return no()
             finally:
                 for var, token in reversed(tokens):
                     var.reset(token)
         if owner != _standing(appid) and isinstance(out, dict) and not out.get("ok"):
-            return {"done": False, "error": tr("err.write.unknownGame")}  # it stopped by itself, for that
+            # it stopped by itself, for that
+            return no(name in ("apply_graphics", "restore_last", "restore_backup") and not out.get("rolled_back"))
         return {"done": True, "out": out}
 
     async def _follow_queue(self, appid: int):
