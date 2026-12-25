@@ -428,6 +428,18 @@ def _stamp(f: Path) -> tuple:
     return str(f), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+def written(steam) -> tuple:
+    """What changes whenever Steam writes any account's shortcuts.vdf, whatever it says: put as it was, it still has been written."""
+    files, sure = _shortcut_files(steam)
+    out = [sure]
+    for f in files:
+        try:
+            out.append(_stamp(f))
+        except OSError:
+            out.append(str(f))
+    return tuple(out)
+
+
 def _shortcut_files(steam) -> tuple:
     """([every account's shortcuts.vdf], whether all could be looked for)."""
     base, out, sure = Path(steam) / "userdata", [], True

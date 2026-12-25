@@ -258,7 +258,7 @@ class InTheFile(M.Through):
         super().__enter__()
         inner, me = m._update_tune, self
 
-        def update(a, goal, fn, fps=None, ctx=None):
+        def update(a, goal, fn, fps=None, ctx=None, **k):
             g = m.optimal.GOAL_OF_PRESET.get(goal, goal)
             way = m._tune_key(g, int(fps or m._game_fps(a, g)), ctx or m._tune_ctx(a, g))
             name, d = (str(a), who(a, way)["game"], way), m._load_tune()
@@ -268,7 +268,7 @@ class InTheFile(M.Through):
                 m.TUNE_FILE.write_text(json.dumps(d))
             else:
                 me.mine.pop(name, None)
-            out = inner(a, goal, fn, fps, ctx)
+            out = inner(a, goal, fn, fps, ctx, **k)
             d = m._load_tune()
             if way in d.get(str(a), {}):
                 d[str(a)][way] = noted.together(d[str(a)][way], me.mine.get(name))

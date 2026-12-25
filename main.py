@@ -797,6 +797,29 @@ def _standing(appid: int) -> str:
     return _tenant(who) if who.get("real") or who.get("conflict") else ""
 
 
+def _whose(appid: int) -> str:
+    """_standing for the panel: it's handed out with a game's data and comes back with what was worked out from them. It says nothing of
+    the program, only whether it's still the same one ("" for a Steam game: always)."""
+    who = _standing(appid)
+    return hashlib.sha256(who.encode("utf-8", "surrogateescape")).hexdigest()[:16] if who else ""
+
+
+_HANDS: dict = {}  # how many times each shortcut's data has changed hands since the plugin started
+READ_TRIES = 3
+
+
+def _held(appid: int) -> tuple | None:
+    """What stays the same while a shortcut goes on being the same game's, and doesn't come back to what it was if it's another's for a
+    while (A → B → A): taken before and after reading in several steps, it says whether all of it was read of one. None: a Steam game."""
+    return (_HANDS.get(int(appid), 0), _standing(appid), installs.written(STEAM)) if int(appid) >= STEAM_SHORTCUT_MIN else None
+
+
+def _of_another(appid: int, told: dict | None) -> bool:
+    """What the panel says was worked out from another game's data: the shortcut changed hands since it was given them, or it doesn't say
+    whose they were."""
+    return int(appid) >= STEAM_SHORTCUT_MIN and (told or {}).get("whose") != _whose(appid)
+
+
 def _changed_since(appid: int, owner: str | None = None) -> dict | None:
     """_not_its_turn, asked again after waiting for something: the shortcut may have become another game's meanwhile,
     and with owner (_standing, from before the wait) its data may already have changed hands."""
@@ -878,6 +901,21 @@ def _other_program(appid: int) -> bool:
     return False
 
 
+def _not_its_own(appid: int) -> bool:
+    """What's under the shortcut's id isn't, whole, of the game it opens now, and that couldn't be seen to (no room, a file that can't be
+    read). A change of hands noted with nothing moved yet, and the shortcut back at the game it had, leaves everything where it was."""
+    try:
+        if not _other_program(appid):
+            return False
+    except OSError:  # what's remembered of it couldn't be written: the same one all the same, or one never noted
+        was, now = _owner(appid), _who(appid)
+        same = now and (_tenant(now) == _tenant(was) or (now.get("picks") == was.get("picks") and was.get("stat") and _program_stat(now.get("real") or "") == was["stat"]))
+        return bool(was.get("real") and not same)
+    was, now = _owner(appid), _who(appid)
+    moving = was.get("moving")
+    return not (moving and not moving.get("in") and now and _tenant(now) == _tenant(was) and not custody.begun(_box(appid, _tenant(was))))
+
+
 def _claims(appid: int, note: dict, certain: bool = False) -> dict:
     """{file: its fingerprint now} of the settings files the program that is leaving is known to use: those its copies
     name and the one last detected for it, by looking, at close or in Learn. certain: only those that hold what
@@ -923,36 +961,48 @@ def _change_hands(appid: int, fresh: bool = False):
     values, history and AI proposals. Finished on the next call if cut short.
     fresh: the player asked to start over with the options it has now."""
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
-        now, note = _who(appid), _owner(appid)
-        dirs, shared = _stores()
-        copies = BACKUP_DIR / str(appid)
-        moving = note.get("moving")
-        if not moving:
-            moving = {"from": _tenant(note), "to": now if fresh else _box_like(appid, now), "in": False}
-            box = _box(appid, moving["from"])
-            custody.write(box / "claims.json", _claims(appid, note, fresh))
-            custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict", "game")})
-            _install_note(appid, moving=moving)
-        if not moving["in"]:
-            decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
-            if (last := _get_last(appid) or {}).get("gfx_pending"):  # goes on when its game is back
-                _write_atomic(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
-            custody.put_away(appid, _box(appid, moving["from"]), dirs, shared, copies)
-            moving = {**moving, "in": True}
-            _install_note(appid, moving=moving)
-        box = _box(appid, _tenant(moving["to"]))
-        custody.bring_back(appid, box, dirs, shared, copies)
         try:
-            game = json.loads((box / "who.json").read_text()).get("game")
-        except (OSError, ValueError, AttributeError):
-            game = moving.get("game")
-        if game and moving.get("game") != game:  # noted before the box forgets it, in case this is cut short
-            moving = {**moving, "game": game}
-            _install_note(appid, moving=moving)
-        for f in ("claims.json", "who.json"):
-            (box / f).unlink(missing_ok=True)  # its own again
-        _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None, game=game,
-                      roots=None)
+            _hand_over(appid, fresh)
+        except BaseException:
+            was = _owner(appid)
+            if (was.get("moving") or {}).get("in") or custody.begun(_box(appid, _tenant(was))):
+                _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1  # cut short, but not before touching what it has
+            raise
+        _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1
+
+
+def _hand_over(appid: int, fresh: bool):
+    """_change_hands, with its locks taken."""
+    now, note = _who(appid), _owner(appid)
+    dirs, shared = _stores()
+    copies = BACKUP_DIR / str(appid)
+    moving = note.get("moving")
+    if not moving:
+        moving = {"from": _tenant(note), "to": now if fresh else _box_like(appid, now), "in": False}
+        box = _box(appid, moving["from"])
+        custody.write(box / "claims.json", _claims(appid, note, fresh))
+        custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict", "game")})
+        _install_note(appid, moving=moving)
+    if not moving["in"]:
+        decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
+        if (last := _get_last(appid) or {}).get("gfx_pending"):  # goes on when its game is back
+            _write_atomic(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
+        custody.put_away(appid, _box(appid, moving["from"]), dirs, shared, copies)
+        moving = {**moving, "in": True}
+        _install_note(appid, moving=moving)
+    box = _box(appid, _tenant(moving["to"]))
+    custody.bring_back(appid, box, dirs, shared, copies)
+    try:
+        game = json.loads((box / "who.json").read_text()).get("game")
+    except (OSError, ValueError, AttributeError):
+        game = moving.get("game")
+    if game and moving.get("game") != game:  # noted before the box forgets it, in case this is cut short
+        moving = {**moving, "game": game}
+        _install_note(appid, moving=moving)
+    for f in ("claims.json", "who.json"):
+        (box / f).unlink(missing_ok=True)  # its own again
+    _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None, game=game,
+                  roots=None)
 
 
 # ---- where a file really is: checked before every write
@@ -3400,6 +3450,14 @@ def _prune_backups(appid: int, protect: str | None = None):
         shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
 
 
+def _prune_of(appid: int, owner: str):
+    """The same from a thread: the copies are still those of owner's (_standing) up to the last one deleted. Two games may have one of the
+    same name."""
+    with _INSTALLS_LOCK:
+        if owner == _standing(appid):
+            _prune_backups(appid)
+
+
 def _copy_ok(appid: int, stamp: str) -> bool:
     """A copy can be put back: it lists files, its saved files are there and the game's folders still exist."""
     files = _manifest(appid, stamp).get("files") or []
@@ -3589,12 +3647,7 @@ def _settled(fn):
 
     @functools.wraps(fn)
     async def wrapper(self, appid, *a, **k):
-        try:
-            if not _IN_OPERATION.get() and int(appid) >= STEAM_SHORTCUT_MIN and _other_program(appid):
-                async with self.__dict__.setdefault("_file_locks", {}).setdefault(int(appid), asyncio.Lock()):
-                    self._settle_install(appid)
-        except Exception as e:  # noqa: BLE001  (what writes the game's files checks again, and stops)
-            decky.logger.error(f"What belongs to {appid}'s program: {e}")
+        await self._settle_first(appid)
         return await fn(self, appid, *a, **k)
     return wrapper
 
@@ -3806,10 +3859,16 @@ def _load_tune() -> dict:
     return d
 
 
-def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
+def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None):
     """fn(the entry of the goal at its FPS) (of a screen, resolution and charger too: ctx) changes it in place, under a
-    lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now."""
-    with _TUNE_LOCK:
+    lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now.
+    owner: whose what's kept under this id was (_standing) before whatever fn goes by was read. A shortcut may have become another
+    game's since, or not be known to be the same: then fn isn't even asked, nothing is written, and it's None.
+    _INSTALLS_LOCK first, as _change_hands takes them: from that look to the write it can't change hands."""
+    with _INSTALLS_LOCK, _TUNE_LOCK:
+        if owner is not None and _changed_since(appid, owner):
+            decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
+            return None
         try:
             _to_change(TUNE_FILE)
         except OSError as e:
@@ -4909,21 +4968,21 @@ _PROBES: dict = {}
 
 def _probe(appid: int, name: str, profile: dict, fn):
     """A slow fact about the game's settings, reused while nothing it depends on changed: the profile's capture and
-    presets, the number of closes without a file, and at most PROBE_TTL_S. The panel, the game list, the library label
+    presets, the number of closes without a file, whose a shortcut's data are (_held), and at most PROBE_TTL_S. The panel, the game list, the library label
     and the launch notice then see the same facts, without the list searching every game each time."""
     spec = (profile or {}).get("capture")
     try:
         there = _expand(spec["file"], appid).exists() if spec else None
     except Exception:
         there = None
-    key = (_closes(appid), there, json.dumps([spec, sorted((profile or {}).get("presets") or {})],
+    key = (_held(appid), _closes(appid), there, json.dumps([spec, sorted((profile or {}).get("presets") or {})],
                                              sort_keys=True, default=str))
     now = time.monotonic()
     hit = _PROBES.get((appid, name))
     if hit and hit[0] == key and now - hit[1] < PROBE_TTL_S:
         return hit[2]
     v = fn()
-    _PROBES[(appid, name)] = (key, now, v)
+    _PROBES[(appid, name)] = (key, now, v)  # (under whose it was as it began: another game's by now, it isn't used)
     return v
 
 
@@ -5627,6 +5686,10 @@ class _TrialPort:
         return max(lo, rng[0]), rng[1], _tdp_step()
 
 
+# What a view shows of its game besides get_game's (Plugin.look)
+LOOKS = ("get_sessions", "energy_evidence", "get_battery", "get_crashes", "get_optimal", "get_editor", "presets_status", "trial_get", "research_preview", "tdp_pending_shown")
+
+
 class Plugin:
     _tdp_base = None  # TDP from before our own TDP changed it
     _base_held = False  # it couldn't be put back yet (outside what the system takes)
@@ -5838,9 +5901,57 @@ class Plugin:
 
 
     async def get_game(self, appid: int, fresh: bool = False) -> dict:
-        """Profile + ProtonDB data + backup status. fresh: look again at everything (no reused looks)."""
+        """Profile + ProtonDB data + backup status, all of the game that `whose` says. fresh: look again at everything (no reused looks).
+        A shortcut that won't stay the same one while it's read: {"unsteady": True, "error"} and nothing else; the panel asks again (src/looks.ts)."""
         if fresh:
             _probes_drop(int(appid))
+        got = await self._read_of_one(appid, lambda: self._read_game(appid))
+        if not got:
+            return {"appid": appid, "whose": None, "unsteady": True, "error": tr("err.write.unknownGame")}
+        last = _get_last(appid) or {}
+        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid) \
+                and not (int(appid) >= STEAM_SHORTCUT_MIN and _owner(appid).get("moving")):  # (a change under way can't be ended: it would fail, and be lost)
+            asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
+        return got[0]
+
+    async def _settle_first(self, appid: int):
+        """What's kept under a shortcut's id belongs to the program it opens now, unless it can't be seen to."""
+        try:
+            if not _IN_OPERATION.get() and int(appid) >= STEAM_SHORTCUT_MIN and _other_program(appid):
+                async with self.__dict__.setdefault("_file_locks", {}).setdefault(int(appid), asyncio.Lock()):
+                    self._settle_install(appid)
+        except Exception as e:  # noqa: BLE001  (what writes the game's files checks again, and stops)
+            decky.logger.error(f"What belongs to {appid}'s program: {e}")
+
+    async def _read_of_one(self, appid: int, read) -> tuple | None:
+        """(what `read` gives,), when all of it was of one game: a shortcut may be another's between any two of its steps, and the first
+        one's again by the end. Else it's read again from the start, READ_TRIES times at most; None: it wouldn't stay. No lock is held as
+        it's read, so that nothing waits for it, nor it for a write under way but to be told whose the data are."""
+        for i in range(READ_TRIES):
+            if i:
+                await self._settle_first(appid)
+            was = _held(appid)
+            out = await read()
+            if was is None or (was == _held(appid) and not _not_its_own(appid)):
+                return (out,)
+        decky.logger.info(f"{appid} doesn't stay the same game while it's read: nothing is told of it")
+        return None
+
+    async def look(self, appid: int, whose: str | None, name: str, args: list | None = None) -> dict:
+        """What a view shows besides get_game's (LOOKS), for the game it's of. → {"done": True, "out"}, or {"done": False}: the shortcut is
+        another one's by now, or the view doesn't say whose it is."""
+        if name not in LOOKS:
+            return {"done": False}
+
+        async def read():
+            if _of_another(appid, {"whose": whose}):
+                return None
+            return (await getattr(self, name)(appid, *(args or [])),)
+        got = await self._read_of_one(appid, read)
+        return {"done": True, "out": got[0][0]} if got and got[0] else {"done": False}
+
+    async def _read_game(self, appid: int) -> dict:
+        whose, owner = _whose(appid), _standing(appid)
         try:
             await asyncio.to_thread(_drop_wrong_file, appid)
         except Exception as e:
@@ -5852,21 +5963,18 @@ class Plugin:
                     profile = _load_profile(appid)
             except Exception as e:
                 decky.logger.error(f"Detection {appid}: {e}")
-        if int(appid) >= STEAM_SHORTCUT_MIN and (cap := (profile or {}).get("capture")):
+        if int(appid) >= STEAM_SHORTCUT_MIN and (cap := (profile or {}).get("capture")) and owner == _standing(appid) and not _not_its_own(appid):
             try:
                 _install_note(appid, file=str(_expand(cap["file"], appid)))
             except OSError as e:
                 decky.logger.error(f"The settings file of {appid} couldn't be noted: {e}")
-        last = _get_last(appid) or {}
-        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid):
-            asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
         protondb = None
         if appid < 2**31:  # Steam games only
             try:
                 protondb = await asyncio.to_thread(_http_json, PROTONDB_SUMMARY.format(appid=appid))
             except Exception as e:  # no network or no reports
                 decky.logger.info(f"ProtonDB {appid}: {e}")
-        await asyncio.to_thread(_prune_backups, appid)  # copies left from before the limit existed
+        await asyncio.to_thread(_prune_of, appid, owner)  # copies left from before the limit existed
         backups = await asyncio.to_thread(_backup_list, appid)
         can_apply = await asyncio.to_thread(lambda: bool(profile and any(
             _writable(appid, profile, profile.get("presets", {}).get(p) or {}) for p in PRESETS)))
@@ -5878,6 +5986,7 @@ class Plugin:
         ai_keys = _ai_keys(stored) if used else {}
         return {
             "appid": appid,
+            "whose": whose,
             "profile": profile,
             "protondb": protondb,
             "backups": backups,
@@ -5943,8 +6052,16 @@ class Plugin:
     async def game_state(self, appid: int, obs: dict) -> dict | None:
         """The panel's observations, which only it can see (Panel de Control's power limit: who owns it, whether it
         matches the recommendation), in; the game's state, decided here, out. The game list, the library label and the
-        launch notice use the same answer with the last observations."""
+        launch notice use the same answer with the last observations. It says whose it is ("whose": None, it changed as it was looked at, and nothing else is said)."""
         appid = int(appid)
+
+        async def looked():
+            whose, was = _whose(appid), _held(appid)
+            ev = await self._eval_safe(appid)
+            return ({**ev, "whose": whose} if was == _held(appid) and not _not_its_own(appid) else {"whose": None}) if ev else None
+        if _of_another(appid, obs):
+            return await looked()  # what it saw was with another game: nothing's kept of it
+        owner = _standing(appid)
         keep = {}
         pw = (obs or {}).get("power")
         if isinstance(pw, dict) and "backend" in pw:
@@ -5961,14 +6078,16 @@ class Plugin:
         if kp.get("backend") == "panel" and kp.get("current") is not None:
             # Panel de Control's limit (and Auto-TDP) as the panel sees it while the game runs
             self._note_ctx(appid, panel=[kp.get("current"), kp.get("auto")])
-        ev = await self._eval_safe(appid)
+        ev = await looked()
+        if owner != _standing(appid):  # it was another game's when that was looked at: it says nothing of this one
+            return await looked()
         goal = (ev or {}).get("goal")
         gt = _tune_get(appid, goal) if goal in PRESETS else {}
         if ev and gt.get("new") and ev["config"].get("graphics", {}).get("matches") and \
                 (not gt.get("watts") or ev["config"].get("power", {}).get("matches")):
             # the improvement was applied: the file and the power limit hold the learned values
-            _update_tune(appid, goal, lambda gt: gt.pop("new", None))
-            ev = await self._eval_safe(appid)
+            _update_tune(appid, goal, lambda gt: gt.pop("new", None), owner=owner)
+            ev = await looked()
         return ev
 
     async def energy_evidence(self, appid: int, goal: str | None = None, fps: int | None = None) -> dict:
@@ -6530,13 +6649,16 @@ class Plugin:
     async def set_panel_state(self, appid: int, state: dict) -> bool:
         """The state the panel computed (optimized or not, for which goal): the library label, the game list and
         the launch notice say the same as the panel."""
+        if _of_another(appid, state):
+            return False  # it was worked out from another game's data: nothing's kept, and the panel looks again
         keep = {k: state.get(k) for k in ("state", "goal", "fps", "auto", "todo", "known", "total")}
+        owner = _standing(appid)
         gt = _tune_get(appid, keep["goal"])
         if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
                 _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
                 (not gt.get("watts") or _steam_or_saved(appid, self._power_backend()) == gt["watts"]):
             # the improvement was applied: the file and the power limit hold the learned values
-            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None))
+            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None), owner=owner)
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -7230,6 +7352,10 @@ class Plugin:
             return out
         except Exception:
             return {}
+
+    async def tdp_pending_shown(self, appid: int) -> dict | None:
+        """This game's in get_tdp_pending."""
+        return (await self.get_tdp_pending()).get(str(appid))
 
     async def set_tdp_pending(self, appid: int, key: str | None = None, watts: int | None = None,
                               fps: int | None = None, asked: dict | None = None):
@@ -8306,18 +8432,22 @@ class Plugin:
         return {"opt": goal, "target": target, "limit": limit, "build": _buildid(appid)}
 
     @staticmethod
-    def _reconsider(appid: int, rec: dict):
+    def _reconsider(appid: int, rec: dict, owner: str | None = None):
+        """owner: whose the session is (_standing, from before it was looked at). None: whose it is now."""
+        owner = _standing(appid) if owner is None else owner
+
         def mirrors(key):
             rows = _optimal_table(appid, rec["goal"], False).get("rows") or []
             return next((r.get("also") or [] for r in rows if r["key"] == key), [])
         where = evidence.context(rec)
         if where and _tune_get(appid, rec["goal"], rec["target"], where).get("new") and \
-                _update_tune(appid, rec["goal"], lambda gt: _withdraw_spend(gt, rec, mirrors), rec["target"], where):
+                _update_tune(appid, rec["goal"], lambda gt: _withdraw_spend(gt, rec, mirrors), rec["target"], where, owner=owner):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
-    async def _learn_from(self, appid: int, rec: dict, gone=None, said: dict | None = None):
+    async def _learn_from(self, appid: int, rec: dict, gone=None, said: dict | None = None, owner: str | None = None):
         """A session played optimized: two in a row that agree change the goal's recommendation one step
-        (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it. said: a dict to be told in what was decided and what with (_tell)."""
+        (advisor/learn.py). Nothing is applied: the panel shows the change and the player applies it. said: a dict to be told in what was decided and what with (_tell). owner: whose the session is, as in _reconsider."""
+        owner = _standing(appid) if owner is None else owner
         goal = optimal.GOAL_OF_PRESET.get(rec["opt"], rec["opt"])
         where = evidence.context(rec)
         if where is None:
@@ -8325,7 +8455,7 @@ class Plugin:
         if _tune_get(appid, goal, rec.get("target"), where).get("new"):
             # played with the improvement in place, and the session is evidence: it's no longer new
             await asyncio.to_thread(_update_tune, appid, goal, lambda g: (g.pop("unspent", None), g.pop("new", None)),
-                                    rec.get("target"), where)
+                                    rec.get("target"), where, owner=owner)
         dev = device.detect()
         lo, hi = dev["tdp_range"]
         if not dev["known"]:  # the model's range is made up: the system's own word, or no step in the watts
@@ -8507,7 +8637,7 @@ class Plugin:
 
         if gone and await gone():
             return
-        change = _update_tune(appid, goal, step, rec.get("target"), where)  # (no await since: it can't change hands between)
+        change = _update_tune(appid, goal, step, rec.get("target"), where, owner=owner)
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
         if change:
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
@@ -9129,12 +9259,12 @@ class Plugin:
             decky.logger.error(f"Trial at close {appid}: {e}")
         if rec and rec.get("goal") in optimal.GOALS and rec.get("target"):
             try:
-                await asyncio.to_thread(self._reconsider, appid, rec)
+                await asyncio.to_thread(self._reconsider, appid, rec, owner)
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Reconsidering what was learned {appid}: {e}")
         if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
             try:
-                await self._learn_from(appid, rec, gone)
+                await self._learn_from(appid, rec, gone, owner=owner)
             except Exception as e:
                 decky.logger.error(f"Learning from the session {appid}: {e}")
         if await gone():

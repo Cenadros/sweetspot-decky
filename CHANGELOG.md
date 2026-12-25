@@ -71,7 +71,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Games you added to Steam yourself are recognised by the program they open and their settings file, not by their ID or
   name: a built-in profile keeps working if the shortcut changes, and a different game with the same name never gets it.
 - If you make a shortcut open another game, the copies, settings and sessions of the one before are put aside and never
-  applied to the new one. They come back if the shortcut opens the first game again.
+  applied to the new one. They come back if the shortcut opens the first game again. If you change it just as a session
+  is being learned from, what it taught isn't written in the new game either. The panel never mixes the two either: if it
+  changes while it's being read, it's read again.
 - If a shortcut's launch options change in a way that may open another game, SweetSpot changes nothing until you put
   them back or press "Search now" in the game's file details, which starts over with the current ones.
 - SweetSpot leaves alone saved games, files reached through links that lead outside the game's folders, and folders
@@ -203,7 +205,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Los juegos que añadiste tú a Steam se reconocen por el programa que abren y su archivo de ajustes, no por su ID ni su
   nombre: un perfil incluido sigue sirviendo si cambia el acceso directo, y otro juego que se llame igual nunca lo recibe.
 - Si haces que un acceso directo abra otro juego, las copias, ajustes y partidas del anterior se guardan aparte y nunca
-  se aplican al nuevo. Vuelven si el acceso directo abre otra vez el primero.
+  se aplican al nuevo. Vuelven si el acceso directo abre otra vez el primero. Si lo cambias justo mientras se aprende
+  de una partida, lo aprendido tampoco se escribe en el juego nuevo. El panel tampoco mezcla los dos: si cambia mientras
+  se lee, se lee otra vez.
 - Si las opciones de lanzamiento de un acceso directo cambian de forma que podrían abrir otro juego, SweetSpot no
   modifica nada hasta que las devuelvas o pulses «Buscar ahora» en los detalles de su archivo, que empieza de nuevo con las actuales.
 - SweetSpot no toca partidas guardadas, archivos a los que se llega por enlaces que salen de las carpetas del juego, ni

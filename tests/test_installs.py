@@ -1036,7 +1036,7 @@ def whatever_is_kept_makes_it_ask():
             "Learn": lambda: run(p.learn_start(a)),
             **{f.name: (lambda f=f: put(f, json.dumps({str(a): {"x": 1}}))) for f in (m.TUNE_FILE, m.LAB_FILE, m.CRASHES, m.POWER_LOG)},
             **{d.name: (lambda d=d: put(d / f"{a}.json", "{}")) for d in (m.SEEN_DIR, m.PRESETS_SEEN_DIR, m.OVERRIDES_DIR)}}
-    for name, keep in {**kept, "nothing": lambda: (run(p.game_state(a, {})), run(p.set_panel_state(a, {"state": "x"})))}.items():
+    for name, keep in {**kept, "nothing": lambda: (lambda w: (run(p.game_state(a, w)), run(p.set_panel_state(a, {"state": "x", **w})) or 1 / 0))({"whose": run(p.get_game(a))["whose"]})}.items():
         a += 1
         user(a).mkdir(parents=True)
         shortcuts([(a, "Atajo", exe, "-p alfa")])

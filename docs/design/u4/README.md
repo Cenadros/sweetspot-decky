@@ -167,6 +167,20 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   program's: not detected, offered to a profile or written for the new one until something rewrites it. The same holds
   on the way back.
 - Kept with the shortcut whatever it opens: its original launch options.
+- What's learned late isn't written in another game's entry. What a session or the panel says is worked out by steps, some in other threads, and the shortcut may change hands between any two of them.
+  Every change of `tune.json` (`_update_tune`) is given whose data it was (`_standing`) before what it goes by was read, and asks again with `_INSTALLS_LOCK` and its own lock taken, in the order a
+  change of hands takes them, right up to the write. Another game's by then, or not known to be the same one (a file cut half way, options nobody knows): nothing's asked, written nor told.
+  If the first game is back by then, it's its session and its entry, and it's written there (`tests/test_tune_hands.py`).
+  - What the panel works out (`set_panel_state`, `game_state`'s observations) was read before it gets here, so it says whose it was: `get_game` gives `whose`, that tells one game from another and nothing of the
+    program, and it comes back with it. Of another game, or with a shortcut that doesn't say, nothing's kept.
+    `game_state` says whose its answer is too: the panel (`src/looks.ts`) shows and announces only the answers to its newest look, of the game whose data are on screen, and if it's another's it loads them again, once.
+    With another game's data under the same id, what was chosen, shown or half saved goes, as with another id.
+  - What's read for the panel in several steps (`get_game`, and what else a view shows, `Plugin.look` with `LOOKS`) is all of one game. `_held` is taken before and after: how many times the data have changed hands, whose they are and
+    when Steam last wrote its file; so B in the middle is seen though it's A again at the end. If it isn't the same, everything is read again, `READ_TRIES` times at most, and then nothing of anybody's is told
+    (`unsteady`; the panel asks again, `STEADY_TRIES` times, and keeps what it had, or says it with a way to try again). The same when what's
+    under the id can't be put away (`_not_its_own`), unless nothing's been moved and it opens the one it had. Slow facts kept for a while (`_probe`) are kept with whose they were. No lock is held meanwhile. `look` is told whose the view is: another's by then, it gets nothing and its data are loaded again.
+  - `_update_tune` looks at whose it is once, without waiting: if Steam is writing its file at that very moment, that session's improvement stays as new, or its offer isn't taken back, until the next one that says the same.
+  - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none where something is written; what's read for the panel does tell them.
 
 ### A format this version doesn't know (R)
 
