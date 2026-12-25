@@ -549,7 +549,7 @@ class Real:
         m = self.m
         key = lambda goal, fps, ctx: json.dumps([goal, fps, ctx])  # noqa: E731
 
-        def update(appid, goal, fn, fps=None, ctx=None):
+        def update(appid, goal, fn, fps=None, ctx=None, owner=None):
             gt = self.kept.setdefault(key(goal, fps, ctx), {})
             out = fn(gt)
             for k in ("check", "checked", "raised", "lowered", "spent", "floor", "cpu_limited", "no_raise", "note"):

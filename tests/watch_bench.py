@@ -162,11 +162,11 @@ class Watch:
                 watch.look(p, a, m._sessions_all()[str(a)][-1])  # (the row as it's kept: with its identity and its whole print)
             return rec
 
-        async def learn(p, a, rec, gone=None, said=None):  # (said: whoever else asks what was decided, DECISION.md)
+        async def learn(p, a, rec, gone=None, said=None, **k):  # (said: whoever else asks what was decided, DECISION.md)
             try:
                 goal, where = m._rec_goal(rec), m.evidence.context(rec)
                 before, was = json.loads(json.dumps(m._tune_get(a, goal, rec.get("target"), where))), would(a)
-                await watch.learn(p, a, rec, gone, said)
+                await watch.learn(p, a, rec, gone, said, **k)
                 if watch.said and watch.on:
                     after, last = m._tune_get(a, goal, rec.get("target"), where), watch.said[-1]
                     last["real"] = decided(before, after, last["game"])

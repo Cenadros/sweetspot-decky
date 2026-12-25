@@ -54,6 +54,7 @@ import * as M from "./measure";
 import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, researchEvent } from "./researchui";
 import { reloadOn } from "./research";
 import { loadGame, perGame } from "./loads";
+import { another, looks } from "./looks";
 import { steamGameId } from "./gameid";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
@@ -132,6 +133,7 @@ const steamTdp = (dev: Device | null) => dev?.tdp_backend === "steam";
 
 interface GameInfo {
   appid: number;
+  whose?: string; // which game a shortcut opened when these data were read: sent back with what's worked out from them
   eval?: Eval | null; // what SweetSpot can do here and the game's state, decided by the backend
   goal?: string;
   gfx_pending?: string | null;
@@ -172,12 +174,12 @@ const setBackendLang = callable<[lang: string], string>("set_lang");
 // FPS limit (gamescope): the backend sets it when the game opens and removes it when it closes
 const setFpsCap = callable<[appid: number, fps: number | null, asked?: O.Asked | null], boolean>("set_fps_cap");
 type PanelState = { state: "optimized" | "improve" | "not_optimized" | "learning" | "to_learn"; goal: string; fps?: number | null; auto?: boolean; todo: number; known: number; total: number };
-const setPanelState = callable<[appid: number, state: PanelState], boolean>("set_panel_state");
+const setPanelState = callable<[appid: number, state: PanelState & { whose?: string }], boolean>("set_panel_state"); // false: it was of the game the shortcut opened before
 // What only the panel can see (Panel de Control's power limit) in; the game's state, decided by the backend, out
 // Values, never conclusions: the backend compares them and stamps them with the goal and FPS target they belong to
 type Obs = { power?: { backend: string | null; writable?: boolean; owner?: string | null;
   current?: number | null; own?: boolean; auto?: boolean; fps?: number | null; suggest?: number | null } };
-const gameStateCall = callable<[appid: number, obs: Obs], Eval | null>("game_state");
+const gameStateCall = callable<[appid: number, obs: Obs & { whose?: string }], Eval | null>("game_state");
 // What the panel applied itself (power and FPS limits): a failure stays shown until that part is applied
 const recordApply = callable<[appid: number, results: Record<string, { ok: boolean; reason?: string }>], boolean>("record_apply");
 const setGameGoal = callable<[appid: number, goal: string], boolean>("set_game_goal");
@@ -448,7 +450,9 @@ function Content() {
   const [nUnknown, setNUnknown] = useState(0);
   // The panel's state, sent to the backend for the library label, the game list and the launch notice
   const panelSent = useRef("");
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; s: PanelState; obs: Obs; epoch: number } | null>(null);
+  const sendLook = useRef(looks()).current;
+  const shownWhose = useRef<string | undefined>(undefined); // whose data are on screen
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number } | null>(null);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   useEffect(() => {
     if (!panelToSend) return;
@@ -456,12 +460,15 @@ function Content() {
     if (k === panelSent.current) return;
     panelSent.current = k;
     const id = panelToSend.appid;
-    Promise.all([setPanelState(id, panelToSend.s), gameStateCall(id, panelToSend.obs)])
-      .then(([, e]) => {
-        if (e && currentAppId() === id) setEv(e);
-        window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: id }));
-      })
-      .catch(() => {});
+    const whose = panelToSend.whose;
+    // (an answer that comes late, or that's of the game the shortcut opened before, shows and announces nothing: looks.ts)
+    void sendLook({ appid: id, whose }, () => setPanelState(id, { ...panelToSend.s, whose }), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
+      current: currentAppId,
+      shown: () => shownWhose.current,
+      ev: setEv,
+      saved: (a) => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: a })),
+      again: (a) => reload(a),
+    });
   }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
@@ -493,14 +500,29 @@ function Content() {
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
-  useEffect(() => {
+  const dropFpsDraft = () => {
     clearTimeout(fpsTimer.current); // another game: a draft of the previous one is dropped
     fpsSeq.current++;
     setFpsDraft(undefined);
-  }, [appid]);
+  };
+  useEffect(dropFpsDraft, [appid]);
+  // Another game, by its id or because the shortcut opens another one: what was chosen and shown belonged to the previous one
+  const forgetGame = () => {
+    setNUnknown(0);
+    setTdpDraft(null);
+    setUserPicked(false); // the profile choice belonged to the previous game
+    // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
+    setPdc(null);
+    setPdcLoaded(null);
+    setPdcPending(null);
+    setMeasured(null);
+    setSes(null);
+    setCrashes(null);
+  };
 
   const reloadPdc = async (id: number) => {
     setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
+    const whose = shownWhose.current;
     const [t, pend, toks] = await Promise.all([pdcTdp(id), getTdpPending().catch(() => ({})), pdcLaunchTokens(id)]);
     const [m, b, se, cr] = await Promise.all([
       t ? pdcMeasured(id, t.min) : Promise.resolve(null),
@@ -508,7 +530,7 @@ function Content() {
       getSessions(id).catch(() => null),
       getCrashes(id).catch(() => null),
     ]);
-    if (currentAppId() !== id) return; // arrived late: you are already on another game
+    if (currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: you are already on another game
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending((pend as any)?.[String(id)] ?? null);
@@ -527,11 +549,17 @@ function Content() {
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
       ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved));
   const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
+    const other = another(shownWhose.current, g.whose); // the same id, and another game since
+    if (other) {
+      forgetGame();
+      dropFpsDraft();
+    }
     setDynamic(g.i18n);
     setInfo(g);
+    shownWhose.current = g.whose;
     setEv(g.eval ?? null);
     panelSent.current = ""; // the backend looks again with the panel's next observation
-    if (!userPicked || fresh) {
+    if (!userPicked || fresh || other) {
       // The game's priority (remembered; the first time from the situation). An old "Performance" is Battery now.
       const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : g.goal === "rendimiento" ? "bateria" : "equilibrado") as PresetKey;
       setPresetIdx(PRESETS.indexOf(gk));
@@ -577,16 +605,8 @@ function Content() {
     if (!id) return;
     if (id !== appid) {
       setInfo(null);
-      setNUnknown(0);
-      setTdpDraft(null);
-      setUserPicked(false); // the profile choice belonged to the previous game
-      // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
-      setPdc(null);
-      setPdcLoaded(null);
-      setPdcPending(null);
-      setMeasured(null);
-      setSes(null);
-      setCrashes(null);
+      shownWhose.current = undefined;
+      forgetGame();
     }
     reload(id, id !== appid);
     // Listen live to Steam changes (Proton and launch options), wherever they come from
@@ -1070,8 +1090,8 @@ function Content() {
   // sent again when the backend's epoch moves: what the panel saw before is old (the power limit may have changed)
   const epoch = ev?.obs_epoch ?? 0;
   if (pdcLoaded === appid && !(info.gfx_pending && !info.running) &&
-      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, s: panelState, obs, epoch })))
-    setTimeout(() => setPanelToSend({ appid, s: panelState, obs, epoch }), 0);
+      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch })))
+    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch }), 0);
 
   return (
     <div className="aa-root">
@@ -1285,7 +1305,7 @@ function Content() {
             {gState === "learning" && <Notice tone="info">{t("v8.learning.note")}</Notice>}
             {gState === "none" && <Notice tone="warn">{t("v8.noGfx")}</Notice>}
             {gState === "learn" && (
-              <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
+              <OptimalExtras key={info.whose} appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
                 onUnknown={setNUnknown} manual={gManualOnly} rev={rev} open={open} setOpen={setOpen} alone />
             )}
             {gState === "rows" && (
@@ -1329,7 +1349,7 @@ function Content() {
                   </Fold>
                 )}
                 {gRows.some((r) => r.ai) && <AiLegend />}
-                <OptimalExtras appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
+                <OptimalExtras key={info.whose} appid={appid} preset={preset} running={!!info.running} onDone={() => reload(appid)}
                   onUnknown={setNUnknown} rev={rev} open={open} setOpen={setOpen} />
                 {gManual.length > 0 && (
                   <Fold id="manual" open={open} setOpen={setOpen} title={t("diff.manualTitle")}>
@@ -1424,7 +1444,7 @@ function Content() {
             <Section id="editor" title={t("editor.title")}
               hint={pr.overridden ? t("editor.changedByYou", { n: pr.overridden }) : PRESET_LABEL[preset]}
               open={open} setOpen={setOpen}>
-              <Editor appid={appid} preset={preset} onChange={() => reload(appid)} />
+              <Editor key={info.whose} appid={appid} preset={preset} onChange={() => reload(appid)} />
             </Section>
           )}
         </>
@@ -1432,6 +1452,7 @@ function Content() {
 
       {tab === "medir" && (
         <MeasureTab
+          key={info.whose}
           appid={appid}
           goal={preset}
           goalLabel={PRESET_LABEL[preset]}

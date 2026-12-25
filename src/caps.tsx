@@ -17,6 +17,7 @@ export type Line = { code: string; parts?: Part[]; part?: Part; when?: "open" | 
 export type Action = { id: string; parts?: Part[]; secondary?: boolean };
 export type Eval = {
   obs_epoch?: number;
+  whose?: string | null; // whose this is (game_state); null: it changed as it was looked at
   goal: string;
   caps: Record<Part, Cap> & { measure: Record<string, Cap> };
   config: Record<string, { matches?: boolean | null; applied?: boolean; wait?: "open" | "close" | "confirm" | null;

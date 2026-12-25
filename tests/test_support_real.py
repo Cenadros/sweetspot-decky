@@ -49,12 +49,12 @@ class Beside(Origins):
         super().__enter__()
         learn, me = m.Plugin._learn_from, self
 
-        async def both(p, a, rec, gone=None, said=None):
+        async def both(p, a, rec, gone=None, said=None, **k):
             """What main.py really says goes to self.true, whatever a test makes it say to who asks."""
             word, me.true = m._tell, {}
             m._tell = lambda said, **k: (TELL(me.true if said is not None else None, **k), word(said, **k))[1]
             try:
-                return await learn(p, a, rec, gone, said)
+                return await learn(p, a, rec, gone, said, **k)
             finally:
                 m._tell = word
         m.Plugin._learn_from = both

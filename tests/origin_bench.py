@@ -123,24 +123,24 @@ class Origins:
         self.update, self.learn, self.again = m._update_tune, m.Plugin._learn_from, m.Plugin.__dict__["_reconsider"]
         me = self
 
-        async def learn(p, a, rec, gone=None, said=None):
+        async def learn(p, a, rec, gone=None, said=None, **k):
             said = {} if said is None else said
             token = NOW.set(("learn", rec, me.sid(a, rec), said))
             try:
-                return await (me.learn(p, a, rec, gone, said) if me.on else me.learn(p, a, rec, gone))
+                return await (me.learn(p, a, rec, gone, said, **k) if me.on else me.learn(p, a, rec, gone, **k))
             finally:
                 NOW.reset(token)
 
-        def again(a, rec):
+        def again(a, rec, *k):
             token = NOW.set(("again", rec, me.sid(a, rec), {}))
             try:
-                return me.again.__func__(a, rec)
+                return me.again.__func__(a, rec, *k)
             finally:
                 NOW.reset(token)
 
-        def update(a, goal, fn, fps=None, ctx=None):
+        def update(a, goal, fn, fps=None, ctx=None, **k):
             if not me.on:
-                return me.update(a, goal, fn, fps, ctx)
+                return me.update(a, goal, fn, fps, ctx, **k)
             seen, before = {}, entries(a)
             g = m.optimal.GOAL_OF_PRESET.get(goal, goal)
             way = m._tune_key(g, int(fps or m._game_fps(a, g)), ctx or m._tune_ctx(a, g))
@@ -149,7 +149,7 @@ class Origins:
                 seen["was"] = saved(gt)
                 seen["said"] = fn(gt)
                 return seen["said"]
-            out = me.update(a, goal, look, fps, ctx)
+            out = me.update(a, goal, look, fps, ctx, **k)
             try:
                 me.note(a, way, before, seen)
             except Exception as e:  # (told at the end, and the backend goes on as if nobody looked)

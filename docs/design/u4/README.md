@@ -167,6 +167,16 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   program's: not detected, offered to a profile or written for the new one until something rewrites it. The same holds
   on the way back.
 - Kept with the shortcut whatever it opens: its original launch options.
+- What's learned late isn't written in another game's entry. What a session or the panel says is worked out by steps, some in other threads, and the shortcut may change hands between any two of them.
+  Every change of `tune.json` (`_update_tune`) is given whose data it was (`_standing`) before what it goes by was read, and asks again with `_INSTALLS_LOCK` and its own lock taken, in the order a
+  change of hands takes them, right up to the write. Another game's by then, or not known to be the same one (a file cut half way, options nobody knows): nothing's asked, written nor told.
+  If the first game is back by then, it's its session and its entry, and it's written there (`tests/test_tune_hands.py`).
+  - What the panel works out (`set_panel_state`, `game_state`'s observations) was read before it gets here, so it says whose it was: `get_game` gives `whose`, that tells one game from another and nothing of the
+    program, and it comes back with it. Of another game, or with a shortcut that doesn't say, nothing's kept.
+    `game_state` says whose its answer is too: the panel (`src/looks.ts`) shows and announces only the answers to its newest look, of the game whose data are on screen, and if it's another's it loads them again, once.
+    With another game's data under the same id, what was chosen, shown or half saved goes, as with another id.
+  - `_update_tune` looks at whose it is once, without waiting: if Steam is writing its file at that very moment, that session's improvement stays as new, or its offer isn't taken back, until the next one that says the same.
+  - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none.
 
 ### A format this version doesn't know (R)
 

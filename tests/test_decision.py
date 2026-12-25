@@ -47,9 +47,9 @@ class Asked:
     def __enter__(self):
         self.real, me = m.Plugin._learn_from, self
 
-        async def learn(p, a, rec, gone=None, said=None):
+        async def learn(p, a, rec, gone=None, said=None, **k):
             said, was = {} if said is None else said, entry(a)
-            await (me.real(p, a, rec, gone, said) if me.on else me.real(p, a, rec, gone))
+            await (me.real(p, a, rec, gone, said, **k) if me.on else me.real(p, a, rec, gone, **k))
             me.said.append(said)
             me.was.append(was)
             me.now.append(entry(a))
@@ -414,7 +414,7 @@ def nobody_asks_in_the_plugin():
     tree = ast.parse((root / "main.py").read_text())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     name = lambda n: n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)  # noqa: E731
-    eq([[len(n.args), [k.arg for k in n.keywords]] for n in calls if name(n) == "_learn_from"], [[3, []]], "the one call says nothing of it")
+    eq([[len(n.args), [k.arg for k in n.keywords]] for n in calls if name(n) == "_learn_from"], [[3, ["owner"]]], "the one call says nothing of it: only whose the session is")
     eq([ast.unparse(n.args[5]) for n in calls if name(n) == "_check_session"], ["said"], "and step() only hands on what it was given")
     # what's told goes to the one that asked, and nowhere else
     uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "said" and isinstance(n.ctx, ast.Load)]
