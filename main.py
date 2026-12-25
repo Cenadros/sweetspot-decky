@@ -6409,9 +6409,9 @@ class Plugin:
                    fps=rec.get("fps"), w=rec.get("w"))  # the window's, for the panel
         return out
 
-    def _trial_judge(self, appid: int, rec: dict, out: dict) -> dict:
+    def _trial_judge(self, appid: int, rec: dict, out: dict, tr: dict | None = None) -> dict:
         """Whether a trial session counts: 10 minutes of valid window with its readings, valid for energy, the limit
-        unchanged while measuring; session 2 must also compare with session 1 at a lower limit."""
+        unchanged while measuring; session 2 must also compare with session 1 at a lower limit. tr: the trial, already read."""
         if out.get("why"):
             return out
         if (out.get("win_min") or 0) < trial.WINDOW_MIN:
@@ -6420,7 +6420,7 @@ class Plugin:
         if not ok:
             return {**out, "why": why}
         if out["n"] == 2:
-            tr = self._tr().get(appid) or {}
+            tr = tr if tr is not None else self._tr().get(appid) or {}
             sa = tr.get("session_a") or {}
             rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
             ra = next((r for r in reversed(rows) if (r.get("trial") or {}).get("id") == tr.get("id")
@@ -8981,7 +8981,7 @@ class Plugin:
             decky.logger.error(f"Session evidence {appid}: {e}")
         if rt is not None:
             try:
-                self._trial_out[appid] = self._trial_judge(appid, rec, self._trial_out[appid])
+                self._trial_out[appid] = self._trial_judge(appid, rec, self._trial_out[appid], ses.get("trial_read"))
                 rec["trial"]["ok"] = self._trial_out[appid]["ok"]
                 rec["trial"]["why"] = self._trial_out[appid].get("why")
             except Exception as e:  # noqa: BLE001
@@ -9457,6 +9457,11 @@ class Plugin:
                 decky.logger.error(f"Learning context {appid}: {e}")
         if ses is not None and ses.get("whole0"):
             ses["whole1"] = await asyncio.to_thread(self._whole, appid)
+        if ses is not None and (ses.get("trial") or {}).get("id"):
+            try:  # (never on the event loop: it may be waiting for the console)
+                ses["trial_read"] = await asyncio.to_thread(self._tr().get, appid) or {}
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Trial at close {appid}: {e}")
         if await gone():
             return await self._session_lost(appid, who)
         try:

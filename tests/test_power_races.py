@@ -505,6 +505,21 @@ def the_trial_isnt_asked_on_the_event_loop():
             run(c.p._on_start(a))
             run(c.p.steam_perf_check(a, {"there": {"own": True, "watts": 9}}))
             assert len(on) >= 2 and not any(on), on
+            # and as the second session of one closes, it's judged by what was read before
+            on.clear()
+            ses, real_rec, real_ok = c.p._sessions[a], c.p._trial_record, m.evidence.power_ok
+            ses.update(trial={"id": "x", "n": 2}, fps=[[60, 57, 8, 60 * (i + 1), "gamescope", 0] for i in range(12)])
+            ses["m0"] -= 1800
+            ses["boot0"] -= 1800
+            c.p._tr().rt[a] = {"n": 2, "w0": None, "limit": 9, "moved": False, "cut": False}
+            c.p._trial_record = lambda *x: {"n": 2, "win_min": 99}
+            m.evidence.power_ok = lambda rec: (True, None, None)
+            try:
+                run(c.p._look_at_close(a))
+            finally:
+                c.p._trial_record, m.evidence.power_ok = real_rec, real_ok
+                c.p._tr().rt.pop(a, None)
+            assert on and not any(on), on
             c.p._tdp_base = None
             run(c.p._unload())
             eq([run(asyncio.to_thread(c.p._trial_helper_write, a, {"tid": 1, "req": 2, "watts": 9, "expect": [BASE]})), c.told], [{"tid": 1, "req": 2, "voided": True}, []])
