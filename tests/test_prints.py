@@ -74,7 +74,7 @@ class Game:
             for p, data in targets.items():
                 Path(p).write_bytes(data)
             return "stamp"
-        fake = {"_load_profile": lambda a: profile, "_expand": lambda f, a: self.path(f), "_files_there": lambda a, pr: all(self.path(e["file"]).exists() for e in pr["files"]),
+        fake = {"_load_profile": lambda a: profile, "_expand": lambda f, a: self.path(f), "_roots": lambda a: {"prefix": self.dir, "install": None}, "_files_there": lambda a, pr: all(self.path(e["file"]).exists() for e in pr["files"]),
                 "_get_last": lambda a: {"game_sets": self.extra.get("game_sets") or []}, "_not_its_turn": lambda a: None, "_accepted_for": lambda a: 1, "_proposal": lambda *a: 1, "_moved_on": lambda *a: False,
                 "_recover": lambda a: None, "_search_scope": lambda a: {}, "_own_file": lambda *a: True, "_game_running": lambda a: False, "_situation": lambda: "x", "_hold_auto": lambda *a: None,
                 "_game_fps": lambda *a: 60, "_commit": commit, "_prune_backups": lambda a: None, "_op_set": lambda *a: None, "_screen_now": lambda: "own", "_plugged_now": lambda: False}

@@ -1775,7 +1775,20 @@ def _its_text(appid: int, token: str, instead=None) -> tuple | None:
         return None  # it's just gone (an Optimize undone takes its copy with it)
     if not copy and opened != [str(place)] or _links_on(path) != links or _noted(appid) != note:
         return None
-    return text.replace("\r\n", "\n"), path, copy, sure, links
+    return text, path, copy, sure, links
+
+
+class _NotItsOwn(OSError):
+    """What's where a game's file should be isn't that install's now."""
+
+
+def _own_text(appid: int, token: str, raw: bool = False) -> str | None:
+    """What a settings file says, for whoever shows it, compares it or goes by it: always by here (_its_text). None: there's none. Raises
+    _NotItsOwn, an OSError like any file that can't be read. raw: with its line endings as they are."""
+    for _ in range(READ_TRIES):
+        if (got := _its_text(appid, token)) is not None:
+            return got[0] if raw or got[0] is None else got[0].replace("\r\n", "\n")
+    raise _NotItsOwn(f"{token} of {appid} isn't in its own place now")
 
 
 def _baseline(appid: int, spec: dict) -> dict:
@@ -1807,7 +1820,7 @@ def _baseline(appid: int, spec: dict) -> dict:
         text, path, copy, sure, links = got
         if text is None:
             return {}
-        values = {}
+        text, values = text.replace("\r\n", "\n"), {}
         for k in spec["keys"]:
             try:
                 values[k] = getter(text, k)
@@ -1830,7 +1843,7 @@ def _baseline(appid: int, spec: dict) -> dict:
                 DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
                 f.write_text(json.dumps({"file": spec["file"], "values": values}, ensure_ascii=False))
                 return values
-            if not _first_copy(appid, path)[1]:
+            if copy and not _first_copy(appid, path)[1]:
                 return values  # (an Optimize is under way, and these are from its copy)
     decky.logger.warning(f"Original values {appid}: its own file can't be read now")
     return {}
@@ -1925,8 +1938,8 @@ def _truly_unreal(appid: int, spec: dict | None, data: dict, own: bool) -> dict 
     if not said and not (there and own and not checked):
         return spec
     try:
-        path = _expand(spec["file"], appid)
-        inside = engines.unreal_inside(_read_raw(path)) if path.exists() else said
+        text = _own_text(appid, spec["file"], raw=True)
+        inside = engines.unreal_inside(text) if text is not None else said
     except (OSError, ValueError):
         inside = False
     if there and inside:
@@ -1970,13 +1983,15 @@ def _load_profile(appid: int):
     if engines.is_unreal(spec) and spec["keys"]:  # (without them nobody says which section is the game's)
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
             if not data.get("adapter_verified"):  # the section, and what else the game has, are the ones its file says, not a profile that names them
-                has = _read_values(appid, spec)
+                has = _read_values(appid, spec, True)
                 spec = {**spec, "keys": [k for k in spec["keys"] if has.get(k) is not None]}
             sec = engines.unreal_settings_section(spec["keys"])
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
                 + ["ScalabilityGroups/sg.ResolutionQuality"]
-            now = {k.rpartition("/")[2]: v for k, v in _read_values(appid, {**spec, "keys": want}).items()}
+            now = {k.rpartition("/")[2]: v for k, v in _read_values(appid, {**spec, "keys": want}, True).items()}
             borderless = now.get("FullscreenMode") is not None and str(now["FullscreenMode"]).strip() == "1"
+        except _NotItsOwn:  # which settings it has isn't known: none is proposed
+            now, borderless, off = {}, False, {*off, *PRESETS}
         except Exception:
             now, borderless = {}, False
         for preset in PRESETS:
@@ -2177,7 +2192,7 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
         path = _expand(f["file"], appid)
         if path not in texts:
             try:
-                texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+                texts[path] = _own_text(appid, f["file"])
             except OSError:
                 texts[path] = None
         try:
@@ -2844,7 +2859,10 @@ def _size_set(appid: int, spec: dict | None = None, files: list | None = None) -
     if not spec.get("file"):
         return None
     path, fmt = _expand(spec["file"], appid), spec.get("format")
-    text = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
+    try:
+        text = _own_text(appid, spec["file"]) or ""
+    except _NotItsOwn:
+        return None
     for f in files or []:
         names = [re.sub(r"[^a-z0-9]", "", x.lower()) for x in re.split(r"[/.@=\[\]]", str(f.get("key")))]
         if any(n in _SIZE_NAMES or n in _WINDOW_NAMES or n.startswith("borderless") for n in names) and \
@@ -3015,12 +3033,16 @@ def _engine_crash(appid: int, since: float) -> str | None:
     return None
 
 
-def _read_values(appid: int, spec: dict) -> dict:
-    """What the game's file says now. {}: there's none, or what's there isn't this install's; another's are never told."""
-    got = next((x for _ in range(READ_TRIES) if (x := _its_text(appid, spec["file"]))), None)
-    if not got or got[0] is None:
+def _read_values(appid: int, spec: dict, strict: bool = False) -> dict:
+    """What the game's file says now. {}: there's none, or what's there isn't this install's (strict: that raises)."""
+    try:
+        text = _own_text(appid, spec["file"])
+    except _NotItsOwn:
+        if strict:
+            raise
         return {}
-    text = got[0]
+    if text is None:
+        return {}
     get = GETTERS[spec["format"]]
     out = {}
     for k in spec["keys"]:
@@ -3049,7 +3071,7 @@ def _check_values(appid: int, changes: list) -> dict:
     for c in changes:
         path = _expand(c["file"], appid)
         if path not in texts:
-            texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
+            texts[path] = _own_text(appid, c["file"]) or ""
         try:
             cur = GETTERS[c["format"]](texts[path], c["key"])
         except Exception:
@@ -3107,7 +3129,7 @@ def _compare_applied(appid: int, rec: dict) -> list:
     def read(c):
         path = _expand(c["file"], appid)
         if path not in texts:
-            texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+            texts[path] = _own_text(appid, c["file"])
         return GETTERS[c["format"]](texts[path], c["key"]) if texts[path] is not None else None
 
     rows = keeper.compare(changes, read, _same)
@@ -3130,7 +3152,7 @@ def _write_times(appid: int, rec: dict) -> dict:
             sec = c["key"].partition("|")[0]
             if path not in regs:
                 try:
-                    regs[path] = {m.group(1): int(m.group(2)) for m in _REG_HEAD.finditer(_read_raw(path))}
+                    regs[path] = {m.group(1): int(m.group(2)) for m in _REG_HEAD.finditer(_own_text(appid, c["file"], raw=True) or "")}
                 except OSError:
                     regs[path] = {}
             out[f"{path}|{sec}"] = regs[path].get(sec)
@@ -3224,7 +3246,7 @@ def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) 
             out[k] = sc
     if spec.get("format") == "options":
         try:
-            lists = discovery.option_lists(_read_raw(_expand(spec["file"], appid)))
+            lists = discovery.option_lists(_own_text(appid, spec["file"], raw=True) or "")
         except (OSError, ValueError):
             lists = {}
         out.update({k: optimal.scale_from_list(v) for k, v in lists.items() if k in current})
@@ -5229,7 +5251,9 @@ def _fg_now(appid: int, profile: dict | None = None) -> str | None:
     seen, at = _FG_SEEN.get(str(path)), (st.st_mtime_ns, st.st_size, fmt, tuple(spec.get("keys") or ()) if fmt == "reg" else None, tuple(sorted(menu)))
     if not seen or seen[0] != at:
         try:
-            text = _read_raw(path).replace("\r\n", "\n")
+            text = _own_text(appid, spec["file"])
+            if text is None:
+                return None  # just gone
         except OSError as e:
             decky.logger.info(f"Frame generation of {appid}: {e}")
             return "ambiguous"
@@ -5265,7 +5289,7 @@ def _gfx_now(appid: int, goal: str) -> dict:
             path = _expand(f["file"], appid)
             if path not in texts:
                 try:
-                    texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+                    texts[path] = _own_text(appid, f["file"])
                 except OSError:
                     texts[path] = None
             try:
@@ -5285,9 +5309,9 @@ def _gfx_now(appid: int, goal: str) -> dict:
         return {"state": "unknown"}
     if spec:
         try:
-            path = _expand(spec["file"], appid)
-            if path.exists():
-                return {"state": "opaque", "print": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
+            text = _own_text(appid, spec["file"], raw=True)
+            if text is not None:
+                return {"state": "opaque", "print": hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:16]}
         except Exception:
             pass
     return {"state": "unknown"}
@@ -5317,7 +5341,7 @@ def _whole_now(appid: int, goal: str) -> dict | None:
     for f, fmt in files:
         try:
             big = places[f].stat().st_size > discovery.MAX_SIZE * (8 if fmt == "reg" else 1)
-            texts[places[f]] = None if big else _read_raw(places[f])
+            texts[places[f]] = None if big else _own_text(appid, f, raw=True)
         except OSError:
             texts[places[f]] = None
 
@@ -7360,13 +7384,19 @@ class Plugin:
             for path, cs in by_file.items():
                 if not path.exists() and not all(c.get("create") for c in cs):
                     return {"ok": False, "code": "file_missing", "error": tr("err.fileMissingOpenOnce", name=path.name)}
-                raw = _read_raw(path) if path.exists() else ""
+                raw = _own_text(appid, cs[0]["file"], raw=True)  # (what's written is worked out from it)
+                if raw is None:
+                    if path.exists() or not all(c.get("create") for c in cs):  # gone for a moment: it isn't a new one to be made
+                        return {"ok": False, "code": "file_missing", "rolled_back": True, "error": tr("err.fileMissingOpenOnce", name=path.name)}
+                    raw = ""
                 # Keep the original line endings (Windows games use CRLF)
                 nl = "\r\n" if "\r\n" in raw else "\n"
                 text = raw.replace("\r\n", "\n")
                 for c in cs:
                     text = SETTERS[c["format"]](text, c["key"], c["value"])
                 new_contents[path] = text.replace("\n", nl) if nl != "\n" else text
+        except _NotItsOwn:
+            return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
         except Exception as e:
             return {"ok": False, "code": "prepare_failed", "error": tr("err.prepareFailed", error=e)}
         # A file found by searching that looks like a default, template or backup copy is never written, unless the
@@ -7512,7 +7542,12 @@ class Plugin:
         path = _expand(spec["file"], appid)
         if not path.exists():
             return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
-        text = _read_raw(path).replace("\r\n", "\n")
+        try:
+            text = _own_text(appid, spec["file"])
+        except _NotItsOwn:
+            return {"ok": False, "code": "outside", "error": tr("err.write.outside")}
+        if text is None:
+            return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
         get = GETTERS[spec["format"]]
         files = []
         for key in spec["keys"]:

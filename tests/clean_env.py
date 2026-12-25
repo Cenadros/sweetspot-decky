@@ -5089,9 +5089,9 @@ async def graphics_flow(p, a, f, spec, files, profile):
         reset(base + "".join(f"Other{i}={i}\n" for i in range(3000)) + "[FrameGeneration]\nEnabled=true\n")
         reads, real = [0], m._read_raw
 
-        def counted(x):
+        def counted(x, *more):
             reads[0] += 1
-            return real(x)
+            return real(x, *more)
         m._read_raw = counted
         try:
             took = time.monotonic()
@@ -5111,7 +5111,7 @@ async def graphics_flow(p, a, f, spec, files, profile):
         out["rewritten"] = m._fg_now(a)
         m._FG_SEEN.clear()
 
-        def denied(x):
+        def denied(x, *more):
             raise PermissionError(13, "no")
         m._read_raw = denied
         try:

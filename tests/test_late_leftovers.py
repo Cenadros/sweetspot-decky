@@ -985,6 +985,167 @@ def what_the_file_says_now_is_its_own_too():
             eq(told(look(a)[0]), mine, f"waits {nth} and {nth + 1}")
 
 
+def places() -> list:
+    """Three ways for a game's folder to lead to another's: → [(name, id, leads, its file, the other's)]"""
+    a, link, f, _ = reached_by_a_link()
+    out = [("a link", a, link, HOME / f"Juegos/one{a}/made{a}/settings.ini", HOME / f"Juegos/two{a}/made{a}/settings.ini")]
+    n = next(IDS)
+    b, d = steam(f"Now{n}", {f"Now{n}.x86_64": ELF, "settings.ini": INI})
+    two = HOME / f"drive/two{n}"
+    put(two / f"Now{n}.x86_64", ELF)
+    out.append(("a Steam game's", b, swapped(d, two), d / "settings.ini", put(two / "settings.ini", INI.replace("High", "Low"))))
+    h = next(IDS)
+    one, other = HOME / f".config/Now{h}", HOME / f".config/Other{h}"
+    put(one / "settings.ini", INI)
+    shortcuts([(a, f"made{a}", HOME / f"Juegos/link{a}/made{a}/game.x86_64"), (h, f"Now{h}", put(HOME / f"Juegos/Now{h}/Now{h}.x86_64", ELF))])
+    m._save_discovered(h, {"file": f"{{home}}/.config/Now{h}/settings.ini", **SPEC, "path": str(one / "settings.ini")}, "made up")
+    out.append(("in the home", h, swapped(one, other), one / "settings.ini", put(other / "settings.ini", INI.replace("High", "Low"))))
+    for _, x, *_ in out:
+        look(x)
+    return out
+
+
+@contextlib.contextmanager
+def led_as(reader, leads, for_good=False):
+    """The place leads elsewhere from as `reader` itself looks for the file (not what it calls before), till its first try has ended (or for good: till this ends)"""
+    expand, text, n = m._expand, m._its_text, []
+
+    def by() -> bool:
+        f = sys._getframe(2)
+        while f and f.f_code.co_name in ("_its_text", "tried", "_own_text", "read", "<listcomp>", "<dictcomp>"):
+            f = f.f_back
+        return bool(f) and f.f_code.co_name in (reader, "compare" if reader == "_compare_applied" else reader)
+
+    def looks(*x):
+        if not n and by():
+            n.append(1)
+            leads("two")
+        return expand(*x)
+
+    def tried(*x):
+        out = text(*x)
+        if n and not for_good:
+            leads("one")
+        return out
+    m._expand, m._its_text = looks, tried
+    try:
+        yield n
+    finally:
+        m._expand, m._its_text = expand, text
+        leads("one")
+
+
+@test
+def nobody_who_reads_it_goes_by_the_others():
+    """Each function that reads a game's settings by itself, with the place led elsewhere just as it does: for a moment, and it says what it always did; for good, and it says that it isn't known. Never what the other's file says."""
+    for name, a, leads, own, other in places():
+        spec, pr = m._load_profile(a)["capture"], m._load_profile(a)["presets"][GOAL]
+        other.write_text(other.read_text() + "[FrameGeneration]\nEnabled=true\n")
+        rec = {"changes": [{"file": spec["file"], "format": "ini", "key": "Video/ShadowQuality", "value": "High", "label": "x"}]}
+        ways = {"_diff_rows": lambda: m._diff_rows(a, pr), "_fg_now": lambda: m._fg_now(a, {"capture": spec}), "_compare_applied": lambda: m._compare_applied(a, rec), "_gfx_now": lambda: m._gfx_now(a, GOAL),
+                "_whole_now": lambda: m._whole_now(a, GOAL), "_read_values": lambda: m._read_values(a, spec)}
+        for reader, says in ways.items():
+            m._FG_SEEN.clear()
+            was = says()
+            m._FG_SEEN.clear()
+            with led_as(reader, leads) as n:
+                eq([says(), n], [was, [1]], f"{name}, {reader}")
+            m._FG_SEEN.clear()
+            with led_as(reader, leads, True):
+                try:
+                    out = says()
+                except OSError:
+                    out = None
+            text = json.dumps(out, default=str)
+            assert out in (None, {}, "ambiguous", {"state": "unknown"}) or "Low" not in text.replace('"new": "Low"', "").replace("Bajo", "Low").replace('"new": "Low"', ""), f"{name}, {reader}: {text[:300]}"
+            eq(says(), was, f"{name}, {reader}: and nothing of it stays")
+
+
+@test
+def nor_is_it_kept_nor_written():
+    """Capturing the game's settings, and Optimize, that works out what it writes from what's there: read elsewhere they're refused, and neither file's touched; it isn't taken for one that's missing, nor made anew. Gone just for the moment it's
+    read, the same."""
+    for name, a, leads, own, other in places():
+        p, texts, caps = m.Plugin(), lambda own=own, other=other: [own.read_text(), other.read_text()], m._load_captures(a)
+        was = texts()
+        for what in ("capture_preset", "_apply_graphics"):
+            ask = lambda: run(p.capture_preset(a, GOAL) if what == "capture_preset" else p.apply_graphics(a, GOAL))  # noqa: E731, B023
+            with led_as(what, leads, True) as n:
+                r = ask()
+            eq([r["ok"], r.get("code"), n, texts(), m._load_captures(a), m._stamps(a)], [False, "outside", [1], was, caps, []], f"{name}, {what}")
+        real = m._own_text
+        files = m._load_profile(a)["presets"][GOAL]["files"]
+        prof, create = m._load_profile, [{**f, "create": True} for f in files]
+        for made in (False, True):
+            m._own_text = lambda appid, token, raw=False: None if sys._getframe(1).f_code.co_name == "_apply_graphics" else real(appid, token, raw)
+            if made:  # (one that may be made if it isn't there: it is)
+                m._load_profile = lambda appid: {**prof(appid), "presets": {**prof(appid)["presets"], GOAL: {**prof(appid)["presets"][GOAL], "files": create}}}
+            try:
+                r = run(p.apply_graphics(a, GOAL))
+            finally:
+                m._own_text, m._load_profile = real, prof
+            eq([r["ok"], r.get("code"), texts(), m._stamps(a)], [False, "file_missing", was, []], f"{name}, made: {made}")
+        with led_as("_apply_graphics", leads) as n:
+            r = run(p.apply_graphics(a, GOAL))
+        if r["ok"]:
+            now = texts()
+            assert n == [1] and now[0] != was[0] and "Low" not in now[0].replace(was[0], ""), name
+            eq(now[1], was[1], f"{name}: the other's")
+            run(p.restore_last(a))
+        eq(texts(), was, name)
+
+
+@test
+def unreals_with_its_file_elsewhere():
+    """Its proposals go by the settings that its file has: with the prefix led elsewhere, for a moment they're the same ones, and for good there's none, instead of some with a section that isn't the game's."""
+    n = next(IDS)
+    shortcuts([(n, f"Ue{n}", put(HOME / f"Juegos/Ue{n}/Ue{n}.exe", b"MZ"))])
+    pfx, at = m.STEAM / f"steamapps/compatdata/{n}/pfx", "AppData/Local/Made/Saved/Config/Windows/GameUserSettings.ini"
+    groups = "".join(f"sg.{x}Quality=3\n" for x in ("ViewDistance", "Shadow", "Texture", "Effects", "PostProcess"))
+    for x in ("one", "two"):
+        put(HOME / f"prefixes/{x}{n}/drive_c/users/steamuser/{at}", f"[ScalabilityGroups]\nsg.ResolutionQuality=100\n{groups}\n[/Script/{'Made.Made' if x == 'one' else 'Other.Other'}UserSettings]\nResolutionSizeX=1920\nResolutionSizeY=1080\nFullscreenMode={0 if x == 'one' else 1}\nbUseVSync=True\n")
+    pfx.parent.mkdir(parents=True, exist_ok=True)
+
+    def leads(x):
+        pfx.unlink(missing_ok=True)
+        pfx.symlink_to(HOME / f"prefixes/{x}{n}", target_is_directory=True)
+    leads("one")
+    sec = "/Script/Made.MadeUserSettings"
+    m._save_discovered(n, {"file": f"{{user}}/{at}", "format": "ini", "engine": "Unreal Engine", "keys": ["ScalabilityGroups/sg.ShadowQuality", *(f"{sec}/{k}" for k in ("ResolutionSizeX", "ResolutionSizeY", "FullscreenMode", "bUseVSync"))], "path": str(pfx)}, "made up")
+    look(n)
+    offers = lambda: {g: sorted((x["key"], str(x["value"])) for x in q.get("files") or []) for g, q in m._load_profile(n)["presets"].items()}  # noqa: E731
+    was = offers()
+    assert was[GOAL] and all(sec in k or k.startswith("ScalabilityGroups/") for k, _ in was[GOAL]), was[GOAL]
+    for reader in ("_truly_unreal", "_read_values"):
+        with led_as(reader, leads) as seen:
+            eq([offers(), seen], [was, [1]], reader)
+        with led_as(reader, leads, True):
+            eq([v for v in offers().values() if v], [], f"{reader}, for good")
+    eq(offers(), was)
+
+
+@test
+def an_optimize_half_done_isnt_told_as_the_players():
+    """There was no copy as it was looked for, and as it's read an Optimize has written the file, and its copy isn't confirmed yet: what's told is what's in the copy."""
+    a, _, f, mine = two_known()
+    real, n = m._read_raw, []
+
+    def reads(path, *more):
+        if not n and more:
+            n.append(1)
+            with Busy():
+                eq(run(m.Plugin().apply_graphics(a, "bateria"))["ok"], True)
+            d = m.BACKUP_DIR / str(a) / m._stamps(a)[0]
+            (d / "manifest.json").rename(d / m.filesafe.PENDING)
+        return real(path, *more)
+    m._read_raw = reads
+    try:
+        got = m._baseline(a, m._load_discovered(a))
+    finally:
+        m._read_raw = real
+    eq([n, got, f.exists()], [[1], mine, False])
+
+
 @test
 def reached_by_a_link_that_stays():
     """The control: the link leads where it did, whatever's looked at meanwhile, and they're kept at the first read."""

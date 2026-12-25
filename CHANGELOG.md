@@ -77,6 +77,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   dialogs do nothing to the new one: it stops, says what had already been saved, and loads the game there is now.
 - Graphics waiting for a shortcut's game to close aren't lost any more if the drive was full just as the shortcut was
   changed: they're applied once there's room.
+- If a link takes a game's folder to another install, even for a moment, SweetSpot doesn't show, keep or write anything by
+  the other one's settings.
 - If a shortcut's launch options change in a way that may open another game, SweetSpot changes nothing, not even your
   choices for it, until you put them back or press "Search now" in the game's file details, which starts over with the current ones.
 - SweetSpot leaves alone saved games, files reached through links that lead outside the game's folders, and folders
@@ -214,6 +216,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   nuevo: se detiene, dice qué se había guardado ya y carga el juego que hay ahora.
 - Los gráficos que esperan a que se cierre el juego de un acceso directo ya no se pierden si el disco estaba lleno justo
   al cambiarlo: se aplican cuando vuelve a haber sitio.
+- Si un enlace lleva la carpeta de un juego a otra instalación, aunque sea un momento, SweetSpot no muestra, guarda ni
+  escribe nada según los ajustes de la otra.
 - Si las opciones de lanzamiento de un acceso directo cambian de forma que podrían abrir otro juego, SweetSpot no
   modifica nada, ni lo que tenías elegido, hasta que las devuelvas o pulses «Buscar ahora» en los detalles de su archivo, que empieza de nuevo con las actuales.
 - SweetSpot no toca partidas guardadas, archivos a los que se llega por enlaces que salen de las carpetas del juego, ni
