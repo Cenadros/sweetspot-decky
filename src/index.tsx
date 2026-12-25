@@ -55,7 +55,7 @@ import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard,
 import { reloadOn } from "./research";
 import { loadGame, perGame } from "./loads";
 import { look } from "./look";
-import { Another, another, looks, readsOf, steady, strays } from "./looks";
+import { Another, another, looks, readsOf, steady, strays, Unsteady } from "./looks";
 import { steamGameId } from "./gameid";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
@@ -134,6 +134,7 @@ const steamTdp = (dev: Device | null) => dev?.tdp_backend === "steam";
 
 interface GameInfo {
   appid: number;
+  error?: string;
   unsteady?: boolean; // it wouldn't stay the same game while it was read: nothing else comes (src/looks.ts, steady)
   whose?: string; // which game a shortcut opened when these data were read: sent back with what's worked out from them
   eval?: Eval | null; // what SweetSpot can do here and the game's state, decided by the backend
@@ -551,7 +552,17 @@ function Content() {
       ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved));
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
-  const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose)).current;
+  const [cameBack, setCameBack] = useState(0); // loaded again because something was another game's: the rest is read again too
+  const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is: said, instead of waiting for ever
+  const open1 = (id: number, fresh: boolean) => {
+    setUnsteady(null);
+    void reload(id, fresh).catch((e) => {
+      if (!(e instanceof Unsteady)) throw e;
+      if (currentAppId() === id) setUnsteady(e.message || t("common.error"));
+    });
+  };
+  const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose,
+    () => setCameBack((n) => n + 1))).current;
   const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
     const other = another(shownWhose.current, g.whose); // the same id, and another game since
     if (other) {
@@ -578,7 +589,7 @@ function Content() {
 
   const qamVisible = useQuickAccessVisible();
   // the controlled trial (block U2.3): its header chip, the Measure card and a refused restore's notice
-  const tr = useTrial(appid ?? 0, qamVisible && !!appid && info?.appid === appid, !!info?.running, info?.whose, strayed.met);
+  const tr = useTrial(appid ?? 0, qamVisible && !!appid && info?.appid === appid, !!info?.running, info?.whose, strayed.met, cameBack);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
@@ -612,7 +623,7 @@ function Content() {
       shownWhose.current = undefined;
       forgetGame();
     }
-    reload(id, id !== appid);
+    open1(id, id !== appid);
     // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
     try {
@@ -627,6 +638,14 @@ function Content() {
 
   if (!appid) return <GameList />;
 
+  if (!info && unsteady !== null) {
+    return (
+      <PanelSection title={appName(appid)}>
+        <PanelSectionRow><div className="aa-note">{unsteady}</div></PanelSectionRow>
+        <PanelSectionRow><DialogButton onClick={() => open1(appid, true)}>{t("m3.retry")}</DialogButton></PanelSectionRow>
+      </PanelSection>
+    );
+  }
   if (!info || !details) {
     return (
       <PanelSection title={appName(appid)}>
@@ -973,7 +992,7 @@ function Content() {
   const gState: "rows" | "learn" | "learning" | "none" =
     gRows.length > 0 ? "rows" : info.capture_info ? "learn" : pending ? "learning" : "none";
   const gManualOnly = gState === "learn" && !!info.gfx_manual;
-  const rev = `${info.last_applied?.at ?? ""} ${gTodo.length}`;
+  const rev = `${info.last_applied?.at ?? ""} ${gTodo.length} ${cameBack}`;
   const gfxQueued = !!info.running && info.gfx_pending === preset && !info.gfx_stale;
   const nTodo = (gfxQueued ? 0 : gTodo.length) + (tdpTodo ? 1 : 0) + (capTodo ? 1 : 0);
   const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none" || gManualOnly);
@@ -1448,7 +1467,7 @@ function Content() {
             <Section id="editor" title={t("editor.title")}
               hint={pr.overridden ? t("editor.changedByYou", { n: pr.overridden }) : PRESET_LABEL[preset]}
               open={open} setOpen={setOpen}>
-              <Editor key={info.whose} appid={appid} whose={info.whose} preset={preset} onChange={() => reload(appid)} />
+              <Editor key={info.whose} appid={appid} whose={info.whose} onStray={strayed.met} cameBack={cameBack} preset={preset} onChange={() => reload(appid)} />
             </Section>
           )}
         </>
@@ -1459,6 +1478,7 @@ function Content() {
           key={info.whose}
           whose={info.whose}
           onStray={strayed.met}
+          cameBack={cameBack}
           appid={appid}
           goal={preset}
           goalLabel={PRESET_LABEL[preset]}
@@ -1711,24 +1731,19 @@ function Content() {
 
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
 
-function Editor({ appid, whose, preset, onChange }: { appid: number; whose?: string; preset: PresetKey; onChange: () => unknown }) {
+function Editor({ appid, whose, onStray, cameBack, preset, onChange }: {
+  appid: number; whose?: string; onStray: (appid: number, whose: string | undefined) => void; cameBack: number; preset: PresetKey; onChange: () => void;
+}) {
   const [rows, setRows] = useState<EditorRow[] | null>(null);
-  // (another game's by now: the data are loaded again, and these rows with them if it's still this one)
-  const load = async () => {
-    const ask = () => readsOf(look, whose)<EditorRow[]>("get_editor")(appid, preset);
-    for (let i = 0; i < 2; i++) {
-      try {
-        return setRows(await ask());
-      } catch (e) {
-        if (!(e instanceof Another)) throw e;
-        await onChange();
-      }
-    }
-  };
+  // (another game's by now: the data are loaded again, and these rows with them if it's this one after all)
+  const load = () => readsOf(look, whose)<EditorRow[]>("get_editor")(appid, preset).then(setRows).catch((e) => {
+    if (!(e instanceof Another)) throw e;
+    onStray(appid, whose);
+  });
   useEffect(() => {
     setRows(null);
     load();
-  }, [appid, preset]);
+  }, [appid, preset, cameBack]);
   if (!rows) return <Spinner style={{ width: "24px", margin: "8px auto" }} />;
   if (!rows.length) return <div className="aa-note">{t("editor.empty")}</div>;
   const anyChanged = rows.some((r) => r.changed);
@@ -2180,9 +2195,9 @@ const deltaText = (d: number) => (d < 0 ? t("m3.less", { n: watts(-d) }) : d > 0
 type MView = { kind: "ses"; id: string } | { kind: "cmp"; id: string } | null;
 
 function MeasureTab({
-  appid, whose, onStray, goal, goalLabel, fps, active, onCompat, tr, running = false,
+  appid, whose, onStray, cameBack, goal, goalLabel, fps, active, onCompat, tr, running = false,
 }: {
-  appid: number; whose?: string; onStray: (appid: number, whose: string | undefined) => void; goal: string; goalLabel: string; fps: number | null; active: boolean; onCompat: () => void;
+  appid: number; whose?: string; onStray: (appid: number, whose: string | undefined) => void; cameBack: number; goal: string; goalLabel: string; fps: number | null; active: boolean; onCompat: () => void;
   tr?: Trial; running?: boolean;
 }) {
   const key = M.viewKey(appid, goal, fps);
@@ -2234,7 +2249,7 @@ function MeasureTab({
       loadEv();
     }, 30000);
     return () => clearInterval(iv);
-  }, [key, active]);
+  }, [key, active, cameBack]);
 
   const s = ses?.key === key ? ses : null;
   const e = evd?.key === key ? evd : null;

@@ -907,11 +907,12 @@ def _not_its_own(appid: int) -> bool:
     try:
         if not _other_program(appid):
             return False
-    except OSError:  # it's the same one: only what's remembered of it couldn't be written
-        return False
+    except OSError:  # what's remembered of it couldn't be written: the same one all the same, or one never noted
+        was, now = _owner(appid), _who(appid)
+        return bool(was.get("real") and not (now and _tenant(now) == _tenant(was)))
     was, now = _owner(appid), _who(appid)
     moving = was.get("moving")
-    return not (moving and not moving.get("in") and now and _tenant(now) == _tenant(was))
+    return not (moving and not moving.get("in") and now and _tenant(now) == _tenant(was) and not custody.begun(_box(appid, _tenant(was))))
 
 
 def _claims(appid: int, note: dict, certain: bool = False) -> dict:
@@ -959,37 +960,48 @@ def _change_hands(appid: int, fresh: bool = False):
     values, history and AI proposals. Finished on the next call if cut short.
     fresh: the player asked to start over with the options it has now."""
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
-        _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1  # (before anything's moved: cut short, it's been touched all the same)
-        now, note = _who(appid), _owner(appid)
-        dirs, shared = _stores()
-        copies = BACKUP_DIR / str(appid)
-        moving = note.get("moving")
-        if not moving:
-            moving = {"from": _tenant(note), "to": now if fresh else _box_like(appid, now), "in": False}
-            box = _box(appid, moving["from"])
-            custody.write(box / "claims.json", _claims(appid, note, fresh))
-            custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict", "game")})
-            _install_note(appid, moving=moving)
-        if not moving["in"]:
-            decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
-            if (last := _get_last(appid) or {}).get("gfx_pending"):  # goes on when its game is back
-                _write_atomic(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
-            custody.put_away(appid, _box(appid, moving["from"]), dirs, shared, copies)
-            moving = {**moving, "in": True}
-            _install_note(appid, moving=moving)
-        box = _box(appid, _tenant(moving["to"]))
-        custody.bring_back(appid, box, dirs, shared, copies)
         try:
-            game = json.loads((box / "who.json").read_text()).get("game")
-        except (OSError, ValueError, AttributeError):
-            game = moving.get("game")
-        if game and moving.get("game") != game:  # noted before the box forgets it, in case this is cut short
-            moving = {**moving, "game": game}
-            _install_note(appid, moving=moving)
-        for f in ("claims.json", "who.json"):
-            (box / f).unlink(missing_ok=True)  # its own again
-        _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None, game=game,
-                      roots=None)
+            _hand_over(appid, fresh)
+        except BaseException:
+            was = _owner(appid)
+            if (was.get("moving") or {}).get("in") or custody.begun(_box(appid, _tenant(was))):
+                _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1  # cut short, but not before touching what it has
+            raise
+        _HANDS[int(appid)] = _HANDS.get(int(appid), 0) + 1
+
+
+def _hand_over(appid: int, fresh: bool):
+    """_change_hands, with its locks taken."""
+    now, note = _who(appid), _owner(appid)
+    dirs, shared = _stores()
+    copies = BACKUP_DIR / str(appid)
+    moving = note.get("moving")
+    if not moving:
+        moving = {"from": _tenant(note), "to": now if fresh else _box_like(appid, now), "in": False}
+        box = _box(appid, moving["from"])
+        custody.write(box / "claims.json", _claims(appid, note, fresh))
+        custody.write(box / "who.json", {k: note.get(k) for k in ("real", "picks", "unsure", "conflict", "game")})
+        _install_note(appid, moving=moving)
+    if not moving["in"]:
+        decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
+        if (last := _get_last(appid) or {}).get("gfx_pending"):  # goes on when its game is back
+            _write_atomic(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
+        custody.put_away(appid, _box(appid, moving["from"]), dirs, shared, copies)
+        moving = {**moving, "in": True}
+        _install_note(appid, moving=moving)
+    box = _box(appid, _tenant(moving["to"]))
+    custody.bring_back(appid, box, dirs, shared, copies)
+    try:
+        game = json.loads((box / "who.json").read_text()).get("game")
+    except (OSError, ValueError, AttributeError):
+        game = moving.get("game")
+    if game and moving.get("game") != game:  # noted before the box forgets it, in case this is cut short
+        moving = {**moving, "game": game}
+        _install_note(appid, moving=moving)
+    for f in ("claims.json", "who.json"):
+        (box / f).unlink(missing_ok=True)  # its own again
+    _install_note(appid, **{"conflict": None, **{k: v for k, v in moving["to"].items() if k != "mixed"}}, stat=_program_stat(moving["to"]["real"] or ""), native=False, moving=None, file=None, game=game,
+                  roots=None)
 
 
 # ---- where a file really is: checked before every write
@@ -4955,21 +4967,21 @@ _PROBES: dict = {}
 
 def _probe(appid: int, name: str, profile: dict, fn):
     """A slow fact about the game's settings, reused while nothing it depends on changed: the profile's capture and
-    presets, the number of closes without a file, and at most PROBE_TTL_S. The panel, the game list, the library label
+    presets, the number of closes without a file, whose a shortcut's data are (_held), and at most PROBE_TTL_S. The panel, the game list, the library label
     and the launch notice then see the same facts, without the list searching every game each time."""
     spec = (profile or {}).get("capture")
     try:
         there = _expand(spec["file"], appid).exists() if spec else None
     except Exception:
         there = None
-    key = (_closes(appid), there, json.dumps([spec, sorted((profile or {}).get("presets") or {})],
+    key = (_held(appid), _closes(appid), there, json.dumps([spec, sorted((profile or {}).get("presets") or {})],
                                              sort_keys=True, default=str))
     now = time.monotonic()
     hit = _PROBES.get((appid, name))
     if hit and hit[0] == key and now - hit[1] < PROBE_TTL_S:
         return hit[2]
     v = fn()
-    _PROBES[(appid, name)] = (key, now, v)
+    _PROBES[(appid, name)] = (key, now, v)  # (under whose it was as it began: another game's by now, it isn't used)
     return v
 
 
@@ -5889,12 +5901,12 @@ class Plugin:
 
     async def get_game(self, appid: int, fresh: bool = False) -> dict:
         """Profile + ProtonDB data + backup status, all of the game that `whose` says. fresh: look again at everything (no reused looks).
-        A shortcut that won't stay the same one while it's read: {"unsteady": True} and nothing else; the panel asks again (src/looks.ts)."""
+        A shortcut that won't stay the same one while it's read: {"unsteady": True, "error"} and nothing else; the panel asks again (src/looks.ts)."""
         if fresh:
             _probes_drop(int(appid))
         got = await self._read_of_one(appid, lambda: self._read_game(appid))
         if not got:
-            return {"appid": appid, "whose": None, "unsteady": True}
+            return {"appid": appid, "whose": None, "unsteady": True, "error": tr("err.write.unknownGame")}
         last = _get_last(appid) or {}
         if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid):
             asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
@@ -5915,13 +5927,11 @@ class Plugin:
         it's read, so that nothing waits for it, nor it for a write under way but to be told whose the data are."""
         for i in range(READ_TRIES):
             if i:
-                _probes_drop(int(appid))  # (one from the middle of a change may be the other's)
                 await self._settle_first(appid)
             was = _held(appid)
             out = await read()
             if was is None or (was == _held(appid) and not _not_its_own(appid)):
                 return (out,)
-        _probes_drop(int(appid))
         decky.logger.info(f"{appid} doesn't stay the same game while it's read: nothing is told of it")
         return None
 
@@ -6046,7 +6056,7 @@ class Plugin:
         async def looked():
             whose, was = _whose(appid), _held(appid)
             ev = await self._eval_safe(appid)
-            return ({**ev, "whose": whose} if was == _held(appid) else {"whose": None}) if ev else None
+            return ({**ev, "whose": whose} if was == _held(appid) and not _not_its_own(appid) else {"whose": None}) if ev else None
         if _of_another(appid, obs):
             return await looked()  # what it saw was with another game: nothing's kept of it
         owner = _standing(appid)

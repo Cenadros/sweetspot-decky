@@ -57,26 +57,36 @@ export const readsOf = (look: Look, whose: string | undefined) => <R,>(name: str
   return r.out as R;
 };
 
-/** get_game, asked again a few times if the shortcut wouldn't stay the same game while it was read. It ends as any load that fails: what
+/** The shortcut wouldn't stay the same game while it was read. Its message is the backend's, for the player. */
+export class Unsteady extends Error {}
+
+/** get_game, asked again a few times if the shortcut wouldn't stay the same game while it was read. Then it fails as any load does: what
  * was on screen stays, and nothing's shown of what came. */
 export const STEADY_TRIES = 3;
-export async function steady<G extends { unsteady?: boolean }>(ask: () => Promise<G>, pause: () => Promise<void>): Promise<G> {
-  for (let i = 0; i < STEADY_TRIES; i++) {
-    if (i) await pause();
+export async function steady<G extends { unsteady?: boolean; error?: string }>(ask: () => Promise<G>, pause: () => Promise<void>): Promise<G> {
+  for (let i = 1; ; i++) {
     const g = await ask();
     if (!g?.unsteady) return g;
+    if (i >= STEADY_TRIES) throw new Unsteady(g.error ?? "");
+    await pause();
   }
-  throw new Error("the shortcut doesn't stay the same game");
 }
 
-/** The view turns out to be another game's: its data are loaded again, once for each `whose` until something of it is read well. */
-export function strays(again: (id: number) => Promise<unknown>, here: (id: number, whose: string | undefined) => boolean) {
-  const asked = new Map<number, string | undefined>();
+/** Something of the view turns out to be another game's: its data are loaded again, one load at a time, and STEADY_TRIES in a row for the
+ * same `whose` until something of it is read well. done: they came, so what was missing is to be read again, though it's the same game. */
+export function strays(again: (id: number) => Promise<boolean>, here: (id: number, whose: string | undefined) => boolean, done: () => void) {
+  const asked = new Map<number, { whose: string | undefined; n: number }>();
+  const loading = new Set<number>();
   return {
     met: (id: number, whose: string | undefined) => {
-      if (!here(id, whose) || (asked.has(id) && asked.get(id) === whose)) return;
-      asked.set(id, whose);
-      void again(id).catch(() => asked.delete(id));
+      const was = asked.get(id), n = was && was.whose === whose ? was.n : 0;
+      if (!here(id, whose) || loading.has(id) || n >= STEADY_TRIES) return;
+      asked.set(id, { whose, n: n + 1 });
+      loading.add(id);
+      void again(id).catch(() => false).then((came) => {
+        loading.delete(id);
+        if (came) done();
+      });
     },
     fine: (id: number) => void asked.delete(id),
   };

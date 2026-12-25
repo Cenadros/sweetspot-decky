@@ -79,6 +79,13 @@ def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
             write(f, d)
 
 
+def begun(box: Path) -> bool:
+    """Something of the game's is in its box: putting it away was cut short, or went through. (later/ and what was damaged may be there
+    from other times, with the game's own back in its place.)"""
+    return any(f.is_file() for d in (box.iterdir() if box.exists() else ()) if d.is_dir() and d.name != "later"
+               for f in d.rglob("*") if not f.name.endswith((".damaged", ".tmp")))
+
+
 def bring_back(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     """The reverse. What the box has is this game's: anything written in its place while the change was half done is
     kept apart (later/). A damaged file in the box is left there."""

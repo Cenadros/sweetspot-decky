@@ -2,7 +2,7 @@
 // the ones that come late, or are of the game the shortcut opened before, show and announce nothing.
 // Run: node --experimental-strip-types tests/frontend/looks.test.ts (CI: frontend job).
 import { readFileSync } from "node:fs";
-import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, type Answered } from "../../src/looks.ts";
+import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, Unsteady, type Answered } from "../../src/looks.ts";
 
 let passed = 0, failed = 0;
 async function test(name: string, f: () => Promise<void> | void) {
@@ -225,6 +225,8 @@ await test("get_game that won't stay the same game: asked again, a few times and
       .then((g) => g.whose, () => "failed");
     eq([got, n, pauses], [ends, asked, asked - 1], `${bad}`);
   }
+  const e = await steady(async () => ({ unsteady: true, error: "it can't be told" }), async () => {}).catch((x) => x);
+  eq([e instanceof Unsteady, e.message], [true, "it can't be told"], "said as the backend says it");
   let n = 0;
   eq(await steady(async () => { n++; throw new Error("no"); }, async () => {}).catch((e) => e.message), "no");
   eq(n, 1, "an error of another kind is as ever: not asked again");
@@ -241,22 +243,26 @@ await test("what else a view shows says whose it's for, and another's is never g
   }
 });
 
-await test("a view that turns out to be another's: loaded again once, not round and round, and only if it's still there", async () => {
+await test("a view that turns out to be another's: loaded again one at a time, a few times and no more, and only if it's still there; what was missing is read again though it's the same game", async () => {
   const again: number[] = [];
-  let here = true, fails = false;
-  const s = strays(async (id) => { again.push(id); if (fails) throw new Error("no"); }, () => here);
+  let here = true, how = async () => true, came = 0;
+  const s = strays((id) => { again.push(id); return how(); }, () => here, () => void came++);
+  const settled = () => new Promise((r) => setTimeout(r));
   s.met(7, "A"); s.met(7, "A"); s.met(7, "A");
   eq(again, [7], "three of its reads, one load");
-  s.met(7, "B");
-  eq(again.length, 2, "another view of the same id");
-  s.fine(7); s.met(7, "B");
-  eq(again.length, 3, "it had been read well since");
+  await settled();
+  eq(came, 1, "back at the same one: the rest is read again");
+  for (let i = 0; i < 9; i++) { s.met(7, "A"); await settled(); }
+  eq([again.length, came], [STEADY_TRIES, STEADY_TRIES], "not round and round");
+  s.met(7, "B"); await settled();
+  eq(again.length, STEADY_TRIES + 1, "another view of the same id");
+  s.fine(7); s.met(7, "A"); await settled();
+  eq(again.length, STEADY_TRIES + 2, "it had been read well since");
   here = false; s.met(8, "A");
-  eq(again.length, 3, "nobody's looking at it");
-  here = fails = true; s.met(9, "A");
-  await new Promise((r) => setTimeout(r));
-  s.met(9, "A");
-  eq(again.length, 5, "not loaded: the next one tries again");
+  eq(again.length, STEADY_TRIES + 2, "nobody's looking at it");
+  here = true; came = 0;
+  for (const bad of [async () => false, async (): Promise<boolean> => { throw new Error("no"); }]) { how = bad; s.met(9, "A"); await settled(); }
+  eq([again.length, came], [STEADY_TRIES + 4, 0], "not loaded: the next one tries again, and nothing's said to have come");
 });
 
 await test("the panel reads nothing of a game's any other way", () => {
@@ -270,6 +276,9 @@ await test("the panel reads nothing of a game's any other way", () => {
   eq(/steady\(\(\) => getGame\(a, f\), \(\) => pause\(1000\)\)/.test(all), true);
   eq((all.match(/\bgetGame\(/g) || []).length, 1, "and get_game once, there");
   eq(/if \(stray\) return strayed\.met\(id, whose\);[^]*setPdc\(t\);/.test(all), true, "nothing's put of a view that isn't it");
+  eq(/if \(!info && unsteady !== null\) \{[^]*?\{unsteady\}[^]*?open1\(appid, true\)[^]*?m3\.retry[^]*?if \(!info \|\| !details\)/.test(all), true, "nor does it wait for ever: it's said, with a way to try again");
+  for (const x of ["<Editor", "<MeasureTab", "<OptimalExtras"]) for (const at of all.split(new RegExp(`${x}(?=\\s)`)).slice(1)) eq(/onStray=\{strayed\.met\}[^]*?(cameBack=\{cameBack\}|rev=\{rev\})/.test(at.slice(0, 500)), true, x);
+  eq((all.match(/, cameBack\]\)/g) || []).length, 3, "read again once it's loaded again");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(all), true, "nor another's trial");
 });
 

@@ -177,7 +177,8 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
     With another game's data under the same id, what was chosen, shown or half saved goes, as with another id.
   - What's read for the panel in several steps (`get_game`, and what else a view shows, `Plugin.look` with `LOOKS`) is all of one game. `_held` is taken before and after: how many times the data have changed hands, whose they are and
     when Steam last wrote its file; so B in the middle is seen though it's A again at the end. If it isn't the same, everything is read again, `READ_TRIES` times at most, and then nothing of anybody's is told
-    (`unsteady`; the panel asks again, `STEADY_TRIES` times, and keeps what it had). No lock is held meanwhile. `look` is told whose the view is: another's by then, it gets nothing and its data are loaded again.
+    (`unsteady`; the panel asks again, `STEADY_TRIES` times, and keeps what it had, or says it with a way to try again). The same when what's
+    under the id can't be put away (`_not_its_own`), unless nothing's been moved and it opens the one it had. Slow facts kept for a while (`_probe`) are kept with whose they were. No lock is held meanwhile. `look` is told whose the view is: another's by then, it gets nothing and its data are loaded again.
   - `_update_tune` looks at whose it is once, without waiting: if Steam is writing its file at that very moment, that session's improvement stays as new, or its offer isn't taken back, until the next one that says the same.
   - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none where something is written; what's read for the panel does tell them.
 

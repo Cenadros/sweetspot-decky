@@ -74,9 +74,9 @@ function setAck(appid: number, key: string) {
 const FOLDABLE = new Set(["restore_pending", "restore_on_launch", "ready_2", "done", "cancelled", "expired"]);
 
 /** The game's trial, reloaded while the panel is open (faster while it is being played) and on every notice.
- * whose: the game its id stands for (get_game): another one's trial goes with it. onStray: it's another one's by now. */
+ * whose: the game its id stands for (get_game): another one's trial goes with it. onStray: it's another one's by now; cameBack: how many times it was loaded again for that. */
 export function useTrial(appid: number, active: boolean, running: boolean, whose: string | undefined,
-  onStray: (appid: number, whose: string | undefined) => void) {
+  onStray: (appid: number, whose: string | undefined) => void, cameBack: number) {
   const [d, setD] = useState<{ appid: number; whose?: string; d: TrialData } | null>(null);
   const [err, setErr] = useState(false);
   const seq = useRef(0);
@@ -111,7 +111,7 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
       clearInterval(iv);
       listeners.delete(f);
     };
-  }, [appid, active, running, whose]);
+  }, [appid, active, running, whose, cameBack]);
   const [ackV, setAckV] = useState(0);
   const data = d?.appid === appid && d.whose === whose ? d.d : null;
   const tv = data?.trial ?? null;

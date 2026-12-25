@@ -626,11 +626,20 @@ class Between:
         asyncio.to_thread = self.real
 
 
+LOOK_ARGS = {"get_optimal": ["calidad"], "get_editor": ["calidad"], "energy_evidence": ["calidad", 57], "research_preview": ["Made"], **{x: [] for x in ("get_sessions", "get_battery", "get_crashes", "presets_status", "trial_get", "tdp_pending_shown")}}
+
+
+def NOBODYS(t) -> dict:
+    return {"appid": t.a, "whose": None, "unsteady": True, "error": m.tr("err.write.unknownGame")}
+
+
 def told(r: dict) -> dict:
     """What it says, without what the clock changes, nor how many times what the panel saw has been left behind (_obs_stale: once each change of hands)."""
     out = json.loads(json.dumps({k: v for k, v in r.items() if k != "situation"}, default=str))
     for x in ("last_applied", "eval"):
         (out.get(x) or {}).pop("obs_epoch", None)
+    if not (out.get("last_applied") or {}).get("obs", True):
+        del out["last_applied"]["obs"]  # (nothing seen, noted as such)
     return out
 
 
@@ -711,7 +720,7 @@ def one_that_wont_stay_isnt_told():
     t, of, a, _ = two_unlike()
     with Between(lambda: there_and_back(t), every=True) as x:
         r = t.look()
-    eq([r, x.n % m.READ_TRIES], [{"appid": t.a, "whose": None, "unsteady": True}, 0])
+    eq([r, x.n % m.READ_TRIES], [NOBODYS(t), 0])
     eq([taken(y) for y in (m._INSTALLS_LOCK, m._PROFILES_LOCK, m._TUNE_LOCK, m._LAST_LOCK)], [False] * 4)
     eq(unlike(told(t.look()), of[a]), [])
 
@@ -780,7 +789,8 @@ def the_copies_to_drop_are_its_own():
 def what_else_a_view_shows():
     """Everything else that's read for A's view (Plugin.look): A's, whole, or that it's another's; also when it's back at A by the end. Only what's in LOOKS, and a view that doesn't say whose it is gets nothing."""
     t, of, a, b = two_unlike()
-    p, args = m.Plugin(), {"get_optimal": ["calidad"], "get_editor": ["calidad"], "energy_evidence": ["calidad", 57], "research_preview": ["Made"]}
+    p, args = m.Plugin(), LOOK_ARGS
+    eq(set(args), set(m.LOOKS))
 
     def look(name, whose):
         out = B.run(p.look(t.a, whose, name, args.get(name, [])))
@@ -837,7 +847,7 @@ def when_what_it_has_cant_be_seen_to():
     t.opens("B")
     m._change_hands = full
     try:
-        eq([t.look(), B.run(m.Plugin().look(t.a, a, "get_crashes"))], [{"appid": t.a, "whose": None, "unsteady": True}, {"done": False}])
+        eq([t.look(), B.run(m.Plugin().look(t.a, a, "get_crashes")), B.run(m.Plugin().game_state(t.a, {"whose": a}))], [NOBODYS(t), {"done": False}, {"whose": None}])
     finally:
         m._change_hands = real
     eq(unlike(told(t.look()), of[b]), [])
@@ -849,7 +859,10 @@ def when_what_it_has_cant_be_seen_to():
         t.opens("B")
         eq(t.look().get("unsteady"), True)
         t.opens("A")
-        back = told(t.look())
+        back, held = told(t.look()), m._held(t.a)
+        for name, args in LOOK_ARGS.items():
+            eq(B.run(m.Plugin().look(t.a, a, name, args))["done"], True, name)
+        eq(m._held(t.a), held, "tried again each time, and nothing's been touched")
         eq([back["can_apply_graphics"], unlike(*({k: v for k, v in x.items() if k not in ("can_apply_graphics", "eval")} for x in (back, of[a])))], [False, []], "nothing's written till it's been seen to, but it's all its own")
         moving = m._owner(t.a)["moving"]
         m._install_note(t.a, moving={**moving, "in": True})
@@ -857,11 +870,82 @@ def when_what_it_has_cant_be_seen_to():
         m._install_note(t.a, moving=moving)
     finally:
         m.custody.put_away = real_away
+    t.look()
+    # cut short with half of it put away: back at the one it had, it isn't whole, and it's not told as if it were
+    real_write = m.custody.write
+
+    def half(path, data):
+        if "shared" in str(path):
+            raise OSError("no room, made up")
+        return real_write(path, data)
+    t.to("A")
+    t.opens("B")
+    m.custody.write = half
+    try:
+        eq(t.look().get("unsteady"), True)
+        eq(m._owner(t.a)["moving"]["in"], False)
+        t.opens("A")
+        eq([t.look(), B.run(m.Plugin().look(t.a, a, "get_crashes"))], [NOBODYS(t), {"done": False}])
+    finally:
+        m.custody.write = real_write
+    eq(unlike(told(t.look()), of[a]), [], "all back")
     t.to("B")
     was = m._held(t.a)
     m.Plugin()._settle_once(t.a, fresh=True)
     now = m._held(t.a)
     eq([was[1:] == now[1:], was == now], [True, False])
+
+
+@test
+def a_slow_fact_of_the_other_ones():
+    """A slow look at A (game_status's, that waits in no read of the panel's) ends once it's B's, and B is being read: it isn't kept as B's, nor A's before it used for B."""
+    t, of, a, b = two_unlike()
+    n, A, prof = [], m._standing(t.a), m._load_profile(t.a)
+
+    def look(then=None):
+        def slow():
+            n.append(m._standing(t.a) == A)
+            mine = n[-1]
+            then and then()
+            return mine
+        return m._probe(t.a, "made", prof, slow)
+    eq([look(), look(), n], [True, True, [True]], "used again while nothing changes")
+    real = m._probes_drop
+    real(t.a)
+
+    def to_b():
+        t.opens("B")
+        m.Plugin()._settle_install(t.a)
+    eq([look(to_b), look()], [True, False], "it came late")
+    m._probes_drop = lambda appid: None  # (each is told apart by itself)
+    try:
+        t.to("A")
+        eq(look(), True, "nor B's for A")
+        t.to("B")
+        eq(look(), False)
+    finally:
+        m._probes_drop = real
+
+
+@test
+def the_file_noted_is_its_own():
+    """B is there and nobody has seen to it by the time the settings file found is noted as A's: it isn't. (Where B is would be taken as A's.)"""
+    t, of, a, b = two_unlike()
+    real, bad = m._install_note, []
+
+    def note(appid, **k):
+        if k.get("file") and m._not_its_own(appid):
+            bad.append(k)
+        return real(appid, **k)
+    m._install_note = note
+    try:
+        for nth in (1, 2):
+            with Between(lambda: asyncio.sleep(0, t.opens("B")), nth):
+                t.look()
+            t.to("A")
+    finally:
+        m._install_note = real
+    eq(bad, [])
 
 
 @test
