@@ -272,9 +272,13 @@ def the_panel_gets_what_it_did():
 
 
 @test
-@by_itself
 def a_game_with_settings_called_the_same():
-    """origin, support and fresh in its own file: learned, shown and written as any other."""
+    """origin, support and fresh in its own file: learned, shown and written as any other. As it's read, that takes the notes out too, and by the way out alone: neither takes any of them for a note."""
+    settings_called_the_same_()
+    by_itself(settings_called_the_same_)()
+
+
+def settings_called_the_same_():
     a = W.bare({"Docs/a.cfg": "origin 3\nsupport 3\nfresh 3\nother 3\n"})
     f, levels = "{user}/Docs/a.cfg", W.LEVELS
     files = [{"file": f, "format": "kv", "key": k, "value": "3", "label": k, "options": levels} for k in ("origin", "support", "fresh")]

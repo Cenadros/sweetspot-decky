@@ -40,7 +40,7 @@ So the notes are **taken apart as the entry is read, and put together as it's ke
 - **The others are written as they were read**, with whatever is in them, as it did before: the game's other priorities, targets, screens, resolutions and chargers, and the other games. With nothing learned, or if it can't be written, the file is the one there was.
 
 **The limit: the entry that's changed is worked on as it is, with what's noted in it.** Whose each thing is once it's changed is for `transition.py` to say. Without it, taking an offer back puts the notes of what there was over the ones of now, and what isn't of the offer is no longer known; leaving them
-all as they were, as it does today with any other change, leaves some next to what they aren't of (a new limit with the note of the one before, that its seal gives away; or none any more); and taking them out would lose them. So that way of writing is only on the bench (`tests/test_tune_plain.py`, `InTheFile`). An entry of another console at the very same place is replaced whole by what's learned here, as ever, and what was noted in it goes with what it was of. Nobody writes notes, so with any `tune.json` there is today, none of this is met, and it's learned just as before.
+all as they were, as it does today with any other change, leaves some next to what they aren't of (a new limit with the note of the one before: its seal gives that away, unless the same value comes back some other way, and then the old note would be believed again; or none any more); and taking them out would lose them. So that way of writing is only on the bench (`tests/test_tune_plain.py`, `InTheFile`). An entry of another console at the very same place is replaced whole by what's learned here, as ever, and what was noted in it goes with what it was of. Nobody writes notes, so with any `tune.json` there is today, none of this is met, and it's learned just as before.
 
 ## Tried
 
@@ -58,5 +58,5 @@ Not tried on a console, nor with real data.
 
 - `_update_tune` doing the four steps for the entry it changes. `main.py`'s filters (`_sound`, `_no_generated`) go between 1 and 3.
 - What `_update_tune` doesn't write today, for the entry is as it was, may have other notes: they'd have to be written.
-- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter; and taking an offer back it'd put the ones of before over the ones of now. Nothing false comes of that, for each is sealed with its value, but some is no longer known.
+- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter; and taking an offer back it'd put the ones of before over the ones of now. Each is sealed with its value, so what's another isn't taken for known; but some is no longer known, and a value that came back some other way would be taken for the one that was noted.
 - An entry in a shortcut's custody, or one a migration copies, goes with them: they stay on the console.
