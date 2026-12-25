@@ -72,22 +72,27 @@ export async function steady<G extends { unsteady?: boolean; error?: string }>(a
   }
 }
 
-/** Something of the view turns out to be another game's: its data are loaded again, one load at a time, and STEADY_TRIES in a row for the
- * same `whose` until something of it is read well. done: they came, so what was missing is to be read again, though it's the same game. */
-export function strays(again: (id: number) => Promise<boolean>, here: (id: number, whose: string | undefined) => boolean, done: () => void) {
-  const asked = new Map<number, { whose: string | undefined; n: number }>();
-  const loading = new Set<number>();
+/** Something of the view turns out to be another game's: its data are loaded again, one load at a time, and STEADY_TRIES at most for the
+ * same `whose` until QUIET_MS go by with none. done: some data of its came, by this load or by any other; so what was missing is to be
+ * read again, though it's the same game. */
+export const QUIET_MS = 30000;
+export function strays(again: (id: number) => Promise<unknown>, here: (id: number, whose: string | undefined) => boolean, done: () => void,
+  now: () => number = Date.now) {
+  const asked = new Map<number, { whose: string | undefined; n: number; at: number }>();
+  const loading = new Set<number>(), missing = new Set<number>();
   return {
     met: (id: number, whose: string | undefined) => {
-      const was = asked.get(id), n = was && was.whose === whose ? was.n : 0;
-      if (!here(id, whose) || loading.has(id) || n >= STEADY_TRIES) return;
-      asked.set(id, { whose, n: n + 1 });
+      if (!here(id, whose)) return;
+      missing.add(id);
+      const was = asked.get(id), n = was && was.whose === whose && now() - was.at < QUIET_MS ? was.n : 0;
+      if (loading.has(id) || n >= STEADY_TRIES) return;
+      asked.set(id, { whose, n: n + 1, at: now() });
       loading.add(id);
-      void again(id).catch(() => false).then((came) => {
-        loading.delete(id);
-        if (came) done();
-      });
+      void again(id).catch(() => {}).then(() => loading.delete(id));
     },
-    fine: (id: number) => void asked.delete(id),
+    /** get_game's data of this id are being put on screen */
+    came: (id: number) => {
+      if (missing.delete(id)) done();
+    },
   };
 }

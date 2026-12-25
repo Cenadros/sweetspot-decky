@@ -2,7 +2,7 @@
 // the ones that come late, or are of the game the shortcut opened before, show and announce nothing.
 // Run: node --experimental-strip-types tests/frontend/looks.test.ts (CI: frontend job).
 import { readFileSync } from "node:fs";
-import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, Unsteady, type Answered } from "../../src/looks.ts";
+import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, QUIET_MS, Unsteady, type Answered } from "../../src/looks.ts";
 
 let passed = 0, failed = 0;
 async function test(name: string, f: () => Promise<void> | void) {
@@ -245,24 +245,30 @@ await test("what else a view shows says whose it's for, and another's is never g
 
 await test("a view that turns out to be another's: loaded again one at a time, a few times and no more, and only if it's still there; what was missing is read again though it's the same game", async () => {
   const again: number[] = [];
-  let here = true, how = async () => true, came = 0;
-  const s = strays((id) => { again.push(id); return how(); }, () => here, () => void came++);
+  let here = true, how = async () => {}, done = 0, clock = 0;
+  const s = strays((id) => { again.push(id); return how(); }, () => here, () => void done++, () => clock);
   const settled = () => new Promise((r) => setTimeout(r));
+  s.came(7);
+  eq(done, 0, "nothing was missing");
   s.met(7, "A"); s.met(7, "A"); s.met(7, "A");
   eq(again, [7], "three of its reads, one load");
-  await settled();
-  eq(came, 1, "back at the same one: the rest is read again");
-  for (let i = 0; i < 9; i++) { s.met(7, "A"); await settled(); }
-  eq([again.length, came], [STEADY_TRIES, STEADY_TRIES], "not round and round");
+  s.came(7); s.came(7); await settled();
+  eq(done, 1, "back at the same one: the rest is read again, once");
+  // one read that's another's each time, with the data coming well in between
+  for (let i = 0; i < 9; i++) { clock += 1000; s.met(7, "A"); s.came(7); await settled(); }
+  eq(again.length, STEADY_TRIES, "not round and round");
   s.met(7, "B"); await settled();
   eq(again.length, STEADY_TRIES + 1, "another view of the same id");
-  s.fine(7); s.met(7, "A"); await settled();
-  eq(again.length, STEADY_TRIES + 2, "it had been read well since");
-  here = false; s.met(8, "A");
+  clock += QUIET_MS; s.met(7, "B"); await settled();
+  eq(again.length, STEADY_TRIES + 2, "a good while after");
+  here = false; s.met(8, "A"); s.came(8);
   eq(again.length, STEADY_TRIES + 2, "nobody's looking at it");
-  here = true; came = 0;
-  for (const bad of [async () => false, async (): Promise<boolean> => { throw new Error("no"); }]) { how = bad; s.met(9, "A"); await settled(); }
-  eq([again.length, came], [STEADY_TRIES + 4, 0], "not loaded: the next one tries again, and nothing's said to have come");
+  // its own load fails, or a newer one overtakes it: whichever brings the data, what's missing is read again
+  here = true; done = 0; how = async () => { throw new Error("no"); };
+  s.met(9, "A"); await settled();
+  eq(done, 0);
+  s.came(9);
+  eq(done, 1);
 });
 
 await test("the panel reads nothing of a game's any other way", () => {
@@ -279,6 +285,7 @@ await test("the panel reads nothing of a game's any other way", () => {
   eq(/if \(!info && unsteady !== null\) \{[^]*?\{unsteady\}[^]*?open1\(appid, true\)[^]*?m3\.retry[^]*?if \(!info \|\| !details\)/.test(all), true, "nor does it wait for ever: it's said, with a way to try again");
   for (const x of ["<Editor", "<MeasureTab", "<OptimalExtras"]) for (const at of all.split(new RegExp(`${x}(?=\\s)`)).slice(1)) eq(/onStray=\{strayed\.met\}[^]*?(cameBack=\{cameBack\}|rev=\{rev\})/.test(at.slice(0, 500)), true, x);
   eq((all.match(/, cameBack\]\)/g) || []).length, 3, "read again once it's loaded again");
+  eq(/strayed\.came\(id\);\s*setDynamic\(g\.i18n\);\s*setInfo\(g\);/.test(all), true, "whichever load brings them");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(all), true, "nor another's trial");
 });
 

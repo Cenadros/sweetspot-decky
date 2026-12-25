@@ -532,7 +532,6 @@ function Content() {
     ]);
     if (currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: you are already on another game
     if (stray) return strayed.met(id, whose);
-    strayed.fine(id);
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);
@@ -569,6 +568,7 @@ function Content() {
       forgetGame();
       dropFpsDraft();
     }
+    strayed.came(id);
     setDynamic(g.i18n);
     setInfo(g);
     shownWhose.current = g.whose;

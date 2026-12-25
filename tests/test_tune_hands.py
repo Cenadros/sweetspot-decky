@@ -868,6 +868,19 @@ def when_what_it_has_cant_be_seen_to():
         m._install_note(t.a, moving={**moving, "in": True})
         eq(m._not_its_own(t.a), True)
         m._install_note(t.a, moving=moving)
+        # what waited for its close goes on waiting: it can't be written yet, and it isn't given up
+        m._set_last(t.a, gfx_pending=GOAL, gfx_waits=True)
+        real_queued, went = m.Plugin._apply_queued, []
+
+        async def queued(self, *x):
+            went.append(x)
+        m.Plugin._apply_queued = queued
+        try:
+            t.look()
+            eq([went, m._get_last(t.a)["gfx_pending"]], [[], GOAL])
+        finally:
+            m.Plugin._apply_queued = real_queued
+            m._set_last(t.a, gfx_pending=None, gfx_waits=None)
     finally:
         m.custody.put_away = real_away
     t.look()
@@ -882,8 +895,9 @@ def when_what_it_has_cant_be_seen_to():
     t.opens("B")
     m.custody.write = half
     try:
+        held = m._HANDS[t.a]
         eq(t.look().get("unsteady"), True)
-        eq(m._owner(t.a)["moving"]["in"], False)
+        eq([m._owner(t.a)["moving"]["in"], m._HANDS[t.a] > held], [False, True], "it's been touched")
         t.opens("A")
         eq([t.look(), B.run(m.Plugin().look(t.a, a, "get_crashes"))], [NOBODYS(t), {"done": False}])
     finally:
@@ -894,6 +908,25 @@ def when_what_it_has_cant_be_seen_to():
     m.Plugin()._settle_once(t.a, fresh=True)
     now = m._held(t.a)
     eq([was[1:] == now[1:], was == now], [True, False])
+
+
+@test
+def a_note_that_cant_be_written():
+    """No room even to note what it opens: the same program, or moved within its drive, is the same game's; anything else isn't taken for it."""
+    t = two_unlike()[0]
+    real, stat = m._other_program, m._program_stat
+
+    def full(appid):
+        raise OSError("no room, made up")
+    m._other_program = full
+    try:
+        eq(m._not_its_own(t.a), False)
+        t.opens("B")
+        eq(m._not_its_own(t.a), True)
+        m._program_stat = lambda path: m._owner(t.a)["stat"]
+        eq(m._not_its_own(t.a), False, "the very same file, at another path")
+    finally:
+        m._other_program, m._program_stat = real, stat
 
 
 @test

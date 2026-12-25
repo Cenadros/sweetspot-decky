@@ -909,7 +909,8 @@ def _not_its_own(appid: int) -> bool:
             return False
     except OSError:  # what's remembered of it couldn't be written: the same one all the same, or one never noted
         was, now = _owner(appid), _who(appid)
-        return bool(was.get("real") and not (now and _tenant(now) == _tenant(was)))
+        same = now and (_tenant(now) == _tenant(was) or (now.get("picks") == was.get("picks") and was.get("stat") and _program_stat(now.get("real") or "") == was["stat"]))
+        return bool(was.get("real") and not same)
     was, now = _owner(appid), _who(appid)
     moving = was.get("moving")
     return not (moving and not moving.get("in") and now and _tenant(now) == _tenant(was) and not custody.begun(_box(appid, _tenant(was))))
@@ -5908,7 +5909,8 @@ class Plugin:
         if not got:
             return {"appid": appid, "whose": None, "unsteady": True, "error": tr("err.write.unknownGame")}
         last = _get_last(appid) or {}
-        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid):
+        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid) \
+                and not (int(appid) >= STEAM_SHORTCUT_MIN and _owner(appid).get("moving")):  # (a change under way can't be ended: it would fail, and be lost)
             asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
         return got[0]
 
