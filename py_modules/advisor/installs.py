@@ -676,15 +676,19 @@ def link_times(path, depth: int = 8) -> list:
     return out
 
 
+def folder_of(exe) -> Path:
+    """The folder of a program, as its path says: the one it's in, or in Unreal the project's, <Project>/Binaries/Linux."""
+    d = Path(exe).parent
+    return d.parent.parent if d.name.lower() in ("linux", "win64", "win32", "wingdk") and d.parent.name.lower() == "binaries" else d
+
+
 def shortcut_dir(appid: int, rows: dict, home) -> str | None:
     """The folder of the program a shortcut opens, when everything says it is that game's own (see the design's
     table), else None: named as the program or the shortcut, with no other game or shortcut in it."""
     exe = (rows.get(appid) or {}).get("exe")
     if not exe or not os.path.isabs(exe) or not program(exe) or in_steam_library(exe):
         return None
-    d = Path(exe).resolve().parent
-    if d.name.lower() in ("linux", "win64", "win32", "wingdk") and d.parent.name.lower() == "binaries":
-        d = d.parent.parent  # Unreal: <Project>/Binaries/Linux
+    d = folder_of(Path(exe).resolve())
     home = Path(home).resolve()
     if home.is_relative_to(d):
         return None
