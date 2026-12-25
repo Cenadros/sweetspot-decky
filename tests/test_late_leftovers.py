@@ -669,6 +669,108 @@ def a_prefix_reached_by_a_link():
         eq([x.done, json.loads(f.read_text())["values"]], [1, mine], f"{native}, as it's opened")
 
 
+def elsewhere_for_a_moment(a, leads, f, at):
+    """`leads`("one") is where a game's own file is, `leads`("two") another's. With "one" there they're kept at the first look (the control). Then it leads to "two" as it's looked for, till it's been read or each time: they aren't."""
+    leads("one")
+    look(a)
+    assert f.exists(), f"{at}: kept, with a place that stays"
+    mine = json.loads(f.read_text())["values"]
+    eq(mine["Video/ShadowQuality"], "High", at)
+    f.unlink()
+    with AsRead(lambda: leads("two"), before=True) as x, AsRead(lambda: leads("one")) as y:
+        m._load_profile(a)
+    eq([bool(x.done), bool(y.done), f.exists()], [True, True, False], at)
+    with EachLook(lambda: leads("two"), lambda: leads("one")) as x:
+        m._load_profile(a)
+    eq([x.n > 0, f.exists()], [True, False], f"{at}, each time")
+    m._load_profile(a)
+    eq(json.loads(f.read_text())["values"], mine, at)
+
+
+SPEC = {"format": "ini", "keys": ["Video/ShadowQuality", "Video/VSync"]}
+
+
+def swapped(d: Path, other: Path):
+    """→ leads: `d`, a folder of its own, is put aside with a link to `other` in its place, and put back"""
+    aside = d.with_name(f"{d.name} aside")
+
+    def leads(x):
+        if x == "two" and not d.is_symlink():
+            d.rename(aside)
+            d.symlink_to(other, target_is_directory=True)
+        elif x == "one" and d.is_symlink():
+            d.unlink()
+            aside.rename(d)
+    return leads
+
+
+@test
+def a_folder_of_the_home_that_leads_elsewhere():
+    """Settings in the home, that are never reached by a link: a Steam game's and a shortcut's."""
+    for whose in ("steam", "shortcut"):
+        n = next(IDS)
+        one, two = HOME / f".config/Made{n}", HOME / f".config/Other{n}"
+        put(one / "settings.ini", INI)
+        put(two / "settings.ini", INI.replace("High", "Low"))
+        if whose == "steam":
+            a, _ = steam(f"Made{n}", {f"Made{n}.x86_64": ELF})
+        else:
+            a = n
+            shortcuts([(a, f"Made{n}", put(HOME / f"Juegos/Made{n}/Made{n}.x86_64", ELF))])
+        m._save_discovered(a, {"file": f"{{home}}/.config/Made{n}/settings.ini", **SPEC, "path": str(one / "settings.ini")}, "made up")
+        elsewhere_for_a_moment(a, swapped(one, two), m.DISCOVERED_DIR / f"{a}.baseline.json", whose)
+
+
+@test
+def a_steam_games_folder_reached_by_a_link():
+    """steamapps/common/<game> is a link, to another drive: it stays, or it leads to another game's for a moment. And a folder with no link, that's put aside for one."""
+    for way in ("a link", "a folder"):
+        n = next(IDS)
+        a, d = steam(f"Linked{n}", {f"Linked{n}.x86_64": ELF, "settings.ini": INI})
+        for x, level in (("one", "High"), ("two", "Low")):
+            put(HOME / f"drive/{x}{n}/Linked{n}.x86_64", ELF)
+            put(HOME / f"drive/{x}{n}/settings.ini", INI.replace("High", level))
+
+        def link(x, d=d, n=n):
+            shutil.rmtree(d) if not d.is_symlink() else d.unlink()
+            d.symlink_to(HOME / f"drive/{x}{n}", target_is_directory=True)
+        elsewhere_for_a_moment(a, link if way == "a link" else swapped(d, HOME / f"drive/two{n}"), m.DISCOVERED_DIR / f"{a}.baseline.json", way)
+
+
+@test
+def a_shortcuts_own_folder_that_leads_elsewhere():
+    """No link by which its program's reached: it's its own folder, or the one that's in, that's put aside with a link to another's in its place."""
+    for up in (False, True):
+        a = next(IDS)
+        for x, level in (("one", "High"), ("two", "Low")):
+            put(HOME / f"Juegos/{x}{a}/made{a}/made{a}.x86_64", ELF)
+            put(HOME / f"Juegos/{x}{a}/made{a}/settings.ini", INI.replace("High", level))
+        one, two = (HOME / f"Juegos/{x}{a}" / ("" if up else f"made{a}") for x in ("one", "two"))
+        shortcuts([(a, f"made{a}", HOME / f"Juegos/one{a}/made{a}/made{a}.x86_64")])
+        elsewhere_for_a_moment(a, swapped(one, two), m.DISCOVERED_DIR / f"{a}.baseline.json", f"up: {up}")
+
+
+@test
+def a_folder_inside_the_others():
+    """A's folder is in B's, and the link that A's reached by leads for a moment to B's: A's program is in there, but that isn't its folder. The same with Unreal's, whose program is two folders down."""
+    for exe in ("made{}.x86_64", "Binaries/Linux/made{}.x86_64"):
+        a = next(IDS)
+        b, link = HOME / f"Juegos/big{a}/made{a}", HOME / f"Juegos/link{a}"
+        put(b / exe.format(a), ELF)
+        put(b / "settings.ini", INI.replace("High", "Low"))
+        own = b / f"sub/made{a}"
+        put(own / exe.format(a), ELF)
+        put(own / "settings.ini", INI)
+
+        def leads(x, a=a, b=b, own=own, link=link):
+            link.unlink(missing_ok=True)
+            link.symlink_to((own if x == "one" else b).parent, target_is_directory=True)
+        leads("one")
+        shortcuts([(a, f"made{a}", link / f"made{a}" / exe.format(a))])
+        m._save_discovered(a, {"file": "{install}/settings.ini", **SPEC, "path": str(own / "settings.ini")}, "made up")
+        elsewhere_for_a_moment(a, leads, m.DISCOVERED_DIR / f"{a}.baseline.json", exe)
+
+
 @test
 def reached_by_a_link_that_stays():
     """The control: the link leads where it did, whatever's looked at meanwhile, and they're kept at the first read."""

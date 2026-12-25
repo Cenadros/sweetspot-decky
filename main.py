@@ -1687,19 +1687,26 @@ def _first_copy(appid: int, path: Path) -> tuple:
 
 def _its_place(appid: int, token: str, path: Path) -> Path | None:
     """Where a settings file (as `token` says it, already expanded to `path`) really is, links followed, if that's in this very install; else
-    None. A shortcut's folder is told by the program noted as its own, not by where its link leads as this is asked. With _INSTALLS_LOCK."""
+    None. Told by what's noted as its own (a shortcut's program, where a link was seen to lead), not by where a link leads as this is asked:
+    it has to be that very folder, for another's may hold it. With _INSTALLS_LOCK."""
     try:
-        real = path.resolve()
+        real, note = path.resolve(), _owner(appid)
+
+        def leads(there: Path, kind: str) -> bool:
+            """No link, or one that leads where it was seen to (_trusted_root)"""
+            return there.resolve() == _plain(there) or ((note.get("roots") or {}).get(kind) or {}).get("real") == str(there.resolve())
         if token.startswith("{install}/"):
-            root = Path(str(path)[:-len(token[len("{install}"):])]).resolve()
-            mine = int(appid) < STEAM_SHORTCUT_MIN or Path(_owner(appid).get("real") or "/nonexistent").is_relative_to(root)
+            there = Path(str(path)[:-len(token[len("{install}"):])])
+            mine = leads(there, "install") if int(appid) < STEAM_SHORTCUT_MIN else bool(note.get("real")) and there.resolve() == installs.folder_of(note["real"])
         elif token.startswith(("{prefix}/", "{user}/")):
             there = _roots(appid)["prefix"]
-            root = there.resolve()  # (reached by a link: where it was seen to lead, _trusted_root)
-            mine = root == _plain(there) or ((_install_note(appid).get("roots") or {}).get("prefix") or {}).get("real") == str(root)
+            mine = leads(there, "prefix")
+        elif token.startswith("{home}/"):  # (never through a link: ludusavi.home_folder)
+            there = HOME
+            mine = real == HOME.resolve() / token[len("{home}/"):]
         else:
-            return real
-        return real if mine and real.is_relative_to(root) else None
+            return None
+        return real if mine and real.is_relative_to(there.resolve()) else None
     except (OSError, RuntimeError, ValueError):
         return None
 
@@ -2398,7 +2405,10 @@ def _read_raw(path: Path, opened: list | None = None) -> str:
     """Read without translating line endings. opened: gets where the file that's been opened really is, whatever its path leads to now."""
     with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         if opened is not None:
-            opened.append(os.readlink(f"/proc/self/fd/{f.fileno()}"))
+            try:
+                opened.append(os.readlink(f"/proc/self/fd/{f.fileno()}"))
+            except OSError:
+                pass  # (it can't be told)
         return f.read()
 
 
