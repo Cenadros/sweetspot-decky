@@ -841,6 +841,23 @@ def when_what_it_has_cant_be_seen_to():
     finally:
         m._change_hands = real
     eq(unlike(told(t.look()), of[b]), [])
+    # noted, and nothing moved: back at the one it had, it's all there; halfway through, or at the other, it's not told
+    t.to("A")
+    real_away = m.custody.put_away
+    m.custody.put_away = full
+    try:
+        t.opens("B")
+        eq(t.look().get("unsteady"), True)
+        t.opens("A")
+        back = told(t.look())
+        eq([back["can_apply_graphics"], unlike(*({k: v for k, v in x.items() if k not in ("can_apply_graphics", "eval")} for x in (back, of[a])))], [False, []], "nothing's written till it's been seen to, but it's all its own")
+        moving = m._owner(t.a)["moving"]
+        m._install_note(t.a, moving={**moving, "in": True})
+        eq(m._not_its_own(t.a), True)
+        m._install_note(t.a, moving=moving)
+    finally:
+        m.custody.put_away = real_away
+    t.to("B")
     was = m._held(t.a)
     m.Plugin()._settle_once(t.a, fresh=True)
     now = m._held(t.a)

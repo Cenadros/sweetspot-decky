@@ -901,6 +901,19 @@ def _other_program(appid: int) -> bool:
     return False
 
 
+def _not_its_own(appid: int) -> bool:
+    """What's under the shortcut's id isn't, whole, of the game it opens now, and that couldn't be seen to (no room, a file that can't be
+    read). A change of hands noted with nothing moved yet, and the shortcut back at the game it had, leaves everything where it was."""
+    try:
+        if not _other_program(appid):
+            return False
+    except OSError:  # it's the same one: only what's remembered of it couldn't be written
+        return False
+    was, now = _owner(appid), _who(appid)
+    moving = was.get("moving")
+    return not (moving and not moving.get("in") and now and _tenant(now) == _tenant(was))
+
+
 def _claims(appid: int, note: dict, certain: bool = False) -> dict:
     """{file: its fingerprint now} of the settings files the program that is leaving is known to use: those its copies
     name and the one last detected for it, by looking, at close or in Learn. certain: only those that hold what
@@ -5906,7 +5919,7 @@ class Plugin:
                 await self._settle_first(appid)
             was = _held(appid)
             out = await read()
-            if was is None or (was == _held(appid) and not _other_program(appid)):
+            if was is None or (was == _held(appid) and not _not_its_own(appid)):
                 return (out,)
         _probes_drop(int(appid))
         decky.logger.info(f"{appid} doesn't stay the same game while it's read: nothing is told of it")
@@ -5938,7 +5951,7 @@ class Plugin:
                     profile = _load_profile(appid)
             except Exception as e:
                 decky.logger.error(f"Detection {appid}: {e}")
-        if int(appid) >= STEAM_SHORTCUT_MIN and (cap := (profile or {}).get("capture")) and owner == _standing(appid) and not _other_program(appid):
+        if int(appid) >= STEAM_SHORTCUT_MIN and (cap := (profile or {}).get("capture")) and owner == _standing(appid) and not _not_its_own(appid):
             try:
                 _install_note(appid, file=str(_expand(cap["file"], appid)))
             except OSError as e:
