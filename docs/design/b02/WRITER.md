@@ -159,8 +159,10 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
 - **One turn for each game's copies and journal** (`filesafe.turn`), held by `_commit` from before its copy until it's recorded or undone, and by `_recover` all
   along. Whoever comes second waits, and then finds either nothing left halfway or a write that really was. It's the system's lock on the game's own
   folder of copies: it goes with its process, however that ends, and there's no file to make nor left.
-- It's taken before the records' lock, never inside it, and only off the event loop. There's no limit to the wait: a process that's alive and never ends its write keeps the other from
-  that game's files.
-- **Not covered:** a process of an earlier version, that doesn't ask for the turn; the games' records (`_set_last`), whose lock is only among a process's
+- It's taken before the records' lock, never inside it, and only off the event loop. Whoever waits gives up after `TURN_WAIT` (a provisional figure), with
+  nothing written: an Optimize or a Restore just asked for says so (`busy`), and one that was queued stays queued.
+- An Optimize asked for as the other process ends its own may be refused (`file_changed`): what it was worked out from isn't there any more.
+- **Not covered:** a process of an earlier version, that doesn't ask for the turn; old copies removed after an Optimize, a Restore or a look (`_prune_backups`,
+  `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); the games' records (`_set_last`), whose lock is only among a process's
   own threads; what a "Learn this game" run writes; and a shortcut's data put away by one process as the other writes.
 - `tests/test_two_backends.py`: two real processes over made-up files, stopped at each step, also with the one that writes killed there.

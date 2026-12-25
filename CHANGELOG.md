@@ -30,8 +30,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
   leads elsewhere since the copy was made, or nowhere, nothing is touched and the copy is kept.
 - While it writes a game's settings, SweetSpot never uses, follows or removes a temporary file that isn't its own.
-- If an older SweetSpot process is still running next to a new one, they no longer write the same game's settings at once: a change could be
-  said to be applied and be lost, with no copy.
+- If an older SweetSpot process is still running next to a new one, one no longer undoes what the other is
+  writing with Optimize or Restore: a change could be said to be applied and be lost, with no copy.
 - If a game's folder leads somewhere else, SweetSpot no longer takes it for the same one just because its settings match: it changes nothing,
   keeps the copy and tells you why. If you moved the game to another drive, open it from Steam once first.
 - In Unreal games that keep each quality group twice, what you set by hand in the second place stays: what SweetSpot learns no longer
@@ -173,8 +173,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.
   Si desde la copia el enlace lleva a otro sitio, o a ninguno, no se toca nada y la copia se conserva.
 - Al escribir los ajustes de un juego, SweetSpot nunca usa, sigue ni borra un archivo temporal que no sea suyo.
-- Si un proceso anterior de SweetSpot sigue abierto junto a uno nuevo, ya no escriben a la vez los ajustes del mismo juego: un cambio podía
-  darse por aplicado y perderse, sin copia.
+- Si un proceso anterior de SweetSpot sigue abierto junto a uno nuevo, uno ya no deshace lo que el otro está
+  escribiendo al optimizar o restaurar: un cambio podía darse por aplicado y perderse, sin copia.
 - Si la carpeta de un juego lleva a otro sitio, SweetSpot ya no la da por la misma solo porque sus ajustes coincidan: no cambia nada, conserva
   la copia y te dice por qué. Si has movido el juego a otra unidad, ábrelo antes una vez desde Steam.
 - En los juegos de Unreal que guardan cada grupo de calidad en dos sitios, lo que fijas a mano en el segundo se queda: lo que SweetSpot

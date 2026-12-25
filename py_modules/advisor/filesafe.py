@@ -27,7 +27,8 @@ until it ends: a journal seen with the turn is never one still being written.
 
 Every failure is raised as Failed(code): "same_file", "permission", "no_space", "backup_failed", "write_failed", "file_changed" (it isn't
 what the change was worked out from, or what was copied: nothing's written, and it can be tried again) or "partial" (it
-failed and the files couldn't all be put back: the copy stays, so Restore can do it). Pure: paths in, files out.
+failed and the files couldn't all be put back: the copy stays, so Restore can do it) or "busy" (another process has the turn and
+doesn't end: nothing was tried). Pure: paths in, files out.
 """
 import base64
 import contextlib
@@ -39,6 +40,7 @@ import os
 import secrets
 import shutil
 import stat
+import time
 from pathlib import Path
 
 MARGIN = 1 << 20  # free space kept beyond the new files themselves
@@ -537,15 +539,26 @@ def _owner() -> dict:
     return {"boot": boot, "pid": os.getpid()}
 
 
+TURN_WAIT = 20  # seconds to wait for another process's write: it takes well under one, unless its disk doesn't answer
+
+
 @contextlib.contextmanager
 def turn(folder: Path):
     """One at a time with that game's copies and journal, among processes too: waits for whoever has it. The system lets it go if its process
-    stops, however it does. It's the folder itself that's locked: there's no file to make (there may be no room), nor any left. Raises OSError.
+    stops, however it does. It's the folder itself that's locked: there's no file to make (there may be no room), nor any left. Raises OSError, or Failed("busy") after TURN_WAIT: a write that never ends doesn't keep everybody else waiting.
     Not to be asked for by who has it, nor with the records' lock held (it's taken inside)."""
+    until = time.monotonic() + TURN_WAIT
     while True:
         fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= until:
+                        raise Failed("busy", str(folder)) from None
+                    time.sleep(0.05)
             try:
                 same = os.path.samestat(os.fstat(fd), os.stat(folder))
             except FileNotFoundError:

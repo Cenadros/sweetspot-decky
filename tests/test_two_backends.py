@@ -45,6 +45,9 @@ class Gate:
         os.close(self.r), os.close(self.w)
 
 
+ALIVE = []
+
+
 class Backend:
     """work(says) in a process of its own. says(x): kept for whoever started it, even if it's killed."""
 
@@ -62,28 +65,31 @@ class Backend:
                 os._exit(0)
         os.close(w)
         self.r, self.out, self.ended = r, b"", False
+        ALIVE.append(self)
 
     def end(self) -> list:
         """What it said, once it has ended."""
         until = time.monotonic() + 2 * WAIT
         while not self.ended:
             if not select.select([self.r], [], [], max(0, until - time.monotonic()))[0]:
+                self.kill()
                 raise TimeoutError("it didn't end")
             self.out += (got := os.read(self.r, 65536))
             if not got:
                 os.close(self.r)
-                os.waitpid(self.pid, 0)
-                self.ended = True
+                self._gone()
         said = [json.loads(x) for x in self.out.splitlines()]
         assert not [x for x in said if x[0] == "broke"], said
         return said
 
+    def _gone(self):
+        os.waitpid(self.pid, 0)
+        self.ended = True
+        ALIVE.remove(self)
+
     def kill(self):
-        if not self.ended:
-            try:
-                os.kill(self.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        if not self.ended:  # (not waited for yet: its number is still its own)
+            os.kill(self.pid, signal.SIGKILL)
 
 
 def tells(says):
@@ -165,14 +171,16 @@ def story(a, f) -> dict:
 
 def says_if_it_waits(there: Gate):
     """The turn is somebody else's: it says so, and waits for it."""
-    real = fcntl.flock
+    real, said = fcntl.flock, []
 
     def f(fd, how):
         try:
-            return real(fd, how | fcntl.LOCK_NB)
-        except BlockingIOError:
-            there.open()
             return real(fd, how)
+        except BlockingIOError:
+            if not said:
+                said.append(1)
+                there.open()
+            raise
     fcntl.flock = f
 
 
@@ -267,6 +275,38 @@ def killed_alone():
 
 
 @test
+def one_that_never_ends_isnt_waited_for_ever():
+    """It gives up with nothing touched: what was queued stays so, and what's asked for now says why"""
+    a, f = queued()
+    at, on = Gate(), Gate()
+    A = Backend(lambda says: (tells(says), stops_at(*POINTS["written, not recorded"], at, on), writes(a)))
+
+    def impatient(asks):
+        def work(says):
+            tells(says)
+            FS.TURN_WAIT = 0.2
+            asks(says)
+        return Backend(work).end()
+    try:
+        at.wait()
+        eq(impatient(lambda says: writes(a)), [["did", "busy"], ["did", "busy"]], "tried twice, and nobody's told it failed")
+        last = m._get_last(a)
+        eq([last.get("gfx_pending"), last.get("gfx_waits"), m._op_get(a)], [GOAL, True, {}], "it waits")
+        for ask in (lambda p: p.apply_graphics(a, GOAL), lambda p: p.restore_last(a), lambda p: p.restore_backup(a, "20000101-000000-00")):
+            got = [x for x in impatient(lambda says: says("got", run(ask(m.Plugin())))) if x[0] == "got"][0][1]
+            eq([got.get("ok"), got.get("code"), got.get("error")], [False, "busy", m.tr("err.write.busy")])
+        eq(m._op_get(a), {"graphics": "busy"}, "the one just asked for is still to be done")
+        on.open()
+        eq(A.end(), [["did", "ok"], ["told", "gfx_applied"]])
+    finally:
+        A.kill()
+        at.close(), on.close()
+    now = story(a, f)
+    eq(now, WHOLE)
+    eq((starts_again(a), story(a, f)), ([], WHOLE))
+
+
+@test
 def the_turn_is_the_folders_thats_there():
     """Put away with its game while somebody waited, and another in its place: it's the turn of that one"""
     folder = m.BACKUP_DIR / "turns"
@@ -313,6 +353,9 @@ def main():
         except Exception as e:  # noqa: BLE001
             bad += 1
             print("FAIL ", f.__name__, type(e).__name__, str(e)[:900], flush=True)
+        finally:
+            for x in list(ALIVE):  # nobody's left behind, whatever went wrong
+                x.kill(), x._gone()
     print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
     sys.exit(bool(bad))
 

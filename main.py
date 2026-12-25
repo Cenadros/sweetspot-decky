@@ -3688,7 +3688,7 @@ def _parted(files: list, where: dict) -> bool:
 def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed.
-    Another process of the plugin may be writing them right now: that isn't an interrupted write, and it's let end first."""
+    Another process of the plugin may be writing them right now: that isn't an interrupted write, and it's let end first (Failed "busy": it doesn't)."""
     if not _journal(appid).parent.is_dir():
         return None  # nothing was ever written
     with filesafe.turn(_journal(appid).parent):
@@ -7232,7 +7232,7 @@ class Plugin:
                 if r.get("unsettled"):
                     waits()  # (it couldn't be seen to whose it is: nothing was even tried)
                     return another()
-                if r.get("code") in ("file_changed", "backup_failed") and (again or r["code"] == "file_changed" or not still()):
+                if r.get("code") in ("file_changed", "busy", "backup_failed") and (again or r["code"] != "backup_failed" or not still()):
                     unsaid(r["code"])  # nothing failed: it's tried again, it waits, or it's another's turn
                     if not still():
                         return another()
@@ -7410,7 +7410,10 @@ class Plugin:
             return no
         # As it is now: closing, the game may have written its window or resolution. The very one that was looked at
         profile = stood["profile"]
-        r = await asyncio.to_thread(_recover, appid)
+        try:
+            r = await asyncio.to_thread(_recover, appid)
+        except filesafe.Failed as f:
+            return _failed(f)
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
         game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
@@ -7520,7 +7523,10 @@ class Plugin:
         restored copy afterwards (never the oldest one, the original settings)."""
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
-        await asyncio.to_thread(_recover, appid)  # if it can't be undone, going back to a copy is the way out
+        try:
+            await asyncio.to_thread(_recover, appid)  # if it can't be undone, going back to a copy is the way out
+        except filesafe.Failed as f:
+            return _failed(f)
         if _journal(appid).exists() and (no := _not_its_turn(appid)):
             return no  # an interrupted write is still to be undone, and it waits too
         stamps = _stamps(appid)
@@ -7567,7 +7573,10 @@ class Plugin:
         appid = int(appid)
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
-        await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's own copy goes once it's undone
+        try:
+            await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's own copy goes once it's undone
+        except filesafe.Failed as f:
+            return _failed(f)
         opt = [s for s in _stamps(appid) if (_manifest(appid, s).get("kind") or "optimize") == "optimize"]
         if not opt:
             return {"ok": False, "error": tr("err.noBackups")}
