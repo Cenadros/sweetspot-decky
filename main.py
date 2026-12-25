@@ -7187,6 +7187,12 @@ class Plugin:
             await asyncio.sleep(1)  # the battery or the screen can't be read for a moment: what's right here isn't known
         try:
             owner, told = _standing(appid), _op_get(appid).get("graphics")
+
+            def unsaid(code: str):
+                """Nothing failed after all: what it left noted goes, never what somebody else has since."""
+                with _LAST_LOCK:
+                    if _op_get(appid).get("graphics") == code:
+                        _op_set(appid, "graphics", told)
             for again in (True, False):
                 token, queued = _MEANT_FOR.set(owner), _QUEUED.set(qid)
                 try:
@@ -7203,18 +7209,18 @@ class Plugin:
                     return another()
                 if r.get("code") == "context_unknown":
                     waits()  # it can't be told whether it's still right: kept, to be looked at again
-                    return
+                    return another()
                 if r.get("unsettled"):
                     waits()  # (it couldn't be seen to whose it is: nothing was even tried)
-                    return
+                    return another()
                 if r.get("code") in ("file_changed", "backup_failed") and (again or r["code"] == "file_changed" or not still()):
-                    _op_set(appid, "graphics", told)  # nothing failed: it's tried again, it waits, or it's another's turn
+                    unsaid(r["code"])  # nothing failed: it's tried again, it waits, or it's another's turn
                     if not still():
                         return another()
                     if again:
                         continue  # saved once more, or led elsewhere, right before writing: worked out again from what's there now
                     waits()
-                    return
+                    return another()
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("rolled_back") is False or r.get("code") not in BEFORE_WRITING:
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
@@ -7222,8 +7228,8 @@ class Plugin:
                     return  # it went away with the game it was queued for (_change_hands: it waits)
                 if _changed_since(appid):
                     waits()
-                    _op_set(appid, "graphics", told)  # nothing failed: it waits
-                    return
+                    unsaid(r["code"])
+                    return another()
                 if not again or r["code"] not in ("outside", "identity"):
                     break  # (once more, in case Steam was just writing its file)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):

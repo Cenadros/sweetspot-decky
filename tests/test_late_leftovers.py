@@ -1352,6 +1352,62 @@ def tried_again_only_for_the_request_that_waits():
 
 
 @test
+def one_asked_for_meanwhile_is_written_whatever_stopped_the_other():
+    """The old request ends with nothing known (whose it is, or what's right now), or with its shortcut changed meanwhile, and the player had asked again: the new one is written then, not left for some later close. And what somebody else noted as
+    left to do isn't taken back with the first refusal."""
+    for r in ({"code": "context_unknown"}, {"code": "x", "unsettled": True}, {"code": "outside", "rolled_back": True}):
+        for new in (True, False):
+            a, _, _, _ = two_known()
+            own, p, n = HOME / f"Juegos/one{a}/settings.ini", m.Plugin(), []
+
+            async def notice(*x):
+                pass
+            p._notice = notice
+            m._set_last(a, goal=GOAL)
+            run(p.queue_graphics(a, GOAL))
+            was, tried, changed = own.read_bytes(), p.apply_graphics, m._changed_since
+
+            async def once(*x, r=r, n=n, tried=tried, p=p, a=a, new=new, **k):
+                n.append(1)
+                if len(n) > 1:
+                    m._changed_since = changed
+                    return await tried(*x, **k)
+                if new:
+                    eq(await p.queue_graphics(a, GOAL), True)
+                if r["code"] == "outside":
+                    m._changed_since = lambda *x: {"ok": False}
+                return {"ok": False, **r}
+            p.apply_graphics = once
+            try:
+                run(p._apply_queued(a, GOAL))
+            finally:
+                m._changed_since = changed
+            last = m._get_last(a)
+            eq([len(n), own.read_bytes() != was, last.get("gfx_pending"), bool(last.get("gfx_waits"))], [2, True, None, False] if new else [1, False, GOAL, True], f"{r}, {new}")
+    a, _, _, _ = two_known()
+    p, real = m.Plugin(), m._snapshot
+    m._set_last(a, goal=GOAL)
+    run(p.queue_graphics(a, GOAL))
+    tried = p.apply_graphics
+
+    async def noted(*x, **k):
+        r = await tried(*x, **k)
+        eq(r.get("code"), "file_changed")
+        m._set_last(a, **m.NO_QUEUE)
+        m._op_set(a, "graphics", "queue_failed")
+        return r
+
+    def snaps(*x, **k):
+        raise m.filesafe.Failed("file_changed", "made up")
+    p.apply_graphics, m._snapshot = noted, snaps
+    try:
+        run(p._write_queued(a, GOAL))
+    finally:
+        m._snapshot = real
+    eq(m._op_get(a).get("graphics"), "queue_failed")
+
+
+@test
 def one_left_halfway_is_never_tried_again():
     """A write that failed with some file holding the new contents: once, told, and its copy kept."""
     a, _, _, _ = two_known()
