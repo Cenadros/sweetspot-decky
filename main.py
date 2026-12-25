@@ -8269,9 +8269,10 @@ class Plugin:
         if self._power_backend() != "helper":
             return
         for a, s in list(getattr(self, "_sessions", {}).items()):
-            if s.get("power_w") and not s.get("closing"):
+            w = s.get("power_w")  # seen once: the player may take it away meanwhile. Then it isn't written (_put_limit), and whoever took it away looks again after
+            if w and not s.get("closing"):
                 if not s.get("power_user"):
-                    self._put_limit(a, s, s["power_w"])
+                    self._put_limit(a, s, w)
                 return
         self._native_restore()
 

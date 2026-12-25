@@ -397,6 +397,57 @@ def another_games_limit_when_one_closes():
 
 # ---------------------------------------------------------------- who changed it, and the helper itself
 
+
+class Looked(dict):
+    """A session: the first thread that sees its limit waits right after, with what it saw"""
+
+    def __init__(self, ses, watts):
+        super().__init__(ses, power_w=watts)
+        self.there, self.go, self.done = threading.Event(), threading.Event(), False
+
+    def get(self, k, *x):
+        v = super().get(k, *x)
+        if k == "power_w" and not self.done and threading.current_thread() is not MAIN:
+            self.done = True
+            self.there.set()
+            assert self.go.wait(WAIT), "nobody let it go"
+        return v
+
+
+@test
+def taken_away_as_another_ones_close_sees_it():
+    """Two open. One closes and sees the other's 9 W, and right then the player takes them away, or accepts 11: 9 isn't written, the close goes on to its end, and the console's left with what there was before, or 11. The new limit is accepted with the
+    close waiting: nobody has the limits' lock meanwhile. The control: nothing's touched, and it's 9."""
+    for then, now in ((None, BASE), (11, 11), ("nothing", 9)):
+        a, b = game(), game()
+        with Console() as c:
+            opened(c, a, 14)
+            B.run(asyncio.to_thread(c.p._put_limit, a, c.p._sessions[a], 14))
+            opened(c, b, 9)
+            eq([c.now, c.told], [14, [14]])
+            ses = c.p._sessions[b] = Looked(c.p._sessions[b], 9)
+
+            async def go():
+                t = asyncio.create_task(closes(c, a))
+                assert await asyncio.to_thread(ses.there.wait, WAIT), "never got there"
+                more = []
+                if then != "nothing":
+                    more.append(asyncio.create_task(c.p.set_native_tdp(b, then)))
+                    for _ in range(int(WAIT / 0.01)):
+                        if dict.get(ses, "power_w") == then:
+                            break
+                        await asyncio.sleep(0.01)
+                    eq([dict.get(ses, "power_w"), more[0].done()], [then, False], "accepted, and waiting for its turn")
+                ses.go.set()
+                return await asyncio.gather(t, *more)
+            r = run(go())
+            eq([c.now, c.told], [now, [14, now]], f"{then}: {r}")
+            eq([a in c.p._sessions, saved(b), ses.get("power_w"), bool(ses.get("power_user"))], [False, *([then if then != "nothing" else 9] * 2), False], str(then))
+            eq(c.p._tdp_base, None if then is None else BASE, f"{then}: what there was before")
+            run(closes(c, b))
+            eq([c.now, c.p._tdp_base, m.POWER_BASE.exists()], [BASE, None, False], f"{then}: and once that one closes too")
+
+
 @test
 def its_own_write_isnt_the_players():
     """The watcher looks just as the helper has set a limit and it isn't noted yet: it isn't taken for the player's. One that is, is."""
