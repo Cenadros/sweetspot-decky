@@ -156,12 +156,13 @@ A, WATTS = object(), 15
 # what the frontend may call, and with what. None: not here, for what it'd do; none of those answers with what's learned (nobody_else_hands_it_out)
 CALLS = {**dict.fromkeys("get_device get_install_info get_research_settings close_research_notice delete_research_results list_games get_tdp_pending list_custom_tools list_profiles steam_perf_ready update_info update_settings".split(), ()),
          **dict.fromkeys("presets_status presets_cancel get_game trial_get trial_prepare trial_cancel trial_retry trial_keep cancel_research research_preview discard_research game_status keep_for_situation restore_last learn_start learn_finish "
-                         "learn_cancel tdp_pending_entry pop_launch_original has_launch_original get_crashes native_tdp_state dismiss_live get_lab get_battery".split(), (A,)),
+                         "learn_cancel tdp_pending_entry tdp_pending_shown pop_launch_original has_launch_original get_crashes native_tdp_state dismiss_live get_lab get_battery".split(), (A,)),
          "set_lang": ("es",), "get_optimal": (A, GOAL), "game_state": (A, {}), "energy_evidence": (A, GOAL, 60), "controlled_trial": (A, "s", True), "steam_trial_check": (A, "{}"), "steam_trial_written": (A, "{}"), "record_apply": (A, {"power": {"ok": True}}),
          "set_research": (False,), "set_panel_state": (A, {"state": "not_optimized", "goal": GOAL}), "asked_stands": (A, {"goal": GOAL, "target": 60}), "tdp_pending_now": (A, {}), "panel_intent": (A, None), "panel_left": (A, {"watts": 15, "fps": 60}),
          "set_fps_cap": (A, 60), "set_goal": (A, 60, 2), "set_game_goal": (A, GOAL), "queue_graphics": (A, None), "set_fps_target": (A, None), "apply_graphics": (A, GOAL), "restore_backup": (A, "none"), "capture_preset": (A, "calidad"),
          "forget_detection": (A,), "get_editor": (A, GOAL), "set_override": (A, "calidad", S, "1"), "clear_overrides": (A, "calidad"), "clear_capture": (A, "calidad"), "set_tdp_pending": (A,), "tdp_pending_done": (A, {}), "tdp_pending_tried": (A, {}),
          "save_launch_original": (A, "x"), "set_session_tool": (A, "", ""), "add_fps": (A, 60.0, 55.0, 5), "steam_perf_check": (A, "{}"), "steam_written": (A, "{}"), "live_check": (A, 60), "get_sessions": (A, GOAL, 60),
+         "look": (A, "", "get_optimal", [GOAL]),
          "research_game": (A, "Made up"), "update_prepare": ("9.9.9",),
          "learn_presets": None, "sample_fps": None, "set_native_tdp": None, "trial_set_limit": None}
 
@@ -349,6 +350,19 @@ def nor_who_each_session_is():
 
 
 @test
+def nor_what_a_view_reads_through_look():
+    """The same of each one that Plugin.look may ask for, that gives what it answers as it comes."""
+    for name in m.LOOKS:
+        args = CALLS[name]
+        assert args and args[0] is A, name
+        a = with_marks()
+        with Out() as o:
+            said = asyncio.run(asyncio.wait_for(m.Plugin().look(a, "", name, list(args[1:])), 30))
+            assert said["done"], name
+            o.clean(names(a), said)
+
+
+@test
 def nobody_else_hands_it_out():
     """Who reads what's learned, one by one. A new one has to be looked at: if what it reads leaves the plugin whole, it goes through outward.tune."""
     tree = ast.parse((ROOT / "main.py").read_text())
@@ -364,7 +378,7 @@ def nobody_else_hands_it_out():
     eq(set(who), {"_load_tune", "_update_tune", "_tune_get", "_stores",  # they keep it
                   "_optimal_table", "_apply_tune", "_start_lighter", "_panel_now", "_used_before", "_power_part", "_eval_here",  # they take some of its values
                   "game_state", "set_panel_state", "_learn_context", "_reconsider", "_learn_from",  # they look at it, and answer something else
-                  "get_game"})
+                  "_read_game"})  # (what get_game tells)
     src = (ROOT / "main.py").read_text()
     eq([len(re.findall(r'"tune": \{g: outward\.tune\(_tune_get\(', src)), len(re.findall(r"outward\.", src))], [1, 1], "at the one way out, and nowhere on the way in")
     # the diagnosis is made of counts, and nobody calls it yet
