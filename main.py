@@ -3638,7 +3638,34 @@ def _failed(f: "filesafe.Failed") -> dict:
 
 _IN_OPERATION = contextvars.ContextVar("sweetspot_operation", default=False)  # inside a game's file operation
 _QUEUED = contextvars.ContextVar("sweetspot_queued", default=None)  # the goal a queued operation writes
-_MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started
+_MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started, or of the view an order was given on
+_ORDERED = contextvars.ContextVar("sweetspot_ordered", default=None)  # the game an order of the panel's is about, inside it (Plugin.order)
+
+# What the player asks for on a game's view, and how each is kept to that game until it's done (Plugin.order):
+#   "now"   everything it does, in one go: nothing gets in between
+#   "held"  it waits for other threads: a shortcut's file lock, that a change of hands waits for, is held all along
+#   "own"   it takes that lock itself, or goes on by itself afterwards, and looks at whose it is by its own
+ORDERS = {**dict.fromkeys(("view_stands", "set_game_goal", "set_fps_target", "set_fps_cap", "set_override", "clear_overrides", "clear_capture", "set_tdp_pending", "asked_stands", "tdp_pending_done", "panel_intent", "panel_left",
+                           "record_apply", "dismiss_live", "save_launch_original", "pop_launch_original", "learn_cancel", "presets_cancel"), "now"),
+          **dict.fromkeys(("capture_preset", "learn_start", "learn_finish", "set_native_tdp", "discard_research", "trial_prepare", "trial_set_limit", "trial_cancel", "trial_retry", "trial_keep"), "held"),
+          **dict.fromkeys(("apply_graphics", "restore_last", "restore_backup", "queue_graphics", "forget_detection", "learn_presets", "research_game", "cancel_research"), "own")}
+
+
+class _AnothersGame(Exception):
+    """What was ordered was for the game the shortcut opened before."""
+
+
+def _ordered_for(appid: int):
+    """Inside an order: raises if its game isn't the one that what's kept under this id belongs to by now."""
+    if _ORDERED.get() == int(appid) and _MEANT_FOR.get() != _standing(appid):
+        raise _AnothersGame
+
+
+def _on_its_own():
+    """A task that an order starts goes on after it: by its own checks, not by the order's."""
+    _ORDERED.set(None)
+    _MEANT_FOR.set(None)
+    _IN_OPERATION.set(False)
 
 
 def _settled(fn):
@@ -3648,6 +3675,7 @@ def _settled(fn):
     @functools.wraps(fn)
     async def wrapper(self, appid, *a, **k):
         await self._settle_first(appid)
+        _ordered_for(appid)
         return await fn(self, appid, *a, **k)
     return wrapper
 
@@ -5750,7 +5778,10 @@ class Plugin:
                        "started": asyncio.Event(), "closed": asyncio.Event(), "cancel": False,
                        "owner": _standing(appid)}
         try:
+            held = _held(appid)
             plan = await asyncio.to_thread(_learn_plan, appid)
+            if held != _held(appid):  # (also when it's the same one's again: the plan may be the other's)
+                plan = {"ok": False, "reason": "error"}  # another game's by now
             if plan["ok"] and plan["words"]:
                 await asyncio.to_thread(_learn_stale_mark, appid, Path(plan["path"]))
         except Exception as e:
@@ -5801,6 +5832,7 @@ class Plugin:
         return False
 
     async def _learn_run(self, appid: int, plan: dict):
+        _on_its_own()
         lr = self._learn
         spec, pk, path = plan["spec"], plan["pk"], Path(plan["path"])
         learned, sent_run, owner = 0, False, lr["owner"]
@@ -6529,6 +6561,7 @@ class Plugin:
                 return {"ok": False, "code": "changed", "error": tr("err.research.changed")}
 
             async def work():
+                _on_its_own()
                 t0 = time.time()
                 res = None
                 try:
@@ -6794,12 +6827,16 @@ class Plugin:
             profile = await asyncio.to_thread(_load_profile, appid)
             now, like = _proposal(profile, preset), (((profile or {}).get("presets") or {}).get(preset) or {}).get("like")
             # reading the profile took a moment: the player's latest choice stands, never put back
+            _ordered_for(appid)
             if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
             _hold_auto(appid, preset)
             _set_last(appid, gfx_pending=preset, gfx_want=now, gfx_for={**accepted, "like": like or preset}, gfx_req=secrets.token_hex(8))
+        except _AnothersGame:
+            raise
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Queue graphics {appid}: {e}")
+            _ordered_for(appid)  # (nor does another game's get that it failed)
             _op_set(int(appid), "graphics", "queue_failed")
             return False
         if preset:
@@ -6809,11 +6846,54 @@ class Plugin:
                 task.add_done_callback(lambda t: follow.pop(int(appid)) if follow.get(int(appid)) is t else None)
         return True
 
+    async def view_stands(self, appid: int) -> bool:
+        """The game on the panel's view is still the one the shortcut opens: asked (as an order) right before the panel does something
+        itself that the backend doesn't: Steam's launch options or tool, Power Control's limit."""
+        return True
+
+    async def order(self, appid: int, whose: str | None, name: str, args: list | None = None) -> dict:
+        """What the player asks for on a game's view (a Steam game's is always its own: just done). whose: which game that was (get_game's, as the view was drawn: in a dialog, as it was
+        opened). A shortcut that opens another one by now, doesn't say whose it was, or that isn't known to open the same: nothing's
+        done. → {"done": True, "out": what it answers} or {"done": False, "error": why, if there's something to say}."""
+        appid, how = int(appid), ORDERS.get(name)
+        if not how:
+            return {"done": False, "error": tr("err.write.unexpected")}
+        if appid < STEAM_SHORTCUT_MIN:
+            return {"done": True, "out": await getattr(self, name)(appid, *(args or []))}
+
+        def refused():
+            if whose != _whose(appid) or _not_its_own(appid) or _owner(appid).get("moving"):  # (or its data couldn't be put away)
+                return {"done": False, "error": tr("err.write.unknownGame")}
+            # (searching again is the player's word on which game it is)
+            no = _not_its_turn(appid) if name != "forget_detection" else None
+            return {"done": False, "error": no["error"]} if no else None
+        if (no := refused()):
+            return no
+        lock = self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()) if how == "held" else contextlib.nullcontext()
+        async with lock:
+            if how == "held":
+                self._settle_install(appid)
+                if (no := refused()):  # its turn took a while
+                    return no
+            owner = _standing(appid)
+            tokens = [(_MEANT_FOR, _MEANT_FOR.set(owner)), (_ORDERED, _ORDERED.set(appid)), (_IN_OPERATION, _IN_OPERATION.set(how != "own"))]
+            try:
+                out = await getattr(self, name)(appid, *(args or []))
+            except _AnothersGame:
+                return {"done": False, "error": tr("err.write.unknownGame")}
+            finally:
+                for var, token in reversed(tokens):
+                    var.reset(token)
+        if owner != _standing(appid) and isinstance(out, dict) and not out.get("ok"):
+            return {"done": False, "error": tr("err.write.unknownGame")}  # it stopped by itself, for that
+        return {"done": True, "out": out}
+
     async def _follow_queue(self, appid: int):
         """The watcher looks for games every few seconds: one closed before its next look (open for 1-3 s) has no close
         that writes what was queued in it. So it's followed from here until the watcher has it. Only for a game seen
         running when it was queued: when it isn't (its processes can't be read, or it was just gone), its close can't be
         confirmed, and what was queued stays for its next close or the plugin's start."""
+        _on_its_own()
         try:
             quiet = 0.0
             while quiet < QUEUE_QUIET_S:
@@ -7304,6 +7384,9 @@ class Plugin:
         over with them: what was kept is put away, and comes back if the options are as they were."""
         if _unconfirmed(appid):
             async with self.__dict__.setdefault("_file_locks", {}).setdefault(int(appid), asyncio.Lock()):
+                if _ORDERED.get():
+                    self._settle_install(appid)  # (its turn took a while)
+                    _ordered_for(appid)
                 if _unconfirmed(appid):
                     if _owner(appid).get("real"):
                         self._settle_once(int(appid), fresh=True)

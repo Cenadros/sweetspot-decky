@@ -173,12 +173,19 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
   If the first game is back by then, it's its session and its entry, and it's written there (`tests/test_tune_hands.py`).
   - What the panel works out (`set_panel_state`, `game_state`'s observations) was read before it gets here, so it says whose it was: `get_game` gives `whose`, that tells one game from another and nothing of the
     program, and it comes back with it. Of another game, or with a shortcut that doesn't say, nothing's kept.
-    `game_state` says whose its answer is too: the panel (`src/looks.ts`) shows and announces only the answers to its newest look, of the game whose data are on screen, and if it's another's it loads them again, once.
+    `game_state` says whose its answer is too: the panel (`src/looks.ts`) shows and announces only the answers to its newest look, of the game whose data are on screen, and if it's another's it loads them again, until they're in.
     With another game's data under the same id, what was chosen, shown or half saved goes, as with another id.
   - What's read for the panel in several steps (`get_game`, and what else a view shows, `Plugin.look` with `LOOKS`) is all of one game. `_held` is taken before and after: how many times the data have changed hands, whose they are and
     when Steam last wrote its file; so B in the middle is seen though it's A again at the end. If it isn't the same, everything is read again, `READ_TRIES` times at most, and then nothing of anybody's is told
     (`unsteady`; the panel asks again, `STEADY_TRIES` times, and keeps what it had, or says it with a way to try again). The same when what's
     under the id can't be put away (`_not_its_own`), unless nothing's been moved and it opens the one it had. Slow facts kept for a while (`_probe`) are kept with whose they were. No lock is held meanwhile. `look` is told whose the view is: another's by then, it gets nothing and its data are loaded again.
+  - What the player asks for on a game's view goes through one door (`Plugin.order`, `src/orders.ts`) with the `whose` that view had: in a dialog, the one it was opened with; in something of several steps
+    (Optimize, a restore and its FPS limit), the same in all of them, and once one is refused no other is even asked. `ORDERS` has every one there is. Another game's by now, a view that doesn't say, or a shortcut not
+    known to open the same: nothing's done, it's said as what it is and never as done, and the data are loaded again. ("Search now" is the player's word on which game it is: it only needs the view to be of the right one.)
+    It's looked at again where the order had to wait: with the game's file lock, that a change of hands also takes, held until it's done (`held`; an asyncio lock: no thread's lock is ever held over an `await`), or by
+    the order's own checks right before what it writes (`own`). What an order leaves running (a queue, "Learn this game", a research) goes on by its own checks.
+    What the panel does itself outside the backend (Steam's launch options and tool, Power Control's limit) is asked right before (`view_stands`): between that answer and Steam's or Power Control's own write there's nothing to hold.
+    (`tests/test_late_clicks.py`, `tests/frontend/orders.test.ts`)
   - `_update_tune` looks at whose it is once, without waiting: if Steam is writing its file at that very moment, that session's improvement stays as new, or its offer isn't taken back, until the next one that says the same.
   - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none where something is written; what's read for the panel does tell them.
 
@@ -215,7 +222,7 @@ game opened (`KeyError`), and the panel said its graphics were ready to be writt
   the store waits with the installer. So does a shortcut's game moved to another drive.
 - A folder replaced by another real one at the same path (no link), as when Steam reinstalls a game, is the game's.
 - While a shortcut waits for confirmation, the panel shows the reason only when an action is tried. A notice of its own
-  needs a design first. Its FPS target and other choices can still be changed, and belong to the game it had.
+  needs a design first. Its priority, FPS target and other choices wait too: they can't be changed until it's known which game they're for.
 - A `shortcuts.vdf` that stays cut or empty, in any account, keeps every shortcut waiting. The message says so, and
   Steam writes the file again when that account changes a shortcut.
 - An unknown but harmless option (`-modern`) makes a shortcut wait once, and "Search now" leaves its earlier copies put

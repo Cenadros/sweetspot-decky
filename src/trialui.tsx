@@ -2,24 +2,19 @@
 // two modals and the notices. Which screen and which actions come from src/trial.ts (pure, tested); the trial
 // itself is the backend's (py_modules/advisor/trial.py): this only asks it (trial_* calls) and shows its answer.
 import { ConfirmModal, DialogButton, Dropdown, Focusable, TextField, showModal } from "@decky/ui";
-import { callable, toaster } from "@decky/api";
+import { toaster } from "@decky/api";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaCheck, FaExclamationTriangle, FaFlask, FaInfoCircle, FaUndo } from "react-icons/fa";
 import { locale, t } from "./i18n";
 import { look } from "./look";
 import { Another, readsOf } from "./looks";
 import * as TR from "./trial";
+import { order } from "./order";
+import { ordersOn } from "./orders";
 
 export type TrialData = { trial: TR.TrialView | null; offer: TR.Offer | null; store_ok: boolean };
 type Answer = { ok: boolean; why?: string | null; trial?: TR.TrialView | null };
 
-const trialPrepare = callable<[appid: number, scene: string | null, confirmed: boolean, limit_b: number | null], Answer>(
-  "trial_prepare",
-);
-const trialSetLimit = callable<[appid: number, watts: number], Answer>("trial_set_limit");
-const trialCancel = callable<[appid: number], Answer>("trial_cancel");
-const trialRetry = callable<[appid: number], Answer>("trial_retry");
-const trialKeep = callable<[appid: number], Answer>("trial_keep");
 
 const num = (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 1 });
 /** A session's "2026-12-20 18:05" as the language says it ("20 dic, 18:05"); any other text as it is. */
@@ -118,7 +113,7 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   const acked = !!tv && FOLDABLE.has(tv.state) && acks()[String(appid)] === ackKey(tv);
   const m = data ? TR.model(tv, data.store_ok === false ? { ok: false, why: "store" } : data.offer, acked, num) : null;
   return {
-    data, err, m, reload: load,
+    data, err, m, whose, reload: load,
     ack: () => (setAck(appid, ackKey(tv)), setAckV(ackV + 1)),
   };
 }
@@ -129,9 +124,13 @@ const why = (w: string | null | undefined) =>
   : w === "busy" ? t("tr.why.busy" as any) : w === "state" ? t("tr.why.state" as any)
   : w === "not_offered" || w === "store" ? t(TR.offerKey(w) as any) : t(TR.whyKey(w) as any);
 
-async function act(f: () => Promise<Answer>, reload: () => void, okText?: string) {
-  const r = await f().catch(() => ({ ok: false, why: null }) as Answer);
-  if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.why ? t("tr.prep.err" as any, { why: why(r.why) }) : t("tr.err" as any) });
+/** An order about the trial, on the view (or the dialog) of `whose`. */
+async function act(whose: string | undefined, name: string, appid: number, args: unknown[], reload: () => void, okText?: string) {
+  const o = ordersOn(order, whose);
+  const r = await o<Answer>(name)(appid, ...args).catch(() => ({ ok: false, why: null }) as Answer);
+  const no = o.refused(); // another game's by now, or not known: never said as done
+  if (no !== null) toaster.toast({ title: "SweetSpot", body: no || t("common.error") });
+  else if (!r.ok) toaster.toast({ title: "SweetSpot", body: r.why ? t("tr.prep.err" as any, { why: why(r.why) }) : t("tr.err" as any) });
   else if (okText) toaster.toast({ title: "SweetSpot", body: okText });
   reload();
   return r.ok;
@@ -176,8 +175,8 @@ export function IntroModal({ game, offer, closeModal, onNext }: {
 }
 
 // ----- screen 11 (session 1) and session 2's confirmation for graphics SweetSpot can't read
-export function PrepareModal({ appid, game, offer, n, closeModal, reload }: {
-  appid: number; game: string; offer: TR.Offer; n: 1 | 2; closeModal?: () => void; reload: () => void;
+export function PrepareModal({ appid, whose, game, offer, n, closeModal, reload }: {
+  appid: number; whose?: string; game: string; offer: TR.Offer; n: 1 | 2; closeModal?: () => void; reload: () => void;
 }) {
   const opaque = offer.graphics === "opaque";
   const [scene, setScene] = useState("");
@@ -193,9 +192,7 @@ export function PrepareModal({ appid, game, offer, n, closeModal, reload }: {
   const opts = n === 1 && offer.mode === "auto" && offer.current != null ? TR.limitOptions(offer, offer.current) : [];
   const [lim, setLim] = useState<number | null>(opts[0] ?? null);
   const go = async () => {
-    const done = await act(
-      () => (n === 1 ? trialPrepare(appid, scene.trim() || null, ok, lim) : trialPrepare(appid, null, ok, null)),
-      reload, t("tr.done.ok" as any),
+    const done = await act(whose, "trial_prepare", appid, n === 1 ? [scene.trim() || null, ok, lim] : [null, ok, null], reload, t("tr.done.ok" as any),
     );
     if (done) closeModal?.();
   };
@@ -285,16 +282,16 @@ export function TrialCard({ appid, game, tr, running, place }: {
   const run = async (a: TR.Act) => {
     if (a === "start") {
       if (!offer?.ok) return;
-      const prep = () => showModal(<PrepareModal appid={appid} game={game} offer={offer} n={1} reload={tr.reload} />);
+      const prep = () => showModal(<PrepareModal appid={appid} whose={tr.whose} game={game} offer={offer} n={1} reload={tr.reload} />);
       // Panel de Control or a profile SweetSpot doesn't keep: the card already says how; the player only confirms
       if (offer.mode === "manual") return prep();
       return showModal(<IntroModal game={game} offer={offer} onNext={() => setTimeout(prep, 0)} />);
     }
-    if (a === "prepare1") return act(() => trialPrepare(appid, null, false, null), tr.reload, t("tr.done.ok" as any));
+    if (a === "prepare1") return act(tr.whose, "trial_prepare", appid, [null, false, null], tr.reload, t("tr.done.ok" as any));
     if (a === "prepare2") {
       if (tv?.graphics === "opaque" && offer)
-        return showModal(<PrepareModal appid={appid} game={game} offer={{ ...offer, graphics: "opaque" }} n={2} reload={tr.reload} />);
-      return act(() => trialPrepare(appid, null, false, null), tr.reload, t("tr.done.ok" as any));
+        return showModal(<PrepareModal appid={appid} whose={tr.whose} game={game} offer={{ ...offer, graphics: "opaque" }} n={2} reload={tr.reload} />);
+      return act(tr.whose, "trial_prepare", appid, [null, false, null], tr.reload, t("tr.done.ok" as any));
     }
     if (a === "cancel") {
       return showModal(
@@ -303,11 +300,11 @@ export function TrialCard({ appid, game, tr, running, place }: {
           strDescription={tt(TR.cancelText(tv), game)}
           strOKButtonText={t("tr.cancel" as any)}
           strCancelButtonText={t("tr.notNow" as any)}
-          onOK={() => act(() => trialCancel(appid), tr.reload)}
+          onOK={() => act(tr.whose, "trial_cancel", appid, [], tr.reload)}
         />,
       );
     }
-    if (a === "retry") return act(() => trialRetry(appid), tr.reload);
+    if (a === "retry") return act(tr.whose, "trial_retry", appid, [], tr.reload);
     if (a === "keep") {
       return showModal(
         <ConfirmModal
@@ -315,7 +312,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
           strDescription={t("tr.keepQ.body" as any, { game })}
           strOKButtonText={t("tr.keep" as any)}
           strCancelButtonText={t("common.cancel" as any)}
-          onOK={() => act(() => trialKeep(appid), tr.reload)}
+          onOK={() => act(tr.whose, "trial_keep", appid, [], tr.reload)}
         />,
       );
     }
@@ -376,7 +373,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
             <Dropdown
               rgOptions={pick.map((w) => ({ data: w, label: `${num(w)} W` }))}
               selectedOption={tv?.limit_b ?? pick[0]}
-              onChange={(o) => act(() => trialSetLimit(appid, o.data), tr.reload)}
+              onChange={(o) => act(tr.whose, "trial_set_limit", appid, [o.data], tr.reload)}
             />
           </div>
         )}

@@ -105,11 +105,6 @@ export async function pdcTdp(appid: number): Promise<PdcTdp | null> {
   }
 }
 
-/** SweetSpot's own limit (Steam's profile or the helper), never Panel's. asked: what it's accepted for. */
-export async function nativeWriteTdp(appid: number, watts: number, asked?: { goal: string; target: number | null }): Promise<boolean> {
-  return (await ally<boolean>("set_native_tdp", appid, watts, asked ?? null).catch(() => false)) === true;
-}
-
 /** Panel didn't do it: it answered false, {ok: false} or nothing. (It answers with its state, and may ignore an order
  * without an error: when that state says otherwise, `is` tells.) */
 const refused = (r: any, is?: (r: any) => boolean) => r == null || r === false || r?.ok === false || (is ? !is(r) : false);

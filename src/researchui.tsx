@@ -7,24 +7,32 @@ import { t } from "./i18n";
 import * as RS from "./research";
 import { look } from "./look";
 import { Another, readsOf } from "./looks";
+import { order } from "./order";
+import { ordersOn } from "./orders";
 
 const getSettings = callable<[], RS.Settings>("get_research_settings");
 const getInstall = callable<[], { ludusavi: { present: boolean; entries: number; licence: boolean } }>("get_install_info");
 const setResearch = callable<[enabled: boolean, version: number], { ok: boolean; code?: string; error?: string } & Partial<RS.Settings>>("set_research");
 const closeNotice = callable<[], RS.Settings>("close_research_notice");
 const deleteAll = callable<[], { ok: boolean; code?: string; error?: string; games?: number; failed?: number[] }>("delete_research_results");
-const start = callable<[appid: number, name: string, digest: string], { ok: boolean; code?: string; error?: string; keys?: number }>("research_game");
-const cancel = callable<[appid: number], { ok: boolean }>("cancel_research");
-const discard = callable<[appid: number], { ok: boolean; code?: string | null }>("discard_research");
 
 /** Text of a research.ts T */
 export const rt = (x: RS.T | null | undefined) => (x ? t(x.k as any, x.v) : "");
 const toast = (body: string) => toaster.toast({ title: "SweetSpot", body });
+/** An order about a game's research, on the view (or the dialog) of `whose`. Another game's by now, or not known: that's its answer. */
+async function ask<T extends { ok: boolean }>(whose: string | undefined, name: string, appid: number, ...args: unknown[]) {
+  const o = ordersOn(order, whose);
+  const r = await o<T>(name)(appid, ...args).catch((e) => ({ ok: false, error: String(e) }) as any);
+  const no = o.refused();
+  return (no === null ? r : { ok: false, code: "outside", error: no || t("common.error") }) as T & { code?: string | null; error?: string };
+}
 
 // ----- the last outcome of each game's research (the backend's "research" event), shown on its card
 const outcomes = new Map<number, RS.Outcome>();
 // appid: a research of that game started, ended or was cancelled; null: proposals changed (deleted, discarded)
 const listeners = new Set<(appid: number | null, c: RS.Change) => void>();
+/** The shortcut opens another game now: how the last one's ended isn't this one's. */
+export const forgetOutcome = (appid: number) => void outcomes.delete(appid);
 // every change of the research state; a write that succeeded says so (and gives the new state when it has it)
 const changed = (appid: number | null = null, c: RS.Change = {}) => listeners.forEach((f) => f(appid, c));
 /** For the bench: a change notified as the dialogs do */
@@ -521,8 +529,8 @@ export function ConfirmDelete({ title, body, closeModal, onOK }: { title: string
 }
 
 // ----- 27: every value that would be sent; the research starts only from the end of the list
-export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: {
-  appid: number; game: string; device: string; p: RS.Preview; closeModal?: () => void; onStarted?: () => void;
+export function PreviewModal({ appid, whose, game, device, p, closeModal, onStarted }: {
+  appid: number; whose?: string; game: string; device: string; p: RS.Preview; closeModal?: () => void; onStarted?: () => void;
 }) {
   const v = RS.previewView(p, device);
   const [busy, setBusy] = useState(false);
@@ -530,12 +538,12 @@ export function PreviewModal({ appid, game, device, p, closeModal, onStarted }: 
   // every value passed through the screen up to the note at the end before anything is sent; never twice at once
   const go = () => e.once(async () => {
     setBusy(true);
-    const r = await start(appid, game, p.digest || "").catch((e) => ({ ok: false, error: String(e) }) as any);
+    const r = await ask<{ ok: boolean; keys?: number }>(whose, "research_game", appid, game, p.digest || "");
     setBusy(false);
     closeModal?.();
     if (r.ok) {
       toast(t("rs.toast.started" as any, { game, n: r.keys ?? 0 }));
-    } else if (RS.startError(r.code) === "changed") {
+    } else if (RS.startError(r.code ?? undefined) === "changed") {
       outcomes.set(appid, { ok: false, code: "changed" });
     } else {
       toast(t("rs.toast.failed" as any, { error: r.error || r.code || "" }));
@@ -593,7 +601,7 @@ async function openPreview(appid: number, whose: string | undefined, game: strin
   const p = await readsOf(look, whose)<RS.Preview>("research_preview")(appid, game)
     .catch((e) => (e instanceof Another ? null : ({ ok: false, error: String(e) }) as RS.Preview));
   if (!p) return reload(); // what it would send is another game's by now
-  showModal(<PreviewModal appid={appid} game={game} device={device} p={p} onStarted={reload} />);
+  showModal(<PreviewModal appid={appid} whose={whose} game={game} device={device} p={p} onStarted={reload} />);
 }
 
 // ----- the game's card on Optimize
@@ -612,8 +620,9 @@ export function ResearchCard({ appid, whose, game, device, research, applied, bu
     if (id === "table") return document.getElementById("aa-gfx-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (id === "cancel") {
       setBusy(true);
-      await cancel(appid).catch(() => {});
+      const r = await ask<{ ok: boolean }>(whose, "cancel_research", appid);
       setBusy(false);
+      if (r.code === "outside") toast(r.error ?? "");
       changed(appid, { mutated: true });
       return reload();
     }
@@ -621,7 +630,7 @@ export function ResearchCard({ appid, whose, game, device, research, applied, bu
       return showModal(
         <ConfirmDelete title={t("rs.discard.title" as any)} body={t("rs.discard.body" as any, { game })}
           onOK={async () => {
-            const r = await discard(appid).catch(() => ({ ok: false, code: "error" }));
+            const r = await ask<{ ok: boolean }>(whose, "discard_research", appid);
             toast(r.ok ? t("rs.toast.discarded" as any) : t("rs.toast.failed" as any, { error: (r as any).error || r.code || "" }));
             if (r.ok) outcomes.delete(appid);
             changed(null, { mutated: true });
