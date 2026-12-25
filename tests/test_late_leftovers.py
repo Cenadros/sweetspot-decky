@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import threading
+import time
 
 from test_installs import ELF, HOME, INI, RUNNING, look, m, put, run, shortcuts, steam, two_programs
 
@@ -538,12 +539,17 @@ class EachLook:
         self.before, self.after, self.n = before, after, 0
 
     def __enter__(self):
-        self.real, self.where = m._expand, m._its_place
-        m._expand, m._its_place = self.expands, self.places
+        self.real, self.where, self.links = m._expand, m._its_place, m._links_on
+        m._expand, m._its_place, m._links_on = self.expands, self.places, self.follows
         return self
 
     def __exit__(self, *x):
-        m._expand, m._its_place = self.real, self.where
+        m._expand, m._its_place, m._links_on = self.real, self.where, self.links
+        self.after()
+
+    def follows(self, *x):
+        self.before()
+        return self.links(*x)
 
     def expands(self, *x):
         if sys._getframe(1).f_code.co_name == "_baseline":
@@ -664,9 +670,15 @@ def a_prefix_reached_by_a_link():
         with EachLook(lambda: leads("two"), lambda: leads("one")) as x:
             m._load_profile(a)
         eq([x.n > 0, f.exists()], [True, False], f"{native}, each time")
-        with AsOpened(lambda: leads("two"), lambda: leads("one")) as x:  # (just as it's opened: it's A's very file that's opened)
+        leads("two")
+        m._load_profile(a)
+        eq(f.exists(), False, f"{native}: it isn't where it was seen to lead, though it stays there")
+        leads("one")
+        with AsOpened(lambda: leads("two"), lambda: leads("one")) as x:  # (just as it's opened: it's A's very file that's opened, but the link isn't the same)
             m._load_profile(a)
-        eq([x.done, json.loads(f.read_text())["values"]], [1, mine], f"{native}, as it's opened")
+        eq([x.done, json.loads(f.read_text())["values"] if f.exists() else mine], [1, mine], f"{native}, as it's opened")
+        m._load_profile(a)
+        eq(json.loads(f.read_text())["values"], mine, native)
 
 
 def elsewhere_for_a_moment(a, leads, f, at):
@@ -722,6 +734,40 @@ def a_folder_of_the_home_that_leads_elsewhere():
 
 
 @test
+def a_home_with_links_of_its_own():
+    """What may stay as it is, and has to be kept: ~/.config's a link (to another drive), or the settings file is one, to another in the game's own folder. And if ~/.config leads elsewhere for a moment, or that file out of the folder,
+    it isn't."""
+    config, drive = HOME / ".config", HOME / "drive/config"
+    was = config.with_name(".config before")
+    config.mkdir(exist_ok=True)
+    config.rename(was)
+    try:
+        for way in ("~/.config", "the file"):
+            n = next(IDS)
+            for x, level in (("one", "High"), ("two", "Low")):
+                put(HOME / f"drive/{x}{n}/Made{n}/settings.ini", INI.replace("High", level))
+            own = HOME / f"drive/one{n}/Made{n}"
+            inner, its = own / "settings.ini", own / "real.ini"
+            if way == "the file":
+                inner.rename(its)
+
+            def leads(x):
+                config.unlink(missing_ok=True)
+                config.symlink_to(HOME / f"drive/{x if way != 'the file' else 'one'}{n}", target_is_directory=True)
+                if way == "the file":
+                    inner.unlink(missing_ok=True)
+                    inner.symlink_to(its if x == "one" else HOME / f"drive/two{n}/Made{n}/settings.ini")
+                time.sleep(0.02)  # (the disk's clock moves on, as it does for whoever changes a link)
+            leads("one")
+            a, _ = steam(f"Made{n}", {f"Made{n}.x86_64": ELF})
+            m._save_discovered(a, {"file": f"{{home}}/.config/Made{n}/settings.ini", **SPEC, "path": str(config / f"Made{n}/settings.ini")}, "made up")
+            elsewhere_for_a_moment(a, leads, m.DISCOVERED_DIR / f"{a}.baseline.json", way)
+    finally:
+        config.unlink(missing_ok=True)
+        was.rename(config)
+
+
+@test
 def a_steam_games_folder_reached_by_a_link():
     """steamapps/common/<game> is a link, to another drive: it stays, or it leads to another game's for a moment. And a folder with no link, that's put aside for one."""
     for way in ("a link", "a folder"):
@@ -734,7 +780,13 @@ def a_steam_games_folder_reached_by_a_link():
         def link(x, d=d, n=n):
             shutil.rmtree(d) if not d.is_symlink() else d.unlink()
             d.symlink_to(HOME / f"drive/{x}{n}", target_is_directory=True)
-        elsewhere_for_a_moment(a, link if way == "a link" else swapped(d, HOME / f"drive/two{n}"), m.DISCOVERED_DIR / f"{a}.baseline.json", way)
+        leads, f = link if way == "a link" else swapped(d, HOME / f"drive/two{n}"), m.DISCOVERED_DIR / f"{a}.baseline.json"
+        elsewhere_for_a_moment(a, leads, f, way)
+        f.unlink()
+        leads("two")
+        m._load_profile(a)
+        eq(f.exists(), False, f"{way}: it isn't where it was seen to lead, though it stays there")
+        leads("one")
 
 
 @test

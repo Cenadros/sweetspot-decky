@@ -1685,6 +1685,31 @@ def _first_copy(appid: int, path: Path) -> tuple:
     return pending, not pending
 
 
+def _links_on(path: Path) -> list | None:
+    """Every link followed to get to a file, each as the disk has it: one that's been taken away and put back isn't the same, though it leads
+    to the same place. None: it can't be told."""
+    out, todo, at = [], list(path.parts[1:]), Path(path.anchor)
+    try:
+        while todo:
+            x = todo.pop(0)
+            if x == "..":
+                at = at.parent
+                continue
+            st = os.lstat(at / x)
+            if not os.path.islink(at / x):
+                at = at / x
+                continue
+            to = os.readlink(at / x)
+            out.append((str(at / x), to, st.st_dev, st.st_ino, st.st_ctime_ns))
+            if len(out) > 40:
+                return None
+            todo = [p for p in Path(to).parts if p != "/"] + todo
+            at = Path("/") if os.path.isabs(to) else at
+    except OSError:
+        return None
+    return out
+
+
 def _its_place(appid: int, token: str, path: Path) -> Path | None:
     """Where a settings file (as `token` says it, already expanded to `path`) really is, links followed, if that's in this very install; else
     None. Told by what's noted as its own (a shortcut's program, where a link was seen to lead), not by where a link leads as this is asked:
@@ -1701,9 +1726,9 @@ def _its_place(appid: int, token: str, path: Path) -> Path | None:
         elif token.startswith(("{prefix}/", "{user}/")):
             there = _roots(appid)["prefix"]
             mine = leads(there, "prefix")
-        elif token.startswith("{home}/"):  # (never through a link: ludusavi.home_folder)
-            there = HOME
-            mine = real == HOME.resolve() / token[len("{home}/"):]
+        elif token.startswith("{home}/"):
+            there = ludusavi.home_folder(path, appid, HOME)  # (its own folder there, that's never a link; what it's in may be)
+            mine = there is not None
         else:
             return None
         return real if mine and real.is_relative_to(there.resolve()) else None
@@ -1735,7 +1760,8 @@ def _baseline(appid: int, spec: dict) -> dict:
             known = known and its_own()
             held = _held(appid) if known else None
             path, opened = _expand(spec["file"], appid), []
-            place = _its_place(appid, spec["file"], path) if known else None
+            links = _links_on(path) if known else None
+            place = _its_place(appid, spec["file"], path) if links is not None else None
         copy, _ = _first_copy(appid, path)
         src = copy or place or path
         if not src.exists():
@@ -1755,7 +1781,7 @@ def _baseline(appid: int, spec: dict) -> dict:
         if not known or not place or not copy and opened != [str(place)]:
             return values  # (what was opened isn't that very file: a link that led elsewhere for a moment, though it's back by now)
         with _if_free(_INSTALLS_LOCK) as free:
-            if not free or held != _held(appid) or not its_own():
+            if not free or held != _held(appid) or not its_own() or _links_on(path) != links:
                 return values
             if (have := kept()) is not None:  # somebody else has kept them, and theirs may be from before
                 return have
