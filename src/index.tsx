@@ -55,7 +55,7 @@ import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard,
 import { reloadOn } from "./research";
 import { loadGame, perGame } from "./loads";
 import { look } from "./look";
-import { Another, another, looks, readsOf, steady, strays, Unsteady } from "./looks";
+import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./looks";
 import { steamGameId } from "./gameid";
 import { TRIAL_CSS, TrialCard, TrialNotice, Trial, trialEvent, tt, useTrial } from "./trialui";
 import {
@@ -545,21 +545,16 @@ function Content() {
   // Only the newest load of the game on screen is shown: an older answer arriving late (a research that ended, a
   // proposal discarded, switching games and back) never brings back what was there before
   const loads = useRef(perGame()).current;
+  const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is
   const reload = (id: number, fresh = false) =>
     loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
-      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved));
+      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved))
+      // (whoever asked goes on: what was on screen stays; with nothing on it, it's said instead of waiting for ever)
+      .catch(orUnsteady((why) => currentAppId() === id && setUnsteady(why || t("common.error"))));
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   const [cameBack, setCameBack] = useState(0); // loaded again because something was another game's: the rest is read again too
-  const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is: said, instead of waiting for ever
-  const open1 = (id: number, fresh: boolean) => {
-    setUnsteady(null);
-    void reload(id, fresh).catch((e) => {
-      if (!(e instanceof Unsteady)) throw e;
-      if (currentAppId() === id) setUnsteady(e.message || t("common.error"));
-    });
-  };
   const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose,
     () => setCameBack((n) => n + 1))).current;
   const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
@@ -623,7 +618,8 @@ function Content() {
       shownWhose.current = undefined;
       forgetGame();
     }
-    open1(id, id !== appid);
+    setUnsteady(null);
+    reload(id, id !== appid);
     // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
     try {
@@ -642,7 +638,7 @@ function Content() {
     return (
       <PanelSection title={appName(appid)}>
         <PanelSectionRow><div className="aa-note">{unsteady}</div></PanelSectionRow>
-        <PanelSectionRow><DialogButton onClick={() => open1(appid, true)}>{t("m3.retry")}</DialogButton></PanelSectionRow>
+        <PanelSectionRow><DialogButton onClick={() => { setUnsteady(null); reload(appid, true); }}>{t("m3.retry")}</DialogButton></PanelSectionRow>
       </PanelSection>
     );
   }

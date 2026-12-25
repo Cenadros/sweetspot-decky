@@ -2,7 +2,7 @@
 // the ones that come late, or are of the game the shortcut opened before, show and announce nothing.
 // Run: node --experimental-strip-types tests/frontend/looks.test.ts (CI: frontend job).
 import { readFileSync } from "node:fs";
-import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, QUIET_MS, Unsteady, type Answered } from "../../src/looks.ts";
+import { Another, looks, another, readsOf, steady, STEADY_TRIES, strays, orUnsteady, QUIET_MS, Unsteady, type Answered } from "../../src/looks.ts";
 
 let passed = 0, failed = 0;
 async function test(name: string, f: () => Promise<void> | void) {
@@ -227,6 +227,13 @@ await test("get_game that won't stay the same game: asked again, a few times and
   }
   const e = await steady(async () => ({ unsteady: true, error: "it can't be told" }), async () => {}).catch((x) => x);
   eq([e instanceof Unsteady, e.message], [true, "it can't be told"], "said as the backend says it");
+  const said: string[] = [];
+  let busy = true;
+  eq(await Promise.reject(e).catch(orUnsteady((x) => void said.push(x))), false, "whoever waits for the load goes on: no button's left off");
+  busy = false;
+  eq([said, busy], [["it can't be told"], false]);
+  eq(await Promise.reject(new Error("no")).catch(orUnsteady((x) => void said.push(x))).catch((x) => x.message), "no", "another failure isn't hidden");
+  eq(said.length, 1);
   let n = 0;
   eq(await steady(async () => { n++; throw new Error("no"); }, async () => {}).catch((e) => e.message), "no");
   eq(n, 1, "an error of another kind is as ever: not asked again");
@@ -282,9 +289,10 @@ await test("the panel reads nothing of a game's any other way", () => {
   eq(/steady\(\(\) => getGame\(a, f\), \(\) => pause\(1000\)\)/.test(all), true);
   eq((all.match(/\bgetGame\(/g) || []).length, 1, "and get_game once, there");
   eq(/if \(stray\) return strayed\.met\(id, whose\);[^]*setPdc\(t\);/.test(all), true, "nothing's put of a view that isn't it");
-  eq(/if \(!info && unsteady !== null\) \{[^]*?\{unsteady\}[^]*?open1\(appid, true\)[^]*?m3\.retry[^]*?if \(!info \|\| !details\)/.test(all), true, "nor does it wait for ever: it's said, with a way to try again");
+  eq(/if \(!info && unsteady !== null\) \{[^]*?\{unsteady\}[^]*?reload\(appid, true\)[^]*?m3\.retry[^]*?if \(!info \|\| !details\)/.test(all), true, "nor does it wait for ever: it's said, with a way to try again");
   for (const x of ["<Editor", "<MeasureTab", "<OptimalExtras"]) for (const at of all.split(new RegExp(`${x}(?=\\s)`)).slice(1)) eq(/onStray=\{strayed\.met\}[^]*?(cameBack=\{cameBack\}|rev=\{rev\})/.test(at.slice(0, 500)), true, x);
   eq((all.match(/, cameBack\]\)/g) || []).length, 3, "read again once it's loaded again");
+  eq(/const reload = [^]*?applyGame\(id, fresh, g, d, tools, saved\)\)[^]{0,300}?\.catch\(orUnsteady\(/.test(all), true, "every load, whoever asks for it");
   eq(/strayed\.came\(id\);\s*setDynamic\(g\.i18n\);\s*setInfo\(g\);/.test(all), true, "whichever load brings them");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(all), true, "nor another's trial");
 });

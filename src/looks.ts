@@ -72,6 +72,13 @@ export async function steady<G extends { unsteady?: boolean; error?: string }>(a
   }
 }
 
+/** For a load that fails that way: said, and not loaded (false), so that whoever waits for it goes on. Any other failure is as ever. */
+export const orUnsteady = (say: (why: string) => void) => (e: unknown): boolean => {
+  if (!(e instanceof Unsteady)) throw e;
+  say(e.message);
+  return false;
+};
+
 /** Something of the view turns out to be another game's: its data are loaded again, one load at a time, and STEADY_TRIES at most for the
  * same `whose` until QUIET_MS go by with none. done: some data of its came, by this load or by any other; so what was missing is to be
  * read again, though it's the same game. */
