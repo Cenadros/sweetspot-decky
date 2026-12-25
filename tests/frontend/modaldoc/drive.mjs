@@ -11,6 +11,8 @@ const ROWS = [["bUseVSync", "True"], ["r.ViewDistance", "2"], ["sg.AntiAliasingQ
   ["sg.ShadowQuality", "3"], ["sg.ShadingQuality", "3"], ["sg.TextureQuality", "3"], ["ResolutionSizeX", "1280"]];
 const PV = { ok: true, digest: "d41d8cd98f00b204", sent: 12, removed: 2, request: { name: "Lumen Drift", engine: "Unreal Engine",
   format: "ini", device: "ROG Ally X", settings: ROWS.map(([label, value]) => ({ label, value })) } };
+// Every research asked for, whichever way: the right one is just "research_game" (entry.js, RESEARCH)
+const asked = async () => (await ev("__calls")).filter((c) => /^order |research_game/.test(c));
 const SIZES = [["800", 1280, 800], ["ally", 1920, 1080], ["v1", 854, 508]];
 const BAR = 40; // Steam's bottom bar, as the bench draws it
 const LOCKED = "rgb(42, 47, 56)", PRIMARY = "rgb(26, 159, 255)";
@@ -292,7 +294,7 @@ for (const mode of ONLY === "advanced" ? [] : ["steam", "native"]) {
         check(`27 ${tag}: the first value is on screen at the start`, firstVisible);
         if (sz === "800") await shot(`27-preview-start-${tag.replace(" ", "-")}`);
         await ev(`__press(${JSON.stringify(L.research)})`); await sleep(100);
-        check(`27 ${tag}: Investigar's handler refuses before the end`, !(await ev("__calls")).includes("research_game"));
+        check(`27 ${tag}: Investigar's handler refuses before the end`, (await asked()).length === 0, JSON.stringify(await asked()));
         const vis = [];
         for (let i = 0; i < 13; i++) {
           await walk(1); await sleep(60);
@@ -303,7 +305,7 @@ for (const mode of ONLY === "advanced" ? [] : ["steam", "native"]) {
         check(`27 ${tag}: at the note — Investigar enabled, hint gone`, (await disabled(L.research)) === false && !(await metrics()).more);
         if (sz === "800") await shot(`27-preview-end-${tag.replace(" ", "-")}`);
         await ev(`__press(${JSON.stringify(L.research)})`); await sleep(150);
-        check(`27 ${tag}: Investigar after the end sends once`, (await ev("__calls")).filter((c) => c === "research_game").length === 1);
+        check(`27 ${tag}: Investigar after the end sends once`, JSON.stringify(await asked()) === '["research_game"]', JSON.stringify(await asked()));
         // bounce on 27 too
         await open("preview", lang, w, h, steam);
         const pmax = await ev("(()=>{const b=__doc.querySelector('.aa-rs-scroll'); return b.scrollHeight-b.clientHeight})()");
@@ -321,7 +323,7 @@ for (const mode of ONLY === "advanced" ? [] : ["steam", "native"]) {
         await ev(`(()=>{const b=__doc.querySelector('.aa-rs-scroll'); b.style.maxHeight='none'; b.scrollTop=1e6; b.dispatchEvent(new Event('scroll'))})()`);
         await walk(16); await sleep(SETTLED_MS);
         await ev(`__press(${JSON.stringify(L.research)})`); await sleep(100);
-        check(`27 ${tag}: unbounded box — Investigar never enabled nor sent`, (await disabled(L.research)) === true && !(await ev("__calls")).includes("research_game"));
+        check(`27 ${tag}: unbounded box — Investigar never enabled nor sent`, (await disabled(L.research)) === true && (await asked()).length === 0, JSON.stringify(await asked()));
       } else {
         await sleep(SETTLED_MS);
         check(`27 ${tag}: all values fit — Investigar enabled once settled, no hint`, (await disabled(L.research)) === false && !(await metrics()).more);

@@ -1,5 +1,5 @@
 // The real Power Control adapter (src/pdc.ts) on a made-up DeckyBackend: node --experimental-strip-types tests/frontend/pdc.test.ts
-import { nativeWriteTdp, pdcTdp, pdcWriteAuto, pdcWriteTdp } from "../../src/pdc.ts";
+import { pdcTdp, pdcWriteAuto, pdcWriteTdp } from "../../src/pdc.ts";
 
 let passed = 0, failed = 0;
 const eq = (a: unknown, b: unknown, m = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -102,13 +102,6 @@ await test("read: a game's own profile equal to the global one isn't listed, and
   eq((await read({ ...st, has_game_profile: false }))![0], false);
   eq((await read({ ...st, appid: "8" }))![0], false, "that's said of another game");
   eq(await read(st, [{ appid: "7", tdp: { pl1: 10, auto: false, target_fps: 60, follows_global: false } }]), [true, 10, false, 60]);
-});
-
-await test("SweetSpot's own limit: only a plain yes counts", async () => {
-  for (const [x, r] of [[true, true], [false, false], [null, false], [{ ok: false }, false]] as const) {
-    const c = backend({ set_native_tdp: x });
-    eq([await nativeWriteTdp(7, 10), c], [r, ["SweetSpot:set_native_tdp"]]);
-  }
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

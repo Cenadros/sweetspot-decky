@@ -174,10 +174,10 @@ await test("the data that come are of another game: only with some on screen, an
   eq([another(undefined, "A"), another("A", "A"), another("A", "B"), another("A", undefined), another("", "")], [false, false, true, true, false]);
   const src = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
   const apply = src.slice(src.indexOf("const applyGame = "), src.indexOf("const infoRef = "));
-  eq(/const other = another\(shownWhose\.current, g\.whose\);[^]*if \(other\) \{\s*forgetGame\(\);\s*dropFpsDraft\(\);\s*\}[^]*setInfo\(g\);[^]*if \(!userPicked \|\| fresh \|\| other\)/.test(apply), true, "what was chosen, shown or half saved was the other one's, before its data are put");
+  eq(/const other = another\(shownWhose\.current, g\.whose\);[^]*if \(other\) \{\s*forgetGame\(\);\s*dropFpsDraft\(\);\s*forgetOutcome\(id\);\s*\}[^]*setInfo\(g\);[^]*if \(!userPicked \|\| fresh \|\| other\)/.test(apply), true, "what was chosen, shown or half saved was the other one's, before its data are put");
   eq((src.match(/forgetGame\(\);/g) || []).length, 2, "the same as with another id");
   const forget = src.slice(src.indexOf("const forgetGame = "), src.indexOf("const reloadPdc = "));
-  for (const x of ["setNUnknown(0)", "setTdpDraft(null)", "setUserPicked(false)", "setPdc(null)", "setPdcLoaded(null)", "setPdcPending(null)", "setMeasured(null)", "setSes(null)", "setCrashes(null)"]) eq(forget.includes(x), true, x);
+  for (const x of ["setNUnknown(0)", "setTdpDraft(null)", "setUserPicked(false)", "setPdc(null)", "setPdcLoaded(null)", "setPdcPending(null)", "setMeasured(null)", "setBattery(null)", "setSes(null)", "setCrashes(null)"]) eq(forget.includes(x), true, x);
   for (const x of ["<Editor", "<OptimalExtras", "<MeasureTab"]) for (const at of src.split(new RegExp(`${x}(?=\\s)`)).slice(1)) eq(/^\s+key=\{info\.whose\}/.test(at), true, `${x} starts over with another game`);
   eq(/const whose = shownWhose\.current;[^]*currentAppId\(\) !== id \|\| shownWhose\.current !== whose\) return;/.test(src), true, "nor its sessions or its watts, come late");
 });

@@ -45,7 +45,8 @@ export type Asked = { goal: string; target: number | null; w?: number | null; ov
 export type Deps = {
   /** Still on screen as it was accepted. A part can take seconds to be confirmed, and the player may move on meanwhile. */
   still: () => boolean;
-  setGoal: (appid: number, goal: string) => Promise<boolean>;
+  /** "changed": what's on screen isn't of the game the shortcut opens now. */
+  setGoal: (appid: number, goal: string) => Promise<boolean | "changed">;
   applyGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<{ ok: boolean; code?: string; error?: string }>;
   queueGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<boolean | "changed">;
   power: PowerDeps;
@@ -111,7 +112,7 @@ export async function runOptimize(d: Deps, p: Plan): Promise<Result[]> {
   const asked = (["graphics", "power", "fps_limit"] as Part[]).filter((x) => p.parts.includes(x));
   // the priority first: everything else is accepted for it, and what waits is only written while it's still this one
   const goal = await d.setGoal(p.appid, p.goal).catch(() => false);
-  if (goal !== true) return asked.map((part) => ({ part, state: "failed", reason: "goal_not_saved" }));
+  if (goal !== true) return asked.map((part) => ({ part, state: "failed", reason: goal === "changed" ? CHANGED : "goal_not_saved" }));
   if (asked.includes("graphics")) out.push(p.graphics ? await graphics(d, p) : { part: "graphics", state: "unchanged" });
   if (out.some((r) => r.reason === CHANGED)) {
     // what's on screen is out of date: the limits it shows may be too. Nothing else is written until it's seen again
