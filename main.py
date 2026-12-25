@@ -856,6 +856,15 @@ def _changed_since(appid: int, owner: str | None = None) -> dict | None:
     return None
 
 
+def _power_logged() -> dict:
+    """What each game was measured to draw, as it's saved"""
+    try:
+        log = json.loads(POWER_LOG.read_text())
+        return log if isinstance(log, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def _stores() -> tuple:
     """Everything kept under an app id: ({name: folder with "<app id>.*" files}, [JSON files keyed by app id])."""
     return ({"captures": CAPTURES_DIR, "overrides": OVERRIDES_DIR, "presets_seen": PRESETS_SEEN_DIR, "seen": SEEN_DIR,
@@ -7353,6 +7362,32 @@ class Plugin:
         if _other_program(appid):  # one cut short before has just been finished, and it opens a third one now
             self._settle_once(appid)
 
+    def _still_theirs(self, appid: int) -> bool:
+        """What this process keeps in memory of a shortcut is still of the game its data belongs to. False: another process of the plugin gave them to another
+        game (here _settle_once does it), and it's dropped: it would be noted as this one's."""
+        appid = int(appid)
+        if appid < STEAM_SHORTCUT_MIN:
+            return True
+        stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid)
+        was, stood[appid] = stood.get(appid), who
+        if not was or was == who:
+            return True
+        for kept in (getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
+            if isinstance(kept, dict):
+                kept.pop(appid, None)
+        if isinstance(log := getattr(self, "_power_log", None), dict):
+            log.pop(str(appid), None)
+            if theirs := _power_logged().get(str(appid)):
+                log[str(appid)] = theirs
+        _probes_drop(appid)
+        return False
+
+    def _save_power_log(self):
+        self._power_dirty = 0
+        for a in [a for a in self._power_log if a.isdigit()]:
+            self._still_theirs(int(a))
+        POWER_LOG.write_text(json.dumps(self._power_log))
+
     def _settle_once(self, appid: int, fresh: bool = False):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
         _change_hands(appid, fresh)
@@ -7360,6 +7395,7 @@ class Plugin:
             if isinstance(kept, dict):
                 kept.pop(appid, None)
                 kept.pop(str(appid), None)
+        self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
         _probes_drop(appid)
         _obs_stale(appid)
 
@@ -8070,14 +8106,13 @@ class Plugin:
         appid = next(iter(running))
         if _not_its_turn(appid):
             return  # what's played may be another game
+        if getattr(self, "_power_log", None) is None:
+            self._power_log = _power_logged()
+            for a in [a for a in self._power_log if a.isdigit()]:
+                self._still_theirs(int(a))  # (whose each one is, as it's read)
+        self._still_theirs(appid)
         preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
-        log = getattr(self, "_power_log", None)
-        if log is None:
-            try:
-                log = json.loads(POWER_LOG.read_text())
-            except Exception:
-                log = {}
-            self._power_log = log
+        log = self._power_log
         e = log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
         dt = 5  # watcher period
         e["secs"] += dt
@@ -8085,8 +8120,7 @@ class Plugin:
         e["at"] = time.strftime("%Y-%m-%d")
         self._power_dirty = getattr(self, "_power_dirty", 0) + 1
         if self._power_dirty >= 12:  # save every minute
-            self._power_dirty = 0
-            POWER_LOG.write_text(json.dumps(log))
+            self._save_power_log()
 
     async def set_session_tool(self, appid: int, tool: str, launch: str) -> bool:
         ses = getattr(self, "_sessions", {}).get(int(appid))
@@ -9464,6 +9498,7 @@ class Plugin:
     def _gfx_start(self, appid: int):
         """At launch: compare with what was written. New differences already here came from outside the game.
         If the plugin started with the game already running, nothing can be said about who changed what."""
+        self._still_theirs(appid)
         rec = _get_applied(appid)
         if not hasattr(self, "_gfx"):
             self._gfx = {}
@@ -9483,10 +9518,12 @@ class Plugin:
     def _watch_graphics(self, appid: int):
         """While playing: when a written file (or registry section) is rewritten, note which settings now differ
         and when they were written (who changed them), that the game uses that file, and the values seen."""
+        owner = _standing(appid)
+        if not self._still_theirs(appid):
+            return
         g = getattr(self, "_gfx", {}).get(appid)
         if g and _not_its_turn(appid):
             return  # what's played may be another game
-        owner = _standing(appid)
         rec = _get_applied(appid) if g else None
         if not g or not rec:
             return
@@ -9513,6 +9550,7 @@ class Plugin:
     async def _check_graphics(self, appid: int, gone=None) -> bool:
         """At every close: does the file still hold what SweetSpot wrote? Emits the result. False if nothing was
         applied, or it was applied during this session (the game hasn't used it yet)."""
+        self._still_theirs(appid)
         rec = _get_applied(appid)
         g = getattr(self, "_gfx", {}).pop(appid, None)
         if not rec or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):
@@ -9751,8 +9789,7 @@ class Plugin:
             now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
             await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
         if getattr(self, "_power_dirty", 0):
-            self._power_dirty = 0
-            POWER_LOG.write_text(json.dumps(self._power_log))
+            self._save_power_log()
         try:
             crash = self._check_crash(appid)
             if crash:

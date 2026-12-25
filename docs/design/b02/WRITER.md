@@ -165,7 +165,8 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
   asked about once a second, and again when its turn comes. The change of hands waits for that game's files, and whoever watches every game waits for it.
 - **A shortcut's data don't change hands while another process has the turn:** what that one notes when it ends would be the next game's. It isn't waited for: it's done
   the next time the shortcut is looked at, and until then nothing is anybody's, as when there's no room. Of two processes that see the change
-  at once, one does it and the other finds it done.
+  at once, one does it and the other finds it done, and drops what it kept in memory of the first game (`_still_theirs`): how it
+  watched its file, and what it was measured to draw.
 - An Optimize asked for as the other process ends its own may be refused (`file_changed`): what it was worked out from isn't there any more.
 - **Not covered:** a process of an earlier version, that doesn't ask for the turn; old copies removed after an Optimize, a Restore or a look (`_prune_backups`,
   `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); the games' records (`_set_last`), whose lock is only among a process's

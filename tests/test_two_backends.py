@@ -523,6 +523,90 @@ def both_see_another_game_at_once():
         at.close(), on.close()
 
 
+def second_ones_too():
+    """shortcut(), with both games optimized and measured, and the first one there. → (id, open(which), what's kept of the shortcut now)"""
+    a, opens, inis = shortcut()
+    for i in (1, 0):
+        opens(i), look(a)
+        r = run(m.Plugin().apply_graphics(a, GOAL))
+        assert r["ok"], r
+        log = m._power_logged()
+        m.POWER_LOG.write_text(json.dumps({**log, str(a): {GOAL: {"secs": 100 * (i + 1), "wh": 1.0, "at": "2031-01-01"}}}))
+
+    def kept():
+        files = [f for d in m._stores()[0].values() for f in d.glob(f"{a}.*")]
+        return {f"{f.parent.name}/{f.name}": f.read_text() for f in files}, m._install_note(a)
+    return a, opens, kept
+
+
+def handed_over_by_another(a):
+    Backend(lambda says: look(a)).end()
+
+
+@test
+def what_was_seen_of_the_first_game_isnt_noted_on_the_second():
+    """The first game is watched here as another process gives the shortcut's data to the second: this one knows it, and notes nothing of what it saw"""
+    a, opens, kept = second_ones_too()
+    p = m.Plugin()
+    p._gfx_start(a)
+    assert p._gfx.get(a), "it's watched"
+    opens(1)
+    handed_over_by_another(a)
+    was = kept()
+    p._watch_graphics(a)
+    eq((kept(), a in p._gfx), (was, False))
+    opens(0)
+    handed_over_by_another(a)
+    p._gfx_start(a)
+    assert p._gfx.get(a), "and it's watched again as itself"
+
+
+@test
+def what_the_first_game_drew_isnt_the_seconds():
+    """Measured here, and the data given to the second game by another process: each goes on with its own, also as another game's close saves them all"""
+    battery = m._battery
+    m._battery = lambda: {"status": "Discharging", "power_w": 10, "pct": 50}
+    try:
+        for saves in (False, True):
+            a, opens, _ = second_ones_too()
+            p = m.Plugin()
+            p._sample_power({a})
+            eq(p._power_log[str(a)][GOAL]["secs"], 105)
+            opens(1)
+            handed_over_by_another(a)
+            if saves:
+                p._save_power_log()
+            else:
+                p._sample_power({a})
+                p._save_power_log()
+            eq(m._power_logged()[str(a)][GOAL]["secs"], 200 if saves else 205, saves)
+    finally:
+        m._battery = battery
+
+
+@test
+def already_done_by_the_other():
+    """The other process changes hands right as this one is about to: it finds it done, and does nothing"""
+    a, opens, _ = shortcut()
+    at, on = Gate(), Gate()
+    opens(1)
+
+    def late(says):
+        stops_at(m, "_change_hands", at, on)
+        put, hands = m.custody.put_away, []
+        m.custody.put_away = lambda *x: hands.append(1) or put(*x)
+        run(m.Plugin().get_game(a))
+        says(hands, m._HANDS.get(a, 0))
+    A = Backend(late)
+    at.wait()
+    handed_over_by_another(a)
+    on.open()
+    eq(A.end(), [[[], 0]])
+    opens(0), look(a)
+    eq((m._get_last(a) or {}).get("gfx_pending"), GOAL)
+    at.close(), on.close()
+
+
 @test
 def told_that_the_game_is_open():
     """Asked for on the panel, and the game is opened as it waits: that's what's said, and nothing is noted"""
