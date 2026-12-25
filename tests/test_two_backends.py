@@ -429,6 +429,137 @@ def another_game_while_it_waits():
             g.close()
 
 
+class Stuck:
+    """Another process has a game's files and doesn't let go till it's told."""
+
+    def __init__(self, a, point="written, not recorded"):
+        self.at, self.on = Gate(), Gate()
+        self.it = Backend(lambda says: (tells(says), stops_at(*POINTS[point], self.at, self.on), writes(a)))
+        self.at.wait()
+
+    def ends(self) -> list:
+        self.on.open()
+        said = self.it.end()
+        self.at.close(), self.on.close()
+        return said
+
+
+@test
+def closed_as_another_game_while_its_files_are_taken():
+    """Its data can't change hands yet: the close ends all the same (whoever watches goes on with the rest of the games, once each), and what's queued isn't lost"""
+    a, opens, (one, two) = shortcut()
+    other = Stuck(a)
+
+    def closes(says):
+        tells(says)
+        p = m.Plugin()
+
+        async def go():
+            p._sessions = {a: {"who": m._tenant(m._who(a)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "fps": [],
+                               "apu_s": 0.0, "apu_n": 0}}
+            opens(1)
+            await p._on_exit(a)
+            says("closed", a in p._sessions, a in getattr(p, "_queue_stuck", ()), m._other_program(a))
+        run(go())
+    eq(Backend(closes).end(), [["closed", False, True, True]])
+    eq(other.ends(), [["did", "ok"], ["told", "gfx_applied"]])
+    look(a)
+    eq([m._op_get(a), m._stamps(a), bool(m._get_applied(a))], [{}, [], False], "the second one's")
+
+
+@test
+def nobody_can_tell_whether_to_wait():
+    """No room to note whose the shortcut is, as it waits: what's queued stays so"""
+    a, opens, _ = shortcut()
+    other = Stuck(a)
+
+    def second(says):
+        tells(says)
+        FS.TURN_WAIT = 0.2
+        real, over = m._other_program, m._wait_is_over
+
+        def no_room(appid):
+            raise OSError(28, "No space left on device")
+
+        def asked(appid):
+            m._other_program = no_room
+            try:
+                return over(appid)
+            finally:
+                m._other_program = real
+        m._wait_is_over = asked
+        writes(a)
+    eq(Backend(second).end(), [["did", "busy"], ["did", "busy"]])
+    eq([(m._get_last(a) or {}).get("gfx_pending"), m._op_get(a)], [GOAL, {}])
+    eq(other.ends(), [["did", "ok"], ["told", "gfx_applied"]])
+
+
+@test
+def both_see_another_game_at_once():
+    """One is about to put the first game's data away as the other sees the change too: each game keeps its own, with no copies yet or with them"""
+    for copies in (False, True):
+        a, opens, _ = shortcut()
+        m._set_last(a, gfx_pending=None, fps_target=41)
+        opens(1), look(a)
+        m._set_last(a, fps_target=52)
+        opens(0), look(a)
+        eq(m._get_last(a).get("fps_target"), 41)
+        folder = m._journal(a).parent
+        if not copies and folder.exists():
+            folder.rmdir()
+        at, on = Gate(), Gate()
+        opens(1)
+        A = Backend(lambda says: (stops_at(m.custody, "put_away", at, on), look(a)))
+        at.wait()
+        Backend(lambda says: run(m.Plugin().get_game(a))).end()  # (it may be told nothing of it for now)
+        on.open()
+        A.end()
+        look(a)
+        eq(m._get_last(a).get("fps_target"), 52, (copies, "the second one's"))
+        opens(0), look(a)
+        eq(m._get_last(a).get("fps_target"), 41, (copies, "the first one's"))
+        opens(1), look(a)
+        eq(m._get_last(a).get("fps_target"), 52, (copies, "and the second one's again"))
+        at.close(), on.close()
+
+
+@test
+def told_that_the_game_is_open():
+    """Asked for on the panel, and the game is opened as it waits: that's what's said, and nothing is noted"""
+    for ask, why in ((lambda p, a: p.apply_graphics(a, GOAL), "err.closeGameToApply"), (lambda p, a: p.restore_last(a), "err.closeGameToRestore")):
+        a, f = queued()
+        opened()
+        other, there = Stuck(a), Gate()
+
+        def second(says):
+            says_if_it_waits(there), sees_whats_opened()
+            r = run(ask(m.Plugin(), a))
+            says(r["ok"], r.get("code"), r["error"])
+        B = Backend(second)
+        there.wait()
+        opened(a)
+        eq([B.end(), m._op_get(a)], [[[False, "running", m.tr(why)]], {}])
+        eq(other.ends(), [["did", "ok"], ["told", "gfx_applied"]])
+        eq(story(a, f), WHOLE)
+        opened()
+        there.close()
+
+
+@test
+def searching_again_while_its_files_are_taken():
+    """An order that needs the data to change hands is refused, not broken"""
+    a, opens, _ = shortcut()
+    whose, other = m._whose(a), Stuck(a)
+    p, real = m.Plugin(), m._unconfirmed
+    m._unconfirmed = lambda appid: True
+    try:
+        r = run(p.order(a, whose, "forget_detection"))
+    finally:
+        m._unconfirmed = real
+    eq([r["done"], r["maybe"]], [False, False], r)
+    eq(other.ends()[-1:], [["told", "gfx_applied"]])
+
+
 @test
 def the_turn_is_the_folders_thats_there():
     """Put away with its game while somebody waited, and another in its place: it's the turn of that one"""

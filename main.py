@@ -989,9 +989,11 @@ def _change_hands(appid: int, fresh: bool = False):
     Not while another process of the plugin writes its files or recovers them: what that one notes would be the next game's. It isn't waited for (this
     is on the event loop): OSError, with nothing touched, and it's done the next time it's looked at."""
     copies = _journal(appid).parent
+    copies.mkdir(parents=True, exist_ok=True)  # (what's locked: two processes may see the change at once)
     try:
-        with filesafe.turn(copies, wait=0) if copies.is_dir() else contextlib.nullcontext():
-            _change_hands_in_turn(appid, fresh)
+        with filesafe.turn(copies, wait=0):
+            if fresh or _other_program(appid):  # (the other one may have just done it)
+                _change_hands_in_turn(appid, fresh)
     except filesafe.Failed as f:
         raise OSError(errno.EBUSY, "another process is writing its files") from f
 
@@ -3720,8 +3722,12 @@ def _parted(files: list, where: dict) -> bool:
 
 def _wait_is_over(appid: int) -> bool:
     """Whoever waits for another process's write gives up: the game was opened meanwhile (its files aren't touched while it runs), or the shortcut is another's
-    (and its change of hands, with whoever watches the games, waits for this)."""
-    return _other_program(appid) or _game_running(appid)
+    (and its change of hands, with whoever watches the games, waits for this). So it does if that can't be told."""
+    try:
+        return _other_program(appid) or _game_running(appid)
+    except OSError as e:
+        decky.logger.error(f"Whether to go on waiting for {appid}'s files: {e}")
+        return True
 
 
 def _recover(appid: int) -> dict | None:
@@ -7143,7 +7149,12 @@ class Plugin:
         lock = self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()) if how == "held" else contextlib.nullcontext()
         async with lock:
             if how == "held":
-                self._settle_install(appid)
+                try:
+                    self._settle_install(appid)
+                except OSError as e:
+                    if e.errno != errno.EBUSY:
+                        raise
+                    return no()  # another process is writing its files: its data can't change hands now (_change_hands)
                 if refused():  # its turn took a while
                     return no()
             owner = _standing(appid)
@@ -7152,6 +7163,10 @@ class Plugin:
                 out = await getattr(self, name)(appid, *(args or []))
             except _AnothersGame:  # (before it wrote anything)
                 return no()
+            except OSError as e:
+                if e.errno != errno.EBUSY:
+                    raise
+                return no()  # another process is writing its files: its data can't change hands now (_change_hands)
             finally:
                 for var, token in reversed(tokens):
                     var.reset(token)
@@ -7391,6 +7406,13 @@ class Plugin:
                 decky.logger.error(f"Recovering {folder.name}: {e}")
         return done
 
+    async def _refused(self, appid: int, f: "filesafe.Failed", key: str) -> dict:
+        """What's answered to who asked. It may have stopped waiting for another process because the game was opened: that's what's said. (What was queued is
+        tried again, and finds out by itself.)"""
+        if f.code == "busy" and not _QUEUED.get() and await asyncio.to_thread(_game_running, appid):
+            return {"ok": False, "code": "running", "error": tr(key)}
+        return _failed(f)
+
     @_never_raises
     async def apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
         """Apply a preset's graphics settings. Makes a backup first. A failure that needs the player's attention is
@@ -7458,7 +7480,7 @@ class Plugin:
         try:
             r = await asyncio.to_thread(_recover, appid)
         except filesafe.Failed as f:
-            return _failed(f)
+            return await self._refused(appid, f, "err.closeGameToApply")
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
         game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
@@ -7544,7 +7566,7 @@ class Plugin:
         try:
             stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops, was)
         except filesafe.Failed as f:
-            return why[-1] if f.code == "lapsed" else _failed(f)
+            return why[-1] if f.code == "lapsed" else await self._refused(appid, f, "err.closeGameToApply")
         try:
             _prune_backups(appid)  # only once the new copy, the write and its record are in place
         except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
@@ -7571,7 +7593,7 @@ class Plugin:
         try:
             await asyncio.to_thread(_recover, appid)  # if it can't be undone, going back to a copy is the way out
         except filesafe.Failed as f:
-            return _failed(f)
+            return await self._refused(appid, f, "err.closeGameToRestore")
         if _journal(appid).exists() and (no := _not_its_turn(appid)):
             return no  # an interrupted write is still to be undone, and it waits too
         stamps = _stamps(appid)
@@ -7593,7 +7615,7 @@ class Plugin:
             await asyncio.to_thread(_commit, appid, targets, "restore", None, stamps[-1] if same else None,
                                     lambda: self._forget_optimize(appid), where)
         except filesafe.Failed as f:
-            return _failed(f)
+            return await self._refused(appid, f, "err.closeGameToRestore")
         try:  # housekeeping, once the restore is recorded: the restore stands
             if drop and stamp != stamps[0]:
                 shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
@@ -7621,7 +7643,7 @@ class Plugin:
         try:
             await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's own copy goes once it's undone
         except filesafe.Failed as f:
-            return _failed(f)
+            return await self._refused(appid, f, "err.closeGameToRestore")
         opt = [s for s in _stamps(appid) if (_manifest(appid, s).get("kind") or "optimize") == "optimize"]
         if not opt:
             return {"ok": False, "error": tr("err.noBackups")}
@@ -9665,7 +9687,12 @@ class Plugin:
 
         async def settle():
             async with lock:
-                self._settle_install(appid)
+                try:
+                    self._settle_install(appid)
+                except OSError as e:  # (another process is writing its files, or there's no room: it's done the next time it's looked at)
+                    decky.logger.error(f"What belongs to {appid}'s program: {e}")
+                    self.__dict__.setdefault("_queue_stuck", set()).add(appid)  # what was queued goes on waiting
+                    return
                 _claims_again(appid, who)
         if lock.locked():  # an Optimize pressed meanwhile may be waiting for this very close to end
             asyncio.get_event_loop().create_task(settle())
