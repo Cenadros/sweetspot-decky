@@ -54,8 +54,21 @@ window.__event = () => RU.researchChanged?.(1999907, {});
 const settings = (legacy, on = false) => ({ enabled: on, stale_consent: false, consent_version: 1, provider: "claude",
   provider_name: "Claude Code", provider_available: true, granted_at: null, runs: 0, running: 0, legacy_marker: legacy,
   legacy_notice: legacy, proposals: 2 });
+// The one research this dialog may ask for: of its game, on the view it was opened on (src/orders.ts), with what it showed. It's noted as
+// "research_game"; anything else that's asked that way (another game, view, order or contents, or not through `order`) is noted as what it is, and refused
+const VIEW = { appid: 1999907, whose: "0123456789abcdef", game: "Lumen Drift" };
+const RESEARCH = () => [VIEW.appid, VIEW.whose, "research_game", [VIEW.game, PV.digest]];
 const later = (ms, v, fail) => new Promise((ok, no) => setTimeout(() => (fail ? no(new Error("bench")) : ok(v)), ms));
 window.__api = (name, args) => {
+  if (name === "order") {
+    const right = JSON.stringify(args) === JSON.stringify(RESEARCH());
+    calls.push(right ? "research_game" : `order ${JSON.stringify(args)}`);
+    return Promise.resolve(right ? { done: true, out: { ok: true, keys: 12 } } : { done: false, why: "unknown", maybe: false });
+  }
+  if (name === "research_game") {
+    calls.push(`direct research_game ${JSON.stringify(args)}`);
+    return Promise.reject(new Error("bench: a research goes through order"));
+  }
   calls.push(name);
   if (name === "get_install_info") return Promise.resolve({ ludusavi: { present: true, entries: 10, licence: true } });
   // closing the notice answers the new state after a moment, or fails (&adv=closefail, then the reload fails too)
@@ -87,7 +100,6 @@ window.__api = (name, args) => {
     if (ADV === "late") return n === 1 ? later(2500, settings(true)) : later(0, settings(false));
   }
   if (name === "set_research") return Promise.resolve({ ok: true, enabled: true });
-  if (name === "research_game") return Promise.resolve({ ok: true, keys: 12 });
   return Promise.resolve({ ok: true });
 };
 const handlers = [];
@@ -117,7 +129,7 @@ const modal = () => kind === "consent" ? h(ConsentModal, { version: 1, readOnly:
   : kind === "revoke" ? h(RevokeModal, { proposals: Q.has("props") ? +Q.get("props") : 2 })
   : kind === "delete" ? h(ConfirmDelete, { title: t("rs.delete.title"), body: t("rs.delete.body", { n: 2 }), onOK: async () => { calls.push("delete_research_results"); } })
   : kind === "advanced" ? h("div", {}, h(AdvancedSettings, {}), h(DialogButton, { className: "aa-secondary bench-next" }, "Check now"))
-  : h(PreviewModal, { appid: 1999907, game: "Lumen Drift", device: "ROG Ally X", p: PV });
+  : h(PreviewModal, { ...VIEW, device: "ROG Ally X", p: PV });
 const navs = () => [...doc.querySelectorAll("[data-nav]")];
 const enabled = () => [...doc.querySelectorAll("button")].map((b) => !(b.hasAttribute("disabled") || b.classList.contains("Disabled")));
 window.__render = () => {
