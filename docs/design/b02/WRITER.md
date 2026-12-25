@@ -161,8 +161,12 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
   folder of copies: it goes with its process, however that ends, and there's no file to make nor left.
 - It's taken before the records' lock, never inside it, and only off the event loop. Whoever waits gives up after `TURN_WAIT` (a provisional figure), with
   nothing written: an Optimize or a Restore just asked for says so (`busy`), and one that was queued stays queued.
+- **Whoever waits gives up sooner** if the game is opened meanwhile (nothing is written nor put back while it runs) or the shortcut opens another game now: it's
+  asked about once a second, and again when its turn comes. The change of hands waits for that game's files, and whoever watches every game waits for it.
+- **A shortcut's data don't change hands while another process has the turn:** what that one notes when it ends would be the next game's. It isn't waited for: it's done
+  the next time the shortcut is looked at, and until then nothing is anybody's, as when there's no room.
 - An Optimize asked for as the other process ends its own may be refused (`file_changed`): what it was worked out from isn't there any more.
 - **Not covered:** a process of an earlier version, that doesn't ask for the turn; old copies removed after an Optimize, a Restore or a look (`_prune_backups`,
   `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); the games' records (`_set_last`), whose lock is only among a process's
-  own threads; what a "Learn this game" run writes; and a shortcut's data put away by one process as the other writes.
+  own threads; and what a "Learn this game" run writes.
 - `tests/test_two_backends.py`: two real processes over made-up files, stopped at each step, also with the one that writes killed there.

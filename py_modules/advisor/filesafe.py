@@ -543,11 +543,13 @@ TURN_WAIT = 20  # seconds to wait for another process's write: it takes well und
 
 
 @contextlib.contextmanager
-def turn(folder: Path):
+def turn(folder: Path, wait: float | None = None, stop=None):
     """One at a time with that game's copies and journal, among processes too: waits for whoever has it. The system lets it go if its process
     stops, however it does. It's the folder itself that's locked: there's no file to make (there may be no room), nor any left. Raises OSError, or Failed("busy") after TURN_WAIT: a write that never ends doesn't keep everybody else waiting.
+    wait: seconds, instead of TURN_WAIT. stop(): what's waited for no longer makes sense (the game was opened, or it's another's): asked about once a
+    second as it waits, and once more when its turn comes after waiting; then it's "busy" too.
     Not to be asked for by who has it, nor with the records' lock held (it's taken inside)."""
-    until = time.monotonic() + TURN_WAIT
+    until, look, waited = time.monotonic() + (TURN_WAIT if wait is None else wait), 0.0, False
     while True:
         fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
@@ -556,13 +558,20 @@ def turn(folder: Path):
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
-                    if time.monotonic() >= until:
+                    waited, now = True, time.monotonic()
+                    if now >= until:
                         raise Failed("busy", str(folder)) from None
+                    if stop and now >= look:
+                        if stop():
+                            raise Failed("busy", f"{folder}: no longer waited for") from None
+                        look = time.monotonic() + 1
                     time.sleep(0.05)
             try:
                 same = os.path.samestat(os.fstat(fd), os.stat(folder))
             except FileNotFoundError:
                 same = False
+            if same and waited and stop and stop():
+                raise Failed("busy", f"{folder}: no longer waited for")
             if same:  # (put away meanwhile with the game it was of, and another in its place: that one's)
                 yield
                 return

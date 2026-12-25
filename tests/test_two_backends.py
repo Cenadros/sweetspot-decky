@@ -12,7 +12,7 @@ import sys
 import time
 import traceback
 
-from test_installs import INI, look, m, run, steam
+from test_installs import INI, look, m, run, steam, two_programs
 
 TESTS = []
 GOAL, WAIT = "calidad", 30
@@ -304,6 +304,129 @@ def one_that_never_ends_isnt_waited_for_ever():
     now = story(a, f)
     eq(now, WHOLE)
     eq((starts_again(a), story(a, f)), ([], WHOLE))
+
+
+def opened(*ids):
+    """The games that run, for every process"""
+    new = m.HOME / "running.new"
+    new.write_text(json.dumps(ids))
+    new.replace(m.HOME / "running.json")
+
+
+def sees_whats_opened():
+    m._game_running = lambda a: a in json.loads((m.HOME / "running.json").read_text())
+
+
+@test
+def opened_while_it_waits():
+    """The game is opened as an Optimize waits for the other process, and that one is killed: nothing's put back nor written till it's closed"""
+    for point in POINTS:
+        for waits_in in ("_recover", "_commit"):
+            a, f = queued()
+            opened()
+            at, on, there, before, go = (Gate() for _ in range(5))
+
+            def second(says):
+                tells(says), says_if_it_waits(there), sees_whats_opened()
+                for name in ("put_back", "commit"):
+                    def looks(*x, _real=getattr(FS, name), **k):
+                        assert not m._game_running(a), "with the game open"
+                        return _real(*x, **k)
+                    setattr(FS, name, looks)
+                if waits_in == "_commit":
+                    stops_at(m, "_commit", before, go)
+                m.CLOSED_WAIT_S = 0
+                p = m.Plugin()
+                p._sessions = {a: {}}  # (the watcher has seen it)
+                run(p._apply_queued(a, GOAL))
+                there.open()  # (once recorded nothing's queued, and it had nothing to wait for)
+            def first():
+                x = Backend(lambda says: (tells(says), stops_at(*POINTS[point], at, on), writes(a)))
+                at.wait()
+                return x
+            if waits_in == "_commit":  # the other one gets there after it has looked for what was left halfway
+                B = Backend(second)
+                before.wait()
+                A = first()
+                go.open()
+            else:
+                A = first()
+                B = Backend(second)
+            there.wait()
+            opened(a)
+            A.kill(), A.end()
+            was = f.read_bytes()
+            said = B.end()
+            eq([[x for x in said if x[0] == "told"], f.read_bytes() == was], [[], True], (point, waits_in, said))
+            opened()
+            starts_again(a)
+            eq(story(a, f), WHOLE, (point, waits_in))
+            for g in (at, on, there, before, go):
+                g.close()
+
+
+def shortcut():
+    """A shortcut with an Optimize still to be written for the first of its two games. → (id, open(which), {which: its file})"""
+    _n[0] += 1
+    a = 3190600000 + _n[0]
+    names = [f"first{a}", f"second{a}"]
+    point, ini = two_programs(a, *names)
+    look(a)
+    m._set_last(a, gfx_pending=GOAL)
+    return a, lambda i: point(names[i]), [ini[n] for n in names]
+
+
+@test
+def another_game_while_it_waits():
+    """The shortcut opens another game as one process writes the first one's and the other waits: that one gives up well before its time, so nobody waits for
+    it to watch the games. Nothing is the second game's: neither its file, nor a copy, nor that something failed"""
+    for ends in ("ends", "is killed"):
+        a, opens, (one, two) = shortcut()
+        was = two.read_bytes()
+        opened()
+        at, on, there, gave_up = (Gate() for _ in range(4))
+
+        def second(says):
+            tells(says), says_if_it_waits(there), sees_whats_opened()
+
+            async def go():
+                p = m.Plugin()
+                q = asyncio.create_task(p._apply_queued(a, GOAL))
+                await asyncio.to_thread(there_too.wait)
+                t = time.monotonic()
+                await p._settle_first(a)  # as the watcher does when it's opened
+                says("waited", time.monotonic() - t < FS.TURN_WAIT / 2)
+                says("handed", m._other_program(a))
+                await q
+            run(go())
+            gave_up.open()
+        there_too = Gate()
+        A = Backend(lambda says: (tells(says), stops_at(*POINTS["written, not recorded"], at, on), writes(a)))
+        at.wait()
+        B = Backend(second)
+        there.wait()
+        opens(1)
+        there_too.open()
+        gave_up.wait()
+        said = B.end()
+        eq([x for x in said if x[0] in ("told", "waited", "handed")], [["waited", True], ["handed", True]], f"{ends}: its data stay till the first one ends: {said}")
+        if ends == "is killed":
+            A.kill()
+        else:
+            on.open()
+        eq(A.end(), [] if ends == "is killed" else [["did", "ok"], ["told", "gfx_applied"]], ends)
+        look(a)
+        eq([two.read_bytes() == was, m._stamps(a), m._op_get(a), bool(m._get_applied(a)), (m._get_last(a) or {}).get("gfx_pending"), m._journal(a).exists()],
+           [True, [], {}, False, None, False], f"{ends}: the second one's")
+        opens(0)
+        look(a)
+        starts_again(a)
+        now = story(a, one)
+        eq([now[k] for k in ("recorded", "pending", "copies", "journal", "attention")], [True, None, [False], [], {}], f"{ends}: the first one's, back ({now})")
+        copy = m.BACKUP_DIR / str(a) / m._stamps(a)[0] / "0.bak"
+        eq([copy.read_text() == one.read_text(), "Owner=first" in copy.read_text(), two.read_bytes() == was], [False, True, True], ends)
+        for g in (at, on, there, gave_up, there_too):
+            g.close()
 
 
 @test

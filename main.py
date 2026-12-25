@@ -10,6 +10,7 @@ import contextlib
 import contextvars
 import hashlib
 import inspect
+import errno
 import json
 import os
 import re
@@ -984,7 +985,18 @@ def _change_hands(appid: int, fresh: bool = False):
     """Everything kept under a shortcut's id goes into the box of the game it stood for, and what the one it stands for
     now had, if it did before, comes back. Nothing crosses: copies, records, queued changes, captures, edits, learned
     values, history and AI proposals. Finished on the next call if cut short.
-    fresh: the player asked to start over with the options it has now."""
+    fresh: the player asked to start over with the options it has now.
+    Not while another process of the plugin writes its files or recovers them: what that one notes would be the next game's. It isn't waited for (this
+    is on the event loop): OSError, with nothing touched, and it's done the next time it's looked at."""
+    copies = _journal(appid).parent
+    try:
+        with filesafe.turn(copies, wait=0) if copies.is_dir() else contextlib.nullcontext():
+            _change_hands_in_turn(appid, fresh)
+    except filesafe.Failed as f:
+        raise OSError(errno.EBUSY, "another process is writing its files") from f
+
+
+def _change_hands_in_turn(appid: int, fresh: bool):
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
         left, was = _whose(appid), _game_of(_owner(appid))
         try:
@@ -3706,13 +3718,19 @@ def _parted(files: list, where: dict) -> bool:
     return any(len(ps) > 1 and [len(g) for g in filesafe.one_file(ps)] != [len(ps)] for ps in was.values())
 
 
+def _wait_is_over(appid: int) -> bool:
+    """Whoever waits for another process's write gives up: the game was opened meanwhile (its files aren't touched while it runs), or the shortcut is another's
+    (and its change of hands, with whoever watches the games, waits for this)."""
+    return _other_program(appid) or _game_running(appid)
+
+
 def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
     and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed.
     Another process of the plugin may be writing them right now: that isn't an interrupted write, and it's let end first (Failed "busy": it doesn't)."""
     if not _journal(appid).parent.is_dir():
         return None  # nothing was ever written
-    with filesafe.turn(_journal(appid).parent):
+    with filesafe.turn(_journal(appid).parent, stop=lambda: _wait_is_over(appid)):
         return _recover_in_turn(appid)
 
 
@@ -3790,7 +3808,7 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     with contextlib.ExitStack() as held:  # until it's recorded or undone: another process of the plugin would take it for one cut short
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            held.enter_context(filesafe.turn(folder))
+            held.enter_context(filesafe.turn(folder, stop=lambda: _wait_is_over(appid)))
         except OSError as e:
             raise filesafe.Failed("backup_failed", str(e)) from e
         return _commit_in_turn(appid, targets, kind, preset, copy, record, lapsed, was, lands, ours)
