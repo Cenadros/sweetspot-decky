@@ -75,6 +75,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   is being learned from, what it taught isn't written in the new game either. The panel never mixes the two either: if it
   changes while it's being read, it's read again. And if the panel still shows the first one, its buttons and open
   dialogs do nothing to the new one: it stops, says what had already been saved, and loads the game there is now.
+- With SweetSpot's own power control, the last limit you choose is always the one that stays, also if you change it just
+  as the game opens or closes.
 - If a shortcut's launch options change in a way that may open another game, SweetSpot changes nothing, not even your
   choices for it, until you put them back or press "Search now" in the game's file details, which starts over with the current ones.
 - SweetSpot leaves alone saved games, files reached through links that lead outside the game's folders, and folders
@@ -210,6 +212,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   de una partida, lo aprendido tampoco se escribe en el juego nuevo. El panel tampoco mezcla los dos: si cambia mientras
   se lee, se lee otra vez. Y si sigue mostrando el primero, sus botones y las ventanas abiertas no le hacen nada al
   nuevo: se detiene, dice qué se había guardado ya y carga el juego que hay ahora.
+- Con el control de potencia propio de SweetSpot, siempre queda el último límite que eliges, también si lo cambias justo
+  al abrir o cerrar el juego.
 - Si las opciones de lanzamiento de un acceso directo cambian de forma que podrían abrir otro juego, SweetSpot no
   modifica nada, ni lo que tenías elegido, hasta que las devuelvas o pulses «Buscar ahora» en los detalles de su archivo, que empieza de nuevo con las actuales.
 - SweetSpot no toca partidas guardadas, archivos a los que se llega por enlaces que salen de las carpetas del juego, ni
