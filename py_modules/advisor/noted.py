@@ -1,5 +1,5 @@
 """What's known of an entry of tune.json (transition.py's notes), told apart from what the entry says and put back next to it (plan block 06, docs/design/b06/NOTES.md). Pure: it's given entries and notes and
-gives back others; it reads and writes nothing, and nothing in the plugin calls it.
+gives back others; it reads and writes nothing. The plugin only calls plain(), to read what's learned; nobody notes anything yet.
 
 They're kept in the entry, and they aren't for who works on it: main.py puts unspent["was"] back over an entry, or makes an estimate of it, with whatever there is in it, and whose its values were would go over
 whose the ones there are now are. So they're taken apart as it's read, and put together as it's kept. It judges none of them: whether they're worth anything is for origin.py and support.py to say."""

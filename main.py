@@ -97,7 +97,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, optimal, outward, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, noted, optimal, outward, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -3821,7 +3821,9 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
         game = d.setdefault(str(appid), {})
         ctx = ctx or _tune_ctx(appid, goal)
         key = _tune_key(goal, exact, ctx)
-        ours = _ours(game)
+        # what an estimate is made of is read by what it says alone (noted.py). The entry that's changed is as it is, with whatever's
+        # in it: whose each thing is once it's changed is for transition.py to say, and nobody asks it nor notes any yet
+        ours = _ours({**noted.plain(game), **({key: game[key]} if key in game else {})})
         ours = _sound(appid, ours)  # its own too: what's learned now isn't put on top of watts that can't be, nor vouches for them
         kept = ours.get(key)
         gt = _with_estimate(ours, kept, goal, exact, ctx)
@@ -4322,10 +4324,11 @@ def _estimated(gt: dict) -> str | None:
 def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: bool = False) -> dict:
     """What learning holds for the game's goal at its exact FPS target on this screen, resolution and charger (ctx: another, as
     evidence.context). Not learned there yet, an estimate ("inherited": _tune_inherit). Learned on another console (its data
-    was brought over): nothing of it is this one's; nor watts that can't be (_sound; raw: them too, to know an old limit by)."""
+    was brought over): nothing of it is this one's; nor watts that can't be (_sound; raw: them too, to know an old limit by).
+    By what the entries say alone: whose each thing is, if it were noted in them, isn't part of what's recommended (noted.py)."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     exact = int(fps or _game_fps(appid, goal))
-    d = _ours(_load_tune().get(str(appid), {}))
+    d = _ours(noted.plain(_load_tune().get(str(appid), {})))
     if not d:
         return {}
     ctx = ctx or _tune_ctx(appid, goal)

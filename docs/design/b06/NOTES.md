@@ -1,6 +1,7 @@
 # Block 06 · Where what's known of an entry is kept, and how it's told apart from it
 
-**Status: built and tried apart. Nothing in the plugin calls it, and nothing is kept.** `py_modules/advisor/noted.py`, pure: it's given entries and notes, and gives back others.
+**Status: nothing is noted nor kept.** `main.py` already reads `tune.json` by what its entries say alone ([below](#what-mainpy-does-already)); writing with notes waits for `transition.py`, that isn't connected. `py_modules/advisor/noted.py`, pure: it's given entries and notes, and gives
+back others.
 
 [TRANSITION](TRANSITION.md) gives what's known of an entry of `tune.json` each time something changes it. It's to be kept in the entry itself, so that it goes where the entry goes. But who works on an entry isn't to find it there:
 
@@ -33,17 +34,29 @@ So the notes are **taken apart as the entry is read, and put together as it's ke
 3. `transition.moved()` with the notes, what there was and what there is. What an offer put back has the notes that `unspent` kept, and all the rest its own.
 4. `together`, and that's what's written of that entry. **The others are written as they were read**, with theirs: `plain` is only for working out (`_sound`, `_with_estimate`), and the file goes whole. Written from it, all the rest would lose their notes.
 
+## What `main.py` does already
+
+- **What's read is without notes**: `_tune_get`, that what's recommended, shown and applied goes by, and what `_update_tune` makes an estimate of, use `plain`. It's a second barrier on the way out, before `outward.tune`: either of the two is enough.
+- **The others are written as they were read**, with whatever is in them, as it did before: the game's other priorities, targets, screens, resolutions and chargers, and the other games. With nothing learned, or if it can't be written, the file is the one there was.
+
+**The limit: the entry that's changed is worked on as it is, with what's noted in it.** Whose each thing is once it's changed is for `transition.py` to say. Without it, taking an offer back puts the notes of what there was over the ones of now, and what isn't of the offer is no longer known; leaving them
+all as they were, as it does today with any other change, leaves some next to what they aren't of (a new limit with the note of the one before: its seal gives that away, unless the same value comes back some other way, and then the old note would be believed again; or none any more); and taking them out would lose them. So that way of writing is only on the bench (`tests/test_tune_plain.py`, `InTheFile`). An entry of another console at the very same place is replaced whole by what's learned here, as ever, and what was noted in it goes with what it was of. Nobody writes notes, so with any `tune.json` there is today, none of this is met, and it's learned just as before.
+
 ## Tried
 
 `tests/test_noted.py`, on made-up games: there and back, whole and with any part missing; entries and notes of any shape; older entries, and one that an older version wrote over; settings called as the notes are. The notes that `transition.moved()` gives
 in real lives, none lost. Lives where they're only in the file from one session to the next, a step undone to a value of here among them: it's decided the same, and as much is known at each step, as by who never let go of them. And `main.py`'s own `_withdraw_spend` and `_tune_inherit`, on what the
 entry says and, to see that it matters, on the entry with the notes in it, where they do go over the others.
 
+`tests/test_tune_plain.py`, on `main.py`'s own `_tune_get` and `_update_tune` with made-up files: what's read is what it'd be with none noted; lives where all the other entries have notes everywhere, and are as they were after each session; an offer taken back; the first time from an estimate of
+each kind; an estimate that nothing changes; a disk that says no; and, on the bench, with `transition.py` taking the changed one's along, and what happens without it. `tests/test_notes_out.py`: each of the two barriers by itself and with neither; and `game_state` on an entry with all its notes in,
+also where the bench puts some that `noted.py` has no place for (`check["support"]`, `unspent["was"]["support"]`): none of it's told, the file keeps them, and that's all that `noted.py` would let go of. The bench puts there what it also has in the entry's own `support`; a note that were only there would be lost, and nobody gives one: `transition.py` doesn't.
+
 Not tried on a console, nor with real data.
 
 ## What it needs before it's connected
 
-- `_update_tune` doing the four steps, and `_tune_get` and whoever else reads an entry working on what it says alone. `main.py`'s filters (`_sound`, `_no_generated`) go between 1 and 3.
+- `_update_tune` doing the four steps for the entry it changes. `main.py`'s filters (`_sound`, `_no_generated`) go between 1 and 3.
 - What `_update_tune` doesn't write today, for the entry is as it was, may have other notes: they'd have to be written.
-- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter; and taking an offer back it'd put the ones of before over the ones of now. Nothing false comes of that, for each is sealed with its value, but some is no longer known.
+- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter; and taking an offer back it'd put the ones of before over the ones of now. Each is sealed with its value, so what's another isn't taken for known; but some is no longer known, and a value that came back some other way would be taken for the one that was noted.
 - An entry in a shortcut's custody, or one a migration copies, goes with them: they stay on the console.

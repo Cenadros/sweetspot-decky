@@ -7,7 +7,7 @@
 `fresh` in its `check`, and nowhere else: which settings of the step the entry said nothing of before, each noted by the session that started it (`transition.py`, #121). A game may have settings called
 `origin`, `support` or `fresh`: in `gfx`, `mirrors`, `raised`, `no_raise`, `new`, `check["key"]` or a note, they're its own, and they stay.
 
-**Only on the way out.** What's kept has it whole, and who decides reads it as it's kept.
+**What's kept has it whole.** What's read of it to recommend or to make an estimate has none already ([NOTES](NOTES.md)): this is the second of two, and it's enough by itself. The entry that's changed is worked on as it's kept.
 
 ## The ways out
 
@@ -37,4 +37,4 @@ the panel gets just what it'd get with nothing marked, for each priority, on bat
 - **Whose the votes and the looks are** (`support.py`, #117) goes under `support`. With its real notes and `origin.py`'s, put where they'd be kept as games are learned, nothing leaves and it's learned the same (`tests/test_notes_out.py`),
   `get_sessions` once a game has been updated included; and so with the ones that `transition.py` gives of all of it together, `check["fresh"]` among them.
 - **They go by where they are, never by their name**: one that took them out by name, however deep, would take a game's own setting called `support` with them from `mirrors`. `outward.tune` is the one for an entry.
-- Keeping them is another step, and it has to look at what this one doesn't touch: `_withdraw_spend` and `_tune_inherit` put `unspent["was"]` back over the entry, with whatever it has.
+- Keeping them is another step, and it has to look at what this one doesn't touch: `_withdraw_spend` puts `unspent["was"]` back over the entry that's changed, with whatever it has. (`_tune_inherit` no longer brings any: it's given the others by what they say alone.)

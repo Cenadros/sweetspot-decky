@@ -3,11 +3,13 @@ answer of the backend's, no event and no line of the log has any, and what's kep
 import ast
 import asyncio
 import copy
+import functools
 import inspect
 import json
 import re
 import sys
 import traceback
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,6 +28,18 @@ PLACE = ["rog_ally_x", "own", [1920, 1080]]
 def test(f):
     TESTS.append(f)
     return f
+
+
+def by_itself(f):
+    """The way out, with what's read of tune.json as it's kept: main.py already reads it without any (noted.plain, test_tune_plain.py), and nothing would get here."""
+    @functools.wraps(f)
+    def g():
+        real, m.noted = m.noted, types.SimpleNamespace(plain=lambda x: x)
+        try:
+            f()
+        finally:
+            m.noted = real
+    return g
 
 
 def eq(a, b, msg=""):
@@ -196,6 +210,7 @@ def with_marks(make=game) -> int:
 
 
 @test
+@by_itself
 def no_answer_has_it():
     """Each thing the frontend may ask, on a game of its own, with everything marked in the file."""
     eq(rpc(), set(CALLS), "a new one has to be told here")
@@ -213,6 +228,7 @@ def no_answer_has_it():
 
 
 @test
+@by_itself
 def with_the_game_open():
     """Half way through a session, and with a trial prepared: there's more to answer, and none of it has it."""
     a = with_marks()
@@ -232,6 +248,7 @@ def with_the_game_open():
 
 
 @test
+@by_itself
 def the_panel_gets_what_it_did():
     """The very answer it'd have with nobody having marked anything, for each priority, also as an estimate for another charger, target or from an older version."""
     for make in (game, pair, W.unreal):
@@ -256,7 +273,12 @@ def the_panel_gets_what_it_did():
 
 @test
 def a_game_with_settings_called_the_same():
-    """origin, support and fresh in its own file: learned, shown and written as any other."""
+    """origin, support and fresh in its own file: learned, shown and written as any other. As it's read, that takes the notes out too, and by the way out alone: neither takes any of them for a note."""
+    settings_called_the_same_()
+    by_itself(settings_called_the_same_)()
+
+
+def settings_called_the_same_():
     a = W.bare({"Docs/a.cfg": "origin 3\nsupport 3\nfresh 3\nother 3\n"})
     f, levels = "{user}/Docs/a.cfg", W.LEVELS
     files = [{"file": f, "format": "kv", "key": k, "value": "3", "label": k, "options": levels} for k in ("origin", "support", "fresh")]
@@ -307,6 +329,7 @@ def learning_goes_on_the_same():
 
 
 @test
+@by_itself
 def nor_who_each_session_is():
     """What the history keeps of each session's name, launch and installation was the plugin's own already: on a console nobody knows, with its mark, none of it's told."""
     B.forget()

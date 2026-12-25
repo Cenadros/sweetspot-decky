@@ -1,5 +1,5 @@
 """An entry's notes, told apart from it and put back (advisor/noted.py, docs/design/b06/NOTES.md): there and back, older entries and parts of them, and what main.py really does as it takes an offer back or makes an
-estimate, that never puts what was known of before over what's known now. On made-up games; nothing's connected.  Usage: python3 tests/test_noted.py"""
+estimate, that never puts what was known of before over what's known now. On made-up games; of it all, main.py only reads without notes.  Usage: python3 tests/test_noted.py"""
 import copy
 import itertools
 import json
@@ -310,7 +310,7 @@ def an_estimate_of_another():
 
 @test
 def nobody_brings_it():
-    """Pure, and not connected."""
+    """Pure; and main.py only brings it to read by what the entries say alone (test_tune_plain.py): it looks at no note, nor puts any."""
     root = Path(__file__).resolve().parent.parent
     code = ast.parse((root / "py_modules/advisor/noted.py").read_text())
     eq({y.name for x in ast.walk(code) if isinstance(x, (ast.Import, ast.ImportFrom)) for y in x.names}, {"copy", "outward"})
@@ -319,7 +319,8 @@ def nobody_brings_it():
     for f in (root / "main.py", *(root / "py_modules").rglob("*.py")):
         for x in ast.walk(ast.parse(f.read_text())):
             names = [y.name for y in x.names] + [getattr(x, "module", None) or ""] if isinstance(x, (ast.Import, ast.ImportFrom)) else [x.value] if isinstance(x, ast.Constant) and isinstance(x.value, str) and " " not in x.value else []
-            assert not any(y.split(".")[-1] == "noted" or ".noted." in y for y in names), f
+            assert f.name == "main.py" or not any(y.split(".")[-1] == "noted" or ".noted." in y for y in names), f
+    eq([x.attr for x in ast.walk(ast.parse((root / "main.py").read_text())) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "noted"], ["plain", "plain"])
 
 
 def main():
