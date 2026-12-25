@@ -1659,41 +1659,83 @@ def _auto_detect(appid: int):
     return _save_discovered(appid, best, "auto")
 
 
-def _baseline(appid: int, spec: dict) -> dict:
-    """The game's original values (before any change of ours), saved once."""
-    f = DISCOVERED_DIR / f"{appid}.baseline.json"
+@contextlib.contextmanager
+def _if_free(lock):
+    """The lock, only if nobody has it: whoever asks may have one that's taken after it, and can't wait. → whether it was taken"""
+    got = lock.acquire(blocking=False)
     try:
-        data = json.loads(f.read_text())
-        if data.get("file") == spec["file"] and set(spec["keys"]) <= set(data["values"]):
-            return data["values"]
-    except (OSError, ValueError, KeyError):
-        pass
-    path = _expand(spec["file"], appid)
-    src = path
-    root = BACKUP_DIR / str(appid)
+        yield got
+    finally:
+        if got:
+            lock.release()
+
+
+def _first_copy(appid: int, path: Path) -> tuple:
+    """(what a settings file was before the first Optimize, from its copy, whether that one's confirmed); (None, True): it hasn't had any.
+    One not confirmed yet is of an Optimize under way, or cut short: the file may hold what it writes."""
+    root, pending = BACKUP_DIR / str(appid), None
     for stamp in sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []:
-        try:
-            man = json.loads((root / stamp / "manifest.json").read_text())
-        except (OSError, ValueError):
-            continue
+        man = _manifest(appid, stamp, provisional=True)
         if (man.get("kind") or "optimize") != "optimize":  # a copy taken before a restore may hold optimized values
             continue
-        hit = next((e for e in man["files"] if e["path"] == str(path) and e.get("backup")), None)
-        if hit:
-            src = root / stamp / hit["backup"]
-            break
-    if not src.exists():
-        return {}
-    text = _read_raw(src).replace("\r\n", "\n")
-    getter = GETTERS[spec["format"]]
-    values = {}
-    for k in spec["keys"]:
+        hit = next((e for e in man.get("files") or [] if e["path"] == str(path) and e.get("backup")), None)
+        if hit and (root / stamp / "manifest.json").exists():
+            return root / stamp / hit["backup"], True
+        pending = pending or (hit and root / stamp / hit["backup"])
+    return pending, not pending
+
+
+def _baseline(appid: int, spec: dict) -> dict:
+    """The game's original values (before any change of ours), saved once: as this game's, only if it's known to have been the one there
+    from before they're read until they're written, and with no Optimize in between. Never waiting for a change of hands (_commit reads
+    them with _LAST_LOCK, that it takes after _INSTALLS_LOCK), nor holding it up while they're read: if any of it isn't known, they
+    aren't saved, and the next one that reads them does it."""
+    f = DISCOVERED_DIR / f"{appid}.baseline.json"
+
+    def kept() -> dict | None:
         try:
-            values[k] = getter(text, k)
-        except Exception:
-            values[k] = None
-    DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"file": spec["file"], "values": values}, ensure_ascii=False))
+            data = json.loads(f.read_text())
+            return data["values"] if data.get("file") == spec["file"] and set(spec["keys"]) <= set(data["values"]) else None
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def its_own() -> bool:
+        return int(appid) < STEAM_SHORTCUT_MIN or not (_not_its_turn(appid) or _not_its_own(appid))
+    getter, values = GETTERS[spec["format"]], {}
+    for _ in range(2):  # (again, from its copy, if it's optimized meanwhile)
+        if (have := kept()) is not None:
+            return have
+        with _if_free(_INSTALLS_LOCK) as known:
+            known = known and its_own()
+            held = _held(appid) if known else None
+        path = _expand(spec["file"], appid)
+        copy, _ = _first_copy(appid, path)
+        src = copy or path
+        if not src.exists():
+            return {}
+        try:
+            text = _read_raw(src).replace("\r\n", "\n")
+        except FileNotFoundError:
+            if copy:
+                continue  # that Optimize was undone just now, and its copy went with it
+            raise
+        values = {}
+        for k in spec["keys"]:
+            try:
+                values[k] = getter(text, k)
+            except Exception:
+                values[k] = None
+        if not known:
+            return values
+        with _if_free(_INSTALLS_LOCK) as free:
+            if not free or held != _held(appid) or not its_own():
+                return values
+            if (have := kept()) is not None:  # somebody else has kept them, and theirs may be from before
+                return have
+            if _first_copy(appid, path) == (copy, True):
+                DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps({"file": spec["file"], "values": values}, ensure_ascii=False))
+                return values
     return values
 
 
@@ -3714,7 +3756,11 @@ def _never_raises(fn):
         locks = self.__dict__.setdefault("_file_locks", {})
         try:
             async with locks.setdefault(int(appid), asyncio.Lock()):
-                self._settle_install(appid)  # (raises if it can't: nothing is written for the wrong program)
+                try:
+                    self._settle_install(appid)
+                except Exception as e:  # noqa: BLE001  (nothing is written for the wrong program)
+                    decky.logger.exception(f"{fn.__name__} {appid}, whose it is: {e}")
+                    return {"ok": False, "code": "unexpected", "unsettled": True, "rolled_back": True, "error": tr("err.write.unexpected")}
                 if _MEANT_FOR.get() not in (None, _standing(appid)):  # its turn came when it was another game's
                     return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
                 token = _IN_OPERATION.set(True)
@@ -4556,6 +4602,7 @@ def _note_measures(ses: dict):
 
 
 # What an Optimize left unapplied ({component: reason}): shown until that part is applied, or a Restore
+BEFORE_WRITING = ("outside", "identity", "file_missing", "same_file", "template", "prepare_failed", "proposal_changed")  # refused with nothing written: looked for where another game is, maybe
 OP_ATTENTION = ("file_missing", "same_file", "template", "outside", "identity", "interrupted", "prepare_failed", "unexpected")
 
 
@@ -5965,7 +6012,7 @@ class Plugin:
         if not got:
             return {"appid": appid, "whose": None, "unsteady": True, "error": tr("err.write.unknownGame")}
         last = _get_last(appid) or {}
-        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid) \
+        if (last.get("gfx_waits") or appid in getattr(self, "_queue_stuck", ())) and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid) \
                 and not (int(appid) >= STEAM_SHORTCUT_MIN and _owner(appid).get("moving")):  # (a change under way can't be ended: it would fail, and be lost)
             asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
         return got[0]
@@ -6969,9 +7016,28 @@ class Plugin:
         def another() -> bool:  # one queued since: it's still to be written, and this one has nothing to say about it
             x = _get_last(appid) or {}
             return bool(x.get("gfx_pending")) and _queue_id(x) != qid
+
+        def waits():
+            self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))  # (there may be no room to note it)
+            x = _get_last(appid) or {}
+            if x.get("gfx_pending") and not x.get("gfx_waits"):
+                try:
+                    _set_last(appid, gfx_waits=True)
+                except OSError as e:
+                    decky.logger.error(f"What waits for {appid}: {e}")
+
+        def cut_short() -> bool:
+            """A change of hands that couldn't be ended (no room): nothing can be written, and it isn't that it failed. It goes on waiting."""
+            if int(appid) < STEAM_SHORTCUT_MIN or not (_not_its_own(appid) or _owner(appid).get("moving")):
+                return False
+            waits()
+            return True
         if _not_its_turn(appid):
-            _set_last(appid, gfx_waits=True)  # written when it's known that this is the game it was queued for
+            waits()  # written when it's known that this is the game it was queued for
             return
+        if cut_short():
+            return
+        self.__dict__.setdefault("_queue_stuck", set()).discard(int(appid))
         if last.get("gfx_waits"):
             _set_last(appid, gfx_waits=None)
         for _ in range(CONTEXT_WAIT):
@@ -6979,7 +7045,7 @@ class Plugin:
                 break
             await asyncio.sleep(1)  # the battery or the screen can't be read for a moment: what's right here isn't known
         try:
-            owner = _standing(appid)
+            owner, told = _standing(appid), _op_get(appid).get("graphics")
             for again in (True, False):
                 token, queued = _MEANT_FOR.set(owner), _QUEUED.set(qid)
                 try:
@@ -6995,18 +7061,21 @@ class Plugin:
                     decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, accepted for something else")
                     return another()
                 if r.get("code") == "context_unknown":
-                    _set_last(appid, gfx_waits=True)  # it can't be told whether it's still right: kept, to be looked at again
+                    waits()  # it can't be told whether it's still right: kept, to be looked at again
                     return
-                if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
+                if r.get("unsettled"):
+                    waits()  # (it couldn't be seen to whose it is: nothing was even tried)
+                    return
+                if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("rolled_back") is False or r.get("code") not in BEFORE_WRITING:
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
                 if owner != _standing(appid):
                     return  # it went away with the game it was queued for (_change_hands: it waits)
                 if _changed_since(appid):
-                    _set_last(appid, gfx_waits=True)
-                    _op_set(appid, "graphics", None)  # nothing failed: it waits
+                    waits()
+                    _op_set(appid, "graphics", told)  # nothing failed: it waits
                     return
-                if not again:
+                if not again or r["code"] not in ("outside", "identity"):
                     break  # (once more, in case Steam was just writing its file)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
                 # a game opened again before it could be written keeps it for its next close

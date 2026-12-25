@@ -1,0 +1,701 @@
+"""Two things that got lost or crossed when a shortcut is made to open another game: graphics that wait, given up when the change couldn't be ended (no room), and a game's original values written late in the other's place.
+Made-up games, a made-up full drive and barriers, in a folder of the run's own."""
+import asyncio
+import json
+import sys
+import threading
+
+from test_installs import ELF, HOME, INI, RUNNING, look, m, put, run, shortcuts, steam, two_programs
+
+IDS, TESTS = iter(range(3190000100, 3190009999, 7)), []
+GOAL = "calidad"
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def eq(a, b, msg=""):
+    assert a == b, f"{msg}: {a!r} != {b!r}"
+
+
+# ---------------------------------------------------------------- what waits for the close
+
+class Full:
+    """No room as the game's data are being put away: `after` of them are moved, and no more."""
+
+    def __init__(self, after=0):
+        self.after = after
+
+    def __enter__(self):
+        self.real, n = m.custody._move, []
+
+        def move(a, b):
+            n.append(1)
+            if len(n) > self.after:
+                raise OSError(28, "No space left on device")
+            return self.real(a, b)
+        m.custody._move = move
+
+    def __exit__(self, *x):
+        m.custody._move = self.real
+
+
+async def queues():
+    """What was started to write what waits, done"""
+    for _ in range(100):
+        ts = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and "_apply_queued" in repr(t.get_coro())]
+        if not ts:
+            return
+        await asyncio.wait(ts, timeout=20)
+
+
+async def closes(a):
+    try:
+        await m.Plugin()._on_exit(a)
+    except OSError:
+        pass  # (whoever watches the games goes on)
+    await queues()
+
+
+async def loads_again(a):
+    """The plugin starts, with no game open, and nobody watching afterwards."""
+    async def nothing(self):
+        return None
+    P = m.Plugin
+    real = P._watch, P._yield_to_newer, m._running_appids
+    P._watch = P._yield_to_newer = nothing
+    m._running_appids = lambda: set()
+    try:
+        await P()._main()
+        await queues()
+    finally:
+        P._watch, P._yield_to_newer, m._running_appids = real
+
+
+async def looked_at(a):
+    await m.Plugin().get_game(a)
+    await queues()
+
+
+def waiting() -> tuple:
+    """A with graphics left for its close. → (id, what makes it open "A" or "B", whether each one's settings have been written)"""
+    a = next(IDS)
+    names = {"A": f"one{a}", "B": f"two{a}"}
+    point, ini = two_programs(a, *names.values())
+    look(a)
+
+    async def queue():
+        RUNNING.add(a)
+        try:
+            return await m.Plugin().queue_graphics(a, GOAL)
+        finally:
+            RUNNING.discard(a)
+    eq(run(queue()), True)
+    return a, lambda x: point(names[x]), lambda: [ini[n].read_text() != f"{INI}Owner={n}\n" for n in names.values()]
+
+
+def with_no_room(then, at, after=0):
+    """A → B with no room, `at` by the time `then` happens; and later there's room, A is there and it closes. → ([what waits, what's said] after it, what's written in the end)"""
+    a, opens, written = waiting()
+    said, real = [], m.Plugin._notice
+
+    async def notice(self, appid, d):
+        said.append(d.get("kind"))
+    m.Plugin._notice = notice
+    try:
+        with Full(after):
+            opens("B")
+            run(m.Plugin().get_game(a))
+            opens(at)
+            run(then(a))
+            now = [(m._get_last(a) or {}).get("gfx_pending"), [x for x in said if x.startswith("gfx")]]
+            eq(written(), [False, False], "nothing's written meanwhile")
+        opens("A")
+        run(closes(a))
+        run(looked_at(a))
+        return now, written()
+    finally:
+        m.Plugin._notice = real
+
+
+@test
+def it_closes_before_theres_room():
+    eq(with_no_room(closes, "A"), ([GOAL, []], [True, False]), "it goes on waiting, nobody's told it failed, and it's written once it can be")
+
+
+@test
+def the_plugin_loads_before_theres_room():
+    eq(with_no_room(loads_again, "A"), ([GOAL, []], [True, False]))
+
+
+@test
+def looked_at_before_theres_room():
+    eq(with_no_room(looked_at, "A"), ([GOAL, []], [True, False]))
+
+
+@test
+def with_the_other_one_there_it_waits():
+    for then in (closes, loads_again, looked_at):
+        eq(with_no_room(then, "B"), ([GOAL, []], [True, False]), then.__name__)
+
+
+@test
+def put_away_halfway_it_comes_back():
+    for then in (closes, loads_again, looked_at):
+        for at in "AB":
+            eq(with_no_room(then, at, 1)[1], [True, False], f"{then.__name__}, {at}")
+
+
+def written_once(way):
+    """A's graphics wait since there was no room; there is, and then everything that may write them does, at once and again. way: what's opened meanwhile. → what's written each time, whose settings are, and what's said"""
+    a, opens, written = waiting()
+    said, did, notice, apply = [], [], m.Plugin._notice, m.Plugin.apply_graphics
+
+    async def tells(self, appid, d):
+        said.append(d.get("kind"))
+
+    async def applies(self, appid, *x, **k):
+        out = await apply(self, appid, *x, **k)
+        did.append((bool(out.get("ok")), m._standing(appid) == A))
+        return out
+
+    async def all_at_once():
+        await asyncio.gather(closes(a), looked_at(a), looked_at(a), closes(a))
+        await loads_again(a)
+    m.Plugin._notice, A = tells, m._standing(a)
+    m.Plugin.apply_graphics = applies
+    try:
+        with Full():
+            opens("B")
+            run(m.Plugin().get_game(a))
+            opens("A")
+            for then in (closes, loads_again, looked_at, closes):
+                run(then(a))
+        eq([did, said.count("gfx_failed"), written()], [[], 0, [False, False]], "not even tried")
+        for x in way:
+            opens(x)
+            run(all_at_once())
+            if x == "B":
+                eq([did, written(), (m._get_last(a) or {}).get("gfx_pending")], [[], [False, False], None], "it's put away with A's: nothing of it is B's")
+        run(all_at_once())
+        return did, written(), [x for x in said if x.startswith("gfx")], (m._get_last(a) or {}).get("gfx_pending")
+    finally:
+        m.Plugin._notice, m.Plugin.apply_graphics = notice, apply
+
+
+@test
+def once_theres_room_its_written_once_for_its_own():
+    for way in ("A", "BA", "BBA"):
+        eq(written_once(way), ([(True, True)], [True, False], ["gfx_applied"], None), way)
+
+
+@test
+def cut_short_just_as_its_being_written():
+    """It had been looked at, and nothing had changed: B, no room, and A again before apply_graphics gets to its turn. It goes on waiting, with nothing said to have failed."""
+    a, opens, written = waiting()
+    said, notice, apply, n = [], m.Plugin._notice, m.Plugin.apply_graphics, []
+
+    async def tells(self, appid, d):
+        said.append(d.get("kind"))
+
+    async def late(self, appid, *x, **k):
+        n.append(1)
+        opens("B")
+        await m.Plugin().get_game(a)
+        opens("A")
+        return await apply(self, appid, *x, **k)
+    m.Plugin._notice, m.Plugin.apply_graphics = tells, late
+    m._op_set(a, "graphics", "interrupted")  # (something from before, that's still to be told)
+    try:
+        with Full():
+            run(closes(a))
+            last = m._get_last(a)
+            eq([len(n), last["gfx_pending"], last["gfx_waits"], m._op_get(a), [x for x in said if x.startswith("gfx")], written()], [1, GOAL, True, {"graphics": "interrupted"}, [], [False, False]])
+        m.Plugin.apply_graphics = apply
+        run(closes(a))  # (this one ends the change that was cut short: whose it was isn't known till then, and what waits goes on waiting)
+        eq([written(), m._get_last(a)["gfx_pending"]], [[False, False], GOAL])
+        run(closes(a))
+        eq([written(), [x for x in said if x.startswith("gfx")]], [[True, False], ["gfx_applied"]])
+    finally:
+        m.Plugin._notice, m.Plugin.apply_graphics = notice, apply
+
+
+@test
+def refused_before_its_written_for_what_the_other_one_has():
+    """As it waits for its close it's made to open B, that has no such file, with room for everything; or what's remembered of the same program can't be written. Nothing has been: it goes on waiting, what was to be told before is
+    still told, and it's written as A's there."""
+    for case in ("no file", "no note"):
+        a, opens, written = waiting()
+        said, notice, closed, atomic = [], m.Plugin._notice, m.Plugin._wait_closed, m._write_atomic
+        theirs = HOME / f"Juegos/two{a}/settings.ini"
+        its = theirs.read_text()
+        m._op_set(a, "graphics", "interrupted")
+
+        async def tells(self, appid, d):
+            said.append(d.get("kind"))
+
+        async def waits(self, appid):
+            theirs.unlink()
+            opens("B")
+            return True
+
+        def no_note(path, text):
+            if path == m.INSTALLS:
+                raise OSError(28, "No space left on device")
+            return atomic(path, text)
+        m.Plugin._notice = tells
+        p = m.Plugin()
+
+        async def writes():
+            await p._apply_queued(a, GOAL)
+        try:
+            if case == "no file":
+                m.Plugin._wait_closed = waits
+            else:
+                exe = HOME / f"Juegos/one{a}/one{a}.x86_64"
+                exe.write_bytes(exe.read_bytes() + b"updated")
+                m._write_atomic = no_note
+            run(writes())
+        finally:
+            m.Plugin._wait_closed, m._write_atomic = closed, atomic
+        last = m._get_last(a)
+        eq([last["gfx_pending"], last["gfx_waits"], m._op_get(a), [x for x in said if x.startswith("gfx")]], [GOAL, True, {"graphics": "interrupted"}, []], case)
+        theirs.write_text(its)
+        try:
+            opens("A")
+            run(looked_at(a))
+            eq([written(), [x for x in said if x.startswith("gfx")]], [[True, False], ["gfx_applied"]], case)
+        finally:
+            m.Plugin._notice = notice
+
+
+@test
+def one_that_really_fails_is_said_as_ever():
+    """It isn't kept waiting for ever, and it's said: with no change of hands, and when it failed as it was being written and the shortcut opens B by then, that may have left its settings half written."""
+    for r, then in (({"ok": False, "code": "unexpected", "error": "made up"}, "A"), ({"ok": False, "code": "partial", "rolled_back": False, "error": "made up"}, "B")):
+        really_fails(r, then)
+
+
+def really_fails(r, then):
+    a, opens, _ = waiting()
+    said, notice, apply = [], m.Plugin._notice, m.Plugin.apply_graphics
+
+    async def tells(self, appid, d):
+        said.append(d.get("kind"))
+
+    async def no(self, appid, *x, **k):
+        opens(then)
+        return r
+    m.Plugin._notice, m.Plugin.apply_graphics = tells, no
+    try:
+        run(closes(a))
+    finally:
+        m.Plugin._notice, m.Plugin.apply_graphics = notice, apply
+    eq([(m._get_last(a) or {}).get("gfx_pending"), [x for x in said if x.startswith("gfx")]], [None, ["gfx_failed"]], then)
+
+
+@test
+def with_no_room_for_anything():
+    """Not even to note that it waits: once there is, a look at the panel is enough, with the plugin never closed in between."""
+    a, opens, written = waiting()
+    p, atomic, write = m.Plugin(), m._write_atomic, m.custody.write
+
+    def full(*x):
+        raise OSError(28, "No space left on device")
+
+    async def one(then):
+        try:
+            await then
+        except OSError:
+            pass
+        await queues()
+    m._write_atomic = m.custody.write = full
+    try:
+        with Full():
+            opens("B")
+            run(one(p._on_exit(a)))
+            opens("A")
+    finally:
+        m._write_atomic, m.custody.write = atomic, write
+    last = m._get_last(a)
+    eq([last["gfx_pending"], last.get("gfx_waits"), written()], [GOAL, None, [False, False]])
+    run(one(p.get_game(a)))
+    eq([written(), (m._get_last(a) or {}).get("gfx_pending")], [[True, False], None])
+
+
+@test
+def with_nothing_changed_its_written():
+    for then in (closes, loads_again):
+        a, _, written = waiting()
+        run(then(a))
+        eq([(m._get_last(a) or {}).get("gfx_pending"), written()], [None, [True, False]], then.__name__)
+
+
+# ---------------------------------------------------------------- the original values
+
+READERS = {"get_editor": [GOAL], "get_optimal": [GOAL], "game_status": []}
+
+
+def read_late(reader, known, back=False) -> dict:
+    """A thread has read A's settings, to keep them as its original values, and it's B's before it writes them. known: B had been seen before. back: and A's again by then. The two have the same file in folders of their own, all of A's at High
+    and B's at Low. → B's original values and what it's offered, before and after the thread's done"""
+    a = next(IDS)
+    one, two = f"one{a}", f"two{a}"
+    point, ini = two_programs(a, one, two)
+    its = ini[two].read_text().replace("High", "Low")
+    ini[two].write_text(its)
+    f = m.DISCOVERED_DIR / f"{a}.baseline.json"
+
+    def kept():
+        offered = {g: {x["key"]: x["value"] for x in p.get("files") or []} for g, p in m._load_profile(a)["presets"].items()}
+        return json.loads(f.read_text())["values"], offered
+    if known:
+        point(two)
+        look(a)
+    point(one)
+    look(a)
+    mine = kept()[0]
+    f.unlink()  # (its file is known, and what it had isn't kept yet)
+    real, there, go = m.GETTERS["ini"], threading.Event(), threading.Event()
+
+    def getter(text, k):
+        x = real(text, k)
+        if sys._getframe(1).f_code.co_name == "_baseline" and threading.current_thread() is not threading.main_thread() and not there.is_set():
+            there.set()
+            assert go.wait(60)
+        return x
+
+    async def late():
+        t = asyncio.create_task(getattr(m.Plugin(), reader)(a, *READERS[reader]))
+        assert await asyncio.to_thread(there.wait, 60), "it's read in a thread"
+        point(two)
+        await m.Plugin().get_game(a)
+        was = kept()
+        if back:
+            point(one)
+            await m.Plugin().get_game(a)
+        go.set()
+        await t
+        return was
+    m.GETTERS["ini"] = getter
+    try:
+        was = run(late())
+    finally:
+        go.set()
+        m.GETTERS["ini"] = real
+    point(two)
+    look(a)
+    now = kept()
+    r = run(m.Plugin().apply_graphics(a, GOAL)), run(m.Plugin().restore_last(a))
+    eq([x["ok"] for x in r] + [ini[two].read_text() == its], [True] * 3, "restoring goes by its copies, not by these")
+    point(one)
+    look(a)
+    eq(kept()[0], mine, "A's, as it's back")
+    return {"was": was, "now": now, "A": mine}
+
+
+@test
+def original_values_read_late():
+    """B's are A's from then on, and what B is offered changes with them."""
+    bad = []
+    for reader in READERS:
+        for known in (True, False):
+            r = read_late(reader, known)
+            assert set(r["was"][0].values()) >= {"Low"} and r["was"][0] != r["A"]
+            if r["now"] != r["was"]:
+                bad.append((reader, "known" if known else "new", "A's values" if r["now"][0] == r["A"] else "others", "offered something else" if r["now"][1] != r["was"][1] else "offered the same"))
+    eq(bad, [], "B's original values")
+
+
+@test
+def original_values_read_late_there_and_back():
+    r = read_late("get_editor", True, True)
+    eq(r["now"], r["was"])
+
+
+def two_known() -> tuple:
+    """A and B, seen, each with its file in a folder of its own: A's at High, B's at Low; A there, and its original values not kept yet. → (id, opens, the file they're kept in, A's)"""
+    a = next(IDS)
+    names = {"A": f"one{a}", "B": f"two{a}"}
+    point, ini = two_programs(a, *names.values())
+    ini[names["B"]].write_text(ini[names["B"]].read_text().replace("High", "Low"))
+    f = m.DISCOVERED_DIR / f"{a}.baseline.json"
+    for x in "BA":
+        point(names[x])
+        look(a)
+    mine = json.loads(f.read_text())["values"]
+    f.unlink()
+    return a, lambda x: point(names[x]), f, mine
+
+
+class AsRead:
+    """`then` is run once, in the same thread, as _baseline has read the file's text and nothing's taken from it yet; or, before, as it's about to look for the file"""
+
+    def __init__(self, then, before=False):
+        self.then, self.name, self.done = then, "_expand" if before else "_read_raw", False
+
+    def __enter__(self):
+        self.real = getattr(m, self.name)
+
+        def f(*x, **k):
+            mine = sys._getframe(1).f_code.co_name == "_baseline" and not self.done
+            if mine and self.name == "_expand":
+                self.done = True
+                self.then()
+            out = self.real(*x, **k)
+            if mine and self.name == "_read_raw":
+                self.done = True
+                self.then()
+            return out
+        setattr(m, self.name, f)
+        return self
+
+    def __exit__(self, *x):
+        setattr(m, self.name, self.real)
+
+
+@test
+def the_file_of_one_and_the_name_of_the_other():
+    """A → B → A with nobody looking at B: the file that's read is B's, though it's A's again as it'd be kept. It isn't, and the next one that reads them keeps A's. The same with B seen and back."""
+    for seen in (False, True):
+        a, opens, f, mine = two_known()
+
+        def there():
+            opens("B")
+            seen and m.Plugin()._settle_install(a)
+
+        def back():
+            opens("A")
+            seen and m.Plugin()._settle_install(a)
+        with AsRead(there, before=True) as x, AsRead(back) as y:
+            m._load_profile(a)
+        eq([x.done, y.done, f.exists()], [True, True, False], f"seen: {seen}")
+        m._load_profile(a)
+        eq(json.loads(f.read_text())["values"], mine, f"seen: {seen}")
+    # nor what's read with B there, and A's data not put away yet
+    a, opens, f, mine = two_known()
+    opens("B")
+    m._load_profile(a)
+    eq(f.exists(), False)
+    opens("A")
+    look(a)
+    eq(json.loads(f.read_text())["values"], mine)
+
+
+@test
+def original_values_of_who_knows_whom():
+    """It isn't known what the shortcut opens: its file is cut, another account's is damaged, or its options are ones nobody knows. What's read then may be B's: it isn't kept as A's."""
+    one, two = (m.STEAM / f"userdata/{n}/config/shortcuts.vdf" for n in (1, 2))
+
+    def cut():
+        one.write_bytes(one.read_bytes()[:-1])
+
+    def damaged():
+        two.parent.mkdir(parents=True, exist_ok=True)
+        two.write_bytes(b"\0shortcuts\0\0")
+    for breaks in (cut, damaged):
+        a, opens, f, mine = two_known()
+        opens("B")
+        breaks()
+        try:
+            m._load_profile(a)
+            eq(f.exists(), False, breaks.__name__)
+        finally:
+            two.unlink(missing_ok=True)
+        opens("A")
+        look(a)
+        eq(json.loads(f.read_text())["values"], mine, breaks.__name__)
+
+
+@test
+def a_link_that_leads_elsewhere_meanwhile():
+    """Its program is reached by a link, that's made to lead to B just before the file's read; nothing Steam writes says so."""
+    a = next(IDS)
+    link, f = HOME / f"Juegos/link{a}", m.DISCOVERED_DIR / f"{a}.baseline.json"
+    for x, level in (("one", "High"), ("two", "Low")):  # (both in a folder of the same name, that's how they're known)
+        put(HOME / f"Juegos/{x}{a}/made{a}/game.x86_64", ELF)
+        put(HOME / f"Juegos/{x}{a}/made{a}/settings.ini", INI.replace("High", level))
+
+    def leads(x):
+        link.unlink(missing_ok=True)
+        link.symlink_to(HOME / f"Juegos/{x}{a}", target_is_directory=True)
+    leads("one")
+    shortcuts([(a, f"made{a}", link / f"made{a}/game.x86_64")])
+    look(a)
+    mine = json.loads(f.read_text())["values"]
+    f.unlink()
+    with AsRead(lambda: leads("two"), before=True):
+        m._load_profile(a)
+    eq(f.exists(), False)
+    leads("one")
+    m._load_profile(a)
+    eq(json.loads(f.read_text())["values"], mine)
+
+
+@test
+def optimized_just_before_its_read():
+    """It had no copy as it was looked for, and an Optimize is done, or half done, before the file itself is read: what it wrote isn't taken for the player's."""
+    for half in (False, True):
+        a, _, f, mine = two_known()
+        real, n = m._first_copy, []
+
+        def looks(appid, path):
+            out = real(appid, path)
+            n.append(out)
+            if len(n) == 1:
+                eq(out, (None, True))
+                with Busy():  # (nor does it keep them itself)
+                    eq(run(m.Plugin().apply_graphics(a, "bateria"))["ok"], True)
+                if half:
+                    d = m.BACKUP_DIR / str(a) / m._stamps(a)[0]
+                    (d / "manifest.json").rename(d / m.filesafe.PENDING)
+            return out
+        m._first_copy = looks
+        try:
+            m._load_profile(a)
+        finally:
+            m._first_copy = real
+        eq([m._baseline(a, m._load_discovered(a)), f.exists()], [mine, not half], f"half done: {half}")
+        assert not half or real(a, m._expand(m._load_discovered(a)["file"], a))[1] is False
+
+
+def free(lock) -> bool:
+    """Whether another thread could take it now"""
+    out = []
+
+    def tries():
+        out.append(lock.acquire(blocking=False))
+        out[0] and lock.release()
+    x = threading.Thread(target=tries)
+    x.start()
+    x.join()
+    return out[0]
+
+
+class Busy:
+    """_INSTALLS_LOCK, that somebody else has whenever it's asked for without waiting"""
+
+    def __enter__(self):
+        self.real = real = m._INSTALLS_LOCK
+
+        class Lock:
+            def acquire(self, blocking=True, timeout=-1):
+                return real.acquire(blocking, timeout) if blocking else False
+
+            def release(self):
+                real.release()
+
+            def __enter__(self):
+                return real.__enter__()
+
+            def __exit__(self, *x):
+                return real.__exit__(*x)
+        m._INSTALLS_LOCK = Lock()
+
+    def __exit__(self, *x):
+        m._INSTALLS_LOCK = self.real
+
+
+@test
+def not_kept_before_its_first_optimize():
+    """They couldn't be kept, for the lock was busy, and then the game is optimized twice. The next one that reads them takes them from its first copy: neither what was written since nor the other game's, that has its own copies. And
+    what it's offered is still bound by them: the player had shadows at Medium and vsync off, and no priority goes over that."""
+    a = next(IDS)
+    names = {"A": f"one{a}", "B": f"two{a}"}
+    point, ini = two_programs(a, *names.values())
+    chosen = ini[names["A"]].read_text().replace("ShadowQuality=High", "ShadowQuality=Medium").replace("VSync=true", "VSync=false")
+    ini[names["A"]].write_text(chosen)
+    ini[names["B"]].write_text(ini[names["B"]].read_text().replace("High", "Low"))
+    f, p = m.DISCOVERED_DIR / f"{a}.baseline.json", m.Plugin()
+
+    def offered():
+        return {g: {x["key"]: x["value"] for x in q.get("files") or []} for g, q in m._load_profile(a)["presets"].items()}
+    point(names["B"])  # (the other one has been optimized too, and has its copies)
+    look(a)
+    eq(run(p.apply_graphics(a, "bateria"))["ok"], True)
+    point(names["A"])
+    look(a)
+    mine, was = json.loads(f.read_text())["values"], offered()
+    f.unlink()
+    with Busy():
+        eq([m._load_profile(a) is None, f.exists()], [False, False])
+        eq([run(p.apply_graphics(a, g))["ok"] for g in ("bateria", GOAL)], [True, True])
+        eq(f.exists(), False, "nor meanwhile")
+    now = ini[names["A"]].read_text()
+    assert now != chosen and len(m._stamps(a)) == 2, "it's been optimized, and there's a copy of each time"
+    eq(offered(), was, "the same as before it was optimized")
+    eq(json.loads(f.read_text())["values"], mine, "the player's, not what was written since")
+    order = ["Low", "Medium", "High"]
+    for g, x in offered().items():
+        got = x.get("Video/ShadowQuality", "Medium")
+        assert order.index(got) <= order.index("Medium"), (g, got)
+        assert str(x.get("Video/VSync", "false")).lower() == "false", (g, x)
+    # and the same with B there and back in between
+    f.unlink()
+    for x in "BA":
+        point(names[x])
+        look(a)
+    eq([json.loads(f.read_text())["values"], offered()], [mine, was])
+
+
+@test
+def a_steam_games_are_kept_as_ever():
+    a, _ = steam("Made up", {"dl.x86_64": ELF, "settings.ini": INI})
+    f = m.DISCOVERED_DIR / f"{a}.baseline.json"
+    look(a)
+    was = f.read_text()
+    f.unlink()
+    with AsRead(lambda: shortcuts([])):
+        m._load_profile(a)
+    eq(f.read_text(), was, "whatever Steam writes of its shortcuts")
+
+
+@test
+def nobody_waits_for_nobody():
+    """(The last one: if they did, the locks would stay taken.) Nothing's locked as the file's read. Read by who has _LAST_LOCK (_commit does), while a change of hands has _INSTALLS_LOCK and waits for that one: neither waits for the other. They aren't kept then, and the next one does."""
+    a, _, f, mine = two_known()
+    seen = []
+    with AsRead(lambda: seen.append([free(x) for x in (m._INSTALLS_LOCK, m._PROFILES_LOCK, m._TUNE_LOCK, m._LAST_LOCK, m._HISTORY_LOCK)])):
+        m._load_profile(a)
+    eq([seen, f.exists()], [[[True] * 5], True])
+    f.unlink()
+    has, done = threading.Event(), []
+
+    def hands():
+        with m._INSTALLS_LOCK:
+            has.set()
+            with m._LAST_LOCK:
+                done.append("hands")
+
+    def reads():
+        with m._LAST_LOCK:
+            one.start()
+            assert has.wait(10)
+            done.append(m._baseline(a, m._load_discovered(a)))
+    one, two = threading.Thread(target=hands, daemon=True), threading.Thread(target=reads, daemon=True)
+    two.start()
+    for x in (two, one):
+        x.join(10)
+        assert not x.is_alive(), "each waits for the other"
+    eq([done, f.exists()], [[mine, "hands"], False], "what they are is told all the same")
+    m._load_profile(a)
+    eq(json.loads(f.read_text())["values"], mine)
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+            print("ok   ", f.__name__, flush=True)
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print("FAIL ", f.__name__, type(e).__name__, str(e)[:900], flush=True)
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()
