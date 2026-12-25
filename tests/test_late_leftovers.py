@@ -7,7 +7,9 @@ import shutil
 import sys
 import threading
 import time
+from pathlib import Path
 
+from test_tune_hands import Between, told  # noqa: E402  (before test_installs: each takes the plugin as it's then)
 from test_installs import ELF, HOME, INI, RUNNING, look, m, put, run, shortcuts, steam, two_programs
 
 IDS, TESTS = iter(range(3190000100, 3190009999, 7)), []
@@ -433,30 +435,47 @@ def two_known() -> tuple:
     return a, lambda x: point(names[x]), f, mine
 
 
+def read_by_baseline(by="_its_text", reader="_baseline") -> bool:
+    """Whether who asks is _its_text (or `by`, for it), for _baseline (or another reader)"""
+    names, f = [], sys._getframe(2)
+    while f and len(names) < 5:
+        names.append(f.f_code.co_name)
+        f = f.f_back
+    return names[0] == by and "_its_text" in names[:2] and reader in names[1:]
+
+
 class AsRead:
-    """`then` is run once, in the same thread, as _baseline has read the file's text and nothing's taken from it yet; or, before, as it's about to look for the file"""
+    """`then` is run once, in the same thread, as _baseline's first try at the file has ended, whether it was read or not, and nothing's been taken from it yet; or, before, as it's about to look for the file"""
 
     def __init__(self, then, before=False):
-        self.then, self.name, self.done = then, "_expand" if before else "_read_raw", False
+        self.then, self.name, self.done = then, "_expand" if before else "_its_text", False
 
     def __enter__(self):
         self.real = getattr(m, self.name)
 
-        def f(*x, **k):
-            mine = sys._getframe(1).f_code.co_name == "_baseline" and not self.done
-            if mine and self.name == "_expand":
+        def looks(*x, **k):
+            if not self.done and read_by_baseline():
                 self.done = True
                 self.then()
+            return self.real(*x, **k)
+
+        def tried(*x, **k):
             out = self.real(*x, **k)
-            if mine and self.name == "_read_raw":
+            if not self.done and sys._getframe(1).f_code.co_name == "_baseline":
                 self.done = True
                 self.then()
             return out
-        setattr(m, self.name, f)
+        setattr(m, self.name, looks if self.name == "_expand" else tried)
         return self
 
     def __exit__(self, *x):
         setattr(m, self.name, self.real)
+
+
+def its_or_none(f, mine, at=""):
+    """What's kept, if anything is, is the game's own"""
+    eq(json.loads(f.read_text())["values"] if f.exists() else mine, mine, at)
+    f.unlink(missing_ok=True)
 
 
 @test
@@ -474,7 +493,8 @@ def the_file_of_one_and_the_name_of_the_other():
             seen and m.Plugin()._settle_install(a)
         with AsRead(there, before=True) as x, AsRead(back) as y:
             m._load_profile(a)
-        eq([x.done, y.done, f.exists()], [True, True, False], f"seen: {seen}")
+        eq([x.done, y.done], [True, True], f"seen: {seen}")
+        its_or_none(f, mine, f"seen: {seen}")
         m._load_profile(a)
         eq(json.loads(f.read_text())["values"], mine, f"seen: {seen}")
     # nor what's read with B there, and A's data not put away yet
@@ -552,7 +572,7 @@ class EachLook:
         return self.links(*x)
 
     def expands(self, *x):
-        if sys._getframe(1).f_code.co_name == "_baseline":
+        if read_by_baseline():
             self.n += 1
             self.before()
         return self.real(*x)
@@ -567,8 +587,8 @@ class EachLook:
 class AsOpened:
     """`then` is run once as _baseline opens the file, right before it's opened; `after`, right after"""
 
-    def __init__(self, then, after=lambda: None):
-        self.then, self.after, self.done = then, after, 0
+    def __init__(self, then, after=lambda: None, reader="_baseline"):
+        self.then, self.after, self.reader, self.done = then, after, reader, 0
 
     def __enter__(self):
         import builtins
@@ -579,7 +599,7 @@ class AsOpened:
         del m.open
 
     def opens(self, *x, **k):
-        if sys._getframe(1).f_code.co_name != "_read_raw" or sys._getframe(2).f_code.co_name != "_baseline" or self.done:
+        if self.done or not read_by_baseline("_read_raw", self.reader):
             return self.real(*x, **k)
         self.done = 1
         self.then()
@@ -597,8 +617,8 @@ def a_link_that_leads_elsewhere_meanwhile():
             one = s.enter_context(AsRead(lambda: leads("two"), before=True))
             two = s.enter_context(AsRead(lambda: leads("one"))) if back == "once it's read" else s.enter_context(AsOpened(lambda: None, lambda: leads("one"))) if back == "once it's opened" else one
             m._load_profile(a)
-        assert one.done and two.done, back
-        eq(f.exists(), False, back)
+        assert one.done and (two.done or back == "once it's opened"), back  # (with B's place it isn't even opened)
+        its_or_none(f, mine, back)
         leads("one")
         m._load_profile(a)
         eq(json.loads(f.read_text())["values"], mine, back)
@@ -633,8 +653,7 @@ def the_file_changed_as_its_opened():
         with AsOpened(then, after) as x:
             m._load_profile(a)
         assert x.done, how
-        kept = json.loads(f.read_text())["values"] if f.exists() else None
-        eq(kept, mine if how == "the link" else None, how)
+        its_or_none(f, mine, how)
         m._load_profile(a)
         eq(json.loads(f.read_text())["values"], mine, how)
 
@@ -666,7 +685,7 @@ def a_prefix_reached_by_a_link():
         f.unlink()
         with AsRead(lambda: leads("two"), before=True), AsRead(lambda: leads("one")):
             m._load_profile(a)
-        eq(f.exists(), False, native)
+        its_or_none(f, mine, native)
         with EachLook(lambda: leads("two"), lambda: leads("one")) as x:
             m._load_profile(a)
         eq([x.n > 0, f.exists()], [True, False], f"{native}, each time")
@@ -691,7 +710,8 @@ def elsewhere_for_a_moment(a, leads, f, at):
     f.unlink()
     with AsRead(lambda: leads("two"), before=True) as x, AsRead(lambda: leads("one")) as y:
         m._load_profile(a)
-    eq([bool(x.done), bool(y.done), f.exists()], [True, True, False], at)
+    eq([bool(x.done), bool(y.done)], [True, True], at)
+    its_or_none(f, mine, at)
     with EachLook(lambda: leads("two"), lambda: leads("one")) as x:
         m._load_profile(a)
     eq([x.n > 0, f.exists()], [True, False], f"{at}, each time")
@@ -762,6 +782,12 @@ def a_home_with_links_of_its_own():
             a, _ = steam(f"Made{n}", {f"Made{n}.x86_64": ELF})
             m._save_discovered(a, {"file": f"{{home}}/.config/Made{n}/settings.ini", **SPEC, "path": str(config / f"Made{n}/settings.ini")}, "made up")
             elsewhere_for_a_moment(a, leads, m.DISCOVERED_DIR / f"{a}.baseline.json", way)
+            leads("two")
+            if way == "the file":
+                eq(m._read_values(a, m._load_discovered(a)), {}, "out of its folder")
+                continue
+            with AsOpened(lambda: None, lambda: leads("one"), "_read_values") as x:
+                eq([m._read_values(a, m._load_discovered(a))["Video/ShadowQuality"], x.done], ["High", 1], "what it says now")
     finally:
         config.unlink(missing_ok=True)
         was.rename(config)
@@ -820,7 +846,143 @@ def a_folder_inside_the_others():
         leads("one")
         shortcuts([(a, f"made{a}", link / f"made{a}" / exe.format(a))])
         m._save_discovered(a, {"file": "{install}/settings.ini", **SPEC, "path": str(own / "settings.ini")}, "made up")
-        elsewhere_for_a_moment(a, leads, m.DISCOVERED_DIR / f"{a}.baseline.json", exe)
+        f = m.DISCOVERED_DIR / f"{a}.baseline.json"
+        elsewhere_for_a_moment(a, leads, f, exe)
+        f.unlink()
+        leads("two")
+        eq([m._baseline(a, m._load_discovered(a)), f.exists()], [{}, False], f"{exe}: and it stays there")
+        leads("one")
+
+
+def shown(a) -> dict:
+    """What's told of a game that comes from its original values: the editor's rows, by the door a view asks through and by itself, and what each priority proposes, as the panel's told and as Optimize would write it"""
+    p, by = m.Plugin(), lambda rows: {r["key"]: r["value"] for r in rows or []}
+    door, prof, g = run(p.look(a, m._whose(a), "get_editor", [GOAL])), m._load_profile(a) or {}, run(p.get_game(a))
+    offers = lambda x: {k: {f["key"]: f["value"] for f in v.get("files") or []} for k, v in (x.get("presets") or {}).items()}  # noqa: E731
+    return {"editor": by(door.get("out")) if door["done"] else None, "rows": by(m._editor_rows(a, GOAL)), "offers": offers(prof), "panel": offers(g.get("profile") or {}), "prints": g.get("proposals"), "values": m._baseline(a, m._load_discovered(a) or {**SPEC, "file": ""})}
+
+
+@test
+def nothing_of_the_others_is_told_either():
+    """They weren't kept, and they aren't told: with the place leading elsewhere for a moment, each time it's looked for or for good, what the editor shows and what's proposed is A's or nothing at all, never what comes of B's values."""
+    def linked():
+        a, leads, f, _ = reached_by_a_link()
+        return a, leads, f
+
+    def homes():
+        n = next(IDS)
+        one, two = HOME / f".config/Made{n}", HOME / f".config/Other{n}"
+        put(one / "settings.ini", INI)
+        put(two / "settings.ini", INI.replace("High", "Low"))
+        shortcuts([(n, f"Made{n}", put(HOME / f"Juegos/Made{n}/Made{n}.x86_64", ELF))])
+        m._save_discovered(n, {"file": f"{{home}}/.config/Made{n}/settings.ini", **SPEC, "path": str(one / "settings.ini")}, "made up")
+        look(n)
+        return n, swapped(one, two), m.DISCOVERED_DIR / f"{n}.baseline.json"
+
+    def steams():
+        n = next(IDS)
+        a, d = steam(f"Told{n}", {f"Told{n}.x86_64": ELF, "settings.ini": INI})
+        put(HOME / f"drive/two{n}/settings.ini", INI.replace("High", "Low"))
+        put(HOME / f"drive/two{n}/Told{n}.x86_64", ELF)
+        look(a)
+        return a, swapped(d, HOME / f"drive/two{n}"), m.DISCOVERED_DIR / f"{a}.baseline.json"
+    for made in (linked, homes, steams):
+        a, leads, f = made()
+        was = shown(a)
+        assert was["rows"] and was["editor"] == was["rows"] and any(was["offers"].values()), made.__name__
+        f.unlink(missing_ok=True)
+        eq(shown(a), was, f"{made.__name__}: the control")
+
+        def moment(what):
+            """Just that one thing asked for, with the place led elsewhere from as the file's looked for till it's been read"""
+            f.unlink(missing_ok=True)
+            with AsRead(lambda: leads("two"), before=True) as x, AsRead(lambda: leads("one")):
+                out = what()
+            assert x.done, made.__name__
+            return out
+        by = lambda rows: {r["key"]: r["value"] for r in rows or []}  # noqa: E731
+        door = moment(lambda: run(m.Plugin().look(a, m._whose(a), "get_editor", [GOAL])))
+        eq([door["done"], by(door.get("out"))], [True, was["editor"]], f"{made.__name__}: the editor")
+        eq(by(moment(lambda: m._editor_rows(a, GOAL))), was["rows"], f"{made.__name__}: its rows")
+        eq(moment(lambda: m._baseline(a, m._load_discovered(a))), was["values"], made.__name__)
+        got = moment(lambda: m._load_profile(a))
+        eq({k: {x["key"]: x["value"] for x in v.get("files") or []} for k, v in got["presets"].items()}, was["offers"], f"{made.__name__}: what's proposed")
+        # each time, or for good: there's nowhere to take A's from
+        for way in ("each time", "for good"):
+            f.unlink(missing_ok=True)
+            with contextlib.ExitStack() as s:
+                s.callback(leads, "one")
+                if way == "each time":
+                    s.enter_context(EachLook(lambda: leads("two"), lambda: leads("one")))
+                else:
+                    leads("two")
+                values, rows, prof = m._baseline(a, m._load_discovered(a)), m._editor_rows(a, GOAL), m._load_profile(a) or {}
+            assert values in ({}, was["values"]), f"{made.__name__}, {way}: {values}"
+            eq([by(rows) in ({}, was["rows"]), f.exists()], [True, False], f"{made.__name__}, {way}: {by(rows)}")
+            for k, v in (prof.get("presets") or {}).items():
+                assert {x["key"]: x["value"] for x in v.get("files") or []} in ({}, was["offers"].get(k)), f"{made.__name__}, {way}: {k}"
+        eq(shown(a), was, f"{made.__name__}: and as it was, once it leads where it did")
+
+
+@test
+def what_the_file_says_now_is_its_own_too():
+    """The current values, that the table and Unreal's proposals go by, are read by the same door. And a whole look at a game (get_game), with the link led to B and back between any two of its waits, is all A's."""
+    a, leads, f, _ = reached_by_a_link()
+    spec = m._load_discovered(a)
+    was = m._read_values(a, spec)
+    eq(was["Video/ShadowQuality"], "High")
+    expand, text, n = m._expand, m._its_text, []
+
+    def looks(*x):
+        n or leads("two")
+        n.append(1)
+        return expand(*x)
+
+    def tried(*x):
+        out = text(*x)
+        leads("one")
+        return out
+    m._expand, m._its_text = looks, tried
+    try:
+        eq([m._read_values(a, spec), len(n) > 1], [was, True], "for a moment")
+    finally:
+        m._expand, m._its_text = expand, text
+    leads("two")
+    eq(m._read_values(a, spec), {}, "for good")
+    leads("one")
+    eq(m._read_values(a, spec), was)
+    # it's made to open B just as it's been opened: what's told is B's, whose it is now
+    b, opens, _, _ = two_known()
+    theirs = m._load_discovered(b)
+    eq(m._read_values(b, theirs)["Video/ShadowQuality"], "High")
+
+    def changes():
+        opens("B")
+        m.Plugin()._settle_install(b)
+    with AsOpened(lambda: None, changes, "_read_values") as x:
+        eq([m._read_values(b, theirs)["Video/ShadowQuality"], x.done], ["Low", 1], "whose it is by the end")
+    mine = told(look(a)[0])
+
+    async def moment():
+        leads("two")
+        time.sleep(0.02)
+        leads("one")
+
+    async def two():
+        leads("two")
+    with Between(moment, nth=0) as x:
+        look(a)
+    assert x.n >= 10, x.n
+    for nth in range(1, x.n + 1):
+        with Between(moment, nth) as y:
+            eq(told(look(a)[0]), mine, f"wait {nth}")
+        assert y.n > x.n, f"wait {nth}: it's read again"
+    # led there at one wait and back at the next one
+    for nth in range(1, x.n, 3):
+        async def back():
+            leads("one")
+        with Between(two, nth), Between(back, nth + 1):
+            eq(told(look(a)[0]), mine, f"waits {nth} and {nth + 1}")
 
 
 @test

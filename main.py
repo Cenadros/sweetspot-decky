@@ -738,10 +738,10 @@ def _box_like(appid: int, who: dict) -> dict:
     return who
 
 
-def _owner(appid: int) -> dict:
+def _owner(appid: int, note: dict | None = None) -> dict:
     """Whose a shortcut's data is: what it opened then (_who) and the program's "stat". If that note is lost, its
-    newest copy says it."""
-    note = _install_note(appid)
+    newest copy says it. note: already read."""
+    note = _install_note(appid) if note is None else note
     if not note.get("program") and not note.get("conflict"):
         for stamp in reversed(_stamps(appid)):
             who = _manifest(appid, stamp).get("owner")
@@ -812,7 +812,10 @@ READ_TRIES = 3
 def _held(appid: int) -> tuple | None:
     """What stays the same while a shortcut goes on being the same game's, and doesn't come back to what it was if it's another's for a
     while (A → B → A): taken before and after reading in several steps, it says whether all of it was read of one. None: a Steam game."""
-    return (_HANDS.get(int(appid), 0), _standing(appid), installs.written(STEAM)) if int(appid) >= STEAM_SHORTCUT_MIN else None
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return None
+    program = _owner(appid).get("program")  # (a link on its way may lead elsewhere for a moment too)
+    return _HANDS.get(int(appid), 0), _standing(appid), installs.written(STEAM), _links_on(Path(program)) if program else None
 
 
 def _of_another(appid: int, told: dict | None) -> bool:
@@ -1710,37 +1713,76 @@ def _links_on(path: Path) -> list | None:
     return out
 
 
-def _its_place(appid: int, token: str, path: Path) -> Path | None:
-    """Where a settings file (as `token` says it, already expanded to `path`) really is, links followed, if that's in this very install; else
-    None. Told by what's noted as its own (a shortcut's program, where a link was seen to lead), not by where a link leads as this is asked:
-    it has to be that very folder, for another's may hold it. With _INSTALLS_LOCK."""
+def _noted(appid: int) -> dict:
+    """_owner without waiting for anybody: INSTALLS is put in place whole, and whoever reads a game's settings may have a lock that's taken
+    after _INSTALLS_LOCK."""
     try:
-        real, note = path.resolve(), _owner(appid)
+        note = (json.loads(INSTALLS.read_text()) or {}).get(str(appid))
+    except (OSError, ValueError, AttributeError):
+        note = None
+    return _owner(appid, note if isinstance(note, dict) else {})
 
-        def leads(there: Path, kind: str) -> bool:
-            """No link, or one that leads where it was seen to (_trusted_root)"""
-            return there.resolve() == _plain(there) or ((note.get("roots") or {}).get(kind) or {}).get("real") == str(there.resolve())
+
+def _its_place(appid: int, token: str, path: Path, note: dict) -> tuple:
+    """(where a settings file really is, links followed, whether that's known to be its own). (None, False): it's somewhere else than this
+    very install, by what's noted of it (a shortcut's program, where a link was seen to lead) and not by where a link leads as this is
+    asked. It has to be that very folder, for another's may hold it. token: as the file is said; path: already expanded."""
+    try:
+        real = path.resolve()
+
+        def leads(there: Path, kind: str) -> tuple:
+            """No link, or one that leads where it was seen to (_trusted_root). Never seen: it can't be told"""
+            was = ((note.get("roots") or {}).get(kind) or {}).get("real")
+            plain = there.resolve() == _plain(there)
+            return plain or not was or was == str(there.resolve()), plain or bool(was)
+        sure = True
         if token.startswith("{install}/"):
             there = Path(str(path)[:-len(token[len("{install}"):])])
-            mine = leads(there, "install") if int(appid) < STEAM_SHORTCUT_MIN else bool(note.get("real")) and there.resolve() == installs.folder_of(note["real"])
+            if int(appid) < STEAM_SHORTCUT_MIN:
+                mine, sure = leads(there, "install")
+            else:  # (nothing noted yet: the one it opens)
+                exe, sure = note.get("real") or (_who(appid) or {}).get("real"), bool(note.get("real"))
+                mine = bool(exe) and there.resolve() == installs.folder_of(exe)
         elif token.startswith(("{prefix}/", "{user}/")):
             there = _roots(appid)["prefix"]
-            mine = leads(there, "prefix")
+            mine, sure = leads(there, "prefix")
         elif token.startswith("{home}/"):
             there = ludusavi.home_folder(path, appid, HOME)  # (its own folder there, that's never a link; what it's in may be)
             mine = there is not None
         else:
-            return None
-        return real if mine and real.is_relative_to(there.resolve()) else None
+            return real, False
+        return (real, sure) if mine and real.is_relative_to(there.resolve()) else (None, False)
     except (OSError, RuntimeError, ValueError):
+        return None, False
+
+
+def _its_text(appid: int, token: str, instead=None) -> tuple | None:
+    """What a game's settings file says: (its text, where it is, what was read in its place, whether it's known to be its own, the links on
+    its way as they were); no text: there's none. None: what's there, or what was opened, isn't that install's, or it changed as it was read. It's to be read again, and
+    nothing of it told. instead: gives a copy of it, or None. Waits for nobody and has no lock."""
+    note = _noted(appid)
+    path = _expand(token, appid)
+    links = _links_on(path)
+    place, sure = _its_place(appid, token, path, note)
+    if place is None:
         return None
+    copy, opened = instead(path) if instead else None, []
+    if not (copy or place).exists():
+        return None if copy else (None, path, None, sure, links)
+    try:
+        text = _read_raw(copy or place, opened)
+    except FileNotFoundError:
+        return None  # it's just gone (an Optimize undone takes its copy with it)
+    if not copy and opened != [str(place)] or _links_on(path) != links or _noted(appid) != note:
+        return None
+    return text.replace("\r\n", "\n"), path, copy, sure, links
 
 
 def _baseline(appid: int, spec: dict) -> dict:
     """The game's original values (before any change of ours), saved once: as this game's, only if it's known to have been the one there
     from before they're read until they're written, and with no Optimize in between. Never waiting for a change of hands (_commit reads
     them with _LAST_LOCK, that it takes after _INSTALLS_LOCK), nor holding it up while they're read: if any of it isn't known, they
-    aren't saved, and the next one that reads them does it."""
+    aren't saved, and the next one that reads them does it. {}: they couldn't be read from its own file; another's are never told."""
     f = DISCOVERED_DIR / f"{appid}.baseline.json"
 
     def kept() -> dict | None:
@@ -1752,36 +1794,35 @@ def _baseline(appid: int, spec: dict) -> dict:
 
     def its_own() -> bool:
         return int(appid) < STEAM_SHORTCUT_MIN or not (_not_its_turn(appid) or _not_its_own(appid))
-    getter, values = GETTERS[spec["format"]], {}
-    for _ in range(2):  # (again, from its copy, if it's optimized meanwhile)
+    getter = GETTERS[spec["format"]]
+    for _ in range(READ_TRIES):  # (again, from its copy, if it's optimized meanwhile)
         if (have := kept()) is not None:
             return have
         with _if_free(_INSTALLS_LOCK) as known:
             known = known and its_own()
             held = _held(appid) if known else None
-            path, opened = _expand(spec["file"], appid), []
-            links = _links_on(path) if known else None
-            place = _its_place(appid, spec["file"], path) if links is not None else None
-        copy, _ = _first_copy(appid, path)
-        src = copy or place or path
-        if not src.exists():
+        got = _its_text(appid, spec["file"], lambda path: _first_copy(appid, path)[0])
+        if got is None:
+            continue
+        text, path, copy, sure, links = got
+        if text is None:
             return {}
-        try:
-            text = _read_raw(src, opened).replace("\r\n", "\n")
-        except FileNotFoundError:
-            if copy:
-                continue  # that Optimize was undone just now, and its copy went with it
-            raise
         values = {}
         for k in spec["keys"]:
             try:
                 values[k] = getter(text, k)
             except Exception:
                 values[k] = None
-        if not known or not place or not copy and opened != [str(place)]:
-            return values  # (what was opened isn't that very file: a link that led elsewhere for a moment, though it's back by now)
+        if _links_on(path) != links:
+            continue  # it led somewhere else for all of the read, and doesn't any more
+        if not known or not sure:
+            return values
         with _if_free(_INSTALLS_LOCK) as free:
-            if not free or held != _held(appid) or not its_own() or _links_on(path) != links:
+            if not free:
+                return values
+            if held != _held(appid):
+                continue  # another game's by now, maybe
+            if not its_own():
                 return values
             if (have := kept()) is not None:  # somebody else has kept them, and theirs may be from before
                 return have
@@ -1789,7 +1830,10 @@ def _baseline(appid: int, spec: dict) -> dict:
                 DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
                 f.write_text(json.dumps({"file": spec["file"], "values": values}, ensure_ascii=False))
                 return values
-    return values
+            if not _first_copy(appid, path)[1]:
+                return values  # (an Optimize is under way, and these are from its copy)
+    decky.logger.warning(f"Original values {appid}: its own file can't be read now")
+    return {}
 
 
 def _second_places(files: list) -> dict:
@@ -2972,10 +3016,11 @@ def _engine_crash(appid: int, since: float) -> str | None:
 
 
 def _read_values(appid: int, spec: dict) -> dict:
-    path = _expand(spec["file"], appid)
-    if not path.exists():
+    """What the game's file says now. {}: there's none, or what's there isn't this install's; another's are never told."""
+    got = next((x for _ in range(READ_TRIES) if (x := _its_text(appid, spec["file"]))), None)
+    if not got or got[0] is None:
         return {}
-    text = _read_raw(path).replace("\r\n", "\n")
+    text = got[0]
     get = GETTERS[spec["format"]]
     out = {}
     for k in spec["keys"]:
