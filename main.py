@@ -7372,6 +7372,11 @@ class Plugin:
         was, stood[appid] = stood.get(appid), who
         if not was or was == who:
             return True
+        self._forget(appid)
+        return False
+
+    def _forget(self, appid: int):
+        """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again."""
         for kept in (getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
             if isinstance(kept, dict):
                 kept.pop(appid, None)
@@ -7380,23 +7385,18 @@ class Plugin:
             if theirs := _power_logged().get(str(appid)):
                 log[str(appid)] = theirs
         _probes_drop(appid)
-        return False
 
     def _save_power_log(self):
         self._power_dirty = 0
-        for a in [a for a in self._power_log if a.isdigit()]:
+        for a in [a for a in list(self._power_log) if a.isdigit()]:
             self._still_theirs(int(a))
         POWER_LOG.write_text(json.dumps(self._power_log))
 
     def _settle_once(self, appid: int, fresh: bool = False):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
         _change_hands(appid, fresh)
-        for kept in (getattr(self, "_power_log", None), getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
-            if isinstance(kept, dict):
-                kept.pop(appid, None)
-                kept.pop(str(appid), None)
         self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
-        _probes_drop(appid)
+        self._forget(int(appid))
         _obs_stale(appid)
 
     def _settle_installs(self):
@@ -8108,7 +8108,7 @@ class Plugin:
             return  # what's played may be another game
         if getattr(self, "_power_log", None) is None:
             self._power_log = _power_logged()
-            for a in [a for a in self._power_log if a.isdigit()]:
+            for a in [a for a in list(self._power_log) if a.isdigit()]:
                 self._still_theirs(int(a))  # (whose each one is, as it's read)
         self._still_theirs(appid)
         preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
@@ -9470,6 +9470,7 @@ class Plugin:
 
     async def get_battery(self, appid: int) -> dict:
         """Battery and measured power draw for this game per profile (average W, minutes)."""
+        self._still_theirs(appid)
         log = getattr(self, "_power_log", None)
         if log is None:
             try:
@@ -9550,7 +9551,8 @@ class Plugin:
     async def _check_graphics(self, appid: int, gone=None) -> bool:
         """At every close: does the file still hold what SweetSpot wrote? Emits the result. False if nothing was
         applied, or it was applied during this session (the game hasn't used it yet)."""
-        self._still_theirs(appid)
+        if not self._still_theirs(appid):
+            return False
         rec = _get_applied(appid)
         g = getattr(self, "_gfx", {}).pop(appid, None)
         if not rec or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):

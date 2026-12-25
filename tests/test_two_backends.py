@@ -577,9 +577,19 @@ def what_the_first_game_drew_isnt_the_seconds():
             if saves:
                 p._save_power_log()
             else:
+                eq(run(p.get_battery(a))["measured"][GOAL]["min"], 3, "the second one's is what's shown")
                 p._sample_power({a})
                 p._save_power_log()
             eq(m._power_logged()[str(a)][GOAL]["secs"], 200 if saves else 205, saves)
+        a, opens, _ = second_ones_too()
+        p = m.Plugin()
+        p._sample_power({a})
+        p._save_power_log()
+        for i, secs in ((1, 200), (0, 105), (1, 200)):  # and with nobody else, handed over here
+            opens(i)
+            run(p.get_game(a))
+            p._save_power_log()
+            eq(m._power_logged().get(str(a), {}).get(GOAL, {}).get("secs"), secs, "each one's comes back")
     finally:
         m._battery = battery
 
