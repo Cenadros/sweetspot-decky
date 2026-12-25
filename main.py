@@ -114,6 +114,7 @@ PRESETS_SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "presets_seen"  # wha
 SEEN_DIR = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "seen"  # values each setting took while playing (its range)
 CLOSED_QUIET_S = 5   # the game and its Wine prefix must be gone this long before writing its files
 LIMITS_TTL_S = 1     # what the system takes as a power limit is read again after this long
+TRIAL_AGAIN_S = 0.2  # before the trial that's judged at a close is read a second time, and the last
 QUEUE_POLL_S = 1     # how often a game with something queued is looked for until the watcher (every 5 s) takes it over
 QUEUE_QUIET_S = 10   # not seen for this long: closed (as the watcher's grace for Wine to save and exit)
 CLOSED_WAIT_S = 30   # how long "Apply" waits for a game that is still closing
@@ -374,14 +375,34 @@ def _som_get(prop: str = "TdpLimit") -> int | None:
         return None
 
 
+_HELPER_LOCK = threading.Lock()  # one question and its answer
+# Whoever changes the console's power limit with the helper, from looking at what's wanted to having noted what was set. Taken first, before any
+# other lock, and only in threads: never on the event loop, that would wait for the console
+_POWER_LOCK = threading.RLock()
+# A game's own limit: the one kept and its session's, together. For a moment only, with nothing of the console's in it; taken before any other but that one
+_LIMIT_LOCK = threading.RLock()
+
+
+def _console_turn(fn):
+    """With _POWER_LOCK, all of it."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        with _POWER_LOCK:
+            return fn(*a, **k)
+    return wrapper
+
+
 def _helper(cmd: str) -> dict:
     h = _TDP_HELPER
     if h is None or h.poll() is not None:
         return {"ok": False, "error": "sin ayudante de TDP"}
     try:
-        h.stdin.write((cmd + "\n").encode())
-        h.stdin.flush()
-        return json.loads(h.stdout.readline().decode() or "{}")
+        with _HELPER_LOCK:
+            h.stdin.write((cmd + "\n").encode())
+            h.stdin.flush()
+            return json.loads(h.stdout.readline().decode() or "{}")
     except (OSError, ValueError) as e:
         return {"ok": False, "error": str(e)}
 
@@ -6450,12 +6471,15 @@ class Plugin:
                 "range": [lo, hi], "step": step,
                 "current": cur}  # read only: the panel's suggestion for the second limit
 
+    @_console_turn
     def _trial_helper_write(self, appid: int, msg: dict) -> dict:
         """SweetSpot's helper (no SteamOS Manager): the limit from before is saved first (restored at the close like
         any of SweetSpot's), then the value; the answer is the helper's.
         Nothing is written unless the system's state, whole and read last, says it can be: what is there is what was
         expected, and it takes the value, and for the second limit also what is there now, which has to go back."""
         w, back = int(msg["watts"]), bool(msg.get("restore"))
+        if getattr(self, "_leaving", False):  # the plugin is being unloaded, and what there was before is already back
+            return {"tid": msg.get("tid"), "req": msg.get("req"), "voided": True}
 
         def fits():
             now = self._power_read()
@@ -6587,9 +6611,10 @@ class Plugin:
                    fps=rec.get("fps"), w=rec.get("w"))  # the window's, for the panel
         return out
 
-    def _trial_judge(self, appid: int, rec: dict, out: dict) -> dict:
+    def _trial_judge(self, appid: int, rec: dict, out: dict, tr: dict | None = None) -> dict:
         """Whether a trial session counts: 10 minutes of valid window with its readings, valid for energy, the limit
-        unchanged while measuring; session 2 must also compare with session 1 at a lower limit."""
+        unchanged while measuring; session 2 must also compare with session 1 at a lower limit. tr: the trial, already read (never here,
+        that's on the event loop); None: it couldn't be, and there's no verdict."""
         if out.get("why"):
             return out
         if (out.get("win_min") or 0) < trial.WINDOW_MIN:
@@ -6598,7 +6623,8 @@ class Plugin:
         if not ok:
             return {**out, "why": why}
         if out["n"] == 2:
-            tr = self._tr().get(appid) or {}
+            if tr is None:
+                raise OSError("the trial couldn't be read")
             sa = tr.get("session_a") or {}
             rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
             ra = next((r for r in reversed(rows) if (r.get("trial") or {}).get("id") == tr.get("id")
@@ -8120,6 +8146,29 @@ class Plugin:
         if loop is not None:
             asyncio.run_coroutine_threadsafe(decky.emit("ally_event", "steam_perf", int(appid), json.dumps(data)), loop)
 
+    def _wants(self, appid: int, ses: dict | None) -> int | None:
+        """The limit of its own that an open game is to have now; None: none, its session is over or another one's since, or the player changed it outside."""
+        if ses is None or getattr(self, "_sessions", {}).get(int(appid)) is not ses or ses.get("closing") or ses.get("power_user"):
+            return None
+        return ses.get("power_w")
+
+    @_console_turn
+    def _put_limit(self, appid: int, ses: dict, watts: int) -> bool:
+        """Writes it if, with the console's turn, it's still what that session wants. If not, whoever changed it writes theirs after. In a thread."""
+        n = ses.get("power_n", 0)
+        if self._wants(appid, ses) != int(watts):
+            return False
+        try:
+            return self._native_write(int(watts), int(appid))
+        finally:
+            ses["power_tried"] = n  # from here, what's there that isn't this is somebody else's (_power_watch)
+
+    @staticmethod
+    def _accept_now(ses: dict, watts: int | None):
+        """The session's limit from now on, by the player's word, whatever was there. With _LIMIT_LOCK."""
+        ses.update(power_w=watts, power_user=False, power_n=ses.get("power_n", 0) + 1)
+
+    @_console_turn
     def _native_write(self, watts: int, appid: int) -> bool:
         """SweetSpot's helper only. (With SteamOS Manager the value goes into the game's Steam profile instead:
         _steam_want. Set outside Steam it would be overwritten a few seconds into the game.)"""
@@ -8201,6 +8250,7 @@ class Plugin:
         self._tdp_base, self._base_held, self._power_set, self._base_range = None, False, None, None
         POWER_BASE.unlink(missing_ok=True)
 
+    @_console_turn
     def _native_restore(self):
         """SweetSpot's helper only: back to the limit from before. (With SteamOS Manager the limit lives in the
         game's own Steam profile, and other games keep theirs.)
@@ -8241,17 +8291,25 @@ class Plugin:
         if num(d.get("set")) and d.get("boot") == filesafe._owner()["boot"]:  # (starting the console may set its own)
             self._power_set = d["set"]
 
-    def _power_reconcile(self, leaving: int | None = None):
-        """After a game closes or drops its own limit: another running game's own limit if there is one, else the
-        limit from before. Runs in a thread."""
+    @_console_turn
+    def _power_reconcile(self):
+        """After a game closes or drops its own limit: another running game's own limit if there is one (or its own, if it has one again), else
+        the limit from before. Runs in a thread."""
         if self._power_backend() != "helper":
             return
-        for a, s in getattr(self, "_sessions", {}).items():
-            if a != leaving and s.get("power_w"):
+        for a, s in list(getattr(self, "_sessions", {}).items()):
+            w = s.get("power_w")  # seen once: the player may take it away meanwhile. Then it isn't written (_put_limit), and whoever took it away looks again after
+            if w and not s.get("closing"):
                 if not s.get("power_user"):
-                    self._native_write(s["power_w"], a)
+                    self._put_limit(a, s, w)
                 return
         self._native_restore()
+
+    @_console_turn
+    def _power_closed(self):
+        """A game closes. Looked at with the console's turn: its limit may be being written now, and nothing was known of the one from before."""
+        if self._tdp_base is not None:
+            self._power_reconcile()
 
     def _notices(self) -> dict:
         try:
@@ -8318,7 +8376,7 @@ class Plugin:
         limit from before comes back."""
         await asyncio.sleep(15)
         if self._tdp_base is not None and not getattr(self, "_sessions", {}):
-            await asyncio.to_thread(self._native_restore)
+            await asyncio.to_thread(self._power_reconcile)  # (unless one with its own has just opened)
 
     def _power_own(self):
         own = [(a, s) for a, s in getattr(self, "_sessions", {}).items() if s.get("power_w") and not s.get("power_user")]
@@ -8328,13 +8386,24 @@ class Plugin:
         """With SweetSpot's helper (no SteamOS Manager), every watcher tick while a game with its own power limit
         runs: a change by someone else wins for the rest of the session. With SteamOS Manager, Steam's settings
         tell it (steam_written)."""
-        appid, ses = self._power_own()
-        if ses is None or not self._native_ok():
-            return
-        cur = self._power_read().get("current")
-        if cur is not None and getattr(self, "_power_set", None) is not None and cur != self._power_set:
-            ses["power_user"] = True
-            decky.logger.info(f"Power limit {appid}: changed to {cur} W by the player; kept for this session")
+        if not _POWER_LOCK.acquire(blocking=False):
+            return  # SweetSpot is changing it right now: what's there may be its own, not noted yet. The next look will tell
+        try:
+            appid, ses = self._power_own()
+            if ses is None or not self._native_ok():
+                return
+            n = ses.get("power_n", 0)
+            if ses.get("power_tried", 0) != n:
+                return  # one has just been accepted and isn't written yet: what's there is from before it
+            cur = self._power_read().get("current")
+            if cur is not None and getattr(self, "_power_set", None) is not None and cur != self._power_set:
+                with _LIMIT_LOCK:
+                    if ses.get("power_n", 0) != n:
+                        return  # (the player has just accepted another one here)
+                    ses["power_user"] = True
+                decky.logger.info(f"Power limit {appid}: changed to {cur} W by the player; kept for this session")
+        finally:
+            _POWER_LOCK.release()
 
     async def native_tdp_state(self, appid: int) -> dict:
         """The game's own power limit when Power Control isn't on (SteamOS Manager or SweetSpot's helper)."""
@@ -8365,25 +8434,27 @@ class Plugin:
         if watts is not None and _moved_on(int(appid), asked) or turns["kept"].get(int(appid), 0) > mine:
             return False  # (or one pressed later, a limit or none, is already kept)
         turns["kept"][int(appid)] = mine
-        d = _native_get()
-        self._accept_limit(int(appid), "watts", int(watts) if watts is not None else None, d.get(str(appid)))
-        if watts is None:
-            d.pop(str(appid), None)
-        else:
-            d[str(appid)] = int(watts)
-        NATIVE_TDP.write_text(json.dumps(d))
         ses = getattr(self, "_sessions", {}).get(int(appid))
-        if self._power_backend() == "steamos-manager":
+        if ses is not None and ses.get("closing"):
+            ses = None  # kept for the next time
+        with _LIMIT_LOCK:
+            d = _native_get()
+            self._accept_limit(int(appid), "watts", int(watts) if watts is not None else None, d.get(str(appid)))
+            if watts is None:
+                d.pop(str(appid), None)
+            else:
+                d[str(appid)] = int(watts)
+            NATIVE_TDP.write_text(json.dumps(d))
             if ses is not None:
-                ses.update(power_w=int(watts) if watts is not None else None, power_user=False)
+                self._accept_now(ses, int(watts) if watts is not None else None)
+        if self._power_backend() == "steamos-manager":
             self._steam_want(int(appid), **({"watts": int(watts)} if watts is not None else {}))
             return True
         if ses is not None:
-            ses.update(power_w=int(watts) if watts is not None else None, power_user=False)
             if watts is None:
                 await asyncio.to_thread(self._power_off, int(appid))
                 return True
-            return await asyncio.to_thread(self._native_write, int(watts), int(appid))
+            return await asyncio.to_thread(self._put_limit, int(appid), ses, int(watts))
         return True
 
     def _power_off(self, appid: int):
@@ -8391,7 +8462,7 @@ class Plugin:
         if self._power_backend() == "steamos-manager":
             self._steam_want(appid)
         else:
-            self._power_reconcile(appid)
+            self._power_reconcile()
 
     def _som_mine(self, appid: int) -> int | None:
         """The game's own power limit when SweetSpot sets it through Steam's profile (SteamOS Manager, Power
@@ -8432,33 +8503,9 @@ class Plugin:
     def _drop_obsolete(self, appid: int):
         """The game opens: limits accepted for another priority or FPS target, never written, aren't handed over now. The
         game keeps the ones it had; the panel shows today's as still to apply."""
-        last = _get_last(appid) or {}
-        notes = dict(last.get("limits_for") or {})
-        value = {"fps": last.get("fps_cap"), "watts": _native_get().get(str(appid))}
-        # (with Power Control there, the power is its: a limit of SweetSpot's own from before would land on top of what was
-        # accepted for it since. A removal isn't one)
-        out = [k for k in ("watts", "fps") if self._limit_waits(appid, k) and (
-            _limit_obsolete(appid, k, notes.get(k), value[k]) and not (k == "watts" and _undecided(appid, notes.get(k), value[k]))
-            or k == "watts" and value[k] and _panel_active())]
-        if out:
-            pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in out}
-            if "fps" in out:
-                pend.pop("refresh", None)
-                _set_last(appid, fps_cap=notes["fps"].get("was"))
-            if "watts" in out:
-                d = _native_get()
-                d.pop(str(appid), None)
-                if (notes.get("watts") or {}).get("was"):
-                    d[str(appid)] = notes["watts"]["was"]
-                NATIVE_TDP.write_text(json.dumps(d))
-            if not any(k in pend for k in ("watts", "fps", "refresh", "off")):
-                pend = {}
-            _set_last(appid, steam_pending=pend, limits_for={k: v for k, v in notes.items() if k not in out})
-            if any((notes.get(k) or {}).get("off") for k in out):
-                # a removal was waiting when they were accepted: that's what's left to do
-                back = {k for k in out if (notes.get(k) or {}).get("off")}
-                self._steam_want(appid, **({"watts": 0} if "watts" in back else {}), **(self._fps_want(appid, None) if "fps" in back else {}))
-            decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target, or Power Control has the power now")
+        for _ in range(3):
+            if self._drop_limits(appid):
+                break
         gone = False
         try:
             with _PDC_LOCK:
@@ -8473,6 +8520,40 @@ class Plugin:
             decky.logger.error(f"What waits for Power Control, {appid}: {err}")
         if gone:
             decky.logger.info(f"Power waiting for {appid} in Power Control: dropped, accepted for another priority or FPS target")
+
+    def _drop_limits(self, appid: int) -> bool:
+        """→ False: the player accepted another one, or took it away, as it was being looked at: nothing's dropped, and it's to be looked at again."""
+        last = _get_last(appid) or {}
+        notes = dict(last.get("limits_for") or {})
+        value = {"fps": last.get("fps_cap"), "watts": _native_get().get(str(appid))}
+        # (with Power Control there, the power is its: a limit of SweetSpot's own from before would land on top of what was
+        # accepted for it since. A removal isn't one)
+        out = [k for k in ("watts", "fps") if self._limit_waits(appid, k) and (
+            _limit_obsolete(appid, k, notes.get(k), value[k]) and not (k == "watts" and _undecided(appid, notes.get(k), value[k]))
+            or k == "watts" and value[k] and _panel_active())]
+        if out:
+            with _LIMIT_LOCK:
+                d, now = _native_get(), _get_last(appid) or {}
+                if d.get(str(appid)) != value["watts"] or (now.get("limits_for") or {}) != notes:
+                    return False
+                pend = {k: v for k, v in (now.get("steam_pending") or {}).items() if k not in out}
+                if "fps" in out:
+                    pend.pop("refresh", None)
+                    _set_last(appid, fps_cap=notes["fps"].get("was"))
+                if "watts" in out:
+                    d.pop(str(appid), None)
+                    if (notes.get("watts") or {}).get("was"):
+                        d[str(appid)] = notes["watts"]["was"]
+                    NATIVE_TDP.write_text(json.dumps(d))
+                if not any(k in pend for k in ("watts", "fps", "refresh", "off")):
+                    pend = {}
+                _set_last(appid, steam_pending=pend, limits_for={k: v for k, v in notes.items() if k not in out})
+            if any((notes.get(k) or {}).get("off") for k in out):
+                # a removal was waiting when they were accepted: that's what's left to do
+                back = {k for k in out if (notes.get(k) or {}).get("off")}
+                self._steam_want(appid, **({"watts": 0} if "watts" in back else {}), **(self._fps_want(appid, None) if "fps" in back else {}))
+            decky.logger.info(f"Limits waiting for {appid}: {out} not written, accepted for another priority or FPS target, or Power Control has the power now")
+        return True
 
     def _steam_want(self, appid: int, **want):
         """SweetSpot changed the game's power or FPS limit (watts= / fps=, 0 = no limit): it goes into the game's
@@ -8524,8 +8605,13 @@ class Plugin:
             self._steam_sync(appid)
             w = _native_get().get(str(appid))
             if w and self._power_backend() == "helper" and self._limit_waits(appid, "watts"):
-                self._sessions[appid]["power_w"] = int(w)
-                self._native_write(w, appid)
+                with _LIMIT_LOCK:  # (still the one kept: the player may have accepted another, that's written by whoever does, or taken it away)
+                    ses = getattr(self, "_sessions", {}).get(appid)
+                    mine = ses is not None and not ses.get("closing") and _native_get().get(str(appid)) == w
+                    if mine:
+                        self._accept_now(ses, int(w))
+                if mine:
+                    self._put_limit(appid, ses, int(w))
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Limits waiting for {appid}: {e}")
 
@@ -8553,7 +8639,7 @@ class Plugin:
         if _not_its_turn(appid):
             return False
         there, last = d.get("there") or {}, _get_last(appid) or {}
-        if there.get("own") and there.get("watts") and not self._trial_on(appid):
+        if there.get("own") and there.get("watts") and not await asyncio.to_thread(self._trial_on, appid):
             if there["watts"] not in ((last.get("steam") or {}).get("watts"), last.get("steam_was")):
                 # SweetSpot has no record of leaving that limit in the game's own profile: it counts as the player's. It may be the copy of
                 # the general one that Steam makes for a new profile, but nothing tells a new one from one that was there, and being
@@ -9165,7 +9251,7 @@ class Plugin:
             decky.logger.error(f"Session evidence {appid}: {e}")
         if rt is not None:
             try:
-                self._trial_out[appid] = self._trial_judge(appid, rec, self._trial_out[appid])
+                self._trial_out[appid] = self._trial_judge(appid, rec, self._trial_out[appid], ses.get("trial_read"))
                 rec["trial"]["ok"] = self._trial_out[appid]["ok"]
                 rec["trial"]["why"] = self._trial_out[appid].get("why")
             except Exception as e:  # noqa: BLE001
@@ -9482,12 +9568,12 @@ class Plugin:
             late = not getattr(self, "_watch_ticked", False)
             trig = getattr(self, "_boot_trigger", "start") if late else f"launch:{appid}:{int(time.time() * 1000)}"
             tag = await asyncio.to_thread(self._tr().launch, appid, self._trial_ctx(appid), trig)
-            if ((self._tr().get(appid) or {}).get("state") or "") in trial.RESTORE:
+            tr = await asyncio.to_thread(self._tr().get, appid) or {}  # (never on the event loop: it may be waiting for the console)
+            if (tr.get("state") or "") in trial.RESTORE:
                 # the second limit may still be in the game's profile: this session's power isn't the one recorded
                 # until the restoration is read back (normally in seconds, inside the warm-up)
                 self._sessions[appid]["trial_restoring"] = True
             if tag:
-                tr = self._tr().get(appid) or {}
                 self._sessions[appid]["trial"] = {**tag, "scene": tr.get("scene"), "graphics": tr.get("graphics"),
                                                   "confirmed": bool(tr.get("confirmed"))}
                 self._sessions[appid]["apu_t"] = []
@@ -9502,14 +9588,27 @@ class Plugin:
             decky.logger.error(f"Session context {appid}: {e}")
         if not getattr(self, "_watch_ticked", False):
             self._sessions[appid]["late"] = True  # already running when the plugin loaded
-        w = _native_get().get(str(appid)) if not _not_its_turn(appid) else None
-        if w and self._power_backend() == "helper" and self._watts_undecided(appid):
-            self.__dict__.setdefault("_undecided", set()).add(appid)
-            w = None
-        if w and await asyncio.to_thread(self._native_ok):
-            self._sessions[appid]["power_w"] = int(w)
-            if self._power_backend() == "helper":  # with SteamOS Manager, Steam applies the game's profile itself
-                await asyncio.to_thread(self._native_write, w, appid)
+        ses = self._sessions[appid]
+
+        def kept():
+            w = _native_get().get(str(appid)) if not _not_its_turn(appid) else None
+            if w and self._power_backend() == "helper" and self._watts_undecided(appid):
+                self.__dict__.setdefault("_undecided", set()).add(appid)
+                w = None
+            return w
+        if kept() and await asyncio.to_thread(self._native_ok):
+            if self._power_backend() == "helper":
+                try:
+                    self._drop_obsolete(appid)  # (the player may have chosen something else since)
+                except Exception as e:  # noqa: BLE001
+                    decky.logger.error(f"Limits waiting for {appid}: {e}")
+            with _LIMIT_LOCK:
+                w = kept() if self._sessions.get(appid) is ses and not ses.get("closing") else None
+                new = bool(w) and ses.get("power_w") != int(w)  # (else it has just been accepted here, and is being written)
+                if new:
+                    self._accept_now(ses, int(w))
+            if new and self._power_backend() == "helper":  # with SteamOS Manager, Steam applies the game's profile itself
+                await asyncio.to_thread(self._put_limit, appid, ses, int(w))
         await decky.emit("ally_event", "started", appid, "")
         await self._identify(appid)
         asyncio.get_event_loop().create_task(self._launch_notice(appid))
@@ -9583,8 +9682,9 @@ class Plugin:
                 except Exception as e:
                     decky.logger.error(f"Learning {appid}, restoring after exit: {e}")
             return "learning"
-        if self._tdp_base is not None:
-            await asyncio.to_thread(self._power_reconcile, appid)
+        if (ses := getattr(self, "_sessions", {}).get(appid)) is not None:
+            ses["closing"] = True  # from here its limits aren't the console's any more
+        await asyncio.to_thread(self._power_closed)
         await self._shortcuts_whole(appid)
         ses = getattr(self, "_sessions", {}).get(appid)
         if ses and (ses.get("who") != _tenant(_who(appid)) or _not_its_turn(appid)):
@@ -9627,6 +9727,15 @@ class Plugin:
                 decky.logger.error(f"Learning context {appid}: {e}")
         if ses is not None and ses.get("whole0"):
             ses["whole1"] = await asyncio.to_thread(self._whole, appid)
+        if ses is not None and (ses.get("trial") or {}).get("n") == 2:  # (what its second session is judged by)
+            for again in (True, False):  # never on the event loop: it may be waiting for the console. Whether it's cancelled meanwhile is looked at after
+                try:
+                    ses["trial_read"] = await asyncio.to_thread(self._tr().get, appid) or {}
+                    break
+                except Exception as e:  # noqa: BLE001
+                    decky.logger.error(f"Trial at close {appid}: {e}")
+                    if again:
+                        await asyncio.sleep(TRIAL_AGAIN_S)
         if await gone():
             return await self._session_lost(appid, who)
         try:
@@ -9799,6 +9908,9 @@ class Plugin:
                      *getattr(self, "_following", {}).values()):  # (still queued: the next start writes it)
             if task is not None:
                 task.cancel()
+        self._leaving = True
+        for s in list(getattr(self, "_sessions", {}).values()):
+            s["closing"] = True  # (one still being written doesn't come after it)
         await asyncio.to_thread(self._native_restore)
         if _TDP_HELPER is not None:
             try:

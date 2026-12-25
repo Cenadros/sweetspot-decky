@@ -77,6 +77,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   is being learned from, what it taught isn't written in the new game either. The panel never mixes the two either: if it
   changes while it's being read, it's read again. And if the panel still shows the first one, its buttons and open
   dialogs do nothing to the new one: it stops, says what had already been saved, and loads the game there is now.
+- With SweetSpot's own power control, the last limit you choose is always the one that stays, also if you change it just
+  as the game opens or closes.
 - Graphics waiting for a shortcut's game to close aren't lost any more if the drive was full just as the shortcut was
   changed: they're applied once there's room.
 - The copy Restore goes back to is always of the game's own file: if its folder leads somewhere else while the copy's
@@ -220,6 +222,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   de una partida, lo aprendido tampoco se escribe en el juego nuevo. El panel tampoco mezcla los dos: si cambia mientras
   se lee, se lee otra vez. Y si sigue mostrando el primero, sus botones y las ventanas abiertas no le hacen nada al
   nuevo: se detiene, dice qué se había guardado ya y carga el juego que hay ahora.
+- Con el control de potencia propio de SweetSpot, siempre queda el último límite que eliges, también si lo cambias justo
+  al abrir o cerrar el juego.
 - Los gráficos que esperan a que se cierre el juego de un acceso directo ya no se pierden si el disco estaba lleno justo
   al cambiarlo: se aplican cuando vuelve a haber sitio.
 - La copia a la que vuelve Restaurar es siempre del archivo del propio juego: si su carpeta lleva a otro sitio mientras se
