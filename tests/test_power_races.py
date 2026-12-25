@@ -419,6 +419,100 @@ def its_own_write_isnt_the_players():
 
 
 @test
+def accepted_over_somebody_elses():
+    """Somebody has set 14 W outside, and the player accepts one here before the watcher knows: as it's asking the console, or before it's been written. It's the player's last word: it's written, and the session goes on being SweetSpot's.
+    The same with the very number it had. And one the helper refuses doesn't leave the watcher blind."""
+    for when in ("as it asks", "before it's written"):
+        for w in (9, 15):
+            a, real = game(), asyncio.to_thread
+            with Console("get") if when == "as it asks" else Console() as c:
+                opened(c, a, 15)
+                c.now, c.p._tdp_base, c.p._power_set = 14, BASE, 15
+
+                async def go():
+                    if when == "as it asks":
+                        one = asyncio.create_task(asyncio.to_thread(c.p._power_watch))
+                        await c.reached("get")
+                        two = asyncio.create_task(c.p.set_native_tdp(a, w))
+                        for _ in range(20):
+                            await asyncio.sleep(0.01)
+                        c.let("get")
+                        await one
+                        return await two
+
+                    async def late(f, *x):  # (the watcher looks just before)
+                        if w in x:
+                            await real(c.p._power_watch)
+                        return await real(f, *x)
+                    asyncio.to_thread = late
+                    return await c.p.set_native_tdp(a, w)
+                try:
+                    eq([run(go()), c.now, saved(a), bool(c.p._sessions[a].get("power_user"))], [True, w, w, False], f"{when}, {w}: {c.told}")
+                finally:
+                    asyncio.to_thread = real
+    a = game()
+    with Console() as c:
+        opened(c, a, 15)
+        c.now, c.p._tdp_base, c.p._power_set = 15, BASE, 15
+        real, m._helper = m._helper, lambda cmd: {"ok": False} if cmd.startswith("set") else c.helper(cmd)
+        eq(run(c.p.set_native_tdp(a, 9)), False)
+        m._helper = real
+        c.now = 14
+        run(asyncio.to_thread(c.p._power_watch))
+        eq(c.p._sessions[a]["power_user"], True)
+
+
+@test
+def dropped_as_another_ones_accepted():
+    """9 W are out of date, and as that's worked out (from the watcher's thread) the player accepts 11: 11 stays, with what it was accepted for."""
+    a = game()
+    B.run(m.Plugin().set_game_goal(a, "calidad"))
+    with Console() as c:
+        opened(c, a)
+        m.NATIVE_TDP.write_text(json.dumps({**m._native_get(), str(a): 9}))
+        m._set_last(a, limits_for={"watts": {"goal": "bateria", "target": 30, "w": 9}}, native_written=None, native_asked=None)
+        real, there, go_on = m._limit_obsolete, threading.Event(), threading.Event()
+
+        def late(*x):
+            out = real(*x)
+            if threading.current_thread() is not MAIN and not there.is_set():
+                there.set()
+                assert go_on.wait(WAIT)
+            return out
+        m._limit_obsolete = late
+
+        async def go():
+            one = asyncio.create_task(asyncio.to_thread(c.p._drop_obsolete, a))
+            assert await asyncio.to_thread(there.wait, WAIT)
+            assert await c.p.set_native_tdp(a, 11)
+            go_on.set()
+            await one
+        try:
+            run(go())
+        finally:
+            go_on.set()
+            m._limit_obsolete = real
+        eq([saved(a), c.now, m._get_last(a)["limits_for"]["watts"]["goal"]], [11, 11, "calidad"])
+
+
+@test
+def the_trial_isnt_asked_on_the_event_loop():
+    """It may be waiting for the console with its own lock taken: what's asked of it as a game opens, or as Steam's about to write, is from a thread. And unloaded, it writes nothing any more."""
+    a, on, real = game(), [], m.trial.Engine.get
+    m.trial.Engine.get = lambda e, x: on.append(threading.current_thread() is MAIN) or real(e, x)
+    try:
+        with Console() as c:
+            run(c.p._on_start(a))
+            run(c.p.steam_perf_check(a, {"there": {"own": True, "watts": 9}}))
+            assert len(on) >= 2 and not any(on), on
+            c.p._tdp_base = None
+            run(c.p._unload())
+            eq([run(asyncio.to_thread(c.p._trial_helper_write, a, {"tid": 1, "req": 2, "watts": 9, "expect": [BASE]})), c.told], [{"tid": 1, "req": 2, "voided": True}, []])
+    finally:
+        m.trial.Engine.get = real
+
+
+@test
 def each_gets_its_own_answer():
     """Two threads ask the helper at once: one's question isn't written before the other's answer has been read."""
     class Pipe:
@@ -458,24 +552,30 @@ def each_gets_its_own_answer():
 def what_was_left_from_before_as_a_game_opens():
     """The plugin stopped with a limit of a game's in place, and as what there was is about to be put back a game with its own opens: its own stays."""
     a = game()
-    with Console("get") as c:
+    with Console() as c:
         c.now, c.p._tdp_base, c.p._power_set = 15, BASE, 15
         m.NATIVE_TDP.write_text(json.dumps({**m._native_get(), str(a): 9}))
-        real = asyncio.sleep
+        sleep, thread = asyncio.sleep, asyncio.to_thread
 
         async def go():
-            asyncio.sleep = lambda s: real(0 if s >= 5 else s)
-            try:
-                one = asyncio.create_task(c.p._restore_stale_base())
-                await c.reached("get")
-            finally:
-                asyncio.sleep = real
-            two = asyncio.create_task(c.p._on_start(a))
-            for _ in range(20):
-                await asyncio.sleep(0.01)
-            c.let("get")
-            await asyncio.gather(one, two)
-        run(go())
+            there, on = asyncio.Event(), asyncio.Event()
+
+            async def late(f, *x):  # (it had looked, and there was no game; its thread gets to start once there's one, with its limit written)
+                if not there.is_set():
+                    there.set()
+                    await asyncio.wait_for(on.wait(), WAIT)
+                return await thread(f, *x)
+            asyncio.sleep, asyncio.to_thread = (lambda s: sleep(0 if s >= 5 else s)), late
+            one = asyncio.create_task(c.p._restore_stale_base())
+            await asyncio.wait_for(there.wait(), WAIT)
+            asyncio.sleep, asyncio.to_thread = sleep, thread
+            await c.p._on_start(a)
+            on.set()
+            await one
+        try:
+            run(go())
+        finally:
+            asyncio.sleep, asyncio.to_thread = sleep, thread
         eq([c.now, c.told[-1]], [9, 9], str(c.told))
 
 
