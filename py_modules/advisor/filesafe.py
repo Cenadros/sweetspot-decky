@@ -22,12 +22,17 @@ A path that is itself a link is never replaced: the file it led to when the oper
 noted in the journal, and only that very file is written or put back. A link that leads elsewhere since, or nowhere, is left as
 it is, and so is what it leads to.
 
+Two processes of the plugin may be alive at once. Whoever writes a game's files or recovers what was left of a write has the turn (turn())
+until it ends: a journal seen with the turn is never one still being written.
+
 Every failure is raised as Failed(code): "same_file", "permission", "no_space", "backup_failed", "write_failed", "file_changed" (it isn't
 what the change was worked out from, or what was copied: nothing's written, and it can be tried again) or "partial" (it
 failed and the files couldn't all be put back: the copy stays, so Restore can do it). Pure: paths in, files out.
 """
 import base64
+import contextlib
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -530,6 +535,26 @@ def _owner() -> dict:
     except OSError:
         boot = None
     return {"boot": boot, "pid": os.getpid()}
+
+
+@contextlib.contextmanager
+def turn(folder: Path):
+    """One at a time with that game's copies and journal, among processes too: waits for whoever has it. The system lets it go if its process
+    stops, however it does. It's the folder itself that's locked: there's no file to make (there may be no room), nor any left. Raises OSError.
+    Not to be asked for by who has it, nor with the records' lock held (it's taken inside)."""
+    while True:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                same = os.path.samestat(os.fstat(fd), os.stat(folder))
+            except FileNotFoundError:
+                same = False
+            if same:  # (put away meanwhile with the game it was of, and another in its place: that one's)
+                yield
+                return
+        finally:
+            os.close(fd)
 
 
 def busy(journal: Path) -> bool:

@@ -1,0 +1,321 @@
+"""Two backends of SweetSpot alive at once (Decky can lose track of one and start another next to it) asked to write the same game's queued Optimize.
+Real processes, each with its own Plugin, over the same made-up files; pipes say who goes when. Whatever they do, what's said, the file, its copy and
+what's still queued tell one story, also once the plugin has started again.
+Plain script:  python3 tests/test_two_backends.py"""
+import asyncio
+import fcntl
+import json
+import os
+import select
+import signal
+import sys
+import time
+import traceback
+
+from test_installs import INI, look, m, run, steam
+
+TESTS = []
+GOAL, WAIT = "calidad", 30
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def eq(a, b, msg=""):
+    assert a == b, f"{msg}: {a!r} != {b!r}"
+
+
+class Gate:
+    """Opened once by one process, and any other may wait for it."""
+
+    def __init__(self):
+        self.r, self.w = os.pipe()
+
+    def open(self):
+        os.write(self.w, b"x" * 8)
+
+    def wait(self):
+        if not select.select([self.r], [], [], WAIT)[0]:
+            raise TimeoutError("nobody opened it")
+        os.read(self.r, 1)
+
+    def close(self):
+        os.close(self.r), os.close(self.w)
+
+
+class Backend:
+    """work(says) in a process of its own. says(x): kept for whoever started it, even if it's killed."""
+
+    def __init__(self, work):
+        r, w = os.pipe()
+        sys.stdout.flush(), sys.stderr.flush()
+        self.pid = os.fork()
+        if not self.pid:  # never back to this script: not even its folders are its own to remove
+            try:
+                os.close(r)
+                work(lambda *x: os.write(w, (json.dumps(x) + "\n").encode()))
+            except BaseException:  # noqa: BLE001
+                os.write(w, (json.dumps(["broke", traceback.format_exc()[-700:]]) + "\n").encode())
+            finally:
+                os._exit(0)
+        os.close(w)
+        self.r, self.out, self.ended = r, b"", False
+
+    def end(self) -> list:
+        """What it said, once it has ended."""
+        until = time.monotonic() + 2 * WAIT
+        while not self.ended:
+            if not select.select([self.r], [], [], max(0, until - time.monotonic()))[0]:
+                raise TimeoutError("it didn't end")
+            self.out += (got := os.read(self.r, 65536))
+            if not got:
+                os.close(self.r)
+                os.waitpid(self.pid, 0)
+                self.ended = True
+        said = [json.loads(x) for x in self.out.splitlines()]
+        assert not [x for x in said if x[0] == "broke"], said
+        return said
+
+    def kill(self):
+        if not self.ended:
+            try:
+                os.kill(self.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def tells(says):
+    """This process's Plugin says what each write came to and what the player is told."""
+    apply = m.Plugin.apply_graphics
+
+    async def applies(self, *x, **k):
+        r = await apply(self, *x, **k)
+        says("did", "ok" if r.get("ok") else r.get("code") or r.get("error"))
+        return r
+
+    async def notice(self, appid, d):
+        says("told", d.get("kind"))
+    m.Plugin.apply_graphics, m.Plugin._notice = applies, notice
+
+
+def stops_at(where, name, there: Gate, on: Gate, after=False):
+    """As it first gets to where.name, it says so and waits."""
+    real, been = getattr(where, name), []
+
+    def f(*x, **k):
+        out = real(*x, **k) if after else None
+        if not been:
+            been.append(1)
+            there.open()
+            on.wait()
+        return out if after else real(*x, **k)
+    setattr(where, name, f)
+
+
+def writes(a):
+    run(m.Plugin()._apply_queued(a, GOAL))
+
+
+def starts_again(a) -> list:
+    """The plugin, on its own now, starts with the game closed. → what it says"""
+    def work(says):
+        tells(says)
+
+        async def nothing(self):
+            return None
+        m.Plugin._watch = m.Plugin._yield_to_newer = nothing
+        m._running_appids = lambda: set()
+
+        async def go():
+            await m.Plugin()._main()
+            for _ in range(200):
+                ts = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and "_apply_queued" in repr(t.get_coro())]
+                if not ts:
+                    return
+                await asyncio.wait(ts, timeout=WAIT)
+        run(go())
+    return Backend(work).end()
+
+
+_n = [0]
+
+
+def queued():
+    """A made-up game, closed, with an Optimize still to be written. → (id, its file)"""
+    _n[0] += 1
+    a, d = steam(f"Two Backends {_n[0]}", {"bin/m.exe": b"MZ" + b"\0" * 200}, prefix=True)
+    f = d / "settings.ini"
+    f.write_text(INI)
+    look(a)
+    m._set_last(a, gfx_pending=GOAL)
+    return a, f
+
+
+def story(a, f) -> dict:
+    """What's left on the disk"""
+    last = m._get_last(a) or {}
+    copies = m._stamps(a)
+    return {"written": f.read_text() != INI, "recorded": bool(m._get_applied(a)), "pending": last.get("gfx_pending"),
+            "copies": [(m.BACKUP_DIR / str(a) / s / "0.bak").read_text() == INI for s in copies],
+            "journal": sorted(p.name for p in (m.BACKUP_DIR / str(a)).glob("journal*")) if (m.BACKUP_DIR / str(a)).exists() else [],
+            "attention": m._op_get(a), "strays": sorted(p.name for p in f.parent.iterdir() if "sweetspot" in p.name)}
+
+
+def says_if_it_waits(there: Gate):
+    """The turn is somebody else's: it says so, and waits for it."""
+    real = fcntl.flock
+
+    def f(fd, how):
+        try:
+            return real(fd, how | fcntl.LOCK_NB)
+        except BlockingIOError:
+            there.open()
+            return real(fd, how)
+    fcntl.flock = f
+
+
+FS = m.filesafe
+POINTS = {"its copy made, nothing written": (FS, "commit"), "right before replacing the file": (FS.Temps, "put"),
+          "written, not recorded": (FS, "recorded"), "recorded, not ended": (FS, "done")}
+WHOLE = {"written": True, "recorded": True, "pending": None, "copies": [True], "journal": [], "attention": {}, "strays": []}
+
+
+def both(a, point, asks, kill=False) -> tuple:
+    """One backend stops at `point` of writing what waits, and another is asked for something: it goes as far as it can. Then the first one ends (or is
+    killed), and then the other. → (what the first said, what the other did)"""
+    at, on, there, go = (Gate() for _ in range(4))
+
+    def first(says):
+        tells(says), stops_at(*POINTS[point], at, on), writes(a)
+
+    def other(says):
+        tells(says), says_if_it_waits(there), stops_at(FS, "put_back", there, go)
+        asks(a)
+        there.open()
+    A, B = Backend(first), None
+    try:
+        at.wait()
+        B = Backend(other)
+        there.wait()
+        A.kill() if kill else on.open()
+        one = A.end()
+        go.open()
+        return one, B.end()
+    finally:
+        for x in (A, B):
+            if x:
+                x.kill()
+        for g in (at, on, there, go):
+            g.close()
+
+
+@test
+def written_once_and_said_once():
+    """What's being written isn't taken for a write cut short: undone, it was still said to be applied, with no copy and nothing waiting."""
+    for point in POINTS:
+        a, f = queued()
+        one, other = both(a, point, writes)
+        eq(one, [["did", "ok"], ["told", "gfx_applied"]], point)
+        eq([x for x in other if x[0] == "told"], [], f"{point}: the other has nothing to say")
+        eq(story(a, f), WHOLE, point)
+        eq((starts_again(a), story(a, f)), ([], WHOLE), f"{point}: and so it stays")
+
+
+@test
+def restored_by_the_other_once_its_written():
+    """The player's Restore waits for it to end, and then undoes it whole"""
+    for point in ("written, not recorded", "recorded, not ended"):
+        a, f = queued()
+        one, _ = both(a, point, lambda a: run(m.Plugin().restore_last(a)))
+        eq(one, [["did", "ok"], ["told", "gfx_applied"]], point)
+        now = story(a, f)
+        eq([now[k] for k in ("written", "recorded", "pending", "journal", "attention")], [False, False, None, [], {}], point)
+        assert True in now["copies"], (point, now)
+        eq((starts_again(a), story(a, f)), ([], now), point)
+
+
+@test
+def killed_as_the_other_waits():
+    """Whoever was writing is gone, however it went: the other has the turn, undoes what was left and writes it, once"""
+    for point in POINTS:
+        a, f = queued()
+        one, other = both(a, point, writes, kill=True)
+        eq(one, [], point)
+        then = starts_again(a)
+        # (recorded, nothing is queued any more: it's left for the game's next operation, or the next start, as with nobody else there)
+        eq((other, then) if point != "recorded, not ended" else (then, other), ([["did", "ok"], ["told", "gfx_applied"]], []), point)
+        eq(story(a, f), WHOLE, point)
+
+
+@test
+def killed_alone():
+    """Nobody else was there: it's undone and written as the plugin starts"""
+    for point in POINTS:
+        a, f = queued()
+        at, on = Gate(), Gate()
+        A = Backend(lambda says: (tells(says), stops_at(*POINTS[point], at, on), writes(a)))
+        try:
+            at.wait()
+        finally:
+            A.kill()
+        eq(A.end(), [], point)
+        eq(starts_again(a), [["did", "ok"], ["told", "gfx_applied"]], point)
+        eq(story(a, f), WHOLE, point)
+        at.close(), on.close()
+
+
+@test
+def the_turn_is_the_folders_thats_there():
+    """Put away with its game while somebody waited, and another in its place: it's the turn of that one"""
+    folder = m.BACKUP_DIR / "turns"
+    folder.mkdir(parents=True)
+    has, let, there, got, end = (Gate() for _ in range(5))
+
+    def holds(says):
+        with FS.turn(folder):
+            has.open(), let.wait()
+
+    def waits(says):
+        says_if_it_waits(there)
+        with FS.turn(folder):
+            got.open(), end.wait()
+    A = Backend(holds)
+    has.wait()
+    B = Backend(waits)
+    there.wait()
+    folder.rename(folder.with_name("turns-away"))
+    folder.mkdir()
+    let.open()
+    A.end()
+    got.wait()
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        raise AssertionError("nobody has it")
+    except BlockingIOError:
+        pass
+    finally:
+        os.close(fd)
+        end.open()
+    B.end()
+    with FS.turn(folder):
+        pass  # let go as it ended
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+            print("ok   ", f.__name__, flush=True)
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print("FAIL ", f.__name__, type(e).__name__, str(e)[:900], flush=True)
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

@@ -3687,7 +3687,15 @@ def _parted(files: list, where: dict) -> bool:
 
 def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
-    and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
+    and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed.
+    Another process of the plugin may be writing them right now: that isn't an interrupted write, and it's let end first."""
+    if not _journal(appid).parent.is_dir():
+        return None  # nothing was ever written
+    with filesafe.turn(_journal(appid).parent):
+        return _recover_in_turn(appid)
+
+
+def _recover_in_turn(appid: int) -> dict | None:
     found = []
     folder = _journal(appid).parent
     for j in [_journal(appid), *sorted(folder.glob("journal.waiting-*.json"))] if folder.exists() else []:
@@ -3757,6 +3765,17 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     if not ours():
         raise filesafe.Failed("outside", "not this install's file")
     filesafe.preflight(targets)
+    folder = _journal(appid).parent
+    with contextlib.ExitStack() as held:  # until it's recorded or undone: another process of the plugin would take it for one cut short
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            held.enter_context(filesafe.turn(folder))
+        except OSError as e:
+            raise filesafe.Failed("backup_failed", str(e)) from e
+        return _commit_in_turn(appid, targets, kind, preset, copy, record, lapsed, was, lands, ours)
+
+
+def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, lapsed, was, lands: dict, ours) -> str:
     before = _records(appid)
     own = copy is None
     stamp = _snapshot(appid, targets, kind, preset, lands, was) if own else copy
