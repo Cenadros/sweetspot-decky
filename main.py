@@ -1685,6 +1685,25 @@ def _first_copy(appid: int, path: Path) -> tuple:
     return pending, not pending
 
 
+def _its_place(appid: int, token: str, path: Path) -> Path | None:
+    """Where a settings file (as `token` says it, already expanded to `path`) really is, links followed, if that's in this very install; else
+    None. A shortcut's folder is told by the program noted as its own, not by where its link leads as this is asked. With _INSTALLS_LOCK."""
+    try:
+        real = path.resolve()
+        if token.startswith("{install}/"):
+            root = Path(str(path)[:-len(token[len("{install}"):])]).resolve()
+            mine = int(appid) < STEAM_SHORTCUT_MIN or Path(_owner(appid).get("real") or "/nonexistent").is_relative_to(root)
+        elif token.startswith(("{prefix}/", "{user}/")):
+            there = _roots(appid)["prefix"]
+            root = there.resolve()  # (reached by a link: where it was seen to lead, _trusted_root)
+            mine = root == _plain(there) or ((_install_note(appid).get("roots") or {}).get("prefix") or {}).get("real") == str(root)
+        else:
+            return real
+        return real if mine and real.is_relative_to(root) else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def _baseline(appid: int, spec: dict) -> dict:
     """The game's original values (before any change of ours), saved once: as this game's, only if it's known to have been the one there
     from before they're read until they're written, and with no Optimize in between. Never waiting for a change of hands (_commit reads
@@ -1708,13 +1727,14 @@ def _baseline(appid: int, spec: dict) -> dict:
         with _if_free(_INSTALLS_LOCK) as known:
             known = known and its_own()
             held = _held(appid) if known else None
-        path = _expand(spec["file"], appid)
+            path, opened = _expand(spec["file"], appid), []
+            place = _its_place(appid, spec["file"], path) if known else None
         copy, _ = _first_copy(appid, path)
-        src = copy or path
+        src = copy or place or path
         if not src.exists():
             return {}
         try:
-            text = _read_raw(src).replace("\r\n", "\n")
+            text = _read_raw(src, opened).replace("\r\n", "\n")
         except FileNotFoundError:
             if copy:
                 continue  # that Optimize was undone just now, and its copy went with it
@@ -1725,8 +1745,8 @@ def _baseline(appid: int, spec: dict) -> dict:
                 values[k] = getter(text, k)
             except Exception:
                 values[k] = None
-        if not known:
-            return values
+        if not known or not place or not copy and opened != [str(place)]:
+            return values  # (what was opened isn't that very file: a link that led elsewhere for a moment, though it's back by now)
         with _if_free(_INSTALLS_LOCK) as free:
             if not free or held != _held(appid) or not its_own():
                 return values
@@ -2374,9 +2394,11 @@ GETTERS = {"kv": _get_kv, "ini": _get_ini, "json": _get_json, "xml_elem": _get_x
            "reg": discovery.get_reg, "vdf": discovery.get_vdf, "options": discovery.get_option}
 
 
-def _read_raw(path: Path) -> str:
-    """Read without translating line endings."""
+def _read_raw(path: Path, opened: list | None = None) -> str:
+    """Read without translating line endings. opened: gets where the file that's been opened really is, whatever its path leads to now."""
     with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        if opened is not None:
+            opened.append(os.readlink(f"/proc/self/fd/{f.fileno()}"))
         return f.read()
 
 

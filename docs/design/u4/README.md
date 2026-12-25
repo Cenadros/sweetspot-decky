@@ -188,7 +188,8 @@ learned values, AI proposal, sessions and limits. If the shortcut opens that pro
     What the panel does itself outside the backend (Steam's launch options and tool, Power Control's limit) is asked right before (`view_stands`): between that answer and Steam's or Power Control's own write there's nothing to hold.
     (`tests/test_late_clicks.py`, `tests/frontend/orders.test.ts`)
   - Graphics that wait for the close go on waiting while a change of hands can't be ended (`_write_queued`, `cut_short`), whoever tries to write them: a close, the plugin's start or a look. That isn't a failure.
-  - A game's original values (`_baseline`) are kept only if it's been the same one from before its file was read until they're written. `_INSTALLS_LOCK` is only taken there if it's free: whoever reads them may have one that comes after it.
+  - A game's original values (`_baseline`) are kept only if it's been the same one from before its file was read until they're written. The file's place is
+    fixed once, links followed, and has to be in the folder of the program noted as its own (or the prefix it was seen to lead to); and the file that's really opened has to be that one, for a link may lead elsewhere only for a moment. `_INSTALLS_LOCK` is only taken there if it's free: whoever reads them may have one that comes after it.
     Not kept, they're read again the next time, from the game's first copy if it's been optimized by then (`tests/test_late_leftovers.py`).
   - `_update_tune` looks at whose it is once, without waiting: if Steam is writing its file at that very moment, that session's improvement stays as new, or its offer isn't taken back, until the next one that says the same.
   - Two changes of hands within one reading (A → B → A in Steam while a file is read) aren't told from none where something is written; what's read for the panel does tell them.

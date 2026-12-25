@@ -1,7 +1,9 @@
 """Two things that got lost or crossed when a shortcut is made to open another game: graphics that wait, given up when the change couldn't be ended (no room), and a game's original values written late in the other's place.
 Made-up games, a made-up full drive and barriers, in a folder of the run's own."""
 import asyncio
+import contextlib
 import json
+import shutil
 import sys
 import threading
 
@@ -509,9 +511,9 @@ def original_values_of_who_knows_whom():
         eq(json.loads(f.read_text())["values"], mine, breaks.__name__)
 
 
-@test
-def a_link_that_leads_elsewhere_meanwhile():
-    """Its program is reached by a link, that's made to lead to B just before the file's read; nothing Steam writes says so."""
+def reached_by_a_link() -> tuple:
+    """A shortcut's program is reached by a link, that may be made to lead to B's; nothing Steam writes says so. → (id, leads("one" or "two"), the file its original
+    values are kept in, A's)"""
     a = next(IDS)
     link, f = HOME / f"Juegos/link{a}", m.DISCOVERED_DIR / f"{a}.baseline.json"
     for x, level in (("one", "High"), ("two", "Low")):  # (both in a folder of the same name, that's how they're known)
@@ -526,12 +528,156 @@ def a_link_that_leads_elsewhere_meanwhile():
     look(a)
     mine = json.loads(f.read_text())["values"]
     f.unlink()
-    with AsRead(lambda: leads("two"), before=True):
+    return a, leads, f, mine
+
+
+class EachLook:
+    """Each time _baseline looks for the file `before` is run, and `after` once it's got where it is: whoever asks whose it is, before and after, finds it as it was"""
+
+    def __init__(self, before, after):
+        self.before, self.after, self.n = before, after, 0
+
+    def __enter__(self):
+        self.real, self.where = m._expand, m._its_place
+        m._expand, m._its_place = self.expands, self.places
+        return self
+
+    def __exit__(self, *x):
+        m._expand, m._its_place = self.real, self.where
+
+    def expands(self, *x):
+        if sys._getframe(1).f_code.co_name == "_baseline":
+            self.n += 1
+            self.before()
+        return self.real(*x)
+
+    def places(self, *x):
+        try:
+            return self.where(*x)
+        finally:
+            self.after()
+
+
+class AsOpened:
+    """`then` is run once as _baseline opens the file, right before it's opened; `after`, right after"""
+
+    def __init__(self, then, after=lambda: None):
+        self.then, self.after, self.done = then, after, 0
+
+    def __enter__(self):
+        import builtins
+        self.real, m.open = builtins.open, self.opens
+        return self
+
+    def __exit__(self, *x):
+        del m.open
+
+    def opens(self, *x, **k):
+        if sys._getframe(1).f_code.co_name != "_read_raw" or sys._getframe(2).f_code.co_name != "_baseline" or self.done:
+            return self.real(*x, **k)
+        self.done = 1
+        self.then()
+        f = self.real(*x, **k)
+        self.after()
+        return f
+
+
+@test
+def a_link_that_leads_elsewhere_meanwhile():
+    """It leads to B from just before the file's looked for, and it does still as it'd be kept, or it's A's again by then, or just as it's been opened: what was read is B's, and it isn't kept as A's. The next one that reads them does it."""
+    for back in ("not yet", "once it's read", "once it's opened"):
+        a, leads, f, mine = reached_by_a_link()
+        with contextlib.ExitStack() as s:
+            one = s.enter_context(AsRead(lambda: leads("two"), before=True))
+            two = s.enter_context(AsRead(lambda: leads("one"))) if back == "once it's read" else s.enter_context(AsOpened(lambda: None, lambda: leads("one"))) if back == "once it's opened" else one
+            m._load_profile(a)
+        assert one.done and two.done, back
+        eq(f.exists(), False, back)
+        leads("one")
         m._load_profile(a)
-    eq(f.exists(), False)
-    leads("one")
+        eq(json.loads(f.read_text())["values"], mine, back)
+    # and each time it's looked for it leads to B, and to A whenever it's asked whose it is: nothing that's asked before and after tells
+    a, leads, f, mine = reached_by_a_link()
+    with EachLook(lambda: leads("two"), lambda: leads("one")) as x:
+        m._load_profile(a)
+    eq([x.n > 0, f.exists()], [True, False], "each time")
     m._load_profile(a)
     eq(json.loads(f.read_text())["values"], mine)
+
+
+@test
+def the_file_changed_as_its_opened():
+    """It was A's as it was looked for. Right before it's opened the link leads to B, or it's A's very folder that's put aside with a link to B's in its place; and it's as it was right after. What's kept, if anything is, is A's."""
+    for how in ("the link", "the folder"):
+        a, leads, f, mine = reached_by_a_link()
+        d = HOME / f"Juegos/one{a}/made{a}"
+        aside = d.with_name("aside")
+
+        def then():
+            if how == "the link":
+                return leads("two")
+            d.rename(aside)
+            d.symlink_to(HOME / f"Juegos/two{a}/made{a}", target_is_directory=True)
+
+        def after():
+            if how == "the link":
+                return leads("one")
+            d.unlink()
+            aside.rename(d)
+        with AsOpened(then, after) as x:
+            m._load_profile(a)
+        assert x.done, how
+        kept = json.loads(f.read_text())["values"] if f.exists() else None
+        eq(kept, mine if how == "the link" else None, how)
+        m._load_profile(a)
+        eq(json.loads(f.read_text())["values"], mine, how)
+
+
+@test
+def a_prefix_reached_by_a_link():
+    """The same when it's the prefix that's a link, with the settings in it (a Steam game's, or a shortcut's): led to another one from just before it's looked for till it's been read."""
+    for native in ("steam", "shortcut"):
+        if native == "steam":
+            a, _ = steam(f"Linked {next(IDS)}", {"made.exe": b"MZ"}, prefix=True)
+        else:
+            a = next(IDS)
+            shortcuts([(a, f"made{a}", put(HOME / f"Juegos/made{a}/made{a}.exe", b"MZ"))])
+        pfx, f = m.STEAM / f"steamapps/compatdata/{a}/pfx", m.DISCOVERED_DIR / f"{a}.baseline.json"
+        shutil.rmtree(pfx, True)
+        pfx.parent.mkdir(parents=True, exist_ok=True)
+        for x, level in (("one", "High"), ("two", "Low")):
+            put(HOME / f"prefixes/{x}{a}/drive_c/users/steamuser/AppData/Local/Made/settings.ini", INI.replace("High", level))
+
+        def leads(x):
+            pfx.unlink(missing_ok=True)
+            pfx.symlink_to(HOME / f"prefixes/{x}{a}", target_is_directory=True)
+        leads("one")
+        m._save_discovered(a, {"file": "{user}/AppData/Local/Made/settings.ini", "format": "ini", "keys": ["Video/ShadowQuality", "Video/VSync"], "path": str(pfx)}, "made up")
+        look(a)
+        assert f.exists(), f"{native}: kept, with a link that stays"
+        mine = json.loads(f.read_text())["values"]
+        eq(mine["Video/ShadowQuality"], "High")
+        f.unlink()
+        with AsRead(lambda: leads("two"), before=True), AsRead(lambda: leads("one")):
+            m._load_profile(a)
+        eq(f.exists(), False, native)
+        with EachLook(lambda: leads("two"), lambda: leads("one")) as x:
+            m._load_profile(a)
+        eq([x.n > 0, f.exists()], [True, False], f"{native}, each time")
+        with AsOpened(lambda: leads("two"), lambda: leads("one")) as x:  # (just as it's opened: it's A's very file that's opened)
+            m._load_profile(a)
+        eq([x.done, json.loads(f.read_text())["values"]], [1, mine], f"{native}, as it's opened")
+
+
+@test
+def reached_by_a_link_that_stays():
+    """The control: the link leads where it did, whatever's looked at meanwhile, and they're kept at the first read."""
+    a, leads, f, mine = reached_by_a_link()
+    for at in (AsRead(lambda: leads("one"), before=True), AsRead(lambda: leads("one")), AsOpened(lambda: leads("one"), lambda: leads("one"))):
+        with at:
+            m._load_profile(a)
+        eq([bool(at.done), json.loads(f.read_text())["values"]], [True, mine])
+        f.unlink()
 
 
 @test
