@@ -738,10 +738,10 @@ def _box_like(appid: int, who: dict) -> dict:
     return who
 
 
-def _owner(appid: int) -> dict:
+def _owner(appid: int, note: dict | None = None) -> dict:
     """Whose a shortcut's data is: what it opened then (_who) and the program's "stat". If that note is lost, its
-    newest copy says it."""
-    note = _install_note(appid)
+    newest copy says it. note: already read."""
+    note = _install_note(appid) if note is None else note
     if not note.get("program") and not note.get("conflict"):
         for stamp in reversed(_stamps(appid)):
             who = _manifest(appid, stamp).get("owner")
@@ -812,7 +812,10 @@ READ_TRIES = 3
 def _held(appid: int) -> tuple | None:
     """What stays the same while a shortcut goes on being the same game's, and doesn't come back to what it was if it's another's for a
     while (A → B → A): taken before and after reading in several steps, it says whether all of it was read of one. None: a Steam game."""
-    return (_HANDS.get(int(appid), 0), _standing(appid), installs.written(STEAM)) if int(appid) >= STEAM_SHORTCUT_MIN else None
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return None
+    program = _owner(appid).get("program")  # (a link on its way may lead elsewhere for a moment too)
+    return _HANDS.get(int(appid), 0), _standing(appid), installs.written(STEAM), _links_on(Path(program)) if program else None
 
 
 def _of_another(appid: int, told: dict | None) -> bool:
@@ -1328,7 +1331,7 @@ def _fits_adapter(appid: int, p: dict) -> bool:
     if not path.is_file() or not discovery.in_scope(path, prefix, None) or _left_by_another(appid, path):
         return False
     try:
-        text = discovery.read_text(path)
+        text = _own_text(appid, spec["file"])
         now = {k: GETTERS[spec["format"]](text, k) for k in {f["key"] for pr in p["presets"].values()
                                                            for f in pr.get("files") or []}}
     except Exception:  # noqa: BLE001  (not the profile's format)
@@ -1659,42 +1662,191 @@ def _auto_detect(appid: int):
     return _save_discovered(appid, best, "auto")
 
 
-def _baseline(appid: int, spec: dict) -> dict:
-    """The game's original values (before any change of ours), saved once."""
-    f = DISCOVERED_DIR / f"{appid}.baseline.json"
+@contextlib.contextmanager
+def _if_free(lock):
+    """The lock, only if nobody has it: whoever asks may have one that's taken after it, and can't wait. → whether it was taken"""
+    got = lock.acquire(blocking=False)
     try:
-        data = json.loads(f.read_text())
-        if data.get("file") == spec["file"] and set(spec["keys"]) <= set(data["values"]):
-            return data["values"]
-    except (OSError, ValueError, KeyError):
-        pass
-    path = _expand(spec["file"], appid)
-    src = path
-    root = BACKUP_DIR / str(appid)
+        yield got
+    finally:
+        if got:
+            lock.release()
+
+
+def _first_copy(appid: int, path: Path) -> tuple:
+    """(what a settings file was before the first Optimize, from its copy, whether that one's confirmed); (None, True): it hasn't had any.
+    One not confirmed yet is of an Optimize under way, or cut short: the file may hold what it writes."""
+    root, pending = BACKUP_DIR / str(appid), None
     for stamp in sorted(p.name for p in root.glob("*") if p.is_dir()) if root.exists() else []:
-        try:
-            man = json.loads((root / stamp / "manifest.json").read_text())
-        except (OSError, ValueError):
-            continue
+        man = _manifest(appid, stamp, provisional=True)
         if (man.get("kind") or "optimize") != "optimize":  # a copy taken before a restore may hold optimized values
             continue
-        hit = next((e for e in man["files"] if e["path"] == str(path) and e.get("backup")), None)
-        if hit:
-            src = root / stamp / hit["backup"]
-            break
-    if not src.exists():
-        return {}
-    text = _read_raw(src).replace("\r\n", "\n")
-    getter = GETTERS[spec["format"]]
-    values = {}
-    for k in spec["keys"]:
+        hit = next((e for e in man.get("files") or [] if e["path"] == str(path) and e.get("backup")), None)
+        if hit and (root / stamp / "manifest.json").exists():
+            return root / stamp / hit["backup"], True
+        pending = pending or (hit and root / stamp / hit["backup"])
+    return pending, not pending
+
+
+def _links_on(path: Path) -> list | None:
+    """Every link followed to get to a file, each as the disk has it: one that's been taken away and put back isn't the same, though it leads
+    to the same place. None: it can't be told."""
+    out, todo, at = [], list(path.parts[1:]), Path(path.anchor)
+    try:
+        while todo:
+            x = todo.pop(0)
+            if x == "..":
+                at = at.parent
+                continue
+            st = os.lstat(at / x)
+            if not os.path.islink(at / x):
+                at = at / x
+                continue
+            to = os.readlink(at / x)
+            out.append((str(at / x), to, st.st_dev, st.st_ino, st.st_ctime_ns))
+            if len(out) > 40:
+                return None
+            todo = [p for p in Path(to).parts if p != "/"] + todo
+            at = Path("/") if os.path.isabs(to) else at
+    except OSError:
+        return None
+    return out
+
+
+def _noted(appid: int) -> dict:
+    """_owner without waiting for anybody: INSTALLS is put in place whole, and whoever reads a game's settings may have a lock that's taken
+    after _INSTALLS_LOCK."""
+    try:
+        note = (json.loads(INSTALLS.read_text()) or {}).get(str(appid))
+    except (OSError, ValueError, AttributeError):
+        note = None
+    return _owner(appid, note if isinstance(note, dict) else {})
+
+
+def _its_place(appid: int, token: str, path: Path, note: dict) -> tuple:
+    """(where a settings file really is, links followed, whether that's known to be its own). (None, False): it's somewhere else than this
+    very install, by what's noted of it (a shortcut's program, where a link was seen to lead) and not by where a link leads as this is
+    asked. It has to be that very folder, for another's may hold it. token: as the file is said; path: already expanded."""
+    try:
+        real = path.resolve()
+
+        def leads(there: Path, kind: str) -> tuple:
+            """No link, or one that leads where it was seen to (_trusted_root). Never seen: it can't be told"""
+            was = ((note.get("roots") or {}).get(kind) or {}).get("real")
+            plain = there.resolve() == _plain(there)
+            return plain or not was or was == str(there.resolve()), plain or bool(was)
+        sure = True
+        if token.startswith("{install}/"):
+            there = Path(str(path)[:-len(token[len("{install}"):])])
+            if int(appid) < STEAM_SHORTCUT_MIN:
+                mine, sure = leads(there, "install")
+            else:  # (nothing noted yet: the one it opens)
+                exe, sure = note.get("real") or (_who(appid) or {}).get("real"), bool(note.get("real"))
+                mine = bool(exe) and there.resolve() == installs.folder_of(exe)
+        elif token.startswith(("{prefix}/", "{user}/")):
+            there = _roots(appid)["prefix"]
+            mine, sure = leads(there, "prefix")
+        elif token.startswith("{home}/"):
+            there = ludusavi.home_folder(path, appid, HOME)  # (its own folder there, that's never a link; what it's in may be)
+            mine = there is not None
+        else:
+            return real, False
+        return (real, sure) if mine and real.is_relative_to(there.resolve()) else (None, False)
+    except (OSError, RuntimeError, ValueError):
+        return None, False
+
+
+def _its_text(appid: int, token: str, instead=None) -> tuple | None:
+    """What a game's settings file says: (its text, where it is, what was read in its place, whether it's known to be its own, the links on
+    its way as they were); no text: there's none. None: what's there, or what was opened, isn't that install's, or it changed as it was read. It's to be read again, and
+    nothing of it told. instead: gives a copy of it, or None. Waits for nobody and has no lock."""
+    note = _noted(appid)
+    path = _expand(token, appid)
+    links = _links_on(path)
+    place, sure = _its_place(appid, token, path, note)
+    if place is None:
+        return None
+    copy, opened = instead(path) if instead else None, []
+    if not (copy or place).exists():
+        return None if copy else (None, path, None, sure, links)
+    try:
+        text = _read_raw(copy or place, opened)
+    except FileNotFoundError:
+        return None  # it's just gone (an Optimize undone takes its copy with it)
+    if not copy and opened != [str(place)] or _links_on(path) != links or _noted(appid) != note:
+        return None
+    return text, path, copy, sure, links
+
+
+class _NotItsOwn(OSError):
+    """What's where a game's file should be isn't that install's now."""
+
+
+def _own_text(appid: int, token: str, raw: bool = False) -> str | None:
+    """What a settings file says, for whoever shows it, compares it or goes by it: always by here (_its_text). None: there's none. Raises
+    _NotItsOwn, an OSError like any file that can't be read. raw: with its line endings as they are."""
+    for _ in range(READ_TRIES):
+        if (got := _its_text(appid, token)) is not None:
+            return got[0] if raw or got[0] is None else got[0].replace("\r\n", "\n")
+    raise _NotItsOwn(f"{token} of {appid} isn't in its own place now")
+
+
+def _baseline(appid: int, spec: dict) -> dict:
+    """The game's original values (before any change of ours), saved once: as this game's, only if it's known to have been the one there
+    from before they're read until they're written, and with no Optimize in between. Never waiting for a change of hands (_commit reads
+    them with _LAST_LOCK, that it takes after _INSTALLS_LOCK), nor holding it up while they're read: if any of it isn't known, they
+    aren't saved, and the next one that reads them does it. {}: they couldn't be read from its own file; another's are never told."""
+    f = DISCOVERED_DIR / f"{appid}.baseline.json"
+
+    def kept() -> dict | None:
         try:
-            values[k] = getter(text, k)
-        except Exception:
-            values[k] = None
-    DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"file": spec["file"], "values": values}, ensure_ascii=False))
-    return values
+            data = json.loads(f.read_text())
+            return data["values"] if data.get("file") == spec["file"] and set(spec["keys"]) <= set(data["values"]) else None
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def its_own() -> bool:
+        return int(appid) < STEAM_SHORTCUT_MIN or not (_not_its_turn(appid) or _not_its_own(appid))
+    getter = GETTERS[spec["format"]]
+    for _ in range(READ_TRIES):  # (again, from its copy, if it's optimized meanwhile)
+        if (have := kept()) is not None:
+            return have
+        with _if_free(_INSTALLS_LOCK) as known:
+            known = known and its_own()
+            held = _held(appid) if known else None
+        got = _its_text(appid, spec["file"], lambda path: _first_copy(appid, path)[0])
+        if got is None:
+            continue
+        text, path, copy, sure, links = got
+        if text is None:
+            return {}
+        text, values = text.replace("\r\n", "\n"), {}
+        for k in spec["keys"]:
+            try:
+                values[k] = getter(text, k)
+            except Exception:
+                values[k] = None
+        if _links_on(path) != links:
+            continue  # it led somewhere else for all of the read, and doesn't any more
+        if not known or not sure:
+            return values
+        with _if_free(_INSTALLS_LOCK) as free:
+            if not free:
+                return values
+            if held != _held(appid):
+                continue  # another game's by now, maybe
+            if not its_own():
+                return values
+            if (have := kept()) is not None:  # somebody else has kept them, and theirs may be from before
+                return have
+            if _first_copy(appid, path) == (copy, True):
+                DISCOVERED_DIR.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps({"file": spec["file"], "values": values}, ensure_ascii=False))
+                return values
+            if copy and not _first_copy(appid, path)[1]:
+                return values  # (an Optimize is under way, and these are from its copy)
+    decky.logger.warning(f"Original values {appid}: its own file can't be read now")
+    return {}
 
 
 def _second_places(files: list) -> dict:
@@ -1786,8 +1938,10 @@ def _truly_unreal(appid: int, spec: dict | None, data: dict, own: bool) -> dict 
     if not said and not (there and own and not checked):
         return spec
     try:
-        path = _expand(spec["file"], appid)
-        inside = engines.unreal_inside(_read_raw(path)) if path.exists() else said
+        text = _own_text(appid, spec["file"], raw=True)
+        inside = engines.unreal_inside(text) if text is not None else said
+    except _NotItsOwn:
+        return {**spec, "keys": []}  # it can't be told now, nor which settings it has: nothing's proposed for it, as Unreal's or any other
     except (OSError, ValueError):
         inside = False
     if there and inside:
@@ -1831,13 +1985,15 @@ def _load_profile(appid: int):
     if engines.is_unreal(spec) and spec["keys"]:  # (without them nobody says which section is the game's)
         try:  # borderless window: the game ignores the resolution keys (see engines.unreal_files)
             if not data.get("adapter_verified"):  # the section, and what else the game has, are the ones its file says, not a profile that names them
-                has = _read_values(appid, spec)
+                has = _read_values(appid, spec, True)
                 spec = {**spec, "keys": [k for k in spec["keys"] if has.get(k) is not None]}
             sec = engines.unreal_settings_section(spec["keys"])
             want = [f"{sec}/{n}" for n in ("FullscreenMode", "ResolutionSizeX", "ResolutionSizeY")] \
                 + ["ScalabilityGroups/sg.ResolutionQuality"]
-            now = {k.rpartition("/")[2]: v for k, v in _read_values(appid, {**spec, "keys": want}).items()}
+            now = {k.rpartition("/")[2]: v for k, v in _read_values(appid, {**spec, "keys": want}, True).items()}
             borderless = now.get("FullscreenMode") is not None and str(now["FullscreenMode"]).strip() == "1"
+        except _NotItsOwn:  # which settings it has isn't known: none is proposed
+            now, borderless, off = {}, False, {*off, *PRESETS}
         except Exception:
             now, borderless = {}, False
         for preset in PRESETS:
@@ -2038,7 +2194,7 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
         path = _expand(f["file"], appid)
         if path not in texts:
             try:
-                texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+                texts[path] = _own_text(appid, f["file"])
             except OSError:
                 texts[path] = None
         try:
@@ -2332,9 +2488,14 @@ GETTERS = {"kv": _get_kv, "ini": _get_ini, "json": _get_json, "xml_elem": _get_x
            "reg": discovery.get_reg, "vdf": discovery.get_vdf, "options": discovery.get_option}
 
 
-def _read_raw(path: Path) -> str:
-    """Read without translating line endings."""
+def _read_raw(path: Path, opened: list | None = None) -> str:
+    """Read without translating line endings. opened: gets where the file that's been opened really is, whatever its path leads to now."""
     with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        if opened is not None:
+            try:
+                opened.append(os.readlink(f"/proc/self/fd/{f.fileno()}"))
+            except OSError:
+                pass  # (it can't be told)
         return f.read()
 
 
@@ -2700,7 +2861,10 @@ def _size_set(appid: int, spec: dict | None = None, files: list | None = None) -
     if not spec.get("file"):
         return None
     path, fmt = _expand(spec["file"], appid), spec.get("format")
-    text = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
+    try:
+        text = _own_text(appid, spec["file"]) or ""
+    except _NotItsOwn:
+        return None
     for f in files or []:
         names = [re.sub(r"[^a-z0-9]", "", x.lower()) for x in re.split(r"[/.@=\[\]]", str(f.get("key")))]
         if any(n in _SIZE_NAMES or n in _WINDOW_NAMES or n.startswith("borderless") for n in names) and \
@@ -2871,11 +3035,16 @@ def _engine_crash(appid: int, since: float) -> str | None:
     return None
 
 
-def _read_values(appid: int, spec: dict) -> dict:
-    path = _expand(spec["file"], appid)
-    if not path.exists():
+def _read_values(appid: int, spec: dict, strict: bool = False) -> dict:
+    """What the game's file says now. {}: there's none, or what's there isn't this install's (strict: that raises)."""
+    try:
+        text = _own_text(appid, spec["file"])
+    except _NotItsOwn:
+        if strict:
+            raise
         return {}
-    text = _read_raw(path).replace("\r\n", "\n")
+    if text is None:
+        return {}
     get = GETTERS[spec["format"]]
     out = {}
     for k in spec["keys"]:
@@ -2904,7 +3073,7 @@ def _check_values(appid: int, changes: list) -> dict:
     for c in changes:
         path = _expand(c["file"], appid)
         if path not in texts:
-            texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else ""
+            texts[path] = _own_text(appid, c["file"]) or ""
         try:
             cur = GETTERS[c["format"]](texts[path], c["key"])
         except Exception:
@@ -2962,7 +3131,7 @@ def _compare_applied(appid: int, rec: dict) -> list:
     def read(c):
         path = _expand(c["file"], appid)
         if path not in texts:
-            texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+            texts[path] = _own_text(appid, c["file"])
         return GETTERS[c["format"]](texts[path], c["key"]) if texts[path] is not None else None
 
     rows = keeper.compare(changes, read, _same)
@@ -2985,7 +3154,7 @@ def _write_times(appid: int, rec: dict) -> dict:
             sec = c["key"].partition("|")[0]
             if path not in regs:
                 try:
-                    regs[path] = {m.group(1): int(m.group(2)) for m in _REG_HEAD.finditer(_read_raw(path))}
+                    regs[path] = {m.group(1): int(m.group(2)) for m in _REG_HEAD.finditer(_own_text(appid, c["file"], raw=True) or "")}
                 except OSError:
                     regs[path] = {}
             out[f"{path}|{sec}"] = regs[path].get(sec)
@@ -3079,7 +3248,7 @@ def _scales(appid: int, spec: dict, current: dict, profile: dict | None = None) 
             out[k] = sc
     if spec.get("format") == "options":
         try:
-            lists = discovery.option_lists(_read_raw(_expand(spec["file"], appid)))
+            lists = discovery.option_lists(_own_text(appid, spec["file"], raw=True) or "")
         except (OSError, ValueError):
             lists = {}
         out.update({k: optimal.scale_from_list(v) for k, v in lists.items() if k in current})
@@ -3228,15 +3397,18 @@ def _gfx_gave_up(appid: int, profile: dict | None) -> bool:
         discovery.settings_like(p) for p in _hints(appid)["files"])
 
 
-def _learn_backup(appid: int, path: Path):
+def _learn_backup(appid: int, path: Path, token: str | None = None):
+    """The player's file as it was before the first run. token: as the file is said (_own_text): only the game's very own is taken."""
     LEARN_DIR.mkdir(parents=True, exist_ok=True)
     mark = LEARN_DIR / f"{appid}.orig.json"
     if mark.exists() and json.loads(mark.read_text()).get("path") != str(path):
         raise OSError("another file's original is still waiting to be put back")
     if not mark.exists():  # never overwrite the user's original with a learning run's file
-        raw = path.read_bytes()
-        st = path.stat()
-        _write_atomic(mark, json.dumps({"path": str(path), "where": _whereabouts(appid, path), "hex": raw.hex(), "mtime": st.st_mtime,
+        text = _own_text(appid, token, raw=True) if token else None
+        raw, st, where = text.encode("utf-8", "surrogateescape") if text is not None else path.read_bytes(), path.stat(), _whereabouts(appid, path)
+        if token and (text is None or st.st_size != len(raw) or not _target_ok(appid, path, where)):
+            raise OSError("the game's own file can't be read now")
+        _write_atomic(mark, json.dumps({"path": str(path), "where": where, "hex": raw.hex(), "mtime": st.st_mtime,
                                         "mode": st.st_mode & 0o7777, "at": time.time()}))
 
 
@@ -3425,8 +3597,8 @@ def _manifest(appid: int, stamp: str, provisional: bool = False) -> dict:
         return {}
 
 
-def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
-    """Copy the game's settings files before SweetSpot changes them. kind: "optimize" or "restore"."""
+def _snapshot(appid: int, paths, kind: str, preset: str | None = None, lands: dict | None = None, was: dict | None = None) -> str:
+    """Copy the game's settings files before SweetSpot changes them. kind: "optimize" or "restore". lands, was: as filesafe.backup."""
     stamp = max([time.strftime("%Y%m%d-%H%M%S"), *(x[:15] for x in _stamps(appid))])  # never sorts before an older copy
     root = BACKUP_DIR / str(appid)
     taken = [int(p.name[16:]) for p in root.glob(stamp + "-*") if p.name[16:].isdigit()] if root.exists() else []
@@ -3435,12 +3607,14 @@ def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
     for p in paths:
         new = paths[p] if isinstance(paths, dict) else None
         wrote = hashlib.sha256(new).hexdigest() if isinstance(new, (bytes, bytearray)) else _sha(new) if new else None
-        w = _whereabouts(appid, p) or {}
+        w, at = _whereabouts(appid, p) or {}, Path((lands or {}).get(Path(p)) or Path(p).resolve())
         if w:
-            w["marks"] = installs.marks(w["real"], Path(p).resolve().parent)
-        where[str(p)] = {**w, "sha": [x for x in (wrote, _sha(p)) if x]}
+            if Path(w["real"]) / w["rel"] != at.resolve():
+                raise filesafe.Failed("outside", "a path leads elsewhere since it was checked")
+            w["marks"] = installs.marks(w["real"], at.parent)
+        where[str(p)] = {**w, "sha": [x for x in (wrote, _sha(at)) if x]}
     filesafe.backup(root / stamp, list(paths), {"preset": preset, "kind": kind, "where": where,
-                                             "owner": _who(appid)})  # Failed: nothing left
+                                             "owner": _who(appid)}, lands, was)  # Failed: nothing left
     return stamp
 
 
@@ -3565,13 +3739,14 @@ def _records(appid: int) -> dict:
 
 
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
-            record=None, where: dict | None = None, lapsed=None) -> str:
+            record=None, where: dict | None = None, lapsed=None, was: dict | None = None) -> str:
     """One operation on the game's files, all or nothing: a copy of them (or with copy, an existing one that already
     holds them), the write, its records (record() → {path: new content (a dict) or None to remove}, journaled before
     they're written), then the copy confirmed and the journal gone.
     lapsed(quick): what was accepted no longer stands (raises Failed "lapsed", nothing written). Asked once the copy is
     made and, quick (the player's choices only: no other lock taken), with the records' lock held until the files are
     written: a choice changes either before, and it's seen, or once they're written.
+    was: what each file held as what's to be written was worked out (filesafe.backup).
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
@@ -3584,7 +3759,7 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     filesafe.preflight(targets)
     before = _records(appid)
     own = copy is None
-    stamp = _snapshot(appid, targets, kind, preset) if own else copy
+    stamp = _snapshot(appid, targets, kind, preset, lands, was) if own else copy
     bdir = BACKUP_DIR / str(appid) / stamp
     journal = _journal(appid)
     if not ours():  # the copy took a while, and the shortcut became another game's
@@ -3714,7 +3889,11 @@ def _never_raises(fn):
         locks = self.__dict__.setdefault("_file_locks", {})
         try:
             async with locks.setdefault(int(appid), asyncio.Lock()):
-                self._settle_install(appid)  # (raises if it can't: nothing is written for the wrong program)
+                try:
+                    self._settle_install(appid)
+                except Exception as e:  # noqa: BLE001  (nothing is written for the wrong program)
+                    decky.logger.exception(f"{fn.__name__} {appid}, whose it is: {e}")
+                    return {"ok": False, "code": "unexpected", "unsettled": True, "rolled_back": True, "error": tr("err.write.unexpected")}
                 if _MEANT_FOR.get() not in (None, _standing(appid)):  # its turn came when it was another game's
                     return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
                 token = _IN_OPERATION.set(True)
@@ -4556,6 +4735,7 @@ def _note_measures(ses: dict):
 
 
 # What an Optimize left unapplied ({component: reason}): shown until that part is applied, or a Restore
+BEFORE_WRITING = ("outside", "identity", "file_missing", "same_file", "template", "prepare_failed", "proposal_changed")  # refused with nothing written: looked for where another game is, maybe
 OP_ATTENTION = ("file_missing", "same_file", "template", "outside", "identity", "interrupted", "prepare_failed", "unexpected")
 
 
@@ -5079,7 +5259,9 @@ def _fg_now(appid: int, profile: dict | None = None) -> str | None:
     seen, at = _FG_SEEN.get(str(path)), (st.st_mtime_ns, st.st_size, fmt, tuple(spec.get("keys") or ()) if fmt == "reg" else None, tuple(sorted(menu)))
     if not seen or seen[0] != at:
         try:
-            text = _read_raw(path).replace("\r\n", "\n")
+            text = _own_text(appid, spec["file"])
+            if text is None:
+                return None  # just gone
         except OSError as e:
             decky.logger.info(f"Frame generation of {appid}: {e}")
             return "ambiguous"
@@ -5115,7 +5297,7 @@ def _gfx_now(appid: int, goal: str) -> dict:
             path = _expand(f["file"], appid)
             if path not in texts:
                 try:
-                    texts[path] = _read_raw(path).replace("\r\n", "\n") if path.exists() else None
+                    texts[path] = _own_text(appid, f["file"])
                 except OSError:
                     texts[path] = None
             try:
@@ -5135,9 +5317,9 @@ def _gfx_now(appid: int, goal: str) -> dict:
         return {"state": "unknown"}
     if spec:
         try:
-            path = _expand(spec["file"], appid)
-            if path.exists():
-                return {"state": "opaque", "print": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
+            text = _own_text(appid, spec["file"], raw=True)
+            if text is not None:
+                return {"state": "opaque", "print": hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:16]}
         except Exception:
             pass
     return {"state": "unknown"}
@@ -5167,7 +5349,7 @@ def _whole_now(appid: int, goal: str) -> dict | None:
     for f, fmt in files:
         try:
             big = places[f].stat().st_size > discovery.MAX_SIZE * (8 if fmt == "reg" else 1)
-            texts[places[f]] = None if big else _read_raw(places[f])
+            texts[places[f]] = None if big else _own_text(appid, f, raw=True)
         except OSError:
             texts[places[f]] = None
 
@@ -5866,7 +6048,7 @@ class Plugin:
                 raise OSError("the shortcut stands for another game now")
         try:
             same_game()
-            await asyncio.to_thread(_learn_backup, appid, path)
+            await asyncio.to_thread(_learn_backup, appid, path, spec["file"])
             before = await asyncio.to_thread(_read_values, appid, spec)
             for i, step in enumerate(lr["steps"]):
                 lr["step"] = i
@@ -5965,7 +6147,7 @@ class Plugin:
         if not got:
             return {"appid": appid, "whose": None, "unsteady": True, "error": tr("err.write.unknownGame")}
         last = _get_last(appid) or {}
-        if last.get("gfx_waits") and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid) \
+        if (last.get("gfx_waits") or appid in getattr(self, "_queue_stuck", ())) and last.get("gfx_pending") and appid not in getattr(self, "_sessions", {}) and not _not_its_turn(appid) \
                 and not (int(appid) >= STEAM_SHORTCUT_MIN and _owner(appid).get("moving")):  # (a change under way can't be ended: it would fail, and be lost)
             asyncio.get_running_loop().create_task(self._apply_queued(appid, last["gfx_pending"]))  # known again
         return got[0]
@@ -6969,9 +7151,34 @@ class Plugin:
         def another() -> bool:  # one queued since: it's still to be written, and this one has nothing to say about it
             x = _get_last(appid) or {}
             return bool(x.get("gfx_pending")) and _queue_id(x) != qid
+
+        def still() -> bool:  # (not cancelled, nor asked for again)
+            x = _get_last(appid) or {}
+            return bool(x.get("gfx_pending")) and _queue_id(x) == qid
+
+        def waits():
+            if another():
+                return
+            self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))  # (there may be no room to note it)
+            x = _get_last(appid) or {}
+            if x.get("gfx_pending") and not x.get("gfx_waits"):
+                try:
+                    _set_last(appid, gfx_waits=True)
+                except OSError as e:
+                    decky.logger.error(f"What waits for {appid}: {e}")
+
+        def cut_short() -> bool:
+            """A change of hands that couldn't be ended (no room): nothing can be written, and it isn't that it failed. It goes on waiting."""
+            if int(appid) < STEAM_SHORTCUT_MIN or not (_not_its_own(appid) or _owner(appid).get("moving")):
+                return False
+            waits()
+            return True
         if _not_its_turn(appid):
-            _set_last(appid, gfx_waits=True)  # written when it's known that this is the game it was queued for
+            waits()  # written when it's known that this is the game it was queued for
             return
+        if cut_short():
+            return
+        self.__dict__.setdefault("_queue_stuck", set()).discard(int(appid))
         if last.get("gfx_waits"):
             _set_last(appid, gfx_waits=None)
         for _ in range(CONTEXT_WAIT):
@@ -6979,7 +7186,13 @@ class Plugin:
                 break
             await asyncio.sleep(1)  # the battery or the screen can't be read for a moment: what's right here isn't known
         try:
-            owner = _standing(appid)
+            owner, told = _standing(appid), _op_get(appid).get("graphics")
+
+            def unsaid(code: str):
+                """Nothing failed after all: what it left noted goes, never what somebody else has since."""
+                with _LAST_LOCK:
+                    if _op_get(appid).get("graphics") == code:
+                        _op_set(appid, "graphics", told)
             for again in (True, False):
                 token, queued = _MEANT_FOR.set(owner), _QUEUED.set(qid)
                 try:
@@ -6995,18 +7208,29 @@ class Plugin:
                     decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, accepted for something else")
                     return another()
                 if r.get("code") == "context_unknown":
-                    _set_last(appid, gfx_waits=True)  # it can't be told whether it's still right: kept, to be looked at again
-                    return
-                if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("code") not in ("outside", "identity"):
+                    waits()  # it can't be told whether it's still right: kept, to be looked at again
+                    return another()
+                if r.get("unsettled"):
+                    waits()  # (it couldn't be seen to whose it is: nothing was even tried)
+                    return another()
+                if r.get("code") in ("file_changed", "backup_failed") and (again or r["code"] == "file_changed" or not still()):
+                    unsaid(r["code"])  # nothing failed: it's tried again, it waits, or it's another's turn
+                    if not still():
+                        return another()
+                    if again:
+                        continue  # saved once more, or led elsewhere, right before writing: worked out again from what's there now
+                    waits()
+                    return another()
+                if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("rolled_back") is False or r.get("code") not in BEFORE_WRITING:
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
                 if owner != _standing(appid):
                     return  # it went away with the game it was queued for (_change_hands: it waits)
                 if _changed_since(appid):
-                    _set_last(appid, gfx_waits=True)
-                    _op_set(appid, "graphics", None)  # nothing failed: it waits
-                    return
-                if not again:
+                    waits()
+                    unsaid(r["code"])
+                    return another()
+                if not again or r["code"] not in ("outside", "identity"):
                     break  # (once more, in case Steam was just writing its file)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
                 # a game opened again before it could be written keeps it for its next close
@@ -7183,18 +7407,26 @@ class Plugin:
         if await asyncio.to_thread(filesafe.one_file, by_file):
             # each path's contents would be worked out from the same text, apart: one would undo the other
             return {"ok": False, "code": "same_file", "rolled_back": True, "error": tr("err.write.same_file")}
-        new_contents = {}
+        new_contents, was = {}, {}
         try:
             for path, cs in by_file.items():
                 if not path.exists() and not all(c.get("create") for c in cs):
                     return {"ok": False, "code": "file_missing", "error": tr("err.fileMissingOpenOnce", name=path.name)}
-                raw = _read_raw(path) if path.exists() else ""
+                raw = _own_text(appid, cs[0]["file"], raw=True)  # (what's written is worked out from it)
+                if raw is None:
+                    if path.exists() or not all(c.get("create") for c in cs):  # gone for a moment: it isn't a new one to be made
+                        return {"ok": False, "code": "file_missing", "rolled_back": True, "error": tr("err.fileMissingOpenOnce", name=path.name)}
+                    was[path], raw = None, ""
+                else:
+                    was[path] = raw.encode("utf-8", "surrogateescape")
                 # Keep the original line endings (Windows games use CRLF)
                 nl = "\r\n" if "\r\n" in raw else "\n"
                 text = raw.replace("\r\n", "\n")
                 for c in cs:
                     text = SETTERS[c["format"]](text, c["key"], c["value"])
                 new_contents[path] = text.replace("\n", nl) if nl != "\n" else text
+        except _NotItsOwn:
+            return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
         except Exception as e:
             return {"ok": False, "code": "prepare_failed", "error": tr("err.prepareFailed", error=e)}
         # A file found by searching that looks like a default, template or backup copy is never written, unless the
@@ -7243,7 +7475,7 @@ class Plugin:
                                         "gfx_from": _gfx_noted(appid, last, optimal.GOAL_OF_PRESET.get(preset, preset), like, at_fps),
                                         "total": len(changes), "verified": None, "situation": situ, "situ": prefs}}
         try:
-            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops)
+            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops, was)
         except filesafe.Failed as f:
             return why[-1] if f.code == "lapsed" else _failed(f)
         try:
@@ -7340,7 +7572,12 @@ class Plugin:
         path = _expand(spec["file"], appid)
         if not path.exists():
             return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
-        text = _read_raw(path).replace("\r\n", "\n")
+        try:
+            text = _own_text(appid, spec["file"])
+        except _NotItsOwn:
+            return {"ok": False, "code": "outside", "error": tr("err.write.outside")}
+        if text is None:
+            return {"ok": False, "error": tr("err.fileMissing", name=path.name)}
         get = GETTERS[spec["format"]]
         files = []
         for key in spec["keys"]:
