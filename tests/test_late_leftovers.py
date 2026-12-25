@@ -56,9 +56,9 @@ async def queues():
         await asyncio.wait(ts, timeout=20)
 
 
-async def closes(a):
+async def closes(a, p=None):
     try:
-        await m.Plugin()._on_exit(a)
+        await (p or m.Plugin())._on_exit(a)
     except OSError:
         pass  # (whoever watches the games goes on)
     await queues()
@@ -79,8 +79,8 @@ async def loads_again(a):
         P._watch, P._yield_to_newer, m._running_appids = real
 
 
-async def looked_at(a):
-    await m.Plugin().get_game(a)
+async def looked_at(a, p=None):
+    await (p or m.Plugin()).get_game(a)
     await queues()
 
 
@@ -167,7 +167,8 @@ def written_once(way):
         return out
 
     async def all_at_once():
-        await asyncio.gather(closes(a), looked_at(a), looked_at(a), closes(a))
+        p = m.Plugin()  # (the one there is: who writes what waits, one at a time, is told by it)
+        await asyncio.gather(closes(a, p), looked_at(a, p), looked_at(a, p), closes(a, p))
         await loads_again(a)
     m.Plugin._notice, A = tells, m._standing(a)
     m.Plugin.apply_graphics = applies
@@ -194,6 +195,37 @@ def written_once(way):
 def once_theres_room_its_written_once_for_its_own():
     for way in ("A", "BA", "BBA"):
         eq(written_once(way), ([(True, True)], [True, False], ["gfx_applied"], None), way)
+
+
+@test
+def asked_for_by_three_at_once_its_tried_once():
+    """Whoever writes what waits is asked three times, and nobody ends until the others have had their turn: one try, one write, said once."""
+    a, _, written = waiting()
+    p, did, said, apply, notice = m.Plugin(), [], [], m.Plugin.apply_graphics, m.Plugin._notice
+
+    async def tells(self, appid, d):
+        said.append(d.get("kind"))
+
+    async def go():
+        others = asyncio.Event()
+
+        async def applies(self, appid, *x, **k):
+            did.append(1)
+            await asyncio.wait_for(others.wait(), 10)
+            return await apply(self, appid, *x, **k)
+        m.Plugin.apply_graphics = applies
+        first = asyncio.create_task(p._apply_queued(a, GOAL))
+        while not did:
+            await asyncio.sleep(0.01)
+        await asyncio.gather(p._apply_queued(a, GOAL), p._apply_queued(a, GOAL))
+        others.set()
+        await first
+    m.Plugin._notice = tells
+    try:
+        run(asyncio.wait_for(go(), 30))
+    finally:
+        m.Plugin.apply_graphics, m.Plugin._notice = apply, notice
+    eq([len(did), written(), said, len(m._stamps(a))], [1, [True, False], ["gfx_applied"], 1])
 
 
 @test
