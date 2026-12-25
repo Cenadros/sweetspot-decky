@@ -162,6 +162,7 @@ CALLS = {**dict.fromkeys("get_device get_install_info get_research_settings clos
          "set_fps_cap": (A, 60), "set_goal": (A, 60, 2), "set_game_goal": (A, GOAL), "queue_graphics": (A, None), "set_fps_target": (A, None), "apply_graphics": (A, GOAL), "restore_backup": (A, "none"), "capture_preset": (A, "calidad"),
          "forget_detection": (A,), "get_editor": (A, GOAL), "set_override": (A, "calidad", S, "1"), "clear_overrides": (A, "calidad"), "clear_capture": (A, "calidad"), "set_tdp_pending": (A,), "tdp_pending_done": (A, {}), "tdp_pending_tried": (A, {}),
          "save_launch_original": (A, "x"), "set_session_tool": (A, "", ""), "add_fps": (A, 60.0, 55.0, 5), "steam_perf_check": (A, "{}"), "steam_written": (A, "{}"), "live_check": (A, 60), "get_sessions": (A, GOAL, 60),
+         "view_stands": (A,), "order": (A, "", "view_stands", []),
          "look": (A, "", "get_optimal", [GOAL]),
          "research_game": (A, "Made up"), "update_prepare": ("9.9.9",),
          "learn_presets": None, "sample_fps": None, "set_native_tdp": None, "trial_set_limit": None}
