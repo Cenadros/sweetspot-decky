@@ -1096,6 +1096,147 @@ def nor_is_it_kept_nor_written():
 
 
 @test
+def the_copy_is_of_its_own_file():
+    """What Restore goes back to: with the place led elsewhere only as the copy's made, before Optimize or "Learn this game" writes, that copy never holds the other's file. It's refused, or it's a copy of the game's own; and going back leaves
+    each one as it was, byte for byte."""
+    for name, a, leads, own, other in places():
+        was, p = [own.read_bytes(), other.read_bytes()], m.Plugin()
+        for what in ("copy2", "backup"):  # (as it's copied, that's compared next; and all through)
+            where = m.filesafe.IO if what == "copy2" else m.filesafe
+            real, n = getattr(where, what), []
+
+            def copies(*x, real=real, n=n, **k):
+                n.append(1)
+                leads("two")
+                try:
+                    return real(*x, **k)
+                finally:
+                    leads("one")
+            setattr(where, what, staticmethod(copies) if what == "copy2" else copies)
+            try:
+                r = run(p.apply_graphics(a, GOAL))
+            finally:
+                setattr(where, what, staticmethod(real) if what == "copy2" else real)
+            assert n, name
+            kept = [f.read_bytes() for f in (m.BACKUP_DIR / str(a)).rglob("*.bak")]
+            eq([k == was[0] for k in kept], [True] * len(kept), f"{name}, {what}: what the copy holds")
+            # by a link its own is still where it was seen to be, and it's copied from there; with its very folder led elsewhere there's no telling: nothing's written
+            fine = name == "a link"
+            eq([r["ok"], r.get("code"), len(kept), other.read_bytes()], [fine, None if fine else "backup_failed", int(fine), was[1]], f"{name}, {what}: {r}")
+            if fine:
+                eq(run(p.restore_last(a))["ok"], True, name)
+            eq([own.read_bytes(), other.read_bytes()], was, f"{name}, {what}: back")
+            shutil.rmtree(m.BACKUP_DIR / str(a), True)
+        # each of the learning's own steps
+        spec = m._load_discovered(a)
+        path = m._expand(spec["file"], a)
+        for for_good in (False, True, "all through"):
+            with led_as("_learn_backup", leads, for_good):
+                for_good == "all through" and leads("two")
+                try:
+                    m._learn_backup(a, path, spec["file"])
+                except OSError:
+                    pass
+            mark = m.LEARN_DIR / f"{a}.orig.json"
+            assert not mark.exists() or bytes.fromhex(json.loads(mark.read_text())["hex"]) == was[0], f"{name}, {for_good}"
+            eq([m._learn_restore(a), own.read_bytes(), other.read_bytes()], [True, *was], f"{name}, {for_good}")
+        m._learn_backup(a, path, spec["file"])  # (the control)
+        own.write_text("a run's")
+        eq([m._learn_restore(a), own.read_bytes()], [True, was[0]], name)
+
+
+@test
+def an_automatic_way_back_is_to_its_own():
+    """filesafe by itself, on plain files: a path that leads to A as it's checked and as it's written, and to B only as its copy's made (or to nothing at all). It's refused before anything's written, or the copy is A's, by its own name, and
+    undoing it leaves A as it was. And Optimize, whole, undone halfway: the same."""
+    fs, root = m.filesafe, HOME / f"plain{next(IDS)}"
+    for elsewhere in ("B", "nowhere", "A"):
+        d = root / elsewhere
+        put(d / "a/f.ini", "A's\n")
+        put(d / "b/f.ini", "B's\n")
+        link, p = d / "link", d / "link/f.ini"
+
+        def leads(x, d=d, link=link):
+            link.unlink(missing_ok=True)
+            link.symlink_to(d / {"A": "a", "B": "b", "nowhere": "none"}[x], target_is_directory=True)
+        for given in (True, False):  # (told where it is, or not: then it's seen as it's written)
+            leads("A")
+            at, journal = d / f"copy{given}", d / f"journal{given}.json"
+            lands = fs.landings({p: b"new A\n"})
+            leads(elsewhere)
+            fs.backup(at, [p], {"kind": "optimize"}, *([lands] if given else []))
+            leads("A")
+            try:
+                fs.commit({p: b"new A\n"}, at, journal, real=lands, finish=False)
+                wrote = True
+            except fs.Failed as e:
+                eq([e.code, e.rolled_back], ["backup_failed", True], elsewhere)
+                wrote = False
+            eq(wrote, given or elsewhere == "A", f"{elsewhere}, {given}")
+            man = json.loads((at / fs.PENDING).read_text())["files"]
+            eq([e["path"] for e in man], [str(p)], "by its own name")
+            if wrote:
+                j = json.loads(journal.read_text())
+                eq((d / "a/f.ini").read_text(), "new A\n")
+                eq(fs.put_back([p], at, j["written"], j["real"])["restored"], [str(p)])
+            eq([(d / "a/f.ini").read_text(), (d / "b/f.ini").read_text()], ["A's\n", "B's\n"], f"{elsewhere}, {given}")
+    # what's put back goes where it was taken from, though the path leads elsewhere right after that's been looked at
+    leads("A")
+    at, lands = d / "last", fs.landings({p: b"new A\n"})
+    fs.backup(at, [p], {"kind": "optimize"}, lands)
+    fs.commit({p: b"new A\n"}, at, d / "last.json", real=lands, finish=False)
+    j, real = json.loads((d / "last.json").read_text()), fs._elsewhere
+
+    def looked(*x):
+        out = real(*x)
+        leads("B")
+        return out
+    fs._elsewhere = looked
+    try:
+        fs.put_back([p], at, j["written"], j["real"])
+    finally:
+        fs._elsewhere = real
+    eq([(d / "a/f.ini").read_text(), (d / "b/f.ini").read_text()], ["A's\n", "B's\n"], "as it's put back")
+    # Optimize, that writes and then can't be recorded
+    for name, a, lead, own, other in places():
+        was, copy, done = [own.read_bytes(), other.read_bytes()], fs.backup, fs.recorded
+
+        def copies(*x, copy=copy, lead=lead, **k):
+            lead("two")
+            try:
+                return copy(*x, **k)
+            finally:
+                lead("one")
+
+        def fails(*x, **k):
+            raise OSError(28, "No space left on device")
+        fs.backup, fs.recorded = copies, fails
+        try:
+            r = run(m.Plugin().apply_graphics(a, GOAL))
+        finally:
+            fs.backup, fs.recorded = copy, done
+        eq([r["ok"], own.read_bytes(), other.read_bytes(), m._stamps(a), m._journal(a).exists()], [False, *was, [], False], f"{name}: {r}")
+
+
+@test
+def what_its_changed_from_is_what_was_copied():
+    """The file's written by the game between what Optimize works out from it and its copy: it isn't written over by something worked out from what isn't there any more, and nothing's left behind."""
+    a, _, f, _ = two_known()
+    own = HOME / f"Juegos/one{a}/settings.ini"
+    real, now = m._snapshot, INI.replace("High", "Medium") + "Played=yes\n"
+
+    def later(*x, **k):
+        own.write_text(now)
+        return real(*x, **k)
+    m._snapshot = later
+    try:
+        r = run(m.Plugin().apply_graphics(a, GOAL))
+    finally:
+        m._snapshot = real
+    eq([r["ok"], own.read_text(), m._stamps(a), list((m.BACKUP_DIR / str(a)).glob("2*"))], [False, now, [], []], str(r))
+
+
+@test
 def unreals_with_its_file_elsewhere():
     """Its proposals go by the settings that its file has: with the prefix led elsewhere, for a moment they're the same ones, and for good there's none, instead of some with a section that isn't the game's."""
     n = next(IDS)
@@ -1121,6 +1262,13 @@ def unreals_with_its_file_elsewhere():
             eq([offers(), seen], [was, [1]], reader)
         with led_as(reader, leads, True):
             eq([v for v in offers().values() if v], [], f"{reader}, for good")
+    # only who tells whether it's Unreal's can't read it: it isn't taken for a game of any other engine
+    real = m._own_text
+    m._own_text = lambda *x, **k: (_ for _ in ()).throw(m._NotItsOwn("made up")) if sys._getframe(1).f_code.co_name == "_truly_unreal" else real(*x, **k)
+    try:
+        eq([v for v in offers().values() if v], [], "whose engine isn't known")
+    finally:
+        m._own_text = real
     eq(offers(), was)
 
 

@@ -1331,7 +1331,7 @@ def _fits_adapter(appid: int, p: dict) -> bool:
     if not path.is_file() or not discovery.in_scope(path, prefix, None) or _left_by_another(appid, path):
         return False
     try:
-        text = discovery.read_text(path)
+        text = _own_text(appid, spec["file"])
         now = {k: GETTERS[spec["format"]](text, k) for k in {f["key"] for pr in p["presets"].values()
                                                            for f in pr.get("files") or []}}
     except Exception:  # noqa: BLE001  (not the profile's format)
@@ -1940,6 +1940,8 @@ def _truly_unreal(appid: int, spec: dict | None, data: dict, own: bool) -> dict 
     try:
         text = _own_text(appid, spec["file"], raw=True)
         inside = engines.unreal_inside(text) if text is not None else said
+    except _NotItsOwn:
+        return {**spec, "keys": []}  # it can't be told now, nor which settings it has: nothing's proposed for it, as Unreal's or any other
     except (OSError, ValueError):
         inside = False
     if there and inside:
@@ -3395,15 +3397,18 @@ def _gfx_gave_up(appid: int, profile: dict | None) -> bool:
         discovery.settings_like(p) for p in _hints(appid)["files"])
 
 
-def _learn_backup(appid: int, path: Path):
+def _learn_backup(appid: int, path: Path, token: str | None = None):
+    """The player's file as it was before the first run. token: as the file is said (_own_text): only the game's very own is taken."""
     LEARN_DIR.mkdir(parents=True, exist_ok=True)
     mark = LEARN_DIR / f"{appid}.orig.json"
     if mark.exists() and json.loads(mark.read_text()).get("path") != str(path):
         raise OSError("another file's original is still waiting to be put back")
     if not mark.exists():  # never overwrite the user's original with a learning run's file
-        raw = path.read_bytes()
-        st = path.stat()
-        _write_atomic(mark, json.dumps({"path": str(path), "where": _whereabouts(appid, path), "hex": raw.hex(), "mtime": st.st_mtime,
+        text = _own_text(appid, token, raw=True) if token else None
+        raw, st, where = text.encode("utf-8", "surrogateescape") if text is not None else path.read_bytes(), path.stat(), _whereabouts(appid, path)
+        if token and (text is None or st.st_size != len(raw) or not _target_ok(appid, path, where)):
+            raise OSError("the game's own file can't be read now")
+        _write_atomic(mark, json.dumps({"path": str(path), "where": where, "hex": raw.hex(), "mtime": st.st_mtime,
                                         "mode": st.st_mode & 0o7777, "at": time.time()}))
 
 
@@ -3592,8 +3597,8 @@ def _manifest(appid: int, stamp: str, provisional: bool = False) -> dict:
         return {}
 
 
-def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
-    """Copy the game's settings files before SweetSpot changes them. kind: "optimize" or "restore"."""
+def _snapshot(appid: int, paths, kind: str, preset: str | None = None, lands: dict | None = None, was: dict | None = None) -> str:
+    """Copy the game's settings files before SweetSpot changes them. kind: "optimize" or "restore". lands, was: as filesafe.backup."""
     stamp = max([time.strftime("%Y%m%d-%H%M%S"), *(x[:15] for x in _stamps(appid))])  # never sorts before an older copy
     root = BACKUP_DIR / str(appid)
     taken = [int(p.name[16:]) for p in root.glob(stamp + "-*") if p.name[16:].isdigit()] if root.exists() else []
@@ -3602,12 +3607,14 @@ def _snapshot(appid: int, paths, kind: str, preset: str | None = None) -> str:
     for p in paths:
         new = paths[p] if isinstance(paths, dict) else None
         wrote = hashlib.sha256(new).hexdigest() if isinstance(new, (bytes, bytearray)) else _sha(new) if new else None
-        w = _whereabouts(appid, p) or {}
+        w, at = _whereabouts(appid, p) or {}, Path((lands or {}).get(Path(p)) or Path(p).resolve())
         if w:
-            w["marks"] = installs.marks(w["real"], Path(p).resolve().parent)
-        where[str(p)] = {**w, "sha": [x for x in (wrote, _sha(p)) if x]}
+            if Path(w["real"]) / w["rel"] != at.resolve():
+                raise filesafe.Failed("outside", "a path leads elsewhere since it was checked")
+            w["marks"] = installs.marks(w["real"], at.parent)
+        where[str(p)] = {**w, "sha": [x for x in (wrote, _sha(at)) if x]}
     filesafe.backup(root / stamp, list(paths), {"preset": preset, "kind": kind, "where": where,
-                                             "owner": _who(appid)})  # Failed: nothing left
+                                             "owner": _who(appid)}, lands, was)  # Failed: nothing left
     return stamp
 
 
@@ -3732,13 +3739,14 @@ def _records(appid: int) -> dict:
 
 
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
-            record=None, where: dict | None = None, lapsed=None) -> str:
+            record=None, where: dict | None = None, lapsed=None, was: dict | None = None) -> str:
     """One operation on the game's files, all or nothing: a copy of them (or with copy, an existing one that already
     holds them), the write, its records (record() → {path: new content (a dict) or None to remove}, journaled before
     they're written), then the copy confirmed and the journal gone.
     lapsed(quick): what was accepted no longer stands (raises Failed "lapsed", nothing written). Asked once the copy is
     made and, quick (the player's choices only: no other lock taken), with the records' lock held until the files are
     written: a choice changes either before, and it's seen, or once they're written.
+    was: what each file held as what's to be written was worked out (filesafe.backup).
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
@@ -3751,7 +3759,7 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     filesafe.preflight(targets)
     before = _records(appid)
     own = copy is None
-    stamp = _snapshot(appid, targets, kind, preset) if own else copy
+    stamp = _snapshot(appid, targets, kind, preset, lands, was) if own else copy
     bdir = BACKUP_DIR / str(appid) / stamp
     journal = _journal(appid)
     if not ours():  # the copy took a while, and the shortcut became another game's
@@ -6040,7 +6048,7 @@ class Plugin:
                 raise OSError("the shortcut stands for another game now")
         try:
             same_game()
-            await asyncio.to_thread(_learn_backup, appid, path)
+            await asyncio.to_thread(_learn_backup, appid, path, spec["file"])
             before = await asyncio.to_thread(_read_values, appid, spec)
             for i, step in enumerate(lr["steps"]):
                 lr["step"] = i
@@ -7379,7 +7387,7 @@ class Plugin:
         if await asyncio.to_thread(filesafe.one_file, by_file):
             # each path's contents would be worked out from the same text, apart: one would undo the other
             return {"ok": False, "code": "same_file", "rolled_back": True, "error": tr("err.write.same_file")}
-        new_contents = {}
+        new_contents, was = {}, {}
         try:
             for path, cs in by_file.items():
                 if not path.exists() and not all(c.get("create") for c in cs):
@@ -7388,7 +7396,9 @@ class Plugin:
                 if raw is None:
                     if path.exists() or not all(c.get("create") for c in cs):  # gone for a moment: it isn't a new one to be made
                         return {"ok": False, "code": "file_missing", "rolled_back": True, "error": tr("err.fileMissingOpenOnce", name=path.name)}
-                    raw = ""
+                    was[path], raw = None, ""
+                else:
+                    was[path] = raw.encode("utf-8", "surrogateescape")
                 # Keep the original line endings (Windows games use CRLF)
                 nl = "\r\n" if "\r\n" in raw else "\n"
                 text = raw.replace("\r\n", "\n")
@@ -7445,7 +7455,7 @@ class Plugin:
                                         "gfx_from": _gfx_noted(appid, last, optimal.GOAL_OF_PRESET.get(preset, preset), like, at_fps),
                                         "total": len(changes), "verified": None, "situation": situ, "situ": prefs}}
         try:
-            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops)
+            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops, was)
         except filesafe.Failed as f:
             return why[-1] if f.code == "lapsed" else _failed(f)
         try:
