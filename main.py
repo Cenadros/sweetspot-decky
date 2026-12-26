@@ -4175,9 +4175,13 @@ def _load_tune() -> dict:
     """What sessions taught, per game and goal: {appid: {goal: {gfx: {key: value}, watts, votes, new, note,
     settled}}} (docs/USER_JOURNEY.md, "Learning from sessions")."""
     try:
-        d = json.loads(TUNE_FILE.read_text())
+        return _tune_as_now(json.loads(TUNE_FILE.read_text()))
     except (OSError, ValueError):
-        return {}
+        return {}  # (only to be read by: what's to be written again goes by _to_change, that tells one that can't be read from none)
+
+
+def _tune_as_now(d) -> dict:
+    """What tune.json has, with the names there are now"""
     d = {a: g for a, g in d.items() if isinstance(g, dict)} if isinstance(d, dict) else {}
     for game in d.values():  # before Dec 17 learning was kept per goal: the goal at its old FPS stop
         for k in [k for k in game if "@" not in k]:
@@ -4188,13 +4192,16 @@ def _load_tune() -> dict:
 
 
 TUNE_WAIT = 10  # seconds what's learned waits for its turn with another process: a write takes a few thousandths
+TUNE_AGAIN = 60  # seconds after giving up in which nobody waits again: a close asks up to three times
+_TUNE_GAVE_UP = [None]
 
 
 @contextlib.contextmanager
 def _tune_turn():
     """The turn of whoever changes hands or saves the power log (_power_log_turn), among processes and threads: tune.json is written whole, and an entry goes with its game.
-    Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or OSError."""
-    until = time.monotonic() + TUNE_WAIT
+    Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or if it can't be asked for."""
+    now, gave_up = time.monotonic(), _TUNE_GAVE_UP[0]
+    until = now + (0 if gave_up is not None and now - gave_up < TUNE_AGAIN else TUNE_WAIT)
     while True:
         with contextlib.ExitStack() as held:
             held.enter_context(_POWER_LOG_LOCK)
@@ -4202,8 +4209,12 @@ def _tune_turn():
                 held.enter_context(_power_log_turn(0))
             except filesafe.Failed:
                 if time.monotonic() >= until:
+                    _TUNE_GAVE_UP[0] = _TUNE_GAVE_UP[0] if until <= now else time.monotonic()
                     raise
+            except OSError as e:
+                raise filesafe.Failed("busy", f"its turn can't be asked for: {e}") from e
             else:
+                _TUNE_GAVE_UP[0] = None
                 yield
                 return
         time.sleep(0.05)
@@ -4230,11 +4241,10 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
             return None
         try:
-            _to_change(TUNE_FILE)
+            d = _tune_as_now(_to_change(TUNE_FILE))  # (read once: a second look that failed would be an empty one, and it'd be written over the rest)
         except OSError as e:
             decky.logger.error(f"Learning {appid}: {e}")
             return None
-        d = _load_tune()
         goal = optimal.GOAL_OF_PRESET.get(goal, goal)
         exact = int(fps or _game_fps(appid, goal))
         game = d.setdefault(str(appid), {})
@@ -7026,6 +7036,8 @@ class Plugin:
             return False  # it was worked out from another game's data: nothing's kept, and the panel looks again
         keep = {k: state.get(k) for k in ("state", "goal", "fps", "auto", "todo", "known", "total")}
         owner = _standing(appid)
+        turns = self.__dict__.setdefault("_panel_turns", {})
+        turn = turns[int(appid)] = turns.get(int(appid), 0) + 1
         gt = _tune_get(appid, keep["goal"])
         if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
                 _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
@@ -7034,6 +7046,8 @@ class Plugin:
             await asyncio.to_thread(_update_tune, appid, keep["goal"], lambda gt: gt.pop("new", None), owner=owner)
             if owner != _standing(appid):
                 return False  # another game's by now
+            if turns[int(appid)] != turn:
+                return True  # it waited, and the panel has said something else since: that stands
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -9272,7 +9286,7 @@ class Plugin:
             return
         change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"), where, owner=owner)
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
-        if change:
+        if change and owner == _standing(appid):  # (else it's told of the game the data are of now, that learned nothing)
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
 
     @staticmethod

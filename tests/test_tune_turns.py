@@ -178,7 +178,8 @@ def one_that_never_ends():
             return await real(p, a, *x, **k)
         finally:
             tick.cancel()
-    m.TUNE_WAIT, m.Plugin._on_exit = 1.5, closes
+    stuck_for(1.5)
+    m.Plugin._on_exit = closes
     try:
         with Out() as o:
             start = time.monotonic()
@@ -193,6 +194,132 @@ def one_that_never_ends():
     eq(watts(g), [16])
     go(t.a, SPARE)
     assert any(e.get("votes") or e.get("watts") for e in t.file().values()), "and it goes on learning"
+
+
+def stuck_for(seconds):
+    """Asking for the turn waits that long at most, as from the start"""
+    m._TUNE_GAVE_UP[0] = None
+    m.TUNE_WAIT = seconds
+
+
+@test
+def the_second_look_fails():
+    """tune.json is read right, and it can't be a second time: that isn't an empty one, and what's learned of the other games isn't lost. With the names an earlier version gave, too"""
+    for old in (False, True):
+        a, b = game(), game()
+        assert learns(a, 25)
+        if old:  # (kept by the priority alone, before)
+            d = json.loads(m.TUNE_FILE.read_text())
+            d[str(a)] = {GOAL: {"watts": 25}}
+            m.TUNE_FILE.write_text(json.dumps(d))
+        for nth in range(1, 6):
+            real, n = Path.read_text, [0]
+
+            def read_text(path, *x, **k):
+                if path == m.TUNE_FILE:
+                    n[0] += 1
+                    if n[0] == nth:
+                        raise OSError(5, "Input/output error")
+                return real(path, *x, **k)
+            Path.read_text = read_text
+            try:
+                out = learns(b, 10 + nth)
+            finally:
+                Path.read_text = real
+            eq([watts(a), out], [[25], None if nth == 1 else True], (old, nth))
+            eq(watts(b), [10 + nth] if out else [], (old, nth))
+        keys = list(json.loads(m.TUNE_FILE.read_text())[str(a)])
+        assert keys and all("@" in k for k in keys), keys
+
+
+@test
+def it_isnt_waited_for_at_each_step():
+    """A process that never lets go: it's waited for once, and not again for a while; and once it does, it's written at the first go"""
+    a, b, wait = game(), game(), m.TUNE_WAIT
+    other = Learning(a, 16)
+    try:
+        stuck_for(0.5)
+        took = []
+        for _ in range(3):
+            t = time.monotonic()
+            eq(learns(b, 20), None)
+            took.append(time.monotonic() - t)
+        assert took[0] >= 0.5 and max(took[1:]) < 0.4, took
+    finally:
+        eq(other.ends(), [["wrote", True]])
+        m.TUNE_WAIT = wait
+    eq([learns(b, 21), m._TUNE_GAVE_UP[0], watts(a), watts(b)], [True, None, [16], [21]])
+
+
+@test
+def its_turn_cant_be_asked_for():
+    """The folder can't be locked: nothing's learned, and nobody gets an error"""
+    a, real = game(), m._power_log_turn
+
+    def cant(wait):
+        raise OSError(37, "No locks available")
+    m._power_log_turn = cant
+    try:
+        eq(learns(a, 16), None)
+    finally:
+        m._power_log_turn = real
+    eq([learns(a, 16), watts(a)], [True, [16]])
+
+
+@test
+def the_panels_last_word_stands():
+    """It says it's optimized, and that waits for its turn; meanwhile it says it isn't: that's what's kept"""
+    a, real, inside, on = game(), m._update_tune, threading.Event(), threading.Event()
+    assert learns(a, 16)
+    d = json.loads(m.TUNE_FILE.read_text())
+    next(iter(d[str(a)].values()))["new"] = ["watts"]
+    m.TUNE_FILE.write_text(json.dumps(d))
+    were = m._optimized_preset, m._steam_or_saved
+    m._optimized_preset, m._steam_or_saved = lambda *x: (GOAL, None), lambda *x: 16
+
+    def waits(*x, **k):
+        inside.set()
+        on.wait(20)
+        return real(*x, **k)
+    m._update_tune = waits
+
+    async def says():
+        p = m.Plugin()
+        first = asyncio.create_task(p.set_panel_state(a, {"state": "optimized", "goal": GOAL}))
+        assert await asyncio.to_thread(inside.wait, 20)
+        second = await p.set_panel_state(a, {"state": "incomplete", "goal": GOAL})
+        on.set()
+        return second, await first
+    try:
+        eq(asyncio.run(says()), (True, True))
+    finally:
+        m._update_tune = real
+        m._optimized_preset, m._steam_or_saved = were
+    eq([m._get_last(a)["panel"]["state"], next(iter(m._load_tune()[str(a)].values())).get("new")], ["incomplete", None])
+
+
+@test
+def told_of_the_game_that_learned_it():
+    """It's written, and the shortcut is B's before anybody's told: B learned nothing, and isn't said to"""
+    t = H.Two()
+    go(t.a, SPARE)
+    real = m._update_tune
+
+    def then_b(a, *x, **k):
+        out = real(a, *x, **k)
+        if isinstance(out, dict):
+            t.opens("B")
+            Backend(lambda says: H.B.run(m.Plugin().get_game(a))).end()
+        return out
+    m._update_tune = then_b
+    try:
+        with Out() as o:
+            go(t.a, SPARE)
+    finally:
+        m._update_tune = real
+    eq([[x for x in o.events if "improve" in str(x)], watts(t.a)], [[], []])
+    t.to("A")
+    assert watts(t.a) and watts(t.a)[0], "it's of A"
 
 
 @test
