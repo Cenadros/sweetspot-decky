@@ -36,6 +36,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   changes it.
 - After updating, a settings file an earlier version picked from a backup or template folder is checked again and
   set aside, so SweetSpot writes your game's real file and leaves the copy alone.
+- What each game was measured to draw is no longer lost for all of them if SweetSpot or the console stops, or there's no space, right as it's saved.
 - Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
   isn't available and what unlocks it. A game is no longer called "Optimized" just because nothing was left to do:
   until its performance is checked it says "Applied · not checked", and a new game says "Not optimized yet".
@@ -179,6 +180,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   aprende ya no lo cambia.
 - Tras actualizar, si una versión anterior eligió un archivo de una carpeta de copias o plantillas, se revisa otra vez
   y se aparta: SweetSpot escribe el archivo real de tu juego y deja la copia intacta.
+- El consumo medido de tus juegos ya no se pierde para todos si SweetSpot o la consola se detienen, o falta espacio, justo al guardarlo.
 - Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),
   por qué algo no está disponible y qué lo desbloquea. Un juego ya no sale «Optimizado» solo porque no quede nada
   pendiente: hasta comprobar su rendimiento dice «Aplicado · sin comprobar», y un juego nuevo dice «Sin optimizar».

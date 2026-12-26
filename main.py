@@ -3133,6 +3133,20 @@ def _write_atomic(path: Path, text: str):
     os.replace(tmp, path)
 
 
+def _save_power_log(log: dict):
+    """The file is another one or none: whoever reads it meanwhile (another process of the plugin, a shortcut's change of hands) finds it whole, and a save that's
+    cut short leaves it as it was. Its temporary file is this process's own: _write_atomic's and custody's have one name, whoever writes. It doesn't join what
+    two processes measure: the last one to save is who's kept."""
+    tmp = POWER_LOG.with_name(f"{POWER_LOG.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(log))
+        os.replace(tmp, POWER_LOG)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def _gkey(c: dict) -> str:
     """A written setting's identity: file and key (two files may share a key name)."""
     return f"{c['file']}::{c['key']}"
@@ -8017,7 +8031,7 @@ class Plugin:
         self._power_dirty = getattr(self, "_power_dirty", 0) + 1
         if self._power_dirty >= 12:  # save every minute
             self._power_dirty = 0
-            POWER_LOG.write_text(json.dumps(log))
+            _save_power_log(log)
 
     async def set_session_tool(self, appid: int, tool: str, launch: str) -> bool:
         ses = getattr(self, "_sessions", {}).get(int(appid))
@@ -9678,7 +9692,7 @@ class Plugin:
             await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
         if getattr(self, "_power_dirty", 0):
             self._power_dirty = 0
-            POWER_LOG.write_text(json.dumps(self._power_log))
+            _save_power_log(self._power_log)
         try:
             crash = self._check_crash(appid)
             if crash:
