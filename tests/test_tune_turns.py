@@ -397,20 +397,20 @@ def its_own_isnt_understood():
         had, before = m.TUNE_FILE.read_bytes(), set_aside()
         eq([m._update_tune(a, GOAL, lambda g: None, owner=m._standing(a)), m.TUNE_FILE.read_bytes(), set_aside()], [None, had, before], "nothing learned, nothing touched")
         real = m._write_atomic
-
-        def no(p, text):
-            if ".damaged-" in p.name:
-                raise OSError(28, "No space left on device")
-            return real(p, text)
-        m._write_atomic = no
-        try:
-            learns(a, 16)
-            raise AssertionError("it was hushed")
-        except OSError:
-            pass
-        finally:
-            m._write_atomic = real
-        eq([m.TUNE_FILE.read_bytes(), set_aside()], [had, before])
+        for full in (lambda p: ".damaged-" in p.name, lambda p: p == m.TUNE_FILE, lambda p: p == m.TUNE_FILE):  # (the copy, or what comes after it: then it isn't left there, once each try)
+            def no(p, text):
+                if full(p):
+                    raise OSError(28, "No space left on device")
+                return real(p, text)
+            m._write_atomic = no
+            try:
+                learns(a, 16)
+                raise AssertionError("it was hushed")
+            except OSError:
+                pass
+            finally:
+                m._write_atomic = real
+            eq([m.TUNE_FILE.read_bytes(), set_aside()], [had, before])
         eq([learns(a, 16), watts(a), watts(b)], [True, [16], [25]])
         kept = [x for x in set_aside() if x not in before]
         eq([json.loads((m.TUNE_FILE.parent / x).read_text()) for x in kept], [json.loads(had)])

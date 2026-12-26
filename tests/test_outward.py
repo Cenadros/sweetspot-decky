@@ -376,7 +376,7 @@ def nobody_else_hands_it_out():
         for c in ast.iter_child_nodes(n):
             walk(c, at)
     walk(tree, None)
-    eq(set(who), {"_load_tune", "_update_tune", "_tune_get", "_stores",  # they keep it
+    eq(set(who), {"_load_tune", "_update_tune_in_turn", "_tune_get", "_stores",  # they keep it
                   "_optimal_table", "_apply_tune", "_start_lighter", "_panel_now", "_used_before", "_power_part", "_eval_here",  # they take some of its values
                   "game_state", "set_panel_state", "_learn_context", "_reconsider", "_learn_from",  # they look at it, and answer something else
                   "_read_game"})  # (what get_game tells)

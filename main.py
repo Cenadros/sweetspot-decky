@@ -4370,12 +4370,19 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             gt.pop("inherited", None)
             gt.pop("estimated", None)
         gt["at"] = int(time.time())
+        to = None
         if str(appid) in unknown or not isinstance(game.get(key, {}), dict):  # it's to be written over: the file as it was is kept first
             to = _aside_name(TUNE_FILE)
             _write_atomic(to, whole)
             decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
         game[key] = gt
-        _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
+        try:
+            _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
+        except OSError:
+            if to:  # it wasn't written over: the same again isn't kept at each try
+                with contextlib.suppress(OSError):
+                    to.unlink()
+            raise
         return out
 
 
