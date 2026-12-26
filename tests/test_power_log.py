@@ -486,6 +486,53 @@ def nobody_can_tell_if_its_there():
 
 
 @test
+def a_folder_that_cant_be_read_as_it_changes():
+    """Of the first game's copies and edits, or of the second's in its box: whichever fails once, the change is left for later. Nothing of the first's is left under the second's name, nor is the second's left in its box"""
+    seen = 0
+    for nth in range(1, 40):
+        a, opens = two_measured()
+        copy = m.BACKUP_DIR / str(a) / "20310101-000000-00"
+        edits = lambda: json.loads(f.read_text()) if (f := m.OVERRIDES_DIR / f"{a}.json").exists() else None  # noqa: E731
+        for i in (1, 0):
+            opens(i), look(a)
+            m.OVERRIDES_DIR.mkdir(parents=True, exist_ok=True)
+            (m.OVERRIDES_DIR / f"{a}.json").write_text(json.dumps({"calidad": {"whose": i}}))
+        copy.mkdir(parents=True)
+        (copy / "manifest.json").write_text("{}")
+        real_stat, real_scan, n = os.stat, os.scandir, [0]
+
+        def fails(path):
+            if isinstance(path, (str, os.PathLike)) and (str(m.OTHER_PROGRAMS) in str(path) or str(path) in (str(m.BACKUP_DIR / str(a)), str(m.OVERRIDES_DIR))):
+                n[0] += 1
+                return n[0] == nth
+            return False
+
+        def stat(path, *x, **k):
+            if fails(path):
+                raise OSError(5, "Input/output error")
+            return real_stat(path, *x, **k)
+
+        def scan(path="."):
+            if fails(path):
+                raise OSError(5, "Input/output error")
+            return real_scan(path)
+        opens(1)
+        os.stat, os.scandir = stat, scan
+        try:
+            run(m.Plugin().get_game(a))
+        finally:
+            os.stat, os.scandir = real_stat, real_scan
+        seen += n[0] >= nth
+        look(a)
+        eq((copy.exists(), edits()), (False, {"calidad": {"whose": 1}}), (nth, "the second one's"))
+        opens(0), look(a)
+        eq((copy.exists(), edits()), (True, {"calidad": {"whose": 0}}), (nth, "the first one's"))
+        if n[0] < nth:
+            break
+    assert seen > 5, seen
+
+
+@test
 def damaged_for_good_while_one_is_unread():
     """The second game's figure is still to be read, and the file is damaged since: a while later it's set aside, and what was measured of the rest is saved"""
     a, opens = two_measured()

@@ -44,6 +44,15 @@ def _there(path: Path) -> bool:
         return False
 
 
+def _in(folder: Path, start: str = "") -> list:
+    """What a folder has, by name (that begins so); nothing, only if it isn't there: exists() and glob() take any error for that, and what's left behind would be the next game's. Raises when it can't be read."""
+    try:
+        with os.scandir(folder) as found:
+            return sorted(folder / x.name for x in found if x.name.startswith(start))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
 def _load(path: Path) -> dict:
     """A shared file's contents, to be written again; damaged, it's kept whole aside first. Raises when it can't be read now: only one that isn't there is an empty one."""
     try:
@@ -74,10 +83,10 @@ def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     for f in shared:
         _load(f)  # nothing is moved if one can't be read
     for name, d in dirs.items():
-        for f in sorted(d.glob(f"{int(appid)}.*")) if d.exists() else []:
+        for f in _in(d, f"{int(appid)}."):
             if f.is_file():
                 _move(f, box / ("later/" if _there(box / name / f.name) else "") / name / f.name)
-    for f in sorted(copies.iterdir()) if copies.exists() else []:
+    for f in _in(copies):
         if f.name not in STAYS:
             _move(f, box / "copies" / f.name)
     for f in shared:
@@ -99,11 +108,11 @@ def bring_back(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     """The reverse. What the box has is this game's: anything written in its place while the change was half done is
     kept apart (later/). A damaged file in the box is left there."""
     for name, d in dirs.items():
-        for f in sorted((box / name).glob("*")) if (box / name).exists() else []:
+        for f in _in(box / name):
             if _there(d / f.name):
                 _move(d / f.name, box / "later" / name / f.name)
             _move(f, d / f.name)
-    for f in sorted((box / "copies").iterdir()) if (box / "copies").exists() else []:
+    for f in _in(box / "copies"):
         if not _there(copies / f.name):
             _move(f, copies / f.name)
     for f in shared:
