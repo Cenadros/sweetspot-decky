@@ -378,7 +378,7 @@ def nobody_else_hands_it_out():
     walk(tree, None)
     eq(set(who), {"_load_tune", "_update_tune_in_turn", "_tune_get", "_stores",  # they keep it
                   "_optimal_table", "_apply_tune", "_start_lighter", "_panel_now", "_used_before", "_power_part", "_eval_here",  # they take some of its values
-                  "game_state", "set_panel_state", "_learn_context", "_reconsider", "_learn_from",  # they look at it, and answer something else
+                  "_offered", "_learn_context", "_reconsider", "_learn_from",  # (_offered: for game_state and set_panel_state) they look at it, and answer something else
                   "_read_game"})  # (what get_game tells)
     src = (ROOT / "main.py").read_text()
     eq([len(re.findall(r'"tune": \{g: outward\.tune\(_tune_get\(', src)), len(re.findall(r"outward\.", src))], [1, 1], "at the one way out, and nowhere on the way in")

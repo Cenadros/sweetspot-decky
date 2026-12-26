@@ -4877,6 +4877,39 @@ def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: boo
     return _with_estimate(d, d.get(_tune_key(goal, exact, ctx)), goal, exact, ctx)
 
 
+def _offered(appid: int, goal: str) -> dict:
+    """What's recommended for a goal, and where: {"goal", "fps", "ctx", "gt"}. To be read before looking at whether it's in place, by the same look (_one_look), and handed to _confirm_new."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    fps, ctx = _game_fps(appid, goal), _tune_ctx(appid, goal)
+    return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
+
+
+def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False) -> bool | None:
+    """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
+    or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
+    played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. It may wait: not on the event loop."""
+    goal, fps, ctx = seen["goal"], seen["fps"], seen["ctx"]
+
+    def what(gt, but=()):  # (by what it says, without the notes there may be in it: seen has none)
+        said = noted.plain({"": gt})[""]
+        return json.dumps({k: said[k] for k in LEARNED if k in said and k not in but}, sort_keys=True)
+
+    def fn(gt):
+        if not played and (_game_fps(appid, goal) != fps or _tune_ctx(appid, goal) != ctx):
+            return False
+        but = () if gt.get("new") else ("new", "unspent")  # (noted already, by the panel or by a session: the rest says whether it's this one)
+        if what(gt, but) != what(seen["gt"], but):
+            return False
+        gt.pop("new", None)
+        if played:
+            gt.pop("unspent", None)
+        return True
+    out = _update_tune(appid, goal, fn, fps, ctx, owner=owner)
+    if out is False:
+        decky.logger.info(f"Learning {appid} ({goal}): what was seen in place isn't what's on offer here now: that one goes on being new")
+    return out
+
+
 def _tdp_step() -> int:
     """One step of the power limit: 1 W on handhelds that top out at 15 W (Steam Deck), 2 W on the bigger ones."""
     return 1 if device.detect()["tdp_range"][1] <= 15 else 2
@@ -6567,15 +6600,17 @@ class Plugin:
         if kp.get("backend") == "panel" and kp.get("current") is not None:
             # Panel de Control's limit (and Auto-TDP) as the panel sees it while the game runs
             self._note_ctx(appid, panel=[kp.get("current"), kp.get("auto")])
-        ev = await looked()
+        with _one_look():  # what's on offer first, and whether it's in place after, by the same look
+            seen = _offered(appid, _game_goal(appid))
+            ev = await looked()
         if owner != _standing(appid):  # it was another game's when that was looked at: it says nothing of this one
             return await looked()
         goal = (ev or {}).get("goal")
-        gt = _tune_get(appid, goal) if goal in PRESETS else {}
+        gt = seen["gt"] if goal in PRESETS and optimal.GOAL_OF_PRESET.get(goal, goal) == seen["goal"] else {}
         if ev and gt.get("new") and ev["config"].get("graphics", {}).get("matches") and \
                 (not gt.get("watts") or ev["config"].get("power", {}).get("matches")):
             # the improvement was applied: the file and the power limit hold the learned values
-            await asyncio.to_thread(_update_tune, appid, goal, lambda gt: gt.pop("new", None), owner=owner)
+            await asyncio.to_thread(_confirm_new, appid, seen, owner)
             ev = await looked()
         return ev
 
@@ -7150,16 +7185,21 @@ class Plugin:
         owner = _standing(appid)
         turns = self.__dict__.setdefault("_panel_turns", {})
         turn = turns[int(appid)] = turns.get(int(appid), 0) + 1
-        gt = _tune_get(appid, keep["goal"])
-        if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
-                _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
-                (not gt.get("watts") or _steam_or_saved(appid, self._power_backend()) == gt["watts"]):
+        applied = False
+        if keep["state"] == "optimized" and keep["goal"] in PRESETS:
+            with _one_look():  # (one for all of it, and another once it has waited)
+                seen = _offered(appid, keep["goal"])
+                applied = seen["gt"].get("new") and _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
+                    (not seen["gt"].get("watts") or _steam_or_saved(appid, self._power_backend()) == seen["gt"]["watts"])
+        if applied:
             # the improvement was applied: the file and the power limit hold the learned values
-            await asyncio.to_thread(_update_tune, appid, keep["goal"], lambda gt: gt.pop("new", None), owner=owner)
+            same = await asyncio.to_thread(_confirm_new, appid, seen, owner)
             if owner != _standing(appid):
                 return False  # another game's by now
             if turns[int(appid)] != turn:
                 return True  # it waited, and the panel has said something else since: that stands
+            if same is False:
+                return False  # it was said of an offer, or of a place, that's another one by now: the panel looks again
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -9270,10 +9310,11 @@ class Plugin:
         where = evidence.context(rec)
         if where is None:
             return  # docked, unplugged or another resolution half way, or not known: it's nobody's lesson
-        if _tune_get(appid, goal, rec.get("target"), where).get("new"):
+        gt = _tune_get(appid, goal, rec.get("target"), where)
+        if gt.get("new"):
             # played with the improvement in place, and the session is evidence: it's no longer new
-            await asyncio.to_thread(_update_tune, appid, goal, lambda g: (g.pop("unspent", None), g.pop("new", None)),
-                                    rec.get("target"), where, owner=owner)
+            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True) is False:
+                return  # another one's on offer by now: it wasn't played with that
         dev = device.detect()
         lo, hi = dev["tdp_range"]
         if not dev["known"]:  # the model's range is made up: the system's own word, or no step in the watts

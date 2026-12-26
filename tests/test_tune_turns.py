@@ -305,6 +305,148 @@ def the_panels_last_word_stands():
     eq([m._get_last(a)["panel"]["state"], next(iter(m._load_tune()[str(a)].values())).get("new")], ["incomplete", None])
 
 
+class Offered:
+    """A game with 16 W on offer, that are in place, and whoever's to note it's no longer new waiting for its turn"""
+
+    def __init__(self):
+        self.a = game()
+        assert self.offers(16)
+        self.real = {n: getattr(m, n) for n in ("_update_tune", "_optimized_preset", "_steam_or_saved", "_game_eval", "_here", "_game_fps", "_tune_ctx")}
+        self.inside, self.on = threading.Event(), threading.Event()
+
+    def offers(self, w, **more):
+        return m._update_tune(self.a, GOAL, lambda g: g.update(watts=w, new=["watts"], **more) or True, owner=m._standing(self.a))
+
+    def entry(self) -> dict:
+        return next(iter(json.loads(m.TUNE_FILE.read_text())[str(self.a)].values()))
+
+    def says(self, who, meanwhile=lambda: None, before=lambda: None):
+        """What it answers. before: as the game's looked at. meanwhile: once it's seen that they're in place, and before its turn"""
+        def waits(*x, **k):
+            self.inside.set()
+            assert self.on.wait(20)
+            return self.real["_update_tune"](*x, **k)
+
+        def evaluated(*x, **k):
+            before()
+            ev = self.real["_game_eval"](*x, **k)
+            return {**ev, "goal": GOAL, "config": {**ev["config"], "graphics": {"matches": True}, "power": {"matches": True}}}
+
+        def limit(*x):
+            before()
+            return 16
+        m._optimized_preset, m._steam_or_saved, m._game_eval, m._update_tune = lambda *x: (GOAL, None), limit, evaluated, waits
+
+        async def asks():
+            p = m.Plugin()
+            it = asyncio.create_task(p.set_panel_state(self.a, {"state": "optimized", "goal": GOAL}) if who == "panel" else p.game_state(self.a, {}))
+            while not it.done() and not self.inside.is_set():
+                await asyncio.sleep(0.01)
+            m._update_tune = self.real["_update_tune"]
+            meanwhile()
+            self.on.set()
+            return await it
+        try:
+            return asyncio.run(asks())
+        finally:
+            for n, f in self.real.items():
+                setattr(m, n, f)
+
+
+WHO = ("panel", "seen")
+
+
+@test
+def whats_in_place_isnt_new():
+    """Nothing changes as it waits: it's noted, by either. And again by the other one, that had seen it too: it's the same one, and nobody's told to look again"""
+    for who in WHO:
+        o = Offered()
+        out = o.says(who)
+        eq([o.entry().get("new"), o.entry()["watts"], out if who == "panel" else bool(out)], [None, 16, True], who)
+        eq((m._get_last(o.a).get("panel") or {}).get("state"), "optimized" if who == "panel" else None)
+        o = Offered()
+        out = o.says(who, lambda: m._update_tune(o.a, GOAL, lambda g: g.pop("new"), owner=m._standing(o.a)))
+        eq([o.entry().get("new"), out if who == "panel" else bool(out)], [None, True], (who, "twice"))
+
+
+@test
+def another_offer_as_it_waits():
+    """It's another one by the time it has its turn, even of the same second: nobody has seen it in place, and it goes on being new. Nor is the panel's word kept, that was of the one before"""
+    for who in WHO:
+        for what, more in ((21, {}), (16, {"gfx": {"a": "1"}}), (16, {"dir": "up"}), (16, {"unspent": {"as": ["1", GOAL, 60], "was": {"watts": 20}}})):
+            o = Offered()
+            at = o.entry()["at"]
+
+            def another():
+                assert o.offers(what, **more)
+                retimed = json.loads(m.TUNE_FILE.read_text())
+                next(iter(retimed[str(o.a)].values()))["at"] = at
+                m.TUNE_FILE.write_text(json.dumps(retimed))
+            out = o.says(who, another)
+            eq([o.entry()["new"], o.entry()["watts"]], [["watts"], what], (who, what, more))
+            if who == "panel":
+                eq([out, (m._get_last(o.a).get("panel") or {}).get("state")], [False, None], "it looks again")
+
+
+@test
+def another_offer_as_its_looked_at():
+    """Or before that, between the offer that's read and what's in place: what's in place is the first one's"""
+    for who in WHO:
+        o, once = Offered(), []
+        o.says(who, before=lambda: once or once.append(o.real["_update_tune"](o.a, GOAL, lambda g: g.update(watts=21) or True)))
+        eq([o.entry()["new"], o.entry()["watts"]], [["watts"], 21], who)
+
+
+@test
+def another_place_as_it_waits():
+    """The screen, the charger, the resolution or the FPS target aren't those it was seen with: it isn't noted, there nor here"""
+    for who in WHO:
+        for what in ("screen", "plugged", "size", "fps"):
+            o = Offered()
+
+            def moves():
+                if what == "fps":
+                    m._game_fps = lambda *x: 45
+                elif what == "size":
+                    m._tune_ctx = lambda *x: [o.real["_tune_ctx"](*x)[0], [640, 360], o.real["_tune_ctx"](*x)[2]]
+                else:
+                    here = o.real["_here"]()
+                    m._here = lambda: {**here, what: "another" if what == "screen" else not here["plugged"]}
+            out = o.says(who, moves)
+            d = json.loads(m.TUNE_FILE.read_text())[str(o.a)]
+            eq([len(d), o.entry()["new"]], [1, ["watts"]], (who, what))
+            if who == "panel":
+                eq(out, False, what)
+
+
+@test
+def another_offer_as_a_session_waits():
+    """The same as a session's learned from, once it's seen what was on offer: it was played with that one"""
+    for other in (False, True):
+        o = Offered()
+        go(o.a, "optimize")
+        real, had = m._update_tune, []
+
+        def then(a, *x, **k):
+            if not had and sys._getframe(1).f_code.co_name != "_reconsider":  # (that one comes first, and looks for itself)
+                had.append(1)
+                if other:
+                    d = json.loads(m.TUNE_FILE.read_text())
+                    next(iter(d[str(a)].values())).update(watts=21)
+                    m.TUNE_FILE.write_text(json.dumps(d))
+            return real(a, *x, **k)
+        d = json.loads(m.TUNE_FILE.read_text())
+        next(iter(d[str(o.a)].values()))["new"] = ["watts"]  # (it's in place, and nobody has noted it)
+        m.TUNE_FILE.write_text(json.dumps(d))
+        m._update_tune = then
+        try:
+            go(o.a, SPARE)
+        finally:
+            m._update_tune = real
+        assert had, "it's asked for"
+        eq([o.entry().get("new"), o.entry()["watts"], len(o.entry().get("votes") or [])], [["watts"], 21, 0] if other else [None, 16, 1], other)
+
+
 @test
 def told_of_the_game_that_learned_it():
     """It's written, and the shortcut is B's before anybody's told: B learned nothing, and isn't said to"""
@@ -435,9 +577,10 @@ def never_on_the_event_loop():
     """It may wait: every call of it is handed to a thread, or is in something that is"""
     tree = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text())
     direct = [f.name for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) for x in ast.walk(f) if isinstance(x, ast.Call) and ast.unparse(x.func) == "_update_tune"]
-    eq(direct, ["_reconsider"])
-    uses = [ast.unparse(x) for x in ast.walk(tree) if isinstance(x, ast.Call) and "_reconsider" in ast.unparse(x)]
-    assert uses and all("asyncio.to_thread(self._reconsider" in x for x in uses), uses
+    eq(sorted(direct), ["_confirm_new", "_reconsider"])
+    for name in ("self._reconsider", "_confirm_new"):
+        uses = [ast.unparse(x) for x in ast.walk(tree) if isinstance(x, ast.Call) and name in ast.unparse(x)]
+        assert uses and all(f"asyncio.to_thread({name}" in x for x in uses), uses
 
 
 def main():

@@ -575,24 +575,27 @@ def the_locks_are_always_taken_in_one_order():
 
 @test
 def every_change_says_whose_it_goes_by():
-    """Each call of _update_tune in main.py is given whose it was, and that's asked for before anything of the game's is read there."""
+    """Each call of _update_tune in main.py, or of _confirm_new, that goes by it, is given whose it was, and that's asked for before anything of the game's is read there."""
     tree = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text())
     n = 0
     for f in ast.walk(tree):
         if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) or f.name == "_update_tune":
             continue
         own = [x for x in ast.walk(f) if not any(x in ast.walk(g) for g in ast.walk(f) if g is not f and isinstance(g, (ast.FunctionDef, ast.AsyncFunctionDef)))]
-        calls = [x for x in own if isinstance(x, ast.Call) and "_update_tune" in (ast.unparse(x.func), *(ast.unparse(y) for y in x.args))]
+        calls = [x for x in own if isinstance(x, ast.Call) and {"_update_tune", "_confirm_new"} & {ast.unparse(x.func), *(ast.unparse(y) for y in x.args)}]
         if not calls:
             continue
         n += len(calls)
         for x in calls:
-            eq([ast.unparse(k.value) for k in x.keywords if k.arg == "owner"], ["owner"], f"{f.name}: {ast.unparse(x)[:80]}")
+            given = [ast.unparse(k.value) for k in x.keywords if k.arg == "owner"] if "_confirm_new" not in [ast.unparse(y) for y in x.args] else [ast.unparse(x.args[3])]
+            eq(given, ["owner"], f"{f.name}: {ast.unparse(x)[:80]}")
+        if f.name == "_confirm_new":
+            continue  # (it reads nothing before: it's handed what was seen, and whose it was)
         asked = min(x.lineno for x in own if isinstance(x, ast.Assign) and ast.unparse(x.targets[0]) == "owner")
         answered = {id(y) for x in own if isinstance(x, ast.Return) for y in ast.walk(x)}  # (what's only answered, nothing goes by)
-        read = min(x.lineno for x in own if id(x) not in answered and isinstance(x, ast.Call) and ast.unparse(x.func) in ("_tune_get", "self._eval_safe", "_optimized_preset", "_get_last"))
+        read = min(x.lineno for x in own if id(x) not in answered and isinstance(x, ast.Call) and ast.unparse(x.func) in ("_tune_get", "_offered", "self._eval_safe", "_optimized_preset", "_get_last"))
         assert asked < read, (f.name, asked, read)
-    eq(n, 5)
+    eq(n, 6)
     closing = next(f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef) and any(isinstance(x, ast.Call) and ast.unparse(x.func) == "self._learn_from" for x in ast.walk(f)))
     text = ast.unparse(closing)
     assert "self._reconsider, appid, rec, owner)" in text and "self._learn_from(appid, rec, gone, owner=owner)" in text
