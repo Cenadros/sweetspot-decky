@@ -459,6 +459,20 @@ def odd_by_the_time_one_is_taken_back():
 
 
 @test
+def odd_as_it_was_opened_and_put_right_by_the_reload():
+    """Only by a field that recommends nothing: all that does is the same, but it wasn't recommended then. It's neither noted as in place nor voted on"""
+    for k, x in FEW:
+        if k in m.LEARNED:
+            continue
+        for new in ({}, {"new": ["watts"]}):
+            a = game()
+            keep(a, {key(a): {"watts": 16}})
+            go(a, "optimize")
+            keep(a, {key(a): {"watts": 16, **new, k: x}})
+            eq(played(a, SPARE, lambda a: keep(a, {key(a): {"watts": 16, **new}}), reload=True), None, (k, new))
+
+
+@test
 def what_its_estimated_from_is_odd_by_then():
     """What was recommended came from another target's, that can't be gone by any more: it's another recommendation, and there's no vote on it. Next to it, the same with nothing odd"""
     for k, x in [(None, None), *FEW]:
