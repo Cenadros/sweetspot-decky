@@ -383,6 +383,143 @@ def its_folder_cant_be_locked():
     eq(secs(), {"1001": 615, "1002": 900}, "nothing of what was measured since is lost")
 
 
+class Unread:
+    """Reading the log fails n times (error: raised; or what's read instead of it), and then it's read as ever"""
+
+    def __init__(self, n, fails=None):
+        self.n, self.fails = n, fails or OSError(5, "Input/output error")
+
+    def __enter__(self):
+        self.real, me = Path.read_text, self
+
+        def read_text(path, *x, **k):
+            if path == m.POWER_LOG and me.n:
+                me.n -= 1
+                if isinstance(me.fails, str):
+                    return me.fails
+                raise me.fails
+            return me.real(path, *x, **k)
+        Path.read_text = read_text
+        return self
+
+    def __exit__(self, *x):
+        Path.read_text = self.real
+
+
+@test
+def it_cant_be_read_for_a_moment():
+    """That isn't an empty one: nothing's saved over the rest of the games', and it's measured once it's been read. However many looks it takes, whoever watches goes on"""
+    for fails in (OSError(5, "Input/output error"), PermissionError(13, "Permission denied"), "", '{"1001": {"cali', "[]"):
+        for n in (1, 3):
+            fresh()
+            p, had = m.Plugin(), m.POWER_LOG.read_bytes()
+            with Unread(n, fails) as u:
+                if isinstance(fails, str):  # (being written by an earlier version's process, a bit more each time)
+                    for i in range(n):
+                        os.utime(m.POWER_LOG, ns=(i, i))
+                        measured(p, 1003)
+                else:
+                    for _ in range(n):
+                        measured(p, 1003)
+                eq((u.n, getattr(p, "_power_log", None), m.POWER_LOG.read_bytes() == had), (0, None, True), (fails, n))
+                measured(p, 1003)
+                eq((secs(), left()), ({"1001": 600, "1002": 900, "1003": 5}, ["power_log.json"]), (fails, n))
+                measured(p, 1003)
+            eq(secs(), {"1001": 600, "1002": 900, "1003": 10}, (fails, n))
+
+
+@test
+def there_was_none():
+    fresh()
+    m.POWER_LOG.unlink()
+    p = m.Plugin()
+    measured(p, 1003)
+    eq(secs(), {"1003": 5}, "it's the first one")
+
+
+@test
+def a_damaged_one():
+    """The same nonsense at two looks: it's kept whole aside, and another one is begun. One game's that isn't as it's written: it stays, it isn't measured, and the rest are"""
+    fresh()
+    m.POWER_LOG.write_text('{"1001": {"calidad"')
+    p = m.Plugin()
+    measured(p, 1003)
+    eq((m.POWER_LOG.read_text(), left()), ('{"1001": {"calidad"', ["power_log.json"]))
+    measured(p, 1003)
+    aside = [f for f in left() if "damaged" in f]
+    eq((secs(), [(m.POWER_LOG.parent / f).read_text() for f in aside]), ({"1003": 5}, ['{"1001": {"calidad"']))
+    (m.POWER_LOG.parent / aside[0]).unlink()
+    for odd in ("x", {"sin_perfil": 3}, {"sin_perfil": {"secs": "x"}}):
+        m.POWER_LOG.write_text(json.dumps({**OLD, "1003": odd}))
+        p = m.Plugin()
+        measured(p, 1003)
+        eq(run(p.get_battery(1003))["measured"], {}, odd)
+        measured(p, 1001)
+        now = json.loads(m.POWER_LOG.read_text())
+        eq((now["1003"], sum(e["secs"] for e in now["1001"].values()), now["1002"]), (odd, 605, OLD["1002"]), odd)
+
+
+@test
+def the_second_ones_cant_be_read_as_it_changes():
+    """The data have just changed hands, and the second game's figure can't be read: it isn't taken for none, nor saved as such with another game's; nor is it measured till it is"""
+    for mine in (True, False):
+        a, opens = two_measured()
+        p, real = m.Plugin(), m._change_hands
+        measured(p, 1001)
+        opens(1)
+        unread = Unread(3)
+
+        def change(*x, **k):
+            out = real(*x, **k)
+            unread.__enter__()
+            return out
+        try:
+            if mine:
+                m._change_hands = change
+                run(p.get_game(a))
+            else:
+                run(m.Plugin().get_game(a))
+                unread.__enter__()
+                p._still_theirs(a)
+            m._change_hands = real
+            eq((unread.n, str(a) in p._power_log), (2, False), mine)
+            had = m.POWER_LOG.read_bytes()
+            p._save_power_log()
+            p._sample_power({a})
+            eq((unread.n, m.POWER_LOG.read_bytes() == had, str(a) in p._power_log, p._power_dirty), (0, True, False, 1), mine)
+            measured(p, 1001)
+        finally:
+            m._change_hands = real
+            if hasattr(unread, "real"):
+                unread.__exit__()
+        eq(secs()["1001"], 610, "and nothing of the rest was lost")
+        each_its_own(a, opens, msg=mine)
+
+
+@test
+def it_cant_be_read_with_a_change_cut_short():
+    """What the file has for a shortcut whose change isn't ended can't be read: nothing's saved, neither the first one's in its place nor nothing at all"""
+    a, opens = two_measured()
+    p, real = m.Plugin(), m.custody.bring_back
+    measured(p, 1001)
+
+    def no_room(*x):
+        raise OSError(28, "No space left on device")
+    m.custody.bring_back = no_room
+    opens(1)
+    try:
+        run(p.get_game(a))
+        had = m.POWER_LOG.read_bytes()
+        with Unread(1) as u:
+            measured(p, 1001)
+            eq((u.n, m.POWER_LOG.read_bytes() == had, p._power_dirty), (0, True, 1))
+            measured(p, 1001)
+        eq((secs()["1001"], str(a) in secs()), (615, False))
+    finally:
+        m.custody.bring_back = real
+    each_its_own(a, opens)
+
+
 @test
 def another_process_that_doesnt_let_go():
     """It isn't waited for: it's saved the next time, with all that was measured, and a game's close saves it too"""

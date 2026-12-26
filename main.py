@@ -857,12 +857,16 @@ def _changed_since(appid: int, owner: str | None = None) -> dict | None:
 
 
 def _power_logged() -> dict:
-    """What each game was measured to draw, as it's saved"""
+    """What each game was measured to draw, as it's saved; {} only if it never was. Raises OSError if it can't be read now, and ValueError if it isn't as it's written:
+    neither is an empty one, and nothing is to be saved over it by that."""
     try:
-        log = json.loads(POWER_LOG.read_text())
-        return log if isinstance(log, dict) else {}
-    except (OSError, ValueError):
+        text = POWER_LOG.read_text()
+    except FileNotFoundError:
         return {}
+    log = json.loads(text)
+    if not isinstance(log, dict):
+        raise ValueError("not a list of games")
+    return log
 
 
 def _stores() -> tuple:
@@ -7401,24 +7405,48 @@ class Plugin:
         return same
 
     def _forget(self, appid: int):
-        """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again."""
+        """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again. If it can't be now, it's noted
+        (_power_unread): till it's read nothing is measured for it, nor is the log saved without it."""
         for kept in (getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
             if isinstance(kept, dict):
                 kept.pop(appid, None)
         if isinstance(log := getattr(self, "_power_log", None), dict):
             log.pop(str(appid), None)
-            if theirs := _power_logged().get(str(appid)):
-                log[str(appid)] = theirs
+            self.__dict__.setdefault("_power_unread", set()).add(str(appid))
+            try:
+                self._read_again()
+            except (OSError, ValueError) as f:
+                decky.logger.error(f"Measured power of {appid} not read yet: {f}")
         _probes_drop(appid)
 
+    def _read_again(self):
+        """What _forget left to be read. Raises OSError or ValueError, with what's in memory as it was."""
+        with _POWER_LOG_LOCK:
+            if unread := self.__dict__.setdefault("_power_unread", set()):
+                saved = _power_logged()
+                for a in list(unread):
+                    if a in saved:
+                        self._power_log[a] = saved[a]
+                    unread.discard(a)
+
     def _load_power_log(self):
-        """Read once, and whose each one is, as it's read"""
+        """Read once, and whose each one is, as it's read. It's all of it or none: what can't be read is tried again at the next look, and nothing's measured till then. One that isn't as
+        it's written may be an earlier version's process writing it: only if it's still the same at another look is it a damaged one, set aside whole."""
         try:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
-                self._power_log = _power_logged()
-                for a in [a for a in list(self._power_log) if a.isdigit()]:
+                try:
+                    log = _power_logged()
+                except ValueError as e:
+                    st = POWER_LOG.stat()
+                    seen, self._power_bad = getattr(self, "_power_bad", None), (st.st_ino, st.st_size, st.st_mtime_ns)
+                    if seen != self._power_bad:
+                        raise
+                    _aside(POWER_LOG, e)
+                    log = {}
+                for a in [a for a in log if a.isdigit()]:
                     self._still_theirs(int(a))
-        except (filesafe.Failed, OSError) as f:  # (whoever watches the games goes on)
+                self._power_log = log
+        except (filesafe.Failed, OSError, ValueError) as f:  # (whoever watches the games goes on)
             decky.logger.error(f"Measured power not read yet: {f}")
 
     def _save_power_log(self):
@@ -7428,6 +7456,7 @@ class Plugin:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 for a in [a for a in list(self._power_log) if a.isdigit()]:
                     self._still_theirs(int(a))
+                self._read_again()  # (what isn't known isn't saved as nothing)
                 log, saved = dict(self._power_log), None
                 for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _owner(int(a)).get("moving")]:
                     # a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
@@ -7436,7 +7465,7 @@ class Plugin:
                     if a in saved:
                         log[a] = saved[a]
                 _write_power_log(log)
-        except (filesafe.Failed, OSError) as f:
+        except (filesafe.Failed, OSError, ValueError) as f:
             self._power_dirty = 1
             decky.logger.error(f"Measured power not saved yet: {f}")
 
@@ -8166,8 +8195,19 @@ class Plugin:
             if getattr(self, "_power_log", None) is None or owner != _standing(appid):
                 return  # not read yet; or it's another game's since this was measured
             self._still_theirs(appid)
+            try:
+                self._read_again()
+            except (OSError, ValueError) as f:
+                if str(appid) in self._power_unread:
+                    decky.logger.error(f"Measured power of {appid} not read yet: {f}")
+                    return
             preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
-            e = self._power_log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
+            by = self._power_log.get(str(appid), {})
+            e = by.get(preset, {"secs": 0, "wh": 0.0}) if isinstance(by, dict) else None
+            if not isinstance(e, dict) or not all(isinstance(e.get(k), (int, float)) for k in ("secs", "wh")):
+                decky.logger.error(f"What {appid} was measured to draw isn't as it's written: left as it is")
+                return
+            self._power_log.setdefault(str(appid), {})[preset] = e
             dt = 5  # watcher period
             e["secs"] += dt
             e["wh"] = round(e["wh"] + b["power_w"] * dt / 3600, 4)
@@ -9528,11 +9568,12 @@ class Plugin:
         log = getattr(self, "_power_log", None)
         if log is None:
             try:
-                log = json.loads(POWER_LOG.read_text())
-            except Exception:
-                log = {}
+                log = _power_logged()
+            except (OSError, ValueError):
+                log = {}  # (only what's shown)
+        by = log.get(str(appid))
         measured = {p: {"w": round(e["wh"] * 3600 / e["secs"], 1), "min": round(e["secs"] / 60)}
-                    for p, e in (log.get(str(appid)) or {}).items() if e.get("secs", 0) >= 60}
+                    for p, e in (by if isinstance(by, dict) else {}).items() if isinstance(e, dict) and isinstance(e.get("wh"), (int, float)) and isinstance(e.get("secs"), (int, float)) and e["secs"] >= 60}
         return {**_battery(), "measured": measured}
 
     async def _wait_closed(self, appid: int) -> bool:
