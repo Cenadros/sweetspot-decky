@@ -7,9 +7,10 @@ import select
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
-from test_installs import look, m, run, two_programs
+from test_installs import ELF, HOME, INI, look, m, put, run, shortcuts, two_programs
 from test_two_backends import ALIVE, Backend
 
 TESTS, WAIT = [], 30
@@ -433,7 +434,8 @@ def it_cant_be_read_for_a_moment():
 
 def a_while_later():
     """Since it was first seen damaged"""
-    m._POWER_BAD["at"] -= m.POWER_BAD_S
+    for f, (which, at) in list(m._BAD.items()):
+        m._BAD[f] = which, at - m.BAD_S
 
 
 def drops_damaged() -> list:
@@ -621,6 +623,103 @@ def whose_they_are_fails_at_any_look():
             if u.n:
                 break
     assert failed > 20, failed
+
+
+@test
+def one_nobody_had_seen_in_the_same_folder():
+    """The second program is next to the first, and was never opened from the shortcut: with whose the data are unread once, at any of the looks, it isn't noted as their owner"""
+    failed = 0
+    for fails in (OSError(5, "Input/output error"), '{"3190'):
+        for n in (1, 4):
+            for skip in range(40):
+                _n[0] += 1
+                a, d = 3190730000 + _n[0], HOME / f"Juegos/juntos{_n[0]}"
+                for x in ("one", "two"):
+                    put(d / f"{x}.x86_64", ELF)
+                put(d / "settings.ini", INI)
+
+                def opens(x, a=a, d=d):
+                    shortcuts([(a, "Atajo", d / f"{x}.x86_64")])
+                fresh()
+                opens("one"), look(a)
+                run(m.Plugin().set_override(a, "calidad", "Video/ShadowQuality", "Low"))
+                log = json.loads(m.POWER_LOG.read_text())
+                m.POWER_LOG.write_text(json.dumps({**log, str(a): {"calidad": {"secs": 100, "wh": 1.0, "at": "2031-01-03"}}}))
+                p = m.Plugin()
+                measured(p, 1001)
+                opens("two")
+                with Unread(n, fails, m.INSTALLS, skip) as u:
+                    run(p.get_game(a))
+                    measured(p, 1001)
+                failed += u.n < n
+                run(p.get_game(a))
+                measured(p, 1001)
+                look(a)
+                eq((secs().get(str(a)), m._load_overrides(a), secs()["1002"]), (None, {}, 900), (fails, n, skip, "the second one has nothing"))
+                opens("one"), look(a)
+                eq((secs()[str(a)], m._load_overrides(a)), (100, {"calidad": {"Video/ShadowQuality": "Low"}}), (fails, n, skip, "it's all of the first"))
+                if u.n == n:
+                    break
+    assert failed > 20, failed
+
+
+@test
+def closed_with_whose_it_is_unread():
+    """At any of the looks of a close: it ends, whoever watches goes on, and nothing of one is the other's"""
+    failed = 0
+    for changes in (False, True):
+        for skip in range(80):
+            a, opens = two_measured()
+            p = m.Plugin()
+            measured(p, a)
+            p._sessions = {a: {"who": m._tenant(m._who(a)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "fps": [], "apu_s": 0.0, "apu_n": 0}}
+            if changes:
+                opens(1)
+            with Unread(1, file=m.INSTALLS, skip=skip) as u:
+                run(p._on_exit(a))
+            failed += not u.n
+            eq(a in p._sessions, False, (changes, skip))
+            opens(1), look(a)
+            measured(p, 1001)
+            eq((secs()[str(a)], secs()["1002"]), (200, 900), (changes, skip))
+            opens(0), look(a)
+            eq(secs()[str(a)] in (100, 105), True, (changes, skip, secs()))
+            if u.n:
+                break
+    assert failed > 10, failed
+
+
+@test
+def the_notes_are_damaged():
+    """installs.json makes no sense for good: for a while nothing is gone by it, and then it's set aside whole, and it's measured and noted again"""
+    a, _ = two_measured()
+    m.INSTALLS.write_text('{"3190')
+    p = m.Plugin()
+    measured(p, 1001)
+    run(p.get_game(a))
+    eq((getattr(p, "_power_log", None), m.INSTALLS.read_text()), (None, '{"3190'))
+    a_while_later()
+    measured(p, 1001)
+    aside = list(m.INSTALLS.parent.glob("installs.json.damaged-*"))
+    eq((secs()["1001"], secs()["1002"], [f.read_text() for f in aside]), (605, 900, ['{"3190']))
+    aside[0].unlink()
+    look(a)
+    assert m._standing(a), "it's noted again"
+
+
+@test
+def its_file_is_watched_all_the_same():
+    """Whose it is can't be read as a game opens: its settings file begins to be watched at the next look"""
+    a, _ = two_measured()
+    assert run(m.Plugin().apply_graphics(a, "calidad"))["ok"]
+    p = m.Plugin()
+    with Unread(2, file=m.INSTALLS):
+        p._gfx_start(a)
+        eq(a in p._gfx, False)
+        p._watch_graphics(a)
+    p._watch_graphics(a)
+    p._watch_graphics(a)
+    eq((a in p._gfx, p._gfx_due), (True, set()))
 
 
 @test
