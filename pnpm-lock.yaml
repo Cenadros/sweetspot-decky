@@ -25,8 +25,8 @@ importers:
         specifier: ^5.0.4
         version: 5.0.4
       '@rollup/rollup-linux-x64-musl':
-        specifier: ^4.70.2
-        version: 4.70.2
+        specifier: ^5.0.2
+        version: 5.0.2
       '@types/react':
         specifier: 19.1.1
         version: 19.1.1
@@ -265,6 +265,12 @@ packages:
 
   '@rollup/rollup-linux-x64-musl@4.70.2':
     resolution: {integrity: sha512-uhtiRvJqcPLps5d/TvZYrABzf4ZRmJf3iTxy5cvTK1PtoQpGQ6EWiYobTEDm1eeCV9JkUbw/aP4hnH1fgbQDMA==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@rollup/rollup-linux-x64-musl@5.0.2':
+    resolution: {integrity: sha512-upukUVYUL4fd+A7gb+2oKkvXNu+fE9NmRPHefMIqi4jKQHgPamA6orgyv8aTn6vvoPqFJxkjlh3GhHxG3GVsQg==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
@@ -1278,7 +1284,10 @@ snapshots:
   '@rollup/rollup-linux-x64-gnu@4.70.2':
     optional: true
 
-  '@rollup/rollup-linux-x64-musl@4.70.2': {}
+  '@rollup/rollup-linux-x64-musl@4.70.2':
+    optional: true
+
+  '@rollup/rollup-linux-x64-musl@5.0.2': {}
 
   '@rollup/rollup-openbsd-x64@4.70.2':
     optional: true
