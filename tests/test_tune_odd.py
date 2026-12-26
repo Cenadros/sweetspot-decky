@@ -499,6 +499,69 @@ def an_odd_one_comes_and_the_offer_is_an_older_ones():
                     eq([now[key(a)].get("new"), now[key(a)]["watts"], new], [None, 16, int(when == "opened")], (kind, k, when))
 
 
+def older(a, x=None) -> dict:
+    """What's on offer is under the FPS stop alone; x: what there is of just this place"""
+    keep(a, {f"{GOAL}@60": {"watts": 16, "new": ["watts"]}, **({} if x is None else {key(a): x})})
+    return kept_now(a)
+
+
+def panel_of(a) -> dict:
+    return m._get_last(a).get("panel") or {}
+
+
+@test
+def seen_in_place_and_its_own_isnt_understood():
+    """The panel, or what it sees: the older one's being in place tells nothing of one that isn't understood. It's left as it is, before or by its turn, however many times it's said, with no copy; it goes on being on offer, and
+    the panel isn't asked to look again. Once that one's right or gone, it's noted as ever"""
+    for who in T.WHO:
+        for n, (k, x) in enumerate([*FEW, (None, 5), (None, [])]):
+            odd = entry(k, x) if k else x
+            for late in (False, True):
+                o = T.Offered()
+                was = older(o.a, None if late else odd)
+                had, whole = copies(), m.TUNE_FILE.read_bytes()
+
+                def comes():
+                    nonlocal was, whole
+                    was = older(o.a, odd)
+                    whole = m.TUNE_FILE.read_bytes()
+                said, writes, real = [], [], m._set_last
+                m._set_last = lambda *y, **z: (writes.append(z), real(*y, **z))[1]
+                try:
+                    said.append(o.says(who, comes if late else lambda: None))
+                    first = len(writes)
+                    said += [o.says(who) for _ in range(2)]
+                finally:
+                    m._set_last = real
+                eq([m.TUNE_FILE.read_bytes(), copies(), len(writes)], [whole, had, first], (who, k, x, late))
+                eq(m._offered(o.a, GOAL)["gt"].get("new"), ["watts"], (who, k, late))
+                if who == "panel":
+                    eq([said, panel_of(o.a)["state"]], [[True] * 3, "improve"], (k, x, late))
+                else:
+                    assert all(e and e["state"]["code"] for e in said), "it answers"
+            older(o.a, {"watts": 16, "new": ["watts"]} if n % 2 else None)
+            o.says(who)
+            eq([kept_now(o.a)[key(o.a)].get("new"), copies()], [None, had], (who, k, "put right" if n % 2 else "gone"))
+            if who == "panel":
+                eq(panel_of(o.a)["state"], "optimized")
+
+
+@test
+def seen_in_place_and_its_own_is_right_or_isnt_there():
+    """The control: an older one's offer is noted in the entry of just this place, that starts from it; one of its own is noted there. The older one's left"""
+    for who in T.WHO:
+        for own in (None, {"watts": 16, "new": ["watts"]}):
+            o = T.Offered()
+            older(o.a, own)
+            had = copies()
+            o.says(who)
+            now = kept_now(o.a)
+            eq([now[key(o.a)]["watts"], now[key(o.a)].get("new"), now[f"{GOAL}@60"], copies()], [16, None, {"watts": 16, "new": ["watts"]}, had], (who, own))
+            eq(m._offered(o.a, GOAL)["gt"].get("new"), None, (who, own))
+            if who == "panel":
+                eq(panel_of(o.a)["state"], "optimized")
+
+
 @test
 def odd_as_it_was_opened_and_put_right_by_the_reload():
     """Only by a field that recommends nothing: all that does is the same, but it wasn't recommended then. It's neither noted as in place nor voted on"""

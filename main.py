@@ -4993,13 +4993,20 @@ def _as_opened(appid: int, goal: str, fps, where: list, opened) -> dict | None:
     return gt if not gt.get("inherited") and _offer_print(opened[0], game)[n] == opened[1][n] else None
 
 
-def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False, opened=_AS_IT_IS) -> bool | None:
+NOT_TOLD = "not told"  # (_confirm_new: what's on offer is in place, but it comes from elsewhere, and what there is of this place isn't understood)
+
+
+def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False, opened=_AS_IT_IS) -> bool | str | None:
     """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
     or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
-    played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. opened: what that session was opened with (_update_tune). It may wait: not on the event loop."""
+    played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. opened: what that session was opened with (_update_tune). It may wait: not on the event loop.
+    Whoever only sees it now has no opening to go by: over an entry of this place that isn't understood nothing's written, for being in place what an older one says tells nothing of that one. It's NOT_TOLD if what's on offer
+    is still that, for looking again would change nothing."""
     goal, fps, ctx = seen["goal"], seen["fps"], seen["ctx"]
+    asked = []
 
     def fn(gt):
+        asked.append(1)
         if not played and (_game_fps(appid, goal) != fps or _tune_ctx(appid, goal) != ctx):
             return False
         if not _same_offer(gt, seen["gt"]):
@@ -5008,7 +5015,9 @@ def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False, opene
         if played:
             gt.pop("unspent", None)
         return True
-    out = _update_tune(appid, goal, fn, fps, ctx, owner=owner, opened=opened)
+    out = _update_tune(appid, goal, fn, fps, ctx, owner=owner, opened=opened if played else None)
+    if out is False and not asked and not played and _same_offer(_tune_get(appid, goal, fps, ctx), seen["gt"]):
+        return NOT_TOLD
     if out is False:
         decky.logger.info(f"Learning {appid} ({goal}): what was seen in place isn't what's on offer here now: that one goes on being new")
     return out
@@ -7335,6 +7344,8 @@ class Plugin:
                 return True  # it waited, and the panel has said something else since: that stands
             if same is False:
                 return False  # it was said of an offer, or of a place, that's another one by now: the panel looks again
+            if same == NOT_TOLD:
+                keep["state"] = "improve"  # it goes on being on offer (_panel_now puts it right once it isn't); and it's an answer, so the panel doesn't look again for it
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True

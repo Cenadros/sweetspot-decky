@@ -46,6 +46,7 @@ open, `offer` has **two marks** (`main.py`, `_offer_print`): what's recommended 
 - **What they can't tell is left out too**: an estimate, which comes from other places; and anything else learned of the game meanwhile, even for another place.
 - **They're of what's understood.** An entry that turns odd by the reload, or that's put right, isn't what the session was opened with. And one that's there by the close and isn't understood may be what a newer version recommends: if it wasn't there
   as the session was opened, or there's been a reload and nobody knows, the session leaves it as it is.
+  Whoever only sees an offer in place (the panel) has no opening to go by: if it comes from an older entry, that says nothing of one of this place that isn't understood, and it's left as it is and the offer goes on being on.
 - **The note is changed by one at a time** (the folder's turn), so an old backend that closes late doesn't take away what a newer one has just noted. If its turn doesn't come, an opening isn't noted, and a close leaves its note.
 
 This was decided under delegated supervision, and is provisional. Tested with made-up games only.
