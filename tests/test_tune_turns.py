@@ -553,12 +553,15 @@ def told_of_the_game_that_learned_it():
 
 @test
 def another_games_by_the_reload():
-    """Opened as A, and the shortcut is B's as the plugin's loaded again. Neither had learned anything, so what's recommended is the same: B's still not voted for by it. With no change of hands, it is"""
+    """Opened as A, and the shortcut is B's as the plugin's loaded again. Neither had learned anything, so what's recommended is the same: B's still not voted for by it. Opened as B's too, it is"""
     for changes in (True, False):
         t = H.Two()
-        go(t.a, SPARE, p=H.B.plugin(), end=False)
+        t.to("B")
+        t.plays_its_own(True)  # (else no session of B's would get a vote, whatever was looked at)
         if changes:
-            t.to("B")
+            t.to("A")
+        go(t.a, SPARE, p=H.B.plugin(), end=False)
+        t.to("B")
         go(t.a, SPARE, p=H.B.plugin(fresh=True), launch=H.B.LAUNCH[t.a])
         said = (json.loads(m.TUNE_FILE.read_text()).get(str(t.a)) or {}) if m.TUNE_FILE.exists() else {}
         eq(sum(len(e.get("votes") or []) for e in said.values()), 0 if changes else 1, changes)

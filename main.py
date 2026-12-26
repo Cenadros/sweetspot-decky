@@ -10048,6 +10048,7 @@ class Plugin:
             return
         if not hasattr(self, "_sessions"):
             self._sessions = {}
+        failed = self._sessions.get(appid) or {}  # (one closed isn't there: a first time that failed half way, and this is the watcher's next try)
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
         self._sessions[appid] = {"who": _tenant(_who(appid)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
@@ -10068,7 +10069,10 @@ class Plugin:
             decky.logger.error(f"Limits waiting for {appid}: {e}")
         try:  # what it's played with, or against: whatever's offered from now on says nothing of it, nor it of that
             # (already open when the plugin was loaded: what there is now isn't that; what was noted then is looked for in _open_session)
-            self._sessions[appid]["tune0"] = _tune_kept(appid) if getattr(self, "_watch_ticked", False) else None
+            if "tune0" in failed and failed.get("who") == self._sessions[appid]["who"]:
+                self._sessions[appid]["tune0"] = failed["tune0"]
+            else:
+                self._sessions[appid]["tune0"] = _tune_kept(appid) if getattr(self, "_watch_ticked", False) else None
         except Exception as e:  # noqa: BLE001  (without it the session teaches nothing)
             decky.logger.error(f"What was learned of {appid} as it was opened: {e}")
         self._steam_sync(appid)

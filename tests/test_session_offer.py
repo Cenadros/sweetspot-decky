@@ -319,8 +319,14 @@ def opened_again_with_no_reload():
     a = in_place()
     reloaded(a, SPARE, fresh=False)
     eq(len(entry(a)["votes"]), 1, "nothing changed")
-    # the watcher's own second try
-    for changes in (True, False):
+    # the watcher's own second try; the first one may not have been able to note it either
+    write = m._write_atomic
+
+    def full(path, text):
+        if path == m.OPEN_SESSIONS:
+            raise OSError(28, "No space left on device")
+        return write(path, text)
+    for changes, noted in ((True, True), (False, True), (True, False), (False, False)):
         a, p = in_place(), B.plugin()
         where, was = m.LEARN_DIR, []
 
@@ -328,19 +334,19 @@ def opened_again_with_no_reload():
             def mkdir(self, *x, **k):
                 was.append(1)
                 raise OSError(28, "No space left on device")
-        m.LEARN_DIR = Full(where)
+        m.LEARN_DIR, m._write_atomic = Full(where), write if noted else full
         try:
             go(a, SHORT, p=p, end=False)
         except OSError:
             pass
         finally:
-            m.LEARN_DIR = where
-        assert was and noted_open(a)["offer"], "it failed once it was noted"
+            m.LEARN_DIR, m._write_atomic = where, write
+        assert was and bool(noted_open(a)) == noted, "it failed once it was noted, or tried to"
         if changes:
             edit(a, **offer)
         had = whats_said(entry(a))
         go(a, SHORT, p=p, launch=B.LAUNCH[a])
-        eq([B.rows(a)[-1]["id"]["doubt"], whats_said(entry(a)) == had, len(entry(a)["votes"])], ["resumed", changes, int(not changes)], changes)
+        eq([B.rows(a)[-1]["id"]["doubt"], whats_said(entry(a)) == had, len(entry(a)["votes"])], ["resumed" if noted else None, changes, int(not changes)], (changes, noted))
 
 
 @test
