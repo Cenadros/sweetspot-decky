@@ -4863,12 +4863,13 @@ def _estimated(gt: dict) -> str | None:
 
 
 def _tune_kept(appid: int) -> dict | None:
-    """All that's learned of a game right now, to be told later from what there is by then (_tune_get's kept). None: it can't be read, and nobody knows."""
+    """All that's learned of a game right now, to be told later from what there is by then (_tune_get's kept). None: it can't be read, and nobody knows.
+    A damaged file recommends nothing, as for _load_tune: it's whoever learns next that sets it aside (_to_change), so that has to go on."""
     try:
         return _tune_as_now(json.loads(TUNE_FILE.read_text())).get(str(int(appid))) or {}
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):
         return {}
-    except (OSError, ValueError):
+    except OSError:
         return None
 
 
@@ -10008,7 +10009,10 @@ class Plugin:
             self._drop_obsolete(appid)
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Limits waiting for {appid}: {e}")
-        self._sessions[appid]["tune0"] = _tune_kept(appid)  # what it's played with, or against: whatever's offered from now on says nothing of it, nor it of that
+        try:  # what it's played with, or against: whatever's offered from now on says nothing of it, nor it of that
+            self._sessions[appid]["tune0"] = _tune_kept(appid)
+        except Exception as e:  # noqa: BLE001  (without it the session teaches nothing)
+            decky.logger.error(f"What was learned of {appid} as it was opened: {e}")
         self._steam_sync(appid)
         try:  # a controlled trial's session (armed before the game opened), or a restoration due at launch
             late = not getattr(self, "_watch_ticked", False)

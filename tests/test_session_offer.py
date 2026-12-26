@@ -60,13 +60,14 @@ AT = ("_learn_context", "_close_session", "_reconsider", "_learn_from", "its vot
 
 def closes(a, kind, at, does):
     """A session closed, and does(its record, if there's one by then) once, just before that step. → What there was right after it"""
-    done, recs = [], []
+    begun, done, recs = [], [], []
     static = at == "_reconsider"
     real = {n: m.Plugin.__dict__[n] for n in ("_close_session", *([at] if at.startswith("_") else []))}
     update = m._update_tune
 
     def once():
-        if not done:
+        if not begun:
+            begun.append(1)  # (before: a process begun by it has this too, and would begin another, and that one another)
             does(recs[-1] if recs else None)
             done.append(entry(a))
 
@@ -82,11 +83,11 @@ def closes(a, kind, at, does):
         return (real[at].__func__ if static else real[at])(*x, **k)
 
     def voted(app, goal, fn, *x, **k):
-        if fn.__name__ == "step":
+        if fn.__name__ == "step" if at == "its vote" else sys._getframe(1).f_code.co_name == "_reconsider":
             once()
         return update(app, goal, fn, *x, **k)
     m.Plugin._close_session = recorded
-    if at == "its vote":
+    if at in ("its vote", "its doubts"):
         m._update_tune = voted
     elif at != "_close_session":
         setattr(m.Plugin, at, staticmethod(then) if static else then)
@@ -123,6 +124,16 @@ def another_offer_as_its_closed():
                         bad.append((kind[0], new, at, name, {k: (then.get(k), entry(a).get(k)) for k in WHAT if then.get(k) != entry(a).get(k)}))
                     n += 1
     assert not bad, (len(bad), n, str(bad[:3])[:700])
+
+
+@test
+def another_offer_as_it_waits_to_take_one_back():
+    """There was one on offer as it was opened, and it's another by the time _reconsider has its turn: that one isn't what the session says doesn't hold"""
+    for name, offer in OFFERS.items():
+        a = in_place(True)
+        then = closes(a, SHORT, "its doubts", lambda rec: edit(a, **offer(rec)))
+        assert then, (name, "it wasn't reached")
+        eq(whats_said(entry(a)), whats_said(then), name)
 
 
 @test
@@ -193,6 +204,19 @@ def what_there_was_cant_be_read():
     eq(m.TUNE_FILE.read_bytes(), had)
     go(a, SPARE)
     eq([entry(a).get("new"), len(entry(a)["votes"])], [None, 1])
+
+
+@test
+def what_there_was_is_damaged():
+    """As it's opened, tune.json makes no sense: nothing is recommended by it, and the session is learned from. That's what sets it aside, and learning goes on"""
+    for text in ("{ not json", "[]"):
+        a = in_place()
+        m.TUNE_FILE.write_text(text)
+        aside = {x.name for x in m.TUNE_FILE.parent.glob("tune.json.damaged-*")}
+        go(a, SPARE)
+        eq([v["kind"] for v in entry(a)["votes"]], ["spare"], text)
+        new = [x for x in m.TUNE_FILE.parent.glob("tune.json.damaged-*") if x.name not in aside]
+        eq([x.read_text() for x in new], [text])
 
 
 def main():
