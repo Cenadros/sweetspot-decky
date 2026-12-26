@@ -331,6 +331,59 @@ def measured_as_it_changed():
 
 
 @test
+def the_change_was_cut_short():
+    """The first game's data are put away and there's no room to bring the second's back, or none has been put away yet; it's saved, and then the change ends"""
+    for step in ("put_away", "bring_back"):
+        for known in (True, False):
+            a, opens = two_measured()
+            if not known:  # the second one had never been measured
+                opens(1), look(a)
+                m.POWER_LOG.write_text(json.dumps({k: v for k, v in json.loads(m.POWER_LOG.read_text()).items() if k != str(a)}))
+                opens(0), look(a)
+            p, real = m.Plugin(), getattr(m.custody, step)
+            measured(p, 1001)
+
+            def no_room(*x):
+                raise OSError(28, "No space left on device")
+            setattr(m.custody, step, no_room)
+            opens(1)
+            try:
+                run(p.get_game(a))
+                measured(p, 1001)
+            finally:
+                setattr(m.custody, step, real)
+            run(p.get_game(a))
+            measured(p, 1001)
+            look(a)
+            eq(secs().get(str(a)), 200 if known else None, (step, known, "the second one's"))
+            opens(0), look(a)
+            eq((secs()[str(a)], secs()["1002"]), (100, 900), (step, known, "the first one's"))
+
+
+@test
+def its_folder_cant_be_locked():
+    """What's measured isn't saved, and that's all: whoever watches the games goes on"""
+    fresh()
+    p, real = m.Plugin(), m._power_log_turn
+
+    def cant(wait):
+        raise OSError(95, "Operation not supported")
+    m._power_log_turn = cant
+    try:
+        measured(p, 1001)
+        eq(getattr(p, "_power_log", None), None)
+        m._power_log_turn = real
+        measured(p, 1001)
+        m._power_log_turn = cant
+        measured(p, 1001)
+        eq((secs()["1001"], p._power_dirty), (605, 1))
+    finally:
+        m._power_log_turn = real
+    measured(p, 1001)
+    eq(secs(), {"1001": 615, "1002": 900}, "nothing of what was measured since is lost")
+
+
+@test
 def another_process_that_doesnt_let_go():
     """It isn't waited for: it's saved the next time, with all that was measured, and a game's close saves it too"""
     fresh()

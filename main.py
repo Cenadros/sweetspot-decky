@@ -7418,7 +7418,7 @@ class Plugin:
                 self._power_log = _power_logged()
                 for a in [a for a in list(self._power_log) if a.isdigit()]:
                     self._still_theirs(int(a))
-        except filesafe.Failed as f:
+        except (filesafe.Failed, OSError) as f:  # (whoever watches the games goes on)
             decky.logger.error(f"Measured power not read yet: {f}")
 
     def _save_power_log(self):
@@ -7428,8 +7428,15 @@ class Plugin:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 for a in [a for a in list(self._power_log) if a.isdigit()]:
                     self._still_theirs(int(a))
-                _write_power_log(self._power_log)
-        except filesafe.Failed as f:
+                log, saved = dict(self._power_log), None
+                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _owner(int(a)).get("moving")]:
+                    # a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
+                    saved = _power_logged() if saved is None else saved
+                    del log[a]
+                    if a in saved:
+                        log[a] = saved[a]
+                _write_power_log(log)
+        except (filesafe.Failed, OSError) as f:
             self._power_dirty = 1
             decky.logger.error(f"Measured power not saved yet: {f}")
 
