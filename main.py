@@ -1077,7 +1077,7 @@ def _change_hands(appid: int, fresh: bool = False):
     copies = _journal(appid).parent
     copies.mkdir(parents=True, exist_ok=True)  # (what's locked: two processes may see the change at once)
     try:
-        with filesafe.turn(copies, wait=0), _power_log_turn(0):
+        with _POWER_LOG_LOCK, filesafe.turn(copies, wait=0), _power_log_turn(0):  # (this process's own threads take turns by the lock)
             if fresh or _other_program(appid):  # (the other one may have just done it)
                 try:
                     _power_log_looked()  # (custody would set it aside at once, and write another one with this game's alone)
@@ -4233,13 +4233,18 @@ def _writable(appid: int, profile: dict, pr: dict) -> bool:
 _TUNE_LOCK = threading.Lock()
 
 
-def _aside(path: Path, why) -> None:
-    """A file of the player's data that makes no sense is kept whole under another name, never written over."""
+def _aside_name(path: Path) -> Path:
     to = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
     n = 0
     while to.exists():
         n += 1
         to = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+    return to
+
+
+def _aside(path: Path, why) -> None:
+    """A file of the player's data that makes no sense is kept whole under another name, never written over."""
+    to = _aside_name(path)
     os.replace(path, to)
     decky.logger.error(f"{path.name} can't be read ({why}): kept in {to.name}")
 
@@ -4264,34 +4269,83 @@ def _load_tune() -> dict:
     """What sessions taught, per game and goal: {appid: {goal: {gfx: {key: value}, watts, votes, new, note,
     settled}}} (docs/USER_JOURNEY.md, "Learning from sessions")."""
     try:
-        d = json.loads(TUNE_FILE.read_text())
+        return _tune_as_now(json.loads(TUNE_FILE.read_text()))
     except (OSError, ValueError):
-        return {}
+        return {}  # (only to be read by: what's to be written again goes by _to_change, that tells one that can't be read from none)
+
+
+def _tune_as_now(d) -> dict:
+    """What's understood of tune.json, with the names there are now. Whatever isn't is left out, or as it is within a game's: it isn't
+    learned from, and whoever writes the file again puts it back (_update_tune_in_turn)"""
     d = {a: g for a, g in d.items() if isinstance(g, dict)} if isinstance(d, dict) else {}
     for game in d.values():  # before Dec 17 learning was kept per goal: the goal at its old FPS stop
         for k in [k for k in game if "@" not in k]:
             g = optimal.GOAL_OF_PRESET.get(k, k)
-            game.setdefault(f"{g}@{_fps_stop(_goal_fps(g))}", game[k])
-            del game[k]
+            to = f"{g}@{_fps_stop(_goal_fps(g))}"
+            if isinstance(game[k], dict) and isinstance(game.get(to, {}), dict):
+                game.setdefault(to, game[k])
+                del game[k]
     return d
+
+
+TUNE_WAIT = 10  # seconds what's learned waits for its turn with another process: a write takes a few thousandths
+TUNE_AGAIN = 60  # seconds after giving up in which it's waited for only POWER_LOG_WAIT, enough for one that isn't stuck: a close asks up to three times
+_TUNE_GAVE_UP = [None]
+
+
+@contextlib.contextmanager
+def _tune_turn():
+    """The turn of whoever changes hands or saves the power log (_power_log_turn), among processes and threads: tune.json is written whole, and an entry goes with its game.
+    Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or if it can't be asked for."""
+    now, gave_up = time.monotonic(), _TUNE_GAVE_UP[0]
+    again = gave_up is not None and now - gave_up < TUNE_AGAIN
+    until = now + (min(POWER_LOG_WAIT, TUNE_WAIT) if again else TUNE_WAIT)
+    while True:
+        with contextlib.ExitStack() as held:
+            held.enter_context(_POWER_LOG_LOCK)
+            try:
+                held.enter_context(_power_log_turn(0))
+            except filesafe.Failed:
+                if time.monotonic() >= until:
+                    _TUNE_GAVE_UP[0] = gave_up if again else time.monotonic()
+                    raise
+            except OSError as e:
+                raise filesafe.Failed("busy", f"its turn can't be asked for: {e}") from e
+            else:
+                _TUNE_GAVE_UP[0] = None
+                yield
+                return
+        time.sleep(0.05)
 
 
 def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None):
     """fn(the entry of the goal at its FPS) (of a screen, resolution and charger too: ctx) changes it in place, under a
-    lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now.
+    lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now, or
+    another process of the plugin doesn't let go of it (_tune_turn: so it isn't to be called on the event loop).
     owner: whose what's kept under this id was (_standing) before whatever fn goes by was read. A shortcut may have become another
     game's since, or not be known to be the same: then fn isn't even asked, nothing is written, and it's None.
-    _INSTALLS_LOCK first, as _change_hands takes them: from that look to the write it can't change hands."""
+    The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read."""
+    try:
+        with _tune_turn():
+            return _update_tune_in_turn(appid, goal, fn, fps, ctx, owner)
+    except filesafe.Failed as e:
+        decky.logger.error(f"Learning {appid}: nothing written, {e}")
+        return None
+
+
+def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None):
     with _INSTALLS_LOCK, _TUNE_LOCK:
         if owner is not None and _changed_since(appid, owner):
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
             return None
         try:
-            _to_change(TUNE_FILE)
+            was = _to_change(TUNE_FILE)  # (read once: a second look that failed would be an empty one, and it'd be written over the rest)
         except OSError as e:
             decky.logger.error(f"Learning {appid}: {e}")
             return None
-        d = _load_tune()
+        whole = json.dumps(was)
+        d = _tune_as_now(was)
+        unknown = {a: g for a, g in was.items() if a not in d}  # nobody here knows what they say (a newer version's?): not to be lost
         goal = optimal.GOAL_OF_PRESET.get(goal, goal)
         exact = int(fps or _game_fps(appid, goal))
         game = d.setdefault(str(appid), {})
@@ -4316,8 +4370,19 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, o
             gt.pop("inherited", None)
             gt.pop("estimated", None)
         gt["at"] = int(time.time())
+        to = None
+        if str(appid) in unknown or not isinstance(game.get(key, {}), dict):  # it's to be written over: the file as it was is kept first
+            to = _aside_name(TUNE_FILE)
+            _write_atomic(to, whole)
+            decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
         game[key] = gt
-        _write_atomic(TUNE_FILE, json.dumps(d))
+        try:
+            _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
+        except OSError:
+            if to:  # it wasn't written over: the same again isn't kept at each try
+                with contextlib.suppress(OSError):
+                    to.unlink()
+            raise
         return out
 
 
@@ -4810,6 +4875,47 @@ def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: boo
     ctx = ctx or _tune_ctx(appid, goal)
     d = d if raw else _sound(appid, d)
     return _with_estimate(d, d.get(_tune_key(goal, exact, ctx)), goal, exact, ctx)
+
+
+def _offered(appid: int, goal: str) -> dict:
+    """What's recommended for a goal, and where: {"goal", "fps", "ctx", "gt"}. To be read before looking at whether it's in place, by the same look (_one_look), and handed to _confirm_new."""
+    goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    if not _load_tune().get(str(appid)):
+        return {"goal": goal, "fps": None, "ctx": None, "gt": {}}  # nothing learned: where it's played isn't looked for (it reads the profile, and this may be on the event loop)
+    fps, ctx = _game_fps(appid, goal), _tune_ctx(appid, goal)
+    return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
+
+
+def _same_offer(gt: dict, seen: dict) -> bool:
+    """What an entry recommends is what was seen, though somebody may have noted since that it's in place: by what it says (without the notes there may be in it), and nothing of its votes nor when it was written.
+    One that's on offer now and wasn't when it was seen is another, even with the same values."""
+    but = () if gt.get("new") else ("new", "unspent")
+
+    def what(e):
+        said = noted.plain({"": e})[""]
+        return json.dumps({k: said[k] for k in LEARNED if k in said and k not in but}, sort_keys=True)
+    return what(gt) == what(seen)
+
+
+def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False) -> bool | None:
+    """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
+    or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
+    played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. It may wait: not on the event loop."""
+    goal, fps, ctx = seen["goal"], seen["fps"], seen["ctx"]
+
+    def fn(gt):
+        if not played and (_game_fps(appid, goal) != fps or _tune_ctx(appid, goal) != ctx):
+            return False
+        if not _same_offer(gt, seen["gt"]):
+            return False
+        gt.pop("new", None)
+        if played:
+            gt.pop("unspent", None)
+        return True
+    out = _update_tune(appid, goal, fn, fps, ctx, owner=owner)
+    if out is False:
+        decky.logger.info(f"Learning {appid} ({goal}): what was seen in place isn't what's on offer here now: that one goes on being new")
+    return out
 
 
 def _tdp_step() -> int:
@@ -6502,15 +6608,17 @@ class Plugin:
         if kp.get("backend") == "panel" and kp.get("current") is not None:
             # Panel de Control's limit (and Auto-TDP) as the panel sees it while the game runs
             self._note_ctx(appid, panel=[kp.get("current"), kp.get("auto")])
-        ev = await looked()
+        with _one_look():  # what's on offer first, and whether it's in place after, by the same look
+            seen = _offered(appid, _game_goal(appid))
+            ev = await looked()
         if owner != _standing(appid):  # it was another game's when that was looked at: it says nothing of this one
             return await looked()
         goal = (ev or {}).get("goal")
-        gt = _tune_get(appid, goal) if goal in PRESETS else {}
+        gt = seen["gt"] if goal in PRESETS and optimal.GOAL_OF_PRESET.get(goal, goal) == seen["goal"] else {}
         if ev and gt.get("new") and ev["config"].get("graphics", {}).get("matches") and \
                 (not gt.get("watts") or ev["config"].get("power", {}).get("matches")):
             # the improvement was applied: the file and the power limit hold the learned values
-            _update_tune(appid, goal, lambda gt: gt.pop("new", None), owner=owner)
+            await asyncio.to_thread(_confirm_new, appid, seen, owner)
             ev = await looked()
         return ev
 
@@ -7083,12 +7191,23 @@ class Plugin:
             return False  # it was worked out from another game's data: nothing's kept, and the panel looks again
         keep = {k: state.get(k) for k in ("state", "goal", "fps", "auto", "todo", "known", "total")}
         owner = _standing(appid)
-        gt = _tune_get(appid, keep["goal"])
-        if keep["state"] == "optimized" and keep["goal"] in PRESETS and gt.get("new") and \
-                _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
-                (not gt.get("watts") or _steam_or_saved(appid, self._power_backend()) == gt["watts"]):
+        turns = self.__dict__.setdefault("_panel_turns", {})
+        turn = turns[int(appid)] = turns.get(int(appid), 0) + 1
+        applied = False
+        if keep["state"] == "optimized" and keep["goal"] in PRESETS:
+            with _one_look():  # (one for all of it, and another once it has waited)
+                seen = _offered(appid, keep["goal"])
+                applied = seen["gt"].get("new") and _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
+                    (not seen["gt"].get("watts") or _steam_or_saved(appid, self._power_backend()) == seen["gt"]["watts"])
+        if applied:
             # the improvement was applied: the file and the power limit hold the learned values
-            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None), owner=owner)
+            same = await asyncio.to_thread(_confirm_new, appid, seen, owner)
+            if owner != _standing(appid):
+                return False  # another game's by now
+            if turns[int(appid)] != turn:
+                return True  # it waited, and the panel has said something else since: that stands
+            if same is False:
+                return False  # it was said of an offer, or of a place, that's another one by now: the panel looks again
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -9199,10 +9318,12 @@ class Plugin:
         where = evidence.context(rec)
         if where is None:
             return  # docked, unplugged or another resolution half way, or not known: it's nobody's lesson
-        if _tune_get(appid, goal, rec.get("target"), where).get("new"):
+        gt = _tune_get(appid, goal, rec.get("target"), where)
+        if gt.get("new"):
             # played with the improvement in place, and the session is evidence: it's no longer new
-            await asyncio.to_thread(_update_tune, appid, goal, lambda g: (g.pop("unspent", None), g.pop("new", None)),
-                                    rec.get("target"), where, owner=owner)
+            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True) is not True:
+                return  # another one's on offer by now, and it wasn't played with that; or it couldn't be looked at, and nobody knows
+        played = {k: v for k, v in gt.items() if k not in ("new", "unspent")} if gt.get("new") else gt  # what there has to be as it votes (step)
         dev = device.detect()
         lo, hi = dev["tdp_range"]
         if not dev["known"]:  # the model's range is made up: the system's own word, or no step in the watts
@@ -9248,6 +9369,8 @@ class Plugin:
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
+            if not _same_offer(gt, played):
+                return False  # it waited, and something else is recommended by now: it wasn't played with that
             _tell(said, kind=None, decided=[], moved=[], watts=None, taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, forgot=[], estimate=gt.get("inherited"))
             ver, at = evidence.version(rec), evidence.place(rec)
             gt["place"] = at
@@ -9384,9 +9507,11 @@ class Plugin:
 
         if gone and await gone():
             return
-        change = _update_tune(appid, goal, step, rec.get("target"), where, owner=owner)
+        change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"), where, owner=owner)
+        if change is False:
+            return decky.logger.info(f"Learning {appid} ({goal}): something else is recommended since it was looked at: the session says nothing of that")
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
-        if change:
+        if change and owner == _standing(appid):  # (else it's told of the game the data are of now, that learned nothing)
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
 
     @staticmethod

@@ -180,15 +180,15 @@ def what_changed(was: dict, now: dict) -> dict:
     return {k: (was[w].get(k), (now or {}).get(w, {}).get(k)) for w in was for k in {*was[w], *((now or {}).get(w) or {})} if k != "at" and was[w].get(k) != ((now or {}).get(w) or {}).get(k)}
 
 
-# (with its improvement in place it's looked at first whether it holds, and it does)
-LATE = {"an offer taken back (_reconsider)": (False, (SHORT,), 1), "an improvement in place (_learn_from)": (True, (SPARE,), 2)}
+# (with its improvement in place it's looked at first whether it holds, and it does; and then the step is decided, from a thread too)
+LATE = {"an offer taken back (_reconsider)": (False, (SHORT,), 1, 1), "an improvement in place (_learn_from)": (True, (SPARE,), 2, 3)}
 
 
 @test
 def late_it_isnt_written_in_the_others():
     """A's session takes its offer back, or shows its improvement in place, and the shortcut is B's by the time it's written, from a thread: B's entry is what it was, A's too, as it's back; and nobody's told of a change nor is it in the log
     that there was one."""
-    for name, (applied, kinds, nth) in LATE.items():
+    for name, (applied, kinds, nth, _) in LATE.items():
         t, its = with_an_offer_each()
         optimize(t.a) if applied else None
         mine = t.file()
@@ -208,7 +208,7 @@ def late_it_isnt_written_in_the_others():
 @test
 def with_the_shortcut_as_it_was_its_written():
     """The same with nothing in between, and with the panel looked at, and with B there and A back before it's written (A → B → A): it's A's session and A's entry, and it's written there. B's, put away, is what it was."""
-    for name, (applied, kinds, nth) in LATE.items():
+    for name, (applied, kinds, nth, all_) in LATE.items():
         out = []
         for case in ("nothing", "looked at", "there and back"):
             t, its = with_an_offer_each()
@@ -223,7 +223,7 @@ def with_the_shortcut_as_it_was_its_written():
                         await p.get_game(t.a)
             seen = meanwhile(t, kinds, then, nth)
             now = next(iter(t.file().values()))
-            assert len(seen) == nth and seen[nth - 1], (name, case, seen)
+            assert len(seen) == all_ and seen[nth - 1], (name, case, seen)
             eq([now.get("new") if applied else now.get("watts"), "unspent" in now], [None, False], f"{name}, {case}")
             out.append(W.plain(json.loads(json.dumps(now).replace(now["build"], "THE PROGRAM")), t.a))
             t.to("B")
@@ -476,7 +476,7 @@ def once_it_has_the_lock_the_change_waits():
 
 @test
 def without_the_lock_it_would_cross():
-    """Forced, and not something that may happen: with tune.json's lock made to hold nobody back, the change gets in between what's read and what's written, and B gets A's entry. It's what the lock is for."""
+    """Forced, and not something that may happen: with tune.json's lock and its turn made to hold nobody back, the change gets in between what's read and what's written, and B gets A's entry. It's what the lock is for."""
     t = Two()
     go(t.a, SPARE)
     mine, real = t.file(), m._TUNE_LOCK
@@ -493,11 +493,12 @@ def without_the_lock_it_would_cross():
         m._change_hands(t.a)
         assert t.file() is None
         g["floor"] = 9
-    m._TUNE_LOCK = Nobodys()
+    turn = m._power_log_turn
+    m._TUNE_LOCK, m._power_log_turn = Nobodys(), lambda wait: Nobodys()
     try:
         m._update_tune(t.a, GOAL, fn)
     finally:
-        m._TUNE_LOCK = real
+        m._TUNE_LOCK, m._power_log_turn = real, turn
     now = t.file()
     assert now and next(iter(now.values()))["votes"] == next(iter(mine.values()))["votes"], "A's votes, under B"
 
@@ -506,7 +507,7 @@ def without_the_lock_it_would_cross():
 def the_locks_are_always_taken_in_one_order():
     """All the ones main.py has for what it keeps, looked at as they're taken, by lives of a Steam game's and a shortcut's, with changes of hands and late writes: never two of them one way round and the other, so nobody waits for who
     waits for them. And, with the thread stopped with both taken, the event loop's change of hands waits, and both end."""
-    names_, held, pairs = ("_INSTALLS_LOCK", "_PROFILES_LOCK", "_TUNE_LOCK", "_LAST_LOCK", "_HISTORY_LOCK"), threading.local(), {}
+    names_, held, pairs = ("_POWER_LOG_LOCK", "_INSTALLS_LOCK", "_PROFILES_LOCK", "_TUNE_LOCK", "_LAST_LOCK", "_HISTORY_LOCK"), threading.local(), {}
 
     class Looked:
         def __init__(self, name, lock):
@@ -562,7 +563,7 @@ def the_locks_are_always_taken_in_one_order():
     finally:
         for n in names_:
             setattr(m, n, real[n])
-    assert ("_INSTALLS_LOCK", "_TUNE_LOCK") in pairs, pairs
+    assert ("_INSTALLS_LOCK", "_TUNE_LOCK") in pairs and ("_POWER_LOG_LOCK", "_INSTALLS_LOCK") in pairs, pairs
     after = {}
     for x, y in pairs:
         after.setdefault(x, set()).add(y)
@@ -574,24 +575,27 @@ def the_locks_are_always_taken_in_one_order():
 
 @test
 def every_change_says_whose_it_goes_by():
-    """Each call of _update_tune in main.py is given whose it was, and that's asked for before anything of the game's is read there."""
+    """Each call of _update_tune in main.py, or of _confirm_new, that goes by it, is given whose it was, and that's asked for before anything of the game's is read there."""
     tree = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text())
     n = 0
     for f in ast.walk(tree):
         if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) or f.name == "_update_tune":
             continue
         own = [x for x in ast.walk(f) if not any(x in ast.walk(g) for g in ast.walk(f) if g is not f and isinstance(g, (ast.FunctionDef, ast.AsyncFunctionDef)))]
-        calls = [x for x in own if isinstance(x, ast.Call) and "_update_tune" in (ast.unparse(x.func), *(ast.unparse(y) for y in x.args))]
+        calls = [x for x in own if isinstance(x, ast.Call) and {"_update_tune", "_confirm_new"} & {ast.unparse(x.func), *(ast.unparse(y) for y in x.args)}]
         if not calls:
             continue
         n += len(calls)
         for x in calls:
-            eq([ast.unparse(k.value) for k in x.keywords if k.arg == "owner"], ["owner"], f"{f.name}: {ast.unparse(x)[:80]}")
+            given = [ast.unparse(k.value) for k in x.keywords if k.arg == "owner"] if "_confirm_new" not in [ast.unparse(y) for y in x.args] else [ast.unparse(x.args[3])]
+            eq(given, ["owner"], f"{f.name}: {ast.unparse(x)[:80]}")
+        if f.name == "_confirm_new":
+            continue  # (it reads nothing before: it's handed what was seen, and whose it was)
         asked = min(x.lineno for x in own if isinstance(x, ast.Assign) and ast.unparse(x.targets[0]) == "owner")
         answered = {id(y) for x in own if isinstance(x, ast.Return) for y in ast.walk(x)}  # (what's only answered, nothing goes by)
-        read = min(x.lineno for x in own if id(x) not in answered and isinstance(x, ast.Call) and ast.unparse(x.func) in ("_tune_get", "self._eval_safe", "_optimized_preset", "_get_last"))
+        read = min(x.lineno for x in own if id(x) not in answered and isinstance(x, ast.Call) and ast.unparse(x.func) in ("_tune_get", "_offered", "self._eval_safe", "_optimized_preset", "_get_last"))
         assert asked < read, (f.name, asked, read)
-    eq(n, 5)
+    eq(n, 6)
     closing = next(f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef) and any(isinstance(x, ast.Call) and ast.unparse(x.func) == "self._learn_from" for x in ast.walk(f)))
     text = ast.unparse(closing)
     assert "self._reconsider, appid, rec, owner)" in text and "self._learn_from(appid, rec, gone, owner=owner)" in text
