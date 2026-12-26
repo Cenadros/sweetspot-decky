@@ -473,7 +473,7 @@ def an_odd_one_comes_and_the_offer_is_an_older_ones():
     un = {"as": m.evidence.same_config(recs[0], plug=False, build=False), "was": {"watts": 16}}
     for kind, offer in ((SPARE, {"watts": 16, "new": ["watts"]}), (SHORT, {"watts": 13, "new": ["watts"], "dir": "down", "spent": "watts", "lowered": [16], "unspent": un})):
         for k, x in FEW:
-            for when in ("played", "its turn", "opened", "none"):
+            for when in ("played", *(("_confirm_new", "step") if kind is SPARE else ("_reconsider",)), "opened", "none"):  # (as it's played, or right before that turn)
                 a, waited = game(), []
                 keep(a, {old: {"watts": 16}})
                 go(a, "optimize")
@@ -481,18 +481,19 @@ def an_odd_one_comes_and_the_offer_is_an_older_ones():
                 keep(a, both if when == "opened" else {old: offer})
                 had = copies()
 
-                def then(*y, **z):
-                    if when == "its turn" and not waited:
+                def then(app, goal, fn, *y, **z):
+                    if when in (sys._getframe(1).f_code.co_name, fn.__name__) and not waited:
                         waited.append(1)
                         keep(a, both)
-                    return update(*y, **z)
+                    return update(app, goal, fn, *y, **z)
                 m._update_tune = then
                 try:
                     go(a, kind, **({"during": lambda _s: keep(a, both)} if when == "played" else {}))
                 finally:
                     m._update_tune = update
                 now, new = kept_now(a), len(copies() - had)
-                if when in ("played", "its turn"):
+                eq(len(waited), int(when in ("_confirm_new", "step", "_reconsider")), (kind, k, when))
+                if when not in ("opened", "none"):
                     eq([now, new], [both, 0], (kind, k, when))
                 else:
                     eq([now[key(a)].get("new"), now[key(a)]["watts"], new], [None, 16, int(when == "opened")], (kind, k, when))
