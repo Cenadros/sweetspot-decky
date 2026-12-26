@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_tune_turns as T  # noqa: E402  (first: it takes the plugin as it's then)
 from origin_bench import m  # noqa: E402
 from test_origin_real import B, GOAL, SPARE, eq, game, go  # noqa: E402
 
@@ -203,6 +204,134 @@ def whats_right_is_read_as_ever():
             got = m._tune_get(a, GOAL, 60)
             assert not got.get("watts") if k == "watts" else got.get("watts") == W, (k, x, got)
             m._tune_get(a, GOAL, 45), m._tune_get(a, GOAL, 45, raw=True)
+
+
+# ---------------------------------------------------------------- and what's recommended, looked at again as its turn comes (test_tune_turns.py)
+
+def left_by(f) -> list:
+    """tune.json as another process left it, right before a turn, and the copies there were"""
+    left = []
+
+    def does(a):
+        f(a)
+        left.extend((m.TUNE_FILE.read_bytes(), copies()))
+    return [left, does]
+
+
+def copies() -> set:
+    return {x.name for x in m.TUNE_FILE.parent.glob("tune.json.damaged-*")}
+
+
+def spoils(k, x):
+    """What was on offer has something odd in it by then"""
+    def does(a):
+        d = json.loads(m.TUNE_FILE.read_text())
+        for e in d[str(a)].values():
+            e[k] = x
+        m.TUNE_FILE.write_text(json.dumps(d))
+    return does
+
+
+FEW = [(k, xs[-1] if k == "votes" else xs[0]) for k, xs in ODD.items()]  # (one of each: which are odd is told above)
+
+
+@test
+def odd_by_the_time_a_session_has_its_turn():
+    """What it was played with can't be told to be that any more: it neither notes it as in place nor votes, and the file's just what the other one left, with no copy"""
+    bad = []
+    for at, new in T.WRITES:
+        for k, x in FEW:
+            left, does = left_by(spoils(k, x))
+            T.session(at, new, does)
+            if (m.TUNE_FILE.read_bytes(), copies()) != tuple(left):
+                bad.append((at, new, k))
+    assert not bad, bad
+
+
+@test
+def odd_by_the_time_the_panel_has_its_turn():
+    """The same for whoever saw it in place: it isn't noted, and the panel looks again"""
+    for who in T.WHO:
+        for k, x in FEW:
+            o = T.Offered()
+            left, does = left_by(spoils(k, x))
+            out = o.says(who, lambda: does(o.a))
+            eq((m.TUNE_FILE.read_bytes(), copies()), tuple(left), (who, k))
+            if who == "panel":
+                eq([out, (m._get_last(o.a).get("panel") or {}).get("state")], [False, None], k)
+
+
+def votes(f, before, applied=False) -> tuple:
+    """A session of a game that has that entry (applied: and is played with what's recommended), and f(it) as its vote is about to have its turn → (the game, what the file was right then, the copies there were)"""
+    a, real, left = game(), m._update_tune, []
+    keep(a, before(a))
+    if applied:
+        go(a, "optimize")
+
+    def then(app, goal, fn, *x, **k):
+        if fn.__name__ == "step" and not left:
+            f(a)
+            left.extend((json.loads(m.TUNE_FILE.read_text())[str(a)], copies()))
+        return real(app, goal, fn, *x, **k)
+    m._update_tune = then
+    try:
+        go(a, SPARE)
+    finally:
+        m._update_tune = real
+    assert left, "it was about to vote"
+    return a, *left
+
+
+def kept_now(a) -> dict:
+    return json.loads(m.TUNE_FILE.read_text())[str(a)]
+
+
+@test
+def an_odd_one_put_right_meanwhile():
+    """It was odd as the session was looked at, so nothing was recommended; by its turn another process has left one that's right: it isn't what it was played with"""
+    for k, x in FEW:
+        a, left, had = votes(lambda a: keep(a, {key(a): {"watts": 21, "new": ["watts"]}}), lambda a: {key(a): entry(k, x)})
+        eq([kept_now(a), copies()], [left, had], k)
+
+
+@test
+def odd_all_along_or_nothing():
+    """The control: nothing was recommended there, and nothing is. The session votes, over what was odd, that's kept whole first; also if it came meanwhile"""
+    for k, x in FEW:
+        for before, f in ((lambda a: {key(a): entry(k, x)}, lambda a: None), (lambda a: {}, lambda a: keep(a, {key(a): entry(k, x)}))):
+            a, left, had = votes(f, before)
+            eq([v["kind"] for v in kept_now(a)[key(a)]["votes"]], ["spare"], k)
+            (new,) = copies() - had
+            eq(json.loads((m.TUNE_FILE.parent / new).read_text())[str(a)], left, k)
+
+
+@test
+def another_place_is_odd():
+    """What's odd is elsewhere, before or by then: the session votes on what it was played with, and that one's left as it was"""
+    for k, x in FEW:
+        odd = {"calidad@=60|x|?|?": entry(k, x)}
+        for at, new in T.WRITES:
+            seen = []
+
+            def does(a):
+                d = json.loads(m.TUNE_FILE.read_text())
+                d[str(a)].update(odd)
+                m.TUNE_FILE.write_text(json.dumps(d))
+                seen.append(a)
+            had = copies()
+            T.session(at, new, does)
+            now = kept_now(seen[0])
+            eq([now["calidad@=60|x|?|?"], [(e["watts"], e.get("new"), len(e["votes"])) for n, e in now.items() if n not in odd], copies()], [odd["calidad@=60|x|?|?"], [(16, None, 1)], had], (k, at, new))
+
+
+@test
+def what_its_estimated_from_is_odd_by_then():
+    """What was recommended came from another target's, that can't be gone by any more: it's another recommendation, and there's no vote on it. Next to it, the same with nothing odd"""
+    for k, x in [(None, None), *FEW]:
+        a, left, had = votes(lambda a: keep(a, {key(a, 90): {**GOOD, "gfx": {}, **({k: x} if k else {})}}), lambda a: {key(a, 90): {**GOOD, "gfx": {}}}, applied=True)
+        eq([len(e.get("votes") or []) for n, e in kept_now(a).items() if n == key(a)], [] if k else [1], k)
+        if k:
+            eq([kept_now(a), copies()], [left, had], k)
 
 
 def main():
