@@ -206,6 +206,39 @@ def whats_right_is_read_as_ever():
             m._tune_get(a, GOAL, 45), m._tune_get(a, GOAL, 45, raw=True)
 
 
+@test
+def odd_where_an_old_name_meets_todays():
+    """An entry from before Dec 17 is under its goal alone, and takes today's name as the file's read. If either of the two has something odd, or the old one does and it's alone, both stay under the name they have: learning of
+    another game writes them back whole, with no copy, and neither what's odd nor what's under the old name is recommended. Both right: today's is the one that counts, as ever"""
+    now = f"{GOAL}@{m._fps_stop(m._goal_fps(GOAL))}"
+    eq(now, "equilibrado@60")
+    b, right = game(), {**GOOD, "watts": 18}
+    # [(what there is of the game, what it is once it's written, what's recommended before and after)]
+    cases = [({GOAL: GOOD, now: {"gfx": ["x"]}}, None, None),  # (as it was found)
+             ({GOAL: GOOD}, {now: GOOD}, 22), ({GOAL: GOOD, now: right}, {now: right}, 18)]
+    for k, x in CASES:
+        cases += [({GOAL: GOOD, now: entry(k, x)}, None, None), ({GOAL: entry(k, x), now: right}, None, 18), ({GOAL: entry(k, x)}, None, None), ({GOAL: entry(k, x), now: entry(k, x)}, None, None)]
+    all_of = dict(enumerate(cases, 7_000_001))  # (only what's learned of them: nobody plays them)
+    d = json.loads(m.TUNE_FILE.read_text()) if m.TUNE_FILE.exists() else {}
+    m.TUNE_FILE.write_text(json.dumps({**d, **{str(a): had for a, (had, _w, _r) in all_of.items()}}))
+    copies = {x.name for x in m.TUNE_FILE.parent.glob("tune.json.damaged-*")}
+
+    def told():
+        for a, (had, _w, watts) in all_of.items():
+            gt = m._tune_get(a, GOAL)
+            eq([gt.get("watts"), gt.get("gfx"), gt.get("new")], [watts, watts and {"a": "1"}, None], had)
+    read_only(told)
+    for w in (19, 20):  # (and over what it wrote itself)
+        assert m._update_tune(b, GOAL, lambda g, w=w: g.update(watts=w) or True)
+        now_there = json.loads(m.TUNE_FILE.read_text())
+        eq(now_there[str(b)][key(b)]["watts"], w)
+        for a, (had, want, _r) in all_of.items():
+            eq(json.dumps(now_there[str(a)], sort_keys=True), json.dumps(want or had, sort_keys=True))
+        read_only(told)
+    eq({x.name for x in m.TUNE_FILE.parent.glob("tune.json.damaged-*")}, copies)
+    m.TUNE_FILE.write_text(json.dumps(d))  # (so many games aren't left for the next ones to read)
+
+
 # ---------------------------------------------------------------- and what's recommended, looked at again as its turn comes (test_tune_turns.py)
 
 def left_by(f) -> list:

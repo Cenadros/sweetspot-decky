@@ -4282,7 +4282,7 @@ def _tune_as_now(d) -> dict:
         for k in [k for k in game if "@" not in k]:
             g = optimal.GOAL_OF_PRESET.get(k, k)
             to = f"{g}@{_fps_stop(_goal_fps(g))}"
-            if isinstance(game[k], dict) and isinstance(game.get(to, {}), dict):
+            if _understood(game[k]) and _understood(game.get(to, {})):  # (one that isn't, under either name: neither is lost for the other, and both stay as they are)
                 game.setdefault(to, game[k])
                 del game[k]
     return d
