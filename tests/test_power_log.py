@@ -7,9 +7,11 @@ import select
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
-from test_installs import look, m, run, two_programs
+from test_installs import ELF, HOME, INI, look, m, put, run, shortcuts, two_programs
+from test_two_backends import ALIVE, Backend, Gate, stops_at
 
 TESTS, WAIT = [], 30
 OLD = {"1001": {"calidad": {"secs": 600, "wh": 2.0, "at": "2031-01-01"}}, "1002": {"bateria": {"secs": 900, "wh": 1.5, "at": "2031-01-02"}}}
@@ -384,16 +386,18 @@ def its_folder_cant_be_locked():
 
 
 class Unread:
-    """Reading the log fails n times (error: raised; or what's read instead of it), and then it's read as ever"""
+    """Reading the log (or another file) fails n times (error: raised; or what's read instead of it), and then it's read as ever. skip: after so many that don't"""
 
-    def __init__(self, n, fails=None):
-        self.n, self.fails = n, fails or OSError(5, "Input/output error")
+    def __init__(self, n, fails=None, file=None, skip=0):
+        self.n, self.fails, self.file, self.skip = n, fails or OSError(5, "Input/output error"), file or m.POWER_LOG, skip
 
     def __enter__(self):
         self.real, me = Path.read_text, self
 
         def read_text(path, *x, **k):
-            if path == m.POWER_LOG and me.n:
+            if path == me.file and me.skip:
+                me.skip -= 1
+            elif path == me.file and me.n:
                 me.n -= 1
                 if isinstance(me.fails, str):
                     return me.fails
@@ -430,7 +434,8 @@ def it_cant_be_read_for_a_moment():
 
 def a_while_later():
     """Since it was first seen damaged"""
-    m._POWER_BAD["at"] -= m.POWER_BAD_S
+    for f, (which, at) in list(m._BAD.items()):
+        m._BAD[f] = which, at - m.BAD_S
 
 
 def drops_damaged() -> list:
@@ -568,6 +573,217 @@ def damaged_for_good_while_one_is_unread():
 
 
 @test
+def whose_they_are_cant_be_read_as_its_loaded():
+    """The log is read as whose the shortcut's data are can't be: it isn't kept in memory as nobody's, that was then taken for whoever comes next. With nothing failing, the same"""
+    for fails in (0, 1, 3):
+        for by_another in (False, True):
+            a, opens = two_measured()
+            p, had = m.Plugin(), m.POWER_LOG.read_bytes()
+            with Unread(fails, file=m.INSTALLS):
+                for _ in range(max(fails, 1)):
+                    p._load_power_log()
+                    eq(getattr(p, "_power_log", None) is None, bool(fails), "all of it or none")
+            if fails == 1:
+                p._load_power_log()
+                eq((p._power_log[str(a)]["calidad"]["secs"], p._stood[a] != ""), (100, True))
+            opens(1)
+            Backend(lambda says: look(a)).end() if by_another else look(a)
+            eq(secs()[str(a)], 200)
+            measured(p, 1001)
+            eq((secs()[str(a)], secs()["1001"], secs()["1002"]), (200, 605, 900), (fails, by_another))
+            each_its_own(a, opens, msg=(fails, by_another))
+
+
+@test
+def whose_they_are_fails_at_any_look():
+    """Each of the times it's asked for, once: as it's measured, saved, shown and handed over, by this process and by another. Each game's stays its own, and nothing's raised to who watches"""
+    failed = 0
+    for by_another in (False, True):
+        for skip in range(60):
+            a, opens = two_measured()
+            p = m.Plugin()
+            measured(p, 1001)
+            with Unread(1, file=m.INSTALLS, skip=skip) as u:
+                measured(p, a)
+                opens(1)
+                run((m.Plugin() if by_another else p).get_game(a))
+                measured(p, 1001)
+                run(p.get_battery(a))
+                p._save_power_log()
+            failed += not u.n
+            look(a)
+            measured(p, 1001)
+            now = secs()
+            assert (now[str(a)], now["1002"]) == (200, 900) and now["1001"] >= 610, (by_another, skip, now)
+            eq(run(p.get_battery(a))["measured"]["calidad"]["min"], 3, (by_another, skip))
+            opens(0), look(a)
+            assert secs()[str(a)] in (100, 105), (by_another, skip, secs())
+            opens(1), look(a)
+            eq(secs()[str(a)], 200, (by_another, skip))
+            if u.n:
+                break
+    assert failed > 20, failed
+
+
+@test
+def one_nobody_had_seen_in_the_same_folder():
+    """The second program is next to the first, and was never opened from the shortcut: with whose the data are unread once, at any of the looks, it isn't noted as their owner"""
+    failed = 0
+    for fails in (OSError(5, "Input/output error"), '{"3190'):
+        for n in (1, 4):
+            for skip in range(40):
+                _n[0] += 1
+                a, d = 3190730000 + _n[0], HOME / f"Juegos/juntos{_n[0]}"
+                for x in ("one", "two"):
+                    put(d / f"{x}.x86_64", ELF)
+                put(d / "settings.ini", INI)
+
+                def opens(x, a=a, d=d):
+                    shortcuts([(a, "Atajo", d / f"{x}.x86_64")])
+                fresh()
+                opens("one"), look(a)
+                run(m.Plugin().set_override(a, "calidad", "Video/ShadowQuality", "Low"))
+                log = json.loads(m.POWER_LOG.read_text())
+                m.POWER_LOG.write_text(json.dumps({**log, str(a): {"calidad": {"secs": 100, "wh": 1.0, "at": "2031-01-03"}}}))
+                p = m.Plugin()
+                measured(p, 1001)
+                opens("two")
+                with Unread(n, fails, m.INSTALLS, skip) as u:
+                    run(p.get_game(a))
+                    measured(p, 1001)
+                failed += u.n < n
+                run(p.get_game(a))
+                measured(p, 1001)
+                look(a)
+                eq((secs().get(str(a)), m._load_overrides(a), secs()["1002"]), (None, {}, 900), (fails, n, skip, "the second one has nothing"))
+                opens("one"), look(a)
+                eq((secs()[str(a)], m._load_overrides(a)), (100, {"calidad": {"Video/ShadowQuality": "Low"}}), (fails, n, skip, "it's all of the first"))
+                if u.n == n:
+                    break
+    assert failed > 20, failed
+
+
+@test
+def closed_with_whose_it_is_unread():
+    """At any of the looks of a close: it ends, whoever watches goes on, and nothing of one is the other's"""
+    failed = 0
+    for changes in (False, True):
+        for skip in range(80):
+            a, opens = two_measured()
+            p = m.Plugin()
+            measured(p, a)
+            p._sessions = {a: {"who": m._tenant(m._who(a)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "fps": [], "apu_s": 0.0, "apu_n": 0}}
+            if changes:
+                opens(1)
+            with Unread(1, file=m.INSTALLS, skip=skip) as u:
+                run(p._on_exit(a))
+            failed += not u.n
+            eq(a in p._sessions, False, (changes, skip))
+            opens(1), look(a)
+            measured(p, 1001)
+            eq((secs()[str(a)], secs()["1002"]), (200, 900), (changes, skip))
+            opens(0), look(a)
+            eq(secs()[str(a)] in (100, 105), True, (changes, skip, secs()))
+            if u.n:
+                break
+    assert failed > 10, failed
+
+
+@test
+def a_write_cut_short_isnt_given_up():
+    """A shortcut's settings are left halfway, and whose they are can't be read as that's to be undone, at any of the looks: it's left as it is, and undone the next time"""
+    failed = 0
+    for fails in (OSError(5, "Input/output error"), '{"3190'):
+        for n in (1, 3):
+            for skip in range(30):
+                _n[0] += 1
+                a = 3190750000 + _n[0]
+                point, ini = two_programs(a, f"medias{a}", f"otro{a}")
+                look(a)
+                f = ini[f"medias{a}"]
+                was, at, on = f.read_bytes(), Gate(), Gate()
+                A = Backend(lambda says: (stops_at(m.filesafe, "recorded", at, on), run(m.Plugin().apply_graphics(a, "calidad"))))
+                at.wait()
+                A.kill(), A.end()
+                assert f.read_bytes() != was and m._journal(a).exists()
+                half = f.read_bytes()
+                with Unread(n, fails, m.INSTALLS, skip) as u:
+                    try:
+                        m._recover(a)
+                        out = "done"
+                    except m.filesafe.Failed as e:
+                        out = e.code
+                failed += u.n < n
+                if out == "busy":
+                    eq((f.read_bytes() == half, m._journal(a).exists()), (True, True), (fails, n, skip, "as it was"))
+                    m._recover(a)
+                eq((f.read_bytes() == was, m._journal(a).exists(), [x.name for x in m._journal(a).parent.glob("journal*")]), (True, False, []), (fails, n, skip, out))
+                at.close(), on.close()
+                if u.n == n:
+                    break
+    assert failed > 6, failed
+
+
+@test
+def the_notes_are_damaged():
+    """installs.json makes no sense for good: for a while nothing is gone by it, and then it's set aside whole, and it's measured and noted again"""
+    a, _ = two_measured()
+    m.INSTALLS.write_text('{"3190')
+    p = m.Plugin()
+    measured(p, 1001)
+    run(p.get_game(a))
+    eq((getattr(p, "_power_log", None), m.INSTALLS.read_text()), (None, '{"3190'))
+    a_while_later()
+    measured(p, 1001)
+    aside = list(m.INSTALLS.parent.glob("installs.json.damaged-*"))
+    eq((secs()["1001"], secs()["1002"], [f.read_text() for f in aside]), (605, 900, ['{"3190']))
+    aside[0].unlink()
+    look(a)
+    assert m._standing(a), "it's noted again"
+
+
+@test
+def its_file_is_watched_all_the_same():
+    """Whose it is can't be read as a game opens: its settings file begins to be watched at the next look"""
+    a, _ = two_measured()
+    assert run(m.Plugin().apply_graphics(a, "calidad"))["ok"]
+    p = m.Plugin()
+    with Unread(2, file=m.INSTALLS):
+        p._gfx_start(a)
+        eq(a in p._gfx, False)
+        p._watch_graphics(a)
+    p._watch_graphics(a)
+    p._watch_graphics(a)
+    eq((a in p._gfx, p._gfx_due), (True, set()))
+
+
+@test
+def nobodys_isnt_whoevers_next():
+    """Known to be nobody's yet, and of a game by the next look: it may have been another's in between, so what's in memory isn't gone by; what's in the file is"""
+    a, opens = two_measured()
+    p = m.Plugin()
+    measured(p, 1001)
+    p._stood[a] = ""  # (as it was before it was known)
+    opens(1), look(a)
+    measured(p, 1001)
+    each_its_own(a, opens)
+
+
+@test
+def nobody_elses_note_is_written_over():
+    """What's noted of a shortcut when the notes can't be read: it isn't, and the others' stay"""
+    a, _ = two_measured()
+    had = m.INSTALLS.read_bytes()
+    with Unread(1, file=m.INSTALLS):
+        try:
+            m._install_note(a + 5000, native=True)
+            raise AssertionError("it was hushed")
+        except OSError:
+            pass
+    eq(m.INSTALLS.read_bytes(), had)
+
+
+@test
 def there_was_none():
     fresh()
     m.POWER_LOG.unlink()
@@ -686,6 +902,9 @@ def main():
         except Exception as e:  # noqa: BLE001
             bad += 1
             print("FAIL ", f.__name__, type(e).__name__, str(e)[:900], flush=True)
+        finally:
+            for x in list(ALIVE):
+                x.kill(), x._gone()
     print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
     sys.exit(bool(bad))
 

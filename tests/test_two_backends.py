@@ -645,7 +645,7 @@ def searching_again_while_its_files_are_taken():
     a, opens, _ = shortcut()
     whose, other = m._whose(a), Stuck(a)
     p, real = m.Plugin(), m._unconfirmed
-    m._unconfirmed = lambda appid: True
+    m._unconfirmed = lambda *x: True
     try:
         r = run(p.order(a, whose, "forget_detection"))
     finally:
