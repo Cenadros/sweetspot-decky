@@ -74,8 +74,10 @@ class Written(M.Through):
         return super().__enter__()
 
     def __exit__(self, *x):
-        super().__exit__(*x)
-        m._update_tune = self.plain_
+        try:
+            super().__exit__(*x)
+        finally:
+            m._update_tune = self.plain_  # (whatever it finds, the next test has its own)
         assert not self.twice, "one write each time, at most"
         assert not self.apart_, ("what's in the file isn't what was worked out", self.apart_[:2])
 
