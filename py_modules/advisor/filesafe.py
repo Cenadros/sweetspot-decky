@@ -22,18 +22,25 @@ A path that is itself a link is never replaced: the file it led to when the oper
 noted in the journal, and only that very file is written or put back. A link that leads elsewhere since, or nowhere, is left as
 it is, and so is what it leads to.
 
+Two processes of the plugin may be alive at once. Whoever writes a game's files or recovers what was left of a write has the turn (turn())
+until it ends: a journal seen with the turn is never one still being written.
+
 Every failure is raised as Failed(code): "same_file", "permission", "no_space", "backup_failed", "write_failed", "file_changed" (it isn't
 what the change was worked out from, or what was copied: nothing's written, and it can be tried again) or "partial" (it
-failed and the files couldn't all be put back: the copy stays, so Restore can do it). Pure: paths in, files out.
+failed and the files couldn't all be put back: the copy stays, so Restore can do it) or "busy" (another process has the turn and
+doesn't end: nothing was tried). Pure: paths in, files out.
 """
 import base64
+import contextlib
 import errno
+import fcntl
 import hashlib
 import json
 import os
 import secrets
 import shutil
 import stat
+import time
 from pathlib import Path
 
 MARGIN = 1 << 20  # free space kept beyond the new files themselves
@@ -530,6 +537,46 @@ def _owner() -> dict:
     except OSError:
         boot = None
     return {"boot": boot, "pid": os.getpid()}
+
+
+TURN_WAIT = 20  # seconds to wait for another process's write: it takes well under one, unless its disk doesn't answer
+
+
+@contextlib.contextmanager
+def turn(folder: Path, wait: float | None = None, stop=None):
+    """One at a time with that game's copies and journal, among processes too: waits for whoever has it. The system lets it go if its process
+    stops, however it does. It's the folder itself that's locked: there's no file to make (there may be no room), nor any left. Raises OSError, or Failed("busy") after TURN_WAIT: a write that never ends doesn't keep everybody else waiting.
+    wait: seconds, instead of TURN_WAIT. stop(): what's waited for no longer makes sense (the game was opened, or it's another's): asked about once a
+    second as it waits, and once more when its turn comes after waiting; then it's "busy" too.
+    Not to be asked for by who has it, nor with the records' lock held (it's taken inside)."""
+    until, look, waited = time.monotonic() + (TURN_WAIT if wait is None else wait), 0.0, False
+    while True:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    waited, now = True, time.monotonic()
+                    if now >= until:
+                        raise Failed("busy", str(folder)) from None
+                    if stop and now >= look:
+                        if stop():
+                            raise Failed("busy", f"{folder}: no longer waited for") from None
+                        look = time.monotonic() + 1
+                    time.sleep(0.05)
+            try:
+                same = os.path.samestat(os.fstat(fd), os.stat(folder))
+            except FileNotFoundError:
+                same = False
+            if same and waited and stop and stop():
+                raise Failed("busy", f"{folder}: no longer waited for")
+            if same:  # (put away meanwhile with the game it was of, and another in its place: that one's)
+                yield
+                return
+        finally:
+            os.close(fd)
 
 
 def busy(journal: Path) -> bool:

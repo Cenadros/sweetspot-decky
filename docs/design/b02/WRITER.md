@@ -148,3 +148,27 @@ other as it starts, setting only one may not be enough. The editor shows both. A
 learned (`_tune_entry`, for a profile that doesn't write it) may carry another label than its second place, and then they aren't a pair.
 
 `prints.py`, that foretells what Optimize would write and isn't connected, follows the same rule.
+
+## Two processes at once
+
+Provisional design decisions, taken under delegated supervision. Decky can lose track of a backend and start another next to it; the old one goes idle
+once it sees the new one, up to a minute later (`_yield_to_newer`), and only its watching ends.
+
+- **What happened:** the second one took the first one's journal for a write cut short and undid it, while the first one went on to record it and say it was
+  applied. The file held what it had before, with no copy and nothing waiting.
+- **One turn for each game's copies and journal** (`filesafe.turn`), held by `_commit` from before its copy until it's recorded or undone, and by `_recover` all
+  along. Whoever comes second waits, and then finds either nothing left halfway or a write that really was. It's the system's lock on the game's own
+  folder of copies: it goes with its process, however that ends, and there's no file to make nor left.
+- It's taken before the records' lock, never inside it, and only off the event loop. Whoever waits gives up after `TURN_WAIT` (a provisional figure), with
+  nothing written: an Optimize or a Restore just asked for says so (`busy`), and one that was queued stays queued.
+- **Whoever waits gives up sooner** if the game is opened meanwhile (nothing is written nor put back while it runs) or the shortcut opens another game now: it's
+  asked about once a second, and again when its turn comes. The change of hands waits for that game's files, and whoever watches every game waits for it.
+- **A shortcut's data don't change hands while another process has the turn:** what that one notes when it ends would be the next game's. It isn't waited for: it's done
+  the next time the shortcut is looked at, and until then nothing is anybody's, as when there's no room. Of two processes that see the change
+  at once, one does it and the other finds it done, and drops what it kept in memory of the first game (`_still_theirs`): how it
+  watched its file, and what it was measured to draw.
+- An Optimize asked for as the other process ends its own may be refused (`file_changed`): what it was worked out from isn't there any more.
+- **Not covered:** a process of an earlier version, that doesn't ask for the turn; old copies removed after an Optimize, a Restore or a look (`_prune_backups`,
+  `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); the games' records (`_set_last`), whose lock is only among a process's
+  own threads; and what a "Learn this game" run writes.
+- `tests/test_two_backends.py`: two real processes over made-up files, stopped at each step, also with the one that writes killed there.

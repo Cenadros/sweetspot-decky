@@ -10,6 +10,7 @@ import contextlib
 import contextvars
 import hashlib
 import inspect
+import errno
 import json
 import os
 import re
@@ -855,6 +856,15 @@ def _changed_since(appid: int, owner: str | None = None) -> dict | None:
     return None
 
 
+def _power_logged() -> dict:
+    """What each game was measured to draw, as it's saved"""
+    try:
+        log = json.loads(POWER_LOG.read_text())
+        return log if isinstance(log, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def _stores() -> tuple:
     """Everything kept under an app id: ({name: folder with "<app id>.*" files}, [JSON files keyed by app id])."""
     return ({"captures": CAPTURES_DIR, "overrides": OVERRIDES_DIR, "presets_seen": PRESETS_SEEN_DIR, "seen": SEEN_DIR,
@@ -984,7 +994,20 @@ def _change_hands(appid: int, fresh: bool = False):
     """Everything kept under a shortcut's id goes into the box of the game it stood for, and what the one it stands for
     now had, if it did before, comes back. Nothing crosses: copies, records, queued changes, captures, edits, learned
     values, history and AI proposals. Finished on the next call if cut short.
-    fresh: the player asked to start over with the options it has now."""
+    fresh: the player asked to start over with the options it has now.
+    Not while another process of the plugin writes its files or recovers them: what that one notes would be the next game's. It isn't waited for (this
+    is on the event loop): OSError, with nothing touched, and it's done the next time it's looked at."""
+    copies = _journal(appid).parent
+    copies.mkdir(parents=True, exist_ok=True)  # (what's locked: two processes may see the change at once)
+    try:
+        with filesafe.turn(copies, wait=0):
+            if fresh or _other_program(appid):  # (the other one may have just done it)
+                _change_hands_in_turn(appid, fresh)
+    except filesafe.Failed as f:
+        raise OSError(errno.EBUSY, "another process is writing its files") from f
+
+
+def _change_hands_in_turn(appid: int, fresh: bool):
     with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
         left, was = _whose(appid), _game_of(_owner(appid))
         try:
@@ -3706,9 +3729,27 @@ def _parted(files: list, where: dict) -> bool:
     return any(len(ps) > 1 and [len(g) for g in filesafe.one_file(ps)] != [len(ps)] for ps in was.values())
 
 
+def _wait_is_over(appid: int) -> bool:
+    """Whoever waits for another process's write gives up: the game was opened meanwhile (its files aren't touched while it runs), or the shortcut is another's
+    (and its change of hands, with whoever watches the games, waits for this). So it does if that can't be told."""
+    try:
+        return _other_program(appid) or _game_running(appid)
+    except OSError as e:
+        decky.logger.error(f"Whether to go on waiting for {appid}'s files: {e}")
+        return True
+
+
 def _recover(appid: int) -> dict | None:
     """Finish an operation on the game's files that was interrupted: its files go back to the copy taken before it,
-    and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed."""
+    and that copy goes too if it was taken for it (it would only be a duplicate). Call with the game closed.
+    Another process of the plugin may be writing them right now: that isn't an interrupted write, and it's let end first (Failed "busy": it doesn't)."""
+    if not _journal(appid).parent.is_dir():
+        return None  # nothing was ever written
+    with filesafe.turn(_journal(appid).parent, stop=lambda: _wait_is_over(appid)):
+        return _recover_in_turn(appid)
+
+
+def _recover_in_turn(appid: int) -> dict | None:
     found = []
     folder = _journal(appid).parent
     for j in [_journal(appid), *sorted(folder.glob("journal.waiting-*.json"))] if folder.exists() else []:
@@ -3778,6 +3819,17 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     if not ours():
         raise filesafe.Failed("outside", "not this install's file")
     filesafe.preflight(targets)
+    folder = _journal(appid).parent
+    with contextlib.ExitStack() as held:  # until it's recorded or undone: another process of the plugin would take it for one cut short
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            held.enter_context(filesafe.turn(folder, stop=lambda: _wait_is_over(appid)))
+        except OSError as e:
+            raise filesafe.Failed("backup_failed", str(e)) from e
+        return _commit_in_turn(appid, targets, kind, preset, copy, record, lapsed, was, lands, ours)
+
+
+def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, lapsed, was, lands: dict, ours) -> str:
     before = _records(appid)
     own = copy is None
     stamp = _snapshot(appid, targets, kind, preset, lands, was) if own else copy
@@ -7106,7 +7158,12 @@ class Plugin:
         lock = self.__dict__.setdefault("_file_locks", {}).setdefault(appid, asyncio.Lock()) if how == "held" else contextlib.nullcontext()
         async with lock:
             if how == "held":
-                self._settle_install(appid)
+                try:
+                    self._settle_install(appid)
+                except OSError as e:
+                    if e.errno != errno.EBUSY:
+                        raise
+                    return no()  # another process is writing its files: its data can't change hands now (_change_hands)
                 if refused():  # its turn took a while
                     return no()
             owner = _standing(appid)
@@ -7115,6 +7172,10 @@ class Plugin:
                 out = await getattr(self, name)(appid, *(args or []))
             except _AnothersGame:  # (before it wrote anything)
                 return no()
+            except OSError as e:
+                if e.errno != errno.EBUSY:
+                    raise
+                return no()  # another process is writing its files: its data can't change hands now (_change_hands)
             finally:
                 for var, token in reversed(tokens):
                     var.reset(token)
@@ -7239,7 +7300,7 @@ class Plugin:
                 if r.get("unsettled"):
                     waits()  # (it couldn't be seen to whose it is: nothing was even tried)
                     return another()
-                if r.get("code") in ("file_changed", "backup_failed") and (again or r["code"] == "file_changed" or not still()):
+                if r.get("code") in ("file_changed", "busy", "backup_failed") and (again or r["code"] != "backup_failed" or not still()):
                     unsaid(r["code"])  # nothing failed: it's tried again, it waits, or it's another's turn
                     if not still():
                         return another()
@@ -7301,14 +7362,41 @@ class Plugin:
         if _other_program(appid):  # one cut short before has just been finished, and it opens a third one now
             self._settle_once(appid)
 
+    def _still_theirs(self, appid: int) -> bool:
+        """What this process keeps in memory of a shortcut is still of the game its data belongs to. False: another process of the plugin gave them to another
+        game (here _settle_once does it), and it's dropped: it would be noted as this one's."""
+        appid = int(appid)
+        if appid < STEAM_SHORTCUT_MIN:
+            return True
+        stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid)
+        was, stood[appid] = stood.get(appid), who
+        if not was or was == who:
+            return True
+        self._forget(appid)
+        return False
+
+    def _forget(self, appid: int):
+        """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again."""
+        for kept in (getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
+            if isinstance(kept, dict):
+                kept.pop(appid, None)
+        if isinstance(log := getattr(self, "_power_log", None), dict):
+            log.pop(str(appid), None)
+            if theirs := _power_logged().get(str(appid)):
+                log[str(appid)] = theirs
+        _probes_drop(appid)
+
+    def _save_power_log(self):
+        self._power_dirty = 0
+        for a in [a for a in list(self._power_log) if a.isdigit()]:
+            self._still_theirs(int(a))
+        POWER_LOG.write_text(json.dumps(self._power_log))
+
     def _settle_once(self, appid: int, fresh: bool = False):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
         _change_hands(appid, fresh)
-        for kept in (getattr(self, "_power_log", None), getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
-            if isinstance(kept, dict):
-                kept.pop(appid, None)
-                kept.pop(str(appid), None)
-        _probes_drop(appid)
+        self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
+        self._forget(int(appid))
         _obs_stale(appid)
 
     def _settle_installs(self):
@@ -7354,6 +7442,13 @@ class Plugin:
                 decky.logger.error(f"Recovering {folder.name}: {e}")
         return done
 
+    async def _refused(self, appid: int, f: "filesafe.Failed", key: str) -> dict:
+        """What's answered to who asked. It may have stopped waiting for another process because the game was opened: that's what's said. (What was queued is
+        tried again, and finds out by itself.)"""
+        if f.code == "busy" and not _QUEUED.get() and await asyncio.to_thread(_game_running, appid):
+            return {"ok": False, "code": "running", "error": tr(key)}
+        return _failed(f)
+
     @_never_raises
     async def apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
         """Apply a preset's graphics settings. Makes a backup first. A failure that needs the player's attention is
@@ -7367,7 +7462,8 @@ class Plugin:
             await asyncio.to_thread(_op_set, int(appid), "graphics", "unexpected")
             raise
         code = r.get("code")
-        if not r.get("ok") and (code in OP_ATTENTION or "rolled_back" in r):
+        # ("busy" is said and not kept: the other process may have applied them by now, and what it noted is what stands)
+        if not r.get("ok") and code != "busy" and (code in OP_ATTENTION or "rolled_back" in r):
             await asyncio.to_thread(_op_set, int(appid), "graphics", code or "write_failed")
         return r
 
@@ -7417,7 +7513,10 @@ class Plugin:
             return no
         # As it is now: closing, the game may have written its window or resolution. The very one that was looked at
         profile = stood["profile"]
-        r = await asyncio.to_thread(_recover, appid)
+        try:
+            r = await asyncio.to_thread(_recover, appid)
+        except filesafe.Failed as f:
+            return await self._refused(appid, f, "err.closeGameToApply")
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
         game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
@@ -7503,7 +7602,7 @@ class Plugin:
         try:
             stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops, was)
         except filesafe.Failed as f:
-            return why[-1] if f.code == "lapsed" else _failed(f)
+            return why[-1] if f.code == "lapsed" else await self._refused(appid, f, "err.closeGameToApply")
         try:
             _prune_backups(appid)  # only once the new copy, the write and its record are in place
         except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
@@ -7527,7 +7626,10 @@ class Plugin:
         restored copy afterwards (never the oldest one, the original settings)."""
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
-        await asyncio.to_thread(_recover, appid)  # if it can't be undone, going back to a copy is the way out
+        try:
+            await asyncio.to_thread(_recover, appid)  # if it can't be undone, going back to a copy is the way out
+        except filesafe.Failed as f:
+            return await self._refused(appid, f, "err.closeGameToRestore")
         if _journal(appid).exists() and (no := _not_its_turn(appid)):
             return no  # an interrupted write is still to be undone, and it waits too
         stamps = _stamps(appid)
@@ -7549,7 +7651,7 @@ class Plugin:
             await asyncio.to_thread(_commit, appid, targets, "restore", None, stamps[-1] if same else None,
                                     lambda: self._forget_optimize(appid), where)
         except filesafe.Failed as f:
-            return _failed(f)
+            return await self._refused(appid, f, "err.closeGameToRestore")
         try:  # housekeeping, once the restore is recorded: the restore stands
             if drop and stamp != stamps[0]:
                 shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
@@ -7574,7 +7676,10 @@ class Plugin:
         appid = int(appid)
         if not await self._wait_closed(appid):
             return {"ok": False, "error": tr("err.closeGameToRestore")}
-        await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's own copy goes once it's undone
+        try:
+            await asyncio.to_thread(_recover, appid)  # an interrupted Optimize's own copy goes once it's undone
+        except filesafe.Failed as f:
+            return await self._refused(appid, f, "err.closeGameToRestore")
         opt = [s for s in _stamps(appid) if (_manifest(appid, s).get("kind") or "optimize") == "optimize"]
         if not opt:
             return {"ok": False, "error": tr("err.noBackups")}
@@ -8001,14 +8106,13 @@ class Plugin:
         appid = next(iter(running))
         if _not_its_turn(appid):
             return  # what's played may be another game
+        if getattr(self, "_power_log", None) is None:
+            self._power_log = _power_logged()
+            for a in [a for a in list(self._power_log) if a.isdigit()]:
+                self._still_theirs(int(a))  # (whose each one is, as it's read)
+        self._still_theirs(appid)
         preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
-        log = getattr(self, "_power_log", None)
-        if log is None:
-            try:
-                log = json.loads(POWER_LOG.read_text())
-            except Exception:
-                log = {}
-            self._power_log = log
+        log = self._power_log
         e = log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
         dt = 5  # watcher period
         e["secs"] += dt
@@ -8016,8 +8120,7 @@ class Plugin:
         e["at"] = time.strftime("%Y-%m-%d")
         self._power_dirty = getattr(self, "_power_dirty", 0) + 1
         if self._power_dirty >= 12:  # save every minute
-            self._power_dirty = 0
-            POWER_LOG.write_text(json.dumps(log))
+            self._save_power_log()
 
     async def set_session_tool(self, appid: int, tool: str, launch: str) -> bool:
         ses = getattr(self, "_sessions", {}).get(int(appid))
@@ -9367,6 +9470,7 @@ class Plugin:
 
     async def get_battery(self, appid: int) -> dict:
         """Battery and measured power draw for this game per profile (average W, minutes)."""
+        self._still_theirs(appid)
         log = getattr(self, "_power_log", None)
         if log is None:
             try:
@@ -9395,6 +9499,7 @@ class Plugin:
     def _gfx_start(self, appid: int):
         """At launch: compare with what was written. New differences already here came from outside the game.
         If the plugin started with the game already running, nothing can be said about who changed what."""
+        self._still_theirs(appid)
         rec = _get_applied(appid)
         if not hasattr(self, "_gfx"):
             self._gfx = {}
@@ -9414,10 +9519,12 @@ class Plugin:
     def _watch_graphics(self, appid: int):
         """While playing: when a written file (or registry section) is rewritten, note which settings now differ
         and when they were written (who changed them), that the game uses that file, and the values seen."""
+        owner = _standing(appid)
+        if not self._still_theirs(appid):
+            return
         g = getattr(self, "_gfx", {}).get(appid)
         if g and _not_its_turn(appid):
             return  # what's played may be another game
-        owner = _standing(appid)
         rec = _get_applied(appid) if g else None
         if not g or not rec:
             return
@@ -9444,6 +9551,8 @@ class Plugin:
     async def _check_graphics(self, appid: int, gone=None) -> bool:
         """At every close: does the file still hold what SweetSpot wrote? Emits the result. False if nothing was
         applied, or it was applied during this session (the game hasn't used it yet)."""
+        if not self._still_theirs(appid):
+            return False
         rec = _get_applied(appid)
         g = getattr(self, "_gfx", {}).pop(appid, None)
         if not rec or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):
@@ -9618,7 +9727,12 @@ class Plugin:
 
         async def settle():
             async with lock:
-                self._settle_install(appid)
+                try:
+                    self._settle_install(appid)
+                except OSError as e:  # (another process is writing its files, or there's no room: it's done the next time it's looked at)
+                    decky.logger.error(f"What belongs to {appid}'s program: {e}")
+                    self.__dict__.setdefault("_queue_stuck", set()).add(appid)  # what was queued goes on waiting
+                    return
                 _claims_again(appid, who)
         if lock.locked():  # an Optimize pressed meanwhile may be waiting for this very close to end
             asyncio.get_event_loop().create_task(settle())
@@ -9677,8 +9791,7 @@ class Plugin:
             now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
             await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
         if getattr(self, "_power_dirty", 0):
-            self._power_dirty = 0
-            POWER_LOG.write_text(json.dumps(self._power_log))
+            self._save_power_log()
         try:
             crash = self._check_crash(appid)
             if crash:
