@@ -2264,7 +2264,8 @@ def an_identical_program_elsewhere_is_not_a_move():
 def damaged_for_a_while(appid):
     """installs.json makes no sense: nothing's gone by it at first, it might be read as it's being written; and a while later it's set aside whole"""
     was = m.INSTALLS.read_text()
-    eq((look(appid)[0].get("backups") or [], m.INSTALLS.read_text()), ([], was))
+    d = run(m.Plugin().get_game(appid))
+    eq((d.get("backups") or [], d.get("unsteady"), m.INSTALLS.read_text()), ([], True, was))
     for f, (which, at) in list(m._BAD.items()):
         m._BAD[f] = which, at - m.BAD_S
     look(appid)
