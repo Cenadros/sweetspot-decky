@@ -693,7 +693,11 @@ def _install_note(appid: int, **kw) -> dict:
     with _INSTALLS_LOCK:
         try:
             data = json.loads(INSTALLS.read_text())
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):
+            data = {}
+        except OSError:
+            if kw:
+                raise  # (it isn't an empty one: every other shortcut's would be written over)
             data = {}
         data = data if isinstance(data, dict) else {}
         mine = data.get(str(appid))
@@ -703,6 +707,18 @@ def _install_note(appid: int, **kw) -> dict:
             INSTALLS.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(INSTALLS, json.dumps(data))
         return mine
+
+
+def _install_known(appid: int) -> dict:
+    """_install_note to be sure by: {} only if nothing's noted. Raises OSError if that can't be read now, also one that isn't as it's written."""
+    try:
+        data = json.loads(INSTALLS.read_text())
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise OSError(errno.EIO, f"{INSTALLS.name} isn't as it's written") from e
+    mine = data.get(str(appid)) if isinstance(data, dict) else None
+    return mine if isinstance(mine, dict) else {}
 
 
 def _program(appid: int) -> str | None:
@@ -812,10 +828,10 @@ def _not_its_turn(appid: int) -> dict | None:
     return None
 
 
-def _standing(appid: int) -> str:
+def _standing(appid: int, sure: bool = False) -> str:
     """One name for the game that what's kept under this id belongs to now ("" for a Steam game, or nobody yet): it changes only when
-    the data changes hands."""
-    who = _owner(appid) if int(appid) >= STEAM_SHORTCUT_MIN else {}
+    the data changes hands. sure: raises OSError when it can't be read now, that otherwise is "" too."""
+    who = _owner(appid, _install_known(appid) if sure else None) if int(appid) >= STEAM_SHORTCUT_MIN else {}
     return _tenant(who) if who.get("real") or who.get("conflict") else ""
 
 
@@ -1051,7 +1067,7 @@ def _change_hands_in_turn(appid: int, fresh: bool):
 
 def _hand_over(appid: int, fresh: bool):
     """_change_hands, with its locks taken."""
-    now, note = _who(appid), _owner(appid)
+    now, note = _who(appid), _owner(appid, _install_known(appid))  # (not known, it isn't nobody's: they'd be put away as such)
     dirs, shared = _stores()
     copies = BACKUP_DIR / str(appid)
     moving = note.get("moving")
@@ -7416,13 +7432,23 @@ class Plugin:
 
     def _still_theirs(self, appid: int) -> bool:
         """What this process keeps in memory of a shortcut is still of the game its data belongs to. False: another process of the plugin gave them to another
-        game (here _settle_once does it), and it's dropped: it would be noted as this one's."""
+        game (here _settle_once does it), and it's dropped: it would be noted as this one's. Or that can't be told now, and nothing's to be done by it."""
+        try:
+            return self._surely_theirs(appid)
+        except OSError as f:
+            self._power_failed(f"of {appid} not looked at yet", f)
+            return False
+
+    def _surely_theirs(self, appid: int) -> bool:
+        """_still_theirs, that raises OSError when whose they are can't be read now, with all as it was. Nobody's, or not seen before, isn't the same as whoever they're of now: there may
+        have been others in between. What's in the file is of who they're of, so it's read again."""
         appid = int(appid)
         if appid < STEAM_SHORTCUT_MIN:
             return True
         with _POWER_LOG_LOCK:
-            stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid)
-            same = stood.get(appid) in (None, "", who)
+            stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid, sure=True)
+            kept = str(appid) in (getattr(self, "_power_log", None) or {}) or any(appid in (getattr(self, x, None) or {}) for x in ("_gfx", "_trial_out"))
+            same = stood[appid] == who if appid in stood else not kept
             if not same:
                 self._forget(appid)
             stood[appid] = who
@@ -7475,7 +7501,7 @@ class Plugin:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 log = _power_log_looked()
                 for a in [a for a in log if a.isdigit()]:
-                    self._still_theirs(int(a))
+                    self._surely_theirs(int(a))
                 self._power_log = log
         except (filesafe.Failed, OSError, ValueError) as f:  # (whoever watches the games goes on)
             self._power_failed("not read yet", f)
@@ -7486,10 +7512,10 @@ class Plugin:
         try:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 for a in [a for a in list(self._power_log) if a.isdigit()]:
-                    self._still_theirs(int(a))
+                    self._surely_theirs(int(a))
                 self._read_unread()  # (what isn't known isn't saved as nothing)
                 log, saved = dict(self._power_log), None
-                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _owner(int(a)).get("moving")]:
+                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _install_known(int(a)).get("moving")]:
                     # a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
                     saved = _power_log_looked() if saved is None else saved
                     del log[a]
@@ -7508,7 +7534,10 @@ class Plugin:
         try:
             _change_hands(appid, fresh)
             self._forget(int(appid))
-            self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
+            stood = self.__dict__.setdefault("_stood", {})
+            stood.pop(int(appid), None)
+            with contextlib.suppress(OSError):  # (not read now, it's looked at again: _surely_theirs)
+                stood[int(appid)] = _standing(appid, sure=True)
         finally:
             _POWER_LOG_LOCK.release()
         _obs_stale(appid)
@@ -8171,7 +8200,9 @@ class Plugin:
 
     def _sample_power(self, running: set):
         """While a game runs on battery, accumulate the real battery drain for its profile."""
-        owner = _standing(next(iter(running))) if len(running) == 1 else ""
+        owner = None  # (whose it is, before anything's measured)
+        with contextlib.suppress(OSError):
+            owner = _standing(next(iter(running)), sure=True) if len(running) == 1 else ""
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
@@ -8224,9 +8255,13 @@ class Plugin:
         if getattr(self, "_power_log", None) is None:
             self._load_power_log()
         with _POWER_LOG_LOCK:
-            if getattr(self, "_power_log", None) is None or owner != _standing(appid):
-                return  # not read yet; or it's another game's since this was measured
-            self._still_theirs(appid)
+            try:
+                if getattr(self, "_power_log", None) is None or owner is None or owner != _standing(appid, sure=True):
+                    return  # not read yet; or it's another game's since this was measured, or that isn't known
+                self._surely_theirs(appid)
+            except OSError as f:
+                self._power_failed(f"of {appid} not looked at yet", f)
+                return
             if not self._read_again() and str(appid) in self._power_unread:
                 return
             preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
@@ -9592,8 +9627,11 @@ class Plugin:
 
     async def get_battery(self, appid: int) -> dict:
         """Battery and measured power draw for this game per profile (average W, minutes)."""
-        await asyncio.to_thread(self._still_theirs, appid)  # (it may wait for a save)
-        log = getattr(self, "_power_log", None)
+        try:
+            await asyncio.to_thread(self._surely_theirs, appid)  # (it may wait for a save)
+            log = getattr(self, "_power_log", None)
+        except OSError:
+            log = None  # whose what's in memory is isn't known now: the file's is of who they're of
         if log is None:
             try:
                 log = _power_logged()
