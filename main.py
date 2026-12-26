@@ -4220,7 +4220,7 @@ def _tune_as_now(d) -> dict:
 
 
 TUNE_WAIT = 10  # seconds what's learned waits for its turn with another process: a write takes a few thousandths
-TUNE_AGAIN = 60  # seconds after giving up in which nobody waits again: a close asks up to three times
+TUNE_AGAIN = 60  # seconds after giving up in which it's waited for only POWER_LOG_WAIT, enough for one that isn't stuck: a close asks up to three times
 _TUNE_GAVE_UP = [None]
 
 
@@ -4229,7 +4229,8 @@ def _tune_turn():
     """The turn of whoever changes hands or saves the power log (_power_log_turn), among processes and threads: tune.json is written whole, and an entry goes with its game.
     Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or if it can't be asked for."""
     now, gave_up = time.monotonic(), _TUNE_GAVE_UP[0]
-    until = now + (0 if gave_up is not None and now - gave_up < TUNE_AGAIN else TUNE_WAIT)
+    again = gave_up is not None and now - gave_up < TUNE_AGAIN
+    until = now + (min(POWER_LOG_WAIT, TUNE_WAIT) if again else TUNE_WAIT)
     while True:
         with contextlib.ExitStack() as held:
             held.enter_context(_POWER_LOG_LOCK)
@@ -4237,7 +4238,7 @@ def _tune_turn():
                 held.enter_context(_power_log_turn(0))
             except filesafe.Failed:
                 if time.monotonic() >= until:
-                    _TUNE_GAVE_UP[0] = _TUNE_GAVE_UP[0] if until <= now else time.monotonic()
+                    _TUNE_GAVE_UP[0] = gave_up if again else time.monotonic()
                     raise
             except OSError as e:
                 raise filesafe.Failed("busy", f"its turn can't be asked for: {e}") from e

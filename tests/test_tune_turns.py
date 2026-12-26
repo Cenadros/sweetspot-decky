@@ -234,17 +234,20 @@ def the_second_look_fails():
 
 @test
 def it_isnt_waited_for_at_each_step():
-    """A process that never lets go: it's waited for once, and not again for a while; and once it does, it's written at the first go"""
+    """A process that never lets go: it's waited for once, and for a while only a moment; that's enough for one that isn't stuck, and once it's written it's as ever"""
     a, b, wait = game(), game(), m.TUNE_WAIT
     other = Learning(a, 16)
     try:
-        stuck_for(0.5)
+        stuck_for(1.5)
         took = []
         for _ in range(3):
             t = time.monotonic()
             eq(learns(b, 20), None)
             took.append(time.monotonic() - t)
-        assert took[0] >= 0.5 and max(took[1:]) < 0.4, took
+        assert took[0] >= 1.5 and max(took[1:]) < 1.2, took
+        later = threading.Timer(0.15, other.on.open)  # (it lets go as this one waits its moment)
+        later.start()
+        eq(learns(b, 20), True, "it's still within the while")
     finally:
         eq(other.ends(), [["wrote", True]])
         m.TUNE_WAIT = wait
