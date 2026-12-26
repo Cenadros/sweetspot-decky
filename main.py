@@ -4274,14 +4274,19 @@ def _load_tune() -> dict:
         return {}  # (only to be read by: what's to be written again goes by _to_change, that tells one that can't be read from none)
 
 
+def _name_now(k: str) -> str:
+    """The name an entry of tune.json from before Dec 17 has now: its goal, at the FPS stop that was its own"""
+    g = optimal.GOAL_OF_PRESET.get(k, k)
+    return k if "@" in k else f"{g}@{_fps_stop(_goal_fps(g))}"
+
+
 def _tune_as_now(d) -> dict:
     """What's understood of tune.json, with the names there are now. Whatever isn't is left out, or as it is within a game's: it isn't
     learned from, and whoever writes the file again puts it back (_update_tune_in_turn)"""
     d = {a: g for a, g in d.items() if isinstance(g, dict)} if isinstance(d, dict) else {}
     for game in d.values():  # before Dec 17 learning was kept per goal: the goal at its old FPS stop
         for k in [k for k in game if "@" not in k]:
-            g = optimal.GOAL_OF_PRESET.get(k, k)
-            to = f"{g}@{_fps_stop(_goal_fps(g))}"
+            to = _name_now(k)
             if _understood(game[k]) and _understood(game.get(to, {})):  # (one that isn't, under either name: neither is lost for the other, and both stay as they are)
                 game.setdefault(to, game[k])
                 del game[k]
@@ -4593,7 +4598,7 @@ def _used_before(appid: int, goal: str, ladder: int) -> bool:
     if any(w["as"][1:3] == [goal, ladder] for w in (ways.values() if isinstance(ways, dict) else ())
            if isinstance(w, dict) and isinstance(w.get("as"), list)):
         return True
-    return any(k.split("|")[0] in (f"{goal}@={ladder}", f"{goal}@{_fps_stop(ladder)}") for k in _load_tune().get(key, {}))
+    return any(_name_now(k).split("|")[0] in (f"{goal}@={ladder}", f"{goal}@{_fps_stop(ladder)}") for k in _load_tune().get(key, {}))  # (whatever it says, and under its old name too)
 
 
 def _choose_goal(appid: int, goal: str):

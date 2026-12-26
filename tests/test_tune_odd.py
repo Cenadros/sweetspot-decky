@@ -239,6 +239,17 @@ def odd_where_an_old_name_meets_todays():
     m.TUNE_FILE.write_text(json.dumps(d))  # (so many games aren't left for the next ones to read)
 
 
+@test
+def an_old_name_says_it_was_played():
+    """Something learned of a priority, though it isn't understood and so keeps its old name, says that the game was in use there: its automatic FPS target isn't taken for a new game's. Another priority's says nothing"""
+    other = "calidad"
+    for has, want in (({}, False), ({GOAL: GOOD}, True), ({GOAL: {"gfx": ["x"]}}, True), ({f"{GOAL}@60": {"gfx": ["x"]}}, True), ({other: {"gfx": ["x"]}}, False), ({"unknown": {"gfx": ["x"]}}, False)):
+        a = game()
+        (m.APPLIED_DIR / f"{a}.last.json").unlink(missing_ok=True)
+        keep(a, has)
+        eq(read_only(lambda a=a: m._used_before(a, GOAL, 60)), want, has)
+
+
 # ---------------------------------------------------------------- and what's recommended, looked at again as its turn comes (test_tune_turns.py)
 
 def left_by(f) -> list:
