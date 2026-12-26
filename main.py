@@ -1000,7 +1000,7 @@ def _change_hands(appid: int, fresh: bool = False):
     copies = _journal(appid).parent
     copies.mkdir(parents=True, exist_ok=True)  # (what's locked: two processes may see the change at once)
     try:
-        with filesafe.turn(copies, wait=0), _power_log_turn(0):
+        with _POWER_LOG_LOCK, filesafe.turn(copies, wait=0), _power_log_turn(0):  # (this process's own threads take turns by the lock)
             if fresh or _other_program(appid):  # (the other one may have just done it)
                 _change_hands_in_turn(appid, fresh)
     except filesafe.Failed as f:
@@ -4187,12 +4187,44 @@ def _load_tune() -> dict:
     return d
 
 
+TUNE_WAIT = 10  # seconds what's learned waits for its turn with another process: a write takes a few thousandths
+
+
+@contextlib.contextmanager
+def _tune_turn():
+    """The turn of whoever changes hands or saves the power log (_power_log_turn), among processes and threads: tune.json is written whole, and an entry goes with its game.
+    Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or OSError."""
+    until = time.monotonic() + TUNE_WAIT
+    while True:
+        with contextlib.ExitStack() as held:
+            held.enter_context(_POWER_LOG_LOCK)
+            try:
+                held.enter_context(_power_log_turn(0))
+            except filesafe.Failed:
+                if time.monotonic() >= until:
+                    raise
+            else:
+                yield
+                return
+        time.sleep(0.05)
+
+
 def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None):
     """fn(the entry of the goal at its FPS) (of a screen, resolution and charger too: ctx) changes it in place, under a
-    lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now.
+    lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now, or
+    another process of the plugin doesn't let go of it (_tune_turn: so it isn't to be called on the event loop).
     owner: whose what's kept under this id was (_standing) before whatever fn goes by was read. A shortcut may have become another
     game's since, or not be known to be the same: then fn isn't even asked, nothing is written, and it's None.
-    _INSTALLS_LOCK first, as _change_hands takes them: from that look to the write it can't change hands."""
+    The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read."""
+    try:
+        with _tune_turn():
+            return _update_tune_in_turn(appid, goal, fn, fps, ctx, owner)
+    except filesafe.Failed as e:
+        decky.logger.error(f"Learning {appid}: nothing written, {e}")
+        return None
+
+
+def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None):
     with _INSTALLS_LOCK, _TUNE_LOCK:
         if owner is not None and _changed_since(appid, owner):
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
@@ -6421,7 +6453,7 @@ class Plugin:
         if ev and gt.get("new") and ev["config"].get("graphics", {}).get("matches") and \
                 (not gt.get("watts") or ev["config"].get("power", {}).get("matches")):
             # the improvement was applied: the file and the power limit hold the learned values
-            _update_tune(appid, goal, lambda gt: gt.pop("new", None), owner=owner)
+            await asyncio.to_thread(_update_tune, appid, goal, lambda gt: gt.pop("new", None), owner=owner)
             ev = await looked()
         return ev
 
@@ -6999,7 +7031,9 @@ class Plugin:
                 _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
                 (not gt.get("watts") or _steam_or_saved(appid, self._power_backend()) == gt["watts"]):
             # the improvement was applied: the file and the power limit hold the learned values
-            _update_tune(appid, keep["goal"], lambda gt: gt.pop("new", None), owner=owner)
+            await asyncio.to_thread(_update_tune, appid, keep["goal"], lambda gt: gt.pop("new", None), owner=owner)
+            if owner != _standing(appid):
+                return False  # another game's by now
         if (_get_last(appid) or {}).get("panel", {}) != {**keep, "at": (_get_last(appid) or {}).get("panel", {}).get("at")}:
             _set_last(appid, panel={**keep, "at": int(time.time())})
         return True
@@ -9236,7 +9270,7 @@ class Plugin:
 
         if gone and await gone():
             return
-        change = _update_tune(appid, goal, step, rec.get("target"), where, owner=owner)
+        change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"), where, owner=owner)
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
         if change:
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
