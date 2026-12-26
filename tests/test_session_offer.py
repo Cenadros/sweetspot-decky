@@ -307,6 +307,55 @@ def a_reload_with_another_offer():
     eq(whats_said(entry(a)), whats_said(then))
 
 
+@contextlib.contextmanager
+def fails_to_open(noted=True):
+    """Opening a session fails once it's in memory, and noted if it can be. → How many times it did"""
+    where, write, was = m.LEARN_DIR, m._write_atomic, []
+
+    class Full(type(where)):
+        def mkdir(self, *x, **k):
+            was.append(1)
+            raise OSError(28, "No space left on device")
+
+    def full(path, text):
+        if path == m.OPEN_SESSIONS:
+            raise OSError(28, "No space left on device")
+        return write(path, text)
+    m.LEARN_DIR, m._write_atomic = Full(where), write if noted else full
+    try:
+        with contextlib.suppress(OSError):
+            yield was
+    finally:
+        m.LEARN_DIR, m._write_atomic = where, write
+
+
+@test
+def what_a_failed_start_leaves():
+    """It never got to its close, and the game's launched again: that one was opened with what there is by then, and says what it has to of it. If it can't be told whether it's another launch, it says nothing; and the next one does"""
+    for other, noted in ((True, True), (True, False), (False, True), (False, False)):
+        p, a = B.plugin(), in_place()
+        with fails_to_open(noted) as was:
+            go(a, SHORT, p=p, end=False)
+        assert was, "it failed"
+        like = []
+        closes(in_place(), SHORT, "_reconsider", like.append)
+        edit(a, **OFFERS["fewer, from sessions like this one"](like[0]))
+        start = m.Plugin._on_start
+
+        async def unknown(self, app):  # (its processes can't be read)
+            self._starts = {}
+            return await start(self, app)
+        if not other:
+            m.Plugin._on_start = unknown
+        try:
+            go(a, SHORT, p=p)
+        finally:
+            m.Plugin._on_start = start
+        eq([entry(a).get("new"), entry(a)["watts"]], [None, 16] if other else [["watts"], 13], (other, noted))
+        go(a, SHORT, p=p)
+        eq([entry(a).get("new"), entry(a)["watts"]], [None, 16], (other, noted, "the next one"))
+
+
 @test
 def opened_again_with_no_reload():
     """It's the one noted, though this backend didn't find it open: another one that was there, or itself once more because the first time failed half way. It goes by the marks too"""
@@ -320,27 +369,10 @@ def opened_again_with_no_reload():
     reloaded(a, SPARE, fresh=False)
     eq(len(entry(a)["votes"]), 1, "nothing changed")
     # the watcher's own second try; the first one may not have been able to note it either
-    write = m._write_atomic
-
-    def full(path, text):
-        if path == m.OPEN_SESSIONS:
-            raise OSError(28, "No space left on device")
-        return write(path, text)
     for changes, noted in ((True, True), (False, True), (True, False), (False, False)):
         a, p = in_place(), B.plugin()
-        where, was = m.LEARN_DIR, []
-
-        class Full(type(where)):
-            def mkdir(self, *x, **k):
-                was.append(1)
-                raise OSError(28, "No space left on device")
-        m.LEARN_DIR, m._write_atomic = Full(where), write if noted else full
-        try:
+        with fails_to_open(noted) as was:
             go(a, SHORT, p=p, end=False)
-        except OSError:
-            pass
-        finally:
-            m.LEARN_DIR, m._write_atomic = where, write
         assert was and bool(noted_open(a)) == noted, "it failed once it was noted, or tried to"
         if changes:
             edit(a, **offer)

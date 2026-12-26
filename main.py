@@ -10048,10 +10048,10 @@ class Plugin:
             return
         if not hasattr(self, "_sessions"):
             self._sessions = {}
-        failed = self._sessions.get(appid) or {}  # (one closed isn't there: a first time that failed half way, and this is the watcher's next try)
+        failed, start = self._sessions.get(appid), getattr(self, "_starts", {}).get(appid)  # (failed: one closed isn't there. A first time that failed half way, and this is the watcher's next try; or what another launch left)
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
-        self._sessions[appid] = {"who": _tenant(_who(appid)), "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        self._sessions[appid] = {"who": _tenant(_who(appid)), "start": start, "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid), "version": _version_now(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         try:
@@ -10069,10 +10069,10 @@ class Plugin:
             decky.logger.error(f"Limits waiting for {appid}: {e}")
         try:  # what it's played with, or against: whatever's offered from now on says nothing of it, nor it of that
             # (already open when the plugin was loaded: what there is now isn't that; what was noted then is looked for in _open_session)
-            if "tune0" in failed and failed.get("who") == self._sessions[appid]["who"]:
-                self._sessions[appid]["tune0"] = failed["tune0"]
-            else:
+            if failed is None or None not in (start, failed.get("start")) and start != failed["start"]:
                 self._sessions[appid]["tune0"] = _tune_kept(appid) if getattr(self, "_watch_ticked", False) else None
+            else:  # the same launch, or there's no telling: what the first try saw, if it was the same game's, and never what there is by now
+                self._sessions[appid]["tune0"] = failed.get("tune0") if start is not None and start == failed.get("start") and failed.get("who") == self._sessions[appid]["who"] else None
         except Exception as e:  # noqa: BLE001  (without it the session teaches nothing)
             decky.logger.error(f"What was learned of {appid} as it was opened: {e}")
         self._steam_sync(appid)
