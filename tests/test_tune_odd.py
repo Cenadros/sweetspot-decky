@@ -459,6 +459,46 @@ def odd_by_the_time_one_is_taken_back():
 
 
 @test
+def an_odd_one_comes_and_the_offer_is_an_older_ones():
+    """What's on offer is under the FPS stop alone, so an odd entry of just this place doesn't change it: it's left as it is all the same, neither noting the offer as in place nor taking it back over it. And the controls:
+    with none, and with one that was there as it was opened, that's written over with the file kept first"""
+    old, recs, real, update = f"{GOAL}@60", [], m.Plugin._reconsider, m._update_tune
+    m.Plugin._reconsider = staticmethod(lambda app, rec, *x, **k: (recs.append(rec), real(app, rec, *x, **k))[1])
+    try:
+        a = game()
+        keep(a, {key(a): {"watts": 16}})
+        go(a, "optimize", SHORT)
+    finally:
+        m.Plugin._reconsider = staticmethod(real)
+    un = {"as": m.evidence.same_config(recs[0], plug=False, build=False), "was": {"watts": 16}}
+    for kind, offer in ((SPARE, {"watts": 16, "new": ["watts"]}), (SHORT, {"watts": 13, "new": ["watts"], "dir": "down", "spent": "watts", "lowered": [16], "unspent": un})):
+        for k, x in FEW:
+            for when in ("played", "its turn", "opened", "none"):
+                a, waited = game(), []
+                keep(a, {old: {"watts": 16}})
+                go(a, "optimize")
+                both = {old: offer, key(a): entry(k, x)}
+                keep(a, both if when == "opened" else {old: offer})
+                had = copies()
+
+                def then(*y, **z):
+                    if when == "its turn" and not waited:
+                        waited.append(1)
+                        keep(a, both)
+                    return update(*y, **z)
+                m._update_tune = then
+                try:
+                    go(a, kind, **({"during": lambda _s: keep(a, both)} if when == "played" else {}))
+                finally:
+                    m._update_tune = update
+                now, new = kept_now(a), len(copies() - had)
+                if when in ("played", "its turn"):
+                    eq([now, new], [both, 0], (kind, k, when))
+                else:
+                    eq([now[key(a)].get("new"), now[key(a)]["watts"], new], [None, 16, int(when == "opened")], (kind, k, when))
+
+
+@test
 def odd_as_it_was_opened_and_put_right_by_the_reload():
     """Only by a field that recommends nothing: all that does is the same, but it wasn't recommended then. It's neither noted as in place nor voted on"""
     for k, x in FEW:

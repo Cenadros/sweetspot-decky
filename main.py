@@ -4993,10 +4993,10 @@ def _as_opened(appid: int, goal: str, fps, where: list, opened) -> dict | None:
     return gt if not gt.get("inherited") and _offer_print(opened[0], game)[n] == opened[1][n] else None
 
 
-def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False) -> bool | None:
+def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False, opened=_AS_IT_IS) -> bool | None:
     """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
     or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
-    played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. It may wait: not on the event loop."""
+    played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. opened: what that session was opened with (_update_tune). It may wait: not on the event loop."""
     goal, fps, ctx = seen["goal"], seen["fps"], seen["ctx"]
 
     def fn(gt):
@@ -5008,7 +5008,7 @@ def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False) -> bo
         if played:
             gt.pop("unspent", None)
         return True
-    out = _update_tune(appid, goal, fn, fps, ctx, owner=owner)
+    out = _update_tune(appid, goal, fn, fps, ctx, owner=owner, opened=opened)
     if out is False:
         decky.logger.info(f"Learning {appid} ({goal}): what was seen in place isn't what's on offer here now: that one goes on being new")
     return out
@@ -9436,7 +9436,7 @@ class Plugin:
         where = evidence.context(rec)
         seen = _as_opened(appid, rec["goal"], rec["target"], where, opened) if where else None
         if seen and seen.get("new") and _tune_get(appid, rec["goal"], rec["target"], where).get("new") and \
-                _update_tune(appid, rec["goal"], lambda gt: _same_offer(gt, seen) and _withdraw_spend(gt, rec, mirrors), rec["target"], where, owner=owner):
+                _update_tune(appid, rec["goal"], lambda gt: _same_offer(gt, seen) and _withdraw_spend(gt, rec, mirrors), rec["target"], where, owner=owner, opened=opened):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
     async def _learn_from(self, appid: int, rec: dict, gone=None, said: dict | None = None, owner: str | None = None, opened=_AS_IT_IS):
@@ -9454,7 +9454,7 @@ class Plugin:
             return decky.logger.info(f"Learning {appid} ({goal}): it isn't known to be what was recommended as it was opened: the session says nothing of it")
         if now.get("new"):
             # played with the improvement in place, and the session is evidence: it's no longer new
-            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True) is not True:
+            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True, opened) is not True:
                 return  # another one's on offer by now, and it wasn't played with that; or it couldn't be looked at, and nobody knows
         played = {k: v for k, v in gt.items() if k not in ("new", "unspent")} if gt.get("new") else gt  # what there has to be as it votes (step)
         dev = device.detect()
