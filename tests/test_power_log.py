@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from test_installs import ELF, HOME, INI, look, m, put, run, shortcuts, two_programs
-from test_two_backends import ALIVE, Backend
+from test_two_backends import ALIVE, Backend, Gate, stops_at
 
 TESTS, WAIT = [], 30
 OLD = {"1001": {"calidad": {"secs": 600, "wh": 2.0, "at": "2031-01-01"}}, "1002": {"bateria": {"secs": 900, "wh": 1.5, "at": "2031-01-02"}}}
@@ -687,6 +687,41 @@ def closed_with_whose_it_is_unread():
             if u.n:
                 break
     assert failed > 10, failed
+
+
+@test
+def a_write_cut_short_isnt_given_up():
+    """A shortcut's settings are left halfway, and whose they are can't be read as that's to be undone, at any of the looks: it's left as it is, and undone the next time"""
+    failed = 0
+    for fails in (OSError(5, "Input/output error"), '{"3190'):
+        for n in (1, 3):
+            for skip in range(30):
+                _n[0] += 1
+                a = 3190750000 + _n[0]
+                point, ini = two_programs(a, f"medias{a}", f"otro{a}")
+                look(a)
+                f = ini[f"medias{a}"]
+                was, at, on = f.read_bytes(), Gate(), Gate()
+                A = Backend(lambda says: (stops_at(m.filesafe, "recorded", at, on), run(m.Plugin().apply_graphics(a, "calidad"))))
+                at.wait()
+                A.kill(), A.end()
+                assert f.read_bytes() != was and m._journal(a).exists()
+                half = f.read_bytes()
+                with Unread(n, fails, m.INSTALLS, skip) as u:
+                    try:
+                        m._recover(a)
+                        out = "done"
+                    except m.filesafe.Failed as e:
+                        out = e.code
+                failed += u.n < n
+                if out == "busy":
+                    eq((f.read_bytes() == half, m._journal(a).exists()), (True, True), (fails, n, skip, "as it was"))
+                    m._recover(a)
+                eq((f.read_bytes() == was, m._journal(a).exists(), [x.name for x in m._journal(a).parent.glob("journal*")]), (True, False, []), (fails, n, skip, out))
+                at.close(), on.close()
+                if u.n == n:
+                    break
+    assert failed > 6, failed
 
 
 @test

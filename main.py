@@ -723,8 +723,12 @@ def _damaged(path: Path, why) -> bool:
     return True
 
 
+class NotKnown(OSError):
+    """Whose a shortcut's data are can't be read now"""
+
+
 def _installs_known() -> dict:
-    """installs.json; {} only if there's none. Raises OSError if it can't be read now, also one that isn't as it's written, till it's known to be damaged."""
+    """installs.json; {} only if there's none. Raises NotKnown (an OSError) if it can't be read now, also one that isn't as it's written, till it's known to be damaged."""
     with _INSTALLS_LOCK:
         try:
             data = json.loads(INSTALLS.read_text())
@@ -734,9 +738,14 @@ def _installs_known() -> dict:
         except FileNotFoundError:
             return {}
         except ValueError as e:
-            if not _damaged(INSTALLS, e):
-                raise OSError(errno.EIO, f"{INSTALLS.name} isn't as it's written") from e
-            return {}
+            try:
+                if _damaged(INSTALLS, e):
+                    return {}
+            except OSError as f:
+                raise NotKnown(f.errno, str(f)) from f
+            raise NotKnown(errno.EIO, f"{INSTALLS.name} isn't as it's written") from e
+        except OSError as e:
+            raise NotKnown(e.errno, f"{INSTALLS.name}: {e.strerror}") from e
 
 
 def _install_known(appid: int) -> dict:
@@ -1246,14 +1255,15 @@ def _still_there(was: dict) -> bool:
     return bool(was.get("real")) and x.is_file() and os.path.realpath(x) == str(x)
 
 
-def _target_ok(appid: int, path, was: dict | None = None, moved: bool = True) -> bool:
+def _target_ok(appid: int, path, was: dict | None = None, moved: bool = True, sure: bool = False) -> bool:
     """Writing this file changes this install's own and nobody else's. was: what a copy recorded about it
     (_whereabouts, with "marks", and "sha": what SweetSpot wrote and what the copy holds). It must lead where it led
     then; when the folder leads elsewhere now, the file itself must be shown to be the same one: by the inodes down to
     its folder, unchanged since by the disk's own word; or, copied to another drive, by Steam having opened the game there, with nothing left where it was and the
-    file holding what SweetSpot knows. Holding it isn't enough by itself: another game's may be the same. moved False: nowhere but where it led. A name, or the same program, isn't enough to put a copy back."""
+    file holding what SweetSpot knows. Holding it isn't enough by itself: another game's may be the same. moved False: nowhere but where it led. A name, or the same program, isn't enough to put a copy back.
+    sure: raises OSError if whose the data are can't be read now; otherwise it's False."""
     path = Path(path)
-    if _unknown_owner(appid) or _another_now(appid):
+    if _unknown_owner(appid) or (_other_program if sure else _another_now)(appid):
         return False
     now = _whereabouts(appid, path)
     if was and was.get("kind") == "install" and (now or {}).get("kind") != "install" and _program(appid) \
@@ -3853,13 +3863,19 @@ def _recover_in_turn(appid: int) -> dict | None:
         try:
             data = json.loads(j.read_text())
             where = _copy_where(appid, Path(data["copy"]).name)
-            # (a file whose folder is gone, on a card not mounted yet, is only waited for: filesafe writes none there)
-            # (and nobody asked for this: it's never taken to a new place, moved or not. The copy stays, for Restore)
-            if all(not Path(p).parent.is_dir() or _target_ok(appid, p, where.get(p), moved=False) for p in data["files"]) and not _parted(data["files"], where):
-                continue
         except (OSError, ValueError, KeyError, TypeError):
             continue  # nothing there, or not as written: filesafe's own verdict
-        if _changed_since(appid):  # it waits, as it is, for its own game and until it's known that this is it
+        try:
+            # (a file whose folder is gone, on a card not mounted yet, is only waited for: filesafe writes none there)
+            # (and nobody asked for this: it's never taken to a new place, moved or not. The copy stays, for Restore)
+            if all(not Path(p).parent.is_dir() or _target_ok(appid, p, where.get(p), moved=False, sure=True) for p in data["files"]) and not _parted(data["files"], where):
+                continue
+            another = _not_its_turn(appid) or _other_program(appid)
+        except NotKnown as e:  # neither undone nor given up: it's looked at again
+            raise filesafe.Failed("busy", f"left for later: {e}") from e
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # (filesafe's own verdict)
+        if another:  # it waits, as it is, for its own game and until it's known that this is it
             return {"rolled_back": False, "waiting": True, "clean": False, "own_copy": False, "copy": None}
         decky.logger.error(f"Interrupted write of {appid} left as it is: its folder isn't this install's now")
         filesafe.sweep(data.get("temps"))
