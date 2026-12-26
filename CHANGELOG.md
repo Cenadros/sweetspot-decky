@@ -40,6 +40,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   set aside, so SweetSpot writes your game's real file and leaves the copy alone.
 - If an older SweetSpot process is still running next to a new one, what one learns of a game is no longer lost, nor left as another game's.
 - What each game was measured to draw is no longer lost for all of them if SweetSpot stops, or there's no space, right as it's saved.
+- A game's panel opens even if something damaged was left in what SweetSpot had learned of it: that isn't used, and the rest is.
 - Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
   isn't available and what unlocks it. A game is no longer called "Optimized" just because nothing was left to do:
   until its performance is checked it says "Applied · not checked", and a new game says "Not optimized yet".
@@ -187,6 +188,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   y se aparta: SweetSpot escribe el archivo real de tu juego y deja la copia intacta.
 - Si un proceso anterior de SweetSpot sigue abierto junto a uno nuevo, lo que uno aprende de un juego ya no se pierde ni acaba en otro juego.
 - El consumo medido de tus juegos ya no se pierde para todos si SweetSpot se detiene, o falta espacio, justo al guardarlo.
+- El panel de un juego se abre aunque haya algo dañado en lo que SweetSpot había aprendido de él: eso no se usa, y lo demás sí.
 - Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),
   por qué algo no está disponible y qué lo desbloquea. Un juego ya no sale «Optimizado» solo porque no quede nada
   pendiente: hasta comprobar su rendimiento dice «Aplicado · sin comprobar», y un juego nuevo dice «Sin optimizar».

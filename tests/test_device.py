@@ -526,15 +526,15 @@ def fps_target_per_game_and_stops():
     eq(main._tune_get(7, "bateria", 60).get("cpu_limited"), None, "a mark found at 40 isn't 60's")
     # 46 and 60 share nothing but an estimate
     main.TUNE_FILE.write_text("{}")
-    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=20, settled=True, votes=[1], cpu_limited={"label": "x"}), 60)
+    main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=20, settled=True, votes=[{"kind": "ok"}], cpu_limited={"label": "x"}), 60)
     got = main._tune_get(9, "equilibrado", 46)
     eq(got, {"inherited": "fps", "watts": main._scale_watts(20, 60, 46)}, "an estimate and no more")
     main._update_tune(9, "equilibrado", lambda gt: gt.update(watts=17), 46)
     eq([main._tune_get(9, "equilibrado", x).get("watts") for x in (46, 60)], [17, 20], "each its own")
     # from before block 03: what was learned from 46 to 60 was one. Used by each of them, until it learns its own, and no more
     kept = main.TUNE_FILE.read_text()
-    old = {"watts": 14, "raised": ["a"], "gfx": {"a": "2"}, "settled": True, "cpu_limited": {"label": "x"}, "floor": 14, "votes": [1],
-           "check": {"target": 46}}
+    old = {"watts": 14, "raised": ["a"], "gfx": {"a": "2"}, "settled": True, "cpu_limited": {"label": "x"}, "floor": 14, "votes": [{"kind": "ok"}],
+           "check": {"key": "a", "target": 46}}
     main.TUNE_FILE.write_text(main.json.dumps({"9": {"equilibrado@60": old}}))
     want = {"inherited": "before", "watts": 14, "raised": ["a"], "gfx": {"a": "2"}}
     eq([main._tune_get(9, "equilibrado", x) for x in (46, 60)], [want, want], "no mark, check nor vote of the other's")
@@ -570,10 +570,10 @@ def fps_target_per_game_and_stops():
     tune(["own", low, True], watts=19, gfx={"a": "3", "a2": "3", "b": "2"}, raised=["a"], mirrors={"a": ["a2"]})
     eq(get("own", hd, True), {"inherited": "context", "watts": 19, "gfx": {"b": "2"}})
     # played there and nothing learned: what's noted is kept and the estimate goes on following the likest place
-    tune(["own", hd, True], votes=[1], place=[main.device.detect()["id"], "own", hd])
-    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "votes")}, {"inherited": "context", "watts": 19, "votes": [1]})
+    tune(["own", hd, True], votes=[{"kind": "ok"}], place=[main.device.detect()["id"], "own", hd])
+    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "votes")}, {"inherited": "context", "watts": 19, "votes": [{"kind": "ok"}]})
     tune(["own", hd, False], watts=13, new=["watts"], lowered=[15], unspent={"as": [], "was": {"watts": 15}})
-    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "gfx", "votes")}, {"inherited": "context", "watts": 15, "gfx": None, "votes": [1]},
+    eq({k: get("own", hd, True).get(k) for k in ("inherited", "watts", "gfx", "votes")}, {"inherited": "context", "watts": 15, "gfx": None, "votes": [{"kind": "ok"}]},
        "the same resolution too")
     eq(get("external", low, True)["watts"], 25, "one that's only an estimate is nobody's source")
     tune(["own", hd, True], settled=True)
