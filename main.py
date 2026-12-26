@@ -4337,7 +4337,7 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, o
     it isn't known whether it was. One that was there all along is written over, and the file kept first.
     The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read.
     note: for whoever keeps whose each thing in the entry is (docs/design/b06/NOTES.md); nobody in the plugin gives it, and then nothing of that is looked at nor noted. note(the notes it had, what it said, what fn was given (or, if it changed nothing, what it said),
-    what it says now, what fn answered) → the notes it has now, a dict: anything else, or if it fails, is an error that only says of what kind, and nothing's written. They're copies. It's asked once fn is done and before anything's written, in the same turn:
+    what it says now, what fn answered) → the notes it has now, a dict: anything else, one that can't be kept as JSON, or if it fails, is an error that only says of what kind, and nothing's written. They're copies. It's asked once fn is done and before anything's written, in the same turn:
     the entry and its notes are written together, or neither is. If fn answers False and leaves the entry as it was, it isn't asked: it was of something else, and it leaves no trace. It takes no lock itself, nor asks what takes one
     (_standing does): whatever it needs has to be at hand before."""
     try:
@@ -4357,7 +4357,7 @@ def _odd_entry(game: dict, key: str) -> str | None:
 def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None, opened=_AS_IT_IS, note=None):
     def noting(*x):
         try:
-            new, why = note(*copy.deepcopy(x)), "it isn't a dict"
+            new, why = json.loads(json.dumps(note(*copy.deepcopy(x)))), "it isn't a dict"  # (as the file will have it: one that can't be kept fails here, with nothing written yet)
         except Exception as e:  # noqa: BLE001  (what it says may have a session's name in it, and whoever calls writes it in the log)
             new, why = None, type(e).__name__
         if not isinstance(new, dict):

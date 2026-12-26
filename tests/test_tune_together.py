@@ -535,27 +535,34 @@ def an_answer_that_says_no_isnt_asked_whose_it_is():
 
 @test
 def over_one_that_isnt_understood():
-    """It vouches for nothing: `note` is given none of its notes, nor what it said. If it fails, there's no copy of the file either; if it doesn't, the file's kept first, whole, and the new one has only the new notes"""
+    """It vouches for nothing: `note` is given none of its notes, nor what it said. If it fails, or gives what can't be kept, there's no copy of the file either; if it doesn't, the file's kept first, whole, and the new one has only the new notes"""
     a = game()
     with Written():
         go(a, SPARE, SPARE)
     changes(votes=1)(a)
     had, whole, given = copies(), m.TUNE_FILE.read_bytes(), []
 
+    around = {}
+    around["x"] = around
+    bad = [None, {"support": {"votes": {"a"}}}, {"support": {("a", 1): 1}}, {"support": around}, {"origin": object()}]  # (fails, and what can't be kept)
+
     def note(notes, says, was, now, out):
         given.append([notes, says])
+        if len(given) > len(bad):
+            return {}
         if len(given) == 1:
-            raise ValueError("made up")
-        return {}
-    try:
-        m._update_tune(a, GOAL, lambda g: g.update(floor=9), 60, None, note=note)
-        raise RuntimeError("it was hushed")
-    except ValueError:
-        pass
-    eq([m.TUNE_FILE.read_bytes(), copies()], [whole, had])
+            raise KeyError("made up")
+        return bad[len(given) - 1]
+    for _ in bad:
+        try:
+            m._update_tune(a, GOAL, lambda g: g.update(floor=9), 60, None, note=note)
+            raise RuntimeError("it was hushed")
+        except ValueError as e:
+            assert str(e).startswith("whose each thing is couldn't be worked out: ") and "made up" not in str(e), e
+        eq([m.TUNE_FILE.read_bytes(), copies()], [whole, had])
     m._update_tune(a, GOAL, lambda g: g.update(floor=9), 60, None, note=note)
     (kept,) = copies() - had
-    eq([given, json.loads((m.TUNE_FILE.parent / kept).read_text()), noted.apart(entries(a)[HERE])[1]], [[[{}, {}]] * 2, json.loads(whole), {}])
+    eq([given, json.loads((m.TUNE_FILE.parent / kept).read_text()), noted.apart(entries(a)[HERE])[1]], [[[{}, {}]] * (len(bad) + 1), json.loads(whole), {}])
 
 
 def main():
