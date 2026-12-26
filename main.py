@@ -3135,8 +3135,9 @@ def _write_atomic(path: Path, text: str):
 
 def _save_power_log(log: dict):
     """The file is another one or none: whoever reads it meanwhile (another process of the plugin, a shortcut's change of hands) finds it whole, and a save that's
-    cut short leaves it as it was. Its temporary file is this process's own: _write_atomic's and custody's have one name, whoever writes. It doesn't join what
-    two processes measure: the last one to save is who's kept."""
+    cut short leaves it as it was. Its temporary file is this process's own: _write_atomic's and custody's have one name, whoever writes. It doesn't join
+    what's changed at once: the last one to save is who's kept, be it two processes that measure or, in one, the watcher's thread and a shortcut's change of
+    hands (what the first game drew may be left as the second's till the next save)."""
     tmp = POWER_LOG.with_name(f"{POWER_LOG.name}.{os.getpid()}.tmp")
     try:
         tmp.write_text(json.dumps(log))
