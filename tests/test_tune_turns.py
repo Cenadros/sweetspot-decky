@@ -433,9 +433,9 @@ def another_place_as_it_waits():
                 eq(out, False, what)
 
 
-def session(at, new, does=lambda a: None, fails=False):
+def session(at, new, does=lambda a: None, fails=False, later=lambda a: None):
     """A session played with the 16 W on offer (new: nobody has noted yet that they're in place), and what goes on right as one of its two writes is about to ask for its turn → (new, watts, how many votes).
-    at: "confirm", that they're in place, or "step", what the session says. fails: what's learned can't be read then, once."""
+    at: "confirm", that they're in place, or "step", what the session says. fails: what's learned can't be read then, once. later: as "step" asks for its turn, if it does."""
     o = Offered()
     go(o.a, "optimize")
     d = json.loads(m.TUNE_FILE.read_text())
@@ -456,6 +456,8 @@ def session(at, new, does=lambda a: None, fails=False):
         if not had and (getattr(x[1], "__name__", "") == "step" if at == "step" else who == "_confirm_new"):
             had.append(1)
             does(a)
+        if getattr(x[1], "__name__", "") == "step":
+            later(a)
         return real(a, *x, **k)
     m._update_tune, m._to_change = then, once
     try:
@@ -506,6 +508,9 @@ def a_session_that_cant_note_it():
     """What's learned can't be read as it's to be noted that it was in place: that's not a yes. The session votes on nothing, whether it's another offer by then or not, and what's there is left as it is"""
     eq(session("confirm", True, puts(watts=21), fails=True), [["watts"], 21, 0])
     eq(session("confirm", True, fails=True), [["watts"], 16, 0])
+    asked = []  # nor is its turn to vote even asked for: with the offer noted by another by then, its vote would be let in
+    eq([session("confirm", True, fails=True, later=lambda a: (asked.append(1), puts(new=None)(a))), asked], [[["watts"], 16, 0], []])
+    eq([session("confirm", True, later=lambda a: asked.append(1)), asked], [[None, 16, 1], [1]], "with a yes, it is")
 
 
 @test
