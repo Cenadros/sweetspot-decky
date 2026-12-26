@@ -5016,8 +5016,9 @@ def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False, opene
             gt.pop("unspent", None)
         return True
     out = _update_tune(appid, goal, fn, fps, ctx, owner=owner, opened=opened if played else None)
-    if out is False and not asked and not played and _same_offer(_tune_get(appid, goal, fps, ctx), seen["gt"]):
-        return NOT_TOLD
+    if not out and not asked and not played and (game := _tune_kept(appid)) and _odd_entry(game, _tune_key(goal, fps, ctx)) is not None \
+            and _game_fps(appid, goal) == fps and _tune_ctx(appid, goal) == ctx and _same_offer(_tune_get(appid, goal, fps, ctx, kept=game), seen["gt"]):
+        return NOT_TOLD  # (also if it couldn't be looked at in its turn)
     if out is False:
         decky.logger.info(f"Learning {appid} ({goal}): what was seen in place isn't what's on offer here now: that one goes on being new")
     return out

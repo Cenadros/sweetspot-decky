@@ -547,6 +547,32 @@ def seen_in_place_and_its_own_isnt_understood():
 
 
 @test
+def seen_in_place_over_an_odd_one_and_then():
+    """The FPS target or the screen change as it waits: it was seen at another place, so the panel looks again and nothing's kept. The turn can't be had: it isn't kept as optimized either. With nothing odd there, both as ever"""
+    for odd in (5, None):
+        for name, there in (("_game_fps", 45), ("_tune_ctx", ["own", "1280x720", "ac"])):
+            o = T.Offered()
+            older(o.a, odd)
+            whole, had, real = m.TUNE_FILE.read_bytes(), copies(), getattr(m, name)
+            try:
+                eq(o.says("panel", lambda: setattr(m, name, lambda *y, **z: there)), False, (odd, name))
+            finally:
+                setattr(m, name, real)
+            eq([m.TUNE_FILE.read_bytes(), copies(), panel_of(o.a)], [whole, had, {}], (odd, name))
+        o = T.Offered()
+        older(o.a, odd)
+        whole, had, real = m.TUNE_FILE.read_bytes(), copies(), m._to_change
+
+        def fails(*y):
+            raise OSError(5, "made up")
+        try:
+            eq(o.says("panel", lambda: setattr(m, "_to_change", fails)), True, odd)
+        finally:
+            m._to_change = real
+        eq([m.TUNE_FILE.read_bytes(), copies(), panel_of(o.a)["state"]], [whole, had, "improve" if odd else "optimized"], odd)
+
+
+@test
 def seen_in_place_and_its_own_is_right_or_isnt_there():
     """The control: an older one's offer is noted in the entry of just this place, that starts from it; one of its own is noted there. The older one's left"""
     for who in T.WHO:
