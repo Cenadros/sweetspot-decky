@@ -180,7 +180,9 @@ def with_what_it_was_played_with():
 @test
 def what_there_was_cant_be_read():
     """As it's opened, tune.json can't be read: nobody knows what it was played with, and it's no lesson. The next one is"""
-    a, real = in_place(True), m._tune_kept
+    a, b, real, like = in_place(True), in_place(), m._tune_kept, []
+    closes(in_place(), SHORT, "_reconsider", like.append)
+    edit(b, **OFFERS["fewer, from sessions like this one"](like[0]))  # (one that a session like these takes back, when it's known that it was there)
     had = m.TUNE_FILE.read_bytes()
     read = Path.read_text
 
@@ -199,9 +201,12 @@ def what_there_was_cant_be_read():
     try:
         go(a, SPARE)
         go(a, SHORT)
+        go(b, SHORT)
     finally:
         m._tune_kept = real
     eq(m.TUNE_FILE.read_bytes(), had)
+    go(b, SHORT)
+    eq([entry(b).get("new"), entry(b)["watts"]], [None, 16], "known, it's taken back")
     go(a, SPARE)
     eq([entry(a).get("new"), len(entry(a)["votes"])], [None, 1])
 
