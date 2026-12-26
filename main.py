@@ -692,10 +692,11 @@ def _install_note(appid: int, **kw) -> dict:
     making a prefix. Writes only a change."""
     with _INSTALLS_LOCK:
         try:
-            data = json.loads(INSTALLS.read_text())
-        except (OSError, ValueError):
+            data = _installs_known()
+        except OSError:
+            if kw:
+                raise  # (it isn't an empty one: every other shortcut's would be written over)
             data = {}
-        data = data if isinstance(data, dict) else {}
         mine = data.get(str(appid))
         mine = mine if isinstance(mine, dict) else {}
         if any(mine.get(k) != v for k, v in kw.items()):
@@ -703,6 +704,54 @@ def _install_note(appid: int, **kw) -> dict:
             INSTALLS.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(INSTALLS, json.dumps(data))
         return mine
+
+
+BAD_S = 3  # seconds a file that isn't as it's written has to stay the same to be a damaged one
+_BAD: dict = {}  # {file: (which one it was, when it was first seen so)}
+
+
+def _damaged(path: Path, why) -> bool:
+    """One that isn't as it's written may be read as it's being written: only if it's still the very same a while later is it a damaged one, and it's set aside whole.
+    Raises OSError if that can't be."""
+    st = path.stat()
+    which = (st.st_ino, st.st_size, st.st_mtime_ns)
+    if _BAD.get(str(path), (None,))[0] != which:
+        _BAD[str(path)] = which, time.monotonic()
+    if time.monotonic() - _BAD[str(path)][1] < BAD_S:
+        return False
+    _aside(path, why)
+    return True
+
+
+class NotKnown(OSError):
+    """Whose a shortcut's data are can't be read now"""
+
+
+def _installs_known() -> dict:
+    """installs.json; {} only if there's none. Raises NotKnown (an OSError) if it can't be read now, also one that isn't as it's written, till it's known to be damaged."""
+    with _INSTALLS_LOCK:
+        try:
+            data = json.loads(INSTALLS.read_text())
+            if not isinstance(data, dict):
+                raise ValueError("not a list of installs")
+            return data
+        except FileNotFoundError:
+            return {}
+        except ValueError as e:
+            try:
+                if _damaged(INSTALLS, e):
+                    return {}
+            except OSError as f:
+                raise NotKnown(f.errno, str(f)) from f
+            raise NotKnown(errno.EIO, f"{INSTALLS.name} isn't as it's written") from e
+        except OSError as e:
+            raise NotKnown(e.errno, f"{INSTALLS.name}: {e.strerror}") from e
+
+
+def _install_known(appid: int) -> dict:
+    """_install_note to be sure by: {} only if nothing's noted. Raises as _installs_known."""
+    mine = _installs_known().get(str(appid))
+    return mine if isinstance(mine, dict) else {}
 
 
 def _program(appid: int) -> str | None:
@@ -772,15 +821,15 @@ def _owner(appid: int, note: dict | None = None) -> dict:
     return note
 
 
-def _unknown_owner(appid: int) -> bool:
+def _unknown_owner(appid: int, was: dict | None = None) -> bool:
     """Which game the shortcut stands for can't be told now: some account's file can't be read whole, two accounts
     disagree, the shortcut is gone, or its program is a link that leads nowhere. Nothing is written or offered, and
-    only a disagreement makes anything change hands."""
+    only a disagreement makes anything change hands. was: _owner, already read."""
     if int(appid) < STEAM_SHORTCUT_MIN:
         return False
     if not installs.shortcuts(STEAM).sure:
         return True
-    who, was = _who(appid), _owner(appid)
+    who, was = _who(appid), _owner(appid) if was is None else was
     if who is None:
         return bool(was.get("real") or was.get("conflict"))
     # its program isn't there: known only if its data is already tied to that very file (a card taken out)
@@ -788,13 +837,13 @@ def _unknown_owner(appid: int) -> bool:
                                          and was.get("program") in (None, who["program"]))
 
 
-def _unconfirmed(appid: int) -> bool:
+def _unconfirmed(appid: int, was: dict | None = None) -> bool:
     """The shortcut's options changed in a way that may open another game. What it has stays, but whatever depends on
     which game it is waits: until the options are as they were, or the player asks to search again
-    (forget_detection), which starts over with the ones it has now."""
+    (forget_detection), which starts over with the ones it has now. was: _owner, already read."""
     if int(appid) < STEAM_SHORTCUT_MIN:
         return False
-    who, was = _who(appid), _owner(appid)
+    who, was = _who(appid), _owner(appid) if was is None else was
     if not who or who.get("conflict"):
         return False
     if who.get("mixed"):  # two accounts with different ones, from the start or not
@@ -812,10 +861,10 @@ def _not_its_turn(appid: int) -> dict | None:
     return None
 
 
-def _standing(appid: int) -> str:
+def _standing(appid: int, sure: bool = False) -> str:
     """One name for the game that what's kept under this id belongs to now ("" for a Steam game, or nobody yet): it changes only when
-    the data changes hands."""
-    who = _owner(appid) if int(appid) >= STEAM_SHORTCUT_MIN else {}
+    the data changes hands. sure: raises OSError when it can't be read now, that otherwise is "" too."""
+    who = _owner(appid, _install_known(appid) if sure else None) if int(appid) >= STEAM_SHORTCUT_MIN else {}
     return _tenant(who) if who.get("real") or who.get("conflict") else ""
 
 
@@ -851,17 +900,32 @@ def _changed_since(appid: int, owner: str | None = None) -> dict | None:
     and with owner (_standing, from before the wait) its data may already have changed hands."""
     if (no := _not_its_turn(appid)):
         return no
-    if _other_program(appid) or (owner is not None and owner != _standing(appid)):
+    if _another_now(appid) or (owner is not None and owner != _standing(appid)):
         return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
     return None
 
 
 def _power_logged() -> dict:
-    """What each game was measured to draw, as it's saved"""
+    """What each game was measured to draw, as it's saved; {} only if it never was. Raises OSError if it can't be read now, and ValueError if it isn't as it's written:
+    neither is an empty one, and nothing is to be saved over it by that."""
     try:
-        log = json.loads(POWER_LOG.read_text())
-        return log if isinstance(log, dict) else {}
-    except (OSError, ValueError):
+        text = POWER_LOG.read_text()
+    except FileNotFoundError:
+        return {}
+    log = json.loads(text)
+    if not isinstance(log, dict):
+        raise ValueError("not a list of games")
+    return log
+
+
+def _power_log_looked() -> dict:
+    """_power_logged, with the log's turn. One that isn't as it's written may be an earlier version's process writing it, so ValueError is raised too; only if it's still the very same a while
+    later is it a damaged one: it's set aside whole, and there's none."""
+    try:
+        return _power_logged()
+    except ValueError as e:
+        if not _damaged(POWER_LOG, e):
+            raise
         return {}
 
 
@@ -904,24 +968,25 @@ def _other_program(appid: int) -> bool:
     the very same file, by another path or moved within its drive, is still the same install: not one of the same
     name, size or date (two games may ship one engine), nor one in the shortcut's own prefix (it's the shortcut's,
     whatever it opens). Options that only may say so aren't enough (_unconfirmed), unless they are exactly those of a
-    game it stood for before."""
+    game it stood for before.
+    Raises OSError if what's noted of it can't be read or written now: it isn't known. (Taken for nobody's, its data would be noted as whoever's there.)"""
     now = _who(appid)
     if not now:
         return False
-    was = _owner(appid)
+    was = _owner(appid, _install_known(appid))
     if was.get("moving"):
         return True
     known = bool(was.get("real") or was.get("conflict"))
     if now.get("conflict") or was.get("conflict"):
         return known and bool(now.get("conflict")) != bool(was.get("conflict"))
-    if _unknown_owner(appid):
+    if _unknown_owner(appid, was):
         return False
     st = _program_stat(now["real"])
     if known and (was.get("picks") or "") != now["picks"]:
         return True
     if known and was["real"] != now["real"] and (os.path.lexists(was["real"]) or not was.get("stat") or was["stat"] != st):
         return True
-    if _unconfirmed(appid):
+    if _unconfirmed(appid, was):
         if (_box(appid, _tenant({**was, "unsure": now["unsure"]})) / "who.json").exists():
             return True
         if now.pop("mixed", None) and not known:
@@ -936,6 +1001,15 @@ def _other_program(appid: int) -> bool:
     return False
 
 
+def _another_now(appid: int) -> bool:
+    """_other_program, or it can't be told now: nothing's done by it"""
+    try:
+        return _other_program(appid)
+    except OSError as e:
+        decky.logger.error(f"Whose what's kept of {appid} is isn't known now: {e}")
+        return True
+
+
 def _not_its_own(appid: int) -> bool:
     """What's under the shortcut's id isn't, whole, of the game it opens now, and that couldn't be seen to (no room, a file that can't be
     read). A change of hands noted with nothing moved yet, and the shortcut back at the game it had, leaves everything where it was."""
@@ -943,7 +1017,10 @@ def _not_its_own(appid: int) -> bool:
         if not _other_program(appid):
             return False
     except OSError:  # what's remembered of it couldn't be written: the same one all the same, or one never noted
-        was, now = _owner(appid), _who(appid)
+        try:
+            was, now = _owner(appid, _install_known(appid)), _who(appid)
+        except OSError:
+            return True  # nor read: it isn't known
         same = now and (_tenant(now) == _tenant(was) or (now.get("picks") == was.get("picks") and was.get("stat") and _program_stat(now.get("real") or "") == was["stat"]))
         return bool(was.get("real") and not same)
     was, now = _owner(appid), _who(appid)
@@ -1000,8 +1077,12 @@ def _change_hands(appid: int, fresh: bool = False):
     copies = _journal(appid).parent
     copies.mkdir(parents=True, exist_ok=True)  # (what's locked: two processes may see the change at once)
     try:
-        with filesafe.turn(copies, wait=0):
+        with filesafe.turn(copies, wait=0), _power_log_turn(0):
             if fresh or _other_program(appid):  # (the other one may have just done it)
+                try:
+                    _power_log_looked()  # (custody would set it aside at once, and write another one with this game's alone)
+                except ValueError as e:
+                    raise OSError(errno.EBUSY, f"{POWER_LOG.name} isn't whole now") from e
                 _change_hands_in_turn(appid, fresh)
     except filesafe.Failed as f:
         raise OSError(errno.EBUSY, "another process is writing its files") from f
@@ -1023,7 +1104,7 @@ def _change_hands_in_turn(appid: int, fresh: bool):
 
 def _hand_over(appid: int, fresh: bool):
     """_change_hands, with its locks taken."""
-    now, note = _who(appid), _owner(appid)
+    now, note = _who(appid), _owner(appid, _install_known(appid))  # (not known, it isn't nobody's: they'd be put away as such)
     dirs, shared = _stores()
     copies = BACKUP_DIR / str(appid)
     moving = note.get("moving")
@@ -1174,14 +1255,15 @@ def _still_there(was: dict) -> bool:
     return bool(was.get("real")) and x.is_file() and os.path.realpath(x) == str(x)
 
 
-def _target_ok(appid: int, path, was: dict | None = None, moved: bool = True) -> bool:
+def _target_ok(appid: int, path, was: dict | None = None, moved: bool = True, sure: bool = False) -> bool:
     """Writing this file changes this install's own and nobody else's. was: what a copy recorded about it
     (_whereabouts, with "marks", and "sha": what SweetSpot wrote and what the copy holds). It must lead where it led
     then; when the folder leads elsewhere now, the file itself must be shown to be the same one: by the inodes down to
     its folder, unchanged since by the disk's own word; or, copied to another drive, by Steam having opened the game there, with nothing left where it was and the
-    file holding what SweetSpot knows. Holding it isn't enough by itself: another game's may be the same. moved False: nowhere but where it led. A name, or the same program, isn't enough to put a copy back."""
+    file holding what SweetSpot knows. Holding it isn't enough by itself: another game's may be the same. moved False: nowhere but where it led. A name, or the same program, isn't enough to put a copy back.
+    sure: raises OSError if whose the data are can't be read now; otherwise it's False."""
     path = Path(path)
-    if _unknown_owner(appid) or _other_program(appid):
+    if _unknown_owner(appid) or (_other_program if sure else _another_now)(appid):
         return False
     now = _whereabouts(appid, path)
     if was and was.get("kind") == "install" and (now or {}).get("kind") != "install" and _program(appid) \
@@ -1694,7 +1776,8 @@ def _auto_detect(appid: int):
     """Automatic detection (only if there is no capture spec yet)."""
     if _not_its_turn(appid) or _found_unread(appid):
         return None
-    _other_program(appid)  # (notes whose it is, if nothing did)
+    if _another_now(appid):  # (notes whose it is, if nothing did)
+        return None
     owner = _standing(appid)
     sc = _search_scope(appid)
     if not sc["search"]:
@@ -3156,6 +3239,30 @@ def _write_atomic(path: Path, text: str):
     os.replace(tmp, path)
 
 
+_POWER_LOG_LOCK = threading.RLock()  # what's measured, in memory and saved, against a shortcut's change of hands. Taken before any other
+POWER_LOG_WAIT = 0.5  # seconds a save waits for another process: it's left for the next one
+
+
+def _power_log_turn(wait: float):
+    """The same among processes: whoever saves the log or changes hands (its entries go with each game). Not the file, that's another one each time: its folder."""
+    POWER_LOG.parent.mkdir(parents=True, exist_ok=True)
+    return filesafe.turn(POWER_LOG.parent, wait=wait)
+
+
+def _write_power_log(log: dict):
+    """The file is another one or none: whoever reads it meanwhile (another process of the plugin, a shortcut's change of hands) finds it whole, and a save that's
+    cut short leaves it as it was. Its temporary file is this process's own: _write_atomic's and custody's have one name, whoever writes. It doesn't join
+    what two processes measure at once: the last one to save is who's kept."""
+    tmp = POWER_LOG.with_name(f"{POWER_LOG.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(log))
+        os.replace(tmp, POWER_LOG)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def _gkey(c: dict) -> str:
     """A written setting's identity: file and key (two files may share a key name)."""
     return f"{c['file']}::{c['key']}"
@@ -3756,13 +3863,19 @@ def _recover_in_turn(appid: int) -> dict | None:
         try:
             data = json.loads(j.read_text())
             where = _copy_where(appid, Path(data["copy"]).name)
-            # (a file whose folder is gone, on a card not mounted yet, is only waited for: filesafe writes none there)
-            # (and nobody asked for this: it's never taken to a new place, moved or not. The copy stays, for Restore)
-            if all(not Path(p).parent.is_dir() or _target_ok(appid, p, where.get(p), moved=False) for p in data["files"]) and not _parted(data["files"], where):
-                continue
         except (OSError, ValueError, KeyError, TypeError):
             continue  # nothing there, or not as written: filesafe's own verdict
-        if _changed_since(appid):  # it waits, as it is, for its own game and until it's known that this is it
+        try:
+            # (a file whose folder is gone, on a card not mounted yet, is only waited for: filesafe writes none there)
+            # (and nobody asked for this: it's never taken to a new place, moved or not. The copy stays, for Restore)
+            if all(not Path(p).parent.is_dir() or _target_ok(appid, p, where.get(p), moved=False, sure=True) for p in data["files"]) and not _parted(data["files"], where):
+                continue
+            another = _not_its_turn(appid) or _other_program(appid)
+        except NotKnown as e:  # neither undone nor given up: it's looked at again
+            raise filesafe.Failed("busy", f"left for later: {e}") from e
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # (filesafe's own verdict)
+        if another:  # it waits, as it is, for its own game and until it's known that this is it
             return {"rolled_back": False, "waiting": True, "clean": False, "own_copy": False, "copy": None}
         decky.logger.error(f"Interrupted write of {appid} left as it is: its folder isn't this install's now")
         filesafe.sweep(data.get("temps"))
@@ -7364,39 +7477,114 @@ class Plugin:
 
     def _still_theirs(self, appid: int) -> bool:
         """What this process keeps in memory of a shortcut is still of the game its data belongs to. False: another process of the plugin gave them to another
-        game (here _settle_once does it), and it's dropped: it would be noted as this one's."""
+        game (here _settle_once does it), and it's dropped: it would be noted as this one's. Or that can't be told now, and nothing's to be done by it."""
+        try:
+            return self._surely_theirs(appid)
+        except OSError as f:
+            self._power_failed(f"of {appid} not looked at yet", f)
+            return False
+
+    def _surely_theirs(self, appid: int) -> bool:
+        """_still_theirs, that raises OSError when whose they are can't be read now, with all as it was. Nobody's, or not seen before, isn't the same as whoever they're of now: there may
+        have been others in between. What's in the file is of who they're of, so it's read again."""
         appid = int(appid)
         if appid < STEAM_SHORTCUT_MIN:
             return True
-        stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid)
-        was, stood[appid] = stood.get(appid), who
-        if not was or was == who:
-            return True
-        self._forget(appid)
-        return False
+        with _POWER_LOG_LOCK:
+            stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid, sure=True)
+            kept = str(appid) in (getattr(self, "_power_log", None) or {}) or any(appid in (getattr(self, x, None) or {}) for x in ("_gfx", "_trial_out"))
+            same = stood[appid] == who if appid in stood else not kept
+            if not same:
+                self._forget(appid)
+            stood[appid] = who
+        return same
 
     def _forget(self, appid: int):
-        """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again."""
+        """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again. If it can't be now, it's noted
+        (_power_unread): till it's read nothing is measured for it, nor is the log saved without it."""
         for kept in (getattr(self, "_gfx", None), getattr(self, "_trial_out", None)):
             if isinstance(kept, dict):
                 kept.pop(appid, None)
         if isinstance(log := getattr(self, "_power_log", None), dict):
             log.pop(str(appid), None)
-            if theirs := _power_logged().get(str(appid)):
-                log[str(appid)] = theirs
+            self.__dict__.setdefault("_power_unread", set()).add(str(appid))
+            self._read_again()
         _probes_drop(appid)
 
+    def _read_again(self) -> bool:
+        """What _forget left to be read. False: not all of it, for now, and what's in memory is as it was."""
+        with _POWER_LOG_LOCK:
+            if not self.__dict__.setdefault("_power_unread", set()):
+                return True
+            try:
+                with _power_log_turn(0):  # (who saves has it, and reads it itself)
+                    self._read_unread()
+                return True
+            except (filesafe.Failed, OSError, ValueError) as f:
+                self._power_failed("not read yet", f)
+                return False
+
+    def _read_unread(self):
+        """With the log's turn. Raises OSError or ValueError"""
+        if unread := self.__dict__.setdefault("_power_unread", set()):
+            saved = _power_log_looked()
+            for a in list(unread):
+                if a in saved:
+                    self._power_log[a] = saved[a]
+                unread.discard(a)
+
+    def _power_failed(self, what: str, why):
+        """Told once, and not at every look, till it fails for something else or it's saved right"""
+        said = self.__dict__.setdefault("_power_said", {})
+        if said.get(what) != str(why):
+            said[what] = str(why)
+            decky.logger.error(f"Measured power {what}: {why}")
+
+    def _load_power_log(self):
+        """Read once, and whose each one is, as it's read. It's all of it or none: what can't be read is tried again at the next look, and nothing's measured till then."""
+        try:
+            with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
+                log = _power_log_looked()
+                for a in [a for a in log if a.isdigit()]:
+                    self._surely_theirs(int(a))
+                self._power_log = log
+        except (filesafe.Failed, OSError, ValueError) as f:  # (whoever watches the games goes on)
+            self._power_failed("not read yet", f)
+
     def _save_power_log(self):
+        """Each shortcut's as the game it's of now, with nobody changing that till it's saved. If another process doesn't let go, it's left for the next time."""
         self._power_dirty = 0
-        for a in [a for a in list(self._power_log) if a.isdigit()]:
-            self._still_theirs(int(a))
-        POWER_LOG.write_text(json.dumps(self._power_log))
+        try:
+            with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
+                for a in [a for a in list(self._power_log) if a.isdigit()]:
+                    self._surely_theirs(int(a))
+                self._read_unread()  # (what isn't known isn't saved as nothing)
+                log, saved = dict(self._power_log), None
+                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _install_known(int(a)).get("moving")]:
+                    # a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
+                    saved = _power_log_looked() if saved is None else saved
+                    del log[a]
+                    if a in saved:
+                        log[a] = saved[a]
+                _write_power_log(log)
+                self._power_said = {}
+        except (filesafe.Failed, OSError, ValueError) as f:
+            self._power_dirty = 1
+            self._power_failed("not saved yet", f)
 
     def _settle_once(self, appid: int, fresh: bool = False):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
-        _change_hands(appid, fresh)
-        self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
-        self._forget(int(appid))
+        if not _POWER_LOG_LOCK.acquire(timeout=0.2):  # (this is on the event loop: a save the disk holds up isn't waited for, as in _change_hands)
+            raise OSError(errno.EBUSY, "what it was measured to draw is being saved")
+        try:
+            _change_hands(appid, fresh)
+            self._forget(int(appid))
+            stood = self.__dict__.setdefault("_stood", {})
+            stood.pop(int(appid), None)
+            with contextlib.suppress(OSError):  # (not read now, it's looked at again: _surely_theirs)
+                stood[int(appid)] = _standing(appid, sure=True)
+        finally:
+            _POWER_LOG_LOCK.release()
         _obs_stale(appid)
 
     def _settle_installs(self):
@@ -8057,6 +8245,9 @@ class Plugin:
 
     def _sample_power(self, running: set):
         """While a game runs on battery, accumulate the real battery drain for its profile."""
+        owner = None  # (whose it is, before anything's measured)
+        with contextlib.suppress(OSError):
+            owner = _standing(next(iter(running)), sure=True) if len(running) == 1 else ""
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
@@ -8107,18 +8298,29 @@ class Plugin:
         if _not_its_turn(appid):
             return  # what's played may be another game
         if getattr(self, "_power_log", None) is None:
-            self._power_log = _power_logged()
-            for a in [a for a in list(self._power_log) if a.isdigit()]:
-                self._still_theirs(int(a))  # (whose each one is, as it's read)
-        self._still_theirs(appid)
-        preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
-        log = self._power_log
-        e = log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
-        dt = 5  # watcher period
-        e["secs"] += dt
-        e["wh"] = round(e["wh"] + b["power_w"] * dt / 3600, 4)
-        e["at"] = time.strftime("%Y-%m-%d")
-        self._power_dirty = getattr(self, "_power_dirty", 0) + 1
+            self._load_power_log()
+        with _POWER_LOG_LOCK:
+            try:
+                if getattr(self, "_power_log", None) is None or owner is None or owner != _standing(appid, sure=True):
+                    return  # not read yet; or it's another game's since this was measured, or that isn't known
+                self._surely_theirs(appid)
+            except OSError as f:
+                self._power_failed(f"of {appid} not looked at yet", f)
+                return
+            if not self._read_again() and str(appid) in self._power_unread:
+                return
+            preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
+            by = self._power_log.get(str(appid), {})
+            e = by.get(preset, {"secs": 0, "wh": 0.0}) if isinstance(by, dict) else None
+            if not isinstance(e, dict) or not all(isinstance(e.get(k), (int, float)) for k in ("secs", "wh")):
+                self._power_failed(f"of {appid} left as it is", "it isn't as it's written")
+                return
+            self._power_log.setdefault(str(appid), {})[preset] = e
+            dt = 5  # watcher period
+            e["secs"] += dt
+            e["wh"] = round(e["wh"] + b["power_w"] * dt / 3600, 4)
+            e["at"] = time.strftime("%Y-%m-%d")
+            self._power_dirty = getattr(self, "_power_dirty", 0) + 1
         if self._power_dirty >= 12:  # save every minute
             self._save_power_log()
 
@@ -9470,15 +9672,19 @@ class Plugin:
 
     async def get_battery(self, appid: int) -> dict:
         """Battery and measured power draw for this game per profile (average W, minutes)."""
-        self._still_theirs(appid)
-        log = getattr(self, "_power_log", None)
+        try:
+            await asyncio.to_thread(self._surely_theirs, appid)  # (it may wait for a save)
+            log = getattr(self, "_power_log", None)
+        except OSError:
+            log = None  # whose what's in memory is isn't known now: the file's is of who they're of
         if log is None:
             try:
-                log = json.loads(POWER_LOG.read_text())
-            except Exception:
-                log = {}
+                log = _power_logged()
+            except (OSError, ValueError):
+                log = {}  # (only what's shown)
+        by = log.get(str(appid))
         measured = {p: {"w": round(e["wh"] * 3600 / e["secs"], 1), "min": round(e["secs"] / 60)}
-                    for p, e in (log.get(str(appid)) or {}).items() if e.get("secs", 0) >= 60}
+                    for p, e in (by if isinstance(by, dict) else {}).items() if isinstance(e, dict) and isinstance(e.get("wh"), (int, float)) and isinstance(e.get("secs"), (int, float)) and e["secs"] >= 60}
         return {**_battery(), "measured": measured}
 
     async def _wait_closed(self, appid: int) -> bool:
@@ -9499,10 +9705,18 @@ class Plugin:
     def _gfx_start(self, appid: int):
         """At launch: compare with what was written. New differences already here came from outside the game.
         If the plugin started with the game already running, nothing can be said about who changed what."""
-        self._still_theirs(appid)
-        rec = _get_applied(appid)
         if not hasattr(self, "_gfx"):
             self._gfx = {}
+        due = self.__dict__.setdefault("_gfx_due", set())
+        due.discard(appid)
+        try:
+            self._surely_theirs(appid)
+        except OSError as f:  # (it's begun at the next look instead)
+            self._power_failed(f"of {appid} not looked at yet", f)
+            self._gfx.pop(appid, None)
+            due.add(appid)
+            return
+        rec = _get_applied(appid)
         if not rec:
             self._gfx.pop(appid, None)
             return
@@ -9519,6 +9733,8 @@ class Plugin:
     def _watch_graphics(self, appid: int):
         """While playing: when a written file (or registry section) is rewritten, note which settings now differ
         and when they were written (who changed them), that the game uses that file, and the values seen."""
+        if appid in getattr(self, "_gfx_due", ()):
+            return self._gfx_start(appid)
         owner = _standing(appid)
         if not self._still_theirs(appid):
             return
@@ -9729,7 +9945,7 @@ class Plugin:
             async with lock:
                 try:
                     self._settle_install(appid)
-                except OSError as e:  # (another process is writing its files, or there's no room: it's done the next time it's looked at)
+                except Exception as e:  # noqa: BLE001  (another process is writing its files, there's no room, or whose it is can't be read: it's done the next time it's looked at)
                     decky.logger.error(f"What belongs to {appid}'s program: {e}")
                     self.__dict__.setdefault("_queue_stuck", set()).add(appid)  # what was queued goes on waiting
                     return
@@ -9776,7 +9992,7 @@ class Plugin:
             # the shortcut was changed while the game was open, or it isn't known which game it opened: this session is
             # nobody's to judge
             return await self._session_lost(appid, ses["who"])
-        _other_program(appid)  # (notes whose it is, if nothing did)
+        _another_now(appid)  # (notes whose it is, if nothing did)
         who, owner, patience = _tenant(_who(appid)), _standing(appid), True
 
         async def gone():  # it changed while this close was being looked at: the rest isn't this game's

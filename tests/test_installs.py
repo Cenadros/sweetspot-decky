@@ -2139,6 +2139,8 @@ def the_same_program_by_another_path_or_a_lost_note():
     eq([c["stamp"] for c in look(a)[0]["backups"]], [stamp])
     put(m.INSTALLS, '{"cut')  # damaged: the copies say whose they are
     point("senda")
+    eq(run(p.restore_backup(a, stamp))["ok"], False, "nor while it isn't known")
+    damaged_for_a_while(a)
     eq((run(p.restore_backup(a, stamp))["ok"], look(a)[0]["backups"], ini["senda"].read_text()), (False, [], INI + "Owner=senda\n"))
 
 
@@ -2259,11 +2261,26 @@ def an_identical_program_elsewhere_is_not_a_move():
     eq((run(p.restore_backup(a, stamp))["ok"], look(a)[0]["backups"], ini["sur"].read_text()), (False, [], point_text))
 
 
+def damaged_for_a_while(appid):
+    """installs.json makes no sense: nothing's gone by it at first, it might be read as it's being written; and a while later it's set aside whole"""
+    was = m.INSTALLS.read_text()
+    d = run(m.Plugin().get_game(appid))
+    eq((d.get("backups") or [], d.get("unsteady"), m.INSTALLS.read_text()), ([], True, was))
+    for f, (which, at) in list(m._BAD.items()):
+        m._BAD[f] = which, at - m.BAD_S
+    look(appid)
+    aside = list(m.INSTALLS.parent.glob("installs.json.damaged-*"))
+    eq([x.read_text() for x in aside], [was])
+    aside[0].unlink()
+
+
 @test
 def installs_json_can_be_anything():
     for data in ("[]", "{", '{"3100004900": 5}', '"x"'):
         put(m.INSTALLS, data)
         point, ini = two_programs(3100004900, "jaspe", "kiwi")
+        if data != '{"3100004900": 5}':
+            damaged_for_a_while(3100004900)
         round_trip(3100004900, ini["jaspe"]) if look(3100004900)[1] else eq(True, False, data)
 
 
