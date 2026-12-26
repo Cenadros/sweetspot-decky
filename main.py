@@ -4880,6 +4880,8 @@ def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: boo
 def _offered(appid: int, goal: str) -> dict:
     """What's recommended for a goal, and where: {"goal", "fps", "ctx", "gt"}. To be read before looking at whether it's in place, by the same look (_one_look), and handed to _confirm_new."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
+    if not _load_tune().get(str(appid)):
+        return {"goal": goal, "fps": None, "ctx": None, "gt": {}}  # nothing learned: where it's played isn't looked for (it reads the profile, and this may be on the event loop)
     fps, ctx = _game_fps(appid, goal), _tune_ctx(appid, goal)
     return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
 

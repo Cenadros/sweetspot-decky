@@ -370,6 +370,20 @@ def whats_in_place_isnt_new():
 
 
 @test
+def with_nothing_learned_its_place_isnt_looked_for():
+    """What's asked at each look of the panel, on the event loop: a game nothing was learned of costs no reading of its profile for that"""
+    a, real, asked = game(), m._tune_ctx, []
+    m._tune_ctx = lambda *x: asked.append(1) or real(*x)
+    try:
+        eq([m._offered(a, GOAL)["gt"], asked], [{}, []])
+        assert learns(a, 16)
+        asked.clear()
+        eq([m._offered(a, GOAL)["gt"]["watts"], bool(asked)], [16, True])
+    finally:
+        m._tune_ctx = real
+
+
+@test
 def another_offer_as_it_waits():
     """It's another one by the time it has its turn, even of the same second: nobody has seen it in place, and it goes on being new. Nor is the panel's word kept, that was of the one before"""
     for who in WHO:
