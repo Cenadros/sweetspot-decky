@@ -170,5 +170,7 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
 - An Optimize asked for as the other process ends its own may be refused (`file_changed`): what it was worked out from isn't there any more.
 - **Not covered:** a process of an earlier version, that doesn't ask for the turn; old copies removed after an Optimize, a Restore or a look (`_prune_backups`,
   `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); the games' records (`_set_last`), whose lock is only among a process's
-  own threads; and what a "Learn this game" run writes.
+  own threads; the sessions and the evidence, written whole; and what a "Learn this game" run writes.
+- **What's learned (`tune.json`) and what each game was measured to draw take turns too**, with whoever changes hands (`_tune_turn`, `_power_log_turn`): the lock on the settings folder. It's read, looked at whose it is, and written with that turn. Taken after the game's own and before
+  any of the process's locks but the one its own threads take turns by. What's learned waits for it in a thread, with nothing held, and gives up after `TUNE_WAIT` (a provisional figure): that session teaches nothing, and nobody's told it did. `tests/test_tune_turns.py`, `tests/test_power_log.py`.
 - `tests/test_two_backends.py`: two real processes over made-up files, stopped at each step, also with the one that writes killed there.

@@ -371,14 +371,14 @@ def nobody_else_hands_it_out():
 
     def walk(n, at):
         at = n.name if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) else at
-        if isinstance(n, ast.Name) and n.id in ("_tune_get", "_load_tune", "_with_estimate", "TUNE_FILE") and at:  # (also handed to a thread)
+        if isinstance(n, ast.Name) and n.id in ("_tune_get", "_offered", "_load_tune", "_with_estimate", "TUNE_FILE") and at:  # (also handed to a thread)
             who.setdefault(at, set()).add(n.id)
         for c in ast.iter_child_nodes(n):
             walk(c, at)
     walk(tree, None)
-    eq(set(who), {"_load_tune", "_update_tune", "_tune_get", "_stores",  # they keep it
+    eq(set(who), {"_load_tune", "_update_tune_in_turn", "_tune_get", "_stores",  # they keep it
                   "_optimal_table", "_apply_tune", "_start_lighter", "_panel_now", "_used_before", "_power_part", "_eval_here",  # they take some of its values
-                  "game_state", "set_panel_state", "_learn_context", "_reconsider", "_learn_from",  # they look at it, and answer something else
+                  "_offered", "game_state", "set_panel_state", "_learn_context", "_reconsider", "_learn_from",  # they look at it, and answer something else
                   "_read_game"})  # (what get_game tells)
     src = (ROOT / "main.py").read_text()
     eq([len(re.findall(r'"tune": \{g: outward\.tune\(_tune_get\(', src)), len(re.findall(r"outward\.", src))], [1, 1], "at the one way out, and nowhere on the way in")
