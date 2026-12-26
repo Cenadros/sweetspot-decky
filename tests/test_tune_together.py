@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -513,6 +514,45 @@ def what_fails_isnt_told():
     assert asked and any("KeyError" in x for x in out.lines), out.lines[-4:]
     eq(m.TUNE_FILE.read_bytes(), had)
     out.clean(P.names(a) | P.secrets(json.loads(had)), [])
+
+
+@test
+def nor_what_it_came_from():
+    """The error that comes out has nothing behind it: its whole traceback, with whatever it's chained to, has neither the session's name nor the text of the first one, and says what it was. Whatever kind that was (a disk's too, or a
+    turn's, that aren't taken for a write that failed), chained to another or not, and with the entry changed or only its notes"""
+    sid, text = "5e5510nf1c71c1a0", "synthetic text of the first error"
+
+    def chained(*_):
+        try:
+            raise LookupError(text, sid)
+        except LookupError as e:
+            raise RuntimeError(f"{text}: {sid}") from e
+
+    def raises(e):
+        def note(*_):
+            raise e
+        return note
+    kinds = {"RuntimeError": chained, "KeyError": raises(KeyError(sid, text)), "OSError": raises(OSError(28, text, sid)), "Failed": raises(filesafe.Failed("busy", f"{text} {sid}"))}
+    a = game()
+    with Written():
+        go(a, SPARE, SPARE)
+    had = m.TUNE_FILE.read_bytes()
+    for kind, note in kinds.items():
+        try:
+            note()
+        except Exception as e:  # noqa: BLE001
+            first = "".join(traceback.format_exception(e))
+        assert sid in first and text in first, "they'd be seen, if it were there"
+        for name, fn in (("changed", lambda g: g.update(floor=9)), ("only its notes", lambda g: None)):
+            whole = None
+            try:
+                m._update_tune(a, GOAL, fn, 60, None, note=note)
+            except Exception as e:  # noqa: BLE001
+                whole = "".join(traceback.format_exception(e))
+            assert whole, f"{kind}, {name}: it was hushed"
+            eq([sid in whole, text in whole], [False, False], (kind, name))
+            eq(whole.splitlines()[-1], f"ValueError: whose each thing is couldn't be worked out: {kind}", name)
+            eq([m.TUNE_FILE.read_bytes() == had, m._TUNE_LOCK.locked()], [True, False], (kind, name))
 
 
 @test
