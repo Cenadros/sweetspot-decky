@@ -433,32 +433,93 @@ def another_place_as_it_waits():
                 eq(out, False, what)
 
 
+def session(at, new, does=lambda a: None, fails=False):
+    """A session played with the 16 W on offer (new: nobody has noted yet that they're in place), and what goes on right as one of its two writes is about to ask for its turn → (new, watts, how many votes).
+    at: "confirm", that they're in place, or "step", what the session says. fails: what's learned can't be read then, once."""
+    o = Offered()
+    go(o.a, "optimize")
+    d = json.loads(m.TUNE_FILE.read_text())
+    e = next(iter(d[str(o.a)].values()))
+    e.pop("new", None)
+    e.pop("votes", None)
+    m.TUNE_FILE.write_text(json.dumps({**d, str(o.a): {k: {**e, **({"new": ["watts"]} if new else {})} for k in d[str(o.a)]}}))
+    real, reads, had, failed = m._update_tune, m._to_change, [], []
+
+    def once(path):
+        if had and fails and not failed and path == m.TUNE_FILE:
+            failed.append(1)
+            raise OSError(5, "Input/output error")
+        return reads(path)
+
+    def then(a, *x, **k):
+        who = sys._getframe(1).f_code.co_name  # (_reconsider comes first, and looks for itself)
+        if not had and (getattr(x[1], "__name__", "") == "step" if at == "step" else who == "_confirm_new"):
+            had.append(1)
+            does(a)
+        return real(a, *x, **k)
+    m._update_tune, m._to_change = then, once
+    try:
+        go(o.a, SPARE)
+    finally:
+        m._update_tune, m._to_change = real, reads
+    eq([len(had), len(failed)], [1, int(fails)], "it's asked for")
+    return [o.entry().get("new"), o.entry()["watts"], len(o.entry().get("votes") or [])]
+
+
+def puts(**what):
+    """Another process's write: None takes it out"""
+    def does(a):
+        d = json.loads(m.TUNE_FILE.read_text())
+        e = next(iter(d[str(a)].values()))
+        e.update(what)
+        for k in [k for k, v in e.items() if v is None]:
+            del e[k]
+        m.TUNE_FILE.write_text(json.dumps(d))
+    return does
+
+
+WRITES = (("confirm", True), ("step", True), ("step", False))
+
+
+@test
+def a_session_votes_on_what_it_was_played_with():
+    """Nothing else changes, or somebody else notes first that it's in place, or another session votes: it's the same offer, and the session says what it has to"""
+    for at, new in WRITES:
+        eq(session(at, new), [None, 16, 1], (at, new))
+        eq(session(at, new, puts(new=None, unspent=None)), [None, 16, 1], (at, new, "noted by another"))
+        eq(session(at, new, puts(votes=[{"kind": "ok"}])), [None, 16, 2], (at, new, "another's vote"))
+
+
 @test
 def another_offer_as_a_session_waits():
-    """The same as a session's learned from, once it's seen what was on offer: it was played with that one"""
-    for other in (False, True):
-        o = Offered()
-        go(o.a, "optimize")
-        real, had = m._update_tune, []
+    """Another one by the time either of its two writes has its turn: it was played with the one before, so it neither notes the new one as in place nor votes on it. Nothing's written"""
+    for at, new in WRITES:
+        eq(session(at, new, puts(watts=21, new=["watts"])), [["watts"], 21, 0], (at, new))
+        eq(session(at, new, puts(gfx={"a": "1"}, new=["a"])), [["a"], 16, 0], (at, new, "its graphics"))
+    for new in (True, False):
+        eq(session("step", new, puts(watts=21, new=None)), [None, 21, 0], (new, "and in place already, somewhere else"))
+        eq(session("step", new, puts(new=["watts"])), [["watts"], 16, 0], (new, "the same watts, offered again since"))
 
-        def then(a, *x, **k):
-            if not had and sys._getframe(1).f_code.co_name != "_reconsider":  # (that one comes first, and looks for itself)
-                had.append(1)
-                if other:
-                    d = json.loads(m.TUNE_FILE.read_text())
-                    next(iter(d[str(a)].values())).update(watts=21)
-                    m.TUNE_FILE.write_text(json.dumps(d))
-            return real(a, *x, **k)
-        d = json.loads(m.TUNE_FILE.read_text())
-        next(iter(d[str(o.a)].values()))["new"] = ["watts"]  # (it's in place, and nobody has noted it)
-        m.TUNE_FILE.write_text(json.dumps(d))
-        m._update_tune = then
-        try:
-            go(o.a, SPARE)
-        finally:
-            m._update_tune = real
-        assert had, "it's asked for"
-        eq([o.entry().get("new"), o.entry()["watts"], len(o.entry().get("votes") or [])], [["watts"], 21, 0] if other else [None, 16, 1], other)
+
+@test
+def a_session_that_cant_note_it():
+    """What's learned can't be read as it's to be noted that it was in place: that's not a yes. The session votes on nothing, whether it's another offer by then or not, and what's there is left as it is"""
+    eq(session("confirm", True, puts(watts=21), fails=True), [["watts"], 21, 0])
+    eq(session("confirm", True, fails=True), [["watts"], 16, 0])
+
+
+@test
+def what_a_session_leaves_alone_is_left_whole():
+    """The file is the very one the other process wrote, and nobody's told of any change"""
+    for at, new in WRITES:
+        left, real = [], m._update_tune
+
+        def does(a):
+            puts(watts=21, new=["watts"])(a)
+            left.append(m.TUNE_FILE.read_bytes())
+        with Out() as o:
+            session(at, new, does)
+        eq([m.TUNE_FILE.read_bytes() == left[0], [x for x in o.events if "improve" in str(x)], m._update_tune is real], [True, [], True], (at, new))
 
 
 @test

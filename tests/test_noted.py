@@ -326,7 +326,7 @@ def nobody_brings_it():
             if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "noted":
                 yield where, x.attr
             yield from used(x, f"{where}.{x.name}".strip(".") if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else where)
-    eq(sorted(used(ast.parse((root / "main.py").read_text()))), [("_confirm_new.what", "plain"), ("_tune_get", "plain"), ("_update_tune_in_turn", "plain")])
+    eq(sorted(used(ast.parse((root / "main.py").read_text()))), [("_same_offer.what", "plain"), ("_tune_get", "plain"), ("_update_tune_in_turn", "plain")])
 
 
 def main():

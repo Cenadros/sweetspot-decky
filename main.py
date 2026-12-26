@@ -4886,21 +4886,27 @@ def _offered(appid: int, goal: str) -> dict:
     return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
 
 
+def _same_offer(gt: dict, seen: dict) -> bool:
+    """What an entry recommends is what was seen, though somebody may have noted since that it's in place: by what it says (without the notes there may be in it), and nothing of its votes nor when it was written.
+    One that's on offer now and wasn't when it was seen is another, even with the same values."""
+    but = () if gt.get("new") else ("new", "unspent")
+
+    def what(e):
+        said = noted.plain({"": e})[""]
+        return json.dumps({k: said[k] for k in LEARNED if k in said and k not in but}, sort_keys=True)
+    return what(gt) == what(seen)
+
+
 def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False) -> bool | None:
     """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
     or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
     played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. It may wait: not on the event loop."""
     goal, fps, ctx = seen["goal"], seen["fps"], seen["ctx"]
 
-    def what(gt, but=()):  # (by what it says, without the notes there may be in it: seen has none)
-        said = noted.plain({"": gt})[""]
-        return json.dumps({k: said[k] for k in LEARNED if k in said and k not in but}, sort_keys=True)
-
     def fn(gt):
         if not played and (_game_fps(appid, goal) != fps or _tune_ctx(appid, goal) != ctx):
             return False
-        but = () if gt.get("new") else ("new", "unspent")  # (noted already, by the panel or by a session: the rest says whether it's this one)
-        if what(gt, but) != what(seen["gt"], but):
+        if not _same_offer(gt, seen["gt"]):
             return False
         gt.pop("new", None)
         if played:
@@ -9315,8 +9321,9 @@ class Plugin:
         gt = _tune_get(appid, goal, rec.get("target"), where)
         if gt.get("new"):
             # played with the improvement in place, and the session is evidence: it's no longer new
-            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True) is False:
-                return  # another one's on offer by now: it wasn't played with that
+            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True) is not True:
+                return  # another one's on offer by now, and it wasn't played with that; or it couldn't be looked at, and nobody knows
+        played = {k: v for k, v in gt.items() if k not in ("new", "unspent")} if gt.get("new") else gt  # what there has to be as it votes (step)
         dev = device.detect()
         lo, hi = dev["tdp_range"]
         if not dev["known"]:  # the model's range is made up: the system's own word, or no step in the watts
@@ -9362,6 +9369,8 @@ class Plugin:
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
+            if not _same_offer(gt, played):
+                return False  # it waited, and something else is recommended by now: it wasn't played with that
             _tell(said, kind=None, decided=[], moved=[], watts=None, taken=None, voted=False, votes=[], check=None, dropped=None, unsettled=False, forgot=[], estimate=gt.get("inherited"))
             ver, at = evidence.version(rec), evidence.place(rec)
             gt["place"] = at
@@ -9499,6 +9508,8 @@ class Plugin:
         if gone and await gone():
             return
         change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"), where, owner=owner)
+        if change is False:
+            return decky.logger.info(f"Learning {appid} ({goal}): something else is recommended since it was looked at: the session says nothing of that")
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
         if change and owner == _standing(appid):  # (else it's told of the game the data are of now, that learned nothing)
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
