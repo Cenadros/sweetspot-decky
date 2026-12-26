@@ -3156,6 +3156,21 @@ def _write_atomic(path: Path, text: str):
     os.replace(tmp, path)
 
 
+def _write_power_log(log: dict):
+    """The file is another one or none: whoever reads it meanwhile (another process of the plugin, a shortcut's change of hands) finds it whole, and a save that's
+    cut short leaves it as it was. Its temporary file is this process's own: _write_atomic's and custody's have one name, whoever writes. It doesn't join
+    what's changed at once: the last one to save is who's kept, be it two processes that measure or, in one, the watcher's thread and a shortcut's change of
+    hands (what the first game drew may be left as the second's till the next save)."""
+    tmp = POWER_LOG.with_name(f"{POWER_LOG.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(log))
+        os.replace(tmp, POWER_LOG)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def _gkey(c: dict) -> str:
     """A written setting's identity: file and key (two files may share a key name)."""
     return f"{c['file']}::{c['key']}"
@@ -7390,7 +7405,7 @@ class Plugin:
         self._power_dirty = 0
         for a in [a for a in list(self._power_log) if a.isdigit()]:
             self._still_theirs(int(a))
-        POWER_LOG.write_text(json.dumps(self._power_log))
+        _write_power_log(self._power_log)
 
     def _settle_once(self, appid: int, fresh: bool = False):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
