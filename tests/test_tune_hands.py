@@ -598,7 +598,7 @@ def every_change_says_whose_it_goes_by():
     eq(n, 6)
     closing = next(f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef) and any(isinstance(x, ast.Call) and ast.unparse(x.func) == "self._learn_from" for x in ast.walk(f)))
     text = ast.unparse(closing)
-    assert "self._reconsider, appid, rec, owner)" in text and "self._learn_from(appid, rec, gone, owner=owner)" in text
+    assert "self._reconsider, appid, rec, owner, ses.get('tune0'))" in text and "self._learn_from(appid, rec, gone, owner=owner, opened=ses.get('tune0'))" in text
 
 
 # ---------------------------------------------------------------- what's read in several steps is all of one game

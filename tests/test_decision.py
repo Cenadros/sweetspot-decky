@@ -414,7 +414,7 @@ def nobody_asks_in_the_plugin():
     tree = ast.parse((root / "main.py").read_text())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     name = lambda n: n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)  # noqa: E731
-    eq([[len(n.args), [k.arg for k in n.keywords]] for n in calls if name(n) == "_learn_from"], [[3, ["owner"]]], "the one call says nothing of it: only whose the session is")
+    eq([[len(n.args), [k.arg for k in n.keywords]] for n in calls if name(n) == "_learn_from"], [[3, ["owner", "opened"]]], "the one call says nothing of it: only whose the session is, and what there was as it was opened")
     eq([ast.unparse(n.args[5]) for n in calls if name(n) == "_check_session"], ["said"], "and step() only hands on what it was given")
     # what's told goes to the one that asked, and nowhere else
     uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "said" and isinstance(n.ctx, ast.Load)]

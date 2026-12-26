@@ -552,6 +552,49 @@ def told_of_the_game_that_learned_it():
 
 
 @test
+def another_games_by_the_reload():
+    """Opened as A, and the shortcut is B's as the plugin's loaded again. Neither had learned anything, so what's recommended is the same: B's still not voted for by it. Opened as B's too, it is"""
+    for changes in (True, False):
+        t = H.Two()
+        t.to("B")
+        t.plays_its_own(True)  # (else no session of B's would get a vote, whatever was looked at)
+        if changes:
+            t.to("A")
+        go(t.a, SPARE, p=H.B.plugin(), end=False)
+        t.to("B")
+        go(t.a, SPARE, p=H.B.plugin(fresh=True), launch=H.B.LAUNCH[t.a])
+        said = (json.loads(m.TUNE_FILE.read_text()).get(str(t.a)) or {}) if m.TUNE_FILE.exists() else {}
+        eq(sum(len(e.get("votes") or []) for e in said.values()), 0 if changes else 1, changes)
+
+
+@test
+def another_games_by_the_second_try():
+    """The same, with no reload: opening it failed half way, with no room to note it either, and it's B's by the watcher's next try. Or A's in between, or nobody could tell whose. If it was B's all along, it is voted for"""
+    from test_session_offer import fails_to_open
+    for tries, votes in (("AB", 0), ("A?B", 0), ("ABB", 0), ("BB", 1), ("BBB", 1)):
+        for noted in (True, False):
+            t, p, who = H.Two(), H.B.plugin(), m._who
+            t.to("B")
+            t.plays_its_own(True)
+            launch = {}
+            for x in tries[:-1]:
+                if x != "?":
+                    t.opens(x)
+                m._who = (lambda *_a, **_k: None) if x == "?" else who
+                try:
+                    with fails_to_open(noted) as was:
+                        go(t.a, SPARE, p=p, end=False, **launch)
+                finally:
+                    m._who = who
+                assert was, "it failed"
+                launch = {"launch": H.B.LAUNCH[t.a]}
+            t.opens("B")
+            go(t.a, SPARE, p=p, **launch)
+            said = json.loads(m.TUNE_FILE.read_text()).get(str(t.a)) or {} if m.TUNE_FILE.exists() else {}
+            eq(sum(len(e.get("votes") or []) for e in said.values()), votes, (tries, noted))
+
+
+@test
 def the_disk_says_no():
     """It isn't said it was written: it's raised, the file's what it was, and the next one has its turn"""
     a, b = game(), game()

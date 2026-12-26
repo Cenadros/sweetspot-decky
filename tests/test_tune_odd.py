@@ -339,14 +339,97 @@ def an_odd_one_put_right_meanwhile():
 
 
 @test
-def odd_all_along_or_nothing():
-    """The control: nothing was recommended there, and nothing is. The session votes, over what was odd, that's kept whole first; also if it came meanwhile"""
+def odd_all_along():
+    """Nothing was recommended there as it was opened, and it's the very same: the session votes, over what was odd, that's kept whole first"""
+    for k, x in [*FEW, (None, None)]:
+        a, left, had = votes(lambda a: None, lambda a: {key(a): entry(k, x) if k else 5})
+        eq([v["kind"] for v in kept_now(a)[key(a)]["votes"]], ["spare"], k)
+        (new,) = copies() - had
+        eq(json.loads((m.TUNE_FILE.parent / new).read_text())[str(a)], left, k)
+
+
+def played(a, kind, before=None, after=None, reload=False):
+    """A session, and what goes on as it's played: before the plugin's loaded again, if it is, and after. → How many votes there are, or None if what's learned of the game is just what was left, with no copy"""
+    left = []
+
+    def does(f):
+        if f:
+            f(a)
+        left[:] = [json.loads(m.TUNE_FILE.read_text()).get(str(a)), copies()] if m.TUNE_FILE.exists() else [None, copies()]
+    n, launch = len(B.rows(a)), {}
+    if reload:
+        go(a, kind, p=B.plugin(), end=False)
+        launch = {"launch": B.LAUNCH[a], "p": B.plugin(fresh=True)}
+        does(before)
+    go(a, kind, during=lambda _s: does(after or (None if reload else before)), **launch)
+    eq([len(B.rows(a)), B.rows(a)[-1]["id"]["doubt"]], [n + 1, "resumed" if reload else None], "it's recorded all the same")
+    now = json.loads(m.TUNE_FILE.read_text()).get(str(a)) if m.TUNE_FILE.exists() else None
+    return None if [now, copies()] == left and now is not None else sum(len(e.get("votes") or []) for e in (now or {}).values())
+
+
+def puts(x):
+    """Another version's, that nobody here understands: what there's of the place, or of the whole game (not even entries)"""
+    def does(a):
+        d = json.loads(m.TUNE_FILE.read_text()) if m.TUNE_FILE.exists() else {}
+        m.TUNE_FILE.write_text(json.dumps({**d, str(a): x(a)}))
+    return does
+
+
+COMES = [*((k, lambda a, k=k, x=x: {key(a): entry(k, x)}) for k, x in FEW), ("no entry", lambda a: {key(a): 5}), ("an empty one", lambda a: {key(a): []}), ("no entries", lambda a: ["unexpected"]), ("nothing in it", lambda a: 0)]
+
+
+@test
+def an_odd_one_that_comes_as_its_played():
+    """There was nothing as it was opened, and there's something odd by the close: it may be what a newer version recommends. The session neither votes, takes back nor writes, reload or not, and it's left as it is"""
+    for name, x in COMES:
+        for kind in (SPARE, SHORT):
+            eq([played(game(), kind, puts(x)), played(game(), kind, puts(x), reload=True), played(game(), kind, None, puts(x), reload=True)], [None] * 3, (name, kind))
+    # nor over it when it comes right as the vote is to be written, or when what was recommended is an estimate, that's still the same
     for k, x in FEW:
-        for before, f in ((lambda a: {key(a): entry(k, x)}, lambda a: None), (lambda a: {}, lambda a: keep(a, {key(a): entry(k, x)}))):
-            a, left, had = votes(f, before)
-            eq([v["kind"] for v in kept_now(a)[key(a)]["votes"]], ["spare"], k)
-            (new,) = copies() - had
-            eq(json.loads((m.TUNE_FILE.parent / new).read_text())[str(a)], left, k)
+        a, left, had = votes(lambda a: keep(a, {key(a): entry(k, x)}), lambda a: {})
+        eq([kept_now(a), copies()], [left, had], k)
+        above = {**GOOD, "gfx": {}}
+        a, left, had = votes(lambda a: keep(a, {key(a, 90): above, key(a): entry(k, x)}), lambda a: {key(a, 90): above}, applied=True)
+        eq([kept_now(a), copies()], [left, had], (k, "an estimate"))
+
+
+@test
+def with_nothing_there():
+    """The control: there was nothing, and there's nothing. The session votes, reload or not; and next to something odd of another place, that's left as it is"""
+    for kind in (SPARE, SHORT):
+        eq([played(game(), kind), played(game(), kind, reload=True)], [1, 1], kind)
+    for reload in (False, True):
+        a, odd = game(), entry("floor", "x")
+        elsewhere = {f"{GOAL}@=60|x|1x1|ac": odd}
+        had = copies()
+        played(a, SPARE, puts(lambda a: elsewhere), reload=reload)
+        now = kept_now(a)
+        eq([now[f"{GOAL}@=60|x|1x1|ac"], [v["kind"] for v in now[key(a)]["votes"]], copies()], [odd, ["spare"], had], reload)
+
+
+@test
+def odd_as_it_was_opened():
+    """And then: the same, it votes over it, but after a reload nobody knows that it's the same; another odd one, it's left as it is; one that's right, it isn't what it was played with"""
+    right = lambda a: {key(a): {"watts": 16}}  # noqa: E731
+    for name, x in COMES[:4] + COMES[-4:]:
+        for reload in (False, True):
+            for then, want in ((None, None if reload else 1), (puts(lambda a: {key(a): entry("floor", {"another": 1})}), None), (puts(right), None)):
+                a = game()
+                puts(x)(a)
+                eq(played(a, SPARE, then, reload=reload), want, (name, reload, want))
+
+
+@test
+def right_as_it_was_opened_and_odd_by_the_reload():
+    """By any of its fields, also the ones that recommend nothing: what it was opened with isn't there any more"""
+    for k, x in FEW:
+        for kind in (SPARE, SHORT):
+            for new in ({}, {"new": ["watts"]}):
+                a = game()
+                keep(a, {key(a): {"watts": 16, **new}})
+                go(a, "optimize")
+                keep(a, {key(a): {"watts": 16, **new}})
+                eq(played(a, kind, spoils(k, x), reload=True), None, (k, kind, new))
 
 
 @test
@@ -420,6 +503,150 @@ def odd_by_the_time_one_is_taken_back():
 
 
 @test
+def an_odd_one_comes_and_the_offer_is_an_older_ones():
+    """What's on offer is under the FPS stop alone, so an odd entry of just this place doesn't change it: it's left as it is all the same, neither noting the offer as in place nor taking it back over it. And the controls:
+    with none, and with one that was there as it was opened, that's written over with the file kept first"""
+    old, recs, real, update = f"{GOAL}@60", [], m.Plugin._reconsider, m._update_tune
+    m.Plugin._reconsider = staticmethod(lambda app, rec, *x, **k: (recs.append(rec), real(app, rec, *x, **k))[1])
+    try:
+        a = game()
+        keep(a, {key(a): {"watts": 16}})
+        go(a, "optimize", SHORT)
+    finally:
+        m.Plugin._reconsider = staticmethod(real)
+    un = {"as": m.evidence.same_config(recs[0], plug=False, build=False), "was": {"watts": 16}}
+    for kind, offer in ((SPARE, {"watts": 16, "new": ["watts"]}), (SHORT, {"watts": 13, "new": ["watts"], "dir": "down", "spent": "watts", "lowered": [16], "unspent": un})):
+        for k, x in FEW:
+            for when in ("played", *(("_confirm_new", "step") if kind is SPARE else ("_reconsider",)), "opened", "none"):  # (as it's played, or right before that turn)
+                a, waited = game(), []
+                keep(a, {old: {"watts": 16}})
+                go(a, "optimize")
+                both = {old: offer, key(a): entry(k, x)}
+                keep(a, both if when == "opened" else {old: offer})
+                had = copies()
+
+                def then(app, goal, fn, *y, **z):
+                    if when in (sys._getframe(1).f_code.co_name, fn.__name__) and not waited:
+                        waited.append(1)
+                        keep(a, both)
+                    return update(app, goal, fn, *y, **z)
+                m._update_tune = then
+                try:
+                    go(a, kind, **({"during": lambda _s: keep(a, both)} if when == "played" else {}))
+                finally:
+                    m._update_tune = update
+                now, new = kept_now(a), len(copies() - had)
+                eq(len(waited), int(when in ("_confirm_new", "step", "_reconsider")), (kind, k, when))
+                if when not in ("opened", "none"):
+                    eq([now, new], [both, 0], (kind, k, when))
+                else:
+                    eq([now[key(a)].get("new"), now[key(a)]["watts"], new], [None, 16, int(when == "opened")], (kind, k, when))
+
+
+def older(a, x=None) -> dict:
+    """What's on offer is under the FPS stop alone; x: what there is of just this place"""
+    keep(a, {f"{GOAL}@60": {"watts": 16, "new": ["watts"]}, **({} if x is None else {key(a): x})})
+    return kept_now(a)
+
+
+def panel_of(a) -> dict:
+    return m._get_last(a).get("panel") or {}
+
+
+@test
+def seen_in_place_and_its_own_isnt_understood():
+    """The panel, or what it sees: the older one's being in place tells nothing of one that isn't understood. It's left as it is, before or by its turn, however many times it's said, with no copy; it goes on being on offer, and
+    the panel isn't asked to look again. Once that one's right or gone, it's noted as ever"""
+    for who in T.WHO:
+        for n, (k, x) in enumerate([*FEW, (None, 5), (None, [])]):
+            odd = entry(k, x) if k else x
+            for late in (False, True):
+                o = T.Offered()
+                was = older(o.a, None if late else odd)
+                had, whole = copies(), m.TUNE_FILE.read_bytes()
+
+                def comes():
+                    nonlocal was, whole
+                    was = older(o.a, odd)
+                    whole = m.TUNE_FILE.read_bytes()
+                said, writes, real = [], [], m._set_last
+                m._set_last = lambda *y, **z: (writes.append(z), real(*y, **z))[1]
+                try:
+                    said.append(o.says(who, comes if late else lambda: None))
+                    first = len(writes)
+                    said += [o.says(who) for _ in range(2)]
+                finally:
+                    m._set_last = real
+                eq([m.TUNE_FILE.read_bytes(), copies(), len(writes)], [whole, had, first], (who, k, x, late))
+                eq(m._offered(o.a, GOAL)["gt"].get("new"), ["watts"], (who, k, late))
+                if who == "panel":
+                    eq([said, panel_of(o.a)["state"]], [[True] * 3, "improve"], (k, x, late))
+                else:
+                    assert all(e and e["state"]["code"] for e in said), "it answers"
+            older(o.a, {"watts": 16, "new": ["watts"]} if n % 2 else None)
+            o.says(who)
+            eq([kept_now(o.a)[key(o.a)].get("new"), copies()], [None, had], (who, k, "put right" if n % 2 else "gone"))
+            if who == "panel":
+                eq(panel_of(o.a)["state"], "optimized")
+
+
+@test
+def seen_in_place_over_an_odd_one_and_then():
+    """The FPS target or the screen change as it waits: it was seen at another place, so the panel looks again and nothing's kept. The turn can't be had: it isn't kept as optimized either. With nothing odd there, both as ever"""
+    for odd in (5, None):
+        for name, there in (("_game_fps", 45), ("_tune_ctx", ["own", "1280x720", "ac"])):
+            o = T.Offered()
+            older(o.a, odd)
+            whole, had, real = m.TUNE_FILE.read_bytes(), copies(), getattr(m, name)
+            try:
+                eq(o.says("panel", lambda: setattr(m, name, lambda *y, **z: there)), False, (odd, name))
+            finally:
+                setattr(m, name, real)
+            eq([m.TUNE_FILE.read_bytes(), copies(), panel_of(o.a)], [whole, had, {}], (odd, name))
+        o = T.Offered()
+        older(o.a, odd)
+        whole, had, real = m.TUNE_FILE.read_bytes(), copies(), m._to_change
+
+        def fails(*y):
+            raise OSError(5, "made up")
+        try:
+            eq(o.says("panel", lambda: setattr(m, "_to_change", fails)), True, odd)
+        finally:
+            m._to_change = real
+        eq([m.TUNE_FILE.read_bytes(), copies(), panel_of(o.a)["state"]], [whole, had, "improve" if odd else "optimized"], odd)
+
+
+@test
+def seen_in_place_and_its_own_is_right_or_isnt_there():
+    """The control: an older one's offer is noted in the entry of just this place, that starts from it; one of its own is noted there. The older one's left"""
+    for who in T.WHO:
+        for own in (None, {"watts": 16, "new": ["watts"]}):
+            o = T.Offered()
+            older(o.a, own)
+            had = copies()
+            o.says(who)
+            now = kept_now(o.a)
+            eq([now[key(o.a)]["watts"], now[key(o.a)].get("new"), now[f"{GOAL}@60"], copies()], [16, None, {"watts": 16, "new": ["watts"]}, had], (who, own))
+            eq(m._offered(o.a, GOAL)["gt"].get("new"), None, (who, own))
+            if who == "panel":
+                eq(panel_of(o.a)["state"], "optimized")
+
+
+@test
+def odd_as_it_was_opened_and_put_right_by_the_reload():
+    """Only by a field that recommends nothing: all that does is the same, but it wasn't recommended then. It's neither noted as in place nor voted on"""
+    for k, x in FEW:
+        if k in m.LEARNED:
+            continue
+        for new in ({}, {"new": ["watts"]}):
+            a = game()
+            keep(a, {key(a): {"watts": 16}})
+            go(a, "optimize")
+            keep(a, {key(a): {"watts": 16, **new, k: x}})
+            eq(played(a, SPARE, lambda a: keep(a, {key(a): {"watts": 16, **new}}), reload=True), None, (k, new))
+
+
+@test
 def what_its_estimated_from_is_odd_by_then():
     """What was recommended came from another target's, that can't be gone by any more: it's another recommendation, and there's no vote on it. Next to it, the same with nothing odd"""
     for k, x in [(None, None), *FEW]:
@@ -433,6 +660,8 @@ def main():
     bad = 0
     for f in TESTS:
         try:
+            for x in (m.TUNE_FILE, m.SESSIONS):  # (each with its own games: the ones before it only make every read longer)
+                x.unlink(missing_ok=True)
             f()
             print("ok   ", f.__name__, flush=True)
         except Exception as e:  # noqa: BLE001

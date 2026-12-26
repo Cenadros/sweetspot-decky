@@ -10,7 +10,7 @@ shows it.** Tested with made-up games. Not tried on a console.
 | `sessions.json`, a new session's row | `id`: `{"sid", "launch", "part", "doubt"}` | `identity.opened`, as the game opens |
 | the same row | `ctx0.whole` and `ctx1.whole`: every setting that matters, in short marks | `identity.graphics`, next to `ctx0` and `ctx1` |
 | `evidence.json`, its sample | the same `id`, and `whole`: `{"v", "print", "loose", "why"}` | `identity.short`: only if it was the same at both ends |
-| `open_sessions.json`, with the plugin's working files | `{game: {"sid", "launch", "part"}}` while it's open | so that a reload knows which it was |
+| `open_sessions.json`, with the plugin's working files | `{game: {"sid", "launch", "part", "offer"}}` while it's open. `offer`: optional, next section | so that a reload knows which it was, and what was recommended then |
 
 **What there was is as it was**: `evidence.sid`, `gfx.print`, the verdicts, the proofs and their ways. They're added as the row is kept, after everything's been
 judged: who learns gets the record it always got, and the panel is told it without them (`identity.bare`). Older rows aren't touched nor given one;
@@ -33,6 +33,23 @@ older versions of SweetSpot ignore them.
 - **A controlled trial's session** has `id` and no whole print: its context starts at its window, and the print wasn't read then.
 - **The whole print can't be told** (`why`): a file that can't be read or is over 512 KB (a registry, 4 MB), a setting said in two ways, or more than 100 that matter
   or 3000 of anything ("many": it'd take too much room in the history, or too long). The session is recorded all the same.
+
+## What was recommended as it was opened
+
+A session says something of what it was opened with: it doesn't note as in place, vote on nor take back what another process has offered since. Whoever sees it open has that in memory. For a reload with the game
+open, `offer` has **two marks** (`main.py`, `_offer_print`): what's recommended of the game, and the same without what's on offer, that goes once it's noted that it's in place.
+
+- **They only say whether it's still the same.** They're hashes made with the session's own name and whose the game's id is: no watts, settings, votes, notes, dates nor paths are written, and another session's, or another game's under the same shortcut, are others. It isn't a secret: with the note at hand, what's recommended can be guessed and checked (`tune.json` is on the same console). They go with the note, at the close.
+- **They're the first one's**, reload after reload, and also if the same backend opens it again because the first time failed half way. What there is by then is never taken for what there was.
+- **With nothing to go by, it's recorded and nothing else**: it neither votes nor takes anything back. That's an older version's note, a damaged one or none, one that can't be read or couldn't be written, another launch, or one that isn't known.
+  An older version that takes the session over writes its note without them.
+- **What they can't tell is left out too**: an estimate, which comes from other places; and anything else learned of the game meanwhile, even for another place.
+- **They're of what's understood.** An entry that turns odd by the reload, or that's put right, isn't what the session was opened with. And one that's there by the close and isn't understood may be what a newer version recommends: if it wasn't there
+  as the session was opened, or there's been a reload and nobody knows, the session leaves it as it is.
+  Whoever only sees an offer in place (the panel) has no opening to go by: if it comes from an older entry, that says nothing of one of this place that isn't understood, and it's left as it is and the offer goes on being on.
+- **The note is changed by one at a time** (the folder's turn), so an old backend that closes late doesn't take away what a newer one has just noted. If its turn doesn't come, an opening isn't noted, and a close leaves its note.
+
+This was decided under delegated supervision, and is provisional. Tested with made-up games only.
 
 ## A console nobody knows
 
