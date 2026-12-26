@@ -4318,22 +4318,33 @@ def _tune_turn():
         time.sleep(0.05)
 
 
-def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None):
+_AS_IT_IS = object()  # (opened: what was learned as a session was opened isn't given: what there is now)
+
+
+def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None, opened=_AS_IT_IS):
     """fn(the entry of the goal at its FPS) (of a screen, resolution and charger too: ctx) changes it in place, under a
     lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now, or
     another process of the plugin doesn't let go of it (_tune_turn: so it isn't to be called on the event loop).
     owner: whose what's kept under this id was (_standing) before whatever fn goes by was read. A shortcut may have become another
     game's since, or not be known to be the same: then fn isn't even asked, nothing is written, and it's None.
+    opened: what a session was opened with (_as_opened's). An entry there that isn't understood and wasn't there then may be what another version recommends by now: fn isn't asked, it's left as it is, and it's False. After a reload
+    it isn't known whether it was. One that was there all along is written over, and the file kept first.
     The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read."""
     try:
         with _tune_turn():
-            return _update_tune_in_turn(appid, goal, fn, fps, ctx, owner)
+            return _update_tune_in_turn(appid, goal, fn, fps, ctx, owner, opened)
     except filesafe.Failed as e:
         decky.logger.error(f"Learning {appid}: nothing written, {e}")
         return None
 
 
-def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None):
+def _odd_entry(game: dict, key: str) -> str | None:
+    """What a game has for a place, if it isn't understood, only to be told from another moment's. None: it is, or there's none. game: as _tune_kept gives it."""
+    e = game[ALL_ODD] if ALL_ODD in game else game.get(key, {})
+    return None if _understood(e) else json.dumps(e, sort_keys=True)
+
+
+def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None, opened=_AS_IT_IS):
     with _INSTALLS_LOCK, _TUNE_LOCK:
         if owner is not None and _changed_since(appid, owner):
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
@@ -4351,6 +4362,9 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
         game = d.setdefault(str(appid), {})
         ctx = ctx or _tune_ctx(appid, goal)
         key = _tune_key(goal, exact, ctx)
+        if opened is not _AS_IT_IS and (odd := _odd_entry({ALL_ODD: unknown[str(appid)]} if str(appid) in unknown else game, key)) is not None \
+                and not (isinstance(opened, dict) and odd == _odd_entry(opened, key)):
+            return False
         # what an estimate is made of is read by what it says alone (noted.py). The entry that's changed is as it is, with whatever's
         # in it: whose each thing is once it's changed is for transition.py to say, and nobody asks it nor notes any yet
         ours = _ours({**noted.plain(game), **({key: game[key]} if key in game else {})})
@@ -4896,11 +4910,16 @@ def _estimated(gt: dict) -> str | None:
     return gt.get("inherited") if gt.get("watts") or gt.get("gfx") else None
 
 
+ALL_ODD = None  # (_tune_kept's name for what there is under a game's id when it isn't even entries: no name a file can have, and never understood)
+
+
 def _tune_kept(appid: int) -> dict | None:
     """All that's learned of a game right now, to be told later from what there is by then (_tune_get's kept). None: it can't be read, and nobody knows.
     A damaged file recommends nothing, as for _load_tune: it's whoever learns next that sets it aside (_to_change), so that has to go on."""
     try:
-        return _tune_as_now(json.loads(TUNE_FILE.read_text())).get(str(int(appid))) or {}
+        was, a = json.loads(TUNE_FILE.read_text()), str(int(appid))
+        d = _tune_as_now(was)
+        return d[a] if a in d else {ALL_ODD: was[a]} if isinstance(was, dict) and a in was else {}
     except (FileNotFoundError, ValueError):
         return {}
     except OSError:
@@ -4932,9 +4951,6 @@ def _offered(appid: int, goal: str) -> dict:
     return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
 
 
-_AS_IT_IS = object()  # (opened: what was learned as a session was opened isn't given: what there is now)
-
-
 def _same_offer(gt: dict, seen: dict) -> bool:
     """What an entry recommends is what was seen, though somebody may have noted since that it's in place: by what it says (without the notes there may be in it), and nothing of its votes nor when it was written.
     One that's on offer now and wasn't when it was seen is another, even with the same values."""
@@ -4948,8 +4964,9 @@ def _same_offer(gt: dict, seen: dict) -> bool:
 
 def _offer_print(whose: list, game: dict) -> list:
     """What's recommended of a game, whatever the place, as two marks: all it says, and the same without what's on offer (which goes as it's noted that it's in place). They only say whether it's still that, in the
-    same session (whose: its name, and whose the game's id is): another's of the very same are others. Whoever has the note and guesses what's recommended can tell they're right. Nothing of the votes, the notes nor when it was written is in it."""
-    said = {k: {f: e[f] for f in LEARNED if f in e} for k, e in noted.plain(game).items() if isinstance(e, dict)}
+    same session (whose: its name, and whose the game's id is): another's of the very same are others. Whoever has the note and guesses what's recommended can tell they're right. Nothing of the votes, the notes nor when it was written is in it.
+    Of what's understood and this console's, as it's recommended by (_ours): one that turns odd, by whatever is in it, or that's put right, isn't the same any more. One that was odd all along isn't told (_update_tune's opened)."""
+    said = {k: {f: e[f] for f in LEARNED if f in e} for k, e in _ours(noted.plain(game)).items()}
 
     def mark(but=()):
         left = {k: {f: v for f, v in e.items() if f not in but} for k, e in said.items()}
@@ -9623,9 +9640,9 @@ class Plugin:
 
         if gone and await gone():
             return
-        change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"), where, owner=owner)
+        change = await asyncio.to_thread(_update_tune, appid, goal, step, rec.get("target"), where, owner=owner, opened=opened)
         if change is False:
-            return decky.logger.info(f"Learning {appid} ({goal}): something else is recommended since it was looked at: the session says nothing of that")
+            return decky.logger.info(f"Learning {appid} ({goal}): something else is there since it was looked at, or opened: the session says nothing of that")
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
         if change and owner == _standing(appid):  # (else it's told of the game the data are of now, that learned nothing)
             await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})

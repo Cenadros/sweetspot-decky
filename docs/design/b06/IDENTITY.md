@@ -44,6 +44,8 @@ open, `offer` has **two marks** (`main.py`, `_offer_print`): what's recommended 
 - **With nothing to go by, it's recorded and nothing else**: it neither votes nor takes anything back. That's an older version's note, a damaged one or none, one that can't be read or couldn't be written, another launch, or one that isn't known.
   An older version that takes the session over writes its note without them.
 - **What they can't tell is left out too**: an estimate, which comes from other places; and anything else learned of the game meanwhile, even for another place.
+- **They're of what's understood.** An entry that turns odd by the reload, or that's put right, isn't what the session was opened with. And one that's there by the close and isn't understood may be what a newer version recommends: if it wasn't there
+  as the session was opened, or there's been a reload and nobody knows, the session leaves it as it is.
 - **The note is changed by one at a time** (the folder's turn), so an old backend that closes late doesn't take away what a newer one has just noted. If its turn doesn't come, an opening isn't noted, and a close leaves its note.
 
 This was decided under delegated supervision, and is provisional. Tested with made-up games only.
