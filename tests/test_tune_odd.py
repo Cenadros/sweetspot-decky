@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_tune_turns as T  # noqa: E402  (first: it takes the plugin as it's then)
 from origin_bench import m  # noqa: E402
-from test_origin_real import B, GOAL, SPARE, eq, game, go  # noqa: E402
+from test_origin_real import B, GOAL, SHORT, SPARE, eq, game, go  # noqa: E402
 
 TESTS = []
 W = 16  # watts of the odd entry
@@ -308,8 +308,9 @@ def odd_all_along_or_nothing():
 @test
 def another_place_is_odd():
     """What's odd is elsewhere, before or by then: the session votes on what it was played with, and that one's left as it was"""
-    for k, x in FEW:
-        odd = {"calidad@=60|x|?|?": entry(k, x)}
+    for n, (k, x) in enumerate(FEW):
+        where = ("calidad@=60|x|?|?", f"{GOAL}@=60|x|1x1|ac")[n % 2]  # (another priority's, or this one's with another screen)
+        odd = {where: entry(k, x)}
         for at, new in T.WRITES:
             seen = []
 
@@ -321,7 +322,57 @@ def another_place_is_odd():
             had = copies()
             T.session(at, new, does)
             now = kept_now(seen[0])
-            eq([now["calidad@=60|x|?|?"], [(e["watts"], e.get("new"), len(e["votes"])) for n, e in now.items() if n not in odd], copies()], [odd["calidad@=60|x|?|?"], [(16, None, 1)], had], (k, at, new))
+            eq([now[where], [(e["watts"], e.get("new"), len(e["votes"])) for n, e in now.items() if n not in odd], copies()], [odd[where], [(16, None, 1)], had], (k, at, new))
+
+
+@test
+def its_own_is_odd_and_an_older_one_isnt():
+    """What's on offer is what an earlier version learned by the FPS stop alone, for the entry of just this place is odd: it's played with it, noted as in place and voted on, over the odd one, that's kept whole first"""
+    for k, x in FEW:
+        a, had = game(), copies()
+        keep(a, {key(a): entry(k, x), f"{GOAL}@60": {"watts": 16, "new": ["watts"]}})
+        was = kept_now(a)
+        go(a, "optimize", SPARE)
+        e = kept_now(a)[key(a)]
+        eq([e["watts"], e.get("new"), [v["kind"] for v in e["votes"]]], [16, None, ["spare"]], k)
+        (new,) = copies() - had
+        eq([json.loads((m.TUNE_FILE.parent / new).read_text())[str(a)], kept_now(a)[f"{GOAL}@60"]], [was, was[f"{GOAL}@60"]], k)
+
+
+@test
+def odd_by_the_time_one_is_taken_back():
+    """An offer from sessions like this one, that doesn't hold: it's taken back, unless it has something odd in it by then. Then it's left as it is"""
+    a, recs, real = game(), [], m.Plugin._reconsider
+    m.Plugin._reconsider = staticmethod(lambda app, rec, *x, **k: (recs.append(rec), real(app, rec, *x, **k))[1])
+    try:
+        keep(a, {key(a): {"watts": 16}})
+        go(a, "optimize", SHORT)
+    finally:
+        m.Plugin._reconsider = staticmethod(real)
+    un = {"as": m.evidence.same_config(recs[0], plug=False, build=False), "was": {"watts": 16}}
+    update = m._update_tune
+    for k, x in [(None, None), *FEW]:
+        a, left = game(), []
+        keep(a, {key(a): {"watts": 16}})
+        go(a, "optimize")
+        keep(a, {key(a): {"watts": 13, "new": ["watts"], "dir": "down", "spent": "watts", "lowered": [16], "unspent": un}})
+
+        def then(*y, **z):
+            if not left and sys._getframe(1).f_code.co_name == "_reconsider":
+                if k:
+                    spoils(k, x)(a)
+                left.extend((kept_now(a), copies()))
+            return update(*y, **z)
+        m._update_tune = then
+        try:
+            go(a, SHORT)
+        finally:
+            m._update_tune = update
+        assert left, "it was about to take it back"
+        if k:
+            eq([kept_now(a), copies()], left, k)
+        else:
+            eq([kept_now(a)[key(a)].get("new"), kept_now(a)[key(a)]["watts"]], [None, 16], "the control")
 
 
 @test
