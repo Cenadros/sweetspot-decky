@@ -660,6 +660,8 @@ def main():
     bad = 0
     for f in TESTS:
         try:
+            for x in (m.TUNE_FILE, m.SESSIONS):  # (each with its own games: the ones before it only make every read longer)
+                x.unlink(missing_ok=True)
             f()
             print("ok   ", f.__name__, flush=True)
         except Exception as e:  # noqa: BLE001

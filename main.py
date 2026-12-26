@@ -5003,7 +5003,7 @@ NOT_TOLD = "not told"  # (_confirm_new: what's on offer is in place, but it come
 
 def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False, opened=_AS_IT_IS) -> bool | str | None:
     """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
-    or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
+    or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune), unless it's NOT_TOLD.
     played: seen in a session, whose place is what counts and not the one there is now; and what it was offered over goes too. opened: what that session was opened with (_update_tune). It may wait: not on the event loop.
     Whoever only sees it now has no opening to go by: over an entry of this place that isn't understood nothing's written, for being in place what an older one says tells nothing of that one. It's NOT_TOLD if what's on offer
     is still that, for looking again would change nothing."""
