@@ -4371,7 +4371,7 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             gt.pop("estimated", None)
         gt["at"] = int(time.time())
         to = None
-        if str(appid) in unknown or not isinstance(game.get(key, {}), dict):  # it's to be written over: the file as it was is kept first
+        if str(appid) in unknown or not _understood(game.get(key, {})):  # it's to be written over: the file as it was is kept first
             to = _aside_name(TUNE_FILE)
             _write_atomic(to, whole)
             decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
@@ -4689,7 +4689,7 @@ def _learned(d: dict, goal: str) -> list:
     for k, v in d.items():
         g, _, at = k.partition("@=")
         fps, *ctx = at.split("|")
-        if g == goal and fps.isdigit() and len(ctx) == 3 and isinstance(v, dict) and not v.get("estimated"):
+        if g == goal and fps.isdecimal() and len(fps) < 5 and len(ctx) == 3 and isinstance(v, dict) and not v.get("estimated"):
             out.append((int(fps), ctx, v))
     return out
 
@@ -4700,10 +4700,44 @@ def _learned_on(e: dict) -> str | None:
     return p[0] if isinstance(p, (list, tuple)) and p and isinstance(p[0], str) and p[0] else None
 
 
+def _is_number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < 1e6  # (nor NaN, nor one no float takes)
+
+
+def _is_name(x) -> bool:
+    return isinstance(x, str)
+
+
+def _list_of(of):
+    return lambda x: isinstance(x, list) and all(of(y) for y in x)
+
+
+def _dict_of(of=lambda x: True):
+    return lambda x: isinstance(x, dict) and all(of(y) for y in x.values())
+
+
+def _shaped(shapes: dict, needs: tuple = ()):
+    """{field: whether what's in it is what's kept there}: one that's empty is as good as not there, unless it's needed"""
+    return lambda x: isinstance(x, dict) and all(f(x[k]) for k, f in shapes.items() if x.get(k)) and all(x.get(k) for k in needs)
+
+
+# what an entry of tune.json has in each field (the ones that aren't here are only told or compared, whatever they are)
+_SPENT = {"watts": _is_number, "gfx": _dict_of(lambda v: v is None or isinstance(v, (str, int, float))), "raised": _list_of(_is_name), "lowered": _list_of(_is_number), "spent": _is_name, "dir": _is_name}
+_ENTRY = {**_SPENT, "new": _list_of(_is_name), "mirrors": _dict_of(lambda v: v is None or _list_of(_is_name)(v)),
+          "unspent": _shaped({"as": lambda x: isinstance(x, list) and len(x) > 2, "was": _shaped(_SPENT)}), "votes": _list_of(_dict_of()), "note": _dict_of(), "cpu_limited": _dict_of(),
+          "check": _shaped({"key": _is_name, "also": _list_of(_is_name), "base": _is_number, "target": _is_number, "after": _list_of(lambda x: x is None or _is_number(x))}, ("key",)),
+          "floor": _is_number, "no_raise": _list_of(_is_name)}
+
+
+def _understood(e) -> bool:
+    """An entry of tune.json with nothing in it of a shape nobody here keeps there. One that has is no evidence, not even by the rest of it: what's odd may be what said that its watts weren't proven yet."""
+    return _shaped(_ENTRY)(e)
+
+
 def _ours(game: dict) -> dict:
-    """A game's learned entries, but for those learned on another console (its data was brought over)."""
-    return {k: v for k, v in game.items()
-            if isinstance(v, dict) and _learned_on(v) in (None, device.detect()["id"])}
+    """A game's learned entries, but for those learned on another console (its data was brought over) and those that aren't understood. Without the fields that are there with nothing in them."""
+    return {k: {f: x for f, x in v.items() if x or f not in _ENTRY or _ENTRY[f](x)} for k, v in game.items()
+            if _understood(v) and _learned_on(v) in (None, device.detect()["id"])}
 
 
 def _before_margin(v: dict) -> dict:
