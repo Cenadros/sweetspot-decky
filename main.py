@@ -4912,14 +4912,14 @@ def _same_offer(gt: dict, seen: dict) -> bool:
     return what(gt) == what(seen)
 
 
-def _offer_print(sid: str, game: dict) -> list:
-    """What's recommended of a game, whatever the place, as two marks: all it says, and the same without what's on offer (which goes as it's noted that it's in place). Only to be told from another moment of the same
-    session (sid): nothing can be read in them, nor told with another session's. Nothing of the votes, the notes nor when it was written is in it."""
+def _offer_print(whose: list, game: dict) -> list:
+    """What's recommended of a game, whatever the place, as two marks: all it says, and the same without what's on offer (which goes as it's noted that it's in place). They only say whether it's still that, in the
+    same session (whose: its name, and whose the game's id is): another's of the very same are others. Whoever has the note and guesses what's recommended can tell they're right. Nothing of the votes, the notes nor when it was written is in it."""
     said = {k: {f: e[f] for f in LEARNED if f in e} for k, e in noted.plain(game).items() if isinstance(e, dict)}
 
     def mark(but=()):
         left = {k: {f: v for f, v in e.items() if f not in but} for k, e in said.items()}
-        return hashlib.sha256(json.dumps([sid, {k: e for k, e in left.items() if e}], sort_keys=True).encode()).hexdigest()[:32]
+        return hashlib.sha256(json.dumps([whose, {k: e for k, e in left.items() if e}], sort_keys=True).encode()).hexdigest()[:32]
     return [mark(), mark(("new", "unspent"))]
 
 
@@ -4929,7 +4929,7 @@ def _is_offer_print(x) -> bool:
 
 def _as_opened(appid: int, goal: str, fps, where: list, opened) -> dict | None:
     """What was recommended there as a session was opened (_tune_get). None: nobody knows, and then it's neither learned from nor takes anything back.
-    opened: all there was (_tune_kept), as whoever saw it open has it; or, for one that was already open when the plugin was loaded, (sid, its marks: _offer_print), that only say whether what there is now is still that. An
+    opened: all there was (_tune_kept), as whoever saw it open has it; or, for one that was found open, (whose, its marks: _offer_print), that only say whether what there is now is still that. An
     estimate comes from other places by more than what they recommend, so that isn't told by them. _AS_IT_IS: whoever asks doesn't say, and it's what there is now."""
     if opened is _AS_IT_IS:
         return _tune_get(appid, goal, fps, where)
@@ -5773,7 +5773,8 @@ CLOSE_WAIT = 0.1  # and a close, that's on the event loop: its note may stay, an
 
 def _open_session(appid: int, start: int | None, late: bool, ses: dict | None = None) -> dict:
     """A session's identity as it opens, noted so that a reload with the game open knows it's still that one; and with it, as marks (_offer_print), what was recommended then.
-    ses: the session. One that was already open (its "late") is given as its "tune0" the marks noted by whoever saw it open, or None if there are none to go by: never what there is now."""
+    ses: the session. One that was already open (its "late"), or that's the one noted (opened again by whoever failed half way, or by another backend), is given as its "tune0" the marks noted by whoever saw it open,
+    or None if there are none to go by: never what there is now."""
     with contextlib.ExitStack() as held:
         mine = True
         try:
@@ -5786,12 +5787,13 @@ def _open_session(appid: int, start: int | None, late: bool, ses: dict | None = 
         was = {} if kept is None else kept.get(str(appid))
         i = identity.opened(_launch_of(start), was, late)
         ses, offer = {} if ses is None else ses, None
-        if i["doubt"] == "resumed":
+        whose, again = [i["sid"], ses.get("who")], i["doubt"] == "resumed"
+        if again:
             offer = was.get("offer") if _is_offer_print(was.get("offer")) else None  # (the first one's, reload after reload)
         elif not ses.get("late") and isinstance(ses.get("tune0"), dict):
-            offer = _offer_print(i["sid"], ses["tune0"])
-        if ses.get("late"):
-            ses["tune0"] = (i["sid"], offer) if offer else None
+            offer = _offer_print(whose, ses["tune0"])
+        if again or ses.get("late"):
+            ses["tune0"] = (whose, offer) if offer else None
         if mine:
             _note_open({**(kept or {}), str(appid): {**{k: i[k] for k in ("sid", "launch", "part")}, **({"offer": offer} if offer else {})}})
     if device.detect()["id"] == identity.UNKNOWN:

@@ -237,8 +237,8 @@ def note(a, **k):
     m.OPEN_SESSIONS.write_text(json.dumps(d))
 
 
-def reloaded(a, kind, before=lambda: None, after=lambda: None, times=1, doubt="resumed", opens=None):
-    """A session that's open as the plugin is loaded again. before: with it open, before that. after: as the new one has it, before the close. opens: what the new one opens it in. → What there was right before the close"""
+def reloaded(a, kind, before=lambda: None, after=lambda: None, times=1, doubt="resumed", opens=None, fresh=True):
+    """A session that's open as the plugin is loaded again. fresh: or not, and it's a backend that was already there that opens it. before: with it open, before that. after: as the new one has it, before the close. opens: what the new one opens it in. → What there was right before the close"""
     go(a, kind, p=B.plugin(), end=False)
     launch, then = B.LAUNCH[a], []
     before()
@@ -250,7 +250,7 @@ def reloaded(a, kind, before=lambda: None, after=lambda: None, times=1, doubt="r
         after()
         then.append(entry(a) if m._tune_kept(a) else None)
     with opens or contextlib.nullcontext():
-        go(a, kind, p=B.plugin(fresh=True), launch=launch, during=during)
+        go(a, kind, p=B.plugin(fresh=fresh), launch=launch, during=during)
     rows = B.rows(a)
     eq([len(rows), rows[-1]["id"]["doubt"]], [n + 1, doubt], "it's recorded all the same")
     return then[0]
@@ -295,9 +295,73 @@ def a_reload_with_another_offer():
                     a = in_place(new)
                     then = reloaded(a, kind, times=1 + new, **{when: lambda: edit(a, **offer(like[0]))})
                     eq(whats_said(entry(a)), whats_said(then), (kind, name, new, when))
+    for new in (False, True):  # the very same, noted as in place and offered again since
+        a = in_place(new)
+        edit(a, "new")
+        go(a, SPARE, p=B.plugin(), end=False)
+        edit(a, new=["watts"])
+        go(a, SPARE, p=B.plugin(fresh=True), launch=B.LAUNCH[a])
+        eq([entry(a)["new"], entry(a)["votes"]], [["watts"], []], "offered again")
     a = on_offer()  # one for another, both of sessions like this
     then = reloaded(a, SHORT, before=lambda: edit(a, watts=11))
     eq(whats_said(entry(a)), whats_said(then))
+
+
+@test
+def opened_again_with_no_reload():
+    """It's the one noted, though this backend didn't find it open: another one that was there, or itself once more because the first time failed half way. It goes by the marks too"""
+    like = []
+    closes(in_place(), SHORT, "_reconsider", like.append)
+    offer = OFFERS["fewer, from sessions like this one"](like[0])
+    a = in_place()
+    then = reloaded(a, SHORT, before=lambda: edit(a, **offer), fresh=False)
+    eq(whats_said(entry(a)), whats_said(then))
+    a = in_place()
+    reloaded(a, SPARE, fresh=False)
+    eq(len(entry(a)["votes"]), 1, "nothing changed")
+    # the watcher's own second try
+    for changes in (True, False):
+        a, p = in_place(), B.plugin()
+        where, was = m.LEARN_DIR, []
+
+        class Full(type(where)):
+            def mkdir(self, *x, **k):
+                was.append(1)
+                raise OSError(28, "No space left on device")
+        m.LEARN_DIR = Full(where)
+        try:
+            go(a, SHORT, p=p, end=False)
+        except OSError:
+            pass
+        finally:
+            m.LEARN_DIR = where
+        assert was and noted_open(a)["offer"], "it failed once it was noted"
+        if changes:
+            edit(a, **offer)
+        had = whats_said(entry(a))
+        go(a, SHORT, p=p, launch=B.LAUNCH[a])
+        eq([B.rows(a)[-1]["id"]["doubt"], whats_said(entry(a)) == had, len(entry(a)["votes"])], ["resumed", changes, int(not changes)], changes)
+
+
+@test
+def a_reload_that_isnt_identified():
+    """It fails as it's looked for which one it is: nobody knows what it was opened with, whatever there is now. One seen open, that fails the same, has that in memory"""
+    real = m._open_session
+
+    def fails(*_a):
+        raise ValueError("made up")
+    for fresh in (True, False):
+        for made, kind in ((lambda: in_place(True), SPARE), (on_offer, SHORT)):
+            a = made()
+            had = whats_said(entry(a))
+            if fresh:
+                go(a, kind, p=B.plugin(), end=False)
+            m._open_session = fails
+            try:
+                go(a, kind, p=B.plugin(fresh=fresh), **({"launch": B.LAUNCH[a]} if fresh else {}))
+            finally:
+                m._open_session = real
+            eq([whats_said(entry(a)) == had, B.rows(a)[-1]["id"]["doubt"]], [fresh, "unseen"], kind)
 
 
 @contextlib.contextmanager
@@ -492,7 +556,7 @@ def whats_noted_of_it():
         seen.append(n["offer"])
         eq([sorted(n), len(n["offer"]), {len(x) for x in n["offer"]}], [["launch", "offer", "part", "sid"], 2, {32}])
         edit(a, votes=[{"kind": "ok"}], at=1, note={"kind": "x"}, settled=True)
-        eq(m._offer_print(n["sid"], m._tune_kept(a)), n["offer"], "nor does it go by any of that")
+        eq(m._offer_print([n["sid"], p._sessions[a]["who"]], m._tune_kept(a)), n["offer"], "nor does it go by any of that")
         p._sessions.clear()
     assert not set(seen[0]) & set(seen[1]) and seen[0][0] != seen[0][1], seen
     a = in_place()

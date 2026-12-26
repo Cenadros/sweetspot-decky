@@ -39,8 +39,8 @@ older versions of SweetSpot ignore them.
 A session says something of what it was opened with: it doesn't note as in place, vote on nor take back what another process has offered since. Whoever sees it open has that in memory. For a reload with the game
 open, `offer` has **two marks** (`main.py`, `_offer_print`): what's recommended of the game, and the same without what's on offer, that goes once it's noted that it's in place.
 
-- **They only say whether it's still the same.** They're hashes made with the session's own name: no watts, settings, votes, notes, dates nor paths, and another session's of the very same are others. They go with the note, at the close.
-- **They're the first one's**, reload after reload. What there is as the plugin's loaded is never taken for what there was.
+- **They only say whether it's still the same.** They're hashes made with the session's own name and whose the game's id is: no watts, settings, votes, notes, dates nor paths are written, and another session's, or another game's under the same shortcut, are others. It isn't a secret: with the note at hand, what's recommended can be guessed and checked (`tune.json` is on the same console). They go with the note, at the close.
+- **They're the first one's**, reload after reload, and also if the same backend opens it again because the first time failed half way. What there is by then is never taken for what there was.
 - **With nothing to go by, it's recorded and nothing else**: it neither votes nor takes anything back. That's an older version's note, a damaged one or none, one that can't be read or couldn't be written, another launch, or one that isn't known.
   An older version that takes the session over writes its note without them.
 - **What they can't tell is left out too**: an estimate, which comes from other places; and anything else learned of the game meanwhile, even for another place.
