@@ -42,6 +42,10 @@ def watts(a):
     return said
 
 
+def set_aside() -> list:
+    return sorted(x.name for x in m.TUNE_FILE.parent.glob(f"{m.TUNE_FILE.name}.damaged-*"))
+
+
 def two():
     """A shortcut with 16 W learned of A, the one there, and 25 W of B"""
     t = H.Two()
@@ -346,6 +350,84 @@ def the_disk_says_no():
         m._write_atomic = real
     eq(m.TUNE_FILE.read_bytes(), had)
     eq([Backend(lambda says: says("wrote", learns(b, 25))).end(), watts(a), watts(b)], [[["wrote", True]], [14], [25]])
+
+
+@test
+def what_isnt_understood_is_kept():
+    """Entries of other games in a format nobody here knows (a newer version's, or damaged): learning of one game leaves them as they were, and nothing is learned from them. Whatever's known gets its new names, as ever"""
+    a, b, old = game(), game(), game()
+    assert learns(a, 25)
+    odd = {"1001": ["unexpected"], "1003": False, "1004": None, "1005": 7, "1006": "text", "1007": []}
+    d = {**json.loads(m.TUNE_FILE.read_text()), **odd, str(old): {GOAL: {"watts": 14}}}
+    m.TUNE_FILE.write_text(json.dumps(d))
+    for w in (16, 17):  # (and once more over what it wrote itself)
+        eq([learns(b, w), watts(b), watts(a), watts(old)], [True, [w], [25], [14]])
+        now = json.loads(m.TUNE_FILE.read_text())
+        eq({k: now.get(k, "gone") for k in odd}, odd)
+        assert list(now[str(old)]) and all("@" in k for k in now[str(old)]), now[str(old)]
+    eq([[k for k in odd if k in m._load_tune()], [m._tune_get(int(k), GOAL) for k in odd]], [[], [{}] * len(odd)], "nothing's read from them")
+    eq(set_aside(), [], "nothing was replaced")
+
+
+@test
+def what_isnt_understood_within_a_game():
+    """The same with what's in a game's: a name from before with a value nobody knows stays as it is, and neither it nor what's known is lost where both would take one name"""
+    a, b = game(), game()
+    now = f"{GOAL}@{m._fps_stop(m._goal_fps(GOAL))}"
+    for w, (had, want) in enumerate((({GOAL: ["unexpected"], "x": 5}, None), ({GOAL: 5, now: {"watts": 14}}, None), ({GOAL: {"watts": 14}, now: 5}, None),
+                      ({GOAL: {"watts": 14}}, {now: {"watts": 14}}), ({GOAL: {"watts": 14}, now: {"watts": 15}}, {now: {"watts": 15}})), 10):  # (as ever)
+        d = json.loads(m.TUNE_FILE.read_text()) if m.TUNE_FILE.exists() else {}
+        m.TUNE_FILE.write_text(json.dumps({**d, str(a): had}))
+        eq([learns(b, w), watts(b)], [True, [w]])  # (another each time: the same one again isn't written)
+        eq(json.loads(m.TUNE_FILE.read_text())[str(a)], had if want is None else want)
+        m._tune_get(a, GOAL)  # (it's read all the same)
+    d[str(a)] = {}
+    m.TUNE_FILE.write_text(json.dumps(d))
+
+
+@test
+def its_own_isnt_understood():
+    """The game that's learning has something nobody knows where it's to write: the file is kept whole under another name first. If it can't be, nothing's written"""
+    for within in (False, True):
+        a, b = game(), game()
+        assert learns(b, 25) and learns(a, 14)
+        d = json.loads(m.TUNE_FILE.read_text())
+        d[str(a)] = {k: ["unexpected"] for k in d[str(a)]} if within else ["unexpected"]
+        m.TUNE_FILE.write_text(json.dumps(d))
+        had, before = m.TUNE_FILE.read_bytes(), set_aside()
+        eq([m._update_tune(a, GOAL, lambda g: None, owner=m._standing(a)), m.TUNE_FILE.read_bytes(), set_aside()], [None, had, before], "nothing learned, nothing touched")
+        real = m._write_atomic
+
+        def no(p, text):
+            if ".damaged-" in p.name:
+                raise OSError(28, "No space left on device")
+            return real(p, text)
+        m._write_atomic = no
+        try:
+            learns(a, 16)
+            raise AssertionError("it was hushed")
+        except OSError:
+            pass
+        finally:
+            m._write_atomic = real
+        eq([m.TUNE_FILE.read_bytes(), set_aside()], [had, before])
+        eq([learns(a, 16), watts(a), watts(b)], [True, [16], [25]])
+        kept = [x for x in set_aside() if x not in before]
+        eq([json.loads((m.TUNE_FILE.parent / x).read_text()) for x in kept], [json.loads(had)])
+        eq([learns(a, 17), len(set_aside())], [True, len(before) + 1], "once")
+
+
+@test
+def it_goes_with_its_game():
+    """What nobody understands under a shortcut's id is handed over whole, and the other game doesn't learn from it"""
+    t = two()
+    d = json.loads(m.TUNE_FILE.read_text())
+    d[str(t.a)] = ["unexpected"]
+    m.TUNE_FILE.write_text(json.dumps(d))
+    t.to("B")
+    eq([watts(t.a), learns(t.a, 26), watts(t.a)], [[25], True, [26]])
+    t.to("A")
+    eq(json.loads(m.TUNE_FILE.read_text())[str(t.a)], ["unexpected"])
 
 
 @test

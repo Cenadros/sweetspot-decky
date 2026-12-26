@@ -4172,13 +4172,18 @@ def _writable(appid: int, profile: dict, pr: dict) -> bool:
 _TUNE_LOCK = threading.Lock()
 
 
-def _aside(path: Path, why) -> None:
-    """A file of the player's data that makes no sense is kept whole under another name, never written over."""
+def _aside_name(path: Path) -> Path:
     to = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
     n = 0
     while to.exists():
         n += 1
         to = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+    return to
+
+
+def _aside(path: Path, why) -> None:
+    """A file of the player's data that makes no sense is kept whole under another name, never written over."""
+    to = _aside_name(path)
     os.replace(path, to)
     decky.logger.error(f"{path.name} can't be read ({why}): kept in {to.name}")
 
@@ -4209,13 +4214,16 @@ def _load_tune() -> dict:
 
 
 def _tune_as_now(d) -> dict:
-    """What tune.json has, with the names there are now"""
+    """What's understood of tune.json, with the names there are now. Whatever isn't is left out, or as it is within a game's: it isn't
+    learned from, and whoever writes the file again puts it back (_update_tune_in_turn)"""
     d = {a: g for a, g in d.items() if isinstance(g, dict)} if isinstance(d, dict) else {}
     for game in d.values():  # before Dec 17 learning was kept per goal: the goal at its old FPS stop
         for k in [k for k in game if "@" not in k]:
             g = optimal.GOAL_OF_PRESET.get(k, k)
-            game.setdefault(f"{g}@{_fps_stop(_goal_fps(g))}", game[k])
-            del game[k]
+            to = f"{g}@{_fps_stop(_goal_fps(g))}"
+            if isinstance(game[k], dict) and isinstance(game.get(to, {}), dict):
+                game.setdefault(to, game[k])
+                del game[k]
     return d
 
 
@@ -4270,10 +4278,13 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
             return None
         try:
-            d = _tune_as_now(_to_change(TUNE_FILE))  # (read once: a second look that failed would be an empty one, and it'd be written over the rest)
+            was = _to_change(TUNE_FILE)  # (read once: a second look that failed would be an empty one, and it'd be written over the rest)
         except OSError as e:
             decky.logger.error(f"Learning {appid}: {e}")
             return None
+        whole = json.dumps(was)
+        d = _tune_as_now(was)
+        unknown = {a: g for a, g in was.items() if a not in d}  # nobody here knows what they say (a newer version's?): not to be lost
         goal = optimal.GOAL_OF_PRESET.get(goal, goal)
         exact = int(fps or _game_fps(appid, goal))
         game = d.setdefault(str(appid), {})
@@ -4298,8 +4309,12 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             gt.pop("inherited", None)
             gt.pop("estimated", None)
         gt["at"] = int(time.time())
+        if str(appid) in unknown or not isinstance(game.get(key, {}), dict):  # it's to be written over: the file as it was is kept first
+            to = _aside_name(TUNE_FILE)
+            _write_atomic(to, whole)
+            decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
         game[key] = gt
-        _write_atomic(TUNE_FILE, json.dumps(d))
+        _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
         return out
 
 
