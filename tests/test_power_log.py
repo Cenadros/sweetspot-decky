@@ -502,7 +502,7 @@ def a_folder_that_cant_be_read_as_it_changes():
         real_stat, real_scan, n = os.stat, os.scandir, [0]
 
         def fails(path):
-            if isinstance(path, (str, os.PathLike)) and (str(m.OTHER_PROGRAMS) in str(path) or str(path) in (str(m.BACKUP_DIR / str(a)), str(m.OVERRIDES_DIR))):
+            if isinstance(path, (str, os.PathLike)) and (str(m.OTHER_PROGRAMS) in str(path) or str(path) in (str(m.BACKUP_DIR / str(a)), str(m.OVERRIDES_DIR), str(m.OVERRIDES_DIR / f"{a}.json"))):
                 n[0] += 1
                 return n[0] == nth
             return False

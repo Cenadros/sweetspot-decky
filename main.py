@@ -9852,7 +9852,7 @@ class Plugin:
             async with lock:
                 try:
                     self._settle_install(appid)
-                except OSError as e:  # (another process is writing its files, or there's no room: it's done the next time it's looked at)
+                except Exception as e:  # noqa: BLE001  (another process is writing its files, there's no room, or whose it is can't be read: it's done the next time it's looked at)
                     decky.logger.error(f"What belongs to {appid}'s program: {e}")
                     self.__dict__.setdefault("_queue_stuck", set()).add(appid)  # what was queued goes on waiting
                     return

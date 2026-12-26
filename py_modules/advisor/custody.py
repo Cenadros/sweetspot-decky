@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import time
 from pathlib import Path
 
@@ -41,6 +42,14 @@ def _there(path: Path) -> bool:
         os.stat(path)
         return True
     except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _is_file(path: Path) -> bool:
+    """Path.is_file(), that raises when it can't be told; one that has gone since isn't"""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except FileNotFoundError:
         return False
 
 
@@ -84,7 +93,7 @@ def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
         _load(f)  # nothing is moved if one can't be read
     for name, d in dirs.items():
         for f in _in(d, f"{int(appid)}."):
-            if f.is_file():
+            if _is_file(f):
                 _move(f, box / ("later/" if _there(box / name / f.name) else "") / name / f.name)
     for f in _in(copies):
         if f.name not in STAYS:
