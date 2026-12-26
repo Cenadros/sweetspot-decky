@@ -8,6 +8,7 @@ import asyncio
 import concurrent.futures
 import contextlib
 import contextvars
+import copy
 import hashlib
 import inspect
 import errno
@@ -4326,7 +4327,7 @@ def _tune_turn():
 _AS_IT_IS = object()  # (opened: what was learned as a session was opened isn't given: what there is now)
 
 
-def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None, opened=_AS_IT_IS):
+def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, owner: str | None = None, opened=_AS_IT_IS, note=None):
     """fn(the entry of the goal at its FPS) (of a screen, resolution and charger too: ctx) changes it in place, under a
     lock; returns what fn returns. One learned for the first time starts from an estimate. None, and nothing written, if the file can't be read now, or
     another process of the plugin doesn't let go of it (_tune_turn: so it isn't to be called on the event loop).
@@ -4334,10 +4335,14 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, o
     game's since, or not be known to be the same: then fn isn't even asked, nothing is written, and it's None.
     opened: what a session was opened with (_as_opened's). An entry there that isn't understood and wasn't there then may be what another version recommends by now: fn isn't asked, it's left as it is, and it's False. After a reload
     it isn't known whether it was. One that was there all along is written over, and the file kept first.
-    The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read."""
+    The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read.
+    note: for whoever keeps whose each thing in the entry is (docs/design/b06/NOTES.md); nobody in the plugin gives it, and then nothing of that is looked at nor noted. note(the notes it had, what it said, what fn was given (or, if it changed nothing, what it said),
+    what it says now, what fn answered) → the notes it has now, a dict: anything else is an error, and nothing's written. They're copies. It's asked once fn is done and before anything's written, in the same turn:
+    the entry and its notes are written together, or neither is. If fn answers False and leaves the entry as it was, it isn't asked: it was of something else, and it leaves no trace. It takes no lock itself, nor asks what takes one
+    (_standing does): whatever it needs has to be at hand before."""
     try:
         with _tune_turn():
-            return _update_tune_in_turn(appid, goal, fn, fps, ctx, owner, opened)
+            return _update_tune_in_turn(appid, goal, fn, fps, ctx, owner, opened, note)
     except filesafe.Failed as e:
         decky.logger.error(f"Learning {appid}: nothing written, {e}")
         return None
@@ -4349,7 +4354,11 @@ def _odd_entry(game: dict, key: str) -> str | None:
     return None if _understood(e) else json.dumps(e, sort_keys=True)
 
 
-def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None, opened=_AS_IT_IS):
+def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner: str | None, opened=_AS_IT_IS, note=None):
+    def noting(*x):
+        if not isinstance(new := note(*copy.deepcopy(x)), dict):
+            raise TypeError(f"whose each thing is has to be a dict, and it's {type(new).__name__}")
+        return new
     with _INSTALLS_LOCK, _TUNE_LOCK:
         if owner is not None and _changed_since(appid, owner):
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
@@ -4371,15 +4380,21 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
                 and not (isinstance(opened, dict) and odd == _odd_entry(opened, key)):
             return False
         # what an estimate is made of is read by what it says alone (noted.py). The entry that's changed is as it is, with whatever's
-        # in it: whose each thing is once it's changed is for transition.py to say, and nobody asks it nor notes any yet
-        ours = _ours({**noted.plain(game), **({key: game[key]} if key in game else {})})
+        # in it, unless whoever says whose each thing is once it's changed is there to be asked
+        says, notes = noted.apart(game[key] if key in game and _understood(game[key]) else {}) if note is not None else (None, None)  # (one that isn't understood vouches for nothing)
+        ours = _ours({**noted.plain(game), **({key: game[key]} if key in game and note is None else {})})
         ours = _sound(appid, ours)  # its own too: what's learned now isn't put on top of watts that can't be, nor vouches for them
         kept = ours.get(key)
         gt = _with_estimate(ours, kept, goal, exact, ctx)
         est = json.loads(json.dumps(gt))
         out = fn(gt)
         if json.loads(json.dumps(gt)) == est:
-            return out  # nothing learned: an estimate isn't written down as if it were
+            # nothing learned: an estimate isn't written down as if it were. But whose a vote is may have changed with the entry
+            # just as it was (eight alike, and one more). What was left out before it was worked on is still in it, and whose it is
+            if note is not None and out is not False and kept is not None and (mine := noted.together(says, noting(notes, says, says, says, out))) != game[key]:
+                game[key] = mine
+                _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
+            return out
         own = kept is not None and not kept.get("estimated")
         if not own and not gt.get("settled") and all(gt.get(k) == est.get(k) for k in LEARNED):
             # played here, and nothing learned yet: what was noted is kept, and the estimate goes on being worked out
@@ -4389,12 +4404,13 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             gt.pop("inherited", None)
             gt.pop("estimated", None)
         gt["at"] = int(time.time())
+        mine = gt if note is None else noted.together(gt, noting(notes, says, est, gt, out))  # (before anything's written, the copy too)
         to = None
         if str(appid) in unknown or not _understood(game.get(key, {})):  # it's to be written over: the file as it was is kept first
             to = _aside_name(TUNE_FILE)
             _write_atomic(to, whole)
             decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
-        game[key] = gt
+        game[key] = mine
         try:
             _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
         except OSError:

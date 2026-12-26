@@ -48,4 +48,4 @@ Not tried on a console, nor with real data.
 - `_update_tune` giving it the entry before its filters, after them and **as it was really written**, the event, and `said` whole; the session's own row, already in the history as it's asked; and `places`, where each setting is written: without it no check that ends is ever signed.
 - Not calling it, or saying `{}`, for a session that taught nothing: with nobody saying whether it voted (`None`), a full list of votes stops being known.
 - `_tune_inherit` and `_withdraw_spend` put `unspent["was"]` back over the entry with all it has: if its notes are in it, they'd go over the entry's own.
-- Notes to be written also when the entry is left as it was: with eight votes alike, theirs do move.
+- Notes to be written also when the entry is left as it was: with eight votes alike, theirs do move: `_update_tune` does it when it's given a `note` ([NOTES](NOTES.md)), and nobody gives it yet.
