@@ -1000,7 +1000,7 @@ def _change_hands(appid: int, fresh: bool = False):
     copies = _journal(appid).parent
     copies.mkdir(parents=True, exist_ok=True)  # (what's locked: two processes may see the change at once)
     try:
-        with filesafe.turn(copies, wait=0):
+        with filesafe.turn(copies, wait=0), _power_log_turn(0):
             if fresh or _other_program(appid):  # (the other one may have just done it)
                 _change_hands_in_turn(appid, fresh)
     except filesafe.Failed as f:
@@ -3156,11 +3156,20 @@ def _write_atomic(path: Path, text: str):
     os.replace(tmp, path)
 
 
+_POWER_LOG_LOCK = threading.RLock()  # what's measured, in memory and saved, against a shortcut's change of hands. Taken before any other
+POWER_LOG_WAIT = 0.5  # seconds a save waits for another process: it's left for the next one
+
+
+def _power_log_turn(wait: float):
+    """The same among processes: whoever saves the log or changes hands (its entries go with each game). Not the file, that's another one each time: its folder."""
+    POWER_LOG.parent.mkdir(parents=True, exist_ok=True)
+    return filesafe.turn(POWER_LOG.parent, wait=wait)
+
+
 def _write_power_log(log: dict):
     """The file is another one or none: whoever reads it meanwhile (another process of the plugin, a shortcut's change of hands) finds it whole, and a save that's
     cut short leaves it as it was. Its temporary file is this process's own: _write_atomic's and custody's have one name, whoever writes. It doesn't join
-    what's changed at once: the last one to save is who's kept, be it two processes that measure or, in one, the watcher's thread and a shortcut's change of
-    hands (what the first game drew may be left as the second's till the next save)."""
+    what two processes measure at once: the last one to save is who's kept."""
     tmp = POWER_LOG.with_name(f"{POWER_LOG.name}.{os.getpid()}.tmp")
     try:
         tmp.write_text(json.dumps(log))
@@ -7383,12 +7392,13 @@ class Plugin:
         appid = int(appid)
         if appid < STEAM_SHORTCUT_MIN:
             return True
-        stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid)
-        was, stood[appid] = stood.get(appid), who
-        if not was or was == who:
-            return True
-        self._forget(appid)
-        return False
+        with _POWER_LOG_LOCK:
+            stood, who = self.__dict__.setdefault("_stood", {}), _standing(appid)
+            same = stood.get(appid) in (None, "", who)
+            if not same:
+                self._forget(appid)
+            stood[appid] = who
+        return same
 
     def _forget(self, appid: int):
         """What's in memory of the game a shortcut's data belonged to; what the one they belong to now was measured to draw is read again."""
@@ -7401,17 +7411,38 @@ class Plugin:
                 log[str(appid)] = theirs
         _probes_drop(appid)
 
+    def _load_power_log(self):
+        """Read once, and whose each one is, as it's read"""
+        try:
+            with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
+                self._power_log = _power_logged()
+                for a in [a for a in list(self._power_log) if a.isdigit()]:
+                    self._still_theirs(int(a))
+        except filesafe.Failed as f:
+            decky.logger.error(f"Measured power not read yet: {f}")
+
     def _save_power_log(self):
+        """Each shortcut's as the game it's of now, with nobody changing that till it's saved. If another process doesn't let go, it's left for the next time."""
         self._power_dirty = 0
-        for a in [a for a in list(self._power_log) if a.isdigit()]:
-            self._still_theirs(int(a))
-        _write_power_log(self._power_log)
+        try:
+            with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
+                for a in [a for a in list(self._power_log) if a.isdigit()]:
+                    self._still_theirs(int(a))
+                _write_power_log(self._power_log)
+        except filesafe.Failed as f:
+            self._power_dirty = 1
+            decky.logger.error(f"Measured power not saved yet: {f}")
 
     def _settle_once(self, appid: int, fresh: bool = False):
         self._stop_jobs([appid])  # an AI research in progress was about the program before
-        _change_hands(appid, fresh)
-        self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
-        self._forget(int(appid))
+        if not _POWER_LOG_LOCK.acquire(timeout=0.2):  # (this is on the event loop: a save the disk holds up isn't waited for, as in _change_hands)
+            raise OSError(errno.EBUSY, "what it was measured to draw is being saved")
+        try:
+            _change_hands(appid, fresh)
+            self._forget(int(appid))
+            self.__dict__.setdefault("_stood", {})[int(appid)] = _standing(appid)
+        finally:
+            _POWER_LOG_LOCK.release()
         _obs_stale(appid)
 
     def _settle_installs(self):
@@ -8072,6 +8103,7 @@ class Plugin:
 
     def _sample_power(self, running: set):
         """While a game runs on battery, accumulate the real battery drain for its profile."""
+        owner = _standing(next(iter(running))) if len(running) == 1 else ""
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
             w = _apu_watts()
@@ -8122,18 +8154,18 @@ class Plugin:
         if _not_its_turn(appid):
             return  # what's played may be another game
         if getattr(self, "_power_log", None) is None:
-            self._power_log = _power_logged()
-            for a in [a for a in list(self._power_log) if a.isdigit()]:
-                self._still_theirs(int(a))  # (whose each one is, as it's read)
-        self._still_theirs(appid)
-        preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
-        log = self._power_log
-        e = log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
-        dt = 5  # watcher period
-        e["secs"] += dt
-        e["wh"] = round(e["wh"] + b["power_w"] * dt / 3600, 4)
-        e["at"] = time.strftime("%Y-%m-%d")
-        self._power_dirty = getattr(self, "_power_dirty", 0) + 1
+            self._load_power_log()
+        with _POWER_LOG_LOCK:
+            if getattr(self, "_power_log", None) is None or owner != _standing(appid):
+                return  # not read yet; or it's another game's since this was measured
+            self._still_theirs(appid)
+            preset = (_get_last(appid) or {}).get("preset") or "sin_perfil"
+            e = self._power_log.setdefault(str(appid), {}).setdefault(preset, {"secs": 0, "wh": 0.0})
+            dt = 5  # watcher period
+            e["secs"] += dt
+            e["wh"] = round(e["wh"] + b["power_w"] * dt / 3600, 4)
+            e["at"] = time.strftime("%Y-%m-%d")
+            self._power_dirty = getattr(self, "_power_dirty", 0) + 1
         if self._power_dirty >= 12:  # save every minute
             self._save_power_log()
 
@@ -9485,7 +9517,7 @@ class Plugin:
 
     async def get_battery(self, appid: int) -> dict:
         """Battery and measured power draw for this game per profile (average W, minutes)."""
-        self._still_theirs(appid)
+        await asyncio.to_thread(self._still_theirs, appid)  # (it may wait for a save)
         log = getattr(self, "_power_log", None)
         if log is None:
             try:

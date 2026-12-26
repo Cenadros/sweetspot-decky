@@ -47,16 +47,30 @@ def stops_halfway(there, on):
     return real
 
 
-class Saving:
-    """Another process of the plugin, that knows the games there were and saves them, stopped halfway"""
+def stops_ready(there, on):
+    """As stops_halfway, with what's to be written ready and nothing touched yet"""
+    real, been = Path.write_text, []
 
-    def __init__(self):
+    def write_text(self, data, *x, **k):
+        if not been and self.name.startswith("power_log.json"):
+            been.append(1)
+            there()
+            on()
+        return real(self, data, *x, **k)
+    Path.write_text = write_text
+    return real
+
+
+class Saving:
+    """Another process of the plugin, that knows the games there were and saves them, stopped halfway (or ready to write)"""
+
+    def __init__(self, stops=stops_halfway):
         (self.r, w), (go, self.go) = os.pipe(), os.pipe()
         sys.stdout.flush(), sys.stderr.flush()
         self.pid = os.fork()
         if not self.pid:  # never back to this script
             try:
-                stops_halfway(lambda: os.write(w, b"x"), lambda: select.select([go], [], [], WAIT))
+                stops(lambda: os.write(w, b"x"), lambda: select.select([go], [], [], WAIT))
                 measured(m.Plugin(), 1001)
             finally:
                 os._exit(0)
@@ -95,15 +109,17 @@ def fresh():
 
 @test
 def read_as_another_process_saves_it():
-    """A new process reads it for the first time right then, and saves it with its own game"""
+    """A new process is to read it for the first time right then, and save it with its own game: neither, while the other one is at it, and both afterwards"""
     fresh()
     other = Saving()
     try:
-        measured(m.Plugin(), 1003)
-        now = secs()
+        p = m.Plugin()
+        measured(p, 1003)
+        eq(secs(), {"1001": 600, "1002": 900})
     finally:
         other.killed()
-    eq((now, secs()), ({"1001": 600, "1002": 900, "1003": 5},) * 2)
+    measured(p, 1003)
+    eq(secs(), {"1001": 600, "1002": 900, "1003": 5})
 
 
 @test
@@ -168,7 +184,7 @@ def a_shortcut_changes_hands_as_its_saved():
     try:
         assert there.wait(WAIT)
         point("segundo")
-        run(p.get_game(a))
+        run(p.get_game(a))  # (it doesn't wait for a save that's held up)
     finally:
         on.set()
         t.join(WAIT)
@@ -178,6 +194,156 @@ def a_shortcut_changes_hands_as_its_saved():
     look(a)
     now = secs()
     eq((now.get(str(a)), now.get("1002")), (100, 900))
+
+
+_n = [0]
+
+
+def two_measured():
+    """A shortcut whose first game, the one there, drew 100 s, and the second one 200 s. → (id, open(which))"""
+    _n[0] += 1
+    a = 3190710000 + _n[0]
+    names = [f"one{a}", f"other{a}"]
+    point, _ = two_programs(a, *names)
+    look(a)
+    fresh()
+    for i, s in ((0, 100), (1, 200), (0, None)):
+        point(names[i])
+        look(a)
+        if s:
+            m._set_last(a, preset="calidad")
+            m.POWER_LOG.write_text(json.dumps({**json.loads(m.POWER_LOG.read_text()), str(a): {"calidad": {"secs": s, "wh": 1.0, "at": "2031-01-03"}}}))
+    eq(secs()[str(a)], 100)
+    return a, lambda i: point(names[i])
+
+
+def each_its_own(a, opens, first=100, msg=""):
+    """As the plugin starts again: what's shown and saved of the second game, of the first one back, and of the rest"""
+    look(a)  # (if it couldn't change hands before, now it does)
+    shown = run(m.Plugin().get_battery(a))["measured"]["calidad"]
+    eq((secs()[str(a)], shown["min"]), (200, 3), f"{msg}: the second one's")
+    opens(0)
+    look(a)
+    eq((secs()[str(a)], secs()["1002"]), (first, 900), f"{msg}: the first one's, and another game's")
+    opens(1)
+    look(a)
+    eq(secs()[str(a)], 200, f"{msg}: and the second one's again")
+
+
+@test
+def another_game_as_its_being_saved():
+    """The watcher's thread has it ready, with the first game's, as the shortcut's data are asked to change hands: it's done once that's over"""
+    a, opens = two_measured()
+    p, there, on = m.Plugin(), threading.Event(), threading.Event()
+    real = stops_ready(there.set, lambda: on.wait(WAIT))
+    saver = threading.Thread(target=measured, args=(p, 1001), daemon=True)
+    hands = threading.Thread(target=lambda: run(p.get_game(a)), daemon=True)
+    saver.start()
+    try:
+        assert there.wait(WAIT)
+        opens(1)
+        hands.start()
+        hands.join(0.3)
+    finally:
+        on.set()
+        saver.join(WAIT), hands.join(WAIT)
+        Path.write_text = real
+    assert not saver.is_alive() and not hands.is_alive()
+    each_its_own(a, opens)
+
+
+@test
+def another_game_just_before_its_saved():
+    """Its data have just changed hands and this process hasn't dropped what it had in memory yet"""
+    a, opens = two_measured()
+    p, there, on = m.Plugin(), threading.Event(), threading.Event()
+    measured(p, 1001)
+    real = m._change_hands
+
+    def change(*x, **k):
+        out = real(*x, **k)
+        there.set()
+        on.wait(WAIT)
+        return out
+    m._change_hands = change
+    opens(1)
+    hands = threading.Thread(target=lambda: run(p.get_game(a)), daemon=True)
+    saver = threading.Thread(target=measured, args=(p, 1001), daemon=True)
+    hands.start()
+    try:
+        assert there.wait(WAIT)
+        saver.start()
+        saver.join(0.3)
+    finally:
+        on.set()
+        hands.join(WAIT), saver.join(WAIT)
+        m._change_hands = real
+    each_its_own(a, opens)
+
+
+@test
+def another_game_seen_by_another_process():
+    """The one that saves has it ready, or was killed so, as another one is to change hands: it's done once that's over"""
+    for ends in (True, False):
+        a, opens = two_measured()
+        other = Saving(stops_ready)
+        try:
+            opens(1)
+            run(m.Plugin().get_game(a))
+            eq(m._other_program(a), True, "not yet")
+        finally:
+            other.ends() if ends else other.killed()
+        each_its_own(a, opens, msg=ends)
+
+
+@test
+def handed_over_before_the_next_save():
+    """No crossing at all: handed over by this process, or by another, and then saved by this one"""
+    for mine in (True, False):
+        a, opens = two_measured()
+        p = m.Plugin()
+        measured(p, 1001)
+        opens(1)
+        run((p if mine else m.Plugin()).get_game(a))
+        measured(p, 1001)
+        each_its_own(a, opens, msg=mine)
+
+
+@test
+def measured_as_it_changed():
+    """The look at the battery was of the first game, and by the time it's noted its data are the second one's: it's nobody's"""
+    a, opens = two_measured()
+    p, real = m.Plugin(), m._battery
+    measured(p, 1001)
+
+    def battery():
+        m._battery = real
+        opens(1)
+        run(p.get_game(a))
+        return real()
+    m._battery = battery
+    try:
+        measured(p, a)
+    finally:
+        m._battery = real
+    measured(p, 1001)
+    each_its_own(a, opens)
+
+
+@test
+def another_process_that_doesnt_let_go():
+    """It isn't waited for: it's saved the next time, with all that was measured, and a game's close saves it too"""
+    fresh()
+    p, other = m.Plugin(), None
+    measured(p, 1001)
+    try:
+        other = Saving(stops_ready)
+        measured(p, 1002)
+        eq((secs(), p._power_dirty), ({"1001": 605, "1002": 900}, 1))
+    finally:
+        other.killed()
+    p._save_power_log()
+    eq(secs(), {"1001": 605, "1002": 905})
 
 
 def main():
