@@ -4912,6 +4912,36 @@ def _same_offer(gt: dict, seen: dict) -> bool:
     return what(gt) == what(seen)
 
 
+def _offer_print(sid: str, game: dict) -> list:
+    """What's recommended of a game, whatever the place, as two marks: all it says, and the same without what's on offer (which goes as it's noted that it's in place). Only to be told from another moment of the same
+    session (sid): nothing can be read in them, nor told with another session's. Nothing of the votes, the notes nor when it was written is in it."""
+    said = {k: {f: e[f] for f in LEARNED if f in e} for k, e in noted.plain(game).items() if isinstance(e, dict)}
+
+    def mark(but=()):
+        left = {k: {f: v for f, v in e.items() if f not in but} for k, e in said.items()}
+        return hashlib.sha256(json.dumps([sid, {k: e for k, e in left.items() if e}], sort_keys=True).encode()).hexdigest()[:32]
+    return [mark(), mark(("new", "unspent"))]
+
+
+def _is_offer_print(x) -> bool:
+    return isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) and re.fullmatch("[0-9a-f]{32}", y) for y in x)
+
+
+def _as_opened(appid: int, goal: str, fps, where: list, opened) -> dict | None:
+    """What was recommended there as a session was opened (_tune_get). None: nobody knows, and then it's neither learned from nor takes anything back.
+    opened: all there was (_tune_kept), as whoever saw it open has it; or, for one that was already open when the plugin was loaded, (sid, its marks: _offer_print), that only say whether what there is now is still that. An
+    estimate comes from other places by more than what they recommend, so that isn't told by them. _AS_IT_IS: whoever asks doesn't say, and it's what there is now."""
+    if opened is _AS_IT_IS:
+        return _tune_get(appid, goal, fps, where)
+    if isinstance(opened, dict):
+        return _tune_get(appid, goal, fps, where, kept=opened)
+    if not isinstance(opened, tuple) or not _is_offer_print(opened[1]) or (game := _tune_kept(appid)) is None:
+        return None
+    gt = _tune_get(appid, goal, fps, where, kept=game)
+    n = 0 if gt.get("new") else 1  # (on offer now: it had to be then, just the same)
+    return gt if not gt.get("inherited") and _offer_print(opened[0], game)[n] == opened[1][n] else None
+
+
 def _confirm_new(appid: int, seen: dict, owner: str, played: bool = False) -> bool | None:
     """What was on offer (seen: _offered) is in place: it's no longer new. Looked at again with the turn taken, for it may have waited: if it's another offer by then, or the FPS target, the screen, the resolution
     or the charger aren't those, nobody has seen that one in place, and it's left as it is: False. True too if somebody noted it first. None: it couldn't be written (_update_tune).
@@ -5737,26 +5767,55 @@ def _install_mark() -> str | None:
     return None
 
 
-def _open_session(appid: int, start: int | None, late: bool) -> dict:
-    """A session's identity as it opens, noted so that a reload with the game open knows it's still that one."""
-    kept = _open_sessions()
-    i = identity.opened(_launch_of(start), {} if kept is None else kept.get(str(appid)), late)
+OPEN_WAIT = 2  # seconds an opening waits for whoever's noting another
+CLOSE_WAIT = 0.1  # and a close, that's on the event loop: its note may stay, and says nothing of another launch
+
+
+def _open_session(appid: int, start: int | None, late: bool, ses: dict | None = None) -> dict:
+    """A session's identity as it opens, noted so that a reload with the game open knows it's still that one; and with it, as marks (_offer_print), what was recommended then.
+    ses: the session. One that was already open (its "late") is given as its "tune0" the marks noted by whoever saw it open, or None if there are none to go by: never what there is now."""
+    with contextlib.ExitStack() as held:
+        mine = True
+        try:
+            OPEN_SESSIONS.parent.mkdir(parents=True, exist_ok=True)
+            held.enter_context(filesafe.turn(OPEN_SESSIONS.parent, wait=OPEN_WAIT))
+        except (OSError, filesafe.Failed) as e:
+            mine = False  # not written without its turn, over what another one may be noting
+            decky.logger.error(f"Open sessions, not noted: {e}")
+        kept = _open_sessions()
+        was = {} if kept is None else kept.get(str(appid))
+        i = identity.opened(_launch_of(start), was, late)
+        ses, offer = {} if ses is None else ses, None
+        if i["doubt"] == "resumed":
+            offer = was.get("offer") if _is_offer_print(was.get("offer")) else None  # (the first one's, reload after reload)
+        elif not ses.get("late") and isinstance(ses.get("tune0"), dict):
+            offer = _offer_print(i["sid"], ses["tune0"])
+        if ses.get("late"):
+            ses["tune0"] = (i["sid"], offer) if offer else None
+        if mine:
+            _note_open({**(kept or {}), str(appid): {**{k: i[k] for k in ("sid", "launch", "part")}, **({"offer": offer} if offer else {})}})
     if device.detect()["id"] == identity.UNKNOWN:
         try:
             if mark := _install_mark():
                 i["install"] = identity.sealed(mark, i["sid"])
         except OSError as e:
             decky.logger.error(f"This installation's mark: {type(e).__name__}")
-    _note_open({**(kept or {}), str(appid): {k: i[k] for k in ("sid", "launch", "part")}})
     return i
 
 
 def _session_closed(appid: int, ses: dict):
     """It isn't open any more. Another backend's note (a newer one, after a reload) is left."""
-    kept, i = _open_sessions(), ses.get("id") or {}
-    mine = (kept or {}).get(str(appid))
-    if isinstance(mine, dict) and (mine.get("sid"), mine.get("part")) == (i.get("sid"), i.get("part")):
-        _note_open({k: v for k, v in kept.items() if k != str(appid)})
+    i = ses.get("id") or {}
+    try:
+        with filesafe.turn(OPEN_SESSIONS.parent, wait=CLOSE_WAIT):  # (from the look to the write: a newer one's isn't lost in between)
+            kept = _open_sessions()
+            mine = (kept or {}).get(str(appid))
+            if isinstance(mine, dict) and (mine.get("sid"), mine.get("part")) == (i.get("sid"), i.get("part")):
+                _note_open({k: v for k, v in kept.items() if k != str(appid)})
+    except FileNotFoundError:
+        pass  # nothing was ever noted
+    except (OSError, filesafe.Failed) as e:
+        decky.logger.error(f"Open sessions, {appid} left as open: {e}")
 
 
 def _note_open(d: dict):
@@ -9314,7 +9373,7 @@ class Plugin:
 
     @staticmethod
     def _reconsider(appid: int, rec: dict, owner: str | None = None, opened=_AS_IT_IS):
-        """owner: whose the session is (_standing, from before it was looked at). None: whose it is now. opened: what was learned as it was opened (_tune_kept: None, it isn't known); without it, what there is now.
+        """owner: whose the session is (_standing, from before it was looked at). None: whose it is now. opened: what was learned as it was opened (_as_opened's; None, it isn't known); without it, what there is now.
         An offer that wasn't there then is another process's: this session is from before it, and doesn't take it back."""
         owner = _standing(appid) if owner is None else owner
 
@@ -9322,10 +9381,8 @@ class Plugin:
             rows = _optimal_table(appid, rec["goal"], False).get("rows") or []
             return next((r.get("also") or [] for r in rows if r["key"] == key), [])
         where = evidence.context(rec)
-        if opened is None:
-            return
-        seen = _tune_get(appid, rec["goal"], rec["target"], where, kept=None if opened is _AS_IT_IS else opened) if where else {}
-        if seen.get("new") and _tune_get(appid, rec["goal"], rec["target"], where).get("new") and \
+        seen = _as_opened(appid, rec["goal"], rec["target"], where, opened) if where else None
+        if seen and seen.get("new") and _tune_get(appid, rec["goal"], rec["target"], where).get("new") and \
                 _update_tune(appid, rec["goal"], lambda gt: _same_offer(gt, seen) and _withdraw_spend(gt, rec, mirrors), rec["target"], where, owner=owner):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
@@ -9338,12 +9395,10 @@ class Plugin:
         where = evidence.context(rec)
         if where is None:
             return  # docked, unplugged or another resolution half way, or not known: it's nobody's lesson
-        if opened is None:
-            return decky.logger.info(f"Learning {appid} ({goal}): what it was played with couldn't be read: nothing's learned from it")
         now = _tune_get(appid, goal, rec.get("target"), where)
-        gt = _tune_get(appid, goal, rec.get("target"), where, kept=None if opened is _AS_IT_IS else opened)
-        if not _same_offer(now, gt):
-            return decky.logger.info(f"Learning {appid} ({goal}): something else is recommended since it was opened: it says nothing of that")
+        gt = _as_opened(appid, goal, rec.get("target"), where, opened)
+        if gt is None or not _same_offer(now, gt):
+            return decky.logger.info(f"Learning {appid} ({goal}): it isn't known to be what was recommended as it was opened: the session says nothing of it")
         if now.get("new"):
             # played with the improvement in place, and the session is evidence: it's no longer new
             if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True) is not True:
@@ -9563,7 +9618,7 @@ class Plugin:
             return
         try:
             start = getattr(self, "_starts", {}).get(appid)
-            ses["id"] = await asyncio.to_thread(_open_session, appid, start, bool(ses.get("late")) or start is None or _up_for(start) > OPENED_S)
+            ses["id"] = await asyncio.to_thread(_open_session, appid, start, bool(ses.get("late")) or start is None or _up_for(start) > OPENED_S, ses)
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Session identity {appid}: {e}")
             ses["id"] = identity.opened(None, late=True)
@@ -10010,7 +10065,8 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Limits waiting for {appid}: {e}")
         try:  # what it's played with, or against: whatever's offered from now on says nothing of it, nor it of that
-            self._sessions[appid]["tune0"] = _tune_kept(appid)
+            # (already open when the plugin was loaded: what there is now isn't that; what was noted then is looked for in _open_session)
+            self._sessions[appid]["tune0"] = _tune_kept(appid) if getattr(self, "_watch_ticked", False) else None
         except Exception as e:  # noqa: BLE001  (without it the session teaches nothing)
             decky.logger.error(f"What was learned of {appid} as it was opened: {e}")
         self._steam_sync(appid)

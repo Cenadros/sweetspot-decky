@@ -1,13 +1,15 @@
 """A session says something of what it was played with. Another process may learn something else as it's going on, or as it's being closed: that offer isn't noted as in place by it, nor taken back, nor voted on.
 Made-up games, closed by the backend's own steps.  Usage: python3 tests/test_session_offer.py"""
+import contextlib
 import json
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from origin_bench import m  # noqa: E402
 from test_origin_real import B, GOAL, SHORT, SPARE, eq, game, go  # noqa: E402
-from test_two_backends import ALIVE, Backend  # noqa: E402
+from test_two_backends import ALIVE, Backend, Gate  # noqa: E402
 from watch_bench import S  # noqa: E402
 
 TESTS = []
@@ -222,6 +224,280 @@ def what_there_was_is_damaged():
         eq([v["kind"] for v in entry(a)["votes"]], ["spare"], text)
         new = [x for x in m.TUNE_FILE.parent.glob("tune.json.damaged-*") if x.name not in aside]
         eq([x.read_text() for x in new], [text])
+
+
+def noted_open(a) -> dict | None:
+    return json.loads(m.OPEN_SESSIONS.read_text()).get(str(a))
+
+
+def note(a, **k):
+    """What's noted of its open session, changed: None takes it out"""
+    d = json.loads(m.OPEN_SESSIONS.read_text())
+    d[str(a)] = {x: v for x, v in {**d[str(a)], **k}.items() if v is not None}
+    m.OPEN_SESSIONS.write_text(json.dumps(d))
+
+
+def reloaded(a, kind, before=lambda: None, after=lambda: None, times=1, doubt="resumed", opens=None):
+    """A session that's open as the plugin is loaded again. before: with it open, before that. after: as the new one has it, before the close. opens: what the new one opens it in. → What there was right before the close"""
+    go(a, kind, p=B.plugin(), end=False)
+    launch, then = B.LAUNCH[a], []
+    before()
+    n = len(B.rows(a))
+    for _ in range(times - 1):
+        go(a, kind, p=B.plugin(fresh=True), end=False, launch=launch)
+
+    def during(_ses):
+        after()
+        then.append(entry(a) if m._tune_kept(a) else None)
+    with opens or contextlib.nullcontext():
+        go(a, kind, p=B.plugin(fresh=True), launch=launch, during=during)
+    rows = B.rows(a)
+    eq([len(rows), rows[-1]["id"]["doubt"]], [n + 1, doubt], "it's recorded all the same")
+    return then[0]
+
+
+def on_offer(kind=SHORT) -> int:
+    """A game with 13 W on offer from sessions like these, that it's played without"""
+    a, like = in_place(), []
+    closes(in_place(), kind, "_reconsider", like.append)
+    edit(a, **OFFERS["fewer, from sessions like this one"](like[0]))
+    return a
+
+
+@test
+def a_reload_with_nothing_else():
+    """The plugin's loaded again with the game open, once or twice, and what's recommended is what it was: the session says what it has to, as if it had been one"""
+    for times in (1, 2):
+        for new in (False, True):
+            a = in_place(new)
+            reloaded(a, SPARE, times=times)
+            eq([entry(a).get("new"), entry(a)["watts"], [v["kind"] for v in entry(a)["votes"]]], [None, 16, ["spare"]], (times, new))
+        a = in_place(True)  # noted by the panel meanwhile
+        reloaded(a, SPARE, before=lambda: edit(a, "new"), times=times)
+        eq([entry(a).get("new"), len(entry(a)["votes"])], [None, 1], times)
+        a = on_offer()  # it was on offer as it was opened, and it doesn't hold
+        reloaded(a, SHORT, times=times)
+        eq([entry(a).get("new"), entry(a)["watts"]], [None, 16], (times, "taken back"))
+    a = game()  # nothing learned of it yet
+    reloaded(a, SPARE)
+    eq([v["kind"] for v in entry(a)["votes"]], ["spare"])
+
+
+@test
+def a_reload_with_another_offer():
+    """Another one before the plugin's loaded again, between two loads or after: it isn't what the session was opened with, and it's left as it is"""
+    for kind in (SPARE, SHORT):
+        like = []
+        closes(in_place(), kind, "_reconsider", like.append)
+        for name, offer in OFFERS.items():
+            for new in (False, True):
+                for when in ("before", "after"):
+                    a = in_place(new)
+                    then = reloaded(a, kind, times=1 + new, **{when: lambda: edit(a, **offer(like[0]))})
+                    eq(whats_said(entry(a)), whats_said(then), (kind, name, new, when))
+    a = on_offer()  # one for another, both of sessions like this
+    then = reloaded(a, SHORT, before=lambda: edit(a, watts=11))
+    eq(whats_said(entry(a)), whats_said(then))
+
+
+@contextlib.contextmanager
+def of_its_own():
+    """The other backend of this test plays another launch: what it notes of it isn't where this one's is"""
+    was = m.OPEN_SESSIONS
+    m.OPEN_SESSIONS = was.with_name("other") / was.name
+    try:
+        yield
+    finally:
+        m.OPEN_SESSIONS = was
+
+
+@test
+def a_reload_and_another_process():
+    """The other one learns for real from two sessions of its own, with this one's open"""
+    def learns_():
+        def work(says):
+            with of_its_own():
+                go(a, SPARE, SPARE)
+        Backend(work).end()
+    for kind in (SPARE, SHORT):
+        a = in_place()
+        then = reloaded(a, kind, before=learns_)
+        assert then["new"] and then["unspent"] and then["watts"] < 16, then
+        eq(whats_said(entry(a)), whats_said(then), kind)
+    go(a, SHORT)
+    eq([entry(a).get("new"), entry(a)["watts"]], [None, 16], "one opened with it there does take it back")
+
+
+@contextlib.contextmanager
+def unread(path, error=OSError(5, "Input/output error")):
+    """That file can't be read"""
+    read = Path.read_text
+
+    def fails(p, *x, **k):
+        if p == path:
+            raise error
+        return read(p, *x, **k)
+    Path.read_text = fails
+    try:
+        yield
+    finally:
+        Path.read_text = read
+
+
+@test
+def a_reload_with_nothing_to_go_by():
+    """An older version's note, one that makes no sense, none, or another launch's: the session is recorded, and neither votes nor takes anything back, even if nothing changed. What there is now is never taken for what there was; and the next session teaches"""
+    odd = [{"offer": x} for x in (None, "x", [], ["a" * 32], ["a" * 32, 3], ["A" * 32, "b" * 32], {"0": 1}, 7)]
+    cases = [*((f"{k}", lambda a, k=k: note(a, **k), "resumed") for k in odd),
+             ("another's marks", lambda a: note(a, offer=["a" * 32, "b" * 32]), "resumed"),
+             ("another session's name", lambda a: note(a, sid="0" * 16), "resumed"),
+             ("another launch", lambda a: note(a, launch="0" * 16), "unseen"),
+             ("an unknown launch", lambda a: note(a, launch=None), "unseen"),
+             ("no note", lambda a: m.OPEN_SESSIONS.unlink(), "unseen"),
+             ("damaged", lambda a: m.OPEN_SESSIONS.write_text("{"), "unseen")]
+    for name, does, doubt in cases:
+        for kind, made in ((SPARE, lambda: in_place(True)), (SHORT, on_offer)):
+            a = made()
+            had = whats_said(entry(a))
+            reloaded(a, kind, before=lambda: does(a), doubt=doubt)
+            eq(whats_said(entry(a)), had, (name, kind))
+        a = in_place()
+        reloaded(a, SPARE, before=lambda: does(a), times=2, doubt="resumed")  # (by the second time there's one of the first's, that says it doesn't know)
+        eq(entry(a)["votes"], [], (name, "twice"))
+        go(a, SPARE)
+        eq(len(entry(a)["votes"]), 1, (name, "the next one"))
+
+
+@test
+def a_reload_that_cant_read():
+    """The note, or what's learned, can't be read just then. And what was learned couldn't be read as it was opened: there's nothing noted to go by later, though it can be read by then"""
+    a = in_place()
+    reloaded(a, SPARE, opens=unread(m.OPEN_SESSIONS), doubt="unseen")
+    eq(entry(a)["votes"], [])
+    for made, kind in ((lambda: in_place(True), SPARE), (on_offer, SHORT)):
+        a, real = made(), m._tune_kept
+        had = whats_said(entry(a))
+
+        def kept(app):
+            with unread(m.TUNE_FILE):
+                return real(app)
+        m._tune_kept = kept
+        try:
+            reloaded(a, kind)
+            eq(whats_said(entry(a)), had, "nor at its close")
+            go(a, kind, p=B.plugin(), end=False)
+        finally:
+            m._tune_kept = real
+        assert "offer" not in noted_open(a)
+        go(a, kind, p=B.plugin(fresh=True), launch=B.LAUNCH[a])
+        eq(whats_said(entry(a)), had)
+
+
+@test
+def a_reload_it_couldnt_be_noted_for():
+    """No room, or another one has the turn, as it's opened: the session goes on as ever if it isn't loaded again; and if it is, there's nothing to go by"""
+    write = m._write_atomic
+
+    def full(path, text):
+        if path == m.OPEN_SESSIONS:
+            raise OSError(28, "No space left on device")
+        return write(path, text)
+
+    @contextlib.contextmanager
+    def no_room():
+        m._write_atomic = full
+        try:
+            yield
+        finally:
+            m._write_atomic = write
+
+    @contextlib.contextmanager
+    def taken():
+        was, m.OPEN_WAIT = m.OPEN_WAIT, 0.1
+        try:
+            with m.filesafe.turn(m.OPEN_SESSIONS.parent):
+                yield
+        finally:
+            m.OPEN_WAIT = was
+    for name, cant in (("no room", no_room), ("taken", taken)):
+        a = in_place()
+        with cant():
+            go(a, SPARE)
+        eq(len(entry(a)["votes"]), 1, name)
+        a = in_place()
+        with cant():
+            go(a, SPARE, p=B.plugin(), end=False)
+        go(a, SPARE, p=B.plugin(fresh=True), launch=B.LAUNCH[a])
+        eq([entry(a)["votes"], B.rows(a)[-1]["id"]["doubt"]], [[], "unseen"], name)
+
+
+@test
+def an_estimate_isnt_told_by_marks():
+    """What's recommended comes from another place: it may be another by more than what the marks say, so a session that was already open says nothing of it"""
+    for again in (False, True):
+        a = in_place()
+        d = json.loads(m.TUNE_FILE.read_text())
+        d[str(a)] = {k.replace("|bat", "|ac"): v for k, v in d[str(a)].items()}
+        m.TUNE_FILE.write_text(json.dumps(d))
+        assert m._tune_get(a, GOAL).get("inherited")
+        limit = m._tune_get(a, GOAL).get("watts") or 16
+        m._set_last(a, steam={**(m._get_last(a) or {}).get("steam", {}), "watts": limit})
+        if again:
+            go(a, SPARE, p=B.plugin(), end=False)
+            go(a, SPARE, p=B.plugin(fresh=True), launch=B.LAUNCH[a])
+        else:
+            go(a, SPARE)
+        eq(len([v for e in json.loads(m.TUNE_FILE.read_text())[str(a)].values() for v in e.get("votes") or []]), 0 if again else 1, again)
+
+
+@test
+def a_late_close_leaves_the_newer_note():
+    """The old backend closes what a newer one has: its note, with what the session was opened with, goes on there, whole, even if it's written right as the old one was about to; and another game's too"""
+    a = in_place()
+    old, new = B.plugin(), B.plugin(fresh=True)
+    go(a, SPARE, p=old, end=False)
+    first = noted_open(a)
+    go(a, SPARE, p=new, end=False, launch=B.LAUNCH[a])
+    eq([noted_open(a)["part"], noted_open(a)["offer"], noted_open(a)["sid"]], [2, first["offer"], first["sid"]])
+    B.run(old._on_exit(a))
+    eq([noted_open(a)["part"], noted_open(a)["offer"]], [2, first["offer"]])
+    B.run(new._on_exit(a))
+    eq(noted_open(a), None)
+    # both at once: whoever comes second waits, and nobody's is written over
+    a, b, now, real = in_place(), in_place(), Gate(), m._note_open
+    go(a, SPARE, p=old, end=False)
+    other = Backend(lambda says: (now.wait(), go(b, SPARE, p=B.plugin(), end=False), says("noted", bool(noted_open(b)))))  # (begun before anybody has the turn: a fork would take it along)
+
+    def meanwhile(d):
+        now.open()
+        time.sleep(1)  # (for it to have come to it, if nothing stopped it)
+        return real(d)
+    m._note_open = meanwhile
+    try:
+        B.run(old._on_exit(a))
+    finally:
+        m._note_open = real
+    eq([other.end(), noted_open(a), sorted(noted_open(b))], [[["noted", True]], None, ["launch", "offer", "part", "sid"]])
+
+
+@test
+def whats_noted_of_it():
+    """Two marks and nothing else: no watts, graphics, votes, notes nor dates; another session's of the very same are others; and none of it's left once it's closed, nor in the session's record"""
+    a = on_offer()
+    seen = []
+    for _ in range(2):
+        p = B.plugin()
+        go(a, SHORT, p=p, end=False)
+        n = noted_open(a)
+        seen.append(n["offer"])
+        eq([sorted(n), len(n["offer"]), {len(x) for x in n["offer"]}], [["launch", "offer", "part", "sid"], 2, {32}])
+        edit(a, votes=[{"kind": "ok"}], at=1, note={"kind": "x"}, settled=True)
+        eq(m._offer_print(n["sid"], m._tune_kept(a)), n["offer"], "nor does it go by any of that")
+        p._sessions.clear()
+    assert not set(seen[0]) & set(seen[1]) and seen[0][0] != seen[0][1], seen
+    a = in_place()
+    reloaded(a, SPARE)
+    eq([noted_open(a), [x for x in ("offer", "tune0") if x in json.dumps(B.rows(a)[-1])], sorted(B.rows(a)[-1]["id"])], [None, [], ["doubt", "launch", "part", "sid"]])
 
 
 def main():
