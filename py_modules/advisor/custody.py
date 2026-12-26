@@ -35,12 +35,21 @@ def write(path: Path, data):
     os.replace(tmp, path)
 
 
+def _there(path: Path) -> bool:
+    """Path.exists() takes any error for its not being there, and what's written goes by it. Raises when it can't be told."""
+    try:
+        os.stat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def _load(path: Path) -> dict:
-    """A shared file's contents, to be written again; damaged, it's kept whole aside first. Raises when it can't be read now."""
-    if not path.exists():
-        return {}
+    """A shared file's contents, to be written again; damaged, it's kept whole aside first. Raises when it can't be read now: only one that isn't there is an empty one."""
     try:
         d = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except FileNotFoundError:
+        return {}
     except ValueError:
         d = None
     if isinstance(d, dict):
@@ -67,14 +76,14 @@ def put_away(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     for name, d in dirs.items():
         for f in sorted(d.glob(f"{int(appid)}.*")) if d.exists() else []:
             if f.is_file():
-                _move(f, box / ("later/" if (box / name / f.name).exists() else "") / name / f.name)
+                _move(f, box / ("later/" if _there(box / name / f.name) else "") / name / f.name)
     for f in sorted(copies.iterdir()) if copies.exists() else []:
         if f.name not in STAYS:
             _move(f, box / "copies" / f.name)
     for f in shared:
         d = _load(f)
         if str(int(appid)) in d and not _newer(d):
-            write(box / ("later/shared" if (box / "shared" / f.name).exists() else "shared") / f.name, d[str(int(appid))])
+            write(box / ("later/shared" if _there(box / "shared" / f.name) else "shared") / f.name, d[str(int(appid))])
             del d[str(int(appid))]
             write(f, d)
 
@@ -91,15 +100,15 @@ def bring_back(appid: int, box: Path, dirs: dict, shared: list, copies: Path):
     kept apart (later/). A damaged file in the box is left there."""
     for name, d in dirs.items():
         for f in sorted((box / name).glob("*")) if (box / name).exists() else []:
-            if (d / f.name).exists():
+            if _there(d / f.name):
                 _move(d / f.name, box / "later" / name / f.name)
             _move(f, d / f.name)
     for f in sorted((box / "copies").iterdir()) if (box / "copies").exists() else []:
-        if not (copies / f.name).exists():
+        if not _there(copies / f.name):
             _move(f, copies / f.name)
     for f in shared:
         kept = box / "shared" / f.name
-        if kept.exists():
+        if _there(kept):
             try:
                 mine = json.loads(kept.read_text())
             except ValueError:

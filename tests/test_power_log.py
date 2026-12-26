@@ -428,6 +428,98 @@ def it_cant_be_read_for_a_moment():
             eq(secs(), {"1001": 600, "1002": 900, "1003": 10}, (fails, n))
 
 
+def a_while_later():
+    """Since it was first seen damaged"""
+    m._POWER_BAD["at"] -= m.POWER_BAD_S
+
+
+def drops_damaged() -> list:
+    """What was set aside, taken away. → what it held"""
+    out = []
+    for f in left():
+        if "damaged" in f:
+            out.append((m.POWER_LOG.parent / f).read_text())
+            (m.POWER_LOG.parent / f).unlink()
+    return out
+
+
+@test
+def half_written_as_a_shortcut_changes():
+    """An earlier version's process is writing it, just then: the data don't change hands yet, and nothing's set aside. If it stays so, it's a damaged one, and they do"""
+    a, opens = two_measured()
+    whole, p = m.POWER_LOG.read_text(), m.Plugin()
+    opens(1)
+    m.POWER_LOG.write_text(whole[:40])
+    for _ in range(2):
+        run(p.get_game(a))
+        eq((m._other_program(a), left(), m.POWER_LOG.read_text()), (True, ["power_log.json"], whole[:40]))
+    m.POWER_LOG.write_text(whole)
+    each_its_own(a, opens)
+    opens(0)
+    m.POWER_LOG.write_text(whole[:40])
+    run(p.get_game(a))
+    a_while_later()
+    run(p.get_game(a))
+    eq((m._other_program(a), drops_damaged()), (False, [whole[:40]]))
+
+
+@test
+def nobody_can_tell_if_its_there():
+    """What a shortcut's change goes by to say that a file isn't there is that it isn't: any other error, and the change is left for later, with every game's data where they were"""
+    a, opens = two_measured()
+    real, on = os.stat, [0]
+
+    def stat(path, *x, **k):
+        if on[0] and str(path).endswith("power_log.json"):
+            raise OSError(5, "Input/output error")
+        return real(path, *x, **k)
+    p = m.Plugin()
+    opens(1)
+    os.stat, on[0] = stat, 1
+    try:
+        run(p.get_game(a))
+    finally:
+        os.stat = real
+    now = secs()
+    eq((now["1001"], now["1002"], left()), (600, 900, ["power_log.json"]))
+    each_its_own(a, opens)
+
+
+@test
+def damaged_for_good_while_one_is_unread():
+    """The second game's figure is still to be read, and the file is damaged since: a while later it's set aside, and what was measured of the rest is saved"""
+    a, opens = two_measured()
+    p, real = m.Plugin(), m._change_hands
+    measured(p, 1001)
+    opens(1)
+    unread = Unread(1)
+
+    def change(*x, **k):
+        out = real(*x, **k)
+        unread.__enter__()
+        return out
+    m._change_hands = change
+    try:
+        run(p.get_game(a))
+    finally:
+        m._change_hands = real
+        unread.__exit__()
+    eq(p._power_unread, {str(a)})
+    m.POWER_LOG.write_text('{"1001"')
+    lines, real_log = [], m.decky.logger.error
+    m.decky.logger.error = lambda x, *y: lines.append(str(x))
+    try:
+        for _ in range(20):
+            measured(p, 1001)
+            p._sample_power({a})
+    finally:
+        m.decky.logger.error = real_log
+    eq((m.POWER_LOG.read_text(), len([x for x in lines if "Measured power" in x])), ('{"1001"', 2), "told once each: not read, and not saved")
+    a_while_later()
+    measured(p, 1001)
+    eq((secs(), drops_damaged(), p._power_unread), ({"1001": 710, "1002": 900}, ['{"1001"'], set()))
+
+
 @test
 def there_was_none():
     fresh()
@@ -439,12 +531,14 @@ def there_was_none():
 
 @test
 def a_damaged_one():
-    """The same nonsense at two looks: it's kept whole aside, and another one is begun. One game's that isn't as it's written: it stays, it isn't measured, and the rest are"""
+    """The same nonsense a while later: it's kept whole aside, and another one is begun. One game's that isn't as it's written: it stays, it isn't measured, and the rest are"""
     fresh()
     m.POWER_LOG.write_text('{"1001": {"calidad"')
     p = m.Plugin()
     measured(p, 1003)
+    measured(p, 1003)
     eq((m.POWER_LOG.read_text(), left()), ('{"1001": {"calidad"', ["power_log.json"]))
+    a_while_later()
     measured(p, 1003)
     aside = [f for f in left() if "damaged" in f]
     eq((secs(), [(m.POWER_LOG.parent / f).read_text() for f in aside]), ({"1003": 5}, ['{"1001": {"calidad"']))
