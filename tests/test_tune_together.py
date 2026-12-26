@@ -363,7 +363,7 @@ def what_was_left_out_is_still_its_own():
             try:
                 m._update_tune(a, GOAL, fn, 60, None, note=lambda *_, odd=odd: odd)
                 raise RuntimeError("it was taken for good")
-            except TypeError:
+            except ValueError:
                 pass
             eq([m.TUNE_FILE.read_bytes(), m._TUNE_LOCK.locked()], [had, False], repr(odd))
 
@@ -416,15 +416,15 @@ def unopened(a):
 INSTEAD = {"another offer": changes(watts=21, new=["watts"]), "the same, offered again": changes(new=["watts"], dir="up"), "one that isn't understood": changes(votes=1), "it can't be read": unread, "its turn doesn't come": busy}
 
 
-def one_more(does, at) -> tuple:
-    """Two sessions that get 13 W on offer, with whose everything is in the file, they're applied, and one more played with them; does(it) as it opens, or as it's to say that they're in place or to vote.
+def one_more(does, at, before=(SPARE, SPARE, "optimize"), x=SPARE, **says) -> tuple:
+    """Two sessions that get 13 W on offer, with whose everything is in the file, they're applied, and one more played with them; does(it) as it opens, or as it's to say that they're in place, to vote or to take them back. says: what that one is made to say.
     → (the game, that session, what the file was from then, how many times `note` was asked since, the copies there were, all that came out)"""
-    a = game()
+    a, classify = game(), m.learn.classify
     keep = {n: getattr(m, n) for n in ("_to_change", "_tune_turn", "_tune_kept")}
     with Written() as o:
-        go(a, SPARE, SPARE, "optimize")
+        go(a, *before)
         assert noted.apart(entries(a)[HERE])[1], "there are some to lose"
-        had, real, left, before = copies(), m._update_tune, [], m.TUNE_FILE.read_bytes()
+        had, real, left, whole = copies(), m._update_tune, [], m.TUNE_FILE.read_bytes()
 
         def then(app, goal, fn, *x, **k):
             if not left and at in (sys._getframe(1).f_code.co_name, fn.__name__):
@@ -433,17 +433,19 @@ def one_more(does, at) -> tuple:
             return real(app, goal, fn, *x, **k)
         if at == "opening":
             does(a)
-            left.extend((before, len(o.asked)))
+            left.extend((whole, len(o.asked)))
         m._update_tune = then
+        if says:
+            m.learn.classify = lambda *_: says["kind"]
         try:
             with Out() as out:
-                go(a, SPARE)
+                go(a, x)
                 for n, f in keep.items():
                     setattr(m, n, f)
                 kept = m.TUNE_FILE.read_bytes()
                 said = [*P.asked(a), B.run(m.Plugin().game_state(a, {}))]
         finally:
-            m._update_tune = real
+            m._update_tune, m.learn.classify = real, classify
             for n, f in keep.items():
                 setattr(m, n, f)
         assert left, f"{at}: it got there"
@@ -463,10 +465,54 @@ def what_a_session_doesnt_teach_leaves_no_note():
             out.clean(P.names(a) | P.secrets(json.loads(now)), said)
     a, sid, left, now, asked, had, out, said = one_more(unopened, "opening")
     eq([now == left, asked, copies() == had, sid.encode() in now], [True, 0, True, False], "nobody knows what it was opened with")
+    assert any("as it was opened: the session says nothing" in x for x in out.lines), "it got there"
     out.clean(P.names(a) | P.secrets(json.loads(now)), said)
     a, sid, left, now, asked, had, out, said = one_more(lambda a: None, "step")
     eq([now == left, asked, copies() == had, sid.encode() in now], [False, 1, True, True], "the control")
     out.clean(P.names(a) | P.secrets(json.loads(now)), said)
+
+
+@test
+def one_that_would_be_taken_back():
+    """The same as a session that doesn't hold is to take an offer back. The control: it does, and what's back is noted"""
+    unapplied = {"before": (SPARE, SPARE), "x": SHORT}
+    for name, does in INSTEAD.items():
+        a, sid, left, now, asked, had, out, said = one_more(does, "_reconsider", **unapplied)
+        eq([now == left, asked, copies() == had, sid.encode() in now], [True, 0, True, False], name)
+        out.clean(P.names(a) | P.secrets(json.loads(now)), said)
+    a, _sid, left, now, asked, had, out, said = one_more(lambda a: None, "_reconsider", **unapplied)
+    eq([now == left, asked > 0, copies() == had, entries(a)[HERE].get("new")], [False, True, True, None], "the control")
+    out.clean(P.names(a) | P.secrets(json.loads(now)), said)
+
+
+@test
+def a_session_that_says_nothing():
+    """It gets to the vote, and it's neither one nor another: whose each thing is stays as it was, also with eight votes alike, and it's nowhere in the file"""
+    for before in ((SPARE, SPARE, "optimize"), (STEADY,) * 8):
+        _a, sid, left, now, asked, had, _out, _said = one_more(lambda a: None, "step", before, STEADY, kind=None)
+        eq([now == left, asked, copies() == had, sid.encode() in now], [True, 1, True, False], len(before))
+
+
+@test
+def what_fails_isnt_told():
+    """Whoever works out whose each thing is fails, and what it says has a session's name: the log only says of what kind it was"""
+    a, asked = game(), []
+    with Written():
+        go(a, SPARE, SPARE, "optimize")
+    had, real = m.TUNE_FILE.read_bytes(), m._update_tune
+
+    def fails(*_):
+        asked.append(1)
+        raise KeyError(sids(a)[0])
+    m._update_tune = lambda *x, **k: real(*x, **{**k, "note": fails})
+    try:
+        with Out() as out:
+            go(a, SPARE)
+    finally:
+        m._update_tune = real
+    assert asked and any("KeyError" in x for x in out.lines), out.lines[-4:]
+    eq(m.TUNE_FILE.read_bytes(), had)
+    out.clean(P.names(a) | P.secrets(json.loads(had)), [])
 
 
 @test
