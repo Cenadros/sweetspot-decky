@@ -320,7 +320,13 @@ def nobody_brings_it():
         for x in ast.walk(ast.parse(f.read_text())):
             names = [y.name for y in x.names] + [getattr(x, "module", None) or ""] if isinstance(x, (ast.Import, ast.ImportFrom)) else [x.value] if isinstance(x, ast.Constant) and isinstance(x.value, str) and " " not in x.value else []
             assert f.name == "main.py" or not any(y.split(".")[-1] == "noted" or ".noted." in y for y in names), f
-    eq([x.attr for x in ast.walk(ast.parse((root / "main.py").read_text())) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "noted"], ["plain", "plain"])
+
+    def used(at, where=""):  # each use, and the function it's in
+        for x in ast.iter_child_nodes(at):
+            if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "noted":
+                yield where, x.attr
+            yield from used(x, f"{where}.{x.name}".strip(".") if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else where)
+    eq(sorted(used(ast.parse((root / "main.py").read_text()))), [("_confirm_new.what", "plain"), ("_tune_get", "plain"), ("_update_tune_in_turn", "plain")])
 
 
 def main():
