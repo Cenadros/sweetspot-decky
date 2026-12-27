@@ -756,14 +756,98 @@ def a_session_whose_owner_couldnt_be_read():
         m._panel_active, m.Plugin._power_backend = keep
 
 
+def but_its_look(a) -> dict:
+    """The game's record, without what its own look as it's back changes: the panel's observation is old, and what waited is tried"""
+    return {k: v for k, v in last(a).items() if k not in ("obs_epoch", "gfx_waits")}
+
+
+@test
+def both_games_queued_alike():
+    """Two old queues, with no number of their own and the same priority: the first game's ends, is tried again or waits as the shortcut opens the second one, and that one's record stays as it was, with what's noted as failed of it. The first one's goes on queued with its game. With no change it's
+    taken off, or marked as waiting, as ever; and if whose it is can't be read, it stays"""
+    ends_ = {"moved_on": {"code": "moved_on"}, "failed": {"ok": False, "code": "write_failed", "error": "x"}, "refused": {"ok": False, "code": "outside", "rolled_back": True}, "ok": {"ok": True}}
+    waits = {"context": {"code": "context_unknown"}, "unsettled": {"ok": False, "code": "unexpected", "unsettled": True}, "busy": {"ok": False, "code": "busy"}, "no copy": {"ok": False, "code": "backup_failed"}}
+    for name, answer in {**ends_, **waits}.items():
+        for how in ("changes", "fails", "neither"):
+            for number in (None, "n"):  # (both the same: it goes by whose it is, and not by its number)
+                a, opens, _ = shortcut()
+                m._set_last(a, gfx_pending=GOAL, gfx_req=number, gfx_waits=True, marker="A")
+                opens(1), T.look(a)
+                m._set_last(a, gfx_pending=GOAL, gfx_req=number, marker="B")
+                m._op_set(a, "graphics", answer.get("code") or "x")
+                second = but_its_look(a), m._op_get(a)
+                opens(0), T.look(a)
+                told, tries, backs = [], [], []
+
+                class P(m.Plugin):
+                    async def _notice(self, appid, d):
+                        told.append(d["kind"])  # noqa: B023
+
+                    async def apply_graphics(self, appid, *x):
+                        tries.append(1)  # noqa: B023
+                        if len(tries) == 1 and how == "changes":  # noqa: B023
+                            await asyncio.to_thread(lambda: (opens(1), T.look(appid)))  # noqa: B023
+                        elif len(tries) == 1 and how == "fails":  # noqa: B023
+                            backs.append(cant(m.INSTALLS))  # noqa: B023
+                        return dict(answer)  # noqa: B023
+                p = P()
+                try:
+                    again = run(p._write_queued(a, GOAL))
+                finally:
+                    for x in backs:
+                        x()
+                at = (name, how, number)
+                assert tries, at
+                if how == "changes":
+                    eq([but_its_look(a), m._op_get(a), bool(again), bool(last(a).get("gfx_waits"))], [*second, False, False], at)
+                    assert name == "ok" or not told, at
+                    opens(0), T.look(a)
+                x = last(a)
+                gone = how == "neither" and name in ends_
+                eq([x["marker"], x.get("gfx_pending")], ["A", None if gone else GOAL], at)
+                if how == "neither" and name in waits:
+                    eq([x["gfx_waits"], told], [True, []], at)
+                if how == "fails" and name != "ok":
+                    eq([a in p._queue_stuck, told], [True, []], at)
+
+
+@test
+def another_game_as_its_queue_is_read():
+    """The shortcut opens the second game after it was asked whose the queue is and before it's read: what's read is the second one's, and it's neither marked nor taken off as the first one's"""
+    a, opens, _ = shortcut()
+    m._set_last(a, gfx_pending=GOAL, gfx_req=None)
+    opens(1), T.look(a)
+    m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_waits=True, marker="B")
+    second = but_its_look(a)
+    opens(0), T.look(a)
+    real, took = m._whose_record, []
+
+    class P(m.Plugin):
+        async def apply_graphics(self, *x):
+            return {"code": "moved_on"}
+
+    def whose(appid):
+        out = real(appid)
+        if sys._getframe(1).f_code.co_name == "_write_queued" and not took:
+            took.append(1)
+            hands(a, opens, 1)
+        return out
+    m._whose_record = whose
+    try:
+        run(P()._write_queued(a, GOAL))
+    finally:
+        m._whose_record = real
+    eq([took, but_its_look(a)], [[1], second])
+
+
 @test
 def nobody_forgets_whose():
     """Who changes the record says whose it has to be, from before working out what's written. These are the ones that don't: inside an order, that has it, or what's written comes from the record itself, the request's own number, or nothing of the game"""
     import ast
-    fine = {"_set_last", "_obs_stale", "_hold_used", "_queue_end", "_fps_user", "wait", "waits", "_write_queued", "_session_lost", "keep_for_situation", "set_goal", "set_fps_target", "queue_graphics", "panel_left", "_set_tdp_pending", "tdp_pending_done",
+    fine = {"_set_last", "_obs_stale", "_hold_used", "_fps_user", "keep_for_situation", "set_goal", "set_fps_target", "queue_graphics", "panel_left", "_set_tdp_pending", "tdp_pending_done",
             "_drop_limits_of", "_steam_written", "_native_write", "_check_graphics"}  # (the last four, in the record's turn. set_goal: nobody calls it)
     tree, found = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text()), {}
-    need = {"_change_last": 3, "_set_last": 99, "_hold_auto": 3, "_hold_gfx": 3, "_mark_confirmed": 3, "_mark_watts": 3}
+    need = {"_change_last": 3, "_set_last": 99, "_hold_auto": 3, "_hold_gfx": 3, "_mark_confirmed": 3, "_mark_watts": 3, "_queue_end": 3}
 
     def look(node, name=""):
         for x in ast.iter_child_nodes(node):

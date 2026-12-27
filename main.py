@@ -5820,8 +5820,8 @@ def _queue_id(last: dict | None):
 NO_QUEUE = {"gfx_pending": None, "gfx_want": None, "gfx_for": None, "gfx_req": None}
 
 
-def _queue_end(appid: int, qid) -> bool:
-    """That request is over; one queued since stays. → whether it was still the one waiting."""
+def _queue_end(appid: int, qid, whose: str | None = None) -> bool:
+    """That request is over; one queued since stays. → whether it was still the one waiting. whose: the game it was queued for, from before it was read (an old one has no number of its own: both games of a shortcut may have the same)."""
     if (now := _get_last(appid)) is not None and (not now.get("gfx_pending") or _queue_id(now) != qid):
         return False  # (as it's applied it's taken off in the same step)
 
@@ -5830,7 +5830,7 @@ def _queue_end(appid: int, qid) -> bool:
             return False
         data.update(NO_QUEUE)
         return True
-    return bool(_change_last(appid, end))
+    return bool(_change_last(appid, end, whose))
 
 
 def _moved_on(appid: int, asked: dict | None) -> bool:
@@ -7901,18 +7901,41 @@ class Plugin:
     async def _write_queued(self, appid: int, preset: str) -> bool:
         """Graphics left for the close by Optimize with the game open: written once the game has fully closed. → True when
         it was cancelled, or another goal queued, while it waited: what's queued now is still to be written."""
+        try:
+            whose = _whose_record(appid)  # (before it's read: from here on it's that one's queue, and no other's)
+        except NotKnown as e:
+            self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))
+            decky.logger.error(f"What's queued for {appid} waits: {e}")
+            return
         last = _get_last(appid) or {}
         if last.get("gfx_pending") != preset:
             return  # cancelled, or it was for the program the shortcut opened before
         qid = _queue_id(last)
 
+        def its() -> dict:
+            """The record, if it's still that game's; nothing if it isn't, or it can't be told: the other one's queue is looked at by its own, and this one is where its game's data are"""
+            try:
+                return (_get_last(appid) or {}) if _whose_record(appid) == whose else {}
+            except NotKnown:
+                return {}
+
         def another() -> bool:  # one queued since: it's still to be written, and this one has nothing to say about it
-            x = _get_last(appid) or {}
+            x = its()
             return bool(x.get("gfx_pending")) and _queue_id(x) != qid
 
         def still() -> bool:  # (not cancelled, nor asked for again)
-            x = _get_last(appid) or {}
+            x = its()
             return bool(x.get("gfx_pending")) and _queue_id(x) == qid
+
+        def ended() -> bool:
+            """This request is over. → False: it can't be, for it's another game's turn or whose it is can't be told: it goes on queued with its own, and nothing's said of it"""
+            try:
+                _queue_end(appid, qid, whose)
+                return _whose_record(appid) == whose
+            except NotKnown as e:
+                self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))
+                decky.logger.error(f"What's queued for {appid} goes on waiting: {e}")
+                return False
 
         def waits():
             if another():
@@ -7922,9 +7945,9 @@ class Plugin:
             def wait(x):
                 if x.get("gfx_pending") and _queue_id(x) == qid:
                     x["gfx_waits"] = True
-            if still() and not (_get_last(appid) or {}).get("gfx_waits"):
+            if still() and not its().get("gfx_waits"):
                 try:
-                    _change_last(appid, wait)
+                    _change_last(appid, wait, whose)
                 except OSError as e:
                     decky.logger.error(f"What waits for {appid}: {e}")
 
@@ -7941,17 +7964,17 @@ class Plugin:
             return
         self.__dict__.setdefault("_queue_stuck", set()).discard(int(appid))
         if last.get("gfx_waits"):
-            _if_it_can(appid, lambda a: _set_last(a, gfx_waits=None))
+            _if_it_can(appid, _change_last, lambda x: x.update(gfx_waits=None), whose)
         for _ in range(CONTEXT_WAIT):
             if _context_known() or last.get("gfx_want") in (None, _proposal(_load_profile(appid), preset)):
                 break
             await asyncio.sleep(1)  # the battery or the screen can't be read for a moment: what's right here isn't known
         try:
-            owner, told = _standing(appid), _op_get(appid).get("graphics")
+            owner, told = whose, _op_get(appid).get("graphics")
 
             def unsaid(code: str):
                 """Nothing failed after all: what it left noted goes, never what somebody else has since."""
-                with _LAST_LOCK:
+                with contextlib.suppress(OSError, _ChangedHands), _record_turn(appid, whose):
                     if _op_get(appid).get("graphics") == code:
                         _op_set(appid, "graphics", told)
             for again in (True, False):
@@ -7965,7 +7988,7 @@ class Plugin:
                     return True
                 if r.get("code") == "moved_on":
                     # the player chose another priority or FPS target and didn't go back: not wanted, and nothing failed
-                    _queue_end(appid, qid)
+                    ended()
                     decky.logger.info(f"Graphics queued for {appid} ({preset}): not written, accepted for something else")
                     return another()
                 if r.get("code") == "context_unknown":
@@ -7985,8 +8008,12 @@ class Plugin:
                 if int(appid) < STEAM_SHORTCUT_MIN or r.get("ok") or r.get("rolled_back") is False or r.get("code") not in BEFORE_WRITING:
                     break
                 # refused: for good, or because the shortcut changed meanwhile?
-                if owner != _standing(appid):
-                    return  # it went away with the game it was queued for (_change_hands: it waits)
+                try:
+                    if owner != _whose_record(appid):
+                        return  # it went away with the game it was queued for (_change_hands: it waits)
+                except NotKnown:
+                    waits()
+                    return
                 if _changed_since(appid):
                     waits()
                     unsaid(r["code"])
@@ -7995,7 +8022,8 @@ class Plugin:
                     break  # (once more, in case Steam was just writing its file)
             if r.get("ok") or r.get("error") != tr("err.closeGameToApply"):
                 # a game opened again before it could be written keeps it for its next close
-                _queue_end(appid, qid)
+                if not ended() and not r.get("ok"):
+                    return  # (its game's back later: it's tried again)
             elif int(appid) in getattr(self, "_sessions", {}):
                 return
 
@@ -10591,9 +10619,11 @@ class Plugin:
             asyncio.get_event_loop().create_task(settle())
         else:
             await settle()
-        if _not_its_turn(appid) and (_get_last(appid) or {}).get("gfx_pending"):
+        if int(appid) >= STEAM_SHORTCUT_MIN and (_get_last(appid) or {}).get("gfx_pending"):
             try:
-                _change_last(appid, lambda x: x.update(gfx_waits=True) if x.get("gfx_pending") else None)
+                now = _whose_record(appid)  # (what's found of its turn is of this one)
+                if _not_its_turn(appid):
+                    _change_last(appid, lambda x: x.update(gfx_waits=True) if x.get("gfx_pending") else None, now)
             except OSError as e:
                 self.__dict__.setdefault("_queue_stuck", set()).add(appid)  # (it goes on waiting, noted or not)
                 decky.logger.error(f"What waits for {appid}: {e}")
