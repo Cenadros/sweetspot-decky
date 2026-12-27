@@ -54,7 +54,8 @@ def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=(),
         own = [r["key"], *(r.get("also") or [])]
         also = list(dict.fromkeys([*own[1:], *(y for x in own for y in along.get(x, ()) if y != r["key"])]))
         second = [k for k in also if k not in own]  # only the files say that it goes along: it has no scale nor place of its own in the table
-        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": also, "cap": r["key"] in capped, **({"second": second} if second else {})})
+        scaled = {k: scales.get(k) for k in own[1:] if scales.get(k) != sc}  # (none: it can't be told where a step takes it, and it isn't its companion's)
+        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": also, "cap": r["key"] in capped, **({"second": second} if second else {}), **({"scales": scaled} if scaled else {})})
     return out
 
 

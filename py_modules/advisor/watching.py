@@ -21,6 +21,11 @@ def _same(a, b) -> bool:
     return optimal._norm(a) == optimal._norm(b)
 
 
+def _equal(a, b) -> bool:
+    """main.py's _same_value: 3 and "3.0" too."""
+    return _same(a, b) or optimal._num(a) is not None and optimal._num(a) == optimal._num(b) and optimal._word(a) is None
+
+
 def together(r: dict, values: dict, fixed=(), by_the_game=()) -> tuple:
     """main.py's _as_a_whole, on a row of gains.propose(): (the steps, of -2, -1 and 1, that move all that goes together alike; whether some of it could still go down if one down doesn't).
     They move only if all have the same value now and none is the player's nor set by the game itself, Unreal's second place ("second") too: that one, by itself, is nothing left to lower."""
@@ -29,19 +34,19 @@ def together(r: dict, values: dict, fixed=(), by_the_game=()) -> tuple:
         return (-2, -1, 1), False
     has = [values.get(k) for k in keys]
     to = [{n: optimal.shift((r.get("scales") or {}).get(k, r.get("scale")), v, n) if v is not None else None for n in (-2, -1, 1)} for k, v in zip(keys, has)]
-    ours = not {*fixed, *by_the_game} & set(keys) and all(v is not None and _same(v, has[0]) for v in has)
-    moves = tuple(n for n in (-2, -1, 1) if ours and all(x[n] is not None and _same(x[n], to[0][n]) for x in to))
-    return moves, -1 not in moves and any(k not in fixed and k not in (r.get("second") or ()) and x[-1] is not None and not _same(x[-1], v) for k, v, x in zip(keys, has, to))
+    ours = not {*fixed, *by_the_game} & set(keys) and all(v is not None and _equal(v, has[0]) for v in has)
+    moves = tuple(n for n in (-2, -1, 1) if ours and all(x[n] is not None and _equal(x[n], to[0][n]) for x in to))
+    return moves, -1 not in moves and any(k not in fixed and k not in (r.get("second") or ()) and x[-1] is not None and not _equal(x[-1], v) for k, v, x in zip(keys, has, to))
 
 
-def table(rows: list, values: dict, fixed=(), by_the_game=()) -> list:
+def table(rows: list, values: dict, fixed=()) -> list:
     """gains.propose()'s rows as learn.decide() takes them, the most expensive first: without what the player set nor what can't be moved."""
     out = []
     for r in sorted((r for r in rows if r["category"] in optimal.COST_ORDER), key=lambda r: optimal.COST_ORDER.index(r["category"])):
         v = values.get(r["key"])
         down, up = (optimal.shift(r.get("scale"), v, n) if v is not None else None for n in (-1, 1))
         if r["key"] not in fixed and down is not None and up is not None:
-            out.append({"key": r["key"], "category": r["category"], "lowest": _same(down, v), "highest": _same(up, v), "cap": bool(r.get("cap")), **({"moves": together(r, values, fixed, by_the_game)[0]} if r.get("also") else {})})
+            out.append({"key": r["key"], "category": r["category"], "lowest": _same(down, v), "highest": _same(up, v), "cap": bool(r.get("cap"))})
     return out
 
 
@@ -105,8 +110,10 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
         if e["settled"] == sig and not learn.broke(kinds):
             return kind, pair, None, known
         e["settled"] = None
-    of_it = game["values"], game.get("fixed") or (), game.get("by_the_game") or ()
-    d = learn.decide(kinds, {**limits, "limit": limit, "rows": table(game["rows"], *of_it), "apart": any(together(r, *of_it)[1] for r in game["rows"] if r["category"] in optimal.COST_ORDER), "priority": game["goal"], "power": len(votes) >= 2 and all(v["power"] for v in votes[-2:])})
+    fixed = game.get("fixed") or ()
+    whole = {r["key"]: together(r, game["values"], fixed, game.get("by_the_game") or ()) for r in game["rows"] if r["category"] in optimal.COST_ORDER}
+    rows = [{**r, "moves": whole[r["key"]][0]} for r in table(game["rows"], game["values"], fixed)]
+    d = learn.decide(kinds, {**limits, "limit": limit, "rows": rows, "apart": any(left for _, left in whole.values()), "priority": game["goal"], "power": len(votes) >= 2 and all(v["power"] for v in votes[-2:])})
     if not d:
         return kind, pair, None, known
     if game.get("cpu_limited") and d["kind"] == "gfx" and d["steps"] < 0 and not d.get("undo_raise"):

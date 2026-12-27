@@ -183,6 +183,12 @@ def the_rule_by_itself():
     eq([w("3", "2"), w("3", "3", ["b"]), w("3", "3", (), ["b"]), w("3", None)], [(NONE, True)] * 4)
     eq([w("0", "2"), w("0", "2", second=["b"]), w("3", "3", ["a", "b"]), w("9", "9")], [(NONE, True), (NONE, False), (NONE, False), (NONE, False)], "the second place, by itself, is nothing left to lower")
     eq(w("3", "3", scales={"b": {"kind": "scale", "order": ["0", "2", "3"]}}), ((-1, 1), False), "one step down is the same, and two aren't")
+    eq([w("3", "3.0"), w("3", "2.0")], [(ALL, False), (NONE, True)])
+    # each one's own scale, as the backend's table gives it
+    table, other = [{"key": "a", "category": "shadows", "optimal": "3", "also": ["b"]}], {"kind": "scale", "order": ["0", "2", "3"]}
+    for b, moves in ((sc, ALL), (other, (-1, 1)), (None, NONE)):
+        got = observed.rows(table, {"a": sc, "b": b}, {"a": "3", "b": "3"}, mirrors={"a": ["c"]})[0]
+        eq([watching.together(got, dict.fromkeys("abc", "3"))[0], got["second"]], [moves, ["c"]], b)
 
 
 GAMES = {"ini": W.game, "json": W.in_json, "unreal": W.unreal, "shortcut": lambda: ready(found(W.shortcut({UE_FILE: W.unreal_text()}))), "copy fixed": lambda: fixing(COPY), "group fixed": lambda: fixing(SG)}
