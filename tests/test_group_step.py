@@ -29,16 +29,20 @@ def test(f):
 WAS = (('if "rest" in ck and not told:', "if False:"), ("if not alone and (", "if False and ("), ('in_file.get(r["key"]) if r.get("also") else r["optimal"]', 'r["optimal"]'), ('if told and r["key"] not in mine and any(k in learned', 'if False and any(k in learned'))
 
 
+# And with the rule for a group, but without asking, of one that's left out before it's looked at as a whole, whether something of it could still go down
+NOT_ASKED = (('for k in [r["key"], *r["also"]] if r.get("also") else []:', "for k in []:"),)
+
+
 @contextlib.contextmanager
-def before():
-    """The plugin with this taken out, in memory: the step is written in all of them, whatever each one has, and judged whatever was played"""
+def before(changes=WAS, as_a_whole=False):
+    """The plugin with this taken out, in memory: the step is written in all of them, whatever each one has, and judged whatever was played. changes: only those; as_a_whole: the rule for a group stays"""
     real, whole, out = m.Plugin._learn_from, m._as_a_whole, {}
     src = inspect.getsource(real)
-    for a, b in WAS:
+    for a, b in changes:
         assert src.count(a) == 1, a
         src = src.replace(a, b)
     exec(compile(textwrap.dedent(src), "learn_from_before", "exec"), m.__dict__, out)
-    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], lambda *x: ((-2, -1, 1), False)
+    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], whole if as_a_whole else lambda *x: ((-2, -1, 1), False)
     try:
         yield
     finally:
@@ -83,9 +87,9 @@ def put(a, **k):
     m.TUNE_FILE.write_text(json.dumps(d))
 
 
-def two_and_one(values) -> int:
+def two_and_one(values, **k) -> int:
     """S and R go together, and T goes by itself"""
-    a = game(values)
+    a = game(values, **k)
     f = m.PROFILES_DIR / f"{a}.json"
     d = json.loads(f.read_text())
     for e in d["presets"][GOAL]["files"]:
@@ -281,6 +285,106 @@ def the_one_that_isnt_written_yet():
         eq(wrote(a), ("2", "2") if moves else ("3", value), said(a))
 
 
+def only_one_written(key, value, a=None):
+    """A game whose goal writes just one of the two, and the other (key) is in the file at value, or isn't there (None)"""
+    a = a or pair()
+    f = m.PROFILES_DIR / f"{a}.json"
+    go(a, "optimize")
+    d = json.loads(f.read_text())
+    d["presets"]["calidad"] = json.loads(json.dumps(d["presets"][GOAL]))  # (the name they share is known by another priority's)
+    d["presets"][GOAL]["files"] = [e for e in d["presets"][GOAL]["files"] if e["key"] != key]
+    f.write_text(json.dumps(d))
+    g, name = B.file_of(a), key.rpartition("/")[2]
+    g.write_text(re.sub(rf"{name}\s*=\s*\S+\n?", "" if value is None else f"{name}={value}\n", g.read_text()))
+    return a, lambda: (re.search(rf"{name}\s*=\s*(\S+)", g.read_text()) or [None, None])[1]
+
+
+@test
+def one_at_a_value_nobody_knows():
+    """One of the two is at a value that isn't on its scale, or isn't in the file, whichever of them it is. The other could still go down, and so neither more power nor "it can't reach it" comes of leaving the group out. The unknown one isn't touched"""
+    for key, other in ((S, R), (R, S)):
+        for value in ("9", "custom", None):
+            a, now = only_one_written(key, value)
+            go(a, "optimize", SHORT, SHORT)
+            if value is None:  # (not in the file, it's no part of what goes together there: the other one is by itself, a step down from its own and back to it)
+                eq([said(a)["gfx"], said(a)["watts"], now()], [{other: "2"}, None, None], key)
+                go(a, "optimize", SHORT, SHORT)
+                eq([said(a)["gfx"], said(a)["watts"], now()], [{other: "3"}, None, None], key)
+            else:
+                go(a, "optimize", SHORT, SHORT)
+                eq([said(a), now()], [NOTHING, value], (key, value))
+            # NOT for that: the limit used up is something else, and it's what's short
+            a, now = only_one_written(key, value)
+            go(a, "optimize", POWER, POWER)
+            eq([said(a)["watts"], said(a)["gfx"], now()], [17, None, value], (key, value))
+            # nor when there's nothing left that could go down: at its lowest, or the player's
+            for theirs in (False, True):
+                a, now = only_one_written(key, value)
+                if theirs:
+                    own(a, other, "3")
+                else:
+                    f = m.PROFILES_DIR / f"{a}.json"
+                    d = json.loads(f.read_text())
+                    d["presets"][GOAL]["files"] = [{**e, "value": "0"} if e["key"] == other else e for e in d["presets"][GOAL]["files"]]
+                    f.write_text(json.dumps(d))
+                go(a, "optimize", SHORT, SHORT)
+                eq([said(a)["watts"], said(a)["gfx"], now()], [17, None, value], (key, value, theirs))
+
+
+@test
+def without_asking_the_fault_is_there():
+    """NEGATIVE CONTROL: not asking it, one at a value nobody knows gives more power, though the other could still go down"""
+    for key in (S, R):
+        for value in ("9", "custom"):
+            for asked in (True, False):
+                a, now = only_one_written(key, value)
+                with contextlib.nullcontext() if asked else before(NOT_ASKED, True):
+                    go(a, "optimize", SHORT, SHORT)
+                eq([said(a)["watts"], said(a)["gfx"], now()], [None if asked or key == R else 17, None, value], (key, value, asked))
+
+
+@test
+def the_other_ways_of_being_left_out():
+    """One that Optimize can't write, one whose step would bring frame generation, and what was learned and isn't written: nothing's proposed while something of the group could go down, and more power is when nothing could"""
+    entry, brings = m._tune_entry, m._generates
+    for name, key, other in (("not writable", S, R), ("not writable", R, S), ("frame generation", S, R), ("frame generation", R, S), ("learned", S, R)):
+        for lowest in (False, True):
+            if name == "not writable":
+                a, now = only_one_written(key, "3")
+                m._tune_entry = lambda spec, k, v: None if k == key else entry(spec, k, v)
+            elif name == "frame generation":
+                a = pair()
+                m._generates = lambda e, menus: e["key"] == key and str(e.get("value")) == "2" or brings(e, menus)
+            else:  # (the one that names the group is at its lowest: it's the other one that could go down)
+                a, now = only_one_written(key, "0")
+                put(a, gfx={key: "1", other: "3"}, build="1")
+                real = m._apply_tune
+                m._apply_tune = lambda *x: None
+            try:
+                if lowest:
+                    own(a, other, "3")
+                go(a, "optimize", SHORT, SHORT)
+            finally:
+                m._tune_entry, m._generates = entry, brings
+                if name == "learned":
+                    m._apply_tune = real
+            eq([said(a)["watts"], (said(a)["gfx"] or {}).get(other, "3")], [17 if lowest else None, "3"], (name, key, lowest))
+
+
+@test
+def nor_that_it_cant_be_reached():
+    """The same at the most watts there are, with another setting at its lowest: "it can't reach it" isn't said while the other of the two could go down, and it is when it couldn't"""
+    for key, other in ((S, R), (R, S)):
+        seen = []
+        for theirs in (False, True):
+            a, now = only_one_written(key, "9", two_and_one(((S, "3"), (R, "3"), (T, "0")), limit=30))
+            if theirs:
+                own(a, other, "3")
+            go(a, "optimize", SHORT, SHORT)
+            seen.append([said(a)["watts"], said(a)["gfx"], said(a)["told"], now()])
+        eq(seen, [[None, None, None, "9"], [None, None, "cant_reach", "9"]], key)
+
+
 @test
 def a_group_unreal_keeps_twice():
     """The same in both places, it's a step as any. With the player's own on the second one, it isn't whole: nothing's judged by it, and it isn't lowered"""
@@ -363,6 +467,8 @@ def what_is_a_whole():
     eq([w(f(a="3", b="3"), mine="b"), w(f(a="3", b="3"), mine="a"), w(f(a="3", b="3"), mine="ab")], [(NONE, True), (NONE, True), (NONE, False)])
     eq(w(f(a="3", b="3"), game=["f::b"]), (NONE, True))
     eq([w(f(a="3"), now={"b": "3"}), w(f(a="3"), now={"b": "1"}), w(f(a="3")), w(f(a="3"), now={"b": "3"}, able=False)], [(ALL, False), (NONE, True), (NONE, True), (NONE, True)])
+    g = lambda a, b, *bring: m._as_a_whole({"key": "a", "also": ["b"]}, f(a=a, b=b), {"a": sc, "b": sc}, set(), set(), {}, bool, lambda k, v: (k, v) in bring)  # noqa: E731
+    eq([g("3", "3", ("b", "2")), g("3", "3", ("b", "1")), g("0", "3", ("b", "2")), g("2", "2", ("b", "3"))], [((-2, 1), True), ((-1, 1), False), (NONE, False), ((-2, -1), False)], "no step brings frame generation, by any of them, nor is that one something left to lower")
     eq(w([{"file": "f", "key": k, "value": v} for k, v in (("a", True), ("b", True))], {k: {"kind": "toggle"} for k in "ab"}), (ALL, False))
     eq(m._as_a_whole({"key": "a"}, f(a="3"), {"a": sc}, {"a"}, {"f::a"}, {}, bool), (ALL, False), "only one: it isn't of this")
 

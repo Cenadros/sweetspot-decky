@@ -4798,9 +4798,9 @@ def _step_places(keys, files: list) -> set:
     return own | {c for c, group in _second_places(files).items() if _gkey(group) in own}
 
 
-def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: set, now: dict, writable) -> tuple:
+def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: set, now: dict, writable, generates=lambda k, v: False) -> tuple:
     """(the steps, of -2, -1 and 1, that move all of a row's settings alike from what each really has; whether some of it could still go down if one down doesn't). A row of only one takes any. More than one (they share a name in the menu, or Unreal keeps it twice) are only
-    if they all have the same now, and Optimize moves them all: else one step would move some more than others, or up, and nobody could say what they go back to. files: what Optimize writes. now: the game's file. mine: the player's own."""
+    if they all have the same now, and Optimize moves them all: else one step would move some more than others, or up, and nobody could say what they go back to. files: what Optimize writes. now: the game's file. mine: the player's own. generates: whether a value brings frame generation, that no step may."""
     keys = [row["key"], *(row.get("also") or [])]
     places = _step_places(keys, files)
     entries = [f for f in files if _gkey(f) in places]
@@ -4810,12 +4810,13 @@ def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: se
     has = [(f["key"], f.get("value")) for f in entries] + [(k, now.get(k)) for k in keys if k not in there]
 
     def ways(k, v):  # where a step takes it: one down, two down, one up (Unreal's second place goes by its group's scale)
-        return {n: optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-2, -1, 1)}
+        to = {n: optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-2, -1, 1)}
+        return {n: None if x is not None and not _same_value(x, v) and generates(k, x) else x for n, x in to.items()}
     first, to = has[0][1], [ways(k, v) for k, v in has]
     ours = not mine & {k for k, _ in has} and not by_the_game & places and all(k in there or writable(k) for k in keys) and all(v is not None and _same_value(v, first) for _, v in has)
     moves = tuple(n for n in (-2, -1, 1) if ours and all(x[n] is not None and _same_value(x[n], to[0][n]) for x in to))
     # (what can't move at all isn't left out: there's nothing it could give. Nor is Unreal's second place by itself: it only goes with its group)
-    return moves, -1 not in moves and any(k in keys and k not in mine and x[-1] is not None and not _same_value(x[-1], v) for (k, v), x in zip(has, to))
+    return moves, -1 not in moves and any(k in keys and k not in mine and (k in there or writable(k)) and x[-1] is not None and not _same_value(x[-1], v) for (k, v), x in zip(has, to))
 
 
 def _rest_of(files: list, places: set) -> str:
@@ -10187,22 +10188,35 @@ class Plugin:
         in_file = await asyncio.to_thread(_read_values, appid, prof["capture"]) if prof.get("capture") else {}
         learned = gt.get("gfx") or {}
         rows, apart = [], False  # apart: some that go together were left out of a step, and could still go down
+        spec = prof.get("capture") or {}
+        generates = lambda k, v: _generates({"key": k, "value": v, "format": spec.get("format")}, prof.get("menus"))  # noqa: E731
+
+        def could(r):  # some that go together, left out before they're looked at as a whole: whether any of them, not the player's, still could go down
+            for k in [r["key"], *r["also"]] if r.get("also") else []:
+                v = written.get(k, in_file.get(k))
+                to = optimal.shift(scales.get(k), v, -1) if v is not None and k not in mine and (k in written or _tune_entry(spec, k, None)) else None
+                if to is not None and not _same_value(to, v) and not generates(k, to):
+                    return True
+            return False
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
             if pr.get("captured_at"):
                 continue
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
+                apart |= could(r)
                 continue  # Optimize couldn't write it
             base = written.get(r["key"], in_file.get(r["key"]) if r.get("also") else r["optimal"])  # (some that go together: from what they have, that's what they'd go back to)
-            down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
+            down, up = (optimal.shift(sc, base, n) if base is not None else None for n in (-1, 1))
             if down is None or up is None:
+                apart |= could(r)
                 continue  # can't move along its scale: not a candidate
-            if any(_generates({"key": r["key"], "value": v, "format": (prof.get("capture") or {}).get("format")}, prof.get("menus")) for v in (down, up)):
+            if any(generates(r["key"], v) for v in (down, up)):
+                apart |= could(r)
                 continue  # a step of it would bring frame generation
             if told and r["key"] not in mine and any(k in learned and k not in mine and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
-                apart |= not _same_value(down, base)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
+                apart |= not _same_value(down, base) or could(r)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
                 continue
-            moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
+            moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)), generates)
             apart |= left
             if r["key"] in mine:
                 continue
