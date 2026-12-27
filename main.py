@@ -870,6 +870,15 @@ def _standing(appid: int, sure: bool = False) -> str:
     return _tenant(who) if who.get("real") or who.get("conflict") else ""
 
 
+def _session_owner(appid: int) -> str:
+    """Whose the data are as a session begins. If it can't be told, a name that's nobody's: what's played is recorded as ever, and nothing of it is noted on whoever's there later."""
+    try:
+        return _standing(appid, sure=True)
+    except OSError as e:
+        decky.logger.error(f"Whose {appid} is as it's opened: {e}")
+        return "\n(not known)"
+
+
 def _whose(appid: int) -> str:
     """_standing for the panel: it's handed out with a game's data and comes back with what was worked out from them. It says nothing of
     the program, only whether it's still the same one ("" for a Steam game: always)."""
@@ -4086,8 +4095,16 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
     lands = filesafe.landings(targets)  # before it's checked: what's checked is what's written, and nothing a link is made to lead to later
 
-    def ours():
-        return all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets)
+    def its() -> str:
+        try:
+            return _whose_record(appid)
+        except NotKnown as e:  # (nothing's wrong with the files: it's to be tried again)
+            raise filesafe.Failed("busy", str(e)) from e
+    whose = _operated_for(appid)
+    whose = its() if whose is None else whose
+
+    def ours():  # (both games of a shortcut may keep their settings in the same place)
+        return its() == whose and all(_target_ok(appid, p, (where or {}).get(str(p))) for p in targets)
     if not ours():
         raise filesafe.Failed("outside", "not this install's file")
     filesafe.preflight(targets)
@@ -4107,10 +4124,13 @@ def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, 
     stamp = _snapshot(appid, targets, kind, preset, lands, was) if own else copy
     bdir = BACKUP_DIR / str(appid) / stamp
     journal = _journal(appid)
-    if not ours():  # the copy took a while, and the shortcut became another game's
+    try:
+        if not ours():  # the copy took a while, and the shortcut became another game's (from here on it can't: _change_hands waits for this turn)
+            raise filesafe.Failed("outside", "not this install's file any more")
+    except filesafe.Failed:
         if own:
             shutil.rmtree(bdir, ignore_errors=True)
-        raise filesafe.Failed("outside", "not this install's file any more")
+        raise
     try:
         if lapsed and lapsed(False):
             raise filesafe.Failed("lapsed", "no longer what was accepted")
@@ -4195,6 +4215,15 @@ ORDERS = {**dict.fromkeys(("view_stands", "set_game_goal", "set_fps_target", "se
           **dict.fromkeys(("apply_graphics", "restore_last", "restore_backup", "queue_graphics", "forget_detection", "learn_presets", "research_game", "cancel_research"), "own")}
 
 
+_OPERATED = contextvars.ContextVar("sweetspot_operated", default=None)  # (app id, whose its data were) as an operation on its files began (_never_raises)
+
+
+def _operated_for(appid: int) -> str | None:
+    """Whose the data were as the operation on this game's files began; None: outside one."""
+    of = _OPERATED.get()
+    return of[1] if of and of[0] == int(appid) else None
+
+
 class _AnothersGame(Exception):
     """What was ordered was for the game the shortcut opened before."""
 
@@ -4257,16 +4286,18 @@ def _never_raises(fn):
             async with locks.setdefault(int(appid), asyncio.Lock()):
                 try:
                     self._settle_install(appid)
+                    whose = _whose_record(appid)
                 except Exception as e:  # noqa: BLE001  (nothing is written for the wrong program)
                     decky.logger.exception(f"{fn.__name__} {appid}, whose it is: {e}")
                     return {"ok": False, "code": "unexpected", "unsettled": True, "rolled_back": True, "error": tr("err.write.unexpected")}
                 if _MEANT_FOR.get() not in (None, _standing(appid)):  # its turn came when it was another game's
                     return {"ok": False, "code": "outside", "rolled_back": True, "error": tr("err.write.outside")}
-                token = _IN_OPERATION.set(True)
+                token, of = _IN_OPERATION.set(True), _OPERATED.set((int(appid), whose))
                 try:
                     return await fn(self, appid, *a, **k)
                 finally:
                     _IN_OPERATION.reset(token)
+                    _OPERATED.reset(of)
         except Exception as e:  # noqa: BLE001
             decky.logger.exception(f"{fn.__name__} {appid}: {e}")
             return {"ok": False, "code": "unexpected", "error": tr("err.write.unexpected")}
@@ -4862,7 +4893,7 @@ def _choose_goal(appid: int, goal: str):
             return
 
 
-def _mark_watts(appid: int, watts):
+def _mark_watts(appid: int, watts, whose: str | None = None):
     """A limit asked for since block 05, and what for: one with no mark is an earlier version's (_power_part, "kept"). One for each
     number of watts: the limit in force goes on having its own while another waits, or if that one is never written."""
     goal, last = _game_goal(appid), _get_last(appid) or {}
@@ -4870,7 +4901,7 @@ def _mark_watts(appid: int, watts):
     marks = last.get("watts_for") or {}
     old = marks.get(str(watts)) or {}
     if {k: old.get(k) for k in now} != now:
-        whose = _for_whom(appid)
+        whose = _for_whom(appid) if whose is None else whose
         goal = _game_goal(appid)
         now = {"goal": optimal.GOAL_OF_PRESET.get(goal, goal), "target": _game_fps(appid, goal)}
         p = _power_part(appid, goal)
@@ -8300,7 +8331,7 @@ class Plugin:
             return bool(no)
 
         try:
-            _hold_auto(appid, preset)
+            _hold_auto(appid, preset, _operated_for(appid))
         except OSError as e:
             if e.errno != errno.EBUSY and not isinstance(e, NotKnown):
                 raise
@@ -8383,7 +8414,7 @@ class Plugin:
             decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Restored backup {stamp} of {appid}")
         _op_set(appid, None)  # back to the player's settings: nothing left half done
-        _if_it_can(appid, _obs_stale)
+        _if_it_can(appid, _obs_stale, _operated_for(appid))
         return {"ok": True, "restored": stamp}
 
     @_never_raises
@@ -8967,7 +8998,7 @@ class Plugin:
     def _put_limit(self, appid: int, ses: dict, watts: int) -> bool:
         """Writes it if, with the console's turn, it's still what that session wants. If not, whoever changed it writes theirs after. In a thread."""
         n = ses.get("power_n", 0)
-        self._written_for = ses.get("owner") or _standing(appid)  # (whose session it is: the console's turn is this one's till it's written)
+        self._written_for = ses["owner"] if "owner" in ses else _standing(appid)  # (whose session it is: the console's turn is this one's till it's written)
         if self._wants(appid, ses) != int(watts):
             return False
         try:
@@ -9305,7 +9336,7 @@ class Plugin:
         if value:
             _hold_auto(appid, _game_goal(appid), whose)
             if part == "watts":
-                _mark_watts(appid, value)
+                _mark_watts(appid, value, whose)
         waits = bool(value) and self._limit_waits(appid, part)
         what = (_accepted_watts(appid) if part == "watts" else _accepted_for(appid)) if value else None
 
@@ -10021,7 +10052,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
-        whose = ses.get("owner") or _standing(appid)  # (what's noted from here on is of the game that was played)
+        whose = ses["owner"] if "owner" in ses else _standing(appid)  # (what's noted from here on is of the game that was played)
         _session_closed(appid, ses)
         if self._trial_dirty(ses) and "watts" not in ses.setdefault("varied", []):
             ses["varied"].append("watts")  # its power limit isn't known for the whole session
@@ -10439,7 +10470,7 @@ class Plugin:
         failed, start = self._sessions.get(appid), getattr(self, "_starts", {}).get(appid)  # (failed: one closed isn't there. A first time that failed half way, and this is the watcher's next try; or what another launch left)
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
-        self._sessions[appid] = {"who": _tenant(_who(appid)), "owner": _standing(appid), "start": start, "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        self._sessions[appid] = {"who": _tenant(_who(appid)), "owner": _session_owner(appid), "start": start, "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid), "version": _version_now(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         try:

@@ -680,13 +680,86 @@ def worked_out_from_the_one_before():
 
 
 @test
+def another_game_before_its_written():
+    """The shortcut changes hands after an Optimize or a Restore has begun and before its turn of the files, with both games' settings in one place that suits both: nothing's written, nor left on the second one's record or copies. If it can't be told, neither, and it's tried again ("busy"). With no change, it's done"""
+    real = m._target_ok
+    for what in ("optimize", "restore", "its own priority"):
+        for how in ("changes", "fails", "neither"):
+            a, opens, (one, two) = shortcut()
+            m._set_last(a, gfx_pending=None)
+            if what == "restore":
+                assert run(m.Plugin().apply_graphics(a, GOAL))["ok"]
+            opens(1), T.look(a)
+            m._set_last(a, marker="B")
+            opens(0), T.look(a)
+            files, took, backs = [f.read_bytes() for f in (one, two)], [], []
+
+            def now():
+                if not took:  # noqa: B023
+                    took.append(1)  # noqa: B023
+                    if how == "changes":  # noqa: B023
+                        hands(a, opens, 1)  # noqa: B023
+                    elif how == "fails":  # noqa: B023
+                        backs.append(cant(m.INSTALLS))  # noqa: B023
+            where = (m, "_hold_auto") if what == "its own priority" else (FS, "landings")
+            was = getattr(*where)
+
+            def hooked(*x, **k):
+                now()  # noqa: B023
+                return was(*x, **k)  # noqa: B023
+            setattr(*where, hooked)
+            m._target_ok = lambda *x: True
+            try:
+                r = run(m.Plugin().restore_last(a) if what == "restore" else m.Plugin().apply_graphics(a, GOAL))
+            finally:
+                setattr(*where, was)
+                m._target_ok = real
+                for x in backs:
+                    x()
+            assert took, what
+            at = (what, how, r)
+            eq([r["ok"], r.get("code")], {"changes": [False, "outside"], "fails": [False, "busy"], "neither": [True, None]}[how], at)
+            if how == "neither":
+                continue
+            eq([f.read_bytes() for f in (one, two)], files, at)
+            if how == "changes":
+                eq([{k: last(a).get(k) for k in ("marker", "preset", "auto_fps", "obs_epoch")}, m._get_applied(a), m._stamps(a)], [{"marker": "B", "preset": None, "auto_fps": None, "obs_epoch": last(a).get("obs_epoch")}, None, []], at)
+                opens(0), T.look(a)
+            eq([bool(m._get_applied(a)), len(m._stamps(a)), m._journal(a).exists()], [what == "restore", int(what == "restore"), False], at)
+
+
+@test
+def a_session_whose_owner_couldnt_be_read():
+    """It isn't nobody's: what's noted of it later isn't put on whoever is there, and the limit is set all the same. Nobody's as it began and somebody's later is another's too"""
+    keep = m._panel_active, m.Plugin._power_backend
+    try:
+        for how in ("fails", "nobody's", "its own"):
+            a, _, _ = shortcut()
+            back = cant(m.INSTALLS) if how == "fails" else None
+            owner = "" if how == "nobody's" else m._session_owner(a)
+            if back:
+                back()
+            p, sent, real = limits(), [], m._helper
+            m.Plugin._power_backend, p._native_ok, p._power_read, p._note_base = lambda self: "helper", lambda: True, dict, lambda *x: None
+            p._sessions = {a: {"owner": owner, "power_w": 13}}
+            m._helper = lambda c: (sent.append(c), {"ok": True, "pl1": 13})[1]
+            try:
+                eq([p._put_limit(a, p._sessions[a], 13), sent], [True, ["set 13"]], how)
+            finally:
+                m._helper = real
+            eq(last(a).get("native_written"), 13 if how == "its own" else None, how)
+    finally:
+        m._panel_active, m.Plugin._power_backend = keep
+
+
+@test
 def nobody_forgets_whose():
     """Who changes the record says whose it has to be, from before working out what's written. These are the ones that don't: inside an order, that has it, or what's written comes from the record itself, the request's own number, or nothing of the game"""
     import ast
-    fine = {"_set_last", "_obs_stale", "_hold_used", "_queue_end", "_fps_user", "wait", "waits", "_write_queued", "_session_lost", "keep_for_situation", "set_goal", "set_fps_target", "queue_graphics", "panel_left", "_set_tdp_pending", "asked_stands", "tdp_pending_done",
-            "_apply_graphics", "_drop_limits_of", "_steam_written", "_native_write", "_check_graphics"}  # (the last four, in the record's turn; _apply_graphics, before anything's written: what it holds is what the game has)
+    fine = {"_set_last", "_obs_stale", "_hold_used", "_queue_end", "_fps_user", "wait", "waits", "_write_queued", "_session_lost", "keep_for_situation", "set_goal", "set_fps_target", "queue_graphics", "panel_left", "_set_tdp_pending", "tdp_pending_done",
+            "_drop_limits_of", "_steam_written", "_native_write", "_check_graphics"}  # (the last four, in the record's turn. set_goal: nobody calls it)
     tree, found = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text()), {}
-    need = {"_change_last": 3, "_set_last": 99, "_hold_auto": 3, "_hold_gfx": 3, "_mark_confirmed": 3}
+    need = {"_change_last": 3, "_set_last": 99, "_hold_auto": 3, "_hold_gfx": 3, "_mark_confirmed": 3, "_mark_watts": 3}
 
     def look(node, name=""):
         for x in ast.iter_child_nodes(node):
