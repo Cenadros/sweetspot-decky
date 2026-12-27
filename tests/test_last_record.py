@@ -599,7 +599,7 @@ def worked_out_from_the_one_before():
         p = P()
 
         async def applied(*x):
-            ends(), m._queue_end(a, last(a)["gfx_req"])
+            ends(), m._queue_end(a, "q")
             return {"ok": True}
         p.apply_graphics = applied
         run(p._write_queued(a, GOAL))
@@ -699,22 +699,30 @@ def nobody_forgets_whose():
 
 @test
 def its_lost_note_comes_back():
-    """The shortcut's note is lost, its newest copy can't be understood and an older one says whose it was: it can't be told, till the shortcut's looked at, that notes it again"""
-    a, _, _ = shortcut()
-    assert run(m.Plugin().apply_graphics(a, GOAL))["ok"] and run(m.Plugin().restore_last(a))["ok"] and run(m.Plugin().apply_graphics(a, GOAL))["ok"]
-    whose, stamps = m._whose_record(a), m._stamps(a)
-    assert len(stamps) > 1
-    (m.BACKUP_DIR / str(a) / stamps[-1] / "manifest.json").write_text("{")
-    m.INSTALLS.write_text(json.dumps({k: v for k, v in json.loads(m.INSTALLS.read_text()).items() if k != str(a)}))
-    try:
-        m._set_last(a, marker="A")
-        raise AssertionError("it was hushed")
-    except m.NotKnown:
-        pass
-    T.look(a)
-    eq(m._whose_record(a), whose)
-    m._set_last(a, marker="A")
-    eq(last(a)["marker"], "A")
+    """The shortcut's note is lost, its newest copy can't be understood and an older one says whose it was: it can't be told, till the shortcut's looked at, that notes it again. Also with its program out of reach (a card taken out)"""
+    for there in (True, False):
+        a, _, _ = shortcut()
+        assert run(m.Plugin().apply_graphics(a, GOAL))["ok"] and run(m.Plugin().restore_last(a))["ok"] and run(m.Plugin().apply_graphics(a, GOAL))["ok"]
+        whose, stamps, exe = m._whose_record(a), m._stamps(a), Path(m._who(a)["real"])
+        assert len(stamps) > 1
+        (m.BACKUP_DIR / str(a) / stamps[-1] / "manifest.json").write_text("{")
+        m.INSTALLS.write_text(json.dumps({k: v for k, v in json.loads(m.INSTALLS.read_text()).items() if k != str(a)}))
+        away = exe.with_name("away")
+        if not there:
+            exe.rename(away)
+        try:
+            try:
+                m._set_last(a, marker="A")
+                raise AssertionError("it was hushed")
+            except m.NotKnown:
+                pass
+            T.look(a)
+            eq(m._whose_record(a), whose, there)
+            m._set_last(a, marker="A")
+            eq(last(a)["marker"], "A", there)
+        finally:
+            if not there:
+                away.rename(exe)
 
 
 @test
