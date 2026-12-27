@@ -253,6 +253,8 @@ export const es = {
   "v8.improve.titleDown": "Para llegar a {fps} FPS",
   "v8.improve.titleUndo": "Bajarlo no ayudó",
   "v8.improve.undo": "En tus dos últimas partidas, {setting} un paso más bajo no subió los FPS ({base} → {after} de media). Al pulsar «Aplicar mejora», vuelve a como estaba.",
+  "v8.improve.titleRestore": "Volver a los valores anteriores",
+  "v8.improve.restore": "Pulsa «Aplicar mejora» para recuperar los valores anteriores de los ajustes gráficos marcados como nuevos.",
   "v8.note.cpu.bodyCheck": "Bajar {setting} no subió los FPS ({base} → {after} de media): no es eso lo que le impide llegar a {fps} FPS y no sé qué lo es, así que no bajaré más los gráficos.",
   "v8.improve.gfxDown": "En tus dos últimas partidas no llegó a {fps} FPS y la gráfica iba al límite. Al pulsar «Aplicar mejora», el ajuste marcado como nuevo baja un paso.",
   "v8.atClose": "al cerrar",
