@@ -735,6 +735,105 @@ def whose_it_is_cant_be_read_at_one_of_the_looks():
             print("     ", state, "waiting" if late else "closing", reads, "readings", flush=True)
 
 
+def copies_failing(a, nth):
+    """Only the nth time anything of that game's copies is read, or "all" of them. → how many times it was"""
+    copies, real, n = m.BACKUP_DIR / str(a), (Path.read_text, os.listdir, os.scandir), [0]
+
+    def but(f):
+        def g(p=".", *x, **k):
+            if isinstance(p, (str, Path)) and copies in (Path(p), *Path(p).parents):
+                n[0] += 1
+                if nth in ("all", n[0]):
+                    raise OSError(5, "Input/output error")
+            return f(p, *x, **k)
+        return g
+
+    @contextlib.contextmanager
+    def f():
+        Path.read_text, os.listdir, os.scandir = map(but, real)
+        try:
+            yield n
+        finally:
+            Path.read_text, os.listdir, os.scandir = real
+    return f()
+
+
+def its_note_lost(data: str, opens: str) -> tuple:
+    """A shortcut with a session of the game its data are of, that opens that one or another; what's noted of it is lost, and only its copies say whose they are. → (it, {game: its name})"""
+    t = H.Two()
+    files(t.a, "first")()
+    names = {"A": m._standing(t.a), "": ""}
+    t.to("B")
+    t.plays_its_own(True)
+    files(t.a, "second")()
+    names["B"] = m._standing(t.a)
+    if data == "A":
+        t.to("A")
+    t.opens(opens)
+    noted = json.loads(m.INSTALLS.read_text())
+    del noted[str(t.a)]
+    m.INSTALLS.write_text(json.dumps(noted))
+    return t, names
+
+
+def each_reading_of_the_copies(cases):
+    """Nothing's noted of whose the data are, and the copies that say it can't be read, at one of the readings or at any: nobody's told to be their owner by that, and no session is left in a game that isn't known to be its own, nor once they can be read, after
+    a restart. CONTROL: with them read, each goes in with its own only"""
+    for data, opens in cases:
+        its = "first" if data == "A" else "second"
+        for owner in ("A", "B", ""):
+            for late in (True, False):
+                nth, reads = 0, 0
+                while nth != "end":
+                    t, names = its_note_lost(data, opens)
+                    with copies_failing(t.a, nth) as n:
+                        if late:
+                            p = B.plugin()
+                            p._unfiled = [(t.a, row(f"late{t.a}"), names[owner])]
+                            p._file_waiting()
+                        else:
+                            m._file_closed(t.a, row(f"late{t.a}"), names[owner])
+                    what, own = (data, opens, owner, "waiting" if late else "closing", nth), owner == data
+                    if nth == 0:
+                        reads = n[0]
+                        eq(anywhere(t.a), ["evidence.json", "sessions.json"] if own and (late or opens == data) else [], what)
+                    elif not own or nth == "all":
+                        eq(anywhere(t.a), [], what)
+                    if nth == "all":
+                        eq([bool(m._install_note(t.a).get("real")), len(p._unfiled) if late else 0], [False, int(late)], (what, "nobody's told to be its owner"))
+                        eq(starts_again(t.a)[1:3], [["first" if opens == "A" else "second"]] * 2, (what, "after a restart"))
+                        eq([anywhere(t.a), m._standing(t.a)], [[], names[opens]], what)
+                    else:
+                        eq(m._standing(t.a), names[data], (what, "nor is anybody else"))
+                    t.to(data)
+                    eq([x for x in sids(t.a) if not x.startswith("late")], [its], (what, "what it had is its own still"))
+                    nth = "end" if nth == "all" else nth + 1 if nth < reads else "all"
+                assert reads
+
+
+@test
+def its_note_is_lost_and_the_copies_cant_be_read():
+    each_reading_of_the_copies((("A", "A"), ("B", "B")))
+
+
+@test
+def its_note_is_lost_the_copies_cant_be_read_and_it_opens_another():
+    each_reading_of_the_copies((("A", "B"), ("B", "A")))
+
+
+@test
+def closed_with_its_note_lost_and_its_copies_unreadable():
+    """The same through a whole close, with everything that looks at whose they are on the way: B is played, over the data of A, and nothing's left of it in A's, nor after a restart"""
+    t, names = its_note_lost("A", "B")
+    with copies_failing(t.a, "all") as n:
+        go(t.a, STEADY)
+    assert n[0], "they were looked at"
+    eq([both(t.a), bool(m._install_note(t.a).get("real"))], [[["first"]] * 2, False])
+    eq(starts_again(t.a)[1:3], [["second"]] * 2)
+    t.to("A")
+    eq(both(t.a), [["first"]] * 2)
+
+
 # ---------------------------------------------------------------- what may go wrong
 
 @test

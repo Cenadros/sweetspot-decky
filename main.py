@@ -811,16 +811,32 @@ def _box_like(appid: int, who: dict) -> dict:
     return who
 
 
-def _owner(appid: int, note: dict | None = None) -> dict:
+def _owner(appid: int, note: dict | None = None, sure: bool = False) -> dict:
     """Whose a shortcut's data is: what it opened then (_who) and the program's "stat". If that note is lost, its
-    newest copy says it. note: already read."""
-    note = _install_note(appid) if note is None else note
+    newest copy says it. note: already read. sure: raises an OSError if the note or, with it lost, the copies can't be read now, and never takes that for nobody's
+    (one that isn't as it's written is passed over, for an older one)."""
+    note = (_install_known if sure else _install_note)(appid) if note is None else note
     if not note.get("program") and not note.get("conflict"):
-        for stamp in reversed(_stamps(appid)):
-            who = _manifest(appid, stamp).get("owner")
+        for who in _copies_owners(appid) if sure else (_manifest(appid, x).get("owner") for x in reversed(_stamps(appid))):
             if isinstance(who, dict) and who.get("real"):
                 return {**note, **who}
     return note
+
+
+def _copies_owners(appid: int):
+    """Whose each copy says the data were, newest first. Raises NotKnown (an OSError) if one can't be read before that's known."""
+    copies = BACKUP_DIR / str(appid)
+    try:
+        for stamp in sorted(os.listdir(copies), reverse=True):
+            try:
+                its = json.loads((copies / stamp / "manifest.json").read_text())
+            except (FileNotFoundError, NotADirectoryError, ValueError):
+                continue
+            yield its.get("owner") if isinstance(its, dict) else None
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        raise NotKnown(e.errno, f"the copies of {appid}: {e.strerror}") from e
 
 
 def _unknown_owner(appid: int, was: dict | None = None) -> bool:
@@ -866,7 +882,7 @@ def _not_its_turn(appid: int) -> dict | None:
 def _standing(appid: int, sure: bool = False) -> str:
     """One name for the game that what's kept under this id belongs to now ("" for a Steam game, or nobody yet): it changes only when
     the data changes hands. sure: raises OSError when it can't be read now, that otherwise is "" too."""
-    who = _owner(appid, _install_known(appid) if sure else None) if int(appid) >= STEAM_SHORTCUT_MIN else {}
+    who = _owner(appid, sure=sure) if int(appid) >= STEAM_SHORTCUT_MIN else {}
     return _tenant(who) if who.get("real") or who.get("conflict") else ""
 
 
@@ -996,7 +1012,7 @@ def _other_program(appid: int) -> bool:
     now = _who(appid)
     if not now:
         return False
-    was = _owner(appid, _install_known(appid))
+    was = _owner(appid, sure=True)
     if was.get("moving"):
         return True
     known = bool(was.get("real") or was.get("conflict"))
@@ -1041,7 +1057,7 @@ def _not_its_own(appid: int) -> bool:
             return False
     except OSError:  # what's remembered of it couldn't be written: the same one all the same, or one never noted
         try:
-            was, now = _owner(appid, _install_known(appid)), _who(appid)
+            was, now = _owner(appid, sure=True), _who(appid)
         except OSError:
             return True  # nor read: it isn't known
         same = now and (_tenant(now) == _tenant(was) or (now.get("picks") == was.get("picks") and was.get("stat") and _program_stat(now.get("real") or "") == was["stat"]))
@@ -1128,7 +1144,7 @@ def _change_hands_in_turn(appid: int, fresh: bool):
 
 def _hand_over(appid: int, fresh: bool):
     """_change_hands, with its locks taken."""
-    now, note = _who(appid), _owner(appid, _install_known(appid))  # (not known, it isn't nobody's: they'd be put away as such)
+    now, note = _who(appid), _owner(appid, sure=True)  # (not known, it isn't nobody's: they'd be put away as such)
     dirs, shared = _stores()
     copies = BACKUP_DIR / str(appid)
     moving = note.get("moving")
