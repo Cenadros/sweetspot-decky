@@ -1,18 +1,22 @@
 """What's told as a game closes, as the shortcut opens another one meanwhile: the notice of a first close (Plugin._close_notice) and its mark, that there's an improvement to try (_learn_from), and what's left of what was applied (_check_graphics). They're of the game that was closed, or there are none.
+And everybody's marks (notices.json), that a game's opening writes too: nobody's is lost, whoever writes at once.
 Simulated, over made-up files (test_two_backends.py's bench): nothing goes by how long anything takes.
 Plain script:  python3 tests/test_first_close.py"""
+import asyncio
 import contextlib
 import errno
 import json
+import os
 import sys
+import threading
 import time
 
 import test_last_record as L
 from test_last_record import Holds, T, cant, hands, no_tries, shortcut
-from test_two_backends import eq, m, run
+from test_two_backends import Backend, Gate, eq, m, run, says_if_it_waits, stops_at
 
 TESTS = []
-REAL = m._has_goals, m._optimized_preset, m._write_atomic, m._update_tune, m._last_file
+REAL = m._has_goals, m._optimized_preset, m._write_own, m._update_tune, m._last_file
 OTHERS = {"7": {"launch": 5, "close": 6}, "of a newer version": [1, "é"]}
 
 
@@ -83,6 +87,11 @@ def bench(at=None, do=None):
         def _power_closed(self, *x):
             now("power")
 
+        def _close_mark(self, *x):
+            out = super()._close_mark(*x)
+            now("turn over")
+            return out
+
     def goals(appid):
         now("goals")
         return True
@@ -97,16 +106,28 @@ def bench(at=None, do=None):
             told.written += 1
             now("marked")
         return out
-    was, write = (m._has_goals, m._optimized_preset, m._write_atomic), m._write_atomic
-    m._has_goals, m._optimized_preset, m._write_atomic = goals, optimized, marked
+    was, write = (m._has_goals, m._optimized_preset, m._write_own), m._write_own
+    m._has_goals, m._optimized_preset, m._write_own = goals, optimized, marked
     try:
         yield P, told
     finally:
         for x in backs:  # (first: what they put back may be this one's own)
             if x:
                 x()
-        m._has_goals, m._optimized_preset, m._write_atomic = was
+        m._has_goals, m._optimized_preset, m._write_own = was
         assert at is None or been, f"it never got to {at}"
+
+
+def no_room():
+    """The marks can't be written. → put back"""
+    was = m._write_own
+
+    def full(path, *x, **k):
+        if path == m.NOTICES:
+            raise OSError(errno.ENOSPC, "made up")
+        return was(path, *x, **k)
+    m._write_own = full
+    return lambda: setattr(m, "_write_own", was)
 
 
 def told_once(a, opens, at):
@@ -122,15 +143,15 @@ def told_once(a, opens, at):
 @test
 @no_tries()
 def another_game_as_its_told():
-    """As it's worked out, as Steam's list is waited for, or once it's marked: the shortcut becomes another game's (seen or not, there and back), or it can't be told whose it is. Nothing's told nor marked"""
-    for at in ("goals", "optimized", "saving", "marked"):
+    """As it's worked out, as Steam's list is waited for, once it's marked, or with its turn over: the shortcut becomes another game's (seen or not, there and back), or it can't be told whose it is. Nothing's told nor marked"""
+    for at in ("goals", "optimized", "saving", "marked", "turn over"):
         for how in ("seen", "not seen", "there and back", "no owner", "no list"):
             if at == "marked" and how in ("seen", "there and back"):
                 continue  # (its data can't change hands inside the records' turn)
             a, opens = closed_first()
             with bench(at, lambda: becomes(a, opens, how)) as (P, told):  # noqa: B023
                 run(P()._close_notice(a))
-            eq([told, marks(a), told.written], [[], {"launch": 3}, 2 if at == "marked" else 0], (at, how))
+            eq([told, marks(a), told.written], [[], {"launch": 3}, 2 if at in ("marked", "turn over") else 0], (at, how))
             told_once(a, opens, (at, how))
 
 
@@ -174,7 +195,7 @@ def opened_when_it_couldnt_be_told():
 @no_tries()
 def what_cant_be_read_or_written():
     """The marks, or the game's record, can't be read or aren't whole; another process has the records; there's no room. Nothing's told, nobody's mark is lost, and it's told at a later close"""
-    wait = m.LAST_WAIT_LOOP
+    wait = m.LAST_WAIT
     for how in ("marks", "marks not whole", "record", "record not whole", "held", "no room"):
         a, opens = closed_first()
         f, backs = {"marks": m.NOTICES, "record": m._last_file(a)}.get(how.split()[0]), []
@@ -186,20 +207,15 @@ def what_cant_be_read_or_written():
             elif f:
                 backs.append(cant(f))
             elif how == "held":
-                m.LAST_WAIT_LOOP = 0.05
+                m.LAST_WAIT = 0.05
                 backs.append(Holds().__enter__().__exit__)
             else:
-                write = m._write_atomic
-
-                def full(path, *x, **k):
-                    raise OSError(errno.ENOSPC, "made up")
-                m._write_atomic = full
-                backs.append(lambda: setattr(m, "_write_atomic", write))  # noqa: B023
+                backs.append(no_room())
             was = f.read_bytes() if f else None
             try:
                 run(P()._close_notice(a))
             finally:
-                m.LAST_WAIT_LOOP = wait
+                m.LAST_WAIT = wait
                 same = not f or f.read_bytes() == was
                 for x in backs:
                     x()
@@ -217,37 +233,19 @@ def the_marks_fail_halfway():
         run(P()._close_notice(a))
     eq([told, m.NOTICES.read_bytes()], [[], whole])
     told_once(a, opens, "later")
-    a, opens = closed_first()  # (nor if they can't be read any more right after having been, as they're to be written)
-    at, looks, backs = m._last_file, [], []
-
-    def asked(appid):
-        if sys._getframe(1).f_code.co_name == "left":
-            looks.append(1)
-            if len(looks) == 2:
-                backs.append(cant(m.NOTICES))
-        return at(appid)
-    m._last_file = asked
-    try:
-        with bench() as (P, told):
+    for fails in (no_room, lambda: cant(m.NOTICES)):  # (nor as they're to be taken off, or with no room for it: this game's stays, and nobody's told)
+        a, opens = closed_first()
+        with bench("turn over", lambda: (opens(1), fails())[1]) as (P, told):  # noqa: B023
             run(P()._close_notice(a))
-    finally:
-        m._last_file = at
-        for x in backs:
-            x()
-    eq([len(looks), told, set(marks(a))], [2, ["first_close"], {"launch", "close"}])
-    a, opens = closed_first()
+        eq([told, set(marks(a))], [[], {"launch", "close"}])
+    a, opens = closed_first()  # (nor is another one that's there by then: a process of an earlier version takes no turns)
 
-    def change():
+    def another():
         opens(1)
-        write = m._write_atomic
-
-        def full(*x, **k):
-            raise OSError(errno.ENOSPC, "made up")
-        m._write_atomic = full
-        return lambda: setattr(m, "_write_atomic", write)
-    with bench("marked", change) as (P, told):
+        m.NOTICES.write_text(json.dumps({**OTHERS, str(a): {"close": 9}}))
+    with bench("turn over", another) as (P, told):
         run(P()._close_notice(a))
-    eq([told, set(marks(a))], [[], {"launch", "close"}])
+    eq([told, marks(a)], [[], {"close": 9}])
 
 
 @test
@@ -387,6 +385,279 @@ def what_was_applied_of_the_game_that_was_closed():
     eq({k: v for k, v in noted.items() if v != usual}, {}, f"the same is noted, told or not: {usual}")
 
 
+OTHER = 99  # a Steam game, that's opened meanwhile
+
+
+def as_before(self, appid, what, at=None):
+    """The mark as it was put: with no turn, over what was read before"""
+    d = json.loads(m.NOTICES.read_text())
+    d.setdefault(str(appid), {})[what] = int(time.time())
+    m._write_atomic(m.NOTICES, json.dumps(d))
+
+
+def closes(a, opens=None):
+    """The whole notice of its first close; with `opens`, the shortcut changes once it's marked, so that the mark's taken off. → what's told"""
+    with bench("turn over" if opens else None, lambda: opens(1)) as (P, told):
+        run(P()._close_notice(a))
+    return list(told)
+
+
+@test
+@no_tries()
+def two_processes_mark_at_once():
+    """One has read everybody's marks and is to write them, stopped there, and the other one goes to write its own: it waits, and both marks are there, whichever is first; also as a mark is taken off. With no turn (as it was) one of the two is lost: the bench does tell"""
+    for first in ("close", "launch", "off"):
+        for turns in (True, False):
+            a, opens = closed_first()
+            at, on, there = Gate(), Gate(), Gate()
+
+            def close(says, stop):
+                if first == "off":
+                    def off(self, *x):  # (only that one's stopped, not the mark before it)
+                        stop()
+                        return real(self, *x)
+                    real, m.Plugin._close_unmark = m.Plugin._close_unmark, off
+                else:
+                    stop()
+                says(closes(a, opens if first == "off" else None))  # noqa: B023
+
+            def launch(says, stop):
+                if not turns:  # noqa: B023
+                    m.Plugin._notice_mark = as_before
+                stop()
+                m.Plugin()._notice_mark(OTHER, "launch"), says("marked")
+
+            def stopped():
+                stops_at(m, "_write_own" if turns or first != "launch" else "_write_atomic", at, on)  # noqa: B023
+
+            def waits():
+                m.LAST_WAIT = T.WAIT
+                says_if_it_waits(there)  # noqa: B023
+            one, two = (launch, close) if first == "launch" else (close, launch)
+            A, B = Backend(lambda says: one(says, stopped)), None  # noqa: B023
+            try:
+                at.wait()
+                B = Backend(lambda says: two(says, waits))  # noqa: B023
+                if turns:
+                    there.wait(), on.open()
+                    said = [A.end(), B.end()]
+                else:
+                    done = B.end()  # (nothing keeps it waiting)
+                    on.open()
+                    said = [A.end(), done]
+            finally:
+                for x in (A, B):
+                    if x:
+                        x.kill()
+                for g in (at, on, there):
+                    g.close()
+            its, other = [["first_close"]] if first != "off" else [[]], ["marked"]
+            eq(said, [[other], [its]] if first == "launch" else [[its], [other]], (first, turns))
+            left = [set(marks(a)), set(json.loads(m.NOTICES.read_text()).get(str(OTHER), {}))]
+            whole = [{"launch"} if first == "off" else {"launch", "close"}, {"launch"}]
+            if turns:
+                eq(left, whole, first)
+            else:
+                eq(left, [{"launch"}, {"launch"}] if first == "launch" else [whole[0], set()], (first, "as it was, one's lost"))
+            eq([x for x in os.listdir(m.NOTICES.parent) if "notices" in x], ["notices.json"], "no temporary file's left")
+
+
+class Watched:
+    """_LAST_LOCK, that says who has to wait for it"""
+
+    def __init__(self, real, waited):
+        self.real, self.waited = real, waited
+
+    def __enter__(self):
+        if not self.real.acquire(blocking=False):
+            self.waited.set()
+            self.real.acquire()
+
+    def __exit__(self, *x):
+        self.real.release()
+
+
+@test
+@no_tries()
+def two_threads_mark_at_once():
+    """The same in one process: another game's launch as the close is to write, and the close as the launch is to. With no turn, the launch's is over before the close writes, and lost"""
+    for first in ("close", "launch"):
+        for turns in (True, False) if first == "close" else (True,):
+            a, _ = closed_first()
+            waited, over, bad, threads, been = threading.Event(), threading.Event(), [], [], []
+            write, lock, mark = m._write_own, m._LAST_LOCK, m.Plugin._notice_mark
+
+            def work(f):
+                try:
+                    f()
+                except BaseException as e:  # noqa: BLE001
+                    bad.append(e)  # noqa: B023
+                finally:
+                    over.set(), waited.set()  # noqa: B023
+            told = []
+
+            def other():
+                if first == "close":  # noqa: B023
+                    (mark if turns else as_before)(m.Plugin(), OTHER, "launch")  # noqa: B023
+                else:
+                    told.extend(closes(a))  # noqa: B023
+
+            def writes(path, *x, **k):
+                if path == m.NOTICES and not been:  # noqa: B023
+                    been.append(1)  # noqa: B023
+                    x_ = threading.Thread(target=work, args=(other,))  # noqa: B023
+                    threads.append(x_), x_.start()  # noqa: B023
+                    assert waited.wait(T.WAIT)  # noqa: B023
+                    been.append(over.is_set())  # noqa: B023
+                return write(path, *x, **k)  # noqa: B023
+            m._write_own, m._LAST_LOCK = writes, Watched(lock, waited)
+            try:
+                if first == "close":
+                    told.extend(closes(a))
+                else:
+                    m.Plugin()._notice_mark(OTHER, "launch")
+                for x in threads:
+                    x.join(T.WAIT)
+            finally:
+                m._write_own, m._LAST_LOCK = write, lock
+            eq([bad, any(x.is_alive() for x in threads), been, told], [[], False, [1, not turns], ["first_close"]], (first, turns))
+            eq([set(marks(a)), set(json.loads(m.NOTICES.read_text()).get(str(OTHER), {}))], [{"launch", "close"}, {"launch"} if turns else set()], (first, turns))
+
+
+@test
+@no_tries()
+def the_loop_goes_on_as_another_has_the_turn():
+    """Another process has the records as a first close is to be marked, as the mark's taken off, and as a game opens: the event loop goes on meanwhile (it's what makes the other one let go), and it ends as ever"""
+    for what in ("close", "off", "launch"):
+        a, opens = closed_first()
+        there = Gate()
+
+        def work(says):
+            m.LAST_WAIT, held = T.WAIT, []
+            says_if_it_waits(there)  # noqa: B023
+
+            def hold():
+                held.append(Holds().__enter__())
+
+            async def lets_go(it):
+                loop, seen = asyncio.get_running_loop(), asyncio.Event()
+                loop.add_reader(there.r, seen.set)  # noqa: B023
+                await asyncio.wait_for(seen.wait(), T.WAIT)
+                loop.remove_reader(there.r), held[0].__exit__()  # noqa: B023
+                return await it
+            if what == "launch":  # noqa: B023
+                m.NOTICES.write_text(json.dumps(OTHERS)), hold()
+                says(launched(a, lets_go))  # noqa: B023
+            else:
+                at = "optimized" if what == "close" else "turn over"  # noqa: B023
+                with bench(at, lambda: (hold(), opens(1) if what == "off" else None)[1]) as (P, told):  # noqa: B023
+                    async def both():
+                        await lets_go(asyncio.ensure_future(P()._close_notice(a)))  # noqa: B023
+                    run(both())
+                says(told)
+        A = Backend(work)
+        try:
+            eq(A.end(), [[{"close": ["first_close"], "off": [], "launch": ["learning"]}[what]]], what)
+        finally:
+            A.kill(), there.close()
+        eq(set(marks(a)), {"close": {"launch", "close"}, "off": {"launch"}, "launch": {"launch"}}[what], what)
+
+
+def launched(a, through=None) -> list:
+    """A game's launch notice, with something to optimize. → what's told"""
+    told = []
+
+    class P(m.Plugin):
+        async def _notice(self, appid, d):
+            told.append(d["kind"])
+
+        async def _eval_safe(self, *x, **k):
+            return {"state": {"code": "none"}}
+    was, m.LAUNCH_NOTICE_S, m._has_goals = (m.LAUNCH_NOTICE_S, m._has_goals), 0, lambda *x: True
+    p = P()
+    p._sessions = {a: {}}
+
+    async def go():
+        it = asyncio.ensure_future(p._launch_notice(a))
+        await (through(it) if through else it)
+    try:
+        run(go())
+    finally:
+        m.LAUNCH_NOTICE_S, m._has_goals = was
+    return told
+
+
+@test
+@no_tries()
+def a_launch_with_marks_that_cant_be_read_or_written():
+    """They aren't taken for none: nobody's is lost, and that SweetSpot is getting to know a game isn't told again to who was told, nor to who couldn't be noted; it's told once they can. What's told at every launch is told all the same"""
+    wait = m.LAST_WAIT
+    for how in ("unreadable", "not whole", "not marks", "held", "no room"):
+        for optimized in (False, True):
+            a, _ = closed_first()
+            m.NOTICES.write_text(json.dumps(OTHERS))
+            if optimized:
+                m._set_last(a, preset=L.GOAL)
+            whole = m.NOTICES.read_bytes()
+            if how in ("not whole", "not marks"):
+                m.NOTICES.write_bytes(whole[:-3] if how == "not whole" else b"[1]")
+            was = m.NOTICES.read_bytes()
+            back = cant(m.NOTICES) if how == "unreadable" else no_room() if how == "no room" else Holds().__enter__().__exit__ if how == "held" else lambda: None
+            m.LAST_WAIT = 0.05 if how == "held" else wait
+            try:
+                told = launched(a)
+            finally:
+                m.LAST_WAIT = wait
+                back()
+            eq([told, m.NOTICES.read_bytes() == was], [["status"] if optimized else [], True], (how, optimized))
+            m.NOTICES.write_bytes(whole)
+            eq([launched(a), launched(a)], [["status"]] * 2 if optimized else [["learning"], ["status"]], (how, optimized))
+            eq(set(marks(a)), {"launch"}, (how, optimized))
+
+
+@test
+@no_tries()
+def getting_to_know_it_is_told_once():
+    """Two processes at the same launch: one of them tells it"""
+    a, _ = closed_first()
+    m.NOTICES.write_text(json.dumps(OTHERS))
+    at, on, there = Gate(), Gate(), Gate()
+
+    def waits(says):
+        m.LAST_WAIT = T.WAIT
+        says_if_it_waits(there), says(launched(a))
+    A, B = Backend(lambda says: (stops_at(m, "_write_own", at, on), says(launched(a)))), None
+    try:
+        at.wait()
+        B = Backend(waits)
+        there.wait(), on.open()
+        eq([A.end(), B.end()], [[[["learning"]]], [[["status"]]]])
+    finally:
+        for x in (A, B):
+            if x:
+                x.kill()
+        for g in (at, on, there):
+            g.close()
+    eq(set(marks(a)), {"launch"})
+
+
+@test
+def nobody_else_writes_them():
+    """Every write goes by _change_notices: nothing else has the file's name next to something that writes"""
+    import ast
+    from pathlib import Path
+    tree = ast.parse(Path(m.__file__).read_text())
+    who = set()
+    for f in ast.walk(tree):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for c in ast.walk(f):
+                if isinstance(c, ast.Call) and getattr(c.func, "id", getattr(c.func, "attr", "")) not in ("_read_whole",) and any(isinstance(x, ast.Name) and x.id == "NOTICES" for x in c.args):
+                    who.add(f.name)
+                if isinstance(c, ast.Attribute) and isinstance(c.value, ast.Name) and c.value.id == "NOTICES" and c.attr != "name":
+                    who.add(f.name)
+    eq(who, {"_change_notices"})
+
+
 def main():
     bad = 0
     for f in TESTS:
@@ -394,7 +665,7 @@ def main():
             continue
         try:
             f()
-            eq((m._has_goals, m._optimized_preset, m._write_atomic, m._update_tune, m._last_file), REAL, "all put back")
+            eq((m._has_goals, m._optimized_preset, m._write_own, m._update_tune, m._last_file), REAL, "all put back")
             print("ok   ", f.__name__, flush=True)
         except Exception as e:  # noqa: BLE001
             bad += 1

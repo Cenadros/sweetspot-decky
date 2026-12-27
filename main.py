@@ -2866,6 +2866,38 @@ def _change_last(appid: int, fn, whose: str | None = None):
         return None
 
 
+def _read_whole(path: Path) -> dict:
+    """{}: there's none. Raises OSError if it can't be read whole: it isn't as if there were none."""
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise OSError(errno.EIO, f"{path.name} isn't whole") from e
+    if not isinstance(data, dict):
+        raise OSError(errno.EIO, f"{path.name} isn't as it's written")
+    return data
+
+
+def _its_marks(marks: dict, appid: int) -> dict:
+    its = marks.get(str(appid)) or {}
+    if not isinstance(its, dict):
+        raise OSError(errno.EIO, f"{NOTICES.name} says nothing understood of {appid}")
+    return its
+
+
+def _change_notices(fn):
+    """Every write of notices.json, that's all the games' together: fn(everybody's marks, as they are by then) changes them in place, in the records' turn. → what fn answers.
+    Raises OSError, with nothing written, if the turn doesn't come or they can't be read whole: they're never taken for none, that'd lose everybody's and tell again what's told once. Off the event loop: it may have to wait."""
+    with _last_turn():
+        marks = _read_whole(NOTICES)
+        was = json.dumps(marks)
+        out = fn(marks)
+        if (text := json.dumps(marks)) != was:
+            _write_own(NOTICES, text)
+        return out
+
+
 def _if_it_can(appid: int, fn, *x):
     """What's noted once something's done, and that doesn't undo it nor makes it a failure if it can't be written now: it's logged. → what fn answers, or None."""
     try:
@@ -9270,20 +9302,31 @@ class Plugin:
         if self._tdp_base is not None:
             self._power_reconcile()
 
-    def _notices(self) -> dict:
-        try:
-            return json.loads(NOTICES.read_text())
-        except (OSError, ValueError):
-            return {}
-
     async def _notice(self, appid: int, data: dict):
         decky.logger.info(f"Notice {appid}: {data}")
         await decky.emit("ally_event", "notice", appid, json.dumps(data))
 
-    def _notice_mark(self, appid: int, what: str):
-        d = self._notices()
-        d.setdefault(str(appid), {})[what] = int(time.time())
-        _write_atomic(NOTICES, json.dumps(d))
+    def _notice_mark(self, appid: int, what: str, at: int | None = None) -> dict:
+        """→ this game's marks as they were before. One that's there already stays: whoever finds it doesn't tell it again. (_change_notices: off the event loop, and it raises if it can't be noted)"""
+        def mark(marks):
+            its = _its_marks(marks, appid)
+            if not its.get(what):
+                marks[str(appid)] = {**its, what: at or int(time.time())}
+            return its
+        return _change_notices(mark)
+
+    def _close_mark(self, appid: int, whose: str, at: int) -> bool:
+        """The first close is noted, if it's still to be told: not told already, nor optimized. In one turn of the records, and whose the game is is looked at in it."""
+        with _record_turn(appid, whose):
+            return not _read_whole(_last_file(appid)).get("preset") and not self._notice_mark(appid, "close", at).get("close")
+
+    def _close_unmark(self, appid: int, at: int):
+        """Only the mark that was put then, and nobody else's"""
+        def off(marks):
+            its = _its_marks(marks, appid)
+            if its.get("close") == at:
+                marks[str(appid)] = {k: v for k, v in its.items() if k != "close"}
+        _change_notices(off)
 
     async def _launch_notice(self, appid: int):
         """A few seconds after a game opens: the first time, that SweetSpot is getting to know it; later, its goal and
@@ -9296,7 +9339,6 @@ class Plugin:
         try:
             if ses.get("late"):  # already running when the plugin loaded: it was told at its launch
                 return
-            seen = self._notices().get(str(appid), {})
             last = _get_last(appid) or {}
             if not last.get("preset") and not await asyncio.to_thread(_has_goals, appid):
                 return  # nothing SweetSpot can optimize: no notice
@@ -9304,12 +9346,17 @@ class Plugin:
                 played = bool(json.loads(SESSIONS.read_text()).get(str(appid)))
             except (OSError, ValueError):
                 played = False
-            if not seen and not last.get("preset") and not played:
-                self._notice_mark(appid, "launch")
+            new = not last.get("preset") and not played
+            try:
+                seen = await asyncio.to_thread(self._notice_mark, appid, "launch")
+            except OSError as e:
+                decky.logger.error(f"Launch notice {appid}: not noted now: {e}")
+                if new:
+                    return  # it may have been told already, or would be told again: it's for a later launch
+                seen = None  # (what's told below is told at every launch)
+            if new and not seen:
                 await self._notice(appid, {"kind": "learning"})
                 return
-            if not seen.get("launch"):
-                self._notice_mark(appid, "launch")
             goal = last.get("goal_key") or last.get("preset")
             ev = await self._eval_safe(appid, light=True)
             code = (ev or {}).get("state", {}).get("code")
@@ -9324,48 +9371,25 @@ class Plugin:
     async def _close_notice(self, appid: int, whose: str | None = None):
         """After the first close of a game that hasn't been optimized: where to see how to optimize it. Once.
         whose: the game that was closed (_whose_record's; now's, if it isn't said). If the shortcut is another one by then, or that or what's noted can't be told, there's neither notice nor mark: it's for a later close. (Only a mark that's written right as it changes, and then can't be taken off, stays: nobody's told by mistake, nor later.)"""
-        def noted(path: Path) -> dict:
-            """{}: there's none. Raises if it can't be read whole: it isn't as if there were none"""
-            try:
-                data = json.loads(path.read_text())
-            except FileNotFoundError:
-                return {}
-            except ValueError as e:
-                raise OSError(errno.EIO, f"{path.name} isn't whole") from e
-            if not isinstance(data, dict):
-                raise OSError(errno.EIO, f"{path.name} isn't as it's written")
-            return data
-
-        def left() -> dict | None:
-            """Everybody's marks, if it's still to be told: not told already, nor optimized"""
-            marks = noted(NOTICES)
-            return None if (marks.get(str(appid)) or {}).get("close") or noted(_last_file(appid)).get("preset") else marks
-
         def there() -> bool:  # (never inside the records' turn: it may take locks that go before)
             return _whose_record(appid) == whose and _HANDS.get(int(appid), 0) == hands and not _changed_since(appid)
         try:
             whose, hands = _whose_record(appid) if whose is None else whose, _HANDS.get(int(appid), 0)
-            if left() is None or not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
+            if _its_marks(_read_whole(NOTICES), appid).get("close") or _read_whole(_last_file(appid)).get("preset") or not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
                 return
             await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
             if not there():
                 decky.logger.info(f"First close of {appid}: not told, for the shortcut may be another game by now")
                 return
-            with _record_turn(appid, whose):
-                marks = left()
-                if marks is None:
-                    return
-                marks[str(appid)] = {**(marks.get(str(appid)) or {}), "close": int(time.time())}  # (from what was just read whole)
-                _write_atomic(NOTICES, json.dumps(marks))
+            at = int(time.time())
+            if not await asyncio.to_thread(self._close_mark, appid, whose, at):  # (another process may have the records: the loop doesn't wait for it)
+                return
             try:
-                same = there()
+                same = there()  # (on the loop, with nothing awaited from here till it's told)
             except OSError:
                 same = False
             if not same:
-                with _last_turn():  # (the mark goes by the id alone: it'd be the other one's too)
-                    marks = noted(NOTICES)
-                    (marks.get(str(appid)) or {}).pop("close", None)
-                    _write_atomic(NOTICES, json.dumps(marks))
+                await asyncio.to_thread(self._close_unmark, appid, at)  # (it goes by the id alone: it'd be the other one's too)
                 return
         except _ChangedHands:
             return
