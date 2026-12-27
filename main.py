@@ -10160,12 +10160,7 @@ class Plugin:
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
         if not change:
             return
-        await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
-        try:
-            same = _whose_record(appid) == owner and not _changed_since(appid, owner)
-        except OSError:
-            same = False
-        if not same:  # (the notice would bear the name of whichever the shortcut opens by now, that learned nothing. The panel offers it with its game)
+        if not await self._surely_still(appid, owner):  # (that one learned nothing. The panel offers it with its game)
             return decky.logger.info(f"Learning {appid} ({goal}): not told, for the shortcut may be another game by now")
         await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
 
@@ -10624,12 +10619,23 @@ class Plugin:
         m = i18n.display_map(_read_profile_file(appid))
         lab = lambda rs: [i18n.tx(r["label"], m) for r in rs][:3]  # noqa: E731
         by = "user" if split["menu"] else "outside" if split["outside"] else "game" if split["game"] else "ok"
+        if not await self._surely_still(appid, whose):
+            decky.logger.info(f"Graphics check {appid}: noted and not told, for the shortcut may be another game by now")
+            return True
         await decky.emit("ally_event", "status", appid, json.dumps({
             "preset": rec.get("preset"), "total": counted, "kept": kept, "confidence": conf,
             "changed": lab(split["menu"]), "outside": lab(split["outside"]), "game": lab(split["game"]),
             "n_game": len(split["game"]), "n_menu": len(split["menu"]), "n_outside": len(split["outside"]),
             "game_dropped": bool(confirmed_game), "by": by}))
         return True
+
+    async def _surely_still(self, appid: int, whose: str) -> bool:
+        """Right before telling something of a game: the shortcut is still the one it's of (whose: _whose_record's), for all that can be told. What's told bears the name of whichever it opens by then."""
+        await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
+        try:
+            return _whose_record(appid) == whose and not _changed_since(appid, whose)
+        except OSError:
+            return False
 
     async def _shortcuts_whole(self, appid: int):
         """Steam may be writing its shortcuts just when a game opens or closes: a moment to let it finish."""

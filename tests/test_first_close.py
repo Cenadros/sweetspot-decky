@@ -1,4 +1,4 @@
-"""What's told as a game closes, as the shortcut opens another one meanwhile: the notice of a first close (Plugin._close_notice) and its mark, and that there's an improvement to try (_learn_from). They're of the game that was closed, or there are none.
+"""What's told as a game closes, as the shortcut opens another one meanwhile: the notice of a first close (Plugin._close_notice) and its mark, that there's an improvement to try (_learn_from), and what's left of what was applied (_check_graphics). They're of the game that was closed, or there are none.
 Simulated, over made-up files (test_two_backends.py's bench): nothing goes by how long anything takes.
 Plain script:  python3 tests/test_first_close.py"""
 import contextlib
@@ -322,6 +322,69 @@ def an_improvement_for_the_game_that_was_played():
     usual = learned[True, "noted", "neither"]
     assert usual, "it learned something"
     eq({k: v for k, v in learned.items() if v != usual}, {}, f"the same is learned, told or not: {usual}")
+
+
+@test
+@no_tries()
+def what_was_applied_of_the_game_that_was_closed():
+    """The graphics are looked at and noted, and before it's told the shortcut opens another game (seen or not), or it can't be told which. It isn't told, and what was counted is the first game's all the same. With no change, or there and back, or with Steam only saving its list, it's told once"""
+    noted = {}
+    for at in ("labels", "saving"):
+        for how in ("seen", "not seen", "no owner", "no list", "there and back", "Steam saves its list", "neither"):
+            a, opens, files = shortcut()
+            m._set_last(a, gfx_pending=None, gfx_waits=None)
+            before = files[0].read_text()
+            assert run(m.Plugin().apply_graphics(a, L.GOAL))["ok"]
+            rec = m._get_applied(a)
+            m._save_applied(a, {**rec, "at": 1_700_000_000.5})  # (a while ago)
+            files[0].write_text(before)  # (the game put its own back as it opened)
+            owner, told, been, backs = m._standing(a), [], [], []
+
+            def now(name):
+                if name == at and not been:  # noqa: B023
+                    been.append(1)  # noqa: B023
+                    backs.append(not_whole() if how == "Steam saves its list" else becomes(a, opens, how))  # noqa: B023
+
+            class P(m.Plugin):
+                def _watch_graphics(self, *x):
+                    pass  # (what it saw is given)
+
+                async def _shortcuts_whole(self, appid):
+                    now("saving")  # noqa: B023
+                    if how == "Steam saves its list" and backs:  # (it ends)  # noqa: B023
+                        backs.pop()()  # noqa: B023
+
+            async def gone():
+                return bool(m._changed_since(a, owner))  # noqa: B023
+
+            async def emit(name, what, appid, d):
+                told.append((what, json.loads(d)))  # noqa: B023
+
+            def reads(appid):
+                if sys._getframe(1).f_code.co_name == "_check_graphics":
+                    now("labels")  # noqa: B023
+                return real[1](appid)  # noqa: B023
+            p, rows = P(), m._compare_applied(a, m._get_applied(a))
+            assert p._still_theirs(a), "(as it's opened: this process knows whose it is)"
+            p._gfx = {a: {"t0": 1_700_000_100, "first": {x["key"]: 1_700_000_101 for x in rows}, "times": {}}}
+            real = m.decky.emit, m._read_profile_file
+            m.decky.emit, m._read_profile_file = emit, reads
+            try:
+                ok = run(p._check_graphics(a, gone))
+            finally:
+                m.decky.emit, m._read_profile_file = real
+                for x in backs:
+                    if x:
+                        x()
+            sure = how in ("there and back", "Steam saves its list", "neither")
+            eq([ok, been, [(what, d["by"], d["n_game"], d["total"]) for what, d in told]], [True, [1], [("status", "game", len([x for x in rows if not x["kept"]]), len(rows))]  # (one was as it's written already)
+                if sure else []], (at, how))
+            opens(0), T.look(a)
+            x = m._get_last(a)
+            noted[at, how] = [{k: x.get(k) for k in ("verified", "total", "confidence", "game_suspects", "suspected_at", "game_sets")}, m._get_applied(a)["known"]]
+    usual = noted["labels", "neither"]
+    assert usual[0]["game_suspects"] and usual[1] and usual[0]["total"], usual
+    eq({k: v for k, v in noted.items() if v != usual}, {}, f"the same is noted, told or not: {usual}")
 
 
 def main():
