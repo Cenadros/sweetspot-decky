@@ -44,9 +44,9 @@ def proposed_gains():
 
 @contextlib.contextmanager
 def proposed_learning():
-    """_learn_from with one more thing forgotten in another build: that lowering the graphics was seen to help"""
+    """_learn_from with two more things forgotten in another build: that lowering the graphics was seen to help, and what's told of what was seen there"""
     real, out = m.Plugin._learn_from, {}
-    src = changed(textwrap.dedent(inspect.getsource(real)), ('for k in ("settled", "settled_as", "check", "cpu_limited",', 'for k in ("settled", "settled_as", "check", "checked", "cpu_limited",'))
+    src = changed(textwrap.dedent(inspect.getsource(real)), ('for k in ("settled", "settled_as", "check", "cpu_limited",', 'for k in ("settled", "settled_as", "check", "checked", "note", "cpu_limited",'))
     exec(compile(src, "learn_from_proposed", "exec"), m.__dict__, out)
     m.Plugin._learn_from = out["_learn_from"]
     try:
@@ -86,12 +86,23 @@ def the_four_things_apart():
         build(a, 2)
         eq(few(a, *names), ["1", True, (13, {}), 0], "updated, and not played: the plugin doesn't look at the build to recommend")
         go(a, "optimize")
-        eq([said(a)["would_write"][1], m._get_last(a)["steam"]["watts"]], [13, 13], "nor to apply")
+        eq(said(a)["would_write"][1], 13, "nor for what Optimize writes")
         go(a, STEADY)
         eq(few(a, *names), ["2", True, (13, {}), 1], "one vote, of build 2: not a confirmation, and nobody asks for one")
         build(a, 1)
         go(a, STEADY)
         eq(few(a, *names), ["1", True, (13, {}), 1], "and one of build 1: the one of 2 is gone")
+
+
+@test
+def written_in_the_other_build():
+    """A step of the graphics learned in 1 and not applied there: in 2, with nothing played, Optimize puts it in the game's file"""
+    a = game()
+    go(a, SHORT, SHORT)
+    eq([wrote(a)[S], said(a)["recommends"][1]], ["3", {S: "2"}])
+    build(a, 2)
+    go(a, "optimize")
+    eq([wrote(a)[S], entries(a)[HERE]["build"]], ["2", "1"])
 
 
 @test
@@ -110,6 +121,14 @@ def votes_of_another_build_dont_count():
     build(a, 1)
     go(a, SPARE)
     eq(said(a)["recommends"], (13, {}), "only looked at in 2")
+    a = game()  # (a session in 2 that casts no vote, for there's no reading of the GPU, starts them over all the same)
+    go(a, SPARE)
+    build(a, 2)
+    go(a, (0.8, None, 10.0))
+    eq(few(a, "build", "votes"), ["2", 0])
+    build(a, 1)
+    go(a, SPARE)
+    eq(few(a, "recommends", "votes"), [(None, {}), 1])
 
 
 @test
@@ -139,7 +158,7 @@ def the_players_own_stay():
         x = said(a)
         eq([m._load_overrides(a), x["would_write"][0][S], x["wrote"][S]], [own, "3", "3"], n)
         seen.append(x["wrote"][R])
-    eq(seen[-1] < "3", True, seen)
+    eq([seen[-1] < "3", seen == sorted(seen, reverse=True)], [True, True], "reflections go down, a step or none in each")
     eq(m._load_overrides(a), own)
 
 
@@ -174,6 +193,21 @@ def that_lowering_helps_is_taken_from_another_build():
     with proposed_learning():
         go(a, SHORT, SHORT, "optimize", STEADY, STEADY)
         eq(checks(a, 1), [(True, False)])
+
+
+@test
+def what_the_player_is_told_is_of_another_build():
+    """DEVIATION, and the one the player sees. In 1 lowering the graphics was checked, and it didn't help. A first bad session in 2 takes that away for learning, and the player goes on being told what was seen in 1, with its figures. PROPOSED: that goes as well"""
+    for today in (True, False):
+        a = game()
+        with contextlib.nullcontext() if today else proposed_learning():
+            go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
+            told = m._tune_get(a, GOAL)["note"]
+            eq([told["kind"], told["via"], bool(entries(a)[HERE].get("cpu_limited"))], ["cause_pending", "check", True], "seen in 1")
+            build(a, 2)
+            eq(m._tune_get(a, GOAL).get("note"), told, "updated, and not played")
+            go(a, "optimize", SHORT)
+            eq([entries(a)[HERE].get("cpu_limited"), m._tune_get(a, GOAL).get("note")], [None, told if today else None], today)
 
 
 # ---------------------------------------------------------------- reflections or shadows (gains.py: nobody calls it yet)
@@ -230,6 +264,48 @@ def what_gave_nothing_there_isnt_put_behind_either():
     for g, there in ((G, TG.R), (proposed_gains(), TG.S)):
         notes = concluded(g, {}, TG.S, GAME, "1")
         eq([first(g, notes, "1"), first(g, notes, "2")], [(TG.R, "cost"), (there, "cost")])
+
+
+@test
+def nor_with_only_a_part_concluded_there():
+    """In 2 something else is concluded, and reflections aren't: what they gave in 1 still doesn't count. It did before ("before" is kept next to what's concluded in 2). And in 2 what's concluded there does"""
+    for g, there in ((G, (TG.R, "gave_before")), (proposed_gains(), (TG.T, "cost"))):
+        notes = concluded(g, concluded(g, {}, TG.R, GAME, "1"), TG.S, GAME, "2")
+        eq(sorted(notes[g.key_of(CTX["2"])]["before"]), [TG.R])
+        e = g.propose([ROWS[1], ROWS[2]], TOP, notes, CTX["2"])
+        eq((e["key"], e["hypothesis"]), there if g is G else (TG.R, "gave_before"), "between the two nobody tried there, the usual order")
+        rows = [{**r, "category": {"reflections": "textures", "textures": "reflections"}.get(r["category"], r["category"])} for r in ROWS]
+        e = g.propose(rows, TOP, notes, CTX["2"])  # (the same with reflections the last of the usual order)
+        eq((e["key"], e["hypothesis"]), there)
+        eq(g.propose(ROWS[:1], TOP, notes, CTX["2"]), None, "shadows gave nothing in 2: that's of 2")
+
+
+@test
+def nor_to_raise():
+    """The same for more image, that goes the other way round: in 2, with nothing concluded and with something, the usual order"""
+    low = {**TOP, TG.S: "1", TG.R: "1", "Reflections2": "1"}
+    held = {"state": "better", "why": "fps", "confidence": "strong", "held": [G.HOLDS["met"]] * 2, "fps": {"delta": 5, "rel": 0.1, "way": 1}}
+    for g, moves in ((G, True), (proposed_gains(), False)):
+        up = {r["key"]: g.propose([r], low, {}, CTX["1"], dir="up") for r in ROWS[:2]}
+        usual = g.propose(ROWS[:2], low, {}, CTX["2"], dir="up")["key"]
+        other = next(k for k in up if k != usual)
+        notes = g.conclude({}, up[other], held, CTX["1"])
+        now = {**low, TG.T: "1"}  # (with something else moved: the very same set isn't tried twice)
+        eq([g.propose(ROWS[:2], now, notes, CTX[b], dir="up")["key"] for b in "12"], [other, other if moves else usual], "it's first in 1")
+        part = concluded(g, notes, TG.S, GAME, "2")  # (one down, in 2)
+        eq(g.propose(ROWS[:2], now, part, CTX["2"], dir="up")["key"], other if moves else usual, "nor with something concluded in 2")
+
+
+@test
+def back_in_the_first_its_own_counts_only_there():
+    """DECIDED: back in 1 with nothing concluded in 2, what was seen in 1 counts, if all it was played with is the same. On another screen, limit, size or target it doesn't"""
+    for g in (G, proposed_gains()):
+        notes = concluded(g, concluded(g, {}, TG.S, GAME, "1"), TG.R, GAME, "1")
+        g.propose(ROWS, LOW, notes, CTX["2"])  # (asked in 2: nothing's concluded)
+        eq(first(g, notes, "1"), (TG.R, "gave"))
+        for k, v in {"screen": "external", "limit": 20, "size": [1280, 720], "fg": "off", "target": 40}.items():
+            e = g.propose(ROWS, LOW, notes, g.context(TG.play(TOP, 1, GAME, **{k: v})[0]))
+            eq((e["key"], e["hypothesis"]), (TG.S, "cost"), k)
 
 
 @test
