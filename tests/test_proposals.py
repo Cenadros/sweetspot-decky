@@ -156,7 +156,8 @@ def some_that_go_together_move_as_one_or_not_at_all():
                 g = of(table, rows, v, **{"fixed": [T], **more})
                 o = choose(rows, g)
                 eq([says(o), o["why"], o["passed"]], [None, "nothing_left", [{"source": "today", "key": main, "dir": "down", "why": "group_split"}]], (main, base, value, more))
-                eq(choose(rows, g, asked={"kind": "gfx", "key": main, "dir": "down"})["why"], "cant_now", "nor asked for")
+                o = choose(rows, g, asked={"kind": "gfx", "key": main, "dir": "down"})
+                eq([o["proposal"], o["why"], o["passed"]], [None, "cant_now", [{"source": "test", "key": main, "dir": "down", "why": "group_split"}]], "nor asked for")
                 if before:
                     with by_halves():
                         eq(says(choose(rows, g)), ("today", dict.fromkeys((main, other), "1" if base == 30 else "2")), (main, base, value))
@@ -226,6 +227,46 @@ def nor_going_back():
             g = of(table, rows, v, fixed=[T, *more], limits={"last_raised": main, "undo_first": "gfx"})
             o = choose(rows, g)
             eq(o["proposal"] and [o["proposal"]["moves"], o["proposal"]["back"]], moves and [moves, True], (main, value, more))
+            if moves:
+                eq(choose(rows, {**g, "by_the_game": [other]})["proposal"], o["proposal"], "as the plugin, that goes back whatever the game sets")
+
+
+@test
+def one_said_in_two_rows():
+    """The other one has a row of its own that doesn't name the first, or the first comes twice: never by halves, in any order. NEGATIVE CONTROL: as it was, by halves"""
+    v = {**TOP, S: "0"}
+    alone = {k: x for k, x in next(r for r in ROWS if r["key"] == R).items() if k != "also"}
+    halves = 0
+    for more in ({**alone, "key": R2}, alone):
+        for table in ([*ROWS, more], [more, *ROWS]):
+            for base in (30, 50):
+                rows = gpu(base=base, values=v)
+                g = of(table, rows, v, fixed=[T])
+                for asked in (None, *({"kind": "gfx", "key": k, "dir": "down"} for k in (R, R2))):
+                    p = choose(rows, g, asked=asked)["proposal"]
+                    assert not p or set(p["moves"]) == {R, R2}, (more["key"], base, asked, p)
+                    with by_halves():
+                        p = choose(rows, g, asked=asked)["proposal"]
+                        halves += bool(p) and set(p["moves"]) != {R, R2}
+    assert halves
+    # CONTROL: with the whole one first, it's offered
+    rows = gpu(values=v)
+    eq(choose(rows, of([*ROWS, {**alone, "key": R2}], rows, v, fixed=[T]))["proposal"]["moves"], {R: "2", R2: "2"})
+
+
+@test
+def its_told_where_its_the_reason():
+    """Also with the power short and no more of it to give; not of what wouldn't be raised anyhow"""
+    v = {**TOP, S: "0", R2: "0"}
+    rows = power(values=v, limit=29)
+    o = choose(rows, game(rows, v, limit=29, limits={"max_w": 40}, fixed=[T]))
+    eq([o["proposal"], o["said"]], [None, "power"])
+    assert {"source": "test", "key": R, "dir": "down", "why": "group_split"} in o["passed"], o["passed"]
+    v = {S: "3", R: "1", R2: "0", T: "3"}
+    rows = spare(values=v)
+    for more in ({"cap": True}, {"category": "textures"}):
+        o = choose(rows, of([{**r, **more} if r["key"] == R else r for r in ROWS], rows, v, fixed=[S]))
+        eq([q for q in o["passed"] if q["why"] == "group_split"], [], more)
 
 
 @test
@@ -675,7 +716,7 @@ def damaged_or_missing_it_proposes_nothing_and_doesnt_break():
     rows, g = gpu(), game(gpu())
     rows, g = rows, game(rows)
     eq(says(choose([None, 3, *rows, "x", {}], g)), ("test", {S: "2"}), "what isn't a session isn't looked at")
-    for bad in (None, {}, 3, *({k: v for k, v in g.items() if k != q} for q in ("goal", "values", "rows")), {**g, "rows": [3]}, {**g, "rows": [{}]}, {**g, "values": []}, {**g, "goal": 3}, {**g, "power": 3}, {**g, "limits": []}, {**g, "steps": 3}, {**g, "fixed": 3}):
+    for bad in (None, {}, 3, *({k: v for k, v in g.items() if k != q} for q in ("goal", "values", "rows")), {**g, "rows": [3]}, {**g, "rows": [{}]}, {**g, "values": []}, {**g, "goal": 3}, {**g, "power": 3}, {**g, "limits": []}, {**g, "steps": 3}, {**g, "fixed": 3}, {**g, "by_the_game": 3}, {**g, "by_the_game": R}):
         o = P.choose(rows, bad)
         eq([o["proposal"], o["why"], o["writes"]], [None, "game_unknown", []], str(bad)[:60])
         eq(P.choose(rows, bad, test=tested()[2])["exits"], [{"do": "stop"}], "and what's going on can be stopped")

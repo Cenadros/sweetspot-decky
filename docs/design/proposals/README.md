@@ -137,10 +137,10 @@ it out. A file that can't be interpreted (`opaque`) has no print there'd be. `ex
   graphics is all that's proposed.
 - With the graphics at their lowest, the GPU busy and watts left unused, today's learning goes up a step; block 07 doesn't, for more isn't
   known to help. Here it's block 07's answer: nothing.
-- A pair with one key set by the player: a test isn't offered for half of it, and today's learning does move the other one, as it does now, and `steps`
-  gives its print.
-- One setting in two rows, with only one of them naming its mirror: `gains.propose` looks at each row by itself. With real prints that half has none and
-  isn't offered; in made-up games, without them, it would be.
+- A pair with one key set by the player: neither a test nor today's learning is offered for half of it ([GROUPS.md](../b06/GROUPS.md)). Only going back leaves
+  theirs and moves the other one, and `steps` gives its print.
+- One setting in two rows, with only one of them naming its mirror: `gains.propose` looks at each row by itself. That half isn't offered: here the rows are
+  joined first, and with real prints it has none.
 - **Seen on the way, in the plugin as it is**: with a priority that writes one file by two paths, one of them through a linked folder,
   `_apply_graphics` works out each path's text apart, and what the first one wrote is undone by the second. No two paths of the bundled profiles end in one file name.
 - And `_apply_tune` moves Unreal's second place by its label, also when it's that one the player set. `after` abstains there (`mirror_left_out`).
