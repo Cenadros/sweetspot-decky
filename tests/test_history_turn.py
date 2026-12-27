@@ -373,9 +373,10 @@ def one_that_never_lets_go():
         return await real(p, *x)
     m.Plugin._session_lost = loses
     try:
-        p._unfiled, rest = p._unfiled[:2], p._unfiled[2:]
+        p._unfiled, rest, asks, asked = p._unfiled[:2], p._unfiled[2:], p._file_waiting, []
+        p._file_waiting = lambda closing: (asked.append(closing), asks(closing))[1]
         go(g, STEADY, p=p, minutes=1)  # (too short to be kept: what's said of the shortcut's, the last one that waits, isn't said of it)
-        eq([p._unfiled, lost, sids(g)], [[], [], ["g1"]])
+        eq([p._unfiled, lost, sids(g), asked], [[], [], ["g1"], [False]])
         p._unfiled = rest
         go(g, STEADY, p=p)
     finally:
@@ -443,18 +444,22 @@ def closed_as_the_shortcut_changes_hands():
             on.open()  # (only now does the other one go on)
             raise
         return seen[-1]
-    m._file_closed, lost, was = filing, [], m.Plugin._session_lost
+    m._file_closed, lost, was, learn, learned = filing, [], m.Plugin._session_lost, m.Plugin._learn_from, []
+
+    async def learns(p, *x, **k):
+        learned.append(x[0])
+        return await learn(p, *x, **k)
 
     async def loses(p, *x):
         lost.append(x[0])
         return await was(p, *x)
-    m.Plugin._session_lost = loses
+    m.Plugin._session_lost, m.Plugin._learn_from = loses, learns
     try:
         go(t.a, SPARE)
     finally:
-        m._file_closed, m.Plugin._session_lost = real, was
+        m._file_closed, m.Plugin._session_lost, m.Plugin._learn_from = real, was, learn
     one[0].end()
-    eq(lost, [t.a], "the rest of the close isn't done for it")
+    eq([lost, learned], [[t.a], []], "the rest of the close isn't done for it")
     eq([seen, m._standing(t.a) != whose], [[m.errno.EBUSY, False], True], "not its turn, and then another's")
     each_its_own(t, ["first"], ["second"])
 
