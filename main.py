@@ -3867,7 +3867,10 @@ def _mark_confirmed(appid: int, places, whose: str | None = None):
 def _migrate_applied():
     """Before v0.2 the record of what was written was deleted after the first close. Rebuild it from the profile
     for games that still have a preset applied, so every close is checked from now on. Whatever differs today
-    is taken as known (nothing tracked who changed it), so it raises no warning."""
+    is taken as known (nothing tracked who changed it), so it raises no warning.
+    One that can't be seen to for now (another process has the records, or whose it is can't be read) is left for the next start, once the rest are done: it raises,
+    and datastore.migrate tries the step again, from the same copy. Not one that isn't as it's written: that won't change by itself, and every later step would wait."""
+    later = busy = 0
     for lf in APPLIED_DIR.glob("*.last.json"):
         try:
             appid = int(lf.name.split(".")[0])
@@ -3885,7 +3888,7 @@ def _migrate_applied():
                    "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                 "label": c.get("setting") or c.get("label") or c["key"]} for c in files]}
             rec["known"] = {r["gkey"]: str(r["now"]) for r in _compare_applied(appid, rec) if not r["kept"]}
-            with _record_turn(appid, whose):
+            with _record_turn(appid, whose, 0 if busy else None):  # (it was waited for once: the plugin is starting)
                 if _to_change(_last_file(appid)).get("preset") != preset or _applied_file(appid).exists():
                     continue  # restored, or applied, meanwhile
                 _write_own(_applied_file(appid), json.dumps(rec))
@@ -3893,6 +3896,17 @@ def _migrate_applied():
                               f"{len(rec['known'])} already different)")
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Rebuilding the applied record of {appid}: {e}")
+            busy += isinstance(e, OSError) and e.errno == errno.EBUSY
+            later += _for_now(e)
+    if later:
+        raise OSError(errno.EAGAIN, f"{later} of the applied records couldn't be looked at now")
+
+
+def _for_now(e: Exception) -> bool:
+    """It may well be otherwise in a while: another process has the records, or whose they are couldn't be read. Not that it isn't as it's written, nor that what's there isn't a file."""
+    if isinstance(e, NotKnown):
+        return isinstance(e.__cause__, OSError) and e.errno not in (errno.EISDIR, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG)
+    return isinstance(e, OSError) and e.errno == errno.EBUSY
 
 
 # Data migrations, oldest first: DATA_STEPS[0] brings the data to version 1 (see advisor/datastore.py).

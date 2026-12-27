@@ -4,8 +4,10 @@ Plain script:  python3 tests/test_check_once.py"""
 import json
 import sys
 import time
+from pathlib import Path
 
 import test_two_backends as T
+from test_last_record import Holds, cant
 from test_two_backends import FS, GOAL, Backend, Gate, eq, m, run, says_if_it_waits, stops_at
 
 TESTS = []
@@ -342,6 +344,103 @@ def rebuilt_as_its_restored_or_applied():
             eq([applied(a)["at"], applied(a)["migrated"]], [0, True])
         else:
             eq(m._applied_file(a).read_bytes() if m._applied_file(a).exists() else None, rec if what == "applied" else None, what)
+
+
+def from_before(what="steam"):
+    """A game optimized by a version that didn't keep the record of what was applied. → (id, what its profile writes)"""
+    if what == "steam":
+        a = game()[0]
+    else:
+        a = T.shortcut()[0]
+        optimize(a)
+    files = applied(a)["changes"]
+    m._applied_file(a).unlink()
+    return a, files
+
+
+def starts(files, hook=None):
+    """The plugin starts: its data are brought up to date. files: {id: what its profile writes}; hook(id) as each one's compared. → the version they're at"""
+    real = m._load_profile, m._compare_applied
+
+    def compared(appid, rec):
+        if hook:
+            hook(appid)
+        return real[1](appid, rec)
+    m._load_profile, m._compare_applied = lambda x: {"presets": {GOAL: {"files": files.get(x) or []}}}, compared
+    try:
+        m._migrate_data()
+    finally:
+        m._load_profile, m._compare_applied = real
+    return m.datastore.read_version(VERSION.parent)
+
+
+VERSION = Path(m.decky.DECKY_PLUGIN_SETTINGS_DIR) / m.datastore.VERSION_FILE
+COPIES = Path(m.decky.DECKY_PLUGIN_RUNTIME_DIR) / m.datastore.SNAPSHOTS
+
+
+@test
+def rebuilt_at_the_next_start():
+    """Two games of an old version, and one of them can't be seen to as the plugin starts: another process has the records, or whose it is can't be read. The other one is rebuilt all the same, and the data aren't taken for up to date. At the next start that one's rebuilt, unless it was restored or applied again in between; what the other one has by then stays; and it's all from the one copy made before"""
+    wait = m.LAST_WAIT, m.LAST_WAIT_LOOP
+    for why in ("held", "no owner"):
+        for between in ("nothing", "restored", "applied"):
+            VERSION.unlink(missing_ok=True)
+            for x in COPIES.glob("*") if COPIES.is_dir() else ():
+                x.unlink()
+            (a, one), (b, two) = from_before("steam" if why == "held" else "shortcut"), from_before()
+            held = []
+
+            def hook(appid):
+                if appid == a:  # noqa: B023
+                    held.append(Holds().__enter__())  # noqa: B023
+                elif held:  # noqa: B023
+                    held.pop().__exit__()  # noqa: B023
+            m.LAST_WAIT = m.LAST_WAIT_LOOP = 0.05
+            back = cant(m.INSTALLS) if why == "no owner" else None
+            try:
+                v = starts({a: one, b: two}, hook if why == "held" else None)
+            finally:
+                m.LAST_WAIT, m.LAST_WAIT_LOOP = wait
+                for x in held:
+                    x.__exit__()
+                if back:
+                    back()
+            at = (why, between)
+            eq([v, m._applied_file(a).exists(), applied(b)["migrated"]], [None, False, True], at)
+            copies = {x.name: x.read_bytes() for x in COPIES.iterdir()}
+            eq(len(copies), 1, at)
+            if between == "restored":
+                assert run(m.Plugin().restore_last(a))["ok"], at
+            elif between == "applied":
+                optimize(a)
+            m._applied_file(b).write_text(json.dumps({**applied(b), "at": 5, **ALIEN}))  # (applied since)
+            was = {x: raw(x) for x in (a, b)}
+            eq(starts({a: one, b: two}), 1, at)
+            eq([raw(b) == was[b], {x.name: x.read_bytes() for x in COPIES.iterdir()} == copies], [True, True], at)
+            if between == "nothing":
+                eq([applied(a)["at"], applied(a)["migrated"], len(applied(a)["changes"])], [0, True, len(one)], at)
+            else:
+                eq([raw(a) == was[a], m._applied_file(a).exists()], [True, between == "applied"], at)
+
+
+@test
+def not_as_its_written_isnt_waited_for():
+    """What says whose a shortcut is, or a game's record, isn't as it's written, and won't be: that game is left, the other one is rebuilt, and the data are up to date. They aren't tried at every start for ever"""
+    for what in ("installs", "installs, a list", "installs, a folder", "record"):
+        VERSION.unlink(missing_ok=True)
+        (a, one), (b, two) = from_before("steam" if what == "record" else "shortcut"), from_before()
+        f = m._last_file(a) if what == "record" else m.INSTALLS
+        whole = f.read_bytes()
+        if what.endswith("folder"):
+            f.unlink(), f.mkdir()
+        else:
+            f.write_bytes(b"[]" if what.endswith("list") else whole[:-3])
+        try:
+            eq([starts({a: one, b: two}), applied(b)["migrated"], m._applied_file(a).exists()], [1, True, False], what)
+        finally:
+            if f.is_dir():
+                f.rmdir()
+            f.write_bytes(whole)
 
 
 @test
