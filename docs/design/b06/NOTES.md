@@ -140,7 +140,7 @@ Tried on the bench (`tests/test_notes_last.py`), and nowhere else: next to the n
 
 They're cases, each counted once, and not how often each happens. In whole lives with nobody else, playing elsewhere or a session that says nothing in between, the second loses notes in 37 of 38 steps, and those that move the last one on, in none.
 
-The fourth is the one proposed, provisionally. Moved on means that, as a session's filed, each entry of the game whose notes hold takes it as its last; one whose notes don't hold isn't healed by it. The last way lets v0.1.6 play with nothing lost, as long as the last one is still in the history: a session that doesn't say how it was played teaches neither `d4f0d8a` nor today's. But a row that has lost that looks the same as one of those.
+The fourth is the one proposed, provisionally. Moved on means that, as a session's filed, each entry of the game whose notes hold takes it as its last; one whose notes don't hold isn't healed by it. The last way lets v0.1.6 play with nothing lost (its rows are made by hand here, as it writes them), as long as the last one is still in the history: a session that doesn't say how it was played teaches neither `d4f0d8a` nor today's. But a row that has lost that looks the same as one of those.
 
 **What the fourth still throws away for nothing:**
 
@@ -162,10 +162,10 @@ A mark outside both files would only move it: put back with them, it'd say the s
 ### What has to be designed before it's built
 
 - A value learned in another build of the game stays known, as today: whether that has to end is for who asks to decide, by `build`.
-- **Going by the last session**: each close writes the notes' file too, also when nothing's learned. The history and the notes have to be written in one turn among processes, fitted into the order of the locks, or a close may be cut in between. A migration or a copy that changes the rows changes the print of those with no name. And three rules, when in doubt somebody was there:
+- **Going by the last session**: each close writes the notes' file too, also when nothing's learned. The history and the notes have to be written in one turn among processes, fitted into the order of the locks, or a close may be cut in between. A session may be filed later than its close, if it had to wait: the last one is moved on when it's really filed, in that same turn. A migration or a copy that changes the rows changes the print of those with no name. And three rules, when in doubt somebody was there:
   - the session being closed is told by its own name, and only once it's filed. The last one of the history may be another's (the bench has it);
-  - with the history unreadable as the notes are written, their last one is one that never holds, and not "none yet";
-  - a row that isn't understood counts as somebody's of here. One damaged just in where it was played may still pass for another entry's.
+  - with the history unreadable as the notes are written, their last one is one that never holds, and not "none yet" (not tried);
+  - a row that isn't understood counts as somebody's of here (not tried). One damaged just in where it was played may still pass for another entry's.
 - **The file has to go with the game** as a shortcut changes hands (the print doesn't say which game, way or console it's of: only the seals do), be in the copies a migration makes, lose the entries that `tune.json` no longer has, and say nothing when it's damaged. It's written in `tune.json`'s own turn, that other processes wait for.
 - **Whoever writes an entry has to give its notes**, and not only who learns: with an offer noted as in place, or taken back, the print is another, and the entry would have none.
 - **It has names of sessions**: it isn't to go out, in a report or anywhere else.
