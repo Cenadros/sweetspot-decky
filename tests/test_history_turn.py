@@ -861,6 +861,39 @@ def one_whose_copies_cant_be_read_doesnt_stop_the_others_power():
 
 
 @test
+def its_power_isnt_anothers_that_had_the_id_while_it_couldnt_be_told():
+    """Loaded while whose it is can't be told, or measured before, and the data are another game's by the time it can: neither is saved as the other's"""
+    of = {"A": {"p": {"secs": 5, "wh": 1.0}}, "B": {"p": {"secs": 7, "wh": 3.0}}}
+    saved = lambda a: json.loads(m.POWER_LOG.read_text()).get(a)  # noqa: E731
+    t, _ = its_note_lost("A", "A")  # (seen as A's; what's loaded is B's; and it's A's again)
+    a, p = str(t.a), B.plugin(fresh=True)
+    p._surely_theirs(t.a)
+    m.POWER_LOG.write_text(json.dumps({a: of["B"]}))
+    with copies_failing(t.a, "all"):
+        p._load_power_log()
+        said = dict(p._power_said)
+        p._load_power_log()
+        eq([list(said), p._power_said], [[f"of {a} not looked at yet"], said], "it's told")
+    m.POWER_LOG.write_text(json.dumps({a: of["A"]}))
+    p._save_power_log()
+    eq(saved(a), of["A"], "A's own")
+    t, _ = its_note_lost("A", "A")  # (measured of A, not saved; and it's B's)
+    a, p = str(t.a), B.plugin(fresh=True)
+    m.POWER_LOG.write_text(json.dumps({a: of["A"]}))
+    p._load_power_log()
+    p._power_log[a] = {"p": {"secs": 99, "wh": 9.0}}
+    with copies_failing(t.a, "all"):
+        p._save_power_log()
+        eq(saved(a), of["A"])
+    note = json.loads(m.INSTALLS.read_text())
+    t.opens("B")
+    m._install_note(t.a, **m._who(t.a))
+    m.POWER_LOG.write_text(json.dumps({a: of["B"]}))
+    p._save_power_log()
+    eq([saved(a), str(t.a) in note], [of["B"], False], "B's own")
+
+
+@test
 def searched_again_with_its_copies_unreadable():
     """Two accounts with different options, and nothing noted: the player's word that it's one game doesn't make it the owner of what can't be told whose it is"""
     t, _ = its_note_lost("A", "B")
@@ -869,6 +902,7 @@ def searched_again_with_its_copies_unreadable():
         with copies_failing(t.a, "all"):
             try:
                 B.run(B.plugin().forget_detection(t.a))
+                raise AssertionError("it's done")
             except m.NotKnown:
                 pass
         eq(m._install_note(t.a), {})

@@ -8337,8 +8337,11 @@ class Plugin:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 log = _power_log_looked()
                 for a in [a for a in log if a.isdigit()]:
-                    with contextlib.suppress(CopiesNotRead):  # (the others' don't wait for it: it's read again once it's known, before anything's measured for it)
+                    try:
                         self._surely_theirs(int(a))
+                    except CopiesNotRead as f:  # (the others' don't wait for it: not seen yet, it's read again once it's known, before anything's measured for it)
+                        self.__dict__.setdefault("_stood", {}).pop(int(a), None)
+                        self._power_failed(f"of {a} not looked at yet", f)
                 self._power_log = log
         except (filesafe.Failed, OSError, ValueError) as f:  # (whoever watches the games goes on)
             self._power_failed("not read yet", f)
