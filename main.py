@@ -3874,6 +3874,7 @@ def _migrate_applied():
         except ValueError:
             continue
         try:  # one game's broken files must not block the migration of the rest
+            whose = _whose_record(appid)
             preset = (_get_last(appid) or {}).get("preset")
             if not preset or _applied_file(appid).exists():
                 continue
@@ -3884,7 +3885,10 @@ def _migrate_applied():
                    "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                 "label": c.get("setting") or c.get("label") or c["key"]} for c in files]}
             rec["known"] = {r["gkey"]: str(r["now"]) for r in _compare_applied(appid, rec) if not r["kept"]}
-            _save_applied(appid, rec)
+            with _record_turn(appid, whose):
+                if _to_change(_last_file(appid)).get("preset") != preset or _applied_file(appid).exists():
+                    continue  # restored, or applied, meanwhile
+                _write_own(_applied_file(appid), json.dumps(rec))
             decky.logger.info(f"Rebuilt the applied record of {appid} ({preset}, {len(files)} settings, "
                               f"{len(rec['known'])} already different)")
         except Exception as e:  # noqa: BLE001
@@ -10488,7 +10492,6 @@ class Plugin:
         new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]
         split = keeper.classify(new_rows, (g or {}).get("first") or {}, (g or {}).get("t0"))
         game_now = {r["gkey"] for r in split["game"]}
-        kept = len([r for r in rows if r["kept"]])
         conf = keeper.confidence(_load_profile(appid), rec.get("preset"))
 
         def noted(last):
@@ -10503,7 +10506,7 @@ class Plugin:
             suspects, seen_in = set(last.get("game_suspects") or []), last.get("suspected_at")
             seen_in = {k: v for k, v in (seen_in if isinstance(seen_in, dict) else {}).items() if k in suspects}
             sets = set(last.get("game_sets") or [])
-            for k in sorted(game_now - other - sets):
+            for k in sorted(game_now - sets):  # (also one that another look noted: it may not have seen who changed it, and the same application isn't counted twice)
                 before = _applied_when({"at": seen_in.get(k)})
                 if before is not None and when is not None and before != when:
                     sets.add(k)
@@ -10517,18 +10520,19 @@ class Plugin:
                 last["game_sets"] = sorted(sets)
             last.update(game_suspects=sorted(suspects), suspected_at=seen_in)
             its = {r["gkey"] for r in rows} & sets  # (what's compared leaves out those it already was known to set)
+            kept = len([r for r in rows if r["kept"] and r["gkey"] not in its])
             last.update(verified=kept, total=len(rows) - len(its), confidence=conf, checked_at=time.strftime("%d/%m %H:%M"))
             now["known"] = {**{r["gkey"]: str(r["now"]) for r in rows if not r["kept"] and r["gkey"] not in other | sets},
                             **{k: v for k, v in theirs.items() if k in other - sets}}
             now.pop("migrated", None)
-            return its, now
+            return its, now, kept
         try:
             with _record_turn(appid, whose):  # (what was looked at was this one's)
                 done = _change_last(appid, noted, whose)
                 if done is None:
-                    decky.logger.info(f"Graphics {appid}: applied or restored as it was checked; left for the next close")
+                    decky.logger.info(f"Graphics {appid}: applied or restored as it was checked, or it can't be read now; left for the next close")
                     return False
-                confirmed_game, now = done
+                confirmed_game, now, kept = done
                 _write_own(_applied_file(appid), json.dumps(now))
         except _ChangedHands:
             return False

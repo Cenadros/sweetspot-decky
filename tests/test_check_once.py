@@ -52,12 +52,12 @@ def resets(a, f, value=None):
     f.write_text(T.INI if value is None else value)
 
 
-def looks(a, told=None):
-    """The game's closed, after having changed them right as it opened"""
+def looks(a, told=None, saw=True):
+    """The game's closed, after having changed them right as it opened. saw: this process was there as it did"""
     p, rec = m.Plugin(), m._get_applied(a) or {}
     t0 = max(time.time(), (m._applied_when(rec) or 0) + 1)
     p._watch_graphics = lambda *x: None  # (what it saw is given)
-    p._gfx = {a: {"t0": t0, "first": {r["key"]: t0 + 1 for r in m._compare_applied(a, rec) if not r["kept"]}, "times": {}}}
+    p._gfx = {a: {"t0": t0, "first": {r["key"]: t0 + 1 for r in m._compare_applied(a, rec) if not r["kept"]}, "times": {}}} if saw else {}
 
     async def emit(name, what, appid, d):
         if told is not None and what == "status":
@@ -275,7 +275,73 @@ def what_another_look_noted_stays():
         rec["known"] = {k: "77"}
         m._applied_file(a).write_text(json.dumps(rec))
     ok, _ = as_it_looks(a, later)
-    eq([ok, applied(a)["known"][k], k in (last(a).get("game_suspects") or [])], [True, "77", False])
+    eq([ok, applied(a)["known"][k], k in (last(a).get("game_suspects") or [])], [True, "77", True])
+
+
+@test
+def by_one_that_didnt_see_it_opened():
+    """Another process, that began with the game open and can't tell who changed it, looks first: the one that saw it still counts it, as a suspicion and, after another application, as the game's own"""
+    a, f, k = game()
+
+    def older():
+        m._applied_file(a).write_text(json.dumps({**applied(a), "at": applied(a)["at"] - 999}))
+    older(), resets(a, f)
+    as_it_looks(a, lambda: looks(a, saw=False))
+    eq([last(a).get("game_sets"), k in last(a)["game_suspects"]], [None, True])
+    optimize(a), older(), resets(a, f)
+    as_it_looks(a, lambda: looks(a, saw=False))
+    eq([k in last(a)["game_sets"], k in applied(a)["known"]], [True, False])
+
+
+@test
+def never_more_kept_than_there_are():
+    """What one saw as kept, right before the game wrote it, another one found to be the game's own: it's in neither number, noted or told"""
+    a, f, k = game()
+    resets(a, f)
+    looks(a)
+    optimize(a)
+    n = len(m._compare_applied(a, applied(a)))
+
+    def then():
+        resets(a, f)
+        looks(a)
+    ok, told = as_it_looks(a, then)
+    now = last(a)
+    assert ok and k in now["game_sets"]
+    n -= len(now["game_sets"])
+    eq([[now["verified"], now["total"]], [told[0]["kept"], told[0]["total"]]], [[n, n], [n, n]])
+
+
+@test
+def rebuilt_as_its_restored_or_applied():
+    """At the start, the record of what an old version applied is worked out as another process restores it, or applies again: what that one leaves stays. With nobody else, it's rebuilt"""
+    real = m._load_profile
+    for what in ("restored", "applied", "nobody"):
+        a, f, _ = game()
+        files = applied(a)["changes"]
+        rec = m._applied_file(a).read_bytes()
+        m._applied_file(a).unlink()
+        n = []
+
+        def compared(*x):
+            if x[0] == a and not n:  # noqa: B023
+                n.append(1)  # noqa: B023
+                if what == "restored":  # noqa: B023
+                    Backend(lambda says: m._change_last(a, lambda d: d.pop("preset"))).end()  # noqa: B023
+                elif what == "applied":  # noqa: B023
+                    Backend(lambda says: m._applied_file(a).write_bytes(rec) and None).end()  # noqa: B023
+            return was(*x)  # noqa: B023
+        was, m._compare_applied = m._compare_applied, compared
+        m._load_profile = lambda x: {"presets": {GOAL: {"files": files}}}  # noqa: B023
+        try:
+            m._migrate_applied()
+        finally:
+            m._compare_applied, m._load_profile = was, real
+        assert n, what
+        if what == "nobody":
+            eq([applied(a)["at"], applied(a)["migrated"]], [0, True])
+        else:
+            eq(m._applied_file(a).read_bytes() if m._applied_file(a).exists() else None, rec if what == "applied" else None, what)
 
 
 @test
