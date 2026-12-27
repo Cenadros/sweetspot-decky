@@ -267,7 +267,12 @@ no processor reading shows it either. Hence:
   can't reach its target. At most one useless step is ever kept, and only for two sessions.
 - While a step is being checked nothing else is proposed and the recommendation isn't settled. Sessions at another
   goal, target or power limit don't count; a game update or a different device cancels the check and clears the
-  mark.
+  mark. Nor is it judged if anything but the step changed since the sessions that asked for it (one of its settings is the player's by now, or
+  another one was changed): the check is let go, and the step is said neither to help nor not to.
+- **Settings that go together** (one name in the menu for several, or a group Unreal keeps twice) take a step only if all of them have the same
+  value now and it moves them all alike: that's also what they go back to. If not, or if one is the player's or set by the game itself, they're
+  left as they are, neither lowered nor raised. While some of what's left out could still go down, a busy GPU isn't answered with more power, nor
+  with "it can't reach it": the next setting that can goes down, or nothing is proposed.
 
 Two agreeing sessions and the gap between 70 % and 90 % keep it from going back and forth. After a recommendation has
 been settled for three sessions, it stops changing until the game, the goal or the device does. If a game can't meet

@@ -139,12 +139,12 @@ def a_step_that_didnt_help():
         eq(few(x, "kind", "decided", "moved", "voted"), {"kind": "undo", "decided": [["cpu_limited"]], "moved": [moved(S, "2", "2", "3"), moved(R, "2", "2", "3")], "voted": False})
         eq(few(x["check"], "event", "key", "also", "before", "used"), {"event": "failed", "key": S, "also": [R], "before": "3", "used": [1, 0]})
         eq(q.now[-1]["gfx"], {S: "3", R: "3"})
-        # what it was played with is what Optimize wrote, though the player had set another than what was learned
+        # the player set another than what was learned: it wasn't played with the step, that's let go with nothing said of it, and the next one that isn't theirs goes down
         b = game()
         go(b, SHORT, SHORT, "optimize")
         B.run(m.Plugin().set_override(b, GOAL, S, "0"))
         go(b, "optimize", SHORT, SHORT)
-        eq([q.said[-1]["kind"], q.said[-1]["moved"]], ["undo", [moved(S, "2", "0", "3")]])
+        eq([q.said[-2]["dropped"], q.said[-2]["decided"], q.said[-1]["kind"], q.said[-1]["moved"]], ["changed", [], "gfx", [moved(R, None, "3", "2")]])
         # and after it, lowering isn't what's said
         go(a, "optimize", SHORT, SHORT)
         eq(few(q.said[-1], "kind", "decided", "moved"), {"kind": "cause_pending", "decided": [], "moved": []})

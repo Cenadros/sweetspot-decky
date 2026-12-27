@@ -158,6 +158,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - A game whose settings are in a format this version doesn't know (from another version, or a profile made by hand) no longer
   stops being measured when you open it, nor looks ready to optimize. SweetSpot writes nothing in it, and its measurements, FPS
   and watts go on as usual.
+- Settings that go together are only lowered or raised if all of them have the same value, so going back never leaves one at a value it didn't
+  have. And lowering the graphics is only said to help, or not to, if nothing else changed meanwhile.
 
 ### Novedades
 
@@ -313,6 +315,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Un juego con los ajustes en un formato que esta versión no conoce (de otra versión, o de un perfil hecho a mano) ya no deja de
   medirse al abrirlo ni aparece como listo para optimizar. SweetSpot no escribe nada en él, y sus mediciones, FPS y vatios
   siguen como siempre.
+- Los ajustes que van juntos solo bajan o suben si todos tienen el mismo valor, así que al volver atrás ninguno queda en un valor que no tenía.
+  Y solo se dice que bajar los gráficos ayudó, o que no, si mientras tanto no cambió nada más.
 
 ## [0.1.6] - 2026-12-20
 

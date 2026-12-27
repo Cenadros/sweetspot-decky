@@ -16,7 +16,7 @@ logged, and says nothing of who the session is, the console nor the installation
 | `voted` | whether the session counts as one more vote. (A full list of votes all alike looks the same with one more) |
 | `votes` | the ones it went by, the last first: `ago`, how many votes ago (0 is this session's), and the `vote`. Two to change something, three to settle |
 | `check` | of a step that's being checked: `event` (`started`, `looked`, `passed`, `failed`), `key`, `also`, `before`, `base`, `after`, and `used`, which looks it went by, by how many ago |
-| `dropped` | a check that was let go without ending: `version` or `target` |
+| `dropped` | a check that was let go without ending: `version`, `target` or `changed` (what's compared isn't the step alone: [GROUPS](GROUPS.md)) |
 | `unsettled` | it had settled, and it no longer holds, or was for another way of playing |
 | `forgot` | what the entry had and an update of the game takes out: `settled`, `cpu_limited`, `floor`, `no_raise`. The votes there were go too |
 | `estimate` | the entry was worked out from another (`inherited`): what `was` says is the estimate's |

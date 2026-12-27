@@ -4476,7 +4476,7 @@ def _optimal_table(appid: int, goal: str, learned: bool = True) -> dict:
         tune["new_watts"] = gt.get("watts")
     return {"ok": True, "goal": goal, **res, "known": known, "total": known + len(res["unknown"]),
             "to_change": len([r for r in res["rows"] if not r["ok"]]), "tune": tune,
-            "scales": {r["key"]: scales.get(r["key"]) for r in res["rows"]}}
+            "scales": {k: scales.get(k) for r in res["rows"] for k in (r["key"], *(r.get("also") or []))}}
 
 
 def _effective_table(appid: int, goal: str) -> dict:
@@ -4751,6 +4751,37 @@ def _tell(said: dict | None, **what):
 def _moved(keys: list, was: dict, now: dict, played: dict) -> list:
     """The settings a decision moves, the one it's about first and the ones that go with it after: what the entry said of each (held: it said something) and what it was played with."""
     return [{"key": k, "held": k in was, "was": was.get(k), "played": played.get(k), "to": now.get(k)} for k in keys]
+
+
+def _step_places(keys, files: list) -> set:
+    """Where the settings of a step are written: their own entries, and the second place Unreal keeps a group in."""
+    own = {_gkey(f) for f in files if f.get("key") in keys}
+    return own | {c for c, group in _second_places(files).items() if _gkey(group) in own}
+
+
+def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: set, now: dict, writable) -> tuple:
+    """(whether a step moves all of a row's settings alike from what each really has, whether some of it could still go down if it doesn't). A row of only one is always whole. More than one (they share a name in the menu, or Unreal keeps it twice) are only
+    if they all have the same now, and Optimize moves them all: else one step would move some more than others, or up, and nobody could say what they go back to. files: what Optimize writes. now: the game's file. mine: the player's own."""
+    keys = [row["key"], *(row.get("also") or [])]
+    places = _step_places(keys, files)
+    entries = [f for f in files if _gkey(f) in places]
+    there = {f["key"] for f in entries}
+    if len(keys) + len(there - set(keys)) < 2:
+        return True, False
+    has = [(f["key"], f.get("value")) for f in entries] + [(k, now.get(k)) for k in keys if k not in there]
+
+    def ways(k, v):  # where a step takes it: one down, two down, one up (Unreal's second place goes by its group's scale)
+        return [optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-1, -2, 1)]
+    first = ways(*next(x for x in has if x[0] == row["key"]))
+    alike = all(None not in (a := ways(k, v)) and None not in first and all(_same_value(x, y) for x, y in zip(a, first)) and _same_value(v, has[0][1]) for k, v in has)
+    whole = alike and not mine & {k for k, _ in has} and not by_the_game & places and all(k in there or writable(k) for k in keys)
+    # (what can't move at all isn't left out: there's nothing it could give. Nor is Unreal's second place by itself: it only goes with its group)
+    return whole, not whole and any(k in keys and k not in mine and (d := ways(k, v)[0]) is not None and not _same_value(d, v) for k, v in has)
+
+
+def _rest_of(files: list, places: set) -> str:
+    """The fingerprint of all that Optimize writes but those places: whether anything else changed while a step was looked at."""
+    return hashlib.sha256(json.dumps(sorted([_gkey(f), str(f.get("value"))] for f in files if "value" in f and _gkey(f) not in places)).encode()).hexdigest()[:16]
 
 
 def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal: str | None = None, said: dict | None = None, played: dict | None = None) -> dict | None:
@@ -10034,20 +10065,31 @@ class Plugin:
         pr = (prof.get("presets") or {}).get(goal) or {}
         written = {f["key"]: f.get("value") for f in pr.get("files") or []}
         mine = set(_load_overrides(appid).get(goal) or {})  # the player's own choices are never moved
-        rows = []
+        files, by_the_game = pr.get("files") or [], set((_get_last(appid) or {}).get("game_sets") or [])
+        gfx_now, again = await asyncio.to_thread(_gfx_now, appid, goal), ((await asyncio.to_thread(_load_profile, appid) or {}).get("presets") or {}).get(goal) or {}
+        prints = [((rec.get(c) or {}).get("gfx") or {}).get("print") for c in ("ctx0", "ctx1")]
+        # the file is what Optimize writes, and the session was played with just that: else nobody can tell, this time, what it says of a step
+        told = gfx_now["state"] == "confirmed" and bool(gfx_now.get("at_goal")) and prints[0] == gfx_now["print"] and prints[1] in (None, gfx_now["print"]) \
+            and {f["key"]: f.get("value") for f in again.get("files") or []} == written
+        in_file = await asyncio.to_thread(_read_values, appid, prof["capture"]) if prof.get("capture") else {}
+        rows, apart = [], False  # apart: some that go together were left out of a step, and could still go down
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
-            if r["key"] in mine or pr.get("captured_at"):
+            if pr.get("captured_at"):
                 continue
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
                 continue  # Optimize couldn't write it
-            base = written.get(r["key"], r["optimal"])
+            base = written.get(r["key"], in_file.get(r["key"]) if r.get("also") else r["optimal"])  # (some that go together: from what they have, that's what they'd go back to)
             down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
             if down is None or up is None:
                 continue  # can't move along its scale: not a candidate
             if any(_generates({"key": r["key"], "value": v, "format": (prof.get("capture") or {}).get("format")}, prof.get("menus")) for v in (down, up)):
                 continue  # a step of it would bring frame generation
-            rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [],
+            whole, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
+            apart |= left
+            if r["key"] in mine:
+                continue
+            rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [], "apart": not whole,
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
@@ -10060,7 +10102,7 @@ class Plugin:
         # telemetry, effective limit known and unchanged) may vote for one (plan U2)
         power_ev = bool(((rec.get("ev") or {}).get("power") or {}).get("ok"))
         sig = evidence.same_config(rec)
-        ctx = {"limit": rec.get("limit"), "min_w": lo, "max_w": hi, "step_w": _tdp_step(), "rows": rows,
+        ctx = {"limit": rec.get("limit"), "min_w": lo, "max_w": hi, "step_w": _tdp_step(), "rows": rows, "apart": apart,
                "fps_lower": lower, "priority": goal}
 
         def step(gt):
@@ -10087,6 +10129,19 @@ class Plugin:
                 gt.pop("check")  # no session here can finish it any more
                 _tell(said, dropped="target")
                 ck = None
+            if ck:
+                keys = [ck["key"], *(ck.get("also") or [])]
+                places = _step_places(keys, files)
+                if "rest" in ck and not told:
+                    return None  # it can't be told this time: it isn't counted, and it's looked at with another
+                there = {f["key"]: f.get("value") for f in files if _gkey(f) in places}
+                g = gt.get("gfx") or {}
+                alone = "rest" in ck and not mine & {*keys, *there} and not (len({*keys, *there}) > 1 and by_the_game & places) and all(k in there and _same_value(there[k], g.get(k)) for k in keys) \
+                    and all(_same_value(v, g.get(ck["key"])) for v in there.values()) and ck["rest"] == _rest_of(files, places)
+                if not alone and ("rest" in ck or len({*keys, *there}) > 1):  # (one kept by an earlier version doesn't say it: of only one setting, it's looked at as then)
+                    gt.pop("check")  # what's compared isn't the step alone: it neither helped nor didn't
+                    _tell(said, dropped="changed")
+                    ck = None
             if ck:  # the first graphics step down is being checked: nothing else until it is
                 return _check_session(gt, ck, rec, lower, goal, said, written)
             if not kind:
@@ -10182,7 +10237,8 @@ class Plugin:
                     gt["check"] = {"key": r["key"], "also": r["also"], "before": r["optimal"], "steps": d["steps"],
                                    "base": round(sum(asked) / 2, 1), "target": rec.get("target"),
                                    "limit": rec.get("limit"), "label": r["label"], "from": r["optimal_text"],
-                                   "to": optimal.text(scales.get(r["key"]), v), "after": []}
+                                   "to": optimal.text(scales.get(r["key"]), v), "after": [],
+                                   "rest": _rest_of(files, _step_places([r["key"], *r["also"]], files))}
                     _tell(said, check={"event": "started", **{k: gt["check"][k] for k in ("key", "also", "before", "base", "after")}, "used": []})
                 return {**d, "label": r["label"], "from": r["optimal_text"],
                         "to": optimal.text(scales.get(r["key"]), v)}
