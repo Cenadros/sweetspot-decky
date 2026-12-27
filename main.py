@@ -857,7 +857,12 @@ def _unknown_owner(appid: int, was: dict | None = None) -> bool:
         return True
     who, was = _who(appid), _owner(appid) if was is None else was
     if who is None:
-        return bool(was.get("real") or was.get("conflict"))
+        if was.get("real") or was.get("conflict"):
+            return True
+        try:
+            return bool(_owner(appid, sure=True).get("real"))
+        except OSError:  # (somebody's or nobody's: it can't be told)
+            return True
     # its program isn't there: known only if its data is already tied to that very file (a card taken out)
     return bool(who.get("conflict")) or (not os.path.exists(who["real"]) and was.get("real") != who["real"]
                                          and was.get("program") in (None, who["program"]))
@@ -11046,8 +11051,11 @@ class Plugin:
         if ses and ses.get("m0") and time.monotonic() - ses["m0"] >= SHORT_S:
             # (only what led to the same folder as it was opened and as it's closed: a link turned meanwhile says nothing of where it was played, nor
             # does a game that was already open when the plugin loaded)
-            now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
-            await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
+            try:
+                now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
+                await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
+            except Exception as e:  # noqa: BLE001  (a disk that can't be read now: the session is filed all the same)
+                decky.logger.error(f"Where {appid} was played: {e}")
         if getattr(self, "_power_dirty", 0):
             self._save_power_log()
         try:

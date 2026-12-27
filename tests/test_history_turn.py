@@ -617,6 +617,22 @@ def what_a_close_is_told_is_of_its_own():
             p._file_waiting = cross
             go(a, STEADY, p=p)
             eq([told, lost, len(sids(a)), sids(b), sids(c), p._unfiled], [[True, False], [], 1, [], ["c1"], []], before)
+        a, c = game(), game()  # (the other one leaves none waiting, and what it was told of this one is that it's another game's)
+        p = waits(B.plugin(), (c, "c1"))
+        closes, late = p._close_session, m._file_late
+
+        def then_the_other(x):
+            rec = closes(x)
+            m._file_late = lambda y, *z: y != a and late(y, *z)
+            try:
+                p._file_waiting()
+            finally:
+                m._file_late = late
+            return rec
+        p._close_session = then_the_other
+        go(a, STEADY, p=p)
+        eq([lost, sids(a), sids(c), p._unfiled], [[a], [], ["c1"], []], "said before it asked")
+        lost.clear()
         t = two_games()
         p = waits(B.plugin(), (t.a, "early"))
         late, once = m._file_late, []
@@ -1064,6 +1080,47 @@ def searched_again_with_its_copies_unreadable():
         eq(m._install_note(t.a), {})
     finally:
         m._unconfirmed = real
+
+
+@test
+def closed_with_the_games_folders_unreadable():
+    """Where it was played can't be looked at as it's closed (in Python 3.11 even Path.exists says so): the session is filed all the same, and the close is ended"""
+    for what in ("_root_leads", "_search_scope"):
+        a, real, n = game(), getattr(m, what), []
+
+        def unread(*x, **k):
+            if not n:  # noqa: B023
+                n.append(1)  # noqa: B023
+                raise OSError(5, "Input/output error")
+            return real(*x, **k)  # noqa: B023
+        p = B.plugin()
+        opened = p._on_start
+
+        async def then(x):
+            out = await opened(x)  # noqa: B023
+            setattr(m, what, unread)  # noqa: B023
+            return out
+        p._on_start = then
+        try:
+            go(a, STEADY, p=p)
+        finally:
+            setattr(m, what, real)
+        eq([n, len(sids(a)), sids(a) == proved(a), a in p._sessions], [[1], 1, True, False], what)
+
+
+@test
+def gone_from_steam_with_its_copies_unreadable():
+    """The shortcut isn't there any more, and whose its data are can't be told: it isn't taken for one that never was anybody's. CONTROL: with nothing kept of it, it's nobody's"""
+    t, _ = its_note_lost("A", "A")
+    real, m._who = m._who, lambda *x: None
+    try:
+        eq([m._unknown_owner(t.a), bool(m._not_its_turn(t.a))], [True, True])
+        for how in ("all", "loud"):
+            with copies_failing(t.a, how):
+                eq([m._unknown_owner(t.a), bool(m._not_its_turn(t.a))], [True, True], how)
+        eq(m._unknown_owner(t.a + 7), False)
+    finally:
+        m._who = real
 
 
 # ---------------------------------------------------------------- what may go wrong
