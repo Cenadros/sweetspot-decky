@@ -196,7 +196,7 @@ def one_left_out_before_its_looked_at():
                 finally:
                     m._tune_entry, m._generates, observed.left_apart = entry, brings, told
                 x = w.said[-1]
-                eq([last(w)["today"] == x["real"], w.wrote, w.failed], [rule, [], []], (name, key, theirs, rule, last(w)["today"], x["real"]))
+                eq([last(w)["today"] == x["real"], last(w).get("no_today"), w.wrote, w.failed], [rule, None, [], []], (name, key, theirs, rule, last(w)["today"], x["real"]))
                 seen.append((x["real"] or {}).get("kind"))
     assert {None, "power", "gfx"} == set(seen), seen
 

@@ -26,7 +26,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 - A step up noted before this goes back as it did.
 - A check an earlier version left under way: of some that go together, it's let go, for it doesn't say what each one had; of only one, it's looked at as then. What that version already made even stays even: what each one had isn't known any more.
 - **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([APPLIED](APPLIED.md) looks at the first).
-- `watching.py`, not connected, goes by the same rule (`together`, and `observed.left_apart` for what's left out before that), Unreal's second place included. What it isn't told, and so may say otherwise: a setting that was learned and Optimize doesn't write; in which of two files the game sets a key; and which priority a second place is written for.
+- `watching.py`, not connected, goes by the same rule (`together`, and `observed.left_apart` for what's left out before that), Unreal's second place included. It goes by what the file has, and the plugin by what Optimize writes: where the game writes one itself, or Optimize doesn't write one that's by itself, they may differ. What it isn't told, and so may say otherwise too: a setting that was learned and Optimize doesn't write; in which of two files the game sets a key; and which priority a second place is written for.
 - `proposals.py`, not connected either, still takes from today's learning a step of some that go together as one, or of the half that isn't the player's, whatever each one has. To be mended before it's connected.
 
 ## Alternatives, not taken: they change the policy on power
