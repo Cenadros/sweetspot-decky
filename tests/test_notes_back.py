@@ -19,8 +19,9 @@ from advisor import noted, support  # noqa: E402
 TESTS = []
 HELD = (0.95, 97, 10.0)
 
-# What the earlier versions did, as it was written in them (without what's said of it). They're kept here since a copy of the repository may not have its history.
-# main.py at d4f0d8a, the last before what's learned was filtered on its way out: never released. Its _withdraw_spend is the same as today's, letter by letter
+# How the earlier versions read and write an entry, as it was written in them (without what's said of it). All the rest they go by here is today's: what's looked at before voting or taking an offer back, too, that they did with fewer
+# questions. They're kept here since a copy of the repository may not have its history.
+# main.py at d4f0d8a, the last before what's learned was filtered on its way out: never released. Its _withdraw_spend is the same as today's, letter by letter. The ones before it had others, and aren't tried
 BEFORE = r'''
 def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None):
     with _TUNE_LOCK:
@@ -69,6 +70,19 @@ def _tune_get(appid: int, goal: str, fps=None, ctx: list | None = None, raw: boo
 '''
 # main.py at v0.1.6, released
 RELEASED = r'''
+def _load_tune() -> dict:
+    try:
+        d = json.loads(TUNE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    for game in d.values():  # before Dec 17 learning was kept per goal: the goal at its old FPS stop
+        for k in [k for k in game if "@" not in k]:
+            g = optimal.GOAL_OF_PRESET.get(k, k)
+            game.setdefault(f"{g}@{_fps_stop(_goal_fps(g))}", game[k])
+            del game[k]
+    return d
+
+
 def _update_tune(appid: int, goal: str, fn, fps=None):
     with _TUNE_LOCK:
         d = _load_tune()
@@ -287,8 +301,10 @@ def an_offer_taken_back_by_the_one_before():
         with v():
             go(a, FAR, FAR, "optimize", HELD, HELD, "optimize", SPARE, SPARE, "optimize", SPARE, SPARE)
         eq([entries(a)[HERE]["watts"], known(a, v)["checked"], known(a, v)["watts"], "unspent" in entries(a)[HERE]], [11, True, True, True])
+        before = known(a, v)
         with Earlier(a):
             go(a, SHORT)
+        assert "True" not in str({k: x for k, x in known(a, v).items() if "True" not in str(before.get(k))}), "nothing's known that wasn't"
         eq([entries(a)[HERE]["watts"], "unspent" in entries(a)[HERE], {k: known(a, v)[k] for k in left}], [13, False, left], v.__name__)
         out.append(says(a))
     eq(out[0], out[1])
@@ -312,7 +328,7 @@ def an_offer_made_by_the_one_before():
 @test
 def a_vote_isnt_counted_as_anothers():
     """A vote that's gone, and another just like it by the earlier build (its offer taken back, or the game updated and put back): the note left there is of the first one's session, and says it's of that vote. It's the history that tells, for the
-    sessions in between are there and nobody noted them: what's decided with it isn't signed. With the history without them, it would be. With the notes apart, neither"""
+    sessions in between are there and nobody noted them: what's decided with it isn't signed. Cut as it's cut, the oldest first, it isn't either: the one that's noted goes before them. With theirs never written, and the first one's there, it would be. With the notes apart, never"""
     def withdrawn(a):
         go(a, SPARE, SHORT, SPARE)
 
@@ -323,7 +339,7 @@ def a_vote_isnt_counted_as_anothers():
         go(a, SPARE)
     for name, meanwhile in (("withdrawn", withdrawn), ("build 1, 2, 1", updated_and_back)):
         for v in (Notes, Apart):
-            for whole in (True, False):
+            for history in ("whole", "cut", "without theirs"):
                 a = game()
                 with v():
                     go(a, SPARE)
@@ -334,14 +350,14 @@ def a_vote_isnt_counted_as_anothers():
                 eq([len(e["votes"]), e.get("watts"), e["build"]], [1, None, "1"], name)
                 stale = [n["sid"] for n in v.of(a).get("support", {}).get("votes", []) if support._stands(n, who(a, HERE), "vote", e["votes"][0])]
                 eq(stale, [sid] if v is Notes else [], (name, "the first one's, over a vote that isn't its own"))
-                if not whole:
+                if history != "whole":
                     d = json.loads(m.SESSIONS.read_text())
-                    d[str(a)] = d[str(a)][:1]
+                    d[str(a)] = d[str(a)][1:] if history == "cut" else d[str(a)][:1]
                     m.SESSIONS.write_text(json.dumps(d))
                 with v() as o:
                     go(a, SPARE)
-                believed = v is Notes and not whole
-                eq([entries(a)[HERE]["watts"], known(a, v)["watts"], judged(o)[-1][0]], [13, believed, believed], (name, v.__name__, whole))
+                believed = v is Notes and history == "without theirs"
+                eq([entries(a)[HERE]["watts"], known(a, v)["watts"], judged(o)[-1][0]], [13, believed, believed], (name, v.__name__, history))
 
 
 @test
@@ -408,7 +424,7 @@ def the_one_before_shows_them():
 
 @test
 def the_released_one_neither_reads_nor_touches_them():
-    """v0.1.6 knows an entry by its FPS stop alone, and one of these also says where: it doesn't find it, so it shows none, and as it learns it writes the whole file with it as it was. Back again, it's all known as before, and what it learned meanwhile isn't"""
+    """With the file whole. v0.1.6 knows an entry by its FPS stop alone, and one of these also says where: it doesn't find it, so it shows none, and as it learns it writes the whole file with it as it was. Back again, it's all known as before, and what it learned meanwhile isn't"""
     for v in (Notes, Apart):
         a = game()
         with v():
@@ -423,6 +439,42 @@ def the_released_one_neither_reads_nor_touches_them():
         with v():
             go(a, SHORT)
         eq([entries(a)[HERE]["watts"], known(a, v)["watts"], entries(a)[f"{GOAL}@60"]["watts"]], [13, True, 9], "it goes on from there")
+
+
+@test
+def the_released_ones_sessions_in_the_history():
+    """Its rows have no name nor say how it was played. In between, they're no vote of this entry: the next decision here is signed by its own. Enough of them push the noted one out of the history, and then it isn't: what was known stays"""
+    for many in (1, 29, 30):
+        a = game()
+        with Notes():
+            go(a, SPARE)
+        d = json.loads(m.SESSIONS.read_text())
+        row = {k: d[str(a)][0].get(k) for k in ("preset", "min", "fps", "low", "gpu", "w", "bat", "tool", "opt", "target", "limit", "build")}
+        d[str(a)] = [*d[str(a)], *({**row, "at": f"2026-01-01 {n // 60:02d}:{n % 60:02d}"} for n in range(many))][-30:]
+        m.SESSIONS.write_text(json.dumps(d))
+        with Notes() as o:
+            go(a, SPARE)
+        signed = many < 29
+        eq([entries(a)[HERE]["watts"], known(a, Notes)["watts"], judged(o)[-1]], [13, signed, (True, None) if signed else (False, "out_of_history")], many)
+
+
+@test
+def the_released_one_and_a_damaged_file():
+    """THE LIMIT, with notes or without. It takes a file it can't read for an empty one, and as it learns it writes its own entry over it: all that was learned goes, and no copy is left. Today's keeps the damaged one first"""
+    a = game()
+    with Notes():
+        go(a, SPARE, SPARE)
+    whole, there = m.TUNE_FILE.read_text(), dict(m.__dict__)
+    exec(RELEASED, there)  # noqa: S102
+    for writes, copies in ((there["_update_tune"], 0), (m._update_tune, 1)):
+        for f in m.TUNE_FILE.parent.glob("tune*.json.*"):
+            f.unlink()
+        had = set(m.TUNE_FILE.parent.iterdir())
+        m.TUNE_FILE.write_text(whole[:-3])
+        writes(a, GOAL, lambda g: g.update(watts=9))
+        left = [f for f in set(m.TUNE_FILE.parent.iterdir()) - had if f.read_text() == whole[:-3]]
+        eq([HERE in entries(a) and entries(a)[HERE]["watts"] == 13, len(left)], [False, copies])
+    m.TUNE_FILE.write_text("{}")
 
 
 # ---------------------------------------------------------------- the protection, by itself
@@ -488,8 +540,50 @@ def what_it_goes_by_is_when_it_was_written_too():
         go(a, "optimize", STEADY)
     now = entries(a)[HERE]
     eq([{k: v for k, v in now.items() if k != "at"} == {k: v for k, v in e.items() if k != "at"}, now["at"] > e["at"], Apart.of(a)], [True, True, {}])
-    retune(a, lambda g: g[HERE].update(at=e["at"]))
-    eq(known(a, Apart)["watts"], True, "the very same second: it can't be told")
+
+
+@test
+def the_very_same_entry_put_back_cant_be_told_from_one_nobody_touched():
+    """THE LIMIT of going by what the entry says, all of it, when it was written included. An earlier build goes on with it, and then the whole entry is put back just as it was (a copy of the file, say), with nobody that notes writing in between: it
+    has the same print as one nobody touched, so it has its notes, and what's decided next is signed the same. Nor does its having been read in between. With the one that notes having written, they're no longer kept, and nothing's known"""
+    seen = {}
+    for way in ("untouched", "put back", "put back, and read in between", "put back, and noted in between"):
+        a = game()
+        with Apart():
+            go(a, SPARE, SPARE)
+        e, file, n = saved(entries(a)[HERE]), m.TUNE_FILE.read_bytes(), saved(Apart.of(a))
+        assert n["origin"]["watts"]
+        if way != "untouched":
+            with Earlier(a):
+                go(a, "optimize", SHORT, SHORT)
+            eq([entries(a)[HERE]["watts"], Apart.of(a)], [15, {}], "as it's left by the other, it has none")
+            if "read" in way:
+                with Apart():
+                    assert m._tune_get(a, GOAL)["watts"] == 15 and not Apart.of(a)
+            if "noted" in way:
+                with Apart():
+                    go(a, "optimize", STEADY)
+            m.TUNE_FILE.write_bytes(file)
+        kept = Apart.of(a) == n
+        eq([entries(a)[HERE], kept], [e, "noted" not in way], way)
+        with Apart() as o:
+            go(a, "optimize", SHORT, SHORT)
+        seen[way] = [kept, entries(a)[HERE]["watts"], known(a, Apart)["watts"], judged(o)]
+    eq([seen["put back"], seen["put back, and read in between"]], [seen["untouched"]] * 2, "nothing tells them apart")
+    eq([seen["untouched"], seen["put back, and noted in between"]], [[True, 15, True, [(True, None)]], [False, 15, False, [(False, "taken")]]])
+
+
+@test
+def a_session_that_leaves_the_entry_as_it_was():
+    """THE LIMIT, and with no need of putting anything back: with eight votes alike and one more, the earlier build has nothing to write. The last vote is its session's, and the eight notes, in the entry or apart, go on being the ones of before"""
+    for v in (Notes, Apart):
+        a = game()
+        with v():
+            go(a, *[STEADY] * 8)
+        file, sids = m.TUNE_FILE.read_bytes(), [r["id"]["sid"] for r in B.rows(a)]
+        with Earlier(a):
+            go(a, STEADY)
+        eq([m.TUNE_FILE.read_bytes() == file, len(B.rows(a)), [n["sid"] for n in v.of(a)["support"]["votes"]]], [True, 9, sids], v.__name__)
 
 
 def main():
