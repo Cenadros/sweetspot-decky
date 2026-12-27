@@ -11,6 +11,7 @@ import contextvars
 import copy
 import hashlib
 import inspect
+import io
 import errno
 import json
 import os
@@ -4250,11 +4251,32 @@ def _aside(path: Path, why) -> None:
     decky.logger.error(f"{path.name} can't be read ({why}): kept in {to.name}")
 
 
-def _to_change(path: Path) -> dict:
-    """A file of data kept by app id, read to be written again: a damaged one is set aside first. Raises OSError when it can't be
-    read now: nothing is written over it."""
+def _keep_copy(to: Path, raw: bytes) -> None:
+    """A copy of what a file had, byte by byte and on the disk before that one's written over. If it can't be whole there's none, nor its temporary file."""
+    tmp = to.with_name(to.name + ".tmp")
     try:
-        d = json.loads(path.read_text())
+        with open(tmp, "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, to)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _to_change(path: Path, found: dict | None = None) -> dict:
+    """A file of data kept by app id, read to be written again: a damaged one is set aside first. Raises OSError when it can't be
+    read now: nothing is written over it. found: for whoever may end up writing nothing. The file's left where it is, damaged or not, and it's told what it had ("raw", from this same read) and, if it's damaged,
+    why ("why"): keeping it before it's written over is up to them."""
+    try:
+        if found is None:
+            text = path.read_text()
+        else:
+            found["raw"] = path.read_bytes()
+            text = io.TextIOWrapper(io.BytesIO(found["raw"])).read()  # (as read_text has it)
+        d = json.loads(text)
         if isinstance(d, dict):
             return d
         why = "not a list of games"
@@ -4262,7 +4284,10 @@ def _to_change(path: Path) -> dict:
         return {}
     except ValueError as e:
         why = e
-    _aside(path, why)
+    if found is None:
+        _aside(path, why)
+    else:
+        found["why"] = why
     return {}
 
 
@@ -4338,7 +4363,7 @@ def _update_tune(appid: int, goal: str, fn, fps=None, ctx: list | None = None, o
     The turn first, and then _INSTALLS_LOCK, as _change_hands takes them: from that look to the write it can't change hands, nor does another process write what this one hasn't read.
     note: for whoever keeps whose each thing in the entry is (docs/design/b06/NOTES.md); nobody in the plugin gives it, and then nothing of that is looked at nor noted. note(the notes it had, what it said, what fn was given (or, if it changed nothing, what it said),
     what it says now, what fn answered) → the notes it has now, a dict: anything else, one that can't be kept as JSON, or if it fails, is an error that only says of what kind, and nothing's written. They're copies. It's asked once fn is done and before anything's written, in the same turn:
-    the entry and its notes are written together, or neither is. If fn answers False and leaves the entry as it was, it isn't asked: it was of something else, and it leaves no trace. Nor is it if fn changes nothing and there's no entry of its own there to go by (none, only an estimate, one that isn't understood or another console's). It takes no lock itself, nor asks what takes one
+    the entry and its notes are written together, or neither is, and until then the file's the one there was, a damaged one too: it's kept under another name right before it's written over. If fn answers False and leaves the entry as it was, it isn't asked: it was of something else, and it leaves no trace. Nor is it if fn changes nothing and there's no entry of its own there to go by (none, only an estimate, one that isn't understood or another console's). It takes no lock itself, nor asks what takes one
     (_standing does): whatever it needs has to be at hand before."""
     try:
         with _tune_turn():
@@ -4368,7 +4393,8 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             decky.logger.info(f"Learning {appid}: it's another game's by now, or that isn't known: left as it is")
             return None
         try:
-            was = _to_change(TUNE_FILE)  # (read once: a second look that failed would be an empty one, and it'd be written over the rest)
+            found = {}  # (with a note, that may fail or not be written, a damaged file isn't touched until there's something to write)
+            was = _to_change(TUNE_FILE) if note is None else _to_change(TUNE_FILE, found)  # (read once: a second look that failed would be an empty one, and it'd be written over the rest)
         except OSError as e:
             decky.logger.error(f"Learning {appid}: {e}")
             return None
@@ -4410,9 +4436,13 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
         gt["at"] = int(time.time())
         mine = gt if note is None else noted.together(gt, noting(notes, says, est, gt, out))  # (before anything's written, the copy too)
         to = None
-        if str(appid) in unknown or not _understood(game.get(key, {})):  # it's to be written over: the file as it was is kept first
+        if "why" in found:
             to = _aside_name(TUNE_FILE)
-            _write_atomic(to, whole)
+            _keep_copy(to, found["raw"])
+            decky.logger.error(f"{TUNE_FILE.name} can't be read ({found['why']}): kept in {to.name}")
+        elif str(appid) in unknown or not _understood(game.get(key, {})):  # it's to be written over: the file as it was is kept first
+            to = _aside_name(TUNE_FILE)
+            _write_atomic(to, whole) if note is None else _keep_copy(to, found["raw"])
             decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
         game[key] = mine
         try:

@@ -399,10 +399,10 @@ def changes(**what):
 
 
 def unread(a):
-    def no(path, real=m._to_change):
+    def no(path, *x, real=m._to_change):
         if path == m.TUNE_FILE:
             raise OSError(5, "made up")
-        return real(path)
+        return real(path, *x)
     m._to_change = no
 
 
@@ -605,6 +605,125 @@ def over_one_that_isnt_understood():
     m._update_tune(a, GOAL, lambda g: g.update(floor=9), 60, None, note=note)
     (kept,) = copies() - had
     eq([given, json.loads((m.TUNE_FILE.parent / kept).read_text()), noted.apart(entries(a)[HERE])[1]], [[[{}, {}]] * (len(bad) + 1), json.loads(whole), {}])
+
+
+DAMAGED = {"cut short": b"{", "a list": b"[]", "empty": b"", "none": b"null", "not text": b'{"7": "\xff\xfe"}', "its line ends": b'{"7000001":\r\n {"x": 1}'}
+
+
+def folder() -> dict:
+    """All there is next to tune.json, byte by byte, and which file each is"""
+    return {x.name: (x.read_bytes(), x.stat().st_ino) for x in m.TUNE_FILE.parent.iterdir() if x.is_file() and x.name.startswith(m.TUNE_FILE.name)}
+
+
+def reads_once(f) -> tuple:
+    """→ (what f gives, or the error it raises; how many times tune.json was read to be written again: what only looks at it, _load_tune, is another thing)"""
+    keep, seen = (Path.read_text, Path.read_bytes), []
+
+    def counted(real):
+        def read(path, *x, **k):
+            if path == m.TUNE_FILE and sys._getframe(1).f_code.co_name == "_to_change":
+                assert m._TUNE_LOCK.locked(), "under the lock"
+                seen.append(1)
+            return real(path, *x, **k)
+        return read
+    Path.read_text, Path.read_bytes = map(counted, keep)
+    try:
+        out = f()
+    except Exception as e:  # noqa: BLE001
+        out = e
+    finally:
+        Path.read_text, Path.read_bytes = keep
+    return out, len(seen)
+
+
+@test
+def a_file_damaged_whole_is_left_as_it_is():
+    """With a `note`, the whole file damaged: if the notes fail, aren't any or can't be kept, or nothing's learned, or it's another game's, the very same file is there, and no copy. It's read once"""
+    a, asked = game(), []
+
+    def fails(*_):
+        asked.append(1)
+        raise KeyError("made up")
+
+    def change(g):
+        g.update(watts=16)
+    ways = {"it fails": (change, fails, {}, "KeyError"), "no notes": (change, lambda *_: None, {}, "it isn't a dict"), "can't be kept": (change, lambda *_: {"origin": object()}, {}, "TypeError"),
+            "of something else": (lambda g: False, fails, {}, False), "nothing learned": (lambda g: None, fails, {}, None), "another game's": (change, fails, {"owner": "another"}, None)}
+    for name, raw in DAMAGED.items():
+        m.TUNE_FILE.write_bytes(raw)
+        had = folder()
+        for way, (fn, note, k, want) in ways.items():
+            asked.clear()
+            out, n = reads_once(lambda: m._update_tune(a, GOAL, fn, 60, None, **{"owner": m._standing(a), **k}, note=note))  # noqa: B023
+            eq([str(out) if isinstance(out, ValueError) else out, len(asked), n],
+               [f"whose each thing is couldn't be worked out: {want}" if isinstance(want, str) else want, int(way == "it fails"), int(way != "another game's")], (name, way))
+            eq([folder() == had, m._TUNE_LOCK.locked()], [True, False], (name, way))
+
+
+@test
+def a_file_damaged_whole_is_kept_as_its_written_over():
+    """With a `note` and something to write: there's one copy, byte by byte, before tune.json is another, and then the entry with its notes. If the copy can't be whole, or what comes after it fails, the very same file is there and no copy
+    nor part of one. So with an entry that isn't understood in a file that's fine"""
+    a, new = game(), {"support": {"votes": [None]}}
+    odd = json.dumps({str(a): {HERE: {"votes": 1}}, "7000001": ["unexpected"]}, indent=3).encode()
+
+    def learn():
+        return m._update_tune(a, GOAL, lambda g: g.update(watts=16) or True, 60, None, owner=m._standing(a), note=lambda *_: new)
+    for name, raw in {**DAMAGED, "only its entry": odd}.items():
+        m.TUNE_FILE.write_bytes(raw)
+        had, replace, sync = folder(), os.replace, os.fsync
+        order = []
+
+        def full(*_):
+            raise OSError(28, "No space left on device")
+
+        def fails(at):
+            def no(x, to, *y, **k):
+                if at(Path(to)):
+                    full()
+                return replace(x, to, *y, **k)
+            return no
+        for where, what, f in ((os, "fsync", full), (os, "replace", fails(lambda p: ".damaged-" in p.name)), (os, "replace", fails(lambda p: p == m.TUNE_FILE))):
+            setattr(os, what, f)
+            try:
+                out, _n = reads_once(learn)
+            finally:
+                os.replace, os.fsync = replace, sync
+            assert isinstance(out, OSError), (name, what, out)
+            left = folder()
+            left.pop(m.TUNE_FILE.name + ".tmp", None)  # (_write_atomic's own, that the next write goes over)
+            eq([left == had, m._TUNE_LOCK.locked()], [True, False], (name, what))
+        m.TUNE_FILE.with_name(m.TUNE_FILE.name + ".tmp").unlink(missing_ok=True)
+
+        def seen(x, to, *y, **k):
+            if str(to).startswith(str(m.TUNE_FILE)):
+                order.append((".damaged-" in str(to), m.TUNE_FILE.read_bytes() == raw))
+            return replace(x, to, *y, **k)
+        os.replace = seen
+        try:
+            out = learn()
+        finally:
+            os.replace = replace
+        eq([out, order], [True, [(True, True), (False, True)]], name)
+        (kept,) = set(folder()) - set(had)
+        eq([(m.TUNE_FILE.parent / kept).read_bytes(), entries(a)[HERE]["watts"], noted.apart(entries(a)[HERE])[1]], [raw, 16, new], name)
+        now = folder()
+        eq([learn(), folder() == now], [True, True], "and no more copies: the same again isn't written")
+
+
+@test
+def with_no_note_a_damaged_one_is_set_aside_as_ever():
+    """As it's read, by its own name changed: also if nothing's learned"""
+    a = game()
+    for name, raw in DAMAGED.items():
+        for learns in (False, True):
+            m.TUNE_FILE.write_bytes(raw)
+            had, ino = folder(), m.TUNE_FILE.stat().st_ino
+            _out, n = reads_once(lambda: m._update_tune(a, GOAL, lambda g: g.update(watts=16) if learns else None, 60, None, owner=m._standing(a)))  # noqa: B023
+            now = folder()
+            (kept,) = set(now) - set(had)
+            eq([n, now[kept]], [1, (raw, ino)], name)
+            eq(entries(a)[HERE]["watts"] if m.TUNE_FILE.exists() else None, 16 if learns else None, name)
 
 
 def main():
