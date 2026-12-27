@@ -7917,6 +7917,7 @@ class Plugin:
             try:
                 return (_get_last(appid) or {}) if _whose_record(appid) == whose else {}
             except NotKnown:
+                self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))  # (it's looked at again)
                 return {}
 
         def another() -> bool:  # one queued since: it's still to be written, and this one has nothing to say about it
@@ -7928,11 +7929,13 @@ class Plugin:
             return bool(x.get("gfx_pending")) and _queue_id(x) == qid
 
         def ended() -> bool:
-            """This request is over. → False: it can't be, for it's another game's turn or whose it is can't be told: it goes on queued with its own, and nothing's said of it"""
+            """This request is over. → False: it can't be, for it's another game's turn, whose it is can't be told, or another process has the records: it goes on queued with its own, and nothing's said of it"""
             try:
                 _queue_end(appid, qid, whose)
                 return _whose_record(appid) == whose
-            except NotKnown as e:
+            except OSError as e:
+                if e.errno != errno.EBUSY and not isinstance(e, NotKnown):
+                    raise
                 self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))
                 decky.logger.error(f"What's queued for {appid} goes on waiting: {e}")
                 return False
@@ -7974,9 +7977,14 @@ class Plugin:
 
             def unsaid(code: str):
                 """Nothing failed after all: what it left noted goes, never what somebody else has since."""
-                with contextlib.suppress(OSError, _ChangedHands), _record_turn(appid, whose):
-                    if _op_get(appid).get("graphics") == code:
-                        _op_set(appid, "graphics", told)
+                try:
+                    with _record_turn(appid, whose):
+                        if _op_get(appid).get("graphics") == code:
+                            _op_set(appid, "graphics", told)
+                except _ChangedHands:
+                    pass
+                except OSError as e:
+                    decky.logger.error(f"What was noted of {appid} as not done stays noted: {e}")
             for again in (True, False):
                 token, queued = _MEANT_FOR.set(owner), _QUEUED.set(qid)
                 try:
@@ -8013,7 +8021,7 @@ class Plugin:
                         return  # it went away with the game it was queued for (_change_hands: it waits)
                 except NotKnown:
                     waits()
-                    return
+                    return another()
                 if _changed_since(appid):
                     waits()
                     unsaid(r["code"])

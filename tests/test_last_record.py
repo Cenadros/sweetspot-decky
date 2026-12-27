@@ -765,10 +765,10 @@ def but_its_look(a) -> dict:
 def both_games_queued_alike():
     """Two old queues, with no number of their own and the same priority: the first game's ends, is tried again or waits as the shortcut opens the second one, and that one's record stays as it was, with what's noted as failed of it. The first one's goes on queued with its game. With no change it's
     taken off, or marked as waiting, as ever; and if whose it is can't be read, it stays"""
-    ends_ = {"moved_on": {"code": "moved_on"}, "failed": {"ok": False, "code": "write_failed", "error": "x"}, "refused": {"ok": False, "code": "outside", "rolled_back": True}, "ok": {"ok": True}}
-    waits = {"context": {"code": "context_unknown"}, "unsettled": {"ok": False, "code": "unexpected", "unsettled": True}, "busy": {"ok": False, "code": "busy"}, "no copy": {"ok": False, "code": "backup_failed"}}
+    ends_ = {"moved_on": {"code": "moved_on"}, "failed": {"ok": False, "code": "write_failed", "error": "x"}, "refused": {"ok": False, "code": "outside", "rolled_back": True}, "no copy, twice": {"ok": False, "code": "backup_failed"}, "ok": {"ok": True}}
+    waits = {"context": {"code": "context_unknown"}, "unsettled": {"ok": False, "code": "unexpected", "unsettled": True}, "busy": {"ok": False, "code": "busy"}}
     for name, answer in {**ends_, **waits}.items():
-        for how in ("changes", "fails", "neither"):
+        for how in ("changes", "fails", "neither", *(["held"] if name in ("moved_on", "failed") else [])):
             for number in (None, "n"):  # (both the same: it goes by whose it is, and not by its number)
                 a, opens, _ = shortcut()
                 m._set_last(a, gfx_pending=GOAL, gfx_req=number, gfx_waits=True, marker="A")
@@ -777,7 +777,7 @@ def both_games_queued_alike():
                 m._op_set(a, "graphics", answer.get("code") or "x")
                 second = but_its_look(a), m._op_get(a)
                 opens(0), T.look(a)
-                told, tries, backs = [], [], []
+                told, tries, backs, wait = [], [], [], m.LAST_WAIT_LOOP
 
                 class P(m.Plugin):
                     async def _notice(self, appid, d):
@@ -789,11 +789,15 @@ def both_games_queued_alike():
                             await asyncio.to_thread(lambda: (opens(1), T.look(appid)))  # noqa: B023
                         elif len(tries) == 1 and how == "fails":  # noqa: B023
                             backs.append(cant(m.INSTALLS))  # noqa: B023
+                        elif how == "held":  # (another process has the records)  # noqa: B023
+                            m.LAST_WAIT_LOOP, x = 0.05, Holds().__enter__()
+                            backs.append(x.__exit__)  # noqa: B023
                         return dict(answer)  # noqa: B023
                 p = P()
                 try:
                     again = run(p._write_queued(a, GOAL))
                 finally:
+                    m.LAST_WAIT_LOOP = wait
                     for x in backs:
                         x()
                 at = (name, how, number)
@@ -807,7 +811,7 @@ def both_games_queued_alike():
                 eq([x["marker"], x.get("gfx_pending")], ["A", None if gone else GOAL], at)
                 if how == "neither" and name in waits:
                     eq([x["gfx_waits"], told], [True, []], at)
-                if how == "fails" and name != "ok":
+                if how in ("fails", "held") and name != "ok":
                     eq([a in p._queue_stuck, told], [True, []], at)
 
 
@@ -851,7 +855,10 @@ def nobody_forgets_whose():
 
     def look(node, name=""):
         for x in ast.iter_child_nodes(node):
-            if isinstance(x, ast.Call) and need.get(ast.unparse(x.func), 0) > len(x.args):
+            called, given = (ast.unparse(x.func), len(x.args)) if isinstance(x, ast.Call) else ("", 0)
+            if called == "_if_it_can":  # (app id, which, ...)
+                called, given = ast.unparse(x.args[1]), len(x.args) - 1
+            if need.get(called, 0) > given:
                 found.setdefault(name, []).append(x.lineno)
             look(x, x.name if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) else name)
     look(tree)
