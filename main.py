@@ -4435,6 +4435,7 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             gt.pop("estimated", None)
         gt["at"] = int(time.time())
         mine = gt if note is None else noted.together(gt, noting(notes, says, est, gt, out))  # (before anything's written, the copy too)
+        text = None if note is None else json.dumps({**unknown, **d, str(appid): {**game, key: mine}})  # (so is this: after the copy there's only the write)
         to = None
         if "why" in found:
             to = _aside_name(TUNE_FILE)
@@ -4446,7 +4447,7 @@ def _update_tune_in_turn(appid: int, goal: str, fn, fps, ctx: list | None, owner
             decky.logger.error(f"Learning {appid}: what {TUNE_FILE.name} had of it isn't understood: kept in {to.name}")
         game[key] = mine
         try:
-            _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}))
+            _write_atomic(TUNE_FILE, json.dumps({**unknown, **d}) if text is None else text)
         except OSError:
             if to:  # it wasn't written over: the same again isn't kept at each try
                 with contextlib.suppress(OSError):

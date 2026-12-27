@@ -694,6 +694,18 @@ def a_file_damaged_whole_is_kept_as_its_written_over():
             left.pop(m.TUNE_FILE.name + ".tmp", None)  # (_write_atomic's own, that the next write goes over)
             eq([left == had, m._TUNE_LOCK.locked()], [True, False], (name, what))
         m.TUNE_FILE.with_name(m.TUNE_FILE.name + ".tmp").unlink(missing_ok=True)
+        dumps = json.dumps
+
+        def no_text(x, *y, **k):  # (what's to be written can't be made, and it isn't the disk's doing)
+            if isinstance(x, dict) and isinstance(x.get(str(a)), dict) and x[str(a)].get(HERE, {}).get("watts") == 16:
+                raise MemoryError("made up")
+            return dumps(x, *y, **k)
+        json.dumps = no_text
+        try:
+            out, _n = reads_once(learn)
+        finally:
+            json.dumps = dumps
+        eq([type(out), folder() == had, m._TUNE_LOCK.locked()], [MemoryError, True, False], name)
 
         def seen(x, to, *y, **k):
             if str(to).startswith(str(m.TUNE_FILE)):
