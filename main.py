@@ -9320,10 +9320,14 @@ class Plugin:
         with _record_turn(appid, whose):
             return not _read_whole(_last_file(appid)).get("preset") and not self._notice_mark(appid, "close", at).get("close")
 
+    def _still_open(self, appid: int, ses: dict) -> bool:
+        """That very session, and it isn't being closed (it stays there till its close is over)"""
+        return getattr(self, "_sessions", {}).get(appid) is ses and not ses.get("closing")
+
     def _launch_mark(self, appid: int, ses: dict, whose: str, at: int) -> dict | None:
         """_notice_mark, of that very session. None: it's over by now, and nothing's noted"""
         with _record_turn(appid, whose):
-            return self._notice_mark(appid, "launch", at) if getattr(self, "_sessions", {}).get(appid) is ses else None
+            return self._notice_mark(appid, "launch", at) if self._still_open(appid, ses) else None
 
     def _notice_unmark(self, appid: int, what: str, at: int):
         """Only the mark that was put then, and nobody else's"""
@@ -9343,10 +9347,9 @@ class Plugin:
             await self._launch_tell(appid, opened)
 
     async def _launch_tell(self, appid: int, ses: dict | None):
-        """ses: the session it's of. It's told only if, right before, it's still that very one and the shortcut still opens the game it began with; if not, the mark this one put is taken off, so that whoever's opened next has its own notice."""
-        def on() -> bool:
-            return getattr(self, "_sessions", {}).get(appid) is ses
-        if ses is None or not on():
+        """ses: the session it's of. It's told only if, right before, it's still that very one and the shortcut still opens the game it began with; if not, the mark this one put is taken off, so that whoever's opened next has its own notice.
+        (It stays, and a later launch tells the game's state instead, if it can't be taken off then, or something fails in between.)"""
+        if ses is None or not self._still_open(appid, ses):
             return  # closed; or closed and opened again meanwhile, and that one has its own notice
         try:
             if ses.get("late"):  # already running when the plugin loaded: it was told at its launch
@@ -9379,7 +9382,7 @@ class Plugin:
                 code = (ev or {}).get("state", {}).get("code")
                 told = None if code is None else {"kind": "status", "preset": last.get("goal_key") or last.get("preset"), "state": code,
                                                   "ok": code in ("applied", "configured", "optimized")}
-            if not (await self._surely_still(appid, whose) and on()):  # (nothing's awaited from here till it's told)
+            if not (await self._surely_still(appid, whose) and self._still_open(appid, ses)):  # (nothing's awaited from here till it's told)
                 decky.logger.info(f"Launch notice {appid}: not told, for it's closed, or the shortcut may be another game by now")
                 if put:
                     await asyncio.to_thread(self._notice_unmark, appid, "launch", at)

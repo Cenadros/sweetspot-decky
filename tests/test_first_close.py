@@ -645,11 +645,11 @@ def getting_to_know_it_is_told_once():
 @test
 @no_tries()
 def a_launch_thats_over_by_the_time_its_told():
-    """As its moment's waited for, as it's to be marked, in its turn, once it's marked, as the game's state is worked out or as Steam's list is waited for, the game's closed, closed and opened again, or the shortcut opens another one (seen or not), or it can't be told which. Nothing's told of that session, its mark's taken off (one from before isn't, nor anybody else's), and whoever's opened next has its own notice. With no change, it's told as ever.
+    """As its moment's waited for, as it's to be marked, in its turn, once it's marked, as the game's state is worked out or as Steam's list is waited for, the game's closed, or it's being closed, closed and opened again, or the shortcut opens another one (seen or not), or it can't be told which. Nothing's told of that session, its mark's taken off (one from before isn't, nor anybody else's), and whoever's opened next has its own notice. With no change, it's told as ever.
     What happens, happens on the event loop, with the thread stopped there"""
     for kind in ("learning", "status", "status, marked before"):
         for at in ("waiting", "to be marked", "in the turn", "marked", "looking") + (("state",) if kind != "learning" else ()):
-            for how in ("closed", "opened again", "not seen", "seen", "no owner", "no list", "neither"):
+            for how in ("closed", "closing", "opened again", "not seen", "seen", "no owner", "no list", "neither"):
                 if at == "in the turn" and how in ("seen", "no owner"):
                     continue  # (its data can't change hands inside it, and whose it is has been read by then)
                 case = kind, at, how
@@ -673,6 +673,8 @@ def a_launch_thats_over_by_the_time_its_told():
                         if how == "opened again":  # noqa: B023
                             p._sessions[a] = new()  # noqa: B023
                             backs.append(asyncio.ensure_future(p._launch_notice(a)))  # noqa: B023
+                    elif how == "closing":  # noqa: B023
+                        p._sessions[a]["closing"] = True  # (as _look_at_close: it's there till the close is over)  # noqa: B023
                     elif how != "neither":  # noqa: B023
                         backs.append(becomes(a, opens, how))  # noqa: B023
 
@@ -736,14 +738,14 @@ def a_launch_thats_over_by_the_time_its_told():
                     usual = kind.split(",")[0]
                     eq([been, told], [[1], [[usual, True]] if how == "neither" else [[usual, False]] if how == "opened again" else []], case)
                     eq(marks(a), before if before or how not in ("neither", "opened again") else {"launch": marks(a).get("launch")}, case)
-                    if not before and at in ("waiting", "to be marked") and how in ("closed", "seen", "no owner"):
+                    if not before and at in ("waiting", "to be marked") and how in ("closed", "closing", "seen", "no owner"):
                         eq(written, [], (case, "nothing's written of one that's known to be over"))
-                    if how in ("closed", "not seen", "seen"):  # whoever's opened next
+                    if how in ("closed", "closing", "not seen", "seen"):  # whoever's opened next
                         T.look(a)
                         told.clear()
                         p._sessions[a], first[0] = new(), None
                         run(p._launch_notice(a))
-                        eq([x[0] for x in told], ["learning" if not before and (kind == "learning" or how != "closed") else "status"], (case, "the next one"))
+                        eq([x[0] for x in told], ["learning" if not before and (kind == "learning" or how not in ("closed", "closing")) else "status"], (case, "the next one"))
                         eq(set(marks(a)), {"launch"}, case)
                 finally:
                     m.LAUNCH_NOTICE_S, m._has_goals = was
