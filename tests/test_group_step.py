@@ -331,7 +331,7 @@ def one_at_a_value_nobody_knows():
 def the_other_ways_of_being_left_out():
     """One that Optimize can't write, one whose step would bring frame generation, and what was learned and isn't written: nothing's proposed while something of the group could go down, and more power is when nothing could"""
     entry, brings = m._tune_entry, m._generates
-    for name, key, other in (("not writable", S, R), ("not writable", R, S), ("frame generation", S, R), ("learned", S, R)):
+    for name, key, other in (("not writable", S, R), ("not writable", R, S), ("frame generation", S, R), ("frame generation", R, S), ("learned", S, R)):
         for lowest in (False, True):
             if name == "not writable":
                 a, now = only_one_written(key, "3")
@@ -451,6 +451,8 @@ def what_is_a_whole():
     eq([w(f(a="3", b="3"), mine="b"), w(f(a="3", b="3"), mine="a"), w(f(a="3", b="3"), mine="ab")], [(NONE, True), (NONE, True), (NONE, False)])
     eq(w(f(a="3", b="3"), game=["f::b"]), (NONE, True))
     eq([w(f(a="3"), now={"b": "3"}), w(f(a="3"), now={"b": "1"}), w(f(a="3")), w(f(a="3"), now={"b": "3"}, able=False)], [(ALL, False), (NONE, True), (NONE, True), (NONE, True)])
+    g = lambda a, b, *bring: m._as_a_whole({"key": "a", "also": ["b"]}, f(a=a, b=b), {"a": sc, "b": sc}, set(), set(), {}, bool, lambda k, v: (k, v) in bring)  # noqa: E731
+    eq([g("3", "3", ("b", "2")), g("3", "3", ("b", "1")), g("0", "3", ("b", "2")), g("2", "2", ("b", "3"))], [((-2, 1), True), ((-1, 1), False), (NONE, False), ((-2, -1), False)], "no step brings frame generation, by any of them, nor is that one something left to lower")
     eq(w([{"file": "f", "key": k, "value": v} for k, v in (("a", True), ("b", True))], {k: {"kind": "toggle"} for k in "ab"}), (ALL, False))
     eq(m._as_a_whole({"key": "a"}, f(a="3"), {"a": sc}, {"a"}, {"f::a"}, {}, bool), (ALL, False), "only one: it isn't of this")
 

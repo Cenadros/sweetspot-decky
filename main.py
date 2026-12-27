@@ -4798,9 +4798,9 @@ def _step_places(keys, files: list) -> set:
     return own | {c for c, group in _second_places(files).items() if _gkey(group) in own}
 
 
-def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: set, now: dict, writable) -> tuple:
+def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: set, now: dict, writable, generates=lambda k, v: False) -> tuple:
     """(the steps, of -2, -1 and 1, that move all of a row's settings alike from what each really has; whether some of it could still go down if one down doesn't). A row of only one takes any. More than one (they share a name in the menu, or Unreal keeps it twice) are only
-    if they all have the same now, and Optimize moves them all: else one step would move some more than others, or up, and nobody could say what they go back to. files: what Optimize writes. now: the game's file. mine: the player's own."""
+    if they all have the same now, and Optimize moves them all: else one step would move some more than others, or up, and nobody could say what they go back to. files: what Optimize writes. now: the game's file. mine: the player's own. generates: whether a value brings frame generation, that no step may."""
     keys = [row["key"], *(row.get("also") or [])]
     places = _step_places(keys, files)
     entries = [f for f in files if _gkey(f) in places]
@@ -4810,7 +4810,8 @@ def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: se
     has = [(f["key"], f.get("value")) for f in entries] + [(k, now.get(k)) for k in keys if k not in there]
 
     def ways(k, v):  # where a step takes it: one down, two down, one up (Unreal's second place goes by its group's scale)
-        return {n: optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-2, -1, 1)}
+        to = {n: optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-2, -1, 1)}
+        return {n: None if x is not None and not _same_value(x, v) and generates(k, x) else x for n, x in to.items()}
     first, to = has[0][1], [ways(k, v) for k, v in has]
     ours = not mine & {k for k, _ in has} and not by_the_game & places and all(k in there or writable(k) for k in keys) and all(v is not None and _same_value(v, first) for _, v in has)
     moves = tuple(n for n in (-2, -1, 1) if ours and all(x[n] is not None and _same_value(x[n], to[0][n]) for x in to))
@@ -10215,7 +10216,7 @@ class Plugin:
             if told and r["key"] not in mine and any(k in learned and k not in mine and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
                 apart |= not _same_value(down, base) or could(r)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
                 continue
-            moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
+            moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)), generates)
             apart |= left
             if r["key"] in mine:
                 continue
