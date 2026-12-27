@@ -83,9 +83,9 @@ def put(a, **k):
     m.TUNE_FILE.write_text(json.dumps(d))
 
 
-def two_and_one(values) -> int:
+def two_and_one(values, **k) -> int:
     """S and R go together, and T goes by itself"""
-    a = game(values)
+    a = game(values, **k)
     f = m.PROFILES_DIR / f"{a}.json"
     d = json.loads(f.read_text())
     for e in d["presets"][GOAL]["files"]:
@@ -279,6 +279,66 @@ def the_one_that_isnt_written_yet():
         g.write_text(re.sub(r"(ReflectionQuality\s*=\s*)\S+", rf"\g<1>{value}", g.read_text()))
         go(a, "optimize", SHORT, SHORT, "optimize")
         eq(wrote(a), ("2", "2") if moves else ("3", value), said(a))
+
+
+def only_one_written(key, value, a=None):
+    """A game whose goal writes just one of the two, and the other (key) is in the file at value, or isn't there (None)"""
+    a = a or pair()
+    f = m.PROFILES_DIR / f"{a}.json"
+    go(a, "optimize")
+    d = json.loads(f.read_text())
+    d["presets"]["calidad"] = json.loads(json.dumps(d["presets"][GOAL]))  # (the name they share is known by another priority's)
+    d["presets"][GOAL]["files"] = [e for e in d["presets"][GOAL]["files"] if e["key"] != key]
+    f.write_text(json.dumps(d))
+    g, name = B.file_of(a), key.rpartition("/")[2]
+    g.write_text(re.sub(rf"{name}\s*=\s*\S+\n?", "" if value is None else f"{name}={value}\n", g.read_text()))
+    return a, lambda: (re.search(rf"{name}\s*=\s*(\S+)", g.read_text()) or [None, None])[1]
+
+
+@test
+def one_at_a_value_nobody_knows():
+    """One of the two is at a value that isn't on its scale, or isn't in the file, whichever of them it is. The other could still go down, and so neither more power nor "it can't reach it" comes of leaving the group out. The unknown one isn't touched"""
+    for key, other in ((S, R), (R, S)):
+        for value in ("9", "custom", None):
+            a, now = only_one_written(key, value)
+            go(a, "optimize", SHORT, SHORT)
+            if value is None:  # (not in the file, it's no part of what goes together there: the other one is by itself, a step down from its own and back to it)
+                eq([said(a)["gfx"], said(a)["watts"], now()], [{other: "2"}, None, None], key)
+                go(a, "optimize", SHORT, SHORT)
+                eq([said(a)["gfx"], said(a)["watts"], now()], [{other: "3"}, None, None], key)
+            else:
+                go(a, "optimize", SHORT, SHORT)
+                eq([said(a), now()], [NOTHING, value], (key, value))
+            # NOT for that: the limit used up is something else, and it's what's short
+            a, now = only_one_written(key, value)
+            go(a, "optimize", POWER, POWER)
+            eq([said(a)["watts"], said(a)["gfx"], now()], [17, None, value], (key, value))
+            # nor when there's nothing left that could go down: at its lowest, or the player's
+            for theirs in (False, True):
+                a, now = only_one_written(key, value)
+                if theirs:
+                    own(a, other, "3")
+                else:
+                    f = m.PROFILES_DIR / f"{a}.json"
+                    d = json.loads(f.read_text())
+                    d["presets"][GOAL]["files"] = [{**e, "value": "0"} if e["key"] == other else e for e in d["presets"][GOAL]["files"]]
+                    f.write_text(json.dumps(d))
+                go(a, "optimize", SHORT, SHORT)
+                eq([said(a)["watts"], said(a)["gfx"], now()], [17, None, value], (key, value, theirs))
+
+
+@test
+def nor_that_it_cant_be_reached():
+    """The same at the most watts there are, with another setting at its lowest: "it can't reach it" isn't said while the other of the two could go down, and it is when it couldn't"""
+    for key, other in ((S, R), (R, S)):
+        seen = []
+        for theirs in (False, True):
+            a, now = only_one_written(key, "9", two_and_one(((S, "3"), (R, "3"), (T, "0")), limit=30))
+            if theirs:
+                own(a, other, "3")
+            go(a, "optimize", SHORT, SHORT)
+            seen.append([said(a)["watts"], said(a)["gfx"], said(a)["told"], now()])
+        eq(seen, [[None, None, None, "9"], [None, None, "cant_reach", "9"]], key)
 
 
 @test

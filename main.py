@@ -10074,17 +10074,30 @@ class Plugin:
         in_file = await asyncio.to_thread(_read_values, appid, prof["capture"]) if prof.get("capture") else {}
         learned = gt.get("gfx") or {}
         rows, apart = [], False  # apart: some that go together were left out of a step, and could still go down
+        spec = prof.get("capture") or {}
+        generates = lambda k, v: _generates({"key": k, "value": v, "format": spec.get("format")}, prof.get("menus"))  # noqa: E731
+
+        def others(r):  # the row's own setting can't take a step (its value isn't there, or isn't one that's known): whether any that goes with it, not the player's, still could go down
+            for k in r.get("also") or []:
+                v = written.get(k, in_file.get(k))
+                to = optimal.shift(scales.get(k), v, -1) if v is not None and k not in mine and (k in written or _tune_entry(spec, k, None)) else None
+                if to is not None and not _same_value(to, v) and not generates(k, to):
+                    return True
+            return False
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
             if pr.get("captured_at"):
                 continue
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
+                apart |= others(r)
                 continue  # Optimize couldn't write it
             base = written.get(r["key"], in_file.get(r["key"]) if r.get("also") else r["optimal"])  # (some that go together: from what they have, that's what they'd go back to)
-            down, up = optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)
+            down, up = (optimal.shift(sc, base, n) if base is not None else None for n in (-1, 1))
             if down is None or up is None:
+                apart |= others(r)
                 continue  # can't move along its scale: not a candidate
-            if any(_generates({"key": r["key"], "value": v, "format": (prof.get("capture") or {}).get("format")}, prof.get("menus")) for v in (down, up)):
+            if any(generates(r["key"], v) for v in (down, up)):
+                apart |= others(r)
                 continue  # a step of it would bring frame generation
             if told and r["key"] not in mine and any(k in learned and k not in mine and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
                 apart |= not _same_value(down, base)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there

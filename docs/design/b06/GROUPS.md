@@ -18,7 +18,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 - They move only if all have the same value now (what Optimize writes or, if it doesn't write one, what the file has), the step takes them all to the same one, none is the player's nor set by the game itself, and Optimize can write them all. So there's one earlier value, and it's true.
 - A check keeps the fingerprint of all that Optimize writes but the step. It's judged only if that's the same, the step is what's written, and the session was played with that very file. Something else changed: it's let go (`dropped: "changed"`), with nothing concluded; the step stays. If it can't be told this time, the session isn't counted.
 - What was learned and Optimize doesn't write isn't asked for again, nor taken as nothing left to lower.
-- Leaving some out doesn't raise the power, nor says that the target can't be reached, while any of those that aren't the player's could still go down.
+- Leaving some out doesn't raise the power, nor says that the target can't be reached, while any of those that aren't the player's could still go down. That's so too when it's left out because one of them is at a value nobody knows, whichever it is; that one isn't touched. One that isn't in the file at all is no part of what goes together there.
 
 ## What stays as it was
 
