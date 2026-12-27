@@ -645,10 +645,10 @@ def getting_to_know_it_is_told_once():
 @test
 @no_tries()
 def a_launch_thats_over_by_the_time_its_told():
-    """As it's to be marked, in its turn, once it's marked, as the game's state is worked out or as Steam's list is waited for, the game's closed, closed and opened again, or the shortcut opens another one (seen or not), or it can't be told which. Nothing's told of that session, its mark's taken off (one from before isn't, nor anybody else's), and whoever's opened next has its own notice. With no change, it's told as ever.
+    """As its moment's waited for, as it's to be marked, in its turn, once it's marked, as the game's state is worked out or as Steam's list is waited for, the game's closed, closed and opened again, or the shortcut opens another one (seen or not), or it can't be told which. Nothing's told of that session, its mark's taken off (one from before isn't, nor anybody else's), and whoever's opened next has its own notice. With no change, it's told as ever.
     What happens, happens on the event loop, with the thread stopped there"""
     for kind in ("learning", "status", "status, marked before"):
-        for at in ("to be marked", "in the turn", "marked", "looking") + (("state",) if kind != "learning" else ()):
+        for at in ("waiting", "to be marked", "in the turn", "marked", "looking") + (("state",) if kind != "learning" else ()):
             for how in ("closed", "opened again", "not seen", "seen", "no owner", "no list", "neither"):
                 if at == "in the turn" and how in ("seen", "no owner"):
                     continue  # (its data can't change hands inside it, and whose it is has been read by then)
@@ -658,7 +658,11 @@ def a_launch_thats_over_by_the_time_its_told():
                 m.NOTICES.write_text(json.dumps({**OTHERS, str(a): before} if before else OTHERS))
                 if kind != "learning":
                     m._set_last(a, preset=L.GOAL)
-                there, go, been, backs, told = threading.Event(), threading.Event(), [], [], []
+                there, go, been, backs, told, written, write = threading.Event(), threading.Event(), [], [], [], [], m._write_own
+
+                def writes(path, *x, **k):
+                    written.extend([1] if path == m.NOTICES else [])  # noqa: B023
+                    return write(path, *x, **k)  # noqa: B023
 
                 def new():
                     return {"owner": m._session_owner(a)}  # noqa: B023
@@ -703,11 +707,15 @@ def a_launch_thats_over_by_the_time_its_told():
                         now("state", False)  # noqa: B023
                         return {"state": {"code": "none"}}
                 was, m.LAUNCH_NOTICE_S, m._has_goals = (m.LAUNCH_NOTICE_S, m._has_goals), 0, lambda *x: True
+                m._write_own = writes
                 p, first = P(), []
                 p._sessions = {a: new()}
 
                 async def go_on():
                     first.append(asyncio.ensure_future(p._launch_notice(a)))  # noqa: B023
+                    if at == "waiting":  # noqa: B023
+                        await asyncio.sleep(0)  # (it knows its session by now)
+                        now("waiting", False)  # noqa: B023
                     if at in ("to be marked", "in the turn", "marked"):  # noqa: B023
                         until = time.monotonic() + T.WAIT
                         while not there.is_set():  # noqa: B023
@@ -728,6 +736,8 @@ def a_launch_thats_over_by_the_time_its_told():
                     usual = kind.split(",")[0]
                     eq([been, told], [[1], [[usual, True]] if how == "neither" else [[usual, False]] if how == "opened again" else []], case)
                     eq(marks(a), before if before or how not in ("neither", "opened again") else {"launch": marks(a).get("launch")}, case)
+                    if not before and at in ("waiting", "to be marked") and how in ("closed", "seen", "no owner"):
+                        eq(written, [], (case, "nothing's written of one that's known to be over"))
                     if how in ("closed", "not seen", "seen"):  # whoever's opened next
                         T.look(a)
                         told.clear()
@@ -737,6 +747,7 @@ def a_launch_thats_over_by_the_time_its_told():
                         eq(set(marks(a)), {"launch"}, case)
                 finally:
                     m.LAUNCH_NOTICE_S, m._has_goals = was
+                    m._write_own = write
                     go.set()
 
 
