@@ -74,7 +74,7 @@ class Last(NB.Notes):
         if not by:
             return True
         now = rows(a)
-        at = -1 if kept["last"] is None else next((n for n in reversed(range(len(now or []))) if name(now[n]) == kept["last"]), None)
+        at = -1 if kept["last"] is None else next((n for n, r in enumerate(now or []) if name(r) == kept["last"]), None)  # (there twice: the first)
         return now is not None and at is not None and all(name(r) == closing or through(where(r), way) for r in now[at + 1:])
 
     @classmethod
@@ -85,7 +85,7 @@ class Last(NB.Notes):
 
     def __enter__(self):
         super().__enter__()
-        self.first, self.filing = self.plain_, m._file_session
+        self.first, self.filing, self.closing = self.plain_, m._file_session, None
 
         def plain(a, goal, fn, fps, ctx, note, **k):
             g = m.optimal.GOAL_OF_PRESET.get(goal, goal)
@@ -93,9 +93,9 @@ class Last(NB.Notes):
 
             def aside(notes, says, was, now, out):
                 assert not notes, "the entry has none in it"
-                d, there = self.all(), rows(a) or []
-                last = name(there[-1]) if there else None
-                mine = last if NOW.get()[0] in ("learn", "again") else None  # the one that's being closed: it's in the history by now
+                d, there = self.all(), rows(a)
+                last = name(there[-1]) if there else None if there == [] else "nobody knows"
+                mine = self.closing if NOW.get()[0] in ("learn", "again") else None  # the one that's being closed, by its own name, and only if it's been filed
                 d[f"{a} {way}"] = {how: {**{p: x for p, x in d.get(f"{a} {way}", {}).get(how, {}).items() if p == print_(says)},
                                          print_(now): {"notes": note(self.of(a, how, way, mine), says, was, now, out), "last": last}} for how in self.WAYS}
                 m._write_own(self.FILE, json.dumps(d))
@@ -105,10 +105,12 @@ class Last(NB.Notes):
         def file(a, rec):
             d = self.all()
             mine = [kept for at, ways in d.items() if at.split(" ", 1)[0] == str(a) for how, prints in ways.items() if self.WAYS[how][1] for kept in prints.values() if self.good(kept, a, at.split(" ", 1)[1], how)]
+            self.closing = None
             self.filing(a, rec)
+            self.closing = name(rec)
             if mine and not self.cut:
                 for kept in mine:
-                    kept["last"] = name(rows(a)[-1])
+                    kept["last"] = self.closing
                 m._write_own(self.FILE, json.dumps(d))
         self.plain_, m._file_session = plain, file
         return self
@@ -187,7 +189,7 @@ def found(first: tuple, fn) -> tuple:
             m.SESSIONS.write_text("{}")
 
 
-# What each way does, in the order of WAYS. k: it has the notes; -: it doesn't. Others came in between, and learned from their sessions here: whoever keeps them is wrong
+# What each way does, in the order of WAYS. k: it has the notes; -: it doesn't. Others came in between, and learned from their sessions here (or we did, and it's the entry of before): whoever keeps them is wrong
 STALE = {
     "a ninth vote like the eight": (EIGHT, lambda a: by_the_one_before(a, lambda a: go(a, STEADY)), "k----"),
     "a ninth vote, by a session with a name": (EIGHT, lambda a: by_the_one_before(a, lambda a: go(a, STEADY), True), "k----"),
@@ -198,6 +200,8 @@ STALE = {
     "the entry put back, the history cut the oldest first": (TWO, lambda a: (put_back(a, went_on, m.TUNE_FILE), history(a, lambda r: r[2:])), "k----"),
     "the entry put back, the history can't be read": (TWO, lambda a: (put_back(a, went_on, m.TUNE_FILE), damaged(a)), "k----"),
     "the entry put back, the history was set aside, and we go on elsewhere": (TWO, lambda a: (put_back(a, went_on, m.TUNE_FILE), damaged(a), ours(a, elsewhere)), "k----"),
+    "the entry put back, and the last one's twice in the history": (TWO, lambda a: (put_back(a, went_on, m.TUNE_FILE), history(a, lambda r: [*r, r[1]])), "k----"),
+    "we went on, and the entry's put back with the notes' file": (TWO, lambda a: put_back(a, lambda a: ours(a, lambda a: go(a, "optimize", SHORT, SHORT)), m.TUNE_FILE, Last.FILE), "k----"),
     # nothing's left that tells them
     "the entry put back, and the history too": (TWO, lambda a: put_back(a, went_on, m.TUNE_FILE, m.SESSIONS), "kkkkk"),
     "the entry put back, their sessions lost": (TWO, lambda a: (put_back(a, went_on, m.TUNE_FILE), history(a, lambda r: r[:2])), "kkkkk"),
@@ -240,9 +244,9 @@ def the_same_entry_with_nobody_having_touched_it():
 @test
 def how_many_of_each():
     """The counts that NOTES.md gives: of the ones where others learned, how many it lets through; of the rest, how many it throws away"""
-    eq([len(STALE), len(CLEAN)], [12, 17])
+    eq([len(STALE), len(CLEAN)], [14, 17])
     eq({w: (sum(x[2][n] == "k" for x in STALE.values()), sum(x[2][n] == "-" for x in CLEAN.values())) for n, w in enumerate(WAYS)},
-       {"print": (12, 0), "last": (2, 13), "each close": (2, 10), "of this entry": (2, 8), "that can teach": (3, 7)})
+       {"print": (14, 0), "last": (2, 13), "each close": (2, 10), "of this entry": (2, 8), "that can teach": (3, 7)})
 
 
 @test
@@ -262,6 +266,31 @@ def what_is_decided_next():
 
 
 @test
+def a_session_of_ours_that_couldnt_be_filed():
+    """The last one of the history isn't the one that's being closed: it's of the one before, that cast the ninth vote. With ours learned from all the same, the notes of the eight aren't taken up again"""
+    a = game()
+    with Last():
+        go(a, *EIGHT)
+    old = {r["id"]["sid"] for r in rows(a)}
+    by_the_one_before(a, lambda a: go(a, STEADY))
+    real, tried, n = m._write_atomic, [], len(rows(a))
+
+    def full(p, text):
+        if p == m.SESSIONS:
+            tried.append(1)
+            raise OSError("made up: no room")
+        return real(p, text)
+    with Last() as o:
+        m._write_atomic = full
+        try:
+            go(a, STEADY)
+        finally:
+            m._write_atomic = real
+        eq([bool(tried), len(rows(a)), bool(o.asked)], [True, n, True], "learned from, and not in the history")
+    eq({w: bool(old & {s for s in old if s in json.dumps(Last.of(a, w))}) for w in WAYS}, {w: w == "print" for w in WAYS})
+
+
+@test
 def a_value_that_came_back_in_the_same_second():
     """A → B → A with the very same time, that the print can't tell: the sessions in between do"""
     a = game()
@@ -278,9 +307,9 @@ def a_value_that_came_back_in_the_same_second():
 
 @test
 def whole_lives_with_nobody_else():
-    """Each step of a life, and after each one something else is played: nothing, elsewhere, here with nothing to say. How many times there are fewer notes than by the print alone, that here is never wrong. With its mark moved on at each close, never"""
+    """Each step of a life, and after each one something else is played: elsewhere, or here with nothing to say. How many times there are fewer notes than by the print alone, that here is never wrong. With its mark moved on at each close, never"""
     lost, steps = dict.fromkeys(WAYS, 0), 0
-    for then in (None, elsewhere, silent):
+    for then in (elsewhere, silent):
         a = game()
         for x in TT.N.SEQ:
             with Last():
@@ -291,7 +320,7 @@ def whole_lives_with_nobody_else():
                 steps += 1
                 for w in WAYS:
                     lost[w] += Last.of(a, w) != Last.of(a, "print")
-    eq([steps, lost], [57, {**dict.fromkeys(WAYS, 0), "last": 37}])
+    eq([steps, lost], [38, {**dict.fromkeys(WAYS, 0), "last": 37}])
 
 
 def main():

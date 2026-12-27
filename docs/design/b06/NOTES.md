@@ -128,19 +128,19 @@ In the first the values are the ones that were learned here, and what's lost is 
 
 Tried on the bench (`tests/test_notes_last.py`), and nowhere else: next to the notes, which was the last session of the game's history as they were written. One after it that nobody here closed says that somebody else was there. A session goes by its name; one with none, by a print of all it says.
 
-**It tells the ninth vote, the entry put back and the same second**, as long as the history has those sessions. How it's asked decides what it costs. Twelve cases where an earlier build learned here and the entry is the very same, and seventeen where nobody else did:
+**It tells the ninth vote, the entry put back and the same second**, as long as the history has those sessions. How it's asked decides what it costs. Fourteen cases where the entry is the very same and others learned here since (or we did, and it's the one of before), and seventeen where nobody did:
 
-| Notes hold if | Stale, let through (of 12) | Good, thrown away (of 17) |
+| Notes hold if | Stale, let through (of 14) | Good, thrown away (of 17) |
 |---|---|---|
-| The entry says the same (the print alone) | 12 | 0 |
+| The entry says the same (the print alone) | 14 | 0 |
 | ...and there's no session after the last one | 2 | 13 |
 | ...the last one being moved on at each close of ours | 2 | 10 |
 | **...and letting through the ones that say they're of another entry** | **2** | **8** |
 | ...and the ones that don't say how they were played | 3 | 7 |
 
-They're cases, each counted once, and not how often each happens. In whole lives with nobody else, playing elsewhere or a session that says nothing in between, the second loses notes in 37 of 57 steps, and those that move the last one on, in none.
+They're cases, each counted once, and not how often each happens. In whole lives with nobody else, playing elsewhere or a session that says nothing in between, the second loses notes in 37 of 38 steps, and those that move the last one on, in none.
 
-The fourth is the one proposed, provisionally. Moved on means that, as a session's filed, each entry of the game whose notes hold takes it as its last; one whose notes don't hold isn't healed by it. The last way lets v0.1.6 play with nothing lost, for a session that doesn't say how it was played teaches no version that uses these entries; but a damaged row looks the same as one of those.
+The fourth is the one proposed, provisionally. Moved on means that, as a session's filed, each entry of the game whose notes hold takes it as its last; one whose notes don't hold isn't healed by it. The last way lets v0.1.6 play with nothing lost, as long as the last one is still in the history: a session that doesn't say how it was played teaches neither `d4f0d8a` nor today's. But a row that has lost that looks the same as one of those.
 
 **What the fourth still throws away for nothing:**
 
@@ -149,12 +149,12 @@ The fourth is the one proposed, provisionally. Moved on means that, as a session
 - the history is lost, can't be read, is set aside as damaged, or no longer has the last one. It's not known, so it abstains, and playing on doesn't bring them back;
 - a close of ours is cut between the history and the notes, having played here.
 
-Nothing that was learned is lost with them, only whose it is: it's known again as it's decided again.
+Nothing that was learned is lost with them, only whose it is: it's known again if it's decided again, and what's settled may go long without that.
 
 **What can't be told by any of them:**
 
 - **The entry and the history put back together**: the same as nobody having been there. What's decided next is signed.
-- **The entry put back, and those sessions not in the history**: never written, or taken out of it.
+- **The entry put back, and those sessions not in the history**: never written (it's learned from them all the same), taken out of it, or lost as two backends close at once, for the history has no turn among processes today.
 - The earlier build accepts an offer, with no session, and the entry is put back. Nobody learned anything, so nothing's wrong with it.
 
 A mark outside both files would only move it: put back with them, it'd say the same.
@@ -162,7 +162,10 @@ A mark outside both files would only move it: put back with them, it'd say the s
 ### What has to be designed before it's built
 
 - A value learned in another build of the game stays known, as today: whether that has to end is for who asks to decide, by `build`.
-- **Going by the last session**: each close writes the notes' file too, also when nothing's learned, in the same turn as the history or it may be cut in between. A migration or a copy that changes the rows changes the print of those with no name.
+- **Going by the last session**: each close writes the notes' file too, also when nothing's learned. The history has only its own process's lock: a turn for both has to be fitted into the order of the locks, or a close may be cut in between. A migration or a copy that changes the rows changes the print of those with no name. And three rules, when in doubt somebody was there:
+  - the session being closed is told by its own name, and only once it's filed. The last one of the history may be another's (the bench has it);
+  - with the history unreadable as the notes are written, their last one is one that never holds, and not "none yet";
+  - a row that isn't understood counts as somebody's of here. One damaged just in where it was played may still pass for another entry's.
 - **The file has to go with the game** as a shortcut changes hands (the print doesn't say which game, way or console it's of: only the seals do), be in the copies a migration makes, lose the entries that `tune.json` no longer has, and say nothing when it's damaged. It's written in `tune.json`'s own turn, that other processes wait for.
 - **Whoever writes an entry has to give its notes**, and not only who learns: with an offer noted as in place, or taken back, the print is another, and the entry would have none.
 - **It has names of sessions**: it isn't to go out, in a report or anywhere else.
