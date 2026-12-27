@@ -261,6 +261,38 @@ def the_records_wait_for_their_turn_to_go_back():
     eq([f.read_text() == T.INI, now.get("preset"), now["gfx_pending"], now["fps_target"], m._journal(a).exists()], [True, None, GOAL, 45, False])
 
 
+@test
+def undone_as_another_writes():
+    """An Optimize that can't be ended, with its records written: another one has read them and is to write as they go back. It waits for that one, and what it wrote is there"""
+    a, f = queued()
+    record(a)
+    at, on, reads, writes, there = (Gate() for _ in range(5))
+
+    def one(says):
+        FS.done = lambda *x: False
+        m._recover = lambda *x: None  # (the look for one cut short, before)
+        stops_at(FS, "recover", at, on), says_if_it_waits(there)
+        said(says, "one", lambda: run(m.Plugin().apply_graphics(a, GOAL)).get("code"))
+        there.open()
+    A, B = Backend(one), None
+    try:
+        at.wait()
+        B = Backend(lambda says: (stops_at(m, "_write_own", reads, writes), m._set_last(a, fps_target=45)))
+        reads.wait()
+        on.open()
+        there.wait()
+        writes.open()
+        B.end(), A.end()
+    finally:
+        for x in (A, B):
+            if x:
+                x.kill()
+        for g in (at, on, reads, writes, there):
+            g.close()
+    now = last(a)
+    eq([f.read_text() == T.INI, now.get("preset"), now["gfx_pending"], now["fps_target"], m._get_applied(a)], [True, None, GOAL, 45, None])
+
+
 # ---------------------------------------------------------------- whose it is
 
 @test
@@ -418,7 +450,12 @@ def the_event_loop_isnt_held_up():
     whole = m._last_file(a).read_bytes()
     waits, tried = m.LAST_WAIT, []
     assert m.LAST_WAIT_LOOP <= 0.5 < waits
-    turn = FS.turn
+    turn, sleep, kept = FS.turn, time.sleep, []
+
+    def sleeps(s):
+        if sys._getframe(1).f_code.co_name == "_last_turn":
+            kept.append(m._LAST_LOCK._is_owned())
+        sleep(s)
 
     def counted(folder, *x, **k):
         if folder == m.APPLIED_DIR:
@@ -432,7 +469,7 @@ def the_event_loop_isnt_held_up():
             return "it was written"
         except OSError as e:
             return e.errno, time.monotonic() - t < waits / 2
-    FS.turn = counted
+    FS.turn, time.sleep = counted, sleeps
     try:
         with Holds():
             eq(run(on_the_loop()), (errno.EBUSY, True))
@@ -445,8 +482,8 @@ def the_event_loop_isnt_held_up():
             m._LAST_LOCK.release()
         x.join(T.WAIT)
     finally:
-        FS.turn = turn
-    eq([x.is_alive(), last(a)["fps_cap"], set(tried)], [False, 30, {0}], "let go as that one was killed; and never waited for with the lock taken")
+        FS.turn, time.sleep = turn, sleep
+    eq([x.is_alive(), last(a)["fps_cap"], set(tried), set(kept)], [False, 30, {0}, {False}], "let go as that one was killed; and never waited for with the lock taken")
 
 
 @test
