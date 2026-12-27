@@ -658,7 +658,7 @@ def a_launch_thats_over_by_the_time_its_told():
                 m.NOTICES.write_text(json.dumps({**OTHERS, str(a): before} if before else OTHERS))
                 if kind != "learning":
                     m._set_last(a, preset=L.GOAL)
-                there, go, been, backs, told, written, write = threading.Event(), threading.Event(), [], [], [], [], m._write_own
+                there, go, been, backs, told, looked, written, write = threading.Event(), threading.Event(), [], [], [], [], [], m._write_own
 
                 def writes(path, *x, **k):
                     written.extend([1] if path == m.NOTICES else [])  # noqa: B023
@@ -703,6 +703,7 @@ def a_launch_thats_over_by_the_time_its_told():
                         return super()._notice_mark(*x)
 
                     async def _shortcuts_whole(self, appid):
+                        looked.extend([1] if asyncio.current_task() is first[0] else [])  # noqa: B023
                         now("looking", False)  # noqa: B023
 
                     async def _eval_safe(self, *x, **k):
@@ -738,6 +739,8 @@ def a_launch_thats_over_by_the_time_its_told():
                     usual = kind.split(",")[0]
                     eq([been, told], [[1], [[usual, True]] if how == "neither" else [[usual, False]] if how == "opened again" else []], case)
                     eq(marks(a), before if before or how not in ("neither", "opened again") else {"launch": marks(a).get("launch")}, case)
+                    if at != "looking" and how in ("closed", "closing", "opened again"):
+                        eq(looked, [], (case, "one that's over doesn't wait for Steam's list"))
                     if not before and at in ("waiting", "to be marked") and how in ("closed", "closing", "seen", "no owner"):
                         eq(written, [], (case, "nothing's written of one that's known to be over"))
                     if how in ("closed", "closing", "not seen", "seen"):  # whoever's opened next

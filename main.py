@@ -9382,7 +9382,7 @@ class Plugin:
                 code = (ev or {}).get("state", {}).get("code")
                 told = None if code is None else {"kind": "status", "preset": last.get("goal_key") or last.get("preset"), "state": code,
                                                   "ok": code in ("applied", "configured", "optimized")}
-            if not (await self._surely_still(appid, whose) and self._still_open(appid, ses)):  # (nothing's awaited from here till it's told)
+            if not (self._still_open(appid, ses) and await self._surely_still(appid, whose) and self._still_open(appid, ses)):  # (one that's over doesn't wait for Steam's list. Nothing's awaited from here till it's told)
                 decky.logger.info(f"Launch notice {appid}: not told, for it's closed, or the shortcut may be another game by now")
                 if put:
                     await asyncio.to_thread(self._notice_unmark, appid, "launch", at)
