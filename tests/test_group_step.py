@@ -29,16 +29,20 @@ def test(f):
 WAS = (('if "rest" in ck and not told:', "if False:"), ("if not alone and (", "if False and ("), ('in_file.get(r["key"]) if r.get("also") else r["optimal"]', 'r["optimal"]'), ('if told and r["key"] not in mine and any(k in learned', 'if False and any(k in learned'))
 
 
+# And with the rule for a group, but without asking, of one that's left out before it's looked at as a whole, whether something of it could still go down
+NOT_ASKED = (('for k in [r["key"], *r["also"]] if r.get("also") else []:', "for k in []:"),)
+
+
 @contextlib.contextmanager
-def before():
-    """The plugin with this taken out, in memory: the step is written in all of them, whatever each one has, and judged whatever was played"""
+def before(changes=WAS, as_a_whole=False):
+    """The plugin with this taken out, in memory: the step is written in all of them, whatever each one has, and judged whatever was played. changes: only those; as_a_whole: the rule for a group stays"""
     real, whole, out = m.Plugin._learn_from, m._as_a_whole, {}
     src = inspect.getsource(real)
-    for a, b in WAS:
+    for a, b in changes:
         assert src.count(a) == 1, a
         src = src.replace(a, b)
     exec(compile(textwrap.dedent(src), "learn_from_before", "exec"), m.__dict__, out)
-    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], lambda *x: ((-2, -1, 1), False)
+    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], whole if as_a_whole else lambda *x: ((-2, -1, 1), False)
     try:
         yield
     finally:
@@ -325,6 +329,18 @@ def one_at_a_value_nobody_knows():
                     f.write_text(json.dumps(d))
                 go(a, "optimize", SHORT, SHORT)
                 eq([said(a)["watts"], said(a)["gfx"], now()], [17, None, value], (key, value, theirs))
+
+
+@test
+def without_asking_the_fault_is_there():
+    """NEGATIVE CONTROL: not asking it, one at a value nobody knows gives more power, though the other could still go down"""
+    for key in (S, R):
+        for value in ("9", "custom"):
+            for asked in (True, False):
+                a, now = only_one_written(key, value)
+                with contextlib.nullcontext() if asked else before(NOT_ASKED, True):
+                    go(a, "optimize", SHORT, SHORT)
+                eq([said(a)["watts"], said(a)["gfx"], now()], [None if asked or key == R else 17, None, value], (key, value, asked))
 
 
 @test
