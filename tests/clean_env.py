@@ -1206,15 +1206,15 @@ async def lifecycle(p):
 
 
 def failing_record(*paths):
-    """main._write_atomic fails for these records (the others are written): a record step that fails halfway."""
-    real = m._write_atomic
+    """main._write_own fails for these records (the others are written): a record step that fails halfway."""
+    real = m._write_own
 
     def write(path, text):
         if Path(path) in [Path(x) for x in paths]:
             raise OSError(5, "simulated record failure")
         return real(path, text)
-    m._write_atomic = write
-    return lambda: setattr(m, "_write_atomic", real)
+    m._write_own = write
+    return lambda: setattr(m, "_write_own", real)
 
 
 async def after_write(p):

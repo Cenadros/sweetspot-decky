@@ -1,0 +1,569 @@
+"""What's kept of each game (applied/<app id>.last.json) read, changed and written again by two processes of the plugin at once: nothing either of them writes is lost, whatever the other one does meanwhile, nor anything neither knows.
+Real processes over made-up files, stopped at a given step (test_two_backends.py's bench): nothing goes by how long anything takes.
+Plain script:  python3 tests/test_last_record.py"""
+import asyncio
+import errno
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+import test_two_backends as T
+from test_two_backends import FS, GOAL, Backend, Gate, eq, m, queued, run, says_if_it_waits, shortcut, stops_at, tells
+
+TESTS = []
+ALIEN = {"of a newer version": {"x": [1, None, "é"]}}
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def last(a) -> dict:
+    return m._get_last(a) or {}
+
+
+def record(a, **kw):
+    """The game's record, with something in it that nobody here knows"""
+    m._last_file(a).write_text(json.dumps({**last(a), **ALIEN, **kw}))
+    return a
+
+
+def strays() -> list:
+    return sorted(p.name for p in m.APPLIED_DIR.iterdir() if "tmp" in p.name)
+
+
+def said(says, name, do):
+    try:
+        says(name, do())
+    except Exception as e:  # noqa: BLE001
+        says(name, type(e).__name__)
+
+
+def at_once(one, two, stop=None, waits=True) -> list:
+    """`one` stops at `stop` (as it's to write the record, once it's read), and `two` does its own: it has to wait for it (waits) or it ends. → what each answered"""
+    at, on, there = (Gate() for _ in range(3))
+    A = Backend(lambda says: (stops_at(*(stop or (m, "_write_own")), at, on), said(says, "one", one)))
+    B = None
+    try:
+        at.wait()
+        B = Backend(lambda says: (says_if_it_waits(there), said(says, "two", two), there.open()))
+        if waits:
+            there.wait()
+        else:
+            out = B.end()
+        on.open()
+        return A.end() + (B.end() if waits else out)
+    finally:
+        for x in (A, B):
+            if x:
+                x.kill()
+        for g in (at, on, there):
+            g.close()
+
+
+def limits():
+    """Steam's profile has the limits, on every backend"""
+    m._panel_active = lambda: False
+    m.Plugin._power_backend = lambda self: "steamos-manager"
+    return m.Plugin()
+
+
+# ---------------------------------------------------------------- what's written at once
+
+@test
+def neither_ones_is_lost():
+    """Each read it before the other one wrote: both are there, in either order, with what neither knows and no temporary file. The bench does stop between one's reading and its writing: without the turn, the other's would be written over"""
+    for one, two in (({"fps_target": 40}, {"fps_cap": 30}), ({"fps_cap": 30}, {"fps_target": 40})):
+        a = record(queued()[0], goal_key="calidad")
+        eq(at_once(lambda: m._set_last(a, **one), lambda: m._set_last(a, **two)), [["one", None], ["two", None]])  # noqa: B023
+        eq([last(a), strays()], [{"gfx_pending": GOAL, "goal_key": "calidad", **ALIEN, **one, **two}, []])
+
+
+@test
+def nor_what_each_adds_to_the_same_field():
+    """Notes that are added to what's there: each goes by what there is as its turn comes, not as it was asked for"""
+    dev = m.device.detect()["id"]
+    a = record(queued()[0], preset=GOAL, goal_key=GOAL, confirmed=["/x/0"], situ={"tv": "bateria"}, obs_epoch=4, auto_fps={"bateria": {"fps": 1, "device": dev}})
+    m.APPLIED_DIR.joinpath(f"{a}.op.json").unlink(missing_ok=True)
+    at_once(lambda: m._mark_confirmed(a, ["/x/1"]), lambda: m._mark_confirmed(a, ["/x/2"]))
+    eq(last(a)["confirmed"], ["/x/0", "/x/1", "/x/2"])
+    at_once(lambda: m._obs_stale(a), lambda: m._obs_stale(a))
+    eq(last(a)["obs_epoch"], 6)
+    at_once(lambda: m._mark_watts(a, 11), lambda: m._mark_watts(a, 17))
+    eq(sorted(last(a)["watts_for"]), ["11", "17"])
+    at_once(lambda: m._hold_auto(a, "calidad"), lambda: m._hold_auto(a, "equilibrado"))
+    eq(sorted(last(a)["auto_fps"]), ["bateria", "calidad", "equilibrado"])
+
+    def here(where):
+        m._situation = lambda: where
+        return run(m.Plugin().keep_for_situation(a))
+    eq(at_once(lambda: here("bateria"), lambda: here("enchufado")), [["one", True], ["two", True]])
+    eq(last(a)["situ"], {"tv": "bateria", "bateria": GOAL, "enchufado": GOAL})
+    eq({k: last(a)[k] for k in ALIEN}, ALIEN)
+
+
+@test
+def limits_and_steams_answers():
+    """A limit accepted as Steam's answer to another one gets here, and each limit's own note: none takes the other's away"""
+    a = record(queued()[0], goal_key=GOAL, fps_target=40)
+    at_once(lambda: limits()._accept_limit(a, "fps", 40, None), lambda: limits()._accept_limit(a, "watts", 12, None))
+    eq(sorted(last(a)["limits_for"]), ["fps", "watts"])
+    a = record(queued()[0], goal_key=GOAL, fps_cap=40, steam={"watts": 9}, steam_pending={"fps": 40, "req": 7}, steam_req=7, limits_for={"fps": {"was": None}, "watts": {"was": 9}})
+    m.NATIVE_TDP.write_text(json.dumps({str(a): 12}))
+    answer = {"fps": 40, "req": 7}
+    for first in (True, False):
+        record(a, steam={"watts": 9}, steam_pending={"fps": 40, "req": 7}, steam_req=7)
+        both = [lambda: run(limits().steam_written(a, answer)), lambda: limits()._steam_want(a, watts=12)]
+        at_once(*(both if first else both[::-1]))
+        now = last(a)
+        # the answer first: only the watts are left to ask for. After: it's to an older request, and both still are
+        eq([now["steam"], now["steam_pending"], now["steam_req"]],
+           [{"watts": 9, "fps": 40}, {"watts": 12, "req": 8}, 8] if first else [{"watts": 9}, {"fps": 40, "watts": 12, "req": 8}, 8], first)
+    eq({k: last(a)[k] for k in ALIEN}, ALIEN)
+    m.NATIVE_TDP.unlink()
+
+
+@test
+def an_older_version_doesnt_take_turns():
+    """Nor does it wait. What it writes as this one is to write its own is lost, as ever, but neither trips over the other's temporary file: the record is whole, and this one's"""
+    a = record(queued()[0])
+
+    def old():
+        m._write_atomic(m._last_file(a), json.dumps({**last(a), "fps_cap": 30}))
+    eq(at_once(lambda: m._set_last(a, fps_target=40), old, stop=(os, "replace"), waits=False), [["one", None], ["two", None]])
+    eq([last(a), strays()], [{"gfx_pending": GOAL, **ALIEN, "fps_target": 40}, []])
+
+
+# ---------------------------------------------------------------- what's queued
+
+@test
+def one_queued_as_another_ends():
+    """What's asked for as the one before is taken off the queue stays queued, whichever goes first; and one that isn't there any more isn't said to be"""
+    for first in (True, False):
+        a = record(queued()[0], gfx_req="old")
+        both = [lambda: m._queue_end(a, "old"), lambda: m._set_last(a, gfx_pending="bateria", gfx_req="new")]  # noqa: B023
+        out = dict(at_once(*(both if first else both[::-1])))
+        eq([last(a)["gfx_pending"], last(a)["gfx_req"], out["one" if first else "two"]], ["bateria", "new", first])
+
+
+@test
+def chosen_as_its_written():
+    """The files and the copy are done and the records are to be written: what the other one writes then (the player's target, another Optimize queued) is there after, next to what this one leaves. It isn't kept waiting for the journal, that's
+    noted with nothing held; and what's noted is worked out again from what's there"""
+    for name, kw, pending in (("a target", {"fps_target": 45}, None), ("another queued", {"gfx_pending": "bateria", "gfx_req": "new"}, "bateria")):
+        a, f = queued()
+        record(a)
+        at, on = Gate(), Gate()
+        A = Backend(lambda says: (tells(says), stops_at(FS, "recorded", at, on), run(m.Plugin()._write_queued(a, GOAL))))  # noqa: B023
+        try:
+            at.wait()
+            eq(Backend(lambda says: said(says, "two", lambda: m._set_last(a, **kw))).end(), [["two", None]], name)  # noqa: B023
+            on.open()
+            eq(A.end(), [["did", "ok"], ["told", "gfx_applied"]], name)
+        finally:
+            A.kill()
+            at.close(), on.close()
+        now = last(a)
+        eq([now["preset"], now.get("gfx_pending"), {k: now[k] for k in ALIEN}], [GOAL, pending, ALIEN], name)
+        eq({k: now[k] for k in kw}, kw, name)
+        assert f.read_text() != T.INI
+
+
+@test
+def somebody_writes_all_the_time():
+    """The records are others each time they're to be written: it's done all the same, and nothing's lost"""
+    a, _ = queued()
+    real, n = FS.recorded, []
+
+    def recorded(*x, **k):
+        real(*x, **k)
+        n.append(m._LAST_HELD[0])
+        if not n[-1]:
+            Backend(lambda says: m._set_last(a, fps_target=30 + len(n))).end()
+    FS.recorded = recorded
+    try:
+        r = run(m.Plugin().apply_graphics(a, GOAL))
+    finally:
+        FS.recorded = real
+    eq([r["ok"], n, last(a)["preset"], last(a)["fps_target"]], [True, [0] * m.RECORD_TRIES + [1], GOAL, 30 + m.RECORD_TRIES])
+
+
+# ---------------------------------------------------------------- put back
+
+def optimized():
+    a, f = queued()
+    assert run(m.Plugin().apply_graphics(a, GOAL))["ok"]
+    return record(a, fps_cap=40), f
+
+
+@test
+def chosen_as_its_restored():
+    """Restore takes away what Optimize did, and nothing that's chosen meanwhile"""
+    a, f = optimized()
+    at, on = Gate(), Gate()
+    A = Backend(lambda says: (stops_at(FS, "recorded", at, on), said(says, "one", lambda: run(m.Plugin().restore_last(a))["ok"])))
+    try:
+        at.wait()
+        Backend(lambda says: m._set_last(a, fps_target=45, goal_key="bateria")).end()
+        on.open()
+        eq(A.end(), [["one", True]])
+    finally:
+        A.kill()
+        at.close(), on.close()
+    now = last(a)
+    eq([f.read_text() == T.INI, now.get("preset"), now.get("fps_cap"), now["fps_target"], now["goal_key"], {k: now[k] for k in ALIEN}], [True, None, None, 45, "bateria", ALIEN])
+
+
+@test
+def chosen_before_its_undone():
+    """An Optimize that can't be ended goes back, records and all: to what they were as it was to write them, with what was chosen since its copy was made; and also with something chosen between its records and its going back"""
+    for when in ("before its records", "after them"):
+        a, f = queued()
+        record(a)
+        at, on = Gate(), Gate()
+
+        def one(says):
+            FS.done = lambda *x: False
+            stops_at(*((FS, "commit") if when == "before its records" else (FS, "recover")), at, on)  # noqa: B023
+            if when != "before its records":
+                m._recover = lambda *x: None  # (the look for one cut short, before)
+            said(says, "one", lambda: run(m.Plugin().apply_graphics(a, GOAL)).get("code"))  # noqa: B023
+        A = Backend(one)
+        try:
+            at.wait()
+            Backend(lambda says: m._set_last(a, fps_target=45)).end()  # noqa: B023
+            on.open()
+            code = A.end()[0][1]
+        finally:
+            A.kill()
+            at.close(), on.close()
+        now = last(a)
+        eq([f.read_text() == T.INI, now.get("preset"), now["gfx_pending"], now["fps_target"], m._get_applied(a), {k: now[k] for k in ALIEN}], [True, None, GOAL, 45, None, ALIEN], (when, code))
+
+
+@test
+def the_records_wait_for_their_turn_to_go_back():
+    """One cut short is undone by the next: its records go back in their turn, and what another one is writing then stays"""
+    a, f = queued()
+    record(a)
+    at, on = Gate(), Gate()
+    A = Backend(lambda says: (stops_at(FS, "done", at, on), run(m.Plugin().apply_graphics(a, GOAL))))
+    at.wait()
+    A.kill(), A.end()
+    at.close(), on.close()
+    eq(last(a)["preset"], GOAL)
+    at_once(lambda: m._set_last(a, fps_target=45), lambda: m._recover(a) and None)
+    now = last(a)
+    eq([f.read_text() == T.INI, now.get("preset"), now["gfx_pending"], now["fps_target"], m._journal(a).exists()], [True, None, GOAL, 45, False])
+
+
+# ---------------------------------------------------------------- whose it is
+
+@test
+def the_shortcut_is_anothers_as_its_written():
+    """What one writes of the first game goes with it, if it was in time; if its data are already being put away, it's written nowhere: the second game's record has none of it, nor does the first one's box get half of it"""
+    for in_time in (True, False):
+        a, opens, _ = shortcut()
+        m._set_last(a, gfx_pending=None, fps_target=41)
+        opens(1), T.look(a)
+        m._set_last(a, fps_target=52)
+        opens(0), T.look(a)
+        opens(1)
+        both = [lambda: m._set_last(a, fps_cap=33), lambda: T.look(a) and None]  # noqa: B023
+        if in_time:
+            out = at_once(*both)
+        else:
+            out = at_once(*both[::-1], stop=(m.custody, "put_away"))
+        eq(out, [["one", None], ["two", None]], in_time)
+        T.look(a)
+        eq([last(a).get("fps_target"), last(a).get("fps_cap")], [52, None], ("the second one's", in_time))
+        opens(0), T.look(a)
+        eq([last(a).get("fps_target"), last(a).get("fps_cap")], [41, 33 if in_time else None], ("the first one's", in_time))
+        eq(strays(), [])
+
+
+@test
+def an_order_for_the_one_before():
+    """What the player asked for on the first game's view waits as it changes hands: it's said that it wasn't done"""
+    a, opens, _ = shortcut()
+    m._set_last(a, gfx_pending=None, fps_target=41)
+    whose = m._whose(a)
+    opens(1)
+
+    def order():
+        p = m.Plugin()
+        p._settle_install = lambda *x: None
+        r = run(p.order(a, whose, "set_fps_target", [35]))
+        return [r["done"], r.get("why")]
+    # (it had looked whose it was before the other one saw the change)
+    m_not = m._not_its_own, m._not_its_turn
+    m._not_its_own = m._not_its_turn = lambda *x: False
+    try:
+        out = dict(at_once(lambda: (setattr(m, "_not_its_own", m_not[0]), setattr(m, "_not_its_turn", m_not[1]), T.look(a)) and None, order, stop=(m.custody, "put_away")))
+    finally:
+        m._not_its_own, m._not_its_turn = m_not
+    eq([out["two"][0], last(a).get("fps_target")], [False, None])
+    opens(0), T.look(a)
+    eq(last(a)["fps_target"], 41)
+
+
+# ---------------------------------------------------------------- what can't be read nor written
+
+@test
+def not_to_be_read_isnt_empty():
+    """It can't be read now: nothing's written over it, by whoever's to change it, and an Optimize isn't recorded over it either: it goes back"""
+    a, f = queued()
+    record(a, fps_target=45)
+    whole, path, real = m._last_file(a).read_bytes(), m._last_file(a), Path.read_text
+
+    def no(self, *x, **k):
+        if self == path:
+            raise OSError(errno.EIO, "made up")
+        return real(self, *x, **k)
+    ways = {"set": lambda: m._set_last(a, fps_cap=30), "queue": lambda: m._queue_end(a, GOAL), "confirmed": lambda: m._mark_confirmed(a, ["/x/1"]), "stale": lambda: m._obs_stale(a), "steam": lambda: limits_here(a)}
+
+    def limits_here(a):
+        real = m._panel_active, m.Plugin._power_backend
+        try:
+            limits()._steam_want(a, fps=30)
+        finally:
+            m._panel_active, m.Plugin._power_backend = real
+    for name, do in ways.items():
+        Path.read_text = no
+        try:
+            do()
+            raise AssertionError(f"{name}: it was hushed")
+        except OSError as e:
+            eq(e.errno, errno.EIO, name)
+        finally:
+            Path.read_text = real
+        eq([path.read_bytes() == whole, strays(), m._LAST_HELD, m._LAST_LOCK._is_owned()], [True, [], [0], False], name)
+    # as its records are written
+    commit, had = FS.commit, []
+
+    def then(*x, **k):
+        commit(*x, **k)
+        had.append(path.read_bytes())  # (its automatic target was noted before)
+        Path.read_text = no
+    FS.commit = then
+    try:
+        r = run(m.Plugin().apply_graphics(a, GOAL))
+    finally:
+        FS.commit, Path.read_text = commit, real
+    eq([r["ok"], r["rolled_back"], path.read_bytes() == had[0], f.read_text() == T.INI], [False, True, True, True])
+
+
+@test
+def one_thats_damaged_is_kept():
+    """Cut short, or not a game's record: whole, under another name, before it's written again"""
+    for raw in (b'{"fps_target": 4', b"[1]", b"\xff\xfe"):
+        a, _ = queued()
+        m._last_file(a).write_bytes(raw)
+        eq(m._get_last(a), None)
+        m._set_last(a, fps_cap=30)
+        eq([last(a), [p.read_bytes() for p in m.APPLIED_DIR.glob(f"{a}.last.json.damaged-*")]], [{"fps_cap": 30}, [raw]])
+
+
+@test
+def one_that_cant_be_written():
+    """No room, at the temporary file or as it takes its place: the record is as it was, with no temporary file, and the next one has its turn"""
+    a = record(queued()[0], fps_target=45)
+    whole = m._last_file(a).read_bytes()
+
+    def full(*x, **k):
+        raise OSError(errno.ENOSPC, "made up")
+    for where, what in ((Path, "write_text"), (os, "replace")):
+        real = getattr(where, what)
+        setattr(where, what, full)
+        try:
+            m._set_last(a, fps_cap=30)
+            raise AssertionError("it was hushed")
+        except OSError as e:
+            eq(e.errno, errno.ENOSPC)
+        finally:
+            setattr(where, what, real)
+        eq([m._last_file(a).read_bytes() == whole, strays(), m._LAST_HELD], [True, [], [0]], what)
+    Backend(lambda says: m._set_last(a, fps_cap=30)).end()
+    eq([last(a)["fps_cap"], last(a)["fps_target"]], [30, 45])
+
+
+# ---------------------------------------------------------------- who waits
+
+class Holds:
+    """Another process has the records' turn, and doesn't let go till it's told"""
+
+    def __enter__(self):
+        self.at, self.on = Gate(), Gate()
+
+        def work(says):
+            with m._last_turn():
+                self.at.open(), self.on.wait()
+        self.it = Backend(work)
+        self.at.wait()
+        return self
+
+    def __exit__(self, *x):
+        self.it.kill(), self.it.end()  # (killed, it lets go)
+        self.at.close(), self.on.close()
+
+
+@test
+def the_event_loop_isnt_held_up():
+    """It gives up soon, with nothing written; and a thread, that waits longer, doesn't keep this process's records meanwhile"""
+    a = record(queued()[0])
+    whole = m._last_file(a).read_bytes()
+    waits, tried = m.LAST_WAIT, []
+    assert m.LAST_WAIT_LOOP <= 0.5 < waits
+    turn = FS.turn
+
+    def counted(folder, *x, **k):
+        if folder == m.APPLIED_DIR:
+            tried.append(k["wait"])
+        return turn(folder, *x, **k)
+
+    async def on_the_loop():
+        t = time.monotonic()
+        try:
+            await m.Plugin().set_fps_target(a, 45)
+            return "it was written"
+        except OSError as e:
+            return e.errno, time.monotonic() - t < waits / 2
+    FS.turn = counted
+    try:
+        with Holds():
+            eq(run(on_the_loop()), (errno.EBUSY, True))
+            eq([m._last_file(a).read_bytes() == whole, strays()], [True, []])
+            seen, x = len(tried), threading.Thread(target=lambda: m._set_last(a, fps_cap=30))
+            x.start()
+            while len(tried) < seen + 2:  # (it's waiting)
+                time.sleep(0.01)
+            assert m._LAST_LOCK.acquire(timeout=waits / 2), "whoever waits for another process keeps this one's"
+            m._LAST_LOCK.release()
+        x.join(T.WAIT)
+    finally:
+        FS.turn = turn
+    eq([x.is_alive(), last(a)["fps_cap"], set(tried)], [False, 30, {0}], "let go as that one was killed; and never waited for with the lock taken")
+
+
+@test
+def changing_hands_doesnt_wait_either():
+    """Its data can't change hands now: nothing's touched, and the next look does it"""
+    a, opens, _ = shortcut()
+    m._set_last(a, gfx_pending=None, fps_target=41)
+    opens(1)
+    with Holds():
+        t = time.monotonic()
+        try:
+            m._change_hands(a)
+            raise AssertionError("it changed hands")
+        except OSError as e:
+            eq([e.errno, time.monotonic() - t < m.LAST_WAIT / 2], [errno.EBUSY, True])
+        eq([last(a).get("fps_target"), m._owner(a).get("moving")], [41, None])
+    T.look(a)
+    eq(last(a).get("fps_target"), None)
+    opens(0), T.look(a)
+    eq(last(a).get("fps_target"), 41)
+
+
+@test
+def no_lock_out_of_turn():
+    """With the records' turn, nobody asks for a lock that goes before it, nor awaits: whoever has one of those may be waiting for it"""
+    bad, names = [], ("_POWER_LOG_LOCK", "_INSTALLS_LOCK", "_PROFILES_LOCK", "_TUNE_LOCK", "_PDC_LOCK", "_LIMIT_LOCK")
+    real = {n: getattr(m, n) for n in names}
+
+    class Looked:
+        def __init__(self, name):
+            self.name, self.lock = name, real[name]
+
+        def acquire(self, *x, **k):
+            owned = getattr(self.lock, "_is_owned", lambda: False)()
+            if m._LAST_HELD[0] and m._LAST_LOCK._is_owned() and not owned:
+                bad.append((self.name, sys._getframe(2).f_code.co_name))
+            return self.lock.acquire(*x, **k)
+
+        def release(self):
+            self.lock.release()
+
+        def __enter__(self):
+            return self.acquire()
+
+        def __exit__(self, *_):
+            self.release()
+
+        def __getattr__(self, name):
+            return getattr(self.lock, name)
+    kept = m._panel_active, m.Plugin._power_backend
+    for n in names:
+        setattr(m, n, Looked(n))
+    try:
+        p = limits()
+        a, _ = queued()
+
+        async def life(a, whose=""):
+            for name, x in (("set_game_goal", ["bateria"]), ("set_fps_target", [40]), ("set_fps_cap", [40]), ("set_native_tdp", [12]), ("queue_graphics", [GOAL]), ("queue_graphics", [None]), ("set_game_goal", [GOAL]),
+                            ("apply_graphics", [GOAL]), ("restore_last", [])):
+                r = await p.order(a, whose, name, x)
+                assert r["done"], (name, r)
+            await p.steam_written(a, {"fps": 40, "req": (last(a).get("steam_req"))})
+            await p.steam_written(a, {"player": True, "own": True, "watts": 9, "fps": 30})
+            await p.steam_written(a, {"player": True, "profile": True, "off": True, "own": False})
+            await p.keep_for_situation(a)
+            await asyncio.to_thread(p._drop_obsolete, a)
+            await asyncio.to_thread(m._hold_gfx, a, GOAL)
+            await asyncio.to_thread(m._mark_confirmed, a, ["/x/1"])
+        run(life(a))
+        s, opens, _ = shortcut()
+        run(life(s, m._whose(s)))
+        opens(1), T.look(s), opens(0), T.look(s)
+    finally:
+        for n in names:
+            setattr(m, n, real[n])
+        m._panel_active, m.Plugin._power_backend = kept
+    eq(bad, [])
+
+
+@test
+def nobody_writes_it_any_other_way():
+    """main.py writes the record in its turn, and only there"""
+    import ast
+    tree = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text())
+    where = set()
+
+    def look(node, name=""):
+        for x in ast.iter_child_nodes(node):
+            if isinstance(x, ast.Call) and ast.unparse(x.func) in ("_write_atomic", "_write_own", "os.replace") and "_last_file" in ast.unparse(x):
+                where.add((name, ast.unparse(x.func)))
+            look(x, x.name if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) else name)
+    look(tree)
+    eq(where, {("_change_last", "_write_own"), ("_hand_over", "_write_own")})
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        if sys.argv[1:] and f.__name__ not in sys.argv[1:]:
+            continue
+        try:
+            f()
+            print("ok   ", f.__name__, flush=True)
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            tb, at = e.__traceback__, []
+            while tb:
+                if tb.tb_frame.f_code.co_filename == __file__:
+                    at.append(tb.tb_lineno)
+                tb = tb.tb_next
+            print("FAIL ", f.__name__, at[1:], type(e).__name__, str(e)[:900], flush=True)
+        finally:
+            for x in list(T.ALIVE):  # nobody's left behind, whatever went wrong
+                x.kill(), x._gone()
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

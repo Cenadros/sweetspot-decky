@@ -1091,7 +1091,7 @@ def _change_hands(appid: int, fresh: bool = False):
 
 
 def _change_hands_in_turn(appid: int, fresh: bool):
-    with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _LAST_LOCK, _HISTORY_LOCK:
+    with _INSTALLS_LOCK, _PROFILES_LOCK, _TUNE_LOCK, _last_turn(LAST_WAIT_LOOP), _HISTORY_LOCK:
         left, was = _whose(appid), _game_of(_owner(appid))
         try:
             _hand_over(appid, fresh)
@@ -1119,7 +1119,7 @@ def _hand_over(appid: int, fresh: bool):
     if not moving["in"]:
         decky.logger.info(f"{appid} opens another program: what belongs to the one before is put away")
         if (last := _get_last(appid) or {}).get("gfx_pending"):  # goes on when its game is back
-            _write_atomic(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
+            _write_own(_last_file(appid), json.dumps({**last, "gfx_waits": True}))
         custody.put_away(appid, _box(appid, moving["from"]), dirs, shared, copies)
         moving = {**moving, "in": True}
         _install_note(appid, moving=moving)
@@ -2690,21 +2690,102 @@ def _last_file(appid: int) -> Path:
 
 
 def _get_last(appid: int):
+    """Only to be looked at: what's to be written again goes by _change_last, that tells one that can't be read from none."""
     try:
-        return json.loads(_last_file(appid).read_text())
+        d = json.loads(_last_file(appid).read_text())
+        return d if isinstance(d, dict) else None
     except (OSError, ValueError):
         return None
 
 
 _LAST_LOCK = threading.RLock()  # the watcher's threads and the event loop both update these files
+LAST_WAIT = 5  # seconds a thread waits for another process that's changing a game's record: it takes a few thousandths
+LAST_WAIT_LOOP = 0.5  # and the event loop, or whoever has other locks taken
+_LAST_HELD = [0]  # how many times who has _LAST_LOCK has the turn
+
+
+@contextlib.contextmanager
+def _last_turn(wait: float | None = None):
+    """Whoever reads a game's record (last.json) to write it again, one at a time: this process's threads (_LAST_LOCK) and other processes of the plugin. It's the lock on their folder, taken after any other of files' and let go with its
+    process. Again by who has it: it goes on having it. Raises OSError (EBUSY) if it doesn't come, with nothing read nor written. Between one try and the next nothing's held, so that nobody waits here for who's waiting.
+    Inside, nothing that takes long, awaits, or takes a lock that goes before _LAST_LOCK (_change_hands_in_turn has them in order)."""
+    if wait is None:
+        try:
+            asyncio.get_running_loop()
+            wait = LAST_WAIT_LOOP
+        except RuntimeError:
+            wait = LAST_WAIT
+    until = time.monotonic() + wait
+    while True:
+        with contextlib.ExitStack() as held:
+            held.enter_context(_LAST_LOCK)
+            if not _LAST_HELD[0]:
+                APPLIED_DIR.mkdir(parents=True, exist_ok=True)
+                try:
+                    held.enter_context(filesafe.turn(APPLIED_DIR, wait=0))
+                except filesafe.Failed as e:
+                    if time.monotonic() >= until:
+                        raise OSError(errno.EBUSY, "another process is changing the games' records") from e
+                    held.close()
+                    time.sleep(0.01)
+                    continue
+            _LAST_HELD[0] += 1
+            try:
+                yield
+            finally:
+                _LAST_HELD[0] -= 1
+            return
+
+
+def _write_own(path: Path, text: str):
+    """_write_atomic, with a temporary file of this process's own, that's gone if it can't be written. (Its name isn't one of the game's: a change of hands doesn't take it along.)"""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _whose_record(appid: int) -> str | None:
+    """_standing, with no lock taken: _INSTALLS_LOCK goes before the records' turn. None: it can't be read now."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return ""
+    try:
+        note = json.loads(INSTALLS.read_text()).get(str(appid))
+    except FileNotFoundError:
+        note = {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    who = _owner(appid, note if isinstance(note, dict) else {})
+    return _tenant(who) if who.get("real") or who.get("conflict") else ""
+
+
+def _change_last(appid: int, fn, whose: str | None = None):
+    """fn(the game's record, as it is by then) changes it in place, in its turn: whatever others have written since is still there. → what fn answers. fn only looks at it: it takes no lock, and what else it needs is worked out before.
+    A shortcut that became another game's as it waited: it was for the one before, so fn isn't asked and nothing's written (None; inside an order, _AnothersGame). whose: whose it has to be, if it isn't who the order was for, or who it is as this is asked. Raises OSError if its turn doesn't come, or it can't be read or written: it's as it was.
+    A damaged one is kept under another name first (_to_change)."""
+    if whose is None:
+        whose = _MEANT_FOR.get() if _ORDERED.get() == int(appid) else _whose_record(appid)
+    with _last_turn():
+        now = _whose_record(appid) if whose else None
+        if now is not None and now != whose:
+            if _ORDERED.get() == int(appid):
+                raise _AnothersGame
+            decky.logger.info(f"Record of {appid}: it's another game's by now, left as it is")
+            return None
+        data = _to_change(_last_file(appid))
+        was = json.dumps(data)
+        out = fn(data)
+        if (text := json.dumps(data)) != was:
+            _write_own(_last_file(appid), text)
+        return out
 
 
 def _set_last(appid: int, **kw):
-    with _LAST_LOCK:
-        data = _get_last(appid) or {}
-        data.update(kw)
-        APPLIED_DIR.mkdir(parents=True, exist_ok=True)
-        _write_atomic(_last_file(appid), json.dumps(data))
+    _change_last(appid, lambda data: data.update(kw))
 
 
 # ------------------------------------------------ situation (battery / plugged in / TV)
@@ -3679,11 +3760,14 @@ def _save_seen(appid: int, seen: dict):
 def _mark_confirmed(appid: int, places):
     """The game was seen writing these files (or registry sections) while running: it uses them."""
     files = {p.rsplit("|", 1)[0] if "|" in p and not Path(p).exists() else p for p in places}
-    last = _get_last(appid) or {}
-    conf = set(last.get("confirmed") or [])
-    if not files - conf:
+
+    def add(last):
+        conf = set(last.get("confirmed") or [])
+        if files - conf:
+            last["confirmed"] = sorted(conf | files)
+            return True
+    if files <= set((_get_last(appid) or {}).get("confirmed") or []) or not _change_last(appid, add):
         return
-    _set_last(appid, confirmed=sorted(conf | files))
     decky.logger.info(f"Graphics {appid}: the game writes {', '.join(Path(f).name for f in files)} (confirmed)")
 
 
@@ -3884,8 +3968,8 @@ def _recover_in_turn(appid: int) -> dict | None:
         filesafe.set_aside(j, "outside")
         filesafe.promote(folder / Path(data["copy"]).name)
         found.append({"rolled_back": False, "waiting": False, "clean": False, "own_copy": False, "copy": None})
-    with _LAST_LOCK:  # the records go back too: not while the watcher updates them
-        pending = [filesafe.recover(_journal(appid)), *filesafe.recover_waiting(_journal(appid).parent)]
+    # (the records go back too, in their turn: not while the watcher, or another process, updates them)
+    pending = [filesafe.recover(_journal(appid), _last_turn), *filesafe.recover_waiting(_journal(appid).parent, _last_turn)]
     for r in pending:
         if not r:
             continue
@@ -3913,6 +3997,9 @@ def _records(appid: int) -> dict:
         except OSError as e:
             raise filesafe.Failed("write_failed", f"{f.name}: {e}")
     return out
+
+
+RECORD_TRIES = 3  # times an operation's records are worked out again because others wrote them meanwhile, before it's done with the turn held
 
 
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
@@ -3972,23 +4059,37 @@ def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, 
         raise f
     try:
         if record:
-            with _LAST_LOCK:  # computed, journaled and written with no other update in between
-                new = {Path(k): (None if v is None else json.dumps(v).encode()) for k, v in record().items()}
-                filesafe.recorded(journal, {str(k): v for k, v in new.items()})
-                for f, data in new.items():
-                    if data is None:
-                        f.unlink(missing_ok=True)
-                    else:
-                        f.parent.mkdir(parents=True, exist_ok=True)
-                        _write_atomic(f, data.decode())
+            def worked_out() -> tuple:  # (what they'd go back to: others may have written them since the copy was made)
+                then = _records(appid)
+                return then, {Path(k): (None if v is None else json.dumps(v).encode()) for k, v in record().items()}
+
+            def journaled():
+                filesafe.recorded(journal, {str(k): v for k, v in new.items()}, {str(k): v for k, v in then.items()})
+            for again in range(RECORD_TRIES + 1):
+                with _last_turn():
+                    then, new = worked_out()
+                if again < RECORD_TRIES:
+                    journaled()  # (with nothing held: a slow disk would keep everybody else waiting)
+                with _last_turn():  # written over just what they were worked out from, with no other update in between
+                    if again == RECORD_TRIES:  # (somebody writes them all the time)
+                        then, new = worked_out()
+                        journaled()
+                    elif _records(appid) != then:
+                        continue
+                    for f, data in new.items():
+                        if data is None:
+                            f.unlink(missing_ok=True)
+                        else:
+                            f.parent.mkdir(parents=True, exist_ok=True)
+                            _write_own(f, data.decode())
+                break
         if filesafe.done(bdir, journal):
             return stamp
         why = "the copy or the journal couldn't be recorded"
     except Exception as e:  # noqa: BLE001
         why = f"recording: {e}"
     decky.logger.error(f"Operation on {appid} undone ({why})")
-    with _LAST_LOCK:
-        r = filesafe.recover(journal) or {}
+    r = filesafe.recover(journal, _last_turn) or {}
     if r.get("clean"):
         if own:
             shutil.rmtree(bdir, ignore_errors=True)
@@ -4589,8 +4690,11 @@ def _fps_user(appid: int) -> int | None:
     counts for the game's goal."""
     last = _get_last(appid) or {}
     if last.get("targets"):  # once: the target of the game's goal becomes the game's
-        old = last["targets"].get((last.get("panel") or {}).get("goal") or last.get("goal_key"))
-        _set_last(appid, targets={}, fps_target=last.get("fps_target") or (int(old) if old else None))
+        def of_the_game(x):
+            if x.get("targets"):  # (somebody else may have done it by now)
+                old = x["targets"].get((x.get("panel") or {}).get("goal") or x.get("goal_key"))
+                x.update(targets={}, fps_target=x.get("fps_target") or (int(old) if old else None))
+        _change_last(appid, of_the_game)
         last = _get_last(appid) or {}
     return int(last["fps_target"]) if last.get("fps_target") else None
 
@@ -4671,7 +4775,8 @@ def _mark_watts(appid: int, watts):
     old = marks.get(str(watts)) or {}
     if {k: old.get(k) for k in now} != now:
         p = _power_part(appid, goal)
-        _set_last(appid, watts_for={**marks, str(watts): {**now, "kept": p.get("value") == watts and (p.get("basis") or {}).get("why") == "kept"}})
+        mark = {**now, "kept": p.get("value") == watts and (p.get("basis") or {}).get("why") == "kept"}
+        _change_last(appid, lambda x: x.update(watts_for={**(x.get("watts_for") or {}), str(watts): mark}))
 
 
 def _hold_auto(appid: int, goal: str | None):
@@ -4679,10 +4784,13 @@ def _hold_auto(appid: int, goal: str | None):
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     if goal not in optimal.GOALS:
         return
-    with _LAST_LOCK:
-        have, dev = (_get_last(appid) or {}).get("auto_fps") or {}, device.detect()["id"]
-        if (have.get(goal) or {}).get("device") != dev:
-            _set_last(appid, auto_fps={**have, goal: {"fps": _auto_fps(appid, goal)[0], "device": dev}})
+    dev = device.detect()["id"]
+
+    def held(x):
+        return ((x.get("auto_fps") or {}).get(goal) or {}).get("device") == dev
+    if not held(_get_last(appid) or {}):
+        fps = _auto_fps(appid, goal)[0]
+        _change_last(appid, lambda x: None if held(x) else x.update(auto_fps={**(x.get("auto_fps") or {}), goal: {"fps": fps, "device": dev}}))
 
 
 def _scale_watts(w: float, from_fps: int, to_fps: int) -> int:
@@ -5304,10 +5412,10 @@ def _graphics_used(appid: int, goal: str, fps: int) -> bool:
 
 def _hold_used(appid: int):
     """What's in use since before it was noted is noted now: the limit or the priority that says it is about to change."""
-    with _LAST_LOCK:
-        last = _get_last(appid) or {}
+    def note(last):
         if (have := _gfx_noted(appid, last)) != (last.get("gfx_from") or {}):
-            _set_last(appid, gfx_from=have)
+            last["gfx_from"] = have
+    _change_last(appid, note)
 
 
 def _hold_gfx(appid: int, goal: str):
@@ -5319,8 +5427,7 @@ def _hold_gfx(appid: int, goal: str):
     if fps in marks or "*" in marks:
         return
     pr = ((_load_profile(appid) or {}).get("presets") or {}).get(goal) or {}
-    with _LAST_LOCK:
-        _set_last(appid, gfx_from=_gfx_noted(appid, _get_last(appid) or {}, goal, pr.get("like"), fps))
+    _change_last(appid, lambda last: last.update(gfx_from=_gfx_noted(appid, last, goal, pr.get("like"), fps)))
 
 
 def _menus(data: dict | None) -> dict:
@@ -5581,12 +5688,12 @@ NO_QUEUE = {"gfx_pending": None, "gfx_want": None, "gfx_for": None, "gfx_req": N
 
 def _queue_end(appid: int, qid) -> bool:
     """That request is over; one queued since stays. → whether it was still the one waiting."""
-    with _LAST_LOCK:
-        data = _get_last(appid) or {}
+    def end(data):
         if not data.get("gfx_pending") or _queue_id(data) != qid:
             return False
-        _write_atomic(_last_file(appid), json.dumps({**data, **NO_QUEUE}))
+        data.update(NO_QUEUE)
         return True
+    return bool(_change_last(appid, end))
 
 
 def _moved_on(appid: int, asked: dict | None) -> bool:
@@ -5678,11 +5785,10 @@ def _probes_drop(appid: int):
         _PROBES.pop(k, None)
 
 
-def _obs_stale(appid: int):
+def _obs_stale(appid: int, whose: str | None = None):
     """Something the panel's power observation described may have changed (Panel de Control's limit, the learned
     watts): the next evaluation doesn't compare with it until the panel looks again."""
-    last = _get_last(appid) or {}
-    _set_last(appid, obs_epoch=int(last.get("obs_epoch") or 0) + 1)
+    _change_last(appid, lambda last: last.update(obs_epoch=int(last.get("obs_epoch") or 0) + 1), whose)
 
 
 def _setting_path(fmt: str | None, key: str) -> str:
@@ -7674,10 +7780,13 @@ class Plugin:
             if another():
                 return
             self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))  # (there may be no room to note it)
-            x = _get_last(appid) or {}
-            if x.get("gfx_pending") and not x.get("gfx_waits"):
+
+            def wait(x):
+                if x.get("gfx_pending") and _queue_id(x) == qid:
+                    x["gfx_waits"] = True
+            if still() and not (_get_last(appid) or {}).get("gfx_waits"):
                 try:
-                    _set_last(appid, gfx_waits=True)
+                    _change_last(appid, wait)
                 except OSError as e:
                     decky.logger.error(f"What waits for {appid}: {e}")
 
@@ -7751,10 +7860,13 @@ class Plugin:
                 _queue_end(appid, qid)
             elif int(appid) in getattr(self, "_sessions", {}):
                 return
-            panel = (_get_last(appid) or {}).get("panel") or {}
-            if r.get("ok") and panel.get("goal") == preset and panel.get("todo") == 0:
-                # the panel was waiting only for these graphics: the label and the list can say optimized now
-                _set_last(appid, panel={**panel, "state": "optimized", "at": int(time.time())})
+
+            def only_these(x):  # the panel was waiting only for these graphics: the label and the list can say optimized now
+                panel = x.get("panel") or {}
+                if panel.get("goal") == preset and panel.get("todo") == 0:
+                    x["panel"] = {**panel, "state": "optimized", "at": int(time.time())}
+            if r.get("ok"):
+                _change_last(appid, only_these)
             decky.logger.info(f"Graphics queued for {appid} ({preset}): {r}")
             await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": preset,
                                        "error": r.get("error")})
@@ -7771,13 +7883,13 @@ class Plugin:
 
     async def keep_for_situation(self, appid: int) -> bool:
         """'No, in this situation I'll keep the current one': learns the preference."""
-        last = _get_last(appid) or {}
-        if not last.get("preset"):
-            return False
-        prefs = last.get("situ") or {}
-        prefs[_situation()] = last["preset"]
-        _set_last(appid, situ=prefs)
-        return True
+        situ = _situation()
+
+        def keep(last):
+            if last.get("preset"):
+                last["situ"] = {**(last.get("situ") or {}), situ: last["preset"]}
+                return True
+        return bool(_change_last(appid, keep))
 
     def _settle_install(self, appid: int):
         """If the shortcut opens another program now, its data changes hands (_change_hands). On the event loop, with
@@ -7899,7 +8011,7 @@ class Plugin:
                 stood[int(appid)] = _standing(appid, sure=True)
         finally:
             _POWER_LOG_LOCK.release()
-        _obs_stale(appid)
+        _obs_stale(appid, _whose_record(appid))  # (the one that's there now: it may be an order that made it change hands)
 
     def _settle_installs(self):
         """Every shortcut with something kept under its id: at start, before anything queued runs, and for the list of
@@ -8086,8 +8198,8 @@ class Plugin:
         _hold_auto(appid, preset)
         like, at_fps = (((profile or {}).get("presets") or {}).get(preset) or {}).get("like"), _game_fps(appid, preset)
 
-        def record():  # (called with the records' lock held)
-            last = _get_last(appid) or {}
+        def record():  # (called in the records' turn)
+            last = _to_change(_last_file(appid))  # (not to be read isn't empty: it'd be written over)
             prefs = dict(last.get("situ") or {})
             prefs[situ] = preset  # what you pick in each situation is your preference for it
             if _QUEUED.get() and _queue_id(last) == _QUEUED.get():
@@ -8116,8 +8228,8 @@ class Plugin:
     def _forget_optimize(self, appid: int) -> dict:
         """After a restore, the game's records ({path: content or None}, for _commit): what the Optimize did goes;
         what SweetSpot learned about the game (which files it uses, which settings it sets itself) and the goal stay.
-        Called with the records' lock held."""
-        last = _get_last(appid) or {}
+        Called in the records' turn."""
+        last = _to_change(_last_file(appid))
         keep = {k: v for k, v in last.items() if k not in
             ("preset", "at", "total", "verified", "situation", "confidence", "checked_at", "fps_cap", *NO_QUEUE,
              "panel", "gfx_from")}
@@ -9077,18 +9189,23 @@ class Plugin:
             _hold_auto(appid, _game_goal(appid))
             if part == "watts":
                 _mark_watts(appid, value)
-        notes = dict((_get_last(appid) or {}).get("limits_for") or {})
-        old = notes.pop(part, None)
-        if value:
-            # one still waiting never took effect: what there was is still what was there before it. A removal still
-            # waiting (a Restore with the game closed) isn't written yet either: it's what comes back
-            pend = (_get_last(appid) or {}).get("steam_pending") or {}
-            if old and self._limit_waits(appid, part):
-                keep = {k: old[k] for k in ("was", "off") if k in old}
-            else:
-                keep = {"was": was, **({"off": True} if pend.get("off") or pend.get(part) == 0 else {})}
-            notes[part] = {**(_accepted_watts(appid) if part == "watts" else _accepted_for(appid)), **keep}
-        _set_last(appid, limits_for=notes)
+        waits = bool(value) and self._limit_waits(appid, part)
+        what = (_accepted_watts(appid) if part == "watts" else _accepted_for(appid)) if value else None
+
+        def note(last):
+            notes = dict(last.get("limits_for") or {})
+            old = notes.pop(part, None)
+            if value:
+                # one still waiting never took effect: what there was is still what was there before it. A removal still
+                # waiting (a Restore with the game closed) isn't written yet either: it's what comes back
+                pend = last.get("steam_pending") or {}
+                if old and waits:
+                    keep = {k: old[k] for k in ("was", "off") if k in old}
+                else:
+                    keep = {"was": was, **({"off": True} if pend.get("off") or pend.get(part) == 0 else {})}
+                notes[part] = {**what, **keep}
+            last["limits_for"] = notes
+        _change_last(appid, note)
 
     def _drop_obsolete(self, appid: int):
         """The game opens: limits accepted for another priority or FPS target, never written, aren't handed over now. The
@@ -9113,7 +9230,7 @@ class Plugin:
 
     def _drop_limits(self, appid: int) -> bool:
         """→ False: the player accepted another one, or took it away, as it was being looked at: nothing's dropped, and it's to be looked at again."""
-        last = _get_last(appid) or {}
+        whose, last = _whose_record(appid), _get_last(appid) or {}
         notes = dict(last.get("limits_for") or {})
         value = {"fps": last.get("fps_cap"), "watts": _native_get().get(str(appid))}
         # (with Power Control there, the power is its: a limit of SweetSpot's own from before would land on top of what was
@@ -9122,9 +9239,9 @@ class Plugin:
             _limit_obsolete(appid, k, notes.get(k), value[k]) and not (k == "watts" and _undecided(appid, notes.get(k), value[k]))
             or k == "watts" and value[k] and _panel_active())]
         if out:
-            with _LIMIT_LOCK:
-                d, now = _native_get(), _get_last(appid) or {}
-                if d.get(str(appid)) != value["watts"] or (now.get("limits_for") or {}) != notes:
+            with _LIMIT_LOCK, _last_turn(LAST_WAIT_LOOP):
+                d, now = _native_get(), _to_change(_last_file(appid))
+                if _whose_record(appid) != whose or d.get(str(appid)) != value["watts"] or (now.get("limits_for") or {}) != notes:
                     return False
                 pend = {k: v for k, v in (now.get("steam_pending") or {}).items() if k not in out}
                 if "fps" in out:
@@ -9151,28 +9268,28 @@ class Plugin:
         shares. A change by the player on Steam's sliders is never written over: only what is pending here is."""
         if int(appid) >= STEAM_SHORTCUT_MIN:
             return  # non-Steam shortcuts: their profile goes by a 64-bit game id (not handled; see fps_cap)
-        last = _get_last(appid) or {}
-        pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in ("off", "enable")}
-        pend.pop("req", None)
-        pend.update(want)
         mine = self._som_mine(appid)
-        if not mine:
-            # no power limit of SweetSpot's (removed, or Power Control's job): none pending; one SweetSpot wrote
-            # earlier is switched off in the game's profile
-            pend.pop("watts", None)
-            som = self._power_backend() == "steamos-manager" and not _panel_active()
-            if som and (last.get("steam") or {}).get("watts") and not (last.get("steam_player") or {}).get("watts"):  # (the player's stays)
-                pend["watts"] = 0
-        if not mine and not last.get("fps_cap"):
-            pend = {"off": True} if last.get("steam") else {}
-        elif pend and not last.get("steam"):
-            pend["enable"] = True  # first write: Steam creates the game's profile and loads it a moment later
-        if any(k in pend for k in ("watts", "fps", "refresh")):
-            # each request numbered: only Steam's answer to this one (same number, same value) confirms it
-            req = int(last.get("steam_req") or 0) + 1
-            pend["req"] = req
-            _set_last(appid, steam_req=req)
-        _set_last(appid, steam_pending=pend)
+        som = not mine and self._power_backend() == "steamos-manager" and not _panel_active()
+
+        def ask(last):
+            pend = {k: v for k, v in (last.get("steam_pending") or {}).items() if k not in ("off", "enable")}
+            pend.pop("req", None)
+            pend.update(want)
+            if not mine:
+                # no power limit of SweetSpot's (removed, or Power Control's job): none pending; one SweetSpot wrote
+                # earlier is switched off in the game's profile
+                pend.pop("watts", None)
+                if som and (last.get("steam") or {}).get("watts") and not (last.get("steam_player") or {}).get("watts"):  # (the player's stays)
+                    pend["watts"] = 0
+            if not mine and not last.get("fps_cap"):
+                pend = {"off": True} if last.get("steam") else {}
+            elif pend and not last.get("steam"):
+                pend["enable"] = True  # first write: Steam creates the game's profile and loads it a moment later
+            if any(k in pend for k in ("watts", "fps", "refresh")):
+                # each request numbered: only Steam's answer to this one (same number, same value) confirms it
+                pend["req"] = last["steam_req"] = int(last.get("steam_req") or 0) + 1
+            last["steam_pending"] = pend
+        _change_last(appid, ask)
         self._steam_sync(appid)
 
     def _trial_on(self, appid: int) -> bool:
@@ -9278,18 +9395,20 @@ class Plugin:
             if d.get("profile"):
                 # they turned the game's own profile off: nothing of what was in it is in force, SweetSpot's limits neither
                 # (the watts too, only if they were in it: SweetSpot's helper and Power Control don't go by Steam's profile)
-                saved, notes = _native_get(), dict(was.get("limits_for") or {})
-                notes.pop("fps", None)
-                if mine:
-                    saved.pop(str(appid), None)
-                    notes.pop("watts", None)
-                    NATIVE_TDP.write_text(json.dumps(saved))
-                w = (was.get("steam") or {}).get("watts")
-                # (the watts SweetSpot had in it: Steam may bring them back when it's turned on again, and they aren't the player's)
-                kept = w if w and not (was.get("steam_player") or {}).get("watts") else was.get("steam_was")
-                _set_last(appid, steam_was=kept)
-                _set_last(appid, steam={}, steam_player={}, steam_pending={}, player_watts=None, fps_cap=None,
-                          limits_for=notes)
+                with _last_turn():
+                    was = _to_change(_last_file(appid))  # (others may have written since)
+                    saved, notes = _native_get(), dict(was.get("limits_for") or {})
+                    notes.pop("fps", None)
+                    if mine:
+                        saved.pop(str(appid), None)
+                        notes.pop("watts", None)
+                        NATIVE_TDP.write_text(json.dumps(saved))
+                    w = (was.get("steam") or {}).get("watts")
+                    # (the watts SweetSpot had in it: Steam may bring them back when it's turned on again, and they aren't the player's)
+                    kept = w if w and not (was.get("steam_player") or {}).get("watts") else was.get("steam_was")
+                    _set_last(appid, steam_was=kept)
+                    _set_last(appid, steam={}, steam_player={}, steam_pending={}, player_watts=None, fps_cap=None,
+                              limits_for=notes)
                 decky.logger.info(f"Steam profile {appid}: turned off by the player")
                 return True
             if not was.get("steam"):
@@ -9298,57 +9417,58 @@ class Plugin:
                 d.pop("watts", None)  # the power limit isn't SweetSpot's here (Power Control, or none of its own)
             if d.get("watts") is None and d.get("fps") is None:
                 return True
-        last = _get_last(appid) or {}
-        pend = dict(last.get("steam_pending") or {})
-        if not d.get("player") and d.get("req") is not None:
-            # A numbered answer: only one to the last request issued counts, and only for what that request still
-            # waits for. An older request's answer (late), or a repeated one, changes nothing at all
-            if d["req"] != last.get("steam_req"):
-                decky.logger.info(f"Steam profile {appid}: answer to an older request ignored {d}")
+        with _last_turn():  # (from what's there to what's left: what others write of it meanwhile isn't lost)
+            last = _to_change(_last_file(appid))
+            pend = dict(last.get("steam_pending") or {})
+            if not d.get("player") and d.get("req") is not None:
+                # A numbered answer: only one to the last request issued counts, and only for what that request still
+                # waits for. An older request's answer (late), or a repeated one, changes nothing at all
+                if d["req"] != last.get("steam_req"):
+                    decky.logger.info(f"Steam profile {appid}: answer to an older request ignored {d}")
+                    return True
+                live = [k for k in ("watts", "fps", "refresh") if k in d and k in pend and pend[k] == d[k]]
+                if not live:
+                    decky.logger.info(f"Steam profile {appid}: answer already handled {d}")
+                    return True
+                d = {**{k: v for k, v in d.items() if k not in ("watts", "fps", "refresh")}, **{k: d[k] for k in live}}
+            # Unnumbered (written by an older version of the frontend): as before, by value
+            this_req = "req" not in pend or d.get("req") == pend.get("req")
+            if d.get("failed"):
+                # Steam refused the write: the parts stay unapplied (and pending, retried when the game is on screen)
+                if this_req and not d.get("player"):
+                    for k, part in (("fps", "fps_limit"), ("watts", "power")):
+                        if k in d:
+                            _op_set(appid, part, "steam_failed")
+                decky.logger.info(f"Steam profile {appid}: write failed {d}")
                 return True
-            live = [k for k in ("watts", "fps", "refresh") if k in d and k in pend and pend[k] == d[k]]
-            if not live:
-                decky.logger.info(f"Steam profile {appid}: answer already handled {d}")
-                return True
-            d = {**{k: v for k, v in d.items() if k not in ("watts", "fps", "refresh")}, **{k: d[k] for k in live}}
-        # Unnumbered (written by an older version of the frontend): as before, by value
-        this_req = "req" not in pend or d.get("req") == pend.get("req")
-        if d.get("failed"):
-            # Steam refused the write: the parts stay unapplied (and pending, retried when the game is on screen)
-            if this_req and not d.get("player"):
-                for k, part in (("fps", "fps_limit"), ("watts", "power")):
-                    if k in d:
-                        _op_set(appid, part, "steam_failed")
-            decky.logger.info(f"Steam profile {appid}: write failed {d}")
-            return True
-        pend.pop("enable", None)
-        confirmed = []
-        if d.get("off"):
-            st, pend = {}, {}
-        else:
-            st = {**(last.get("steam") or {}), **{k: d[k] for k in ("watts", "fps", "refresh") if d.get(k) is not None}}
-            if not d.get("player") and this_req:
-                for k in ("watts", "fps", "refresh"):
-                    if k in d and pend.get(k) == d[k]:
-                        pend.pop(k)
-                        confirmed.append(k)
-                if not any(k in pend for k in ("watts", "fps", "refresh")):
-                    pend.pop("req", None)
-        for k, part in (("fps", "fps_limit"), ("watts", "power")):
-            if k in confirmed:
-                _op_set(appid, part, None)  # this very request is in Steam's profile: an earlier failure is over
-                if k == "watts":
-                    _set_last(appid, player_watts=None, steam_was=None)
-                notes = {x: v for x, v in ((_get_last(appid) or {}).get("limits_for") or {}).items() if x != k}
-                _set_last(appid, limits_for=notes)  # written: from now on it's what there is
-        who = dict(last.get("steam_player") or {})
-        if d.get("off"):
-            who = {}
-        else:
-            for k in ("watts", "fps"):
-                if d.get(k) is not None:
-                    who[k] = bool(d.get("player"))  # the player's value counts as theirs, never as SweetSpot's
-        _set_last(appid, steam=st, steam_pending=pend, steam_player=who)
+            pend.pop("enable", None)
+            confirmed = []
+            if d.get("off"):
+                st, pend = {}, {}
+            else:
+                st = {**(last.get("steam") or {}), **{k: d[k] for k in ("watts", "fps", "refresh") if d.get(k) is not None}}
+                if not d.get("player") and this_req:
+                    for k in ("watts", "fps", "refresh"):
+                        if k in d and pend.get(k) == d[k]:
+                            pend.pop(k)
+                            confirmed.append(k)
+                    if not any(k in pend for k in ("watts", "fps", "refresh")):
+                        pend.pop("req", None)
+            for k, part in (("fps", "fps_limit"), ("watts", "power")):
+                if k in confirmed:
+                    _op_set(appid, part, None)  # this very request is in Steam's profile: an earlier failure is over
+                    if k == "watts":
+                        _set_last(appid, player_watts=None, steam_was=None)
+                    notes = {x: v for x, v in ((_get_last(appid) or {}).get("limits_for") or {}).items() if x != k}
+                    _set_last(appid, limits_for=notes)  # written: from now on it's what there is
+            who = dict(last.get("steam_player") or {})
+            if d.get("off"):
+                who = {}
+            else:
+                for k in ("watts", "fps"):
+                    if d.get(k) is not None:
+                        who[k] = bool(d.get("player"))  # the player's value counts as theirs, never as SweetSpot's
+            _set_last(appid, steam=st, steam_pending=pend, steam_player=who)
         try:
             if d.get("player"):  # what the player set, even while a write of SweetSpot's is still pending
                 self._note_ctx(appid, fps_limit=d.get("fps"))
@@ -10114,16 +10234,22 @@ class Plugin:
         # Differences already reported (same value as last time) are not reported again
         new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]
         split = keeper.classify(new_rows, (g or {}).get("first") or {}, (g or {}).get("t0"))
-        last = _get_last(appid) or {}
         # The game resetting a setting at launch counts once as a suspicion; if it does it again after being
         # written again, it is the game's own doing: not written any more
-        suspects = set(last.get("game_suspects") or [])
         game_now = {r["gkey"] for r in split["game"]}
-        confirmed_game = game_now & suspects
+
+        def seen(last):
+            suspects = set(last.get("game_suspects") or [])
+            sure = game_now & suspects
+            if sure:
+                last["game_sets"] = sorted(set(last.get("game_sets") or []) | sure)
+            last["game_suspects"] = sorted((suspects | game_now) - sure)
+            return sure
+        confirmed_game = _change_last(appid, seen)
+        if confirmed_game is None:
+            return False  # another game's by now
         if confirmed_game:
-            _set_last(appid, game_sets=sorted(set(last.get("game_sets") or []) | confirmed_game))
             decky.logger.info(f"Graphics {appid}: the game sets {sorted(confirmed_game)} itself; not written again")
-        _set_last(appid, game_suspects=sorted((suspects | game_now) - confirmed_game))
         rec["known"] = {r["gkey"]: str(r["now"]) for r in rows if not r["kept"]
                         and r["gkey"] not in confirmed_game}
         rec.pop("migrated", None)
@@ -10290,7 +10416,11 @@ class Plugin:
         else:
             await settle()
         if _not_its_turn(appid) and (_get_last(appid) or {}).get("gfx_pending"):
-            _set_last(appid, gfx_waits=True)
+            try:
+                _change_last(appid, lambda x: x.update(gfx_waits=True) if x.get("gfx_pending") else None)
+            except OSError as e:
+                self.__dict__.setdefault("_queue_stuck", set()).add(appid)  # (it goes on waiting, noted or not)
+                decky.logger.error(f"What waits for {appid}: {e}")
         return "lost"
 
     async def _on_exit(self, appid: int):

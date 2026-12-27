@@ -337,7 +337,7 @@ def really_fails(r, then):
 def with_no_room_for_anything():
     """Not even to note that it waits: once there is, a look at the panel is enough, with the plugin never closed in between."""
     a, opens, written = waiting()
-    p, atomic, write = m.Plugin(), m._write_atomic, m.custody.write
+    p, atomic, own, write = m.Plugin(), m._write_atomic, m._write_own, m.custody.write
 
     def full(*x):
         raise OSError(28, "No space left on device")
@@ -348,14 +348,14 @@ def with_no_room_for_anything():
         except OSError:
             pass
         await queues()
-    m._write_atomic = m.custody.write = full
+    m._write_atomic = m._write_own = m.custody.write = full
     try:
         with Full():
             opens("B")
             run(one(p._on_exit(a)))
             opens("A")
     finally:
-        m._write_atomic, m.custody.write = atomic, write
+        m._write_atomic, m._write_own, m.custody.write = atomic, own, write
     last = m._get_last(a)
     eq([last["gfx_pending"], last.get("gfx_waits"), written()], [GOAL, None, [False, False]])
     run(one(p.get_game(a)))
