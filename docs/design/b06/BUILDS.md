@@ -16,7 +16,7 @@ The plan's exit for this block asks for the next recommendation to put reflectio
 | "Lowering the graphics didn't help", for learning (`cpu_limited`) | kept | forgotten | has to be seen again |
 | **The same, for the player** (`note`) | still told | **still told, with the figures of 1** | the same, till a session reaches its target or something else is decided |
 | **"Lowering the graphics helps"** (`checked`) | kept | **kept** | **kept** |
-| **Reflections before shadows** (`gains.py`, that nobody calls) | **by what they gave in 1** | **the same, till something is concluded in 2** | by what they gave in 2, if something was concluded there |
+| **Reflections before shadows** (`gains.py`, that nobody calls) | **by what they gave in 1** | **the same, till that very setting is concluded in 2**: another one's conclusion doesn't end it | by what's concluded in 1 if nothing was in 2; else, 2 is the build before |
 
 Knowing whose a value is says nothing of whether it holds in this build. That the values themselves stay is on purpose (`_learn_from` says so): they're in place, and they're the way back.
 
