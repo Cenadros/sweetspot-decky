@@ -9352,7 +9352,7 @@ class Plugin:
             except OSError as e:
                 decky.logger.error(f"Launch notice {appid}: not noted now: {e}")
                 if new:
-                    return  # it may have been told already, or would be told again: it's for a later launch
+                    return  # it may have been told already, or would be told again. (A later launch tells it, if no session is recorded by then)
                 seen = None  # (what's told below is told at every launch)
             if new and not seen:
                 await self._notice(appid, {"kind": "learning"})
@@ -9370,7 +9370,7 @@ class Plugin:
 
     async def _close_notice(self, appid: int, whose: str | None = None):
         """After the first close of a game that hasn't been optimized: where to see how to optimize it. Once.
-        whose: the game that was closed (_whose_record's; now's, if it isn't said). If the shortcut is another one by then, or that or what's noted can't be told, there's neither notice nor mark: it's for a later close. (Only a mark that's written right as it changes, and then can't be taken off, stays: nobody's told by mistake, nor later.)"""
+        whose: the game that was closed (_whose_record's; now's, if it isn't said). If the shortcut is another one by then, or that or what's noted can't be told, there's neither notice nor mark: it's for a later close. (A mark stays with nobody told, nor later, only if it's written right as it changes and then can't be taken off, or as the plugin is unloaded.)"""
         def there() -> bool:  # (never inside the records' turn: it may take locks that go before)
             return _whose_record(appid) == whose and _HANDS.get(int(appid), 0) == hands and not _changed_since(appid)
         try:
