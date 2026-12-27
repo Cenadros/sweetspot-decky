@@ -15,7 +15,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 
 ## What's done
 
-- They move only if all have the same value now (what Optimize writes or, if it doesn't write one, what the file has), all take the same steps from it, none is the player's nor set by the game itself, and Optimize can write them all. So there's one earlier value, and it's true.
+- They move only if all have the same value now (what Optimize writes or, if it doesn't write one, what the file has), the step takes them all to the same one, none is the player's nor set by the game itself, and Optimize can write them all. So there's one earlier value, and it's true.
 - A check keeps the fingerprint of all that Optimize writes but the step. It's judged only if that's the same, the step is what's written, and the session was played with that very file. Something else changed: it's let go (`dropped: "changed"`), with nothing concluded; the step stays. If it can't be told this time, the session isn't counted.
 - What was learned and Optimize doesn't write isn't asked for again, nor taken as nothing left to lower.
 - Leaving some out doesn't raise the power, nor says that the target can't be reached, while any of those that aren't the player's could still go down.
@@ -30,7 +30,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 
 ## Alternatives, not taken: they change the policy on power
 
-1. **All of the group is the player's** (or the only one of it that the editor shows): more power is still proposed, as with any setting of theirs. It could be held too; then nothing would be proposed to who sets all their graphics, though the watts are the only thing left to move.
+1. **All of the group is the player's** (or its first place in Unreal, that keeps it twice: the second only goes with it): more power is still proposed, as with any setting of theirs. It could be held too; then nothing would be proposed to who sets all their graphics, though the watts are the only thing left to move.
 2. **Held for good.** With an uneven group and nothing else to lower, nothing is proposed, and the panel doesn't say why. It could offer the power as a choice, saying that some graphics were left out. That's new words in the panel: to be validated first.
 3. **Room to spare.** An uneven group isn't raised either, and with no other to raise, Balanced and Image go on to lower the watts, as with everything at its best. It could be held the same way; it'd cost battery.
 4. **Lower each from its own** (3, 1 → 2, 0), keeping what each one had. It'd need an earlier value for each in the check, and in what reads it (`support.py`, `transition.py`); and in the menu they're one option, that may not be able to say that.

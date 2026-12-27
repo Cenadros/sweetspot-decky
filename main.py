@@ -4760,23 +4760,23 @@ def _step_places(keys, files: list) -> set:
 
 
 def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: set, now: dict, writable) -> tuple:
-    """(whether a step moves all of a row's settings alike from what each really has, whether some of it could still go down if it doesn't). A row of only one is always whole. More than one (they share a name in the menu, or Unreal keeps it twice) are only
+    """(the steps, of -2, -1 and 1, that move all of a row's settings alike from what each really has; whether some of it could still go down if one down doesn't). A row of only one takes any. More than one (they share a name in the menu, or Unreal keeps it twice) are only
     if they all have the same now, and Optimize moves them all: else one step would move some more than others, or up, and nobody could say what they go back to. files: what Optimize writes. now: the game's file. mine: the player's own."""
     keys = [row["key"], *(row.get("also") or [])]
     places = _step_places(keys, files)
     entries = [f for f in files if _gkey(f) in places]
     there = {f["key"] for f in entries}
     if len(keys) + len(there - set(keys)) < 2:
-        return True, False
+        return (-2, -1, 1), False
     has = [(f["key"], f.get("value")) for f in entries] + [(k, now.get(k)) for k in keys if k not in there]
 
     def ways(k, v):  # where a step takes it: one down, two down, one up (Unreal's second place goes by its group's scale)
-        return [optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-1, -2, 1)]
-    first = ways(*next(x for x in has if x[0] == row["key"]))
-    alike = all(None not in (a := ways(k, v)) and None not in first and all(_same_value(x, y) for x, y in zip(a, first)) and _same_value(v, has[0][1]) for k, v in has)
-    whole = alike and not mine & {k for k, _ in has} and not by_the_game & places and all(k in there or writable(k) for k in keys)
+        return {n: optimal.shift(scales.get(k if k in keys else row["key"]), v, n) if v is not None else None for n in (-2, -1, 1)}
+    first, to = has[0][1], [ways(k, v) for k, v in has]
+    ours = not mine & {k for k, _ in has} and not by_the_game & places and all(k in there or writable(k) for k in keys) and all(v is not None and _same_value(v, first) for _, v in has)
+    moves = tuple(n for n in (-2, -1, 1) if ours and all(x[n] is not None and _same_value(x[n], to[0][n]) for x in to))
     # (what can't move at all isn't left out: there's nothing it could give. Nor is Unreal's second place by itself: it only goes with its group)
-    return whole, not whole and any(k in keys and k not in mine and (d := ways(k, v)[0]) is not None and not _same_value(d, v) for k, v in has)
+    return moves, -1 not in moves and any(k in keys and k not in mine and x[-1] is not None and not _same_value(x[-1], v) for (k, v), x in zip(has, to))
 
 
 def _rest_of(files: list, places: set) -> str:
@@ -10086,14 +10086,14 @@ class Plugin:
                 continue  # can't move along its scale: not a candidate
             if any(_generates({"key": r["key"], "value": v, "format": (prof.get("capture") or {}).get("format")}, prof.get("menus")) for v in (down, up)):
                 continue  # a step of it would bring frame generation
-            if told and r["key"] not in mine and any(k in learned and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
-                apart = True  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
+            if told and r["key"] not in mine and any(k in learned and k not in mine and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
+                apart |= not _same_value(down, base)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
                 continue
-            whole, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
+            moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
             apart |= left
             if r["key"] in mine:
                 continue
-            rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [], "apart": not whole,
+            rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [], "moves": moves,
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values

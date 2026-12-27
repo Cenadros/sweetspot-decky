@@ -16,8 +16,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   applied like any other. SweetSpot works the same without it.
 - Built-in profiles say where they come from (made and checked on a test device), and none of them claims to have
   been checked on your console.
-- Settings that go together are only lowered or raised if all of them have the same value, so going back never leaves one at a value it didn't
-  have. And lowering the graphics is only said to help, or not to, if nothing else changed meanwhile.
+- Settings that go together are only lowered or raised as one if all of them have the same value, so that going back leaves each as it was. And
+  the first step down is only said to help, or not to, if nothing else that Optimize writes changed meanwhile.
 - The package is checked before it is published: nothing private or from development, the settings-file index with
   its licence, and each profile with its origin.
 - SweetSpot no longer mistakes a default, template or backup copy for your game's settings file, and when two copies
@@ -171,8 +171,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   direcciones, identificadores ni texto libre. Su propuesta se comprueba y se aplica como cualquier otra. SweetSpot funciona igual sin ella.
 - Los perfiles incluidos dicen de dónde vienen (hechos y comprobados en una consola de pruebas), y ninguno afirma
   haberse comprobado en tu consola.
-- Los ajustes que van juntos solo bajan o suben si todos tienen el mismo valor, así que al volver atrás ninguno queda en un valor que no tenía.
-  Y solo se dice que bajar los gráficos ayudó, o que no, si mientras tanto no cambió nada más.
+- Los ajustes que van juntos solo bajan o suben a la vez si todos tienen el mismo valor, para que al volver atrás cada uno quede como estaba. Y
+  solo se dice que la primera bajada ayudó, o que no, si mientras tanto no cambió nada más de lo que escribe Optimizar.
 - El paquete se revisa antes de publicarlo: nada privado ni de desarrollo, el índice de archivos de ajustes con su
   licencia y cada perfil con su procedencia.
 - SweetSpot ya no confunde una copia por defecto, una plantilla o una copia de seguridad con el archivo de ajustes de

@@ -75,15 +75,14 @@ def a_step_the_players_own_kept_out():
 @test
 def the_other_settings_go_on():
     """With that check let go, two bad sessions lower the next setting that isn't the player's, and that one is checked, for it's played"""
-    with contextlib.nullcontext():
-        a = game()
-        go(a, SHORT, SHORT)
-        own(a, S, "3")
-        go(a, "optimize", SHORT, SHORT)
-        e = entries(a)[HERE]
-        eq([e["check"]["key"], e["gfx"][R], says(a)["looking"]], [R, "2", 0])
-        go(a, "optimize", SHORT, SHORT)
-        eq([wrote(a, R), says(a)["doesnt"]], ["2", True], "this one was, and it didn't help")
+    a = game()
+    go(a, SHORT, SHORT)
+    own(a, S, "3")
+    go(a, "optimize", SHORT, SHORT)
+    e = entries(a)[HERE]
+    eq([e["check"]["key"], e["gfx"][R], says(a)["looking"]], [R, "2", 0])
+    go(a, "optimize", SHORT, SHORT)
+    eq([wrote(a, R), says(a)["doesnt"]], ["2", True], "this one was, and it didn't help")
 
 
 @test
@@ -227,29 +226,28 @@ def what_only_happens_at_the_close():
         d = json.loads(m.TUNE_FILE.read_text())
         d[str(a)][HERE.replace("|bat", "|ac")] = {**d[str(a)][HERE], "gfx": {S: "3"}, "check": None}
         m.TUNE_FILE.write_text(json.dumps(d))
-        with contextlib.nullcontext():
-            real, load, seen, once = m.Plugin._learn_from, m._load_profile, [], []
+        real, load, seen, once = m.Plugin._learn_from, m._load_profile, [], []
 
-            async def learns(p, x, rec, *y, **k):
-                with W.at(plugged=passing == "charger"):  # noqa: B023
-                    if passing == "profile":  # noqa: B023
-                        m._load_profile = lambda *z, **q: None
-                    if passing == "one reading":  # noqa: B023  (only the one learning takes what's written from)
-                        m._load_profile = lambda *z, **q: None if sys._getframe(1).f_code.co_name == "run" and not once.append(1) and len(once) == 1 else load(*z, **q)  # noqa: B023
-                    pr = ((m._load_profile(x) or {}).get("presets") or {}).get(GOAL) or {}
-                    seen.append({f["key"]: str(f.get("value")) for f in pr.get("files") or []}.get(S))  # noqa: B023
-                    try:
-                        return await real(p, x, rec, *y, **k)  # noqa: B023
-                    finally:
-                        m._load_profile = load  # noqa: B023
-            m.Plugin._learn_from = learns
-            try:
-                go(a, SHORT)
-            finally:
-                m.Plugin._learn_from = real
-            eq([seen, wrote(a), checking(a), says(a)["looking"], bool(once)], [[{"charger": "3", "one reading": "2"}.get(passing)], "2", S, 0, passing == "one reading"], passing)
-            go(a, SHORT, SHORT)
-            eq(says(a)["doesnt"], True, passing)
+        async def learns(p, x, rec, *y, **k):
+            with W.at(plugged=passing == "charger"):  # noqa: B023
+                if passing == "profile":  # noqa: B023
+                    m._load_profile = lambda *z, **q: None
+                if passing == "one reading":  # noqa: B023  (only the one learning takes what's written from)
+                    m._load_profile = lambda *z, **q: None if sys._getframe(1).f_code.co_name == "run" and not once.append(1) and len(once) == 1 else load(*z, **q)  # noqa: B023
+                pr = ((m._load_profile(x) or {}).get("presets") or {}).get(GOAL) or {}
+                seen.append({f["key"]: str(f.get("value")) for f in pr.get("files") or []}.get(S))  # noqa: B023
+                try:
+                    return await real(p, x, rec, *y, **k)  # noqa: B023
+                finally:
+                    m._load_profile = load  # noqa: B023
+        m.Plugin._learn_from = learns
+        try:
+            go(a, SHORT)
+        finally:
+            m.Plugin._learn_from = real
+        eq([seen, wrote(a), checking(a), says(a)["looking"], bool(once)], [[{"charger": "3", "one reading": "2"}.get(passing)], "2", S, 0, passing == "one reading"], passing)
+        go(a, SHORT, SHORT)
+        eq(says(a)["doesnt"], True, passing)
 
 
 def told(a, *kinds) -> list:

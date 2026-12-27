@@ -47,8 +47,8 @@ def classify(ses: dict, target: float | None, limit: float | None, max_w: float 
 def decide(kinds: list, ctx: dict) -> dict | None:
     """The change two agreeing sessions ask for. kinds: classify() of the comparable sessions played since the last
     change, oldest first. ctx: limit, min_w, max_w, step_w (the power limit, the device's range and step), rows (graphics
-    settings, most expensive first: {key, category, lowest, highest, cap, apart: more than one that go together and can't move
-    as one step}), apart (whether any of those left out could still go down), fps_lower (the next step down the FPS ladder),
+    settings, most expensive first: {key, category, lowest, highest, cap, moves: the steps of -2, -1 and 1 that some that go
+    together can take as one, else any}), apart (whether any of those left out could still go down), fps_lower (the next step down the FPS ladder),
     priority (bateria, equilibrado, calidad: where room to spare goes), last_raised (the setting raised last, if the
     recommendation still holds it raised), last_lowered (the power limit from before the last time it was lowered here),
     undo_first ("watts" or "gfx", the latest of the two) and floor (watts it's known not to hold under).
@@ -74,6 +74,7 @@ def decide(kinds: list, ctx: dict) -> dict | None:
             undo["watts"] = {"kind": "power", "watts": was, "undo_lower": True}  # to where it held: needs no more proof
         if undo:
             return undo.get(ctx.get("undo_first")) or next(iter(undo.values()))
+    can = lambda r, n: n in r.get("moves", (n,))  # noqa: E731
     base = lambda k: "gpu" if k == "gpu_far" else k
     if base(a) != base(b) or b in ("ok", "near", "unstable", "reached"):
         return None
@@ -81,8 +82,8 @@ def decide(kinds: list, ctx: dict) -> dict | None:
         return {"kind": "power", "watts": min(hi, limit + step)} if can_up else None
     if base(b) == "gpu":
         for r in rows:
-            if not r.get("lowest") and not r.get("apart"):
-                return {"kind": "gfx", "key": r["key"], "steps": -2 if a == b == "gpu_far" else -1}
+            if not r.get("lowest") and can(r, -1):
+                return {"kind": "gfx", "key": r["key"], "steps": -2 if a == b == "gpu_far" and can(r, -2) else -1}
         if ctx.get("apart"):
             return None  # some graphics can still go down, and not as one step: neither more watts for that, nor "it can't"
         if can_up:
@@ -96,7 +97,7 @@ def decide(kinds: list, ctx: dict) -> dict | None:
         return {"kind": "cause_pending"}
     if b == "spare":
         up = next((r for r in reversed(rows)
-                   if r.get("category") not in NEVER_RAISE and not r.get("highest") and not r.get("cap") and not r.get("apart")), None)
+                   if r.get("category") not in NEVER_RAISE and not r.get("highest") and not r.get("cap") and can(r, 1)), None)
         down = max(x for x in (lo, ctx.get("floor") or 0, (limit or 0) - step) if x is not None)
         can_down = power and limit is not None and lo is not None and limit > down
         if ctx.get("priority") in ("equilibrado", "calidad"):  # Balanced and Image: the image first

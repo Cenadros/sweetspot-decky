@@ -38,7 +38,7 @@ def before():
         assert src.count(a) == 1, a
         src = src.replace(a, b)
     exec(compile(textwrap.dedent(src), "learn_from_before", "exec"), m.__dict__, out)
-    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], lambda *x: (True, False)
+    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], lambda *x: ((-2, -1, 1), False)
     try:
         yield
     finally:
@@ -74,6 +74,13 @@ NOTHING = {"gfx": None, "watts": None, "check": None, "helps": False, "doesnt": 
 
 def own(a, k, v):
     B.run(m.Plugin().set_override(a, GOAL, k, v))
+
+
+def put(a, **k):
+    """In what's learned, by hand"""
+    d = json.loads(m.TUNE_FILE.read_text()) if m.TUNE_FILE.exists() else {}
+    d.setdefault(str(a), {})[HERE] = k
+    m.TUNE_FILE.write_text(json.dumps(d))
 
 
 def two_and_one(values) -> int:
@@ -144,6 +151,21 @@ def one_is_the_players():
         own(a, k, v)
         eq(life(a, *LIFE, SHORT, SHORT, "optimize"), [there], (k, v))
         eq([said(a), m._load_overrides(a)], [NOTHING, {GOAL: {k: v}}], (k, v))
+
+
+@test
+def one_is_the_players_after_it_was_learned():
+    """The two were learned together, and then the player sets one. With the other at its lowest there's nothing left out, and more watts are proposed. What was raised before still goes back when it no longer holds. And what's theirs stays"""
+    a = pair()
+    put(a, gfx={S: "0", R: "0"}, build="1")
+    own(a, R, "3")
+    go(a, "optimize", SHORT, SHORT)
+    eq([wrote(a), said(a)["watts"]], [("0", "3"), 17])
+    a = pair()
+    put(a, gfx={S: "3", R: "3"}, build="1", raised=[S], mirrors={S: [R]}, spent="gfx")
+    own(a, R, "3")
+    go(a, "optimize", SHORT, SHORT, "optimize")
+    eq([said(a)["gfx"][S], entries(a)[HERE].get("no_raise"), wrote(a), said(a)["watts"]], ["2", [S], ("2", "3"), None])
 
 
 @test
@@ -326,33 +348,37 @@ def one_the_game_writes_itself():
 
 @test
 def what_is_a_whole():
-    """_as_a_whole by itself: (moves alike, some of it could still go down)"""
+    """_as_a_whole by itself: (the steps that move all of it alike, some of it could still go down)"""
+    ALL, NONE = (-2, -1, 1), ()
     sc = {"kind": "scale", "order": ["0", "1", "2", "3"]}
     f = lambda **v: [{"file": "f", "key": k, "value": x} for k, x in v.items()]  # noqa: E731
     w = lambda files, scales=None, mine=(), game=(), now=None, able=True: m._as_a_whole({"key": "a", "also": ["b"]}, files, {"a": sc, "b": sc} if scales is None else scales, set(mine), set(game), now or {}, lambda k: able)  # noqa: E731
-    eq(w(f(a="3", b="3")), (True, False))
-    eq(w(f(a=3, b="3")), (True, False), "said another way")
-    eq([w(f(a="3", b="2")), w(f(a="0", b="3")), w(f(a="3", b="0"))], [(False, True)] * 3)
-    eq(w(f(a="0", b="0")), (True, False), "at its lowest, as any other")
-    eq([w(f(a="9", b="9")), w(f(a="3", b="3"), {"a": {"kind": "upscaler"}, "b": {"kind": "upscaler"}}), w(f(a="3", b="3"), {})], [(False, False)] * 3, "nothing of it can move: more watts aren't held for that")
-    eq(w(f(a="3", b="3"), {"a": sc, "b": {"kind": "scale", "order": ["0", "2", "3"]}}), (False, True), "one step down is the same, and two aren't")
-    eq([w(f(a="3", b="3"), mine="b"), w(f(a="3", b="3"), mine="a"), w(f(a="3", b="3"), mine="ab")], [(False, True), (False, True), (False, False)])
-    eq(w(f(a="3", b="3"), game=["f::b"]), (False, True))
-    eq([w(f(a="3"), now={"b": "3"}), w(f(a="3"), now={"b": "1"}), w(f(a="3")), w(f(a="3"), now={"b": "3"}, able=False)], [(True, False), (False, True), (False, True), (False, True)])
-    eq(w([{"file": "f", "key": k, "value": v} for k, v in (("a", True), ("b", True))], {k: {"kind": "toggle"} for k in "ab"}), (True, False))
-    eq(m._as_a_whole({"key": "a"}, f(a="3"), {"a": sc}, {"a"}, {"f::a"}, {}, bool), (True, False), "only one: it isn't of this")
+    eq(w(f(a="3", b="3")), (ALL, False))
+    eq(w(f(a=3, b="3")), (ALL, False), "said another way")
+    eq([w(f(a="3", b="2")), w(f(a="0", b="3")), w(f(a="3", b="0"))], [(NONE, True)] * 3)
+    eq(w(f(a="0", b="0")), (ALL, False), "at its lowest, as any other")
+    eq([w(f(a="9", b="9")), w(f(a="3", b="3"), {"a": {"kind": "upscaler"}, "b": {"kind": "upscaler"}}), w(f(a="3", b="3"), {})], [(NONE, False)] * 3, "nothing of it can move: more watts aren't held for that")
+    eq(w(f(a="3", b="3"), {"a": sc, "b": {"kind": "scale", "order": ["0", "2", "3"]}}), ((-1, 1), False), "one step down is the same, and two aren't")
+    eq(w(f(a="3", b="3"), {"a": sc, "b": {"kind": "scale", "order": ["0", "1", "2", "3", "4"]}}), ((-2, -1), False), "both can go down, and only one up")
+    eq([w(f(a="3", b="3"), mine="b"), w(f(a="3", b="3"), mine="a"), w(f(a="3", b="3"), mine="ab")], [(NONE, True), (NONE, True), (NONE, False)])
+    eq(w(f(a="3", b="3"), game=["f::b"]), (NONE, True))
+    eq([w(f(a="3"), now={"b": "3"}), w(f(a="3"), now={"b": "1"}), w(f(a="3")), w(f(a="3"), now={"b": "3"}, able=False)], [(ALL, False), (NONE, True), (NONE, True), (NONE, True)])
+    eq(w([{"file": "f", "key": k, "value": v} for k, v in (("a", True), ("b", True))], {k: {"kind": "toggle"} for k in "ab"}), (ALL, False))
+    eq(m._as_a_whole({"key": "a"}, f(a="3"), {"a": sc}, {"a"}, {"f::a"}, {}, bool), (ALL, False), "only one: it isn't of this")
 
 
 @test
 def what_learning_decides():
     """learn.decide by itself"""
-    rows = [{"key": "a", "category": "shadows", "lowest": False, "highest": False, "apart": True}, {"key": "b", "category": "detail", "lowest": False, "highest": False}]
+    rows = [{"key": "a", "category": "shadows", "lowest": False, "highest": False, "moves": ()}, {"key": "b", "category": "detail", "lowest": False, "highest": False}]
     ctx = {"limit": 15, "min_w": 7, "max_w": 30, "step_w": 2, "fps_lower": 30, "priority": "calidad", "apart": True}
     d = lambda kinds, rows=rows, **k: learn.decide(kinds, {**ctx, "rows": rows, **k})  # noqa: E731
     low = [rows[0], {**rows[1], "lowest": True, "cap": True}]
     eq(d(["gpu", "gpu"]), {"kind": "gfx", "key": "b", "steps": -1})
     eq([d(["gpu", "gpu"], low), d(["gpu", "gpu"], low, limit=30)], [None, None], "nor more watts, nor that it can't")
     eq(d(["gpu", "gpu"], low, apart=False), {"kind": "power", "watts": 17}, "all of it at its lowest: as always")
+    one = [{**rows[0], "moves": (-1,)}]
+    eq([d(["gpu_far", "gpu_far"], one, apart=False), d(["spare", "spare"], one, apart=False)], [{"kind": "gfx", "key": "a", "steps": -1}, {"kind": "power", "watts": 13}], "one step if two aren't alike, and not up")
     eq(d(["power", "power"], low), {"kind": "power", "watts": 17})
     eq(d(["spare", "spare"], low), {"kind": "power", "watts": 13}, "not raised either: they'd go back to what they never had")
     eq(d(["gpu", "gpu"], low, last_raised="a"), {"kind": "gfx", "key": "a", "steps": -1, "undo_raise": True}, "what was raised before goes back as it did")
