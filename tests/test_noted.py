@@ -310,7 +310,7 @@ def an_estimate_of_another():
 
 @test
 def nobody_brings_it():
-    """Pure; and main.py only brings it to read by what the entries say alone (test_tune_plain.py): it looks at no note, nor puts any."""
+    """Pure; and main.py brings it to read by what the entries say alone (test_tune_plain.py), and for a way of writing that nobody in it asks for (test_tune_together.py)."""
     root = Path(__file__).resolve().parent.parent
     code = ast.parse((root / "py_modules/advisor/noted.py").read_text())
     eq({y.name for x in ast.walk(code) if isinstance(x, (ast.Import, ast.ImportFrom)) for y in x.names}, {"copy", "outward"})
@@ -326,7 +326,7 @@ def nobody_brings_it():
             if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "noted":
                 yield where, x.attr
             yield from used(x, f"{where}.{x.name}".strip(".") if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else where)
-    eq(sorted(used(ast.parse((root / "main.py").read_text()))), [("_offer_print", "plain"), ("_same_offer.what", "plain"), ("_tune_get", "plain"), ("_update_tune_in_turn", "plain")])
+    eq(sorted(used(ast.parse((root / "main.py").read_text()))), [("_offer_print", "plain"), ("_same_offer.what", "plain"), ("_tune_get", "plain"), ("_update_tune_in_turn", "apart"), ("_update_tune_in_turn", "plain"), ("_update_tune_in_turn", "together"), ("_update_tune_in_turn", "together")])
 
 
 def main():
