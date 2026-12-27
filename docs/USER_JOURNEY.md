@@ -351,7 +351,7 @@ Not learned there yet, it starts from an estimate, and says so in the game's sta
 3. A higher target, with its watts scaled.
 
 Values only: no votes, no mark of what limits it, no limit that didn't hold, nothing settled nor verified. It stops being an
-estimate when something is learned there. An update of the game starts that place's learning over. Another console's isn't
+estimate when something is learned there. An update of the game starts that place's learning over: also whether lowering the graphics helps there, that's checked again, and what was told of it. What was learned stays, to start from. Another console's isn't
 used. What an earlier SweetSpot learned is never changed, so going back to it finds it as it left it (and it doesn't see
 what was learned since). The ladder (30 · 40 · 45 · 60 · 90 · 120) is still what lower targets are offered from.
 

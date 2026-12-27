@@ -360,7 +360,7 @@ def _may(r: dict, keys: list, values: dict, to, dir: str) -> bool:
 def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down", fixed=(), limit=None, hidden=(), mark: str | None = None) -> dict | None:
     """The one change to try next → an experiment: {"key", "keys": [every key that moves with it], "from", "to", "dir", "steps",
     "category", "values": the whole candidate, "reference", "config", "limit", "hypothesis": "gave" | "gave_before" | "cost", "hint": what a weak try of
-    this very step seemed to say, or None: only to be told, it doesn't change which one comes}, or None.
+    this very step seemed to say, or None: only to be told, it doesn't change which one comes}, or None. "gave_before", in the version before, is told and nothing else: it doesn't change which one comes either.
     rows: [{"key", "category", "scale", "also": the keys its engine keeps with it, "scales": {key: its own, if it has one}, "cap": it's at
     its most}]. fixed: what the player set, hidden: what the game's menu doesn't show: never moved, by any of its keys. limit: the power
     limit, that stays. It never goes to a set of values already seen here (A → B → A), nor up in what nobody can answer for, nor
@@ -382,7 +382,7 @@ def propose(rows: list, values: dict, notes: dict, ctx: list, dir: str = "down",
             old = (1, 0)  # it fell short in this version: what it gave in another is no reason any more
         if fingerprint(new) in seen or w[0] == 3:
             continue
-        out.append(((*w, old[0], old[1], -i if dir == "up" else i),
+        out.append(((*w, -i if dir == "up" else i),
                     {"key": r["key"], "keys": keys, "from": values[r["key"]], "to": to, "dir": dir, "steps": 1, "category": r["category"], "values": new, "reference": ref,
                      "config": fingerprint(new), "limit": limit, "hypothesis": "gave" if w[0] == 0 else "gave_before" if old[0] == 0 else "cost", "hint": _hint_of(here, ctx, r["key"], step)}))
     return min(out, key=lambda x: x[0])[1] if out else None

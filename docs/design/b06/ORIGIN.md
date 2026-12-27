@@ -25,7 +25,7 @@ game, one that ended up in another's says nothing. **The game isn't its id**: tw
 | `_withdraw_spend`, from `_reconsider` | puts back `unspent["was"]` | the ones they had: `was` has to keep them next to the values |
 | `_withdraw_spend`, with an offer from before `unspent` was noted | sets `watts` to the limit it was being played at, or takes keys out of `gfx` and `raised` | **none** for that `watts`: it's what there was, and nobody learned it. What's taken out takes its origin along |
 | Applying it or opening the panel (`gt.pop("new")`) | nothing that's learned | as they were |
-| An update of the game, in `step()` | forgets `floor`, `no_raise`, `cpu_limited` | they go with them |
+| An update of the game, in `step()` | forgets `floor`, `no_raise`, `cpu_limited`, `checked` | they go with them |
 
 `checked`, `settled` and `settled_as` are conclusions, not values, and today's learning goes by them later (with `checked`, no other step is checked). They'd have one too, by the same session: without it, whoever
 watches can't say what today's learning will do next. `votes` don't: each one says how it was played, and the watcher compares them with its own.

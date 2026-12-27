@@ -39,8 +39,8 @@
 
 By context: a gain found on one screen, limit or target says nothing of another. Each step of a
 setting, each way, has its own conclusion. What gave the most comes first, as a share of what there was; a step that gave nothing or
-made it worse isn't tried again there, and one that wasn't clear goes behind. **Another version of the game forgets it**: what gave something before is only worth seeing
-first, and it's told as that.
+made it worse isn't tried again there, and one that wasn't clear goes behind. **Another version of the game forgets it**: what was seen before doesn't change which
+one comes, lowering nor raising, also once something else has been concluded there. That one gave something before is told, if it's the one that comes ([BUILDS](BUILDS.md)).
 
 ## Choosing among those that hold (`frontier`, `pick`)
 

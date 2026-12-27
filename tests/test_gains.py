@@ -97,14 +97,16 @@ def another_version_of_the_game_forgets_till_it_is_seen_again():
         notes = G.conclude(notes, e, try_(TOP, e, GAME), old)
         eq([x["state"] for x in notes[G.key_of(old)]["keys"][key].values()], [state])
     x = G.propose(ROWS, TOP, notes, new)
-    eq([x["key"], x["hypothesis"]], [R, "gave_before"], "worth seeing first, and told as something to see")
+    eq([x["key"], x["hypothesis"]], [S, "cost"], "the usual order: nothing's been seen in this one")
+    x = G.propose(ROWS[1:], TOP, notes, new)
+    eq([x["key"], x["hypothesis"]], [R, "gave_before"], "when it comes, it's told as something to see")
     # it gives nothing any more: in the new version that's what counts
     flat = {S: NOTHING, R: NOTHING}
     after = G.conclude(notes, x, try_(TOP, x, flat, build="2"), new)
     here = after[G.key_of(new)]
     eq([here["build"], here["keys"][R]["down:3>2"]["state"], sorted(here["before"])], ["2", "same", [R, S]])
-    eq(G.propose(ROWS, TOP, after, new)["key"], T, "nor does it come first; and what gave nothing before comes last")
-    eq(G.propose(ROWS[:2], TOP, after, new)["key"], S, "though it may be seen again")
+    eq(G.propose(ROWS, TOP, after, new)["key"], S, "what gave nothing before is in its usual place")
+    eq(G.propose(ROWS[1:], TOP, after, new)["key"], T, "and what gave nothing in this one doesn't come")
     eq(notes[G.key_of(old)]["build"], "1", "the ones given aren't changed")
 
 
@@ -312,7 +314,7 @@ def a_shortcut_forgets_too():
     old, new = ([None, *G.context(play(TOP, 1, GAME, build=b)[0])[1:]] for b in "12")
     e = G.propose(ROWS[1:2], TOP, {}, old)
     notes = G.conclude({}, e, {"state": "better", "why": "fps", "confidence": "strong", "fps": {"delta": 5, "rel": 0.1, "way": 1}}, old)
-    eq([G.propose(ROWS, {**TOP, T: "1"}, notes, c)["hypothesis"] for c in (old, new)], ["gave", "gave_before"])
+    eq([[x["key"], x["hypothesis"]] for x in (G.propose(rows, {**TOP, T: "1"}, notes, c) for rows, c in ((ROWS, old), (ROWS, new), (ROWS[1:2], new)))], [[R, "gave"], [S, "cost"], [R, "gave_before"]])
 
 
 @test
@@ -677,7 +679,7 @@ def a_hint_doesnt_change_what_is_known():
     other = G.conclude(known, e, {**flat, "why": "noise"}, new)
     here = other[G.key_of(ctx)]
     eq([here["build"], here["keys"], here["seen"]], ["1", strong, known[G.key_of(ctx)]["seen"]])
-    eq([(x["key"], x["hypothesis"], x["hint"] and x["hint"]["state"]) for x in (G.propose(ROWS, TOP, other, new), G.propose([ROWS[0]], TOP, other, ctx))], [(R, "gave_before", "same"), (S, "cost", None)])
+    eq([(x["key"], x["hypothesis"], x["hint"] and x["hint"]["state"]) for x in (G.propose(ROWS[1:], TOP, other, new), G.propose(ROWS, TOP, other, new), G.propose([ROWS[0]], TOP, other, ctx))], [(R, "gave_before", "same"), (S, "cost", None), (S, "cost", None)])
     eq(G.propose(ROWS, low, other, ctx)["hypothesis"], "gave")
     # a strong one takes the hint's place, of its own step only
     s = G.propose(ROWS[:1], TOP, {}, ctx)

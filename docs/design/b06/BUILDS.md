@@ -1,10 +1,10 @@
 # Block 06 · The game is updated, and put back
 
-**Status: tried on the bench (`tests/test_build_back.py`), and a proposal. Nothing of the plugin changes with it**, and notes stay off. Made-up games: build 1 → 2 → 1.
+**Status: decided, and in place** (`gains.propose`, that nothing of the plugin calls yet; and `_learn_from`). Notes stay off. `tests/test_build_back.py`, on made-up games, build 1 → 2 → 1, shows each fault as it was, in memory, next to what's done now.
 
 The plan's exit for this block asks for the next recommendation to put reflections first where they gave something, to keep the player's own values, and **to forget that preference in another build until it's confirmed again**.
 
-## What happens today
+## What happens
 
 | | Updated, not played | A session in 2 | Back in 1 |
 |---|---|---|---|
@@ -14,31 +14,20 @@ The plan's exit for this block asks for the next recommendation to put reflectio
 | "Settled" | still said | gone | has to be seen again |
 | The player's own values | kept, and written | the same | the same |
 | "Lowering the graphics didn't help", for learning (`cpu_limited`) | kept | forgotten | has to be seen again |
-| **The same, for the player** (`note`) | still told | **still told, with the figures of 1** | the same, till a session reaches its target or something else is decided |
-| **"Lowering the graphics helps"** (`checked`) | kept | **kept** | **kept** |
-| **Reflections before shadows** (`gains.py`, that nobody calls) | **by what they gave in 1** | **the same, till that very setting is concluded in 2**: another one's conclusion doesn't end it | by what's concluded in 1 if nothing was in 2; else, 2 is the build before |
+| The same, for the player (`note`) | still told | gone (it was still told, with the figures of 1) | has to be seen again |
+| "Lowering the graphics helps" (`checked`) | kept | forgotten (it was kept) | has to be seen again |
+| Reflections before shadows (`gains.py`) | the usual order (it was by what they gave in 1) | the usual order, till they're concluded in 2 | by what's concluded in 1 if nothing was in 2; else, the usual order |
 
 Knowing whose a value is says nothing of whether it holds in this build. That the values themselves stay is on purpose (`_learn_from` says so): they're in place, and they're the way back.
 
 `raised`, `lowered` and `spent` are kept, on purpose too: two bad sessions in 2 undo what was spent in 1. `floor`, `no_raise`, `unspent` and a check under way are forgotten. Not looked at here: the estimates for another screen or target, taken from entries of any build, and the measured power, that adds
 up all of them.
 
-## Three that go by another build
+## Three that went by another build
 
-1. **`gains.propose` orders by what a setting gave in the build before.** It says so ("gave_before"), but it goes first, with nothing seen in this one. What gave nothing there goes behind, too. The [README](README.md#whats-remembered-conclude) chose it: "only worth seeing first, and it's told as that". The plan's exit asks for the opposite.
-2. **`checked` isn't among what's forgotten.** The first step down of a game is checked with two sessions. Once one helped, no other is for that priority, target, screen and charger, in any build. In a new one the next step is taken for good with what was seen in the old one. The plan doesn't name this one: [USER_JOURNEY](../../USER_JOURNEY.md) says that the first step down is checked, and that an update starts that place's learning over.
-3. **`note` isn't either.** After a first bad session in 2, the panel still tells the check that was made in 1.
-
-## What's proposed
-
-1. In `gains.propose`, the order without the build before: `(*w, -i if …)`, with no `old`. "gave_before" goes on being told when that setting is the one that comes. Three tests of `test_gains.py` say today's order and would change, and that sentence of the README: `another_version_of_the_game_forgets_till_it_is_seen_again`, `a_shortcut_forgets_too` and `a_hint_doesnt_change_what_is_known`.
-2. In `_learn_from`, `checked` and `note` among what another build forgets. What's told as forgotten (`forgot`), DECISION.md and ORIGIN.md have to say so. The player would be told again if the same is seen in 2, with its own figures.
-
-With both put in, on copies apart, only those three tests of `test_gains.py` change. These pass as they are: `test_experiment`, `test_learn`, `test_decision`, `test_support`, `test_support_real`, `test_origin`, `test_device`, `test_noted`, `test_tune_plain`, `test_notes_back`, `test_watching`, `test_proposals`, `test_evidence`, `test_regression` and `test_transition`. The rest haven't been run with them.
-
-They're tried in memory by the test, next to today's: in 2 the usual order comes back, a weak try confirms nothing, a strong one puts reflections first again, and a step down that doesn't help there is undone.
-
-Forgetting `checked` costs two sessions of looking for each build in which it lowers something.
+1. **`gains.propose` ordered by what a setting gave in the build before**, and put behind what gave nothing there; also with something else concluded in the new one. Now it's told ("gave_before") when that setting is the one that comes, and it doesn't choose.
+2. **`checked` wasn't among what's forgotten.** In a new build the next step was taken for good with what was seen in the old one. Now its first step down is checked again: two sessions for each build in which something is lowered.
+3. **`note` wasn't either.** After a first bad session in 2, the panel still told the check that was made in 1. Now it goes, and it's told again if the same is seen in 2, with its own figures. Till that first session it's in the entry, and the panel is who has to leave it out ([#147](https://github.com/Cenadros/sweetspot-decky/pull/147)).
 
 ## Decided (provisional, under delegated supervision)
 
