@@ -998,7 +998,7 @@ def _other_program(appid: int) -> bool:
         else:
             _set_aside_discovery(appid, "options")  # nothing depends on it: it starts with the options it has
     now.pop("mixed", None)
-    if any(was.get(k) != v for k, v in now.items()) or (st and was.get("stat") != st):
+    if any(was.get(k) != v for k, v in now.items()) or (st and was.get("stat") != st) or not _install_known(appid).get("program"):  # (its note was lost, and only a copy said so)
         _install_note(appid, **now, stat=st or was.get("stat"))
     return False
 
@@ -3827,7 +3827,7 @@ def _save_seen(appid: int, seen: dict):
     _write_atomic(SEEN_DIR / f"{appid}.json", json.dumps(seen, ensure_ascii=False))
 
 
-def _mark_confirmed(appid: int, places):
+def _mark_confirmed(appid: int, places, whose: str | None = None):
     """The game was seen writing these files (or registry sections) while running: it uses them."""
     files = {p.rsplit("|", 1)[0] if "|" in p and not Path(p).exists() else p for p in places}
 
@@ -3836,7 +3836,7 @@ def _mark_confirmed(appid: int, places):
         if files - conf:
             last["confirmed"] = sorted(conf | files)
             return True
-    if files <= set((_get_last(appid) or {}).get("confirmed") or []) or not _change_last(appid, add):
+    if files <= set((_get_last(appid) or {}).get("confirmed") or []) or not _change_last(appid, add, whose):
         return
     decky.logger.info(f"Graphics {appid}: the game writes {', '.join(Path(f).name for f in files)} (confirmed)")
 
@@ -4853,11 +4853,12 @@ def _choose_goal(appid: int, goal: str):
         _targets_moved(x)  # (one that couldn't be written yet is by the goal there was)
         x["goal_key"] = goal
         return True
+    whose = _for_whom(appid)
     for again in (True, True, False):
         old = at(_get_last(appid) or {})
         if old and old != goal and _used_before(appid, optimal.GOAL_OF_PRESET.get(old, old), _goal_fps(optimal.GOAL_OF_PRESET.get(old, old))):
-            _hold_auto(appid, old)
-        if _change_last(appid, choose) is not False:
+            _hold_auto(appid, old, whose)
+        if _change_last(appid, choose, whose) is not False:
             return
 
 
@@ -4877,7 +4878,7 @@ def _mark_watts(appid: int, watts):
         _change_last(appid, lambda x: x.update(watts_for={**(x.get("watts_for") or {}), str(watts): mark}), whose)
 
 
-def _hold_auto(appid: int, goal: str | None):
+def _hold_auto(appid: int, goal: str | None, whose: str | None = None):
     """From now on this is the game's automatic target at this priority: something is being applied, or was played, with it."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     if goal not in optimal.GOALS:
@@ -4887,7 +4888,7 @@ def _hold_auto(appid: int, goal: str | None):
     def held(x):
         return ((x.get("auto_fps") or {}).get(goal) or {}).get("device") == dev
     if not held(_get_last(appid) or {}):
-        whose = _for_whom(appid)
+        whose = _for_whom(appid) if whose is None else whose
         fps = _auto_fps(appid, goal)[0]
         _change_last(appid, lambda x: None if held(x) else x.update(auto_fps={**(x.get("auto_fps") or {}), goal: {"fps": fps, "device": dev}}), whose)
 
@@ -5517,16 +5518,17 @@ def _hold_used(appid: int):
     _change_last(appid, note)
 
 
-def _hold_gfx(appid: int, goal: str):
+def _hold_gfx(appid: int, goal: str, whose: str | None = None):
     """What this priority's graphics are at its FPS target from now on: they were played with."""
     goal = optimal.GOAL_OF_PRESET.get(goal, goal)
     if goal not in optimal.GOALS:
         return
+    whose = _for_whom(appid) if whose is None else whose
     fps, marks = _game_fps(appid, goal), _gfx_marks(appid, goal)
     if fps in marks or "*" in marks:
         return
     pr = ((_load_profile(appid) or {}).get("presets") or {}).get(goal) or {}
-    _change_last(appid, lambda last: last.update(gfx_from=_gfx_noted(appid, last, goal, pr.get("like"), fps)))
+    _change_last(appid, lambda last: last.update(gfx_from=_gfx_noted(appid, last, goal, pr.get("like"), fps)), whose)
 
 
 def _menus(data: dict | None) -> dict:
@@ -7969,7 +7971,7 @@ class Plugin:
                 if panel.get("goal") == preset and panel.get("todo") == 0:
                     x["panel"] = {**panel, "state": "optimized", "at": int(time.time())}
             if r.get("ok"):
-                _if_it_can(appid, _change_last, only_these)
+                _if_it_can(appid, _change_last, only_these, owner)
             decky.logger.info(f"Graphics queued for {appid} ({preset}): {r}")
             await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": preset,
                                        "error": r.get("error")})
@@ -8965,11 +8967,13 @@ class Plugin:
     def _put_limit(self, appid: int, ses: dict, watts: int) -> bool:
         """Writes it if, with the console's turn, it's still what that session wants. If not, whoever changed it writes theirs after. In a thread."""
         n = ses.get("power_n", 0)
+        self._written_for = ses.get("owner") or _standing(appid)  # (whose session it is: the console's turn is this one's till it's written)
         if self._wants(appid, ses) != int(watts):
             return False
         try:
             return self._native_write(int(watts), int(appid))
         finally:
+            self._written_for = None
             ses["power_tried"] = n  # from here, what's there that isn't this is somebody else's (_power_watch)
 
     @staticmethod
@@ -8983,7 +8987,9 @@ class Plugin:
         _steam_want. Set outside Steam it would be overwritten a few seconds into the game.)"""
         if not self._native_ok() or self._power_backend() != "helper":
             return False
-        asked = int(watts)
+        asked, whose = int(watts), self.__dict__.get("_written_for")
+        if whose is None:
+            whose = _standing(appid)
         rng = self._power_read()
         if rng.get("min") is not None and rng.get("max") is not None:
             watts = max(rng["min"], min(rng["max"], int(watts)))
@@ -8998,9 +9004,12 @@ class Plugin:
         if ok:
             self._was_set(r, int(watts))
             try:
-                _set_last(int(appid), native_written=int(watts), native_asked=asked)  # what this game's limit was last written as
-                if int(watts) == asked:
-                    _op_set(int(appid), "power", None)  # whole at last: an earlier failure is over
+                with _record_turn(appid, whose):
+                    _set_last(int(appid), native_written=int(watts), native_asked=asked)  # what this game's limit was last written as
+                    if int(watts) == asked:
+                        _op_set(int(appid), "power", None)  # whole at last: an earlier failure is over
+            except _ChangedHands:
+                pass  # (it's in force, and it says nothing of the game that's there now)
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Power limit record {appid}: {e}")
         return ok
@@ -9294,7 +9303,7 @@ class Plugin:
         whose = _for_whom(appid)
         _hold_used(appid)
         if value:
-            _hold_auto(appid, _game_goal(appid))
+            _hold_auto(appid, _game_goal(appid), whose)
             if part == "watts":
                 _mark_watts(appid, value)
         waits = bool(value) and self._limit_waits(appid, part)
@@ -9382,6 +9391,8 @@ class Plugin:
         """SweetSpot changed the game's power or FPS limit (watts= / fps=, 0 = no limit): it goes into the game's
         Steam profile, once. Without either of SweetSpot's limits the game goes back to the profile every game
         shares. A change by the player on Steam's sliders is never written over: only what is pending here is."""
+        if int(appid) >= STEAM_SHORTCUT_MIN:
+            return  # (_steam_asking)
         whose = _for_whom(appid)
         if ask := self._steam_asking(appid, **want):
             _change_last(appid, ask, whose)
@@ -9615,7 +9626,10 @@ class Plugin:
     async def steam_perf_ready(self) -> bool:
         """The frontend (re)loaded: anything a game's Steam profile still lacks."""
         for a in set(getattr(self, "_sessions", {})) | {int(k) for k in _native_get()}:
-            self._steam_sync(a)
+            try:
+                self._steam_sync(a)
+            except OSError as e:  # (one game's doesn't keep the others')
+                decky.logger.error(f"Limits waiting for {a}: {e}")
         return True
 
     async def sample_fps(self, appid: int, seconds: float = 4.0) -> dict:
@@ -10007,6 +10021,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).pop(appid, None)
         if not ses:
             return
+        whose = ses.get("owner") or _standing(appid)  # (what's noted from here on is of the game that was played)
         _session_closed(appid, ses)
         if self._trial_dirty(ses) and "watts" not in ses.setdefault("varied", []):
             ses["varied"].append("watts")  # its power limit isn't known for the whole session
@@ -10110,10 +10125,10 @@ class Plugin:
                     ((rec.get("ctx0") or {}).get("gfx") or {}).get("at_goal") or _graphics_used(appid, _rec_goal(rec), rec["target"])):
                 # played with them, put there by whoever: what's learned from it is about these. Or in use from before, and only an
                 # old session says so, that the history will let go of
-                _hold_gfx(appid, _rec_goal(rec))
+                _hold_gfx(appid, _rec_goal(rec), whose)
             if _rec_goal(rec):
                 rec["gfx_of"] = _gfx_marks(appid, _rec_goal(rec)).get(rec.get("target")) or _rec_goal(rec)
-            _hold_auto(appid, _rec_goal(rec))  # (first: a session at a number of the player's doesn't make it the automatic one)
+            _hold_auto(appid, _rec_goal(rec), whose)  # (first: a session at a number of the player's doesn't make it the automatic one)
         except OSError as e:
             decky.logger.error(f"Automatic FPS of {appid}: {e}")
         try:
@@ -10325,7 +10340,7 @@ class Plugin:
         rows = _compare_applied(appid, rec)
         if _changed_since(appid, owner):
             return
-        _mark_confirmed(appid, touched)
+        _mark_confirmed(appid, touched, owner)
         by_key = {c["key"]: _place(appid, c) for c in _known_changes(rec)}
         for r in rows:
             if not r["kept"] and r["key"] not in g["first"]:
@@ -10424,7 +10439,7 @@ class Plugin:
         failed, start = self._sessions.get(appid), getattr(self, "_starts", {}).get(appid)  # (failed: one closed isn't there. A first time that failed half way, and this is the watcher's next try; or what another launch left)
         b0 = _battery()
         # t0: wall clock, to compare with log file times; m0/boot0: monotonic and boot clocks, for time played and sleep
-        self._sessions[appid] = {"who": _tenant(_who(appid)), "start": start, "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
+        self._sessions[appid] = {"who": _tenant(_who(appid)), "owner": _standing(appid), "start": start, "t0": time.time(), "m0": time.monotonic(), "boot0": time.clock_gettime(time.CLOCK_BOOTTIME), "preset": (_get_last(appid) or {}).get("preset") or "sin_perfil",
                                  "fps": [], "apu_s": 0.0, "apu_n": 0, "build": _buildid(appid), "version": _version_now(appid),
                                  "bat0": b0["pct"], "plug0": b0["status"] != "Discharging", "situ": _situation()}
         try:

@@ -574,50 +574,163 @@ def a_steam_game_doesnt_go_by_that():
 
 @test
 def worked_out_from_the_one_before():
-    """What was worked out from the first game's data, or seen of it, isn't noted on the second one's, whoever asks: its automatic target, the watts' mark, what the panel saw or said, what's in Steam's profile, an obsolete limit"""
-    dev = m.device.detect()["id"]
+    """What was worked out from the first game's data, or seen of it, isn't noted on the second one's, whoever asks, with the shortcut changed right in between. And each of them does note it with nothing changed"""
+    P = m.Plugin
+    second = {"steam": {"fps": 60}, "fps_cap": 60, "auto_fps": {}, "watts_for": {}, "goal_key": "bateria", "panel": {"goal": GOAL, "todo": 0, "state": "improve"}, "gfx_from": {}, "confirmed": [],
+              "limits_for": {"fps": {"goal": GOAL, "target": 40, "was": 30}}}
 
-    def hold(a):
-        real = m._auto_fps
-        m._auto_fps = lambda *x: (now(), real(*x))[1]
-        try:
-            m._hold_auto(a, GOAL)
-        finally:
-            m._auto_fps = real
+    def applies(a):
+        assert run(P().apply_graphics(a, GOAL))["ok"]
 
-    def mark(a):
-        real = m._power_part
-        m._power_part = lambda *x, **k: (now(), real(*x, **k))[1]
+    def watched(a):
+        p = P()
+        p._gfx_start(a)
+        f = m._expand(m._get_applied(a)["changes"][0]["file"], a)
+        os.utime(f, (1, 1))
+        p._watch_graphics(a)
+
+    def checked(a):
+        p = P()
+        p._surely_theirs(a)
+        p._gfx = {a: {"t0": time.time() + 5, "first": {}, "times": m._write_times(a, m._get_applied(a))}}
+        run(p._check_graphics(a))
+
+    def queue(a):
+        p = P()
+
+        async def applied(*x):
+            ends(), m._queue_end(a, last(a)["gfx_req"])
+            return {"ok": True}
+        p.apply_graphics = applied
+        run(p._write_queued(a, GOAL))
+
+    def closed(a):
+        p, real = P(), m.evidence.assess
+        p._sessions = {a: {"who": "", "owner": m._standing(a), "start": None, "t0": time.time() - 999, "m0": time.monotonic() - 999, "boot0": time.clock_gettime(time.CLOCK_BOOTTIME) - 999, "preset": GOAL, "goal0": GOAL, "fps": [[40.0, 38.0, 100, 200 + 10 * i, "gamescope", 0] for i in range(40)], "apu_s": 0.0, "apu_n": 0,
+                           "bat0": 50, "plug0": True, "situ": "tv", "build": "", "version": ""}}
+        m.evidence.assess = lambda *x: (ends(), real(*x))[1]
         try:
-            m._mark_watts(a, 13)
+            p._close_session(a)
         finally:
-            m._power_part = real
-    waits = {"steam, the player's": lambda a: run(limits().steam_written(a, {"player": True, "own": True, "watts": 9, "fps": 30})),
-             "steam, turned off": lambda a: run(limits().steam_written(a, {"player": True, "profile": True, "off": True, "own": False})),
-             "the panel's": lambda a: run(m.Plugin().set_panel_state(a, {"state": "optimized", "goal": "x", "fps": 40, "whose": m._whose(a)}))}
-    keep = m._panel_active, m.Plugin._power_backend
-    try:
-        for name, do in {"auto": hold, "watts": mark, **waits}.items():
+            m.evidence.assess = real
+
+    def helper(a):
+        p = limits()
+        P._power_backend, p._native_ok, p._power_read, p._note_base = lambda self: "helper", lambda: True, dict, lambda *x: None
+        p._sessions = {a: {"owner": m._standing(a), "power_w": 13}}
+        assert p._put_limit(a, p._sessions[a], 13)
+
+    def drops(a):
+        p = limits()
+        p._limit_waits = lambda x, part: part == "fps"
+        p._drop_limits(a)
+    # name: (what's asked, what the shortcut changes right after, and what shows that it's noted with no change)
+    ways = {"auto": (lambda a: m._hold_auto(a, GOAL), (m, "_auto_fps"), lambda x: GOAL in x["auto_fps"]),
+            "watts": (lambda a: m._mark_watts(a, 13), (m, "_power_part"), lambda x: "13" in x["watts_for"]),
+            "graphics": (lambda a: m._hold_gfx(a, GOAL), (m, "_load_profile"), lambda x: x["gfx_from"]),
+            "priority": (lambda a: m._choose_goal(a, "equilibrado"), (m, "_used_before"), lambda x: x["goal_key"] == "equilibrado"),
+            "panel": (lambda a: run(P().set_panel_state(a, {"state": "optimized", "goal": "x", "whose": m._whose(a)})), (m, "_get_last"), lambda x: x["panel"]["goal"] == "x"),
+            "steam": (lambda a: run(limits().steam_written(a, {"player": True, "own": True, "watts": 9, "fps": 30})), (P, "_som_mine"), lambda x: x["steam"]["fps"] == 30),
+            "steam, off": (lambda a: run(limits().steam_written(a, {"player": True, "profile": True, "off": True, "own": False})), (P, "_som_mine"), lambda x: not x["steam"]),
+            "the helper's": (helper, (m, "_helper"), lambda x: x.get("native_written") == 13),
+            "an obsolete limit": (drops, (m, "_limit_obsolete"), lambda x: x["fps_cap"] == 30),
+            "files": (watched, (m, "_changed_since"), lambda x: x["confirmed"]),
+            "the check": (checked, (m, "_compare_applied"), lambda x: x.get("verified") is not None),
+            "queued": (queue, None, lambda x: x["panel"]["state"] == "optimized"),
+            "closed": (closed, None, lambda x: GOAL in x["auto_fps"])}
+    keep = m._panel_active, P._power_backend
+    for name, (do, where, noted) in ways.items():
+        for changes in (True, False):
             a, opens, _ = shortcut()
-            m._set_last(a, gfx_pending=None, steam={"fps": 40})
+            if name in ("files", "the check"):
+                applies(a)
+            m._set_last(a, **{**second, "gfx_pending": GOAL if name == "queued" else None, "gfx_req": "q", "steam": {"fps": 40}, "fps_cap": 40, "goal_key": GOAL})
             opens(1), T.look(a)
-            second = {"steam": {"fps": 60}, "fps_cap": 60, "auto_fps": {}, "watts_for": {}}
             m._set_last(a, **second)
             opens(0), T.look(a)
             took = []
 
-            def now():
+            def ends():
                 if not took:  # noqa: B023
                     took.append(1)  # noqa: B023
-                    hands(a, opens, 1)  # noqa: B023
-            if name in waits:
-                as_it_waits(now, lambda: do(a))  # noqa: B023
-            else:
+                    if changes:  # noqa: B023
+                        hands(a, opens, 1)  # noqa: B023
+            real = where and where[0].__dict__[where[1]]
+
+            def hooked(*x, **k):
+                if name == "panel":  # (it's what it looks at right before it's kept)  # noqa: B023
+                    ends()  # noqa: B023
+                out = {"ok": True, "pl1": 13} if name == "the helper's" else True if name in ("an obsolete limit", "priority") else real(*x, **k)  # noqa: B023
+                ends()  # noqa: B023
+                return out
+            if where:
+                setattr(*where, hooked)
+            try:
                 do(a)
+            finally:
+                if where:
+                    setattr(*where, real)
+                m._panel_active, P._power_backend = keep
             assert took, name
             x = last(a)
-            eq([{k: x.get(k) for k in second}, x.get("steam_player"), x.get("panel")], [second, None, None], (name, dev))
+            if changes:
+                eq([{k: x.get(k) for k in second}, x.get("steam_player"), x.get("native_written"), x.get("verified"), x.get("player_watts")], [second, None, None, None, None], name)
+            else:
+                assert noted(x), (name, x)
+
+
+@test
+def nobody_forgets_whose():
+    """Who changes the record says whose it has to be, from before working out what's written. These are the ones that don't: inside an order, that has it, or what's written comes from the record itself, the request's own number, or nothing of the game"""
+    import ast
+    fine = {"_set_last", "_obs_stale", "_hold_used", "_queue_end", "_fps_user", "wait", "waits", "_write_queued", "_session_lost", "keep_for_situation", "set_goal", "set_fps_target", "queue_graphics", "panel_left", "_set_tdp_pending", "asked_stands", "tdp_pending_done",
+            "_apply_graphics", "_drop_limits_of", "_steam_written", "_native_write", "_check_graphics"}  # (the last four, in the record's turn; _apply_graphics, before anything's written: what it holds is what the game has)
+    tree, found = ast.parse((Path(__file__).resolve().parent.parent / "main.py").read_text()), {}
+    need = {"_change_last": 3, "_set_last": 99, "_hold_auto": 3, "_hold_gfx": 3, "_mark_confirmed": 3}
+
+    def look(node, name=""):
+        for x in ast.iter_child_nodes(node):
+            if isinstance(x, ast.Call) and need.get(ast.unparse(x.func), 0) > len(x.args):
+                found.setdefault(name, []).append(x.lineno)
+            look(x, x.name if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) else name)
+    look(tree)
+    eq({k: v for k, v in found.items() if k not in fine}, {})
+
+
+@test
+def its_lost_note_comes_back():
+    """The shortcut's note is lost, its newest copy can't be understood and an older one says whose it was: it can't be told, till the shortcut's looked at, that notes it again"""
+    a, _, _ = shortcut()
+    assert run(m.Plugin().apply_graphics(a, GOAL))["ok"] and run(m.Plugin().restore_last(a))["ok"] and run(m.Plugin().apply_graphics(a, GOAL))["ok"]
+    whose, stamps = m._whose_record(a), m._stamps(a)
+    assert len(stamps) > 1
+    (m.BACKUP_DIR / str(a) / stamps[-1] / "manifest.json").write_text("{")
+    m.INSTALLS.write_text(json.dumps({k: v for k, v in json.loads(m.INSTALLS.read_text()).items() if k != str(a)}))
+    try:
+        m._set_last(a, marker="A")
+        raise AssertionError("it was hushed")
+    except m.NotKnown:
+        pass
+    T.look(a)
+    eq(m._whose_record(a), whose)
+    m._set_last(a, marker="A")
+    eq(last(a)["marker"], "A")
+
+
+@test
+def a_shortcut_that_cant_be_told_keeps_nobody_else():
+    """Its limits aren't Steam's to write, so it doesn't fail for that; and the others' go on"""
+    a, b = shortcut()[0], record(queued()[0], fps_cap=40, steam={}, steam_pending={"fps": 40, "req": 1})
+    m._set_last(a, fps_cap=40)
+    p, sent = limits(), []
+    keep = m._panel_active, m.Plugin._power_backend
+    p._sessions, p._steam_emit = {a: {}, b: {}}, lambda x, d: sent.append(x)
+    back = cant(m.INSTALLS)
+    try:
+        p._steam_sync(a)
+        eq([run(p.steam_perf_ready()), sent], [True, [b]])
     finally:
+        back()
         m._panel_active, m.Plugin._power_backend = keep
 
 
@@ -895,8 +1008,8 @@ def another_priority_chosen_meanwhile():
     a = record(queued()[0], goal_key="bateria", preset="bateria")
     held, real = [], m._hold_auto
 
-    def holds(appid, goal):
-        real(appid, goal)
+    def holds(appid, goal, *x):
+        real(appid, goal, *x)
         held.append(goal)
         if len(held) == 1:
             Backend(lambda says: m._set_last(a, goal_key="calidad", preset="calidad")).end()
