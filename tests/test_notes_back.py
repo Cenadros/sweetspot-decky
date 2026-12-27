@@ -357,7 +357,7 @@ def another_build_of_the_game():
             go(a, SPARE)
         with v() as o:
             go(a, SPARE)
-        eq([entries(a)[HERE]["build"], entries(a)[HERE]["watts"], known(a, v)["watts"], judged(o)[-1][0]], ["2", 13, False, False], v.__name__)
+        eq([entries(a)[HERE]["build"], entries(a)[HERE]["watts"], known(a, v)["watts"], judged(o)[-1]], ["2", 13, False, (False, "invalid" if v is Notes else "missing")], v.__name__)
     seen = []
     for between in (True, False):
         a = game()
