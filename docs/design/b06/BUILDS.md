@@ -32,7 +32,7 @@ up all of them.
 ## What's proposed
 
 1. In `gains.propose`, the order without the build before: `(*w, -i if …)`, with no `old`. "gave_before" goes on being told when that setting is the one that comes. Three tests of `test_gains.py` say today's order and would change, and that sentence of the README: `another_version_of_the_game_forgets_till_it_is_seen_again`, `a_shortcut_forgets_too` and `a_hint_doesnt_change_what_is_known`.
-2. In `_learn_from`, `checked` and `note` among what another build forgets. What's told as forgotten (`forgot`), DECISION.md and ORIGIN.md have to say so.
+2. In `_learn_from`, `checked` and `note` among what another build forgets. What's told as forgotten (`forgot`), DECISION.md and ORIGIN.md have to say so. The player would be told again if the same is seen in 2, with its own figures.
 
 With both put in, on copies apart, only those three tests of `test_gains.py` change. These pass as they are: `test_experiment`, `test_learn`, `test_decision`, `test_support`, `test_support_real`, `test_origin`, `test_device`, `test_noted`, `test_tune_plain`, `test_notes_back`, `test_watching`, `test_proposals`, `test_evidence`, `test_regression` and `test_transition`. The rest haven't been run with them.
 
@@ -43,11 +43,11 @@ Forgetting `checked` costs two sessions of looking for each build in which it lo
 ## Decided (provisional, under delegated supervision)
 
 - **The plan's exit comes before the design there was.** In another build what was seen before doesn't break a tie, downwards nor upwards, nor once something else has been concluded there.
-- **Learned values stay as where to start from.** That they're recommended and written says nothing of having been verified in this build, and nothing may say so. Limits, targets and the player's own settings aren't moved because the build changed.
-- **Back in 1 with nothing concluded in 2**, what was seen in 1 counts, if the whole context is the same: it's the same build. On another screen, resolution, limit, target or frame generation it doesn't.
+- **Learned values stay as where to start from.** That they're recommended and written says nothing of having been verified in this build, and nothing may say so (what the panel's words say of it hasn't been looked at). Limits, targets and the player's own settings aren't moved because the build changed.
+- **Back in 1 with nothing concluded in 2**, what was seen in 1 counts, if the whole context is the same: it's the same build. On another screen, resolution, limit, target, priority, charger, console or frame generation it doesn't.
 
 What was known of 1 is gone once something's concluded in 2: only the build before is kept, to be told.
 
 ## Seen on the way, and not of this
 
-A step down is being checked and the player sets that very setting: it's never written, and the two sessions that follow are still taken as played with it. It ends as "lowering the graphics didn't help", that stops any other step down in that build; or as "it helps", if the FPS go up for any other reason. No test says it.
+A step down is being checked and the player sets that very setting: it's never written, and the two sessions that follow are still taken as played with it. It ends as "lowering the graphics didn't help", that stops any other step down in that build; or as "it helps", if the FPS go up for any other reason. It's looked at apart.

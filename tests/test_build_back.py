@@ -2,6 +2,7 @@
 what's proposed, that's only put in here, in memory: nothing of the plugin changes. Made-up games in a folder of the run's own.  Usage: python3 tests/test_build_back.py"""
 import contextlib
 import inspect
+import json
 import re
 import sys
 import textwrap
@@ -298,13 +299,23 @@ def nor_to_raise():
 
 @test
 def back_in_the_first_its_own_counts_only_there():
-    """DECIDED: back in 1 with nothing concluded in 2, what was seen in 1 counts, if all it was played with is the same. On another screen, limit, size or target it doesn't"""
+    """DECIDED: back in 1 with nothing concluded in 2, what was seen in 1 counts, if all it was played with is the same. On another screen, limit, size, target, priority, charger or console it doesn't"""
     for g in (G, proposed_gains()):
         notes = concluded(g, concluded(g, {}, TG.S, GAME, "1"), TG.R, GAME, "1")
         g.propose(ROWS, LOW, notes, CTX["2"])  # (asked in 2: nothing's concluded)
         eq(first(g, notes, "1"), (TG.R, "gave"))
         for k, v in {"screen": "external", "limit": 20, "size": [1280, 720], "fg": "off", "target": 40}.items():
             e = g.propose(ROWS, LOW, notes, g.context(TG.play(TOP, 1, GAME, **{k: v})[0]))
+            eq((e["key"], e["hypothesis"]), (TG.S, "cost"), k)
+        for k, v in {"plugged": True, "goal": "calidad", "device": "steam_deck_lcd"}.items():
+            rec = json.loads(json.dumps(TG.play(TOP, 1, GAME)[0]))
+            for c in ("ctx0", "ctx1"):
+                where = rec[c]["where"] if k == "device" else rec[c]
+                assert where[k] != v
+                where[k] = v
+            here = g.context(rec)
+            assert here and here != CTX["1"], k
+            e = g.propose(ROWS, LOW, notes, here)
             eq((e["key"], e["hypothesis"]), (TG.S, "cost"), k)
 
 
