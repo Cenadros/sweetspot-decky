@@ -54,10 +54,14 @@ def becomes(a, opens, how):
     return cant(m.INSTALLS) if how == "no owner" else not_whole() if how == "no list" else None
 
 
+class Told(list):
+    written = 0  # times the marks were
+
+
 @contextlib.contextmanager
 def bench(at=None, do=None):
     """There's something to optimize and nothing optimized; do() as the notice gets to `at`, once. → (its Plugin class, what's told)"""
-    told, been, backs = [], [], []
+    told, been, backs = Told(), [], []
 
     def now(name):
         if name == at and not been:
@@ -89,6 +93,7 @@ def bench(at=None, do=None):
     def marked(path, *x, **k):
         out = write(path, *x, **k)
         if path == m.NOTICES:
+            told.written += 1
             now("marked")
         return out
     was, write = (m._has_goals, m._optimized_preset, m._write_atomic), m._write_atomic
@@ -124,7 +129,7 @@ def another_game_as_its_told():
             a, opens = closed_first()
             with bench(at, lambda: becomes(a, opens, how)) as (P, told):  # noqa: B023
                 run(P()._close_notice(a))
-            eq([told, marks(a)], [[], {"launch": 3}], (at, how))
+            eq([told, marks(a), told.written], [[], {"launch": 3}, 2 if at == "marked" else 0], (at, how))
             told_once(a, opens, (at, how))
 
 
@@ -199,6 +204,31 @@ def what_cant_be_read_or_written():
                     x()
         eq([told, marks(a), same], [[], {"launch": 3}, True], how)
         told_once(a, opens, how)
+
+
+@test
+@no_tries()
+def the_marks_fail_halfway():
+    """They're read as it begins and not as they're to be written: the others' aren't lost. And one that can't be taken off, as the shortcut changed: nobody's told"""
+    a, opens = closed_first()
+    whole = m.NOTICES.read_bytes()
+    with bench("optimized", lambda: cant(m.NOTICES)) as (P, told):
+        run(P()._close_notice(a))
+    eq([told, m.NOTICES.read_bytes()], [[], whole])
+    told_once(a, opens, "later")
+    a, opens = closed_first()
+
+    def change():
+        opens(1)
+        write = m._write_atomic
+
+        def full(*x, **k):
+            raise OSError(errno.ENOSPC, "made up")
+        m._write_atomic = full
+        return lambda: setattr(m, "_write_atomic", write)
+    with bench("marked", change) as (P, told):
+        run(P()._close_notice(a))
+    eq([told, set(marks(a))], [[], {"launch", "close"}])
 
 
 @test

@@ -9323,7 +9323,7 @@ class Plugin:
 
     async def _close_notice(self, appid: int, whose: str | None = None):
         """After the first close of a game that hasn't been optimized: where to see how to optimize it. Once.
-        whose: the game that was closed (_whose_record's; now's, if it isn't said). If the shortcut is another one by then, or that or what's noted can't be told, there's neither notice nor mark: it's for a later close."""
+        whose: the game that was closed (_whose_record's; now's, if it isn't said). If the shortcut is another one by then, or that or what's noted can't be told, there's neither notice nor mark: it's for a later close. (Only a mark that's written right as it changes, and then can't be taken off, stays: nobody's told by mistake, nor later.)"""
         def noted(path: Path) -> dict:
             """{}: there's none. Raises if it can't be read whole: it isn't as if there were none"""
             try:
@@ -9336,23 +9336,27 @@ class Plugin:
                 raise OSError(errno.EIO, f"{path.name} isn't as it's written")
             return data
 
-        def over() -> bool:  # told already, or optimized
-            return bool((noted(NOTICES).get(str(appid)) or {}).get("close") or noted(_last_file(appid)).get("preset"))
+        def left() -> dict | None:
+            """Everybody's marks, if it's still to be told: not told already, nor optimized"""
+            marks = noted(NOTICES)
+            return None if (marks.get(str(appid)) or {}).get("close") or noted(_last_file(appid)).get("preset") else marks
 
         def there() -> bool:  # (never inside the records' turn: it may take locks that go before)
             return _whose_record(appid) == whose and _HANDS.get(int(appid), 0) == hands and not _changed_since(appid)
         try:
             whose, hands = _whose_record(appid) if whose is None else whose, _HANDS.get(int(appid), 0)
-            if over() or not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
+            if left() is None or not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
                 return
             await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
             if not there():
                 decky.logger.info(f"First close of {appid}: not told, for the shortcut may be another game by now")
                 return
             with _record_turn(appid, whose):
-                if over():
+                marks = left()
+                if marks is None:
                     return
-                self._notice_mark(appid, "close")
+                marks[str(appid)] = {**(marks.get(str(appid)) or {}), "close": int(time.time())}  # (from what was just read whole)
+                _write_atomic(NOTICES, json.dumps(marks))
             try:
                 same = there()
             except OSError:
