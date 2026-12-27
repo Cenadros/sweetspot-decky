@@ -267,11 +267,11 @@ no processor reading shows it either. Hence:
   can't reach its target. At most one useless step is ever kept, and only for two sessions.
 - While a step is being checked nothing else is proposed and the recommendation isn't settled. Sessions at another
   goal, target or power limit don't count; a game update or a different device cancels the check and clears the
-  mark.
+  mark. In the new version of the game the first step down is checked again, also if one had helped before.
 - After an update, a note seen in the version before isn't shown, from the first look at the game and with nothing played. It's only not shown:
   it stays kept, and if that version is put back with nothing played in between, it's shown again. Only what's known: with no version kept,
   or none to be read now, it's shown. And nothing kept says which version the other notes are of (it can't reach its target; a cause nobody
-  looked at): after the first session in the new one they're shown again, till they're replaced.
+  looked at): if an earlier SweetSpot left one there after a session in the new one, it's shown, till it's replaced. Now that session takes them out.
   With the way back still on offer, its card says what was compared only if all of it is known (the setting, and its FPS before and after);
   else it only says that the settings marked new go back to their previous values.
 

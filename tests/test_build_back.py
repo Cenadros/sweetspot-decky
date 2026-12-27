@@ -301,7 +301,7 @@ def nor_to_raise():
 def nothing_known_before_ever_chooses():
     """Whatever was concluded in 1 of each setting, whatever part of it in 2, whichever kind each one is, down and up: what comes first in 2 is what comes with nothing of 1. NEGATIVE CONTROL: as it was, some of them come in another order"""
     kinds, low = [r["category"] for r in ROWS], {TG.S: "2", TG.R: "2", "Reflections2": "2", TG.T: "2"}
-    was, other, all_, told = was_gains(), 0, 0, 0
+    was, other, all_, told = was_gains(), {"down": 0, "up": 0}, 0, 0
     def noted(notes, r, dir, state, b, rel=0.1):
         e = G.propose([r], TOP if dir == "down" else {k: "1" for k in TOP}, {}, CTX[b], dir=dir)
         if state is None or e is None:
@@ -310,17 +310,18 @@ def nothing_known_before_ever_chooses():
     for dir in ("down", "up"):
         for order in itertools.permutations(kinds):
             rows = [{**r, "category": c} for r, c in zip(ROWS, order)]
-            for states in itertools.product((None, "better", "same", "unclear"), repeat=3):
+            for states in itertools.product((None, "better", "same", "worse", "unclear"), repeat=3):
                 one = {}
                 for n, (r, state) in enumerate(zip(rows, states)):
                     one = noted(one, r, dir, state, "1", 0.1 + n / 10)
-                for part in (None, *((r, state) for r in rows for state in ("better", "same"))):
+                for part in (None, *((r, state) for r in rows for state in ("better", "same", "worse"))):
                     two, alone = (noted(x, *(part[0], dir, part[1]), "2") if part else x for x in (one, {}))
                     now, usual, old = (g.propose(rows, low, x, CTX["2"], dir=dir) for g, x in ((G, two), (G, alone), (was, two)))
                     what = lambda e: e and (e["key"], e["to"], e["values"])  # noqa: E731
                     eq(what(now), what(usual), (dir, order, states, part and (part[0]["key"], part[1])))
-                    all_, other, told = all_ + 1, other + (what(old) != what(usual)), told + bool(now and now["hypothesis"] == "gave_before")
-    eq([all_, other > 0, told > 0], [2 * 6 * 64 * 7, True, True], "and that it gave something before is still told")
+                    other[dir] += what(old) != what(usual)
+                    all_, told = all_ + 1, told + bool(now and now["hypothesis"] == "gave_before")
+    eq([all_, all(other.values()), told > 0], [2 * 6 * 125 * 10, True, True], "and that it gave something before is still told")
 
 
 @test

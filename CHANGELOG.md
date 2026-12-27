@@ -29,8 +29,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   change could undo the other, or a link could be replaced.
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
   leads elsewhere since the copy was made, or nowhere, nothing is touched and the copy is kept.
-- After a game update, whether lowering the graphics helps is checked again, and what was seen in the version before is no longer told. What was
-  learned stays, to start from.
+- After a game update, whether lowering the graphics helps is checked again as you play the new version. What was learned stays, to start from.
 - While it writes a game's settings, SweetSpot never uses, follows or removes a temporary file that isn't its own.
 - If an older SweetSpot process is still running next to a new one, one no longer undoes what the other is
   writing with Optimize or Restore: a change could be said to be applied and be lost, with no copy.
@@ -187,8 +186,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.
   Si desde la copia el enlace lleva a otro sitio, o a ninguno, no se toca nada y la copia se conserva.
-- Tras una actualización del juego se vuelve a comprobar si bajar los gráficos ayuda, y ya no se cuenta lo que se vio en la versión anterior.
-  Los valores aprendidos se mantienen como punto de partida.
+- Tras una actualización del juego se vuelve a comprobar, al jugar a la nueva versión, si bajar los gráficos ayuda. Los valores aprendidos se
+  mantienen como punto de partida.
 - Al escribir los ajustes de un juego, SweetSpot nunca usa, sigue ni borra un archivo temporal que no sea suyo.
 - Si un proceso anterior de SweetSpot sigue abierto junto a uno nuevo, uno ya no deshace lo que el otro está
   escribiendo al optimizar o restaurar: un cambio podía darse por aplicado y perderse, sin copia.
