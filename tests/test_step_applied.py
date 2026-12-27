@@ -15,6 +15,7 @@ from origin_bench import entries, m  # noqa: E402
 from test_decision import pair  # noqa: E402
 from test_origin_real import GOAL, HERE, S, SHORT, STEADY, eq, game, go  # noqa: E402
 from test_session_ids import R  # noqa: E402
+from test_support_real import Beside  # noqa: E402
 
 TESTS = []
 
@@ -295,6 +296,113 @@ def what_only_happens_at_the_close():
             eq([seen, wrote(a), checking(a), says(a)["looking"], bool(once)], [[{"charger": "3", "one reading": "2"}.get(passing)], "2", S, 0, passing == "one reading"], passing)
             go(a, SHORT, SHORT)
             eq(says(a)["doesnt"], True, passing)
+
+
+def told(a, *kinds) -> list:
+    """What the game's file had as each session was played, whatever is said of it"""
+    out = []
+    for x in kinds:
+        go(a, x)
+        if x != "optimize":
+            out.append({k: wrote(a, k) for k in (S, R)})
+    return out
+
+
+def moved(before, after) -> dict:
+    """{setting: from what to what}, of the ones that weren't the same in the sessions it's asked from and in the ones it's judged by. The last value alone doesn't say it"""
+    one = [{k: {x[k] for x in side} for k in (S, R)} for side in (before, after)]
+    return {k: tuple("/".join(sorted(x[k])) for x in one) for k in (S, R) if one[0][k] != one[1][k] or len(one[1][k]) > 1}
+
+
+@test
+def theirs_since_before_the_step():
+    """Two that go together, and the second is the player's since before: at 1, where the step doesn't put it, and at 2, that's just what the step gives. In both only the first one moves. Today both are judged, and undoing it puts in the entry a 3 for the second, that it never had. PROPOSED: that group
+    isn't lowered at all"""
+    for value in ("1", "2"):
+        for today in both():
+            a = pair()
+            own(a, R, value)
+            go(a, "optimize")
+            before = told(a, SHORT, SHORT)
+            go(a, "optimize")
+            after = told(a, SHORT, SHORT)
+            eq(before, [{S: "3", R: value}] * 2)
+            eq(moved(before, after), {S: ("3", "2")} if today else {}, "never the whole group")
+            eq([says(a)["doesnt"], entries(a)[HERE].get("gfx"), wrote(a, R)], [today, {S: "3", R: "3"} if today else None, value], (today, value))
+
+
+@test
+def there_already_with_nothing_of_the_players():
+    """DIVERGENCE, WITH THE PROPOSAL TOO: two that go together, and what Optimize writes had the second at 2 already, or lower. The step writes 2 in both and all is as it says: only one moved; or the second went UP, in a step to lower. It's judged as the step, and undoing it raises the second to a 3 that
+    wasn't there"""
+    for value in ("2", "1"):
+        for today in both():
+            a = pair(((S, "3"), (R, value)))
+            go(a, "optimize")
+            before = told(a, SHORT, SHORT)
+            go(a, "optimize")
+            after = told(a, SHORT, SHORT)
+            eq([before[0], moved(before, after)], [{S: "3", R: value}, {S: ("3", "2"), **({R: ("1", "2")} if value == "1" else {})}])
+            eq([says(a)["doesnt"], entries(a)[HERE]["gfx"]], [True, {S: "3", R: "3"}], (value, today))
+
+
+@test
+def what_support_says_of_them():
+    """support.py, that nothing of the plugin calls yet, next to today's decision. It does tell another setting that changed ("together"), whenever it was. It doesn't tell a group that moved by half: it asks where each one ended, and that the first one moved"""
+    for values, own_r, credited in ((((S, "3"), (R, "2")), None, True), (((S, "3"), (R, "1")), None, True), (((S, "3"), (R, "3")), "2", True), (((S, "3"), (R, "3")), "1", False)):
+        a = pair(values)
+        if own_r:
+            own(a, R, own_r)
+        go(a, "optimize")
+        with Beside() as o:
+            go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
+            eq([Beside.seen[-1]["kind"], o.last["credited"]], ["undo", credited], (values, own_r))
+    for kind, says_ in ((SHORT, "undo"), (STEADY, "checked")):
+        for there in (["1", "1"], ["3", "1"], ["1", "3"], ["3", "3"]):
+            a = game()
+            with Beside() as o:
+                go(a, SHORT, SHORT, "optimize")
+                for value in there:
+                    if value != wrote(a, R):
+                        own(a, R, value)
+                        go(a, "optimize")
+                    go(a, kind)
+                eq([Beside.seen[-1]["kind"], o.last["together"], o.last["credited"]], [says_, there == ["3", "3"], there == ["3", "3"]], there)
+
+
+@test
+def another_setting_changed_meanwhile():
+    """DIVERGENCE, WITH THE PROPOSAL TOO: the step is there whole, and the player changes another setting before its first session, or between the two, or only for the first. What's compared isn't the step alone, and it's concluded all the same, that it helps or that it doesn't. (support.py does tell it: "together")"""
+    for today in both():
+        for kind, what in ((SHORT, "doesnt"), (STEADY, "helps")):
+            for when, there in {"before": ["1", "1"], "between": ["3", "1"], "only the first": ["1", "3"], "never": ["3", "3"]}.items():
+                a = game()
+                before = told(a, SHORT, SHORT)
+                go(a, "optimize")
+                after = []
+                for value in there:
+                    if value != wrote(a, R):
+                        own(a, R, value)
+                        go(a, "optimize")
+                    after += told(a, kind)
+                want = {S: ("3", "2"), **({} if when == "never" else {R: ("3", "/".join(sorted(set(there))))})}
+                eq([x[R] for x in after], there)
+                eq([moved(before, after), says(a)[what]], [want, True], (today, when, what))
+
+
+@test
+def both_all_the_players():
+    """What comes when there's no graphics left to lower, for they're all the player's: the same with a group left out by the proposal as with each one theirs today"""
+    seen = []
+    for theirs in ({S: "2", R: "2"}, {R: "2"}, {R: "1"}):
+        with contextlib.nullcontext() if S in theirs else proposed():
+            a = pair()
+            for k, v in theirs.items():
+                own(a, k, v)
+            go(a, "optimize", SHORT, SHORT)
+            e = entries(a)[HERE]
+            seen.append({k: e.get(k) for k in ("watts", "gfx", "note", "check", "dir")})
+    eq(seen, [{"watts": 17, "gfx": None, "note": None, "check": None, "dir": "up"}] * 3, "more power is proposed, as with nothing to lower")
 
 
 def main():

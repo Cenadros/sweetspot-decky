@@ -17,6 +17,17 @@ Optimize writes (`at_goal`), and that includes the player's own values: with one
 
 "It didn't help" tells the player so and stops any other step down; "it helps" lets the next ones go unchecked. Both are false if it wasn't there. The same happens with the player's own on a setting that moves with it, or on its second place in Unreal: the step is there by half.
 
+**That the last value is right doesn't say that the step was made.** Two settings that go together, the step is 3 → 2, and what the file had in the sessions it's asked from and in the ones it's judged by:
+
+| The second one | First | Second | Today | Proposed |
+|---|---|---|---|---|
+| the player's, at 1, since before | 3 → 2 | 1 → 1 | judged | not lowered |
+| the player's, at 2, since before | 3 → 2 | **2 → 2** | judged, and `support.py` credits it | not lowered |
+| nobody's, and at 2 already | 3 → 2 | **2 → 2** | judged, and credited | **judged** |
+| nobody's, and at 1 already | 3 → 2 | **1 → 2: it goes up** | judged, and credited | **judged** |
+
+Undoing it puts 3 in the entry for both, and the second one never had it. If it's the player's, the file keeps theirs; if it's nobody's, Optimize would write that 3.
+
 ## What's proposed
 
 In `_learn_from`, worked out before the entry's turn is taken, with the profile the candidates come from, read again to know that it was the same:
@@ -27,10 +38,21 @@ In `_learn_from`, worked out before the entry's turn is taken, with the profile 
 
 The player's own values, the limits and the targets aren't touched by any of it. It shows that the step was in the file, and not that the game went by it.
 
-With it put in, on copies apart, two tests of the ones there are would change, for they ask for what's called a fault here: `a_step_that_didnt_help` (`test_decision.py`), where the player has 0 on the very setting that's checked and it's undone as not helping; and `a_companion_that_didnt_move` (`test_support_real.py`), where theirs is on the one that goes along. What comes after that point in each hasn't been seen with it. The rest of those two files passes, and so do `test_learn`, `test_evidence`, `test_regression`, `test_support`, `test_noted`, `test_origin`, `test_device`, `test_notes_back`, `test_tune_plain`, `test_session_offer`, `test_trial`, `test_proposals`, `test_close_kept`, `test_clean_install`, `test_transition` and `test_tune_turns`. The others haven't been run with it.
+With it put in, on copies apart, two tests of the ones there are would change, for they ask for what's called a fault here: `a_step_that_didnt_help` (`test_decision.py`), where the player has 0 on the very setting that's checked and it's undone as not helping; and `a_companion_that_didnt_move` (`test_support_real.py`), where theirs is on the one that goes along. Run whole, on copies, with each comparison noted and none stopping it: in the first, what comes after is the same as today; in the second, theirs is on R since before the step, at 1 and at 2, and in both the group isn't lowered: more power is proposed, that is what's proposed today with nothing left to lower. The rest of those two files passes, and so do `test_learn`, `test_evidence`, `test_regression`, `test_support`, `test_noted`, `test_origin`, `test_device`, `test_notes_back`, `test_tune_plain`, `test_session_offer`, `test_trial`, `test_proposals`, `test_close_kept`, `test_clean_install`, `test_transition` and `test_tune_turns`. The others haven't been run with it.
+
+## What it doesn't mend
+
+Two divergences seen on the bench, the same today and with the proposal. It looks at what there is as it's judged, and not at what there was in the sessions the step was asked from:
+
+1. **The group that doesn't move whole with nothing of the player's in it**, the last two rows above. `support.py` doesn't tell it either: it asks where each one ended, and that the first one moved.
+2. **Another setting changes meanwhile.** The step is there whole, and the player changes another one before its first session, between the two, or only for the first. It's concluded all the same, that it helps or that it doesn't, and what's compared isn't the step alone. `support.py` does tell it (`together`), and nothing in the plugin calls it yet.
+
+To mend both, the check would have to keep what each setting had in the sessions it was asked from, and judge only if the whole group moved, and nothing else did. A group that didn't would have to be let go, for it'd wait for good; and something be done with it as a candidate, or it'd be lowered again with nobody looking. It isn't tried.
 
 ## To be decided
 
+- **Graphics against watts.** With the player's own on one of a group, that group isn't lowered; with nothing else left to lower, more power is proposed (15 → 17 W on the bench), where today the other half goes down first.
+- **Two readings that fail alike**, with a good one between them, still let a check go; so does the charger in, out and in within them. It'd be worked out in one single look before it goes into the plugin.
 - What was learned for a setting that's the player's stays in the entry, under theirs. If they take theirs off, it's recommended with nobody having checked it.
 - **A step up has part of this too**, by reading, and it isn't tried: with the player's own on it, it's taken as in place and noted as raised without having been written. Undoing it leaves that setting alone while it's theirs. With this, one the game writes couldn't be undone either.
 - **A game that writes only one of a setting's places** leaves the whole setting out, for as long as it's noted that it does, though the other place may be the one that works. How often that happens isn't known.
