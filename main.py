@@ -881,6 +881,16 @@ def _session_owner(appid: int) -> str:
         return "\n(not known)"
 
 
+def _closed_whose(appid: int, ses: dict | None) -> str:
+    """Whose the data were as the session that's being closed began; with none, as its close begins. As in _session_owner, a name that's nobody's if it can't be told."""
+    if ses and "owner" in ses:
+        return ses["owner"]
+    try:
+        return _whose_record(appid)
+    except NotKnown:
+        return "\n(not known)"
+
+
 def _whose(appid: int) -> str:
     """_standing for the panel: it's handed out with a game's data and comes back with what was worked out from them. It says nothing of
     the program, only whether it's still the same one ("" for a Steam game: always)."""
@@ -9311,13 +9321,53 @@ class Plugin:
         except Exception as e:
             decky.logger.error(f"Launch notice {appid}: {e}")
 
-    async def _close_notice(self, appid: int):
-        """After the first close of a game that hasn't been optimized: where to see how to optimize it. Once."""
-        seen = self._notices().get(str(appid), {})
-        if seen.get("close") or (_get_last(appid) or {}).get("preset") or \
-                not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
+    async def _close_notice(self, appid: int, whose: str | None = None):
+        """After the first close of a game that hasn't been optimized: where to see how to optimize it. Once.
+        whose: the game that was closed (_whose_record's; now's, if it isn't said). If the shortcut is another one by then, or that or what's noted can't be told, there's neither notice nor mark: it's for a later close."""
+        def noted(path: Path) -> dict:
+            """{}: there's none. Raises if it can't be read whole: it isn't as if there were none"""
+            try:
+                data = json.loads(path.read_text())
+            except FileNotFoundError:
+                return {}
+            except ValueError as e:
+                raise OSError(errno.EIO, f"{path.name} isn't whole") from e
+            if not isinstance(data, dict):
+                raise OSError(errno.EIO, f"{path.name} isn't as it's written")
+            return data
+
+        def over() -> bool:  # told already, or optimized
+            return bool((noted(NOTICES).get(str(appid)) or {}).get("close") or noted(_last_file(appid)).get("preset"))
+
+        def there() -> bool:  # (never inside the records' turn: it may take locks that go before)
+            return _whose_record(appid) == whose and _HANDS.get(int(appid), 0) == hands and not _changed_since(appid)
+        try:
+            whose, hands = _whose_record(appid) if whose is None else whose, _HANDS.get(int(appid), 0)
+            if over() or not await asyncio.to_thread(_has_goals, appid) or (await asyncio.to_thread(_optimized_preset, appid))[0]:
+                return
+            await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
+            if not there():
+                decky.logger.info(f"First close of {appid}: not told, for the shortcut may be another game by now")
+                return
+            with _record_turn(appid, whose):
+                if over():
+                    return
+                self._notice_mark(appid, "close")
+            try:
+                same = there()
+            except OSError:
+                same = False
+            if not same:
+                with _last_turn():  # (the mark goes by the id alone: it'd be the other one's too)
+                    marks = noted(NOTICES)
+                    (marks.get(str(appid)) or {}).pop("close", None)
+                    _write_atomic(NOTICES, json.dumps(marks))
+                return
+        except _ChangedHands:
             return
-        self._notice_mark(appid, "close")
+        except OSError as e:
+            decky.logger.error(f"First close of {appid}: not told now: {e}")
+            return
         await self._notice(appid, {"kind": "first_close"})
 
     async def _restore_stale_base(self):
@@ -10736,6 +10786,7 @@ class Plugin:
     async def _look_at_close(self, appid: int) -> str | None:
         """What a session leaves. → "learning" (a preset learning run's), "lost" (_session_lost) or None."""
         decky.logger.info(f"Game closed: {appid}")
+        closed = _closed_whose(appid, getattr(self, "_sessions", {}).get(appid))  # (before anything's waited for)
         if self._learning_app() == appid:
             lr = getattr(self, "_learn", None)
             if lr and lr.get("active") and lr["appid"] == appid:
@@ -10832,7 +10883,7 @@ class Plugin:
         except Exception as e:
             decky.logger.error(f"Verification {appid}: {e}")
         try:
-            await self._close_notice(appid)
+            await self._close_notice(appid, closed)
         except Exception as e:
             decky.logger.error(f"Close notice {appid}: {e}")
         if await gone() and not _unknown_owner(appid):
