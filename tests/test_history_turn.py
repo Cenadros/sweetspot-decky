@@ -557,8 +557,11 @@ def let_go_as_it_waits():
 
 
 def anywhere(a) -> list:
-    """Every file of the plugin's that has that game's late session: the history, what it proves, and what's put away of each game"""
-    return sorted(str(f.relative_to(m.SESSIONS.parent)) for f in m.SESSIONS.parent.rglob("*") if f.is_file() and f'"late{a}"' in f.read_text(errors="replace"))
+    """Where that game's late session is, by name: the history, what it proves, or what's put away of each game that shortcut has been ("box: …", what came late to it too)"""
+    said = lambda f: f.is_file() and f'"late{a}"' in f.read_text(errors="replace")  # noqa: E731
+    settings, boxes = m.SESSIONS.parent, m.OTHER_PROGRAMS
+    assert boxes.exists() and not boxes.is_relative_to(settings), "they're looked through apart"
+    return sorted([f.name for f in settings.rglob("*") if said(f)] + ["box: " + "/".join(f.relative_to(boxes).parts[2:]) for f in boxes.rglob("*") if said(f)])
 
 
 def starts_again(a):
@@ -607,6 +610,25 @@ def with_other_options(where: str) -> tuple:
             assert where and e.errno == 28, e
     eq(bool(m._install_note(t.a).get("moving")), bool(where), where)
     return t, p, lambda: f.write_bytes(was)
+
+
+@test
+def its_found_wherever_it_is():
+    """POSITIVE CONTROL of anywhere(), and of filing one with nothing wrong: a session that waits goes in with its game; put away with it, it's in its box and nowhere else, there after a restart too; and if its game's data were written to halfway, among what came late"""
+    t = two_games()
+    p = waits(B.plugin(), (t.a, f"late{t.a}"))
+    eq([anywhere(t.a), p._file_waiting(), anywhere(t.a)], [[], None, ["evidence.json", "sessions.json"]])
+    t.to("B")
+    eq([anywhere(t.a), starts_again(t.a), anywhere(t.a)], [["box: shared/evidence.json", "box: shared/sessions.json"], [[], ["second"], ["second"], False], ["box: shared/evidence.json", "box: shared/sessions.json"]])
+    t.to("A")
+    eq(anywhere(t.a), ["evidence.json", "sessions.json"])
+    t = two_games()
+    t.opens("B")
+    with cut_short("bring_back"):
+        t.look()
+    m._file_session(t.a, row(f"late{t.a}"))  # (with nobody looking whose they are)
+    t.look()
+    eq(anywhere(t.a), ["box: later/shared/evidence.json", "box: later/shared/sessions.json"])
 
 
 @test
@@ -678,6 +700,11 @@ def failing(path, nth: int):
 @test
 def whose_it_is_cant_be_read_at_one_of_the_looks():
     """An error of the disk at only one of the readings of whose the data are, whichever: a session is never left in a game that isn't known to be its own. Halfway from one to another, with the first one's name still noted; and with the second one there"""
+    for late in (True, False):  # (nothing's wrong, and it's the first one's still: it's filed)
+        t = two_games()
+        p = waits(B.plugin(), (t.a, f"late{t.a}"))
+        p._file_waiting() if late else m._file_closed(*p._unfiled[0])
+        eq(anywhere(t.a), ["evidence.json", "sessions.json"])
     for state in ("halfway", "the second one's"):
         for late in (True, False):
             nth, reads = 0, 0
@@ -702,7 +729,7 @@ def whose_it_is_cant_be_read_at_one_of_the_looks():
                     eq([sids(t.a), anywhere(t.a)], [[], []], (state, "late" if late else "closing", owner == whose, f"reading {nth} of {n[0]}"))
                 eq(starts_again(t.a), [[], [], [], False], state)
                 t.to("A")
-                eq(both(t.a), [["first"]] * 2)
+                eq([both(t.a), anywhere(t.a)], [[["first"]] * 2, []])
                 nth += 1
             assert reads
             print("     ", state, "waiting" if late else "closing", reads, "readings", flush=True)
