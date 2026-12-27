@@ -74,10 +74,66 @@ also where the bench puts some that `noted.py` has no place for (`check["support
 with new evidence, and put back; eight votes alike and one more; a disk that says no at each kind of change; what's learned of a game when the data are another's by now; and a session that's left out, that says nothing, or that finds another offer, one that isn't understood or a file that can't be read, as it's to note one in place, vote or take it back: none is in the file, nor told to the
 panel, the list, a notice or the log.
 
+`tests/test_notes_back.py`: the version that notes, an earlier one and the one that notes again, the earlier one reading and writing the entry as it did ([below](#going-back-to-an-earlier-version)).
+
 Not tried on a console, nor with real data.
+
+## Going back to an earlier version
+
+There are two kinds, and they don't do the same:
+
+- **v0.1.6, the released one, neither shows nor changes these entries or their notes, with the file whole.** It knows an entry by its FPS stop alone, so it doesn't find one that also says the screen, the resolution and the charger, and it writes the file with those as they were. What was known still is. But:
+  - a file it can't read is an empty one to it: as it learns, it writes over it and **all that was learned goes**, with no copy left. It was so before there were notes;
+  - its sessions go to the same history, with no name. They're no vote of these entries; but the history keeps thirty, and once they push out one that's noted, what's decided with it isn't signed;
+  - what it learns, under the stop alone, is an estimate for today's, at that target or a lower one, where there's nothing learned that goes before it.
+- **The builds in between, never released** (block 03 on, until `plain` and `outward.tune`), read and write these very entries with all they have in them.
+
+What's tried is how each reads and writes the entry, as it was in v0.1.6 and in `d4f0d8a`; **the rest is today's code**. That build asked fewer questions before voting or taking an offer back, so it may leave more behind than is seen here. The other releases, v0.1.2 to v0.1.5, and the builds before `d4f0d8a` weren't tried.
+
+| With one of those builds in between | What happens, with the notes in the entry |
+|---|---|
+| A value goes and comes back, A → B → A | **It's taken for the first one's.** Its seal is right, for it's the same value. Nobody here decided the last A, and it's said to be known; what's decided from it is signed too |
+| Its panel, given what it reads | **It's given the notes**: names of sessions, and seals |
+| It takes an offer back | What it puts back is known, and rightly. What isn't of the offer no longer is. In what was tried, nothing's known that wasn't |
+| It makes an offer, and this one takes it back | Nobody's |
+| A vote goes, and another just like it is there | The note left is of the first one's session. What's decided with it isn't signed, but **only because the history has the sessions in between** and nobody noted them. It would be if theirs had never been written and the first one's were there; not as the history's cut, the oldest first |
+| It ends a check, or starts another | The old notes stay and are of another check: nothing's signed with them |
+| The game's updated | Votes and looks start over, and each says its build. **A value stays known, as it does with nobody in between**: known is that it was learned here, not that it holds in this build of the game |
+
+Updated and put back (build 1 → 2 → 1) is as a vote that goes and comes back.
+
+### The protection that's proposed
+
+A provisional proposal: it's only on the bench (`Apart`, in that test), and nothing of it is in the plugin.
+
+- **The notes in a file of their own**, that earlier versions don't know. `tune.json` has none, so they neither show them nor move them.
+- **An entry's notes go by a print of the whole entry as it was written**, `at` included. If it says anything else, somebody else wrote it: it has no notes, and it's learned the same. **The other way round it isn't so**: that it says the same doesn't prove that nobody touched it ([below](#what-a-print-doesnt-tell)).
+- **They're written first, with the ones the entry had**, each by its print, in the same turn. Whichever of the two entries `tune.json` ends up with, it finds its own. If they can't be written, neither is the entry.
+
+On the bench it knows just as much, step by step, as with the notes in the entry when nobody comes in between; and of an entry that an earlier build left saying something else, nothing. It's stricter: an offer that one took back is no longer known either.
+
+A print kept in the entry itself would do as much for the values, but not for what that build's panel is given. So it's the lesser one.
+
+### What a print doesn't tell
+
+It protects from an entry that **was left different**, and not from one that was gone through and is the same again. By itself it can't tell these from one nobody touched, and the notes of before are found again:
+
+- **The very same entry put back whole**, `at` and all, after an earlier build went on with it: a copy of `tune.json`, say. What's decided next is signed just the same. That the version that notes read it in between changes nothing; if it wrote, the ones of before are no longer kept, and nothing's known.
+- **A session that leaves the entry as it was.** With eight votes alike and one more, the earlier build has nothing to write. The last vote is its session's, and the eight notes go on being the ones of before. Nothing has to be put back for that. (What a decision that went by those votes would be isn't tried.)
+- **A → B → A written in the very same second**: `at` is all that tells them apart.
+
+In the first the values are the ones that were learned here, and what's lost is that others came after. In the second a note is of a vote that's gone. To tell them it'd take something that goes on by itself outside the entry, as which was the last session of the history when it was noted: one after it that nobody noted would say that somebody else was there. **It isn't designed nor tried**, and a history that's put back as well would hush it.
+
+### What has to be designed before it's built
+
+- A value learned in another build of the game stays known, as today: whether that has to end is for who asks to decide, by `build`.
+- **The file has to go with the game** as a shortcut changes hands (the print doesn't say which game, way or console it's of: only the seals do), be in the copies a migration makes, lose the entries that `tune.json` no longer has, and say nothing when it's damaged. It's written in `tune.json`'s own turn, that other processes wait for.
+- **Whoever writes an entry has to give its notes**, and not only who learns: with an offer noted as in place, or taken back, the print is another, and the entry would have none.
+- **It has names of sessions**: it isn't to go out, in a report or anywhere else.
+- `noted.PLACES`, and `_update_tune`'s `note`, that today puts them together in the entry, would change.
 
 ## What it needs before it's connected
 
 - Who calls `_update_tune` giving it a `note`, **and the `owner` with it**, with what `transition.moved()` asks for: the event, `said`, the session's row, already in the history, and `places`. If the working out of the notes fails, what was learned isn't written either: it has to be decided if that's what's wanted.
-- What an older version does with an entry that has them: it'd show them on its own panel, that doesn't filter; and taking an offer back it'd put the ones of before over the ones of now. Each is sealed with its value, so what's another isn't taken for known; but some is no longer known, and a value that came back some other way would be taken for the one that was noted.
+- The protection for going back to an earlier version ([above](#going-back-to-an-earlier-version)), decided and built. Without it, what an earlier build of ours decides may be taken for known here.
 - An entry in a shortcut's custody, or one a migration copies, goes with them: they stay on the console.
