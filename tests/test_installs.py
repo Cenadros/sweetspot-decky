@@ -1765,7 +1765,7 @@ def a_shortcut_that_changes_late_in_the_close_holds_nobody_up():
     naps, sleep = [], asyncio.sleep
 
     async def nap(secs, *args):
-        naps.append(secs)
+        naps.append((secs, asyncio.current_task().get_coro().__name__))
         await sleep(0)
     m.SHORTCUTS_WAIT, asyncio.sleep = 5, nap
     try:
@@ -1773,7 +1773,10 @@ def a_shortcut_that_changes_late_in_the_close_holds_nobody_up():
             run(session(p, a, lambda: None))
     finally:
         m.SHORTCUTS_WAIT, asyncio.sleep = 0, sleep
-    eq(naps.count(1), 5)
+    eq(naps.count((1, "session")), 5, "the close waits once")
+    its = naps.count((1, "_launch_notice"))  # (no real time goes by here, so its moment comes as the game's still open. It's a task of its own: the close doesn't wait for it)
+    assert its in (0, 5), f"nor does the launch's notice wait more than once: {its}"
+    eq(sum(s == 1 for s, _ in naps), 5 + its, "and nobody else does")
 
 
 @test
