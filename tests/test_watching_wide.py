@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_group_step as G  # noqa: E402
 import test_session_ids as B  # noqa: E402
 import watch_bench as W  # noqa: E402
 from watch_bench import GOAL, S, SEC, UE_FILE, Watch, at, gather, m, observed, play, ready, tree, watching  # noqa: E402
@@ -171,6 +172,33 @@ def the_second_place_that_isnt_as_its_group():
                     play(a)
                 x = w.said[-1]
                 eq([x["real"], last(w)["today"], how(x) == "other", w.wrote], [real, real if rule else sg, not rule, []], (name, rule))
+
+
+@test
+def one_left_out_before_its_looked_at():
+    """One of the two at a value nobody knows, or missing, or that Optimize can't write, or whose step would bring frame generation, whichever it is: watching says what the plugin does, with the other free, or the player's. NEGATIVE CONTROL: without left_apart, more watts than the plugin"""
+    entry, brings, told, seen = m._tune_entry, m._generates, observed.left_apart, []
+    for name, key, value in [(v, k, v) for k in (S, G.R) for v in ("9", "custom", None)] + [(n, k, "3") for n in ("not writable", "frame generation") for k in (S, G.R)]:
+        for theirs in (False, True):
+            for rule in (True, False) if name == "9" and key == S and not theirs else (True,):
+                a, _ = G.only_one_written(key, value) if name != "frame generation" else (G.pair(), None)
+                if theirs:
+                    G.own(a, G.R if key == S else S, "3")
+                if name == "not writable":
+                    m._tune_entry = lambda spec, k, v, bad=key: None if k == bad else entry(spec, k, v)
+                if name == "frame generation":
+                    m._generates = lambda e, menus, bad=key: e["key"] == bad and str(e.get("value")) == "2" or brings(e, menus)
+                if not rule:
+                    observed.left_apart = lambda *x: False
+                try:
+                    with Watch() as w:
+                        G.go(a, "optimize", G.SHORT, G.SHORT)
+                finally:
+                    m._tune_entry, m._generates, observed.left_apart = entry, brings, told
+                x = w.said[-1]
+                eq([last(w)["today"] == x["real"], w.wrote, w.failed], [rule, [], []], (name, key, theirs, rule, last(w)["today"], x["real"]))
+                seen.append((x["real"] or {}).get("kind"))
+    assert {None, "power", "gfx"} == set(seen), seen
 
 
 @test

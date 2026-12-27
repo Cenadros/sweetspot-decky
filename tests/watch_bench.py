@@ -132,17 +132,20 @@ def _gather(p, a, rec: dict, origins: dict | None) -> dict:
     except OSError:
         table, top = {"rows": [], "scales": {}}, {}
     written, scales = {e["key"]: e.get("value") for e in entries}, table.get("scales") or {}
+    able = lambda k: bool(m._tune_entry(spec, k, None))  # noqa: E731
+    brings = lambda k, v: bool(m._generates({"key": k, "value": v, "format": spec["format"]}, profile.get("menus")))  # noqa: E731
     skip = set()
     for r in table["rows"]:
-        base = written.get(r["key"], r["optimal"])
-        steps = [m.optimal.shift(scales.get(r["key"]), base, n) for n in (-1, 1)]
-        if pr.get("captured_at") or r["key"] not in written and not m._tune_entry(spec, r["key"], None) \
-                or any(v is not None and m._generates({"key": r["key"], "value": v, "format": spec["format"]}, profile.get("menus")) for v in steps):
+        base = observed.base_of(r, written, values)
+        steps = [m.optimal.shift(scales.get(r["key"]), base, n) if base is not None else None for n in (-1, 1)]
+        if pr.get("captured_at") or r["key"] not in written and not able(r["key"]) or any(v is not None and brings(r["key"], v) for v in steps):
             skip.add(r["key"])
     capped = {r["key"] for r in table["rows"] if r["key"] in top and not m._below(scales.get(r["key"]), written.get(r["key"], r["optimal"]), top[r["key"]])}
-    return observed.game(goal, dev["id"], values, look, IO, observed.rows(table["rows"], scales, written, mine, capped, skip, look.get("mirrors")), learned, m.Plugin._whole(a), mark,
+    rows = observed.rows(table["rows"], scales, written, mine, capped, skip, look.get("mirrors"), values, able, brings)
+    apart = not pr.get("captured_at") and observed.left_apart(table["rows"], rows, scales, written, values, mine, able, brings)
+    return observed.game(goal, dev["id"], values, look, IO, rows, learned, m.Plugin._whole(a), mark,
                          profile.get("not_in_menu") or (), limits,
-                         observed.learned_here(origins, way(a, rec), learned, dev["id"], mark), m.evidence.version(rec), rec.get("target"))
+                         observed.learned_here(origins, way(a, rec), learned, dev["id"], mark), m.evidence.version(rec), rec.get("target"), apart)
 
 
 class Watch:
