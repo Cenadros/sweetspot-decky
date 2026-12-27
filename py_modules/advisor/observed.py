@@ -51,7 +51,10 @@ def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=(),
         base = written.get(r["key"], r.get("optimal"))
         if r["key"] in fixed or r["key"] in skip or None in (optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)):
             continue
-        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": list(dict.fromkeys([*(r.get("also") or []), *(y for x in (r["key"], *(r.get("also") or [])) for y in along.get(x, ()) if y != r["key"])])), "cap": r["key"] in capped})
+        own = [r["key"], *(r.get("also") or [])]
+        also = list(dict.fromkeys([*own[1:], *(y for x in own for y in along.get(x, ()) if y != r["key"])]))
+        second = [k for k in also if k not in own]  # only the files say that it goes along: it has no scale nor place of its own in the table
+        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": also, "cap": r["key"] in capped, **({"second": second} if second else {})})
     return out
 
 
@@ -71,6 +74,8 @@ def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list
            "limits": {**(limits or {}), "last_raised": (learned.get("raised") or [None])[-1], "last_lowered": (learned.get("lowered") or [None])[-1],
                       "undo_first": learned.get("spent"), "floor": learned.get("floor"), "no_raise": list(learned.get("no_raise") or [])},
            "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in learned.get("votes") or []], "settled": bool(learned.get("settled"))}
+    if theirs := sorted({e["key"] for e in look["entries"] if f"{e['file']}::{e['key']}" in (look.get("game_sets") or ())}):
+        out["by_the_game"] = theirs  # (main.py's _gkey)
     if not sure:
         out["unsure"] = True
     elif device == identity.UNKNOWN:

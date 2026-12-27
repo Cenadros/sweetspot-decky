@@ -26,7 +26,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 - A step up noted before this goes back as it did.
 - A check an earlier version left under way: of some that go together, it's let go, for it doesn't say what each one had; of only one, it's looked at as then. What that version already made even stays even: what each one had isn't known any more.
 - **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([APPLIED](APPLIED.md) looks at the first).
-- `proposals.py` and `watching.py`, that nothing of the plugin calls, still take some that go together as one, whatever each one has. `tests/test_watching_wide.py` asserts where that shows: with Unreal's second place the player's, watching would lower a group that the plugin leaves as it is.
+- `proposals.py`, that nothing of the plugin calls, still takes some that go together as one, whatever each one has. `watching.py`, not connected either, goes by the same rule (`together`), Unreal's second place included; two things it isn't told of: a setting that was learned and Optimize doesn't write, and one that the player set when others share its name, that could still go down.
 
 ## Alternatives, not taken: they change the policy on power
 
