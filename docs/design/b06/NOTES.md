@@ -154,7 +154,7 @@ Nothing that was learned is lost with them, only whose it is: it's known again i
 **What can't be told by any of them:**
 
 - **The entry and the history put back together**: the same as nobody having been there. What's decided next is signed.
-- **The entry put back, and those sessions not in the history**: never written (it's learned from them all the same), taken out of it, or lost as two backends close at once, for the history has no turn among processes today.
+- **The entry put back, and those sessions not in the history**: never written (it's learned from them all the same), taken out of it, or lost as two backends close at once, if the history is written with no turn among processes.
 - The earlier build accepts an offer, with no session, and the entry is put back. Nobody learned anything, so nothing's wrong with it.
 
 A mark outside both files would only move it: put back with them, it'd say the same.
@@ -162,7 +162,7 @@ A mark outside both files would only move it: put back with them, it'd say the s
 ### What has to be designed before it's built
 
 - A value learned in another build of the game stays known, as today: whether that has to end is for who asks to decide, by `build`.
-- **Going by the last session**: each close writes the notes' file too, also when nothing's learned. The history has only its own process's lock: a turn for both has to be fitted into the order of the locks, or a close may be cut in between. A migration or a copy that changes the rows changes the print of those with no name. And three rules, when in doubt somebody was there:
+- **Going by the last session**: each close writes the notes' file too, also when nothing's learned. The history and the notes have to be written in one turn among processes, fitted into the order of the locks, or a close may be cut in between. A migration or a copy that changes the rows changes the print of those with no name. And three rules, when in doubt somebody was there:
   - the session being closed is told by its own name, and only once it's filed. The last one of the history may be another's (the bench has it);
   - with the history unreadable as the notes are written, their last one is one that never holds, and not "none yet";
   - a row that isn't understood counts as somebody's of here. One damaged just in where it was played may still pass for another entry's.

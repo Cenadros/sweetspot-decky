@@ -273,19 +273,23 @@ def a_session_of_ours_that_couldnt_be_filed():
         go(a, *EIGHT)
     old = {r["id"]["sid"] for r in rows(a)}
     by_the_one_before(a, lambda a: go(a, STEADY))
-    real, tried, n = m._write_atomic, [], len(rows(a))
+    real, tried, n = {w: getattr(m, w) for w in ("_write_atomic", "_write_own")}, [], len(rows(a))  # (whichever the history is written with)
 
-    def full(p, text):
-        if p == m.SESSIONS:
-            tried.append(1)
-            raise OSError("made up: no room")
-        return real(p, text)
+    def full(write):
+        def f(p, *x, **k):
+            if p == m.SESSIONS:
+                tried.append(1)
+                raise OSError("made up: no room")
+            return write(p, *x, **k)
+        return f
     with Last() as o:
-        m._write_atomic = full
+        for w, f in real.items():
+            setattr(m, w, full(f))
         try:
             go(a, STEADY)
         finally:
-            m._write_atomic = real
+            for w, f in real.items():
+                setattr(m, w, f)
         eq([bool(tried), len(rows(a)), bool(o.asked)], [True, n, True], "learned from, and not in the history")
     eq({w: bool(old & {s for s in old if s in json.dumps(Last.of(a, w))}) for w in WAYS}, {w: w == "print" for w in WAYS})
 
