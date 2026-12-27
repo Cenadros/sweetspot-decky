@@ -4815,7 +4815,7 @@ def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: se
     ours = not mine & {k for k, _ in has} and not by_the_game & places and all(k in there or writable(k) for k in keys) and all(v is not None and _same_value(v, first) for _, v in has)
     moves = tuple(n for n in (-2, -1, 1) if ours and all(x[n] is not None and _same_value(x[n], to[0][n]) for x in to))
     # (what can't move at all isn't left out: there's nothing it could give. Nor is Unreal's second place by itself: it only goes with its group)
-    return moves, -1 not in moves and any(k in keys and k not in mine and x[-1] is not None and not _same_value(x[-1], v) for (k, v), x in zip(has, to))
+    return moves, -1 not in moves and any(k in keys and k not in mine and (k in there or writable(k)) and x[-1] is not None and not _same_value(x[-1], v) for (k, v), x in zip(has, to))
 
 
 def _rest_of(files: list, places: set) -> str:
@@ -10190,8 +10190,8 @@ class Plugin:
         spec = prof.get("capture") or {}
         generates = lambda k, v: _generates({"key": k, "value": v, "format": spec.get("format")}, prof.get("menus"))  # noqa: E731
 
-        def others(r):  # the row's own setting can't take a step (its value isn't there, or isn't one that's known): whether any that goes with it, not the player's, still could go down
-            for k in r.get("also") or []:
+        def could(r):  # some that go together, left out before they're looked at as a whole: whether any of them, not the player's, still could go down
+            for k in [r["key"], *r["also"]] if r.get("also") else []:
                 v = written.get(k, in_file.get(k))
                 to = optimal.shift(scales.get(k), v, -1) if v is not None and k not in mine and (k in written or _tune_entry(spec, k, None)) else None
                 if to is not None and not _same_value(to, v) and not generates(k, to):
@@ -10202,18 +10202,18 @@ class Plugin:
             if pr.get("captured_at"):
                 continue
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
-                apart |= others(r)
+                apart |= could(r)
                 continue  # Optimize couldn't write it
             base = written.get(r["key"], in_file.get(r["key"]) if r.get("also") else r["optimal"])  # (some that go together: from what they have, that's what they'd go back to)
             down, up = (optimal.shift(sc, base, n) if base is not None else None for n in (-1, 1))
             if down is None or up is None:
-                apart |= others(r)
+                apart |= could(r)
                 continue  # can't move along its scale: not a candidate
             if any(generates(r["key"], v) for v in (down, up)):
-                apart |= others(r)
+                apart |= could(r)
                 continue  # a step of it would bring frame generation
             if told and r["key"] not in mine and any(k in learned and k not in mine and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
-                apart |= not _same_value(down, base)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
+                apart |= not _same_value(down, base) or could(r)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
                 continue
             moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
             apart |= left

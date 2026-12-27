@@ -328,6 +328,34 @@ def one_at_a_value_nobody_knows():
 
 
 @test
+def the_other_ways_of_being_left_out():
+    """One that Optimize can't write, one whose step would bring frame generation, and what was learned and isn't written: nothing's proposed while something of the group could go down, and more power is when nothing could"""
+    entry, brings = m._tune_entry, m._generates
+    for name, key, other in (("not writable", S, R), ("not writable", R, S), ("frame generation", S, R), ("learned", S, R)):
+        for lowest in (False, True):
+            if name == "not writable":
+                a, now = only_one_written(key, "3")
+                m._tune_entry = lambda spec, k, v: None if k == key else entry(spec, k, v)
+            elif name == "frame generation":
+                a = pair()
+                m._generates = lambda e, menus: e["key"] == key and str(e.get("value")) == "2" or brings(e, menus)
+            else:  # (the one that names the group is at its lowest: it's the other one that could go down)
+                a, now = only_one_written(key, "0")
+                put(a, gfx={key: "1", other: "3"}, build="1")
+                real = m._apply_tune
+                m._apply_tune = lambda *x: None
+            try:
+                if lowest:
+                    own(a, other, "3")
+                go(a, "optimize", SHORT, SHORT)
+            finally:
+                m._tune_entry, m._generates = entry, brings
+                if name == "learned":
+                    m._apply_tune = real
+            eq([said(a)["watts"], (said(a)["gfx"] or {}).get(other, "3")], [17 if lowest else None, "3"], (name, key, lowest))
+
+
+@test
 def nor_that_it_cant_be_reached():
     """The same at the most watts there are, with another setting at its lowest: "it can't reach it" isn't said while the other of the two could go down, and it is when it couldn't"""
     for key, other in ((S, R), (R, S)):
