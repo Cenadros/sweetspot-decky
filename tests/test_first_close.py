@@ -216,6 +216,24 @@ def the_marks_fail_halfway():
         run(P()._close_notice(a))
     eq([told, m.NOTICES.read_bytes()], [[], whole])
     told_once(a, opens, "later")
+    a, opens = closed_first()  # (nor if they can't be read any more right after having been, as they're to be written)
+    at, looks, backs = m._last_file, [], []
+
+    def asked(appid):
+        if sys._getframe(1).f_code.co_name == "left":
+            looks.append(1)
+            if len(looks) == 2:
+                backs.append(cant(m.NOTICES))
+        return at(appid)
+    m._last_file = asked
+    try:
+        with bench() as (P, told):
+            run(P()._close_notice(a))
+    finally:
+        m._last_file = at
+        for x in backs:
+            x()
+    eq([len(looks), told, set(marks(a))], [2, ["first_close"], {"launch", "close"}])
     a, opens = closed_first()
 
     def change():
