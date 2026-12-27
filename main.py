@@ -10158,8 +10158,16 @@ class Plugin:
         if change is False:
             return decky.logger.info(f"Learning {appid} ({goal}): something else is there since it was looked at, or opened: the session says nothing of that")
         decky.logger.info(f"Learning {appid} ({goal}): session {kind}, change {change}")
-        if change and owner == _standing(appid):  # (else it's told of the game the data are of now, that learned nothing)
-            await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
+        if not change:
+            return
+        await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
+        try:
+            same = _whose_record(appid) == owner and not _changed_since(appid, owner)
+        except OSError:
+            same = False
+        if not same:  # (the notice would bear the name of whichever the shortcut opens by now, that learned nothing. The panel offers it with its game)
+            return decky.logger.info(f"Learning {appid} ({goal}): not told, for the shortcut may be another game by now")
+        await self._notice(appid, {"kind": "improve", "preset": goal, "change": change})
 
     @staticmethod
     def _perf(ses: dict, rec: dict, rt: dict | None = None) -> dict:

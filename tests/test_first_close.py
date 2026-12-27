@@ -1,4 +1,4 @@
-"""The notice after a game's first close (Plugin._close_notice), and its mark, as the shortcut opens another game while the close is looked at: they're of the game that was closed, or there are none.
+"""What's told as a game closes, as the shortcut opens another one meanwhile: the notice of a first close (Plugin._close_notice) and its mark, and that there's an improvement to try (_learn_from). They're of the game that was closed, or there are none.
 Simulated, over made-up files (test_two_backends.py's bench): nothing goes by how long anything takes.
 Plain script:  python3 tests/test_first_close.py"""
 import contextlib
@@ -270,6 +270,57 @@ def told_as_ever():
         with bench("optimized", other) as (P, told):
             run(P()._close_notice(a))
         eq([told, marks(a)], [[], {"close": 9} if what == "told" else {"launch": 3}], what)
+
+
+@test
+@no_tries()
+def an_improvement_for_the_game_that_was_played():
+    """What a session taught is noted, and before it's told the shortcut opens another game (seen or not), or it can't be told which. It isn't told, and what was learned is the first game's all the same. With no change, or there and back, or with Steam only saving its list, it's told once"""
+    c = {"plugged": False, "where": {"device": "generic", "screen": "own", "size": None}, "version": "p"}
+    rec = {"opt": L.GOAL, "target": 60, "fps": 40, "limit": 15, "w": 14, "ctx0": c, "ctx1": c}
+    learned = {}
+    for owned in (True, False):  # (whose it was, said by the close; or as it begins)
+        for at in ("noted", "saving"):
+            for how in ("seen", "not seen", "no owner", "no list", "there and back", "Steam saves its list", "neither"):
+                a, opens = closed_first()
+                told, been, backs, real = [], [], [], m._update_tune
+
+                def now(name):
+                    if name == at and not been:  # noqa: B023
+                        been.append(1)  # noqa: B023
+                        if how == "Steam saves its list":  # noqa: B023
+                            backs.append(not_whole())  # noqa: B023
+                        else:
+                            backs.append(becomes(a, opens, how))  # noqa: B023
+
+                class P(m.Plugin):
+                    async def _notice(self, appid, d):
+                        told.append((d["kind"], d["change"]))  # noqa: B023
+
+                    async def _shortcuts_whole(self, appid):
+                        now("saving")  # noqa: B023
+                        if how == "Steam saves its list":  # (it ends)  # noqa: B023
+                            backs.pop()()  # noqa: B023
+
+                def updates(*x, **k):
+                    real(*x, **k)  # noqa: B023
+                    now("noted")  # noqa: B023
+                    return {"kind": "made up"}
+                m._update_tune = updates
+                try:
+                    run(P()._learn_from(a, rec, **({"owner": m._standing(a)} if owned else {})))
+                finally:
+                    m._update_tune = real
+                    for x in backs:
+                        if x:
+                            x()
+                sure = how in ("there and back", "Steam saves its list", "neither")
+                eq([been, told], [[1], [("improve", {"kind": "made up"})] if sure else []], (owned, at, how))
+                opens(0), T.look(a)
+                learned[owned, at, how] = {g: {k: v for k, v in x.items() if k != "at"} for g, x in (m._load_tune().get(str(a)) or {}).items()}  # (but when)
+    usual = learned[True, "noted", "neither"]
+    assert usual, "it learned something"
+    eq({k: v for k, v in learned.items() if v != usual}, {}, f"the same is learned, told or not: {usual}")
 
 
 def main():
