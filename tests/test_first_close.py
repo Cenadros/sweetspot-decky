@@ -12,6 +12,7 @@ from test_last_record import Holds, T, cant, hands, no_tries, shortcut
 from test_two_backends import eq, m, run
 
 TESTS = []
+REAL = m._has_goals, m._optimized_preset, m._write_atomic, m._update_tune, m._last_file
 OTHERS = {"7": {"launch": 5, "close": 6}, "of a newer version": [1, "é"]}
 
 
@@ -101,10 +102,10 @@ def bench(at=None, do=None):
     try:
         yield P, told
     finally:
-        m._has_goals, m._optimized_preset, m._write_atomic = was
-        for x in backs:
+        for x in backs:  # (first: what they put back may be this one's own)
             if x:
                 x()
+        m._has_goals, m._optimized_preset, m._write_atomic = was
         assert at is None or been, f"it never got to {at}"
 
 
@@ -330,6 +331,7 @@ def main():
             continue
         try:
             f()
+            eq((m._has_goals, m._optimized_preset, m._write_atomic, m._update_tune, m._last_file), REAL, "all put back")
             print("ok   ", f.__name__, flush=True)
         except Exception as e:  # noqa: BLE001
             bad += 1
