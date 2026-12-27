@@ -344,6 +344,283 @@ def an_order_for_the_one_before():
     eq(last(a)["fps_target"], 41)
 
 
+def cant(*paths):
+    """These can't be read now; anything else can. → put back"""
+    real = Path.read_text, os.listdir
+
+    def text(self, *x, **k):
+        if self in paths:
+            raise OSError(errno.EIO, "made up")
+        return real[0](self, *x, **k)
+
+    def names(p="."):
+        if Path(p) in paths:
+            raise OSError(errno.EIO, "made up")
+        return real[1](p)
+    Path.read_text, os.listdir = text, names
+
+    def back():
+        Path.read_text, os.listdir = real
+    return back
+
+
+def hands(a, opens, which):
+    """The shortcut opens that game, and it's seen: by another thread, for there may be a loop on this one"""
+    bad = []
+
+    def work():
+        try:
+            opens(which), T.look(a)
+        except BaseException as e:  # noqa: BLE001
+            bad.append(e)
+    x = threading.Thread(target=work)
+    x.start(), x.join(T.WAIT)
+    assert not bad and not x.is_alive(), bad
+
+
+def as_it_waits(meanwhile, do):
+    """`do`, and `meanwhile` (in the real turn) right before it gets the records' turn. → what it answers, or the error's name"""
+    real, done = m._last_turn, []
+
+    def turn(*x):
+        if not done:
+            done.append(1)
+            meanwhile()
+        return real(*x)
+    m._last_turn = turn
+    try:
+        return do()
+    except (OSError, m._AnothersGame) as e:
+        return type(e).__name__
+    finally:
+        m._last_turn = real
+        assert done, "it never asked for the turn"
+
+
+@test
+def whose_it_is_cant_be_read():
+    """The shortcut is another game's by the time of its turn, and what says so can't be read: nothing's written on that one's record. Nor if it can't be read before. With nothing wrong it's only refused; and with no change, it's written"""
+    for changes in (True, False):
+        for fails in (True, False):
+            a, opens, _ = shortcut()
+            m._set_last(a, marker="0")
+            backs = []
+
+            def meanwhile():
+                if changes:  # noqa: B023
+                    hands(a, opens, 1)  # noqa: B023
+                    m._set_last(a, marker="B")  # noqa: B023
+                if fails:  # noqa: B023
+                    backs.append(cant(m.INSTALLS))  # noqa: B023
+            try:
+                out = as_it_waits(meanwhile, lambda: m._set_last(a, marker="A"))  # noqa: B023
+            finally:
+                for x in backs:
+                    x()
+            eq([out, last(a)["marker"]], ["NotKnown" if fails else None, "B" if changes else "0" if fails else "A"], (changes, fails))
+    whole, back = m._last_file(a).read_bytes(), cant(m.INSTALLS)
+    try:
+        m._set_last(a, marker="C")
+        raise AssertionError("it was hushed")
+    except m.NotKnown:
+        pass
+    finally:
+        back()
+    eq([m._last_file(a).read_bytes() == whole, m._LAST_HELD, m._LAST_FOR, strays()], [True, [0], {}, []])
+
+
+@test
+def nobodys_and_then_somebodys():
+    """Nobody's as it's asked for, and a game's by its turn: refused. Nobody's all along is written: nothing noted of it, no list at all, or no copies"""
+    note = {"program": "/x/y", "real": "/x/y", "picks": "", "unsure": ""}
+    for listed in (True, False):
+        a = shortcut()[0] + 5_000_000
+        had = m.INSTALLS.read_bytes()
+        try:
+            if not listed:
+                m.INSTALLS.unlink()
+            eq([m._whose_record(a), m._set_last(a, marker="0"), last(a)], ["", None, {"marker": "0"}], listed)
+            eq([as_it_waits(lambda: m._install_note(a, **note), lambda: m._set_last(a, marker="A")), last(a)], [None, {"marker": "0"}], listed)  # noqa: B023
+            m._set_last(a, marker="1")
+            eq(last(a), {"marker": "1"}, listed)
+        finally:
+            m.INSTALLS.write_bytes(had)
+
+
+@test
+def what_isnt_understood_isnt_nobodys():
+    """The list, or the shortcut's own entry in it, isn't as it's written; or its note is lost and the copies that say whose it is can't be read: it's an error, and nothing's written"""
+    a, _, _ = shortcut()
+    assert run(m.Plugin().apply_graphics(a, GOAL))["ok"]
+    m._set_last(a, marker="0")
+    had, whose = m.INSTALLS.read_bytes(), m._whose_record(a)
+    copies = m.BACKUP_DIR / str(a)
+    said = copies / m._stamps(a)[-1] / "manifest.json"
+    its, lost = said.read_bytes(), {k: v for k, v in json.loads(had).items() if k != str(a)}
+    assert whose
+    m.INSTALLS.write_text(json.dumps(lost))
+    eq(m._whose_record(a), whose, "a copy says it")
+    for name, installs, manifest, fails in (("cut short", had[:-9], its, ()), ("a list", b"[]", its, ()), ("its own", json.dumps({**lost, str(a): 3}).encode(), its, ()),
+                                            ("the copy", json.dumps(lost).encode(), its, (said,)), ("the copies", json.dumps(lost).encode(), its, (copies,)), ("a copy cut short", json.dumps(lost).encode(), its[:-9], ())):
+        m.INSTALLS.write_bytes(installs), said.write_bytes(manifest)
+        back = cant(*fails)
+        try:
+            m._set_last(a, marker="A")
+            raise AssertionError(f"{name}: it was hushed")
+        except m.NotKnown:
+            pass
+        finally:
+            back()
+            m.INSTALLS.write_bytes(had), said.write_bytes(its)
+        eq(last(a)["marker"], "0", name)
+    m._set_last(a, marker="A")
+    eq(last(a)["marker"], "A")
+
+
+@test
+def halfway_from_one_to_another():
+    """The second game's data are away and the first one's aren't back: what's written then is neither's once it ends (custody puts it aside)"""
+    a, opens, _ = shortcut()
+    m._set_last(a, gfx_pending=None, fps_target=41)
+    opens(1), T.look(a)
+    m._set_last(a, fps_target=52)
+    opens(0)
+    real = m.custody.bring_back
+
+    def full(*x):
+        raise OSError(28, "made up")
+    m.custody.bring_back = full
+    try:
+        try:
+            m._change_hands(a)
+            raise AssertionError("it changed hands")
+        except OSError as e:
+            eq(e.errno, 28)
+        m._set_last(a, fps_cap=30)
+    finally:
+        m.custody.bring_back = real
+    for which, fps in ((0, 41), (1, 52), (0, 41)):
+        opens(which), T.look(a)
+        eq([last(a)["fps_target"], last(a).get("fps_cap")], [fps, None])
+
+
+@test
+def an_order_when_it_cant_be_told():
+    """An order whose game can't be told as it's to be written, or that's another's: "not done", and neither record has it. With nothing wrong, it's done"""
+    for how in ("fails", "changes", "both", "neither"):
+        a, opens, _ = shortcut()
+        m._set_last(a, gfx_pending=None, fps_target=41)
+        p, whose, backs = m.Plugin(), m._whose(a), []
+
+        def meanwhile():
+            if how in ("changes", "both"):  # noqa: B023
+                hands(a, opens, 1)  # noqa: B023
+            if how in ("fails", "both"):  # noqa: B023
+                backs.append(cant(m.INSTALLS))  # noqa: B023
+        try:
+            r = as_it_waits(meanwhile, lambda: run(p.order(a, whose, "set_fps_target", [35])))  # noqa: B023
+        finally:
+            for x in backs:
+                x()
+        changed = how in ("changes", "both")
+        eq([r["done"], last(a).get("fps_target")], [how == "neither", None if changed else 35 if how == "neither" else 41], how)
+        if changed:
+            opens(0), T.look(a)
+            eq(last(a)["fps_target"], 41, how)
+
+
+@test
+def queued_when_it_cant_be_told():
+    """What's queued on a shortcut is to be written, and whose it is can't be read from then on: nothing failed, so it goes on queued, nobody's told, and it's written once it can"""
+    a, opens, (one, _) = shortcut()
+    was, real, backs, told = one.read_bytes(), m._hold_auto, [], []
+
+    class P(m.Plugin):
+        async def _notice(self, appid, d):
+            told.append(d["kind"])
+
+    def hold(*x):
+        if not backs:
+            backs.append(cant(m.INSTALLS))
+        return real(*x)
+    m._hold_auto = hold
+    try:
+        run(P()._write_queued(a, GOAL))
+    finally:
+        m._hold_auto = real
+        for x in backs:
+            x()
+    eq([len(backs), one.read_bytes() == was, last(a)["gfx_pending"], m._get_applied(a), m._op_get(a), told], [1, True, GOAL, None, {}, []])
+    run(P()._write_queued(a, GOAL))
+    eq([one.read_bytes() == was, last(a)["gfx_pending"], last(a)["preset"], told], [False, None, GOAL, ["gfx_applied"]])
+
+
+@test
+def a_steam_game_doesnt_go_by_that():
+    """Whose it is isn't even looked at"""
+    a = record(queued()[0])
+    back = cant(m.INSTALLS, m.BACKUP_DIR / str(a))
+    try:
+        m._set_last(a, fps_target=45)
+        limits_on = m._panel_active, m.Plugin._power_backend
+        try:
+            eq(run(limits().set_fps_cap(a, 40)), True)
+        finally:
+            m._panel_active, m.Plugin._power_backend = limits_on
+    finally:
+        back()
+    eq([last(a)["fps_target"], last(a)["fps_cap"], {k: last(a)[k] for k in ALIEN}], [45, 40, ALIEN])
+
+
+@test
+def worked_out_from_the_one_before():
+    """What was worked out from the first game's data, or seen of it, isn't noted on the second one's, whoever asks: its automatic target, the watts' mark, what the panel saw or said, what's in Steam's profile, an obsolete limit"""
+    dev = m.device.detect()["id"]
+
+    def hold(a):
+        real = m._auto_fps
+        m._auto_fps = lambda *x: (now(), real(*x))[1]
+        try:
+            m._hold_auto(a, GOAL)
+        finally:
+            m._auto_fps = real
+
+    def mark(a):
+        real = m._power_part
+        m._power_part = lambda *x, **k: (now(), real(*x, **k))[1]
+        try:
+            m._mark_watts(a, 13)
+        finally:
+            m._power_part = real
+    waits = {"steam, the player's": lambda a: run(limits().steam_written(a, {"player": True, "own": True, "watts": 9, "fps": 30})),
+             "steam, turned off": lambda a: run(limits().steam_written(a, {"player": True, "profile": True, "off": True, "own": False})),
+             "the panel's": lambda a: run(m.Plugin().set_panel_state(a, {"state": "optimized", "goal": "x", "fps": 40, "whose": m._whose(a)}))}
+    keep = m._panel_active, m.Plugin._power_backend
+    try:
+        for name, do in {"auto": hold, "watts": mark, **waits}.items():
+            a, opens, _ = shortcut()
+            m._set_last(a, gfx_pending=None, steam={"fps": 40})
+            opens(1), T.look(a)
+            second = {"steam": {"fps": 60}, "fps_cap": 60, "auto_fps": {}, "watts_for": {}}
+            m._set_last(a, **second)
+            opens(0), T.look(a)
+            took = []
+
+            def now():
+                if not took:  # noqa: B023
+                    took.append(1)  # noqa: B023
+                    hands(a, opens, 1)  # noqa: B023
+            if name in waits:
+                as_it_waits(now, lambda: do(a))  # noqa: B023
+            else:
+                do(a)
+            assert took, name
+            x = last(a)
+            eq([{k: x.get(k) for k in second}, x.get("steam_player"), x.get("panel")], [second, None, None], (name, dev))
+    finally:
+        m._panel_active, m.Plugin._power_backend = keep
+
+
 # ---------------------------------------------------------------- what can't be read nor written
 
 @test

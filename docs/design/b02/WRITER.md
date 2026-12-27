@@ -180,6 +180,8 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
   - **An operation's records** are worked out in the turn, noted in the journal without it (a slow disk would keep the others waiting) and written in it if they're still what they were worked out from; if not, again, and after `RECORD_TRIES` all with the turn held. If it's undone, they go back to
     what they were then, not as the operation began, in their turn too (`filesafe.recover`'s `records`).
   - **A change of hands has it all along**, and whoever waited for it looks again at whose the record is: what was for the first game isn't written on the second one's.
+    Whose it is is asked before working out what's to be written, and again in the turn (`_record_turn`). If it can't be told either time, nothing's written and it's an error (`NotKnown`; an order answers that it wasn't done, and what's queued goes on waiting): it's not the same as being nobody's yet, that's written. Nobody's before and
+    a game's by then is another's as well. What's written halfway from one game to another is put aside as the change ends, as before. A Steam game's isn't asked.
   - **One that can't be read isn't an empty one**: nothing's written over it. A damaged one is kept whole under another name first.
   - Not covered: an earlier version's process, that takes no turns (it no longer trips over this one's temporary file); what's kept next to it (`<app id>.json`, `<app id>.op.json`) when it isn't an operation that writes it; and the limit SweetSpot's helper and SteamOS Manager go by (`native_tdp`), that's every game's: a power limit is kept there and asked of Steam in separate steps.
     `tests/test_last_record.py`.
