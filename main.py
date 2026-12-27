@@ -7902,12 +7902,15 @@ class Plugin:
         """Graphics left for the close by Optimize with the game open: written once the game has fully closed. → True when
         it was cancelled, or another goal queued, while it waited: what's queued now is still to be written."""
         try:
-            whose = _whose_record(appid)  # (before it's read: from here on it's that one's queue, and no other's)
-        except NotKnown as e:
+            whose = _whose_record(appid)
+            with _record_turn(appid, whose) if int(appid) >= STEAM_SHORTCUT_MIN else contextlib.nullcontext():  # (read as that one's: from here on it's its queue, and no other's)
+                last = _get_last(appid) or {}
+        except _ChangedHands:
+            return  # (each one's queue is with its own data, and looked at with them)
+        except OSError as e:
             self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))
             decky.logger.error(f"What's queued for {appid} waits: {e}")
             return
-        last = _get_last(appid) or {}
         if last.get("gfx_pending") != preset:
             return  # cancelled, or it was for the program the shortcut opened before
         qid = _queue_id(last)
@@ -7938,6 +7941,13 @@ class Plugin:
                     raise
                 self.__dict__.setdefault("_queue_stuck", set()).add(int(appid))
                 decky.logger.error(f"What's queued for {appid} goes on waiting: {e}")
+                return False
+
+        def there() -> bool:
+            """The shortcut is still that game, for all that can be told: a notice bears the name of whichever it opens when it's shown"""
+            try:
+                return _whose_record(appid) == whose and not _changed_since(appid)
+            except OSError:
                 return False
 
         def waits():
@@ -8042,6 +8052,9 @@ class Plugin:
             if r.get("ok"):
                 _if_it_can(appid, _change_last, only_these, owner)
             decky.logger.info(f"Graphics queued for {appid} ({preset}): {r}")
+            if not there():  # (done or not, it's noted with its game's data)
+                decky.logger.info(f"Graphics queued for {appid}: not told, for the shortcut may be another game by now")
+                return another()
             await self._notice(appid, {"kind": "gfx_applied" if r.get("ok") else "gfx_failed", "preset": preset,
                                        "error": r.get("error")})
             return another()

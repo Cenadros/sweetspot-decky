@@ -779,13 +779,13 @@ def second_opens(a, opens) -> bytes:
 @test
 @no_tries()
 def both_games_queued_alike():
-    """Two old queues, with no number of their own and the same priority: the first game's ends, is tried again or waits as the shortcut opens the second one, and that one's record stays as it was, with what's noted as failed of it. The first one's goes on queued with its game. With no change it's
-    taken off, or marked as waiting, as ever; and if whose it is can't be read, it stays"""
+    """Two old queues, with no number of their own and the same priority: the first game's ends, is tried again or waits as the shortcut opens the second one, at the first try or at the second, and that one's record stays as it was, with what's noted as failed of it. The first one's goes on queued with its game, and nothing's told, done or not: it'd bear the second one's name. With no change it's
+    taken off, or marked as waiting, and told, as ever; and if whose it is can't be read, it stays, and nothing's told"""
     ends_ = {"moved_on": {"code": "moved_on"}, "failed": {"ok": False, "code": "write_failed", "error": "x"}, "refused": {"ok": False, "code": "outside", "rolled_back": True}, "no copy, twice": {"ok": False, "code": "backup_failed"}, "ok": {"ok": True}}
     waits = {"context": {"code": "context_unknown"}, "unsettled": {"ok": False, "code": "unexpected", "unsettled": True}, "busy": {"ok": False, "code": "busy"}}
     for name, answer in {**ends_, **waits}.items():
-        for how in ("changes", "fails", "neither", *(["held"] if name in ("moved_on", "failed") else [])):
-            for number in (None, "n"):  # (both the same: it goes by whose it is, and not by its number)
+        for how in ("changes", "fails", "neither", *(["held"] if name in ("moved_on", "failed", "ok") else [])):
+            for number, at_try in ((None, 1), ("n", 1), (None, 2), ("n", 2)):  # (both the same: it goes by whose it is, and not by its number)
                 a, opens, _ = shortcut()
                 m._set_last(a, gfx_pending=GOAL, gfx_req=number, gfx_waits=True, marker="A")
                 opens(1), T.look(a)
@@ -801,9 +801,11 @@ def both_games_queued_alike():
 
                     async def apply_graphics(self, appid, *x):
                         tries.append(1)  # noqa: B023
-                        if len(tries) == 1 and how == "changes":  # noqa: B023
+                        if len(tries) < at_try:  # noqa: B023
+                            return {"ok": False, "code": "file_changed"}
+                        if len(tries) == at_try and how == "changes":  # noqa: B023
                             backs.append(lambda x=await asyncio.to_thread(second_opens, appid, opens): x)  # noqa: B023
-                        elif len(tries) == 1 and how == "fails":  # noqa: B023
+                        elif len(tries) == at_try and how == "fails":  # noqa: B023
                             backs.append(cant(m.INSTALLS))  # noqa: B023
                         elif how == "held":  # (another process has the records)  # noqa: B023
                             m.LAST_WAIT_LOOP, x = 0.05, Holds().__enter__()
@@ -815,27 +817,28 @@ def both_games_queued_alike():
                 finally:
                     m.LAST_WAIT_LOOP = wait
                     out = [x() for x in backs]
-                at = (name, how, number)
-                assert tries, at
+                at = (name, how, number, at_try)
+                assert len(tries) >= at_try, at
                 if how == "changes":
                     eq([m._last_file(a).read_bytes(), m._op_get(a), bool(again)], [out[0], second, False], at)
-                    eq(len(tries), 1, ("it isn't tried again with the other one there", at))
-                    assert name == "ok" or not told, at
+                    eq(len(tries), at_try, ("it isn't tried again with the other one there", at))
                     opens(0), T.look(a)
                 x = last(a)
                 gone = how == "neither" and name in ends_
                 eq([x["marker"], x.get("gfx_pending")], ["A", None if gone else GOAL], at)
                 if how == "neither" and name in waits:
                     eq([x["gfx_waits"], told], [True, []], at)
-                if how in ("fails", "held") and name != "ok":
-                    eq([a in p._queue_stuck, told], [True, []], at)
+                if how in ("fails", "held"):
+                    eq(a in p._queue_stuck, True, at)
+                sure = how == "neither" or (how, name) == ("held", "ok")  # (what's been done has been done, noted or not)
+                eq(told, [] if not sure or name in waits or name == "moved_on" else ["gfx_applied" if name == "ok" else "gfx_failed"], at)
 
 
 @test
 @no_tries()
 def another_game_as_its_queue_is_read():
-    """The shortcut opens the second game right before it's asked whose the queue is, between that and its reading, or as the screen and the charger are waited for: what's tried and ended is always one game's own, whole, and the first one's is never done for the second one"""
-    for when in ("before", "between", "waiting"):
+    """The shortcut opens the second game right before it's asked whose the queue is, between that and its reading, there and back between them, or as the screen and the charger are waited for: what's tried and ended is always one game's own, whole, and the first one's is never done for the second one"""
+    for when in ("before", "between", "back", "waiting"):
         a, opens, _ = shortcut()
         m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_want="A's")
         first = m._whose_record(a)
@@ -843,7 +846,7 @@ def another_game_as_its_queue_is_read():
         m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_want="B's", marker="B")
         its = first, m._whose_record(a)
         opens(0), T.look(a)
-        whose, known, took, tried = m._whose_record, m._context_known, [], []
+        whose, known, read, took, tried = m._whose_record, m._context_known, m._get_last, [], []
 
         def now():
             if not took:  # noqa: B023
@@ -860,24 +863,79 @@ def another_game_as_its_queue_is_read():
             if mine and when == "before":  # noqa: B023
                 now()  # noqa: B023
             out = whose(appid)  # noqa: B023
-            if mine and when == "between":  # noqa: B023
+            if mine and when in ("between", "back"):  # noqa: B023
                 now()  # noqa: B023
+            return out
+
+        def then(appid):
+            out = read(appid)  # noqa: B023
+            if when == "back" and took and sys._getframe(1).f_code.co_name == "_write_queued":  # noqa: B023
+                hands(a, opens, 0)  # noqa: B023
             return out
 
         def context():
             if when == "waiting":  # noqa: B023
                 now()  # noqa: B023
             return True
-        m._whose_record, m._context_known = asked, context
+        m._whose_record, m._context_known, m._get_last = asked, context, then
         try:
             run(P()._write_queued(a, GOAL))
         finally:
-            m._whose_record, m._context_known = whose, known
+            m._whose_record, m._context_known, m._get_last = whose, known, read
         assert took, when
         if when == "before":  # (the second one's, by its own word)
             eq([tried, last(a)["gfx_pending"], last(a)["marker"]], [[("B's", its[1])], None, "B"], when)
         else:
-            eq([[x[1] for x in tried], m._last_file(a).read_bytes()], [[first], took[1]], when)
+            eq([[x[1] for x in tried], m._last_file(a).read_bytes()], [[first] if when == "waiting" else [], took[1]], when)
+
+
+@test
+@no_tries()
+def told_of_the_game_it_is():
+    """What was queued is done, or fails, and right before it's told the shortcut opens another game: seen already, not looked at yet (its data are still the first one's), or it can't be told which. Nothing's told, and what was done stays done. With none of that, it's told once"""
+    for ok in (True, False):
+        for at_try in (1, 2):
+            for how in ("seen", "not seen", "no list", "no owner", "neither"):
+                a, opens, _ = shortcut()
+                m._set_last(a, gfx_pending=GOAL, gfx_req=None, marker="A", panel={"goal": GOAL, "todo": 0, "state": "pending"})
+                told, tries, did, backs = [], [], [], []
+
+                class P(m.Plugin):
+                    async def _notice(self, appid, d):
+                        told.append(d["kind"])  # noqa: B023
+
+                    async def apply_graphics(self, *x):
+                        tries.append(1)  # noqa: B023
+                        if len(tries) < at_try:  # noqa: B023
+                            return {"ok": False, "code": "file_changed"}
+                        return {"ok": True} if ok else {"ok": False, "code": "write_failed", "error": "x"}  # noqa: B023
+
+                def info(text, *x):  # (the last thing before it's told)
+                    if text.startswith("Graphics queued for") and "{" in text and not did:  # noqa: B023
+                        did.append(1)  # noqa: B023
+                        if how == "seen":  # noqa: B023
+                            hands(a, opens, 1)  # noqa: B023
+                        elif how == "not seen":  # noqa: B023
+                            opens(1)  # noqa: B023
+                        elif how == "no list":  # noqa: B023
+                            was = m.installs.shortcuts
+                            m.installs.shortcuts = lambda *x: type(was(*x))()
+                            backs.append(lambda: setattr(m.installs, "shortcuts", was))  # noqa: B023
+                        elif how == "no owner":  # noqa: B023
+                            backs.append(cant(m.INSTALLS))  # noqa: B023
+                    return log(text, *x)  # noqa: B023
+                log, m.decky.logger.info = m.decky.logger.info, info
+                try:
+                    run(P()._write_queued(a, GOAL))
+                finally:
+                    m.decky.logger.info = log
+                    for x in backs:
+                        x()
+                at = (ok, at_try, how)
+                eq([did, len(tries), told], [[1], at_try, [] if how != "neither" else ["gfx_applied" if ok else "gfx_failed"]], at)
+                opens(0), T.look(a)
+                x = last(a)
+                eq([x["marker"], x.get("gfx_pending"), x["panel"]["state"]], ["A", None, "optimized" if ok else "pending"], at)
 
 
 @test
