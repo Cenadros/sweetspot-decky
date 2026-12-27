@@ -4207,6 +4207,15 @@ _QUEUED = contextvars.ContextVar("sweetspot_queued", default=None)  # the goal a
 _MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started, or of the view an order was given on
 _ORDERED = contextvars.ContextVar("sweetspot_ordered", default=None)  # the game an order of the panel's is about, inside it (Plugin.order)
 
+_OPERATED = contextvars.ContextVar("sweetspot_operated", default=None)  # (app id, whose its data were) as an operation on its files began (_never_raises)
+
+
+def _operated_for(appid: int) -> str | None:
+    """Whose the data were as the operation on this game's files began; None: outside one."""
+    of = _OPERATED.get()
+    return of[1] if of and of[0] == int(appid) else None
+
+
 # What the player asks for on a game's view, and how each is kept to that game until it's done (Plugin.order):
 #   "now"   everything it does, in one go: nothing gets in between
 #   "held"  it waits for other threads: a shortcut's file lock, that a change of hands waits for, is held all along
@@ -4215,15 +4224,6 @@ ORDERS = {**dict.fromkeys(("view_stands", "set_game_goal", "set_fps_target", "se
                            "record_apply", "dismiss_live", "save_launch_original", "pop_launch_original", "learn_cancel", "presets_cancel"), "now"),
           **dict.fromkeys(("capture_preset", "learn_start", "learn_finish", "set_native_tdp", "discard_research", "trial_prepare", "trial_set_limit", "trial_cancel", "trial_retry", "trial_keep"), "held"),
           **dict.fromkeys(("apply_graphics", "restore_last", "restore_backup", "queue_graphics", "forget_detection", "learn_presets", "research_game", "cancel_research"), "own")}
-
-
-_OPERATED = contextvars.ContextVar("sweetspot_operated", default=None)  # (app id, whose its data were) as an operation on its files began (_never_raises)
-
-
-def _operated_for(appid: int) -> str | None:
-    """Whose the data were as the operation on this game's files began; None: outside one."""
-    of = _OPERATED.get()
-    return of[1] if of and of[0] == int(appid) else None
 
 
 class _AnothersGame(Exception):
