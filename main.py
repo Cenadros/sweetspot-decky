@@ -3392,6 +3392,18 @@ def _get_applied(appid: int):
         return None
 
 
+def _same_applied(a, b) -> bool:
+    """Is it the same application, as it was written? By everything it says but what the checks note in it: `at` alone doesn't tell (one rebuilt has 0, and the clock can be put back)."""
+    a, b = ({k: v for k, v in (x or {}).items() if k not in ("known", "migrated")} for x in (a, b))
+    return bool(a) and a == b
+
+
+def _applied_when(rec: dict) -> float | None:
+    """What tells an application from another one. None: it can't be told (rebuilt, or it isn't said)."""
+    at = rec.get("at")
+    return at if isinstance(at, (int, float)) and not isinstance(at, bool) and at > 0 else None
+
+
 def _save_applied(appid: int, rec: dict):
     APPLIED_DIR.mkdir(parents=True, exist_ok=True)
     _write_atomic(_applied_file(appid), json.dumps(rec))
@@ -10457,7 +10469,8 @@ class Plugin:
             return False
         whose, rec = _whose_record(appid), _get_applied(appid)
         g = getattr(self, "_gfx", {}).pop(appid, None)
-        if not rec or (g and g["t0"] and rec["at"] >= g["t0"]) or (not g and rec["at"] > time.time() - 60):
+        when = _applied_when(rec or {})
+        if not rec or (g and g["t0"] and (when or 0) >= g["t0"]) or (not g and (when or 0) > time.time() - 60):
             return False
         if g:
             self._gfx[appid] = g  # last look: a change written on exit counts from now
@@ -10474,32 +10487,54 @@ class Plugin:
         # Differences already reported (same value as last time) are not reported again
         new_rows = [r for r in rows if r["kept"] or known.get(r["gkey"]) != str(r["now"])]
         split = keeper.classify(new_rows, (g or {}).get("first") or {}, (g or {}).get("t0"))
-        # The game resetting a setting at launch counts once as a suspicion; if it does it again after being
-        # written again, it is the game's own doing: not written any more
         game_now = {r["gkey"] for r in split["game"]}
-
-        def seen(last):
-            suspects = set(last.get("game_suspects") or [])
-            sure = game_now & suspects
-            if sure:
-                last["game_sets"] = sorted(set(last.get("game_sets") or []) | sure)
-            last["game_suspects"] = sorted((suspects | game_now) - sure)
-            return sure
-        conf = keeper.confidence(_load_profile(appid), rec.get("preset"))
         kept = len([r for r in rows if r["kept"]])
+        conf = keeper.confidence(_load_profile(appid), rec.get("preset"))
+
+        def noted(last):
+            """(In the records' turn: neither of them changes till both are written.)"""
+            now = _get_applied(appid)
+            if not _same_applied(now, rec):
+                return None  # restored or applied again since it was looked at: it says nothing of what there is now
+            theirs = now["known"] or {}
+            other = {k for k in known.keys() | theirs.keys() if known.get(k) != theirs.get(k)}  # another process's check has already said of these
+            # The game resetting a setting at launch counts once as a suspicion; if it does it again after being
+            # written again, it is the game's own doing: not written any more. Written again is another application, and that both can be told apart
+            suspects, seen_in = set(last.get("game_suspects") or []), last.get("suspected_at")
+            seen_in = {k: v for k, v in (seen_in if isinstance(seen_in, dict) else {}).items() if k in suspects}
+            sets = set(last.get("game_sets") or [])
+            for k in sorted(game_now - other - sets):
+                before = _applied_when({"at": seen_in.get(k)})
+                if before is not None and when is not None and before != when:
+                    sets.add(k)
+                    suspects.discard(k)
+                    seen_in.pop(k)
+                else:  # the first time, or it can't be told that it isn't
+                    suspects.add(k)
+                    if before is None and when is not None:
+                        seen_in[k] = when
+            if sets != set(last.get("game_sets") or []):
+                last["game_sets"] = sorted(sets)
+            last.update(game_suspects=sorted(suspects), suspected_at=seen_in)
+            its = {r["gkey"] for r in rows} & sets  # (what's compared leaves out those it already was known to set)
+            last.update(verified=kept, total=len(rows) - len(its), confidence=conf, checked_at=time.strftime("%d/%m %H:%M"))
+            now["known"] = {**{r["gkey"]: str(r["now"]) for r in rows if not r["kept"] and r["gkey"] not in other | sets},
+                            **{k: v for k, v in theirs.items() if k in other - sets}}
+            now.pop("migrated", None)
+            return its, now
         try:
             with _record_turn(appid, whose):  # (what was looked at was this one's)
-                confirmed_game = _change_last(appid, seen)
-                rec["known"] = {r["gkey"]: str(r["now"]) for r in rows if not r["kept"]
-                                and r["gkey"] not in confirmed_game}
-                rec.pop("migrated", None)
-                _save_applied(appid, rec)
-                counted = len(rows) - len(confirmed_game)
-                _set_last(appid, verified=kept, total=counted, confidence=conf, checked_at=time.strftime("%d/%m %H:%M"))
+                done = _change_last(appid, noted, whose)
+                if done is None:
+                    decky.logger.info(f"Graphics {appid}: applied or restored as it was checked; left for the next close")
+                    return False
+                confirmed_game, now = done
+                _write_own(_applied_file(appid), json.dumps(now))
         except _ChangedHands:
             return False
         if confirmed_game:
             decky.logger.info(f"Graphics {appid}: the game sets {sorted(confirmed_game)} itself; not written again")
+        counted = len(rows) - len(confirmed_game)
         decky.logger.info(f"Graphics check {appid}: {kept}/{counted} kept, game {sorted(game_now)}, "
                           f"menu {[r['key'] for r in split['menu']]}, outside {[r['key'] for r in split['outside']]}, "
                           f"already known {len(rows) - len(new_rows)}")
