@@ -690,7 +690,7 @@ def another_game_before_its_written():
             if what == "restore":
                 assert run(m.Plugin().apply_graphics(a, GOAL))["ok"]
             opens(1), T.look(a)
-            m._set_last(a, marker="B")
+            m._set_last(a, marker="B", obs_epoch=70)
             opens(0), T.look(a)
             files, took, backs = [f.read_bytes() for f in (one, two)], [], []
 
@@ -723,7 +723,7 @@ def another_game_before_its_written():
                 continue
             eq([f.read_bytes() for f in (one, two)], files, at)
             if how == "changes":
-                eq([{k: last(a).get(k) for k in ("marker", "preset", "auto_fps", "obs_epoch")}, m._get_applied(a), m._stamps(a)], [{"marker": "B", "preset": None, "auto_fps": None, "obs_epoch": last(a).get("obs_epoch")}, None, []], at)
+                eq([{k: last(a).get(k) for k in ("marker", "preset", "auto_fps", "obs_epoch")}, m._get_applied(a), m._stamps(a)], [{"marker": "B", "preset": None, "auto_fps": None, "obs_epoch": 71}, None, []], at)
                 opens(0), T.look(a)
             eq([bool(m._get_applied(a)), len(m._stamps(a)), m._journal(a).exists()], [what == "restore", int(what == "restore"), False], at)
 
@@ -731,6 +731,10 @@ def another_game_before_its_written():
 @test
 def a_session_whose_owner_couldnt_be_read():
     """It isn't nobody's: what's noted of it later isn't put on whoever is there, and the limit is set all the same. Nobody's as it began and somebody's later is another's too"""
+    a, _, _ = shortcut()
+    whose = m._whose_record(a)
+    m.INSTALLS.write_text(json.dumps({k: v for k, v in json.loads(m.INSTALLS.read_text()).items() if k != str(a)}))
+    eq([m._whose_record(a), m._session_owner(a), m._whose_record(a)], ["", whose, whose], "a new one is noted as it's first played")
     keep = m._panel_active, m.Plugin._power_backend
     try:
         for how in ("fails", "nobody's", "its own"):

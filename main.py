@@ -872,6 +872,8 @@ def _standing(appid: int, sure: bool = False) -> str:
 
 def _session_owner(appid: int) -> str:
     """Whose the data are as a session begins. If it can't be told, a name that's nobody's: what's played is recorded as ever, and nothing of it is noted on whoever's there later."""
+    if int(appid) >= STEAM_SHORTCUT_MIN:
+        _another_now(appid)  # (a new one, that Steam was still writing when it was looked at: it's noted now)
     try:
         return _standing(appid, sure=True)
     except OSError as e:
