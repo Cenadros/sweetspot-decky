@@ -169,9 +169,16 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
   watched its file, and what it was measured to draw.
 - An Optimize asked for as the other process ends its own may be refused (`file_changed`): what it was worked out from isn't there any more.
 - **Not covered:** a process of an earlier version, that doesn't ask for the turn; old copies removed after an Optimize, a Restore or a look (`_prune_backups`,
-  `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); the sessions and the evidence, written whole; and what a "Learn this game" run writes.
+  `_prune_of`; the oldest one always stays, and a copy that's gone is refused before anything's written); and what a "Learn this game" run writes.
 - **What's learned (`tune.json`) and what each game was measured to draw take turns too**, with whoever changes hands (`_tune_turn`, `_power_log_turn`): the lock on the settings folder. It's read, looked at whose it is, and written with that turn. Taken after the game's own and before
   any of the process's locks but the one its own threads take turns by. What's learned waits for it in a thread, with nothing held, and gives up after `TUNE_WAIT` (a provisional figure): that session teaches nothing, and nobody's told it did. `tests/test_tune_turns.py`, `tests/test_power_log.py`.
+- **The history and what it proves (`sessions.json`, `evidence.json`) take that same turn** (`_history_turn`), from the read to the write. Before, each was written whole and by one temporary name, with only its own process's lock: a session another process filed in between was lost, of
+  another game or of the same one, and a shortcut's data handed over then came back under its next game.
+  - **A change of hands already has it**, so it can't come in between; and once it's this one's turn, it's looked at whose the data are (`_file_closed`): a session of the game before isn't kept, as when that's seen earlier in the close.
+  - **The event loop doesn't wait for it.** A close asks once; if another process has it, the rest of the close waits in a thread, up to `TUNE_WAIT`. What's learned from the session comes after, as always. Then `_INSTALLS_LOCK` and `_HISTORY_LOCK`, in the order of a change of hands.
+  - **If it never comes, that session isn't kept**, and the log says so; what there was is as it was. Before, it would have been written over whatever the other one was at. It's still learned from, as when there's no room.
+  - The two files aren't one write: killed between them, the session is in the history and not in what it proves, as before. Killed as it writes, its temporary file stays (`.sessions.json.<pid>.tmp`), and nobody reads it.
+  - `tests/test_history_turn.py`, with two processes, and without the turn as a control.
 - **Each game's record (`<app id>.last.json`) takes turns as well** (`_last_turn`): the lock on the records' folder, after `_LAST_LOCK`. Before, two processes wrote through one temporary file, so that one could fail or leave the other's half; and what one wrote between
   the other's reading and its writing was lost: a target, a limit, what was queued, or a second game's record with the first one's.
   - **It's read, changed and written in one go** (`_change_last`), by what's there as the turn comes: a note that's added to others (limits, watts, suspicions) goes by those, and what nobody here knows stays. Whatever takes long or another lock is worked out before.

@@ -1,0 +1,532 @@
+"""The history (sessions.json) and what it proves (evidence.json) are one file each for every game, read, changed and written whole. Two processes of the plugin that close a session at once, or one that does as the other hands a shortcut's data to another
+game, take turns: no session is lost, nor left as another game's. Real processes over made-up games, stopped between what's read and what's written.  Usage: python3 tests/test_history_turn.py"""
+import ast
+import asyncio
+import contextlib
+import json
+import os
+import sys
+import threading
+import time
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_tune_hands as H  # noqa: E402  (first: it takes the plugin as it's then)
+from test_two_backends import ALIVE, FS, Backend, Gate, says_if_it_waits  # noqa: E402
+from origin_bench import m  # noqa: E402
+from test_origin_real import SPARE, STEADY, eq, game, go  # noqa: E402
+from test_outward import Out  # noqa: E402
+
+TESTS, B = [], H.B
+FILES = (m.SESSIONS, m.EVIDENCE)
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def one_row() -> dict:
+    """A session as a close leaves it, to make others of"""
+    a = game()
+    go(a, SPARE)
+    return B.rows(a)[-1]
+
+
+ROW = one_row()
+
+
+def row(sid: str) -> dict:
+    n = zlib.crc32(sid.encode())  # (what it proves is told by its time and what was read: each has its own, whichever process makes it)
+    return {**ROW, "at": f"20{n % 60 + 30}-{n // 60 % 12 + 1:02d}-{n // 720 % 28 + 1:02d} {n // 20160 % 24:02d}:{n // 483840 % 60:02d}", "id": {**ROW["id"], "sid": sid}}
+
+
+def sids(a) -> list:
+    return [r["id"]["sid"] for r in B.rows(a)]
+
+
+def proved(a) -> list:
+    d = json.loads(m.EVIDENCE.read_text()) if m.EVIDENCE.exists() else {}
+    return sorted(x["id"]["sid"] for way in (d.get(str(a)) or {}).values() for x in way["samples"])
+
+
+def both(a) -> list:
+    """The sessions the history has, and the ones that prove something: the same, unless some were pushed out"""
+    return [sids(a), proved(a)]
+
+
+def left_behind() -> list:
+    return sorted(x.name for x in m.SESSIONS.parent.iterdir() if x.name.endswith(".tmp") or ".damaged-" in x.name)
+
+
+def stops_reading(path, there: Gate, on: Gate):
+    """As it has read that file to write it again, it says so and waits"""
+    real, been = m._to_change, []
+
+    def f(p, *x):
+        out = real(p, *x)
+        if p == path and not been:
+            been.append(1)
+            there.open(), on.wait()
+        return out
+    m._to_change = f
+
+
+class Filing:
+    """Another process that has read `path` with a session to file, and hasn't written it"""
+
+    def __init__(self, does, path=m.SESSIONS, before=lambda: None):
+        self.at, self.on = Gate(), Gate()
+
+        def work(says):
+            before(), stops_reading(path, self.at, self.on)
+            does(says)
+        self.it = Backend(work)
+        self.at.wait()
+
+    def ends(self) -> list:
+        self.on.open()
+        return self.it.end()
+
+    def killed(self):
+        self.it.kill(), self.it.end()
+
+
+def files(a, *names):
+    return lambda says=None: [m._file_session(a, row(x)) for x in names]
+
+
+def waits_and_files(a, sid, there: Gate, before=lambda: None):
+    return Backend(lambda says: (before(), says_if_it_waits(there), m._file_session(a, row(sid)), says("filed")))
+
+
+def no_turn():
+    """As it was before: each process by itself"""
+    @contextlib.contextmanager
+    def alone(*_x):
+        with m._HISTORY_LOCK:
+            yield
+    m._history_turn = alone
+
+
+# ---------------------------------------------------------------- two processes
+
+@test
+def two_at_once():
+    """One has read a file and not written it as the other files a session, of another game or of the same: the second waits, reads what the first has written, and both are there, in the history and in what it proves"""
+    for path in FILES:
+        for same in (False, True):
+            a = game()
+            b = a if same else game()
+            files(a, "a0")(), files(b, "b0")()
+            had, there = (both(a), both(b)), Gate()
+            one = Filing(files(a, "a1"), path)
+            two = waits_and_files(b, "b1", there)
+            there.wait()
+            if path == m.SESSIONS:
+                eq((both(a), both(b)), had, "the other one waits")
+            eq([one.ends(), two.end()], [[], [["filed"]]])
+            if same:
+                eq(both(a), [["a0", "b0", "a1", "b1"], ["a0", "a1", "b0", "b1"]], path.name)
+            else:
+                eq([both(a), both(b)], [[["a0", "a1"]] * 2, [["b0", "b1"]] * 2], path.name)
+    eq(left_behind(), [])
+
+
+@test
+def without_the_turn_one_is_lost():
+    """NEGATIVE CONTROL. As it was: with each process by itself, the second one's session goes, in the history or in what it proves, whichever the first had read"""
+    for path in FILES:
+        for same in (False, True):
+            a = game()
+            b = a if same else game()
+            files(a, "a0")(), files(b, "b0")()
+            one = Filing(files(a, "a1"), path, no_turn)
+            Backend(lambda says: (no_turn(), files(b, "b1")())).end()  # noqa: B023
+            eq("b1" in both(b)[FILES.index(path)], True, "written")
+            one.ends()
+            eq(["b1" in both(b)[FILES.index(path)], "a1" in both(a)[FILES.index(path)]], [False, True], (path.name, same))
+
+
+@test
+def killed_as_it_has_the_turn():
+    """The system lets go of its turn: the other one files its own over what there was. Killed with its temporary file written, that one's nobody's: it isn't read, nor taken for this one's"""
+    for path in FILES:
+        a, b, there = game(), game(), Gate()
+        files(a, "a0")()
+        one = Filing(files(a, "a1"), path)
+        two = waits_and_files(b, "b1", there)
+        there.wait()
+        one.killed()
+        eq([two.end(), both(b), sids(a), proved(a)], [[["filed"]], [["b1"]] * 2, ["a0"] if path == m.SESSIONS else ["a0", "a1"], ["a0"]], path.name)
+    a, at, on = game(), Gate(), Gate()
+
+    def stops_replacing(says):
+        real = os.replace
+
+        def f(x, y, **k):
+            if Path(y) == m.SESSIONS:
+                at.open(), on.wait()
+            return real(x, y, **k)
+        os.replace = f
+        files(a, "a1")()
+    one = Backend(stops_replacing)
+    at.wait()
+    one.kill(), one.end()
+    left = left_behind()
+    files(a, "a2")()
+    eq([len(left), left_behind(), sids(a)], [1, left, ["a2"]])
+    (m.SESSIONS.parent / left[0]).unlink()
+
+
+@test
+def thirty_at_most():
+    """The last thirty of each game, whoever files them, and the two of now among them: only the oldest go, and another game's stay"""
+    a, b, c, there = game(), game(), game(), Gate()
+    files(a, *(f"a{n}" for n in range(29)))(), files(b, *(f"b{n}" for n in range(30)))(), files(c, "c0")()
+    one = Filing(files(a, "one"))
+    two = Backend(lambda says: (says_if_it_waits(there), files(a, "two")(), files(b, "b30")()))
+    there.wait()
+    one.ends(), two.end()
+    eq([sids(a), sids(b), sids(c)], [[*(f"a{n}" for n in range(1, 29)), "one", "two"], [f"b{n}" for n in range(1, 31)], ["c0"]])
+    assert {"one", "two"} <= set(proved(a)), proved(a)
+
+
+@test
+def many_at_once():
+    """Four processes, three threads each and with no order: every session's there, once"""
+    a, b = game(), game()
+
+    def work(n):
+        def f(says):
+            ts = [threading.Thread(target=files(x, f"{n}.{i}")) for i, x in enumerate((a, b, a))]
+            [x.start() for x in ts], [x.join(30) for x in ts]
+        return f
+    for x in [Backend(work(n)) for n in range(4)]:
+        x.end()
+    eq([sorted(sids(a)), sorted(sids(b))], [sorted(f"{n}.{i}" for n in range(4) for i in (0, 2)), sorted(f"{n}.1" for n in range(4))])
+    eq(left_behind(), [])
+
+
+# ---------------------------------------------------------------- with a shortcut's change of hands
+
+def two_games():
+    """A shortcut with a session of each of its two games, and the first one there"""
+    t = H.Two()
+    files(t.a, "first")()
+    t.to("B")
+    files(t.a, "second")()
+    t.to("A")
+    eq(both(t.a), [["first"]] * 2)
+    return t
+
+
+def each_its_own(t, first: list, second: list, msg=""):
+    t.look()
+    now = {t.now: both(t.a)}
+    other = "A" if t.now == "B" else "B"
+    t.to(other)
+    now[other] = both(t.a)
+    eq(now, {"A": [first, sorted(first)], "B": [second, sorted(second)]}, msg)
+
+
+@test
+def handed_over_as_a_session_is_filed():
+    """One's filing the first game's as the other finds that the shortcut opens the second: it can't change hands till that's done, and the session goes with its game. Killed there, what there was goes"""
+    for path in FILES:
+        for ends in (True, False):
+            t = two_games()
+            one = Filing(lambda says: m._file_closed(t.a, row("late"), m._standing(t.a)), path)  # noqa: B023
+            t.opens("B")
+            t.look()
+            eq(m._other_program(t.a), True, "not yet")
+            one.ends() if ends else one.killed()
+            if path == m.EVIDENCE and not ends:  # (it was in the history already: both files aren't one write)
+                t.look()
+                eq(sids(t.a), ["second"])
+                t.to("A")
+                eq(both(t.a), [["first", "late"], ["first"]])
+            else:
+                each_its_own(t, ["first", "late"] if ends else ["first"], ["second"], (path.name, ends))
+
+
+@test
+def filed_as_its_handed_over():
+    """The other way round: the other process is putting the first game's data away, or bringing the second's back, as this one has its session to file. It waits, looks whose they are by then, and it isn't left as the second one's. Another game's is filed"""
+    for step in ("put_away", "bring_back"):
+        t, g = two_games(), game()
+        whose, at, on, there = m._standing(t.a), Gate(), Gate(), Gate()
+
+        def hands(says):
+            real = getattr(m.custody, step)  # noqa: B023
+
+            def f(*x):
+                at.open(), on.wait()  # noqa: B023
+                return real(*x)  # noqa: B023
+            setattr(m.custody, step, f)  # noqa: B023
+            t.look()  # noqa: B023
+        t.opens("B")
+        one = Backend(hands)
+        at.wait()
+        two = Backend(lambda says: (says_if_it_waits(there), says("kept", m._file_closed(t.a, row("late"), whose), m._file_closed(g, row("g"), m._standing(g)))))  # noqa: B023
+        there.wait()
+        on.open(), one.end()
+        eq([two.end(), both(g)], [[["kept", False, True]], [["g"]] * 2], step)
+        each_its_own(t, ["first"], ["second"], step)
+
+
+@test
+def without_the_turn_nor_the_look_it_crosses():
+    """NEGATIVE CONTROL. Handed over between the read and the write with no turn, the first one's come back to the second's place; and with the turn and nobody looking whose they are, the late one's left as the second one's"""
+    t = two_games()
+    one = Filing(files(t.a, "late"), before=no_turn)
+    t.to("B")
+    eq(sids(t.a), ["second"])
+    one.ends()
+    eq(sids(t.a), ["first", "late"], "the first one's, under the second")
+    t = two_games()
+    t.to("B")
+    eq(m._file_closed(t.a, row("late"), None), True)
+    eq(sids(t.a), ["second", "late"])
+
+
+# ---------------------------------------------------------------- the close, as the plugin does it
+
+def closing(does, during):
+    """does(), with the plugin's own loop looked at meanwhile, and during(p, a) once a close begins. → (the longest it was held up, what's logged)"""
+    real, gaps = m.Plugin._on_exit, [0]
+
+    async def closes(p, a, *x, **k):
+        async def ticks():
+            last = time.monotonic()
+            while True:
+                await asyncio.sleep(0.01)
+                gaps.append(time.monotonic() - last)
+                last = time.monotonic()
+        tick = asyncio.create_task(ticks())
+        try:
+            during(p, a)
+            return await real(p, a, *x, **k)
+        finally:
+            tick.cancel()
+    m.Plugin._on_exit = closes
+    try:
+        with Out() as o:
+            does()
+        return max(gaps), o.lines
+    finally:
+        m.Plugin._on_exit = real
+
+
+@test
+def closed_as_the_other_has_the_turn():
+    """The loop goes on, and once the other one lets go the session's in the history, next to its own, and it's learned from. Alone, it's filed as it was, with nobody waited for"""
+    for busy in (False, True):
+        a, g, seen, real = game(), game(), [], asyncio.to_thread
+        go(a, STEADY)
+        one = Filing(files(g, "g1")) if busy else None
+
+        async def looks(f, *x, **k):
+            if f is m._file_closed:
+                seen.append(len(B.rows(a)))  # noqa: B023
+            return await real(f, *x, **k)
+        asyncio.to_thread = looks
+        timer = threading.Timer(0.8, one.on.open) if busy else None
+        try:
+            held, _ = closing(lambda: go(a, STEADY), lambda p, x: timer.start() if timer else None)  # noqa: B023
+        finally:
+            asyncio.to_thread = real
+        if busy:
+            one.it.end()
+            eq(both(g), [["g1"]] * 2)
+        eq([seen, len(B.rows(a)), len(proved(a)), [len(e["votes"]) for e in m._load_tune()[str(a)].values()]], [[1] if busy else [], 2, 2, [2]], busy)
+        assert held < 0.5, held
+
+
+@test
+def one_that_never_lets_go():
+    """It isn't waited for ever: the session isn't kept and it's said in the log, what there was is as it was, the close ends and the loop has gone on. The next one's kept"""
+    a, g, wait = game(), game(), m.TUNE_WAIT
+    go(a, STEADY)
+    had = [f.read_bytes() for f in FILES]
+    one = Filing(files(g, "g1"))
+    m._TUNE_GAVE_UP[0], m.TUNE_WAIT = None, 1.5
+    try:
+        start = time.monotonic()
+        held, lines = closing(lambda: go(a, STEADY), lambda *x: None)
+        took = time.monotonic() - start
+        eq([[f.read_bytes() for f in FILES] == had, sum("couldn't be saved" in x for x in lines)], [True, 1])
+        assert held < 0.5 and 1.5 <= took < 6, (held, took)
+    finally:
+        m.TUNE_WAIT = wait
+        one.ends()
+    m._TUNE_GAVE_UP[0] = None
+    go(a, STEADY)
+    eq([len(B.rows(a)), sids(g)], [2, ["g1"]])
+
+
+@test
+def closed_as_the_shortcut_changes_hands():
+    """The whole close, with the other process giving the shortcut's data to its second game once this one has looked whose they are: the session isn't the second one's, nor is anything learned from it"""
+    t = two_games()
+    whose, at, on, real = m._standing(t.a), Gate(), Gate(), m._file_closed
+
+    def hands(says):
+        put = m.custody.put_away
+
+        def f(*x):
+            at.open(), on.wait()
+            return put(*x)
+        m.custody.put_away = f
+        t.look()
+    one, seen = [], []
+
+    def filing(appid, rec, owner):
+        if not one:  # (right before it's filed)
+            t.opens("B")
+            one.append(Backend(hands))
+            at.wait()
+            threading.Timer(0.3, on.open).start()
+        try:
+            seen.append(real(appid, rec, owner))
+        except OSError as e:
+            seen.append(e.errno)
+            raise
+        return seen[-1]
+    m._file_closed = filing
+    try:
+        go(t.a, SPARE)
+    finally:
+        m._file_closed = real
+    one[0].end()
+    eq([seen, m._standing(t.a) != whose], [[m.errno.EBUSY, False], True], "not its turn, and then another's")
+    each_its_own(t, ["first"], ["second"])
+
+
+# ---------------------------------------------------------------- what may go wrong
+
+@test
+def what_cant_be_read_isnt_written_over():
+    """The history can't be read now: nothing's written, in neither file. The evidence can't: the session's in the history all the same. A damaged one is kept whole aside, once, though two processes come upon it"""
+    a = game()
+    files(a, "a0")()
+    real = Path.read_text
+    for path in FILES:
+        had = [f.read_bytes() for f in FILES]
+
+        def fails(p, *x, **k):
+            if p == path:  # noqa: B023
+                raise OSError(5, "Input/output error")
+            return real(p, *x, **k)
+        Path.read_text = fails
+        try:
+            out = None
+            try:
+                files(a, "a1")()
+            except OSError as e:
+                out = e.errno
+        finally:
+            Path.read_text = real
+        eq([out, *(f.read_bytes() == x for f, x in zip(FILES, had))], [5, True, True] if path == m.SESSIONS else [None, False, True], path.name)
+    eq(sids(a), ["a0", "a1"])
+    damaged, b, there = m.SESSIONS.read_text()[:-4], game(), Gate()
+    m.SESSIONS.write_text(damaged)
+    one = Filing(files(a, "a2"))
+    two = waits_and_files(b, "b1", there)
+    there.wait()
+    one.ends(), two.end()
+    aside = [m.SESSIONS.parent / x for x in left_behind()]
+    eq([[x.read_text() for x in aside], sids(a), sids(b)], [[damaged], ["a2"], ["b1"]])
+    aside[0].unlink()
+
+
+@test
+def what_cant_be_written():
+    """No room for either: the file's as it was, with no temporary one left, and the turn's let go, for the next one and for the other process"""
+    a = game()
+    files(a, "a0")()
+    real = os.replace
+    for path in FILES:
+        had = path.read_bytes()
+
+        def full(x, y, **k):
+            if Path(y) == path:  # noqa: B023
+                raise OSError(28, "No space left on device")
+            return real(x, y, **k)
+        os.replace = full
+        try:
+            out = None
+            try:
+                files(a, "a1")()
+            except OSError as e:
+                out = e.errno
+        finally:
+            os.replace = real
+        eq([out, path.read_bytes() == had, left_behind()], [28 if path == m.SESSIONS else None, True, []], path.name)
+        eq(getattr(m._HISTORY_HELD, "on", False), False)
+        Backend(files(a, "next")).end()
+        eq(sids(a)[-1], "next")
+
+
+@test
+def the_turn_cant_be_asked_for():
+    """An error with the lock itself, that isn't somebody having it: nothing's read nor written, and it's an error of the write"""
+    a = game()
+    files(a, "a0")()
+    real = FS.fcntl.flock
+
+    def fails(*x):
+        raise OSError(37, "No locks available")
+    FS.fcntl.flock = fails
+    try:
+        files(a, "a1")()
+    except OSError as e:
+        eq(e.errno, m.errno.EBUSY)
+    else:
+        raise AssertionError("it was filed with no turn")
+    finally:
+        FS.fcntl.flock = real
+    eq(both(a), [["a0"]] * 2)
+
+
+@test
+def nobody_writes_them_any_other_way():
+    """Looked for in main.py: only _file_session, in the turn, writes them; and a change of hands, that has it too (custody, by the files _stores names)"""
+    tree, where = ast.parse(Path(m.__file__).read_text()), {}
+    for f in ast.walk(tree):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for x in ast.walk(f):
+                if isinstance(x, ast.Name) and x.id in ("SESSIONS", "EVIDENCE"):
+                    where.setdefault(f.name, set()).add(x.id)
+    writes = {n for n in where for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name == n for x in ast.walk(f)
+              if isinstance(x, ast.Call) and ast.unparse(x.func).split(".")[-1] in ("_write_own", "_write_atomic", "_to_change", "write_text", "write_bytes", "replace", "unlink")
+              and any(isinstance(y, ast.Name) and y.id in ("SESSIONS", "EVIDENCE") for y in ast.walk(x))}
+    eq([writes, "_stores" in where], [{"_file_session"}, True])
+
+
+def main():
+    bad = 0
+    for f in TESTS:
+        if sys.argv[1:] and f.__name__ not in sys.argv[1:]:
+            continue
+        try:
+            f()
+            print("ok   ", f.__name__, flush=True)
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            tb, at = e.__traceback__, []
+            while tb:
+                if tb.tb_frame.f_code.co_filename == __file__:
+                    at.append(tb.tb_lineno)
+                tb = tb.tb_next
+            print("FAIL ", f.__name__, at[1:], type(e).__name__, str(e)[:900], flush=True)
+        finally:
+            for x in list(ALIVE):  # nobody's left behind, whatever went wrong
+                x.kill(), x._gone()
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()
