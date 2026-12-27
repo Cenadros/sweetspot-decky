@@ -5461,6 +5461,20 @@ def _op_set(appid: int, part: str | None, reason: str | None = None):
             _op_file(appid).unlink(missing_ok=True)
 
 
+def _op_noted(appid: int, part: str | None, reason: str | None = None):
+    """_op_set as an operation on the game's files ends, done or not: with the data of the game it was for, never with another's that the shortcut opens by then. That it can't be noted is logged, and changes nothing of how it ended."""
+    try:
+        if int(appid) < STEAM_SHORTCUT_MIN:
+            _op_set(int(appid), part, reason)
+        else:
+            with _record_turn(appid, _operated_for(appid)):
+                _op_set(int(appid), part, reason)
+    except (_ChangedHands, _AnothersGame):
+        decky.logger.error(f"How it ended for {appid} ({reason or 'done'}) isn't noted: the shortcut is another game's by now")
+    except OSError as e:
+        decky.logger.error(f"How it ended for {appid} ({reason or 'done'}) can't be noted: {e}")
+
+
 def _proposal(profile: dict | None, preset: str | None) -> str | None:
     """The graphics Optimize would write for a goal, as a short fingerprint: what the player saw and accepted, to tell
     whether it's still the same when it's written (block 02). None: nothing to write."""
@@ -8052,6 +8066,7 @@ class Plugin:
             if r.get("ok"):
                 _if_it_can(appid, _change_last, only_these, owner)
             decky.logger.info(f"Graphics queued for {appid} ({preset}): {r}")
+            await self._shortcuts_whole(appid)  # (Steam may be saving them just now)
             if not there():  # (done or not, it's noted with its game's data)
                 decky.logger.info(f"Graphics queued for {appid}: not told, for the shortcut may be another game by now")
                 return another()
@@ -8257,31 +8272,14 @@ class Plugin:
         changes while this waits for the game to be fully closed, is refused ("proposal_changed", "moved_on") and nothing
         is written. Without them, what there is as it's asked for."""
         try:
-            whose = _MEANT_FOR.get() if _MEANT_FOR.get() is not None else _whose_record(appid)
-        except NotKnown:
-            whose = None
-
-        def failed(why: str):
-            """It's noted with the data of the game it failed for, never with another's that the shortcut opens by then"""
-            try:
-                if int(appid) < STEAM_SHORTCUT_MIN:
-                    _op_set(int(appid), "graphics", why)
-                elif whose is not None:
-                    with _record_turn(appid, whose):
-                        _op_set(int(appid), "graphics", why)
-            except (_ChangedHands, _AnothersGame):
-                decky.logger.error(f"Graphics of {appid} not done ({why}), and not noted: the shortcut is another game's by now")
-            except OSError as e:
-                decky.logger.error(f"Graphics of {appid} not done ({why}), and it can't be noted: {e}")
-        try:
             r = await self._apply_graphics(appid, preset, seen, asked)
         except Exception:
-            await asyncio.to_thread(failed, "unexpected")
+            await asyncio.to_thread(_op_noted, appid, "graphics", "unexpected")
             raise
         code = r.get("code")
         # ("busy" is said and not kept: the other process may have applied them by now, and what it noted is what stands)
         if not r.get("ok") and code != "busy" and (code in OP_ATTENTION or "rolled_back" in r):
-            await asyncio.to_thread(failed, code or "write_failed")
+            await asyncio.to_thread(_op_noted, appid, "graphics", code or "write_failed")
         return r
 
     async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
@@ -8430,7 +8428,7 @@ class Plugin:
         except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
             decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Applied preset {preset} to {appid} ({len(changes)} settings in {len(new_contents)} files)")
-        _op_set(appid, "graphics", None)  # applied: no longer left to do
+        await asyncio.to_thread(_op_noted, appid, "graphics")  # applied: no longer left to do
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
     def _forget_optimize(self, appid: int) -> dict:
@@ -8481,7 +8479,7 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Restored backup {stamp} of {appid}")
-        _op_set(appid, None)  # back to the player's settings: nothing left half done
+        await asyncio.to_thread(_op_noted, appid, None)  # back to the player's settings: nothing left half done
         _if_it_can(appid, _obs_stale, _operated_for(appid))
         return {"ok": True, "restored": stamp}
 

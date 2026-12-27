@@ -837,8 +837,8 @@ def both_games_queued_alike():
 @test
 @no_tries()
 def another_game_as_its_queue_is_read():
-    """The shortcut opens the second game right before it's asked whose the queue is, between that and its reading, there and back between them, or as the screen and the charger are waited for: what's tried and ended is always one game's own, whole, and the first one's is never done for the second one"""
-    for when in ("before", "between", "back", "waiting"):
+    """The shortcut opens the second game right before it's asked whose the queue is, between that and its reading, there and back between them, or as another process has the records (it goes on waiting), or as the screen and the charger are waited for: what's tried and ended is always one game's own, whole, and the first one's is never done for the second one"""
+    for when in ("before", "between", "back", "there and back", "waiting", "held"):
         a, opens, _ = shortcut()
         m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_want="A's")
         first = m._whose_record(a)
@@ -846,7 +846,7 @@ def another_game_as_its_queue_is_read():
         m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_want="B's", marker="B")
         its = first, m._whose_record(a)
         opens(0), T.look(a)
-        whose, known, read, took, tried = m._whose_record, m._context_known, m._get_last, [], []
+        whose, known, read, wait, took, tried, held = m._whose_record, m._context_known, m._get_last, m.LAST_WAIT_LOOP, [], [], []
 
         def now():
             if not took:  # noqa: B023
@@ -863,8 +863,13 @@ def another_game_as_its_queue_is_read():
             if mine and when == "before":  # noqa: B023
                 now()  # noqa: B023
             out = whose(appid)  # noqa: B023
-            if mine and when in ("between", "back"):  # noqa: B023
+            if mine and when in ("between", "back", "there and back"):  # noqa: B023
                 now()  # noqa: B023
+            if mine and when == "there and back":  # noqa: B023
+                hands(a, opens, 0)  # noqa: B023
+            if mine and when == "held" and not took:  # noqa: B023
+                took.extend([0, m._last_file(a).read_bytes()])  # noqa: B023
+                held.append(Holds().__enter__())  # noqa: B023
             return out
 
         def then(appid):
@@ -878,24 +883,30 @@ def another_game_as_its_queue_is_read():
                 now()  # noqa: B023
             return True
         m._whose_record, m._context_known, m._get_last = asked, context, then
+        m.LAST_WAIT_LOOP, p = 0.1 if when == "held" else wait, P()
         try:
-            run(P()._write_queued(a, GOAL))
+            run(p._write_queued(a, GOAL))
         finally:
-            m._whose_record, m._context_known, m._get_last = whose, known, read
+            m._whose_record, m._context_known, m._get_last, m.LAST_WAIT_LOOP = whose, known, read, wait
+            for x in held:
+                x.__exit__()
         assert took, when
         if when == "before":  # (the second one's, by its own word)
             eq([tried, last(a)["gfx_pending"], last(a)["marker"]], [[("B's", its[1])], None, "B"], when)
+        elif when == "there and back":  # (the first one's own once more)
+            eq([tried, last(a)["gfx_pending"], last(a).get("marker")], [[("A's", first)], None, None], when)
         else:
+            eq(a in p.__dict__.get("_queue_stuck", ()), when == "held", when)
             eq([[x[1] for x in tried], m._last_file(a).read_bytes()], [[first] if when == "waiting" else [], took[1]], when)
 
 
 @test
 @no_tries()
 def told_of_the_game_it_is():
-    """What was queued is done, or fails, and right before it's told the shortcut opens another game: seen already, not looked at yet (its data are still the first one's), or it can't be told which. Nothing's told, and what was done stays done. With none of that, it's told once"""
+    """What was queued is done, or fails, and right before it's told the shortcut opens another game: seen already, not looked at yet (its data are still the first one's), or it can't be told which. Nothing's told, and what was done stays done. With none of that, or if Steam was only saving its list, it's told once"""
     for ok in (True, False):
         for at_try in (1, 2):
-            for how in ("seen", "not seen", "no list", "no owner", "neither"):
+            for how in ("seen", "not seen", "no list", "no owner", "Steam saves its list", "neither"):
                 a, opens, _ = shortcut()
                 m._set_last(a, gfx_pending=GOAL, gfx_req=None, marker="A", panel={"goal": GOAL, "todo": 0, "state": "pending"})
                 told, tries, did, backs = [], [], [], []
@@ -921,18 +932,25 @@ def told_of_the_game_it_is():
                             was = m.installs.shortcuts
                             m.installs.shortcuts = lambda *x: type(was(*x))()
                             backs.append(lambda: setattr(m.installs, "shortcuts", was))  # noqa: B023
+                        elif how == "Steam saves its list":  # (whole at the third look)  # noqa: B023
+                            was, looks = m.installs.shortcuts, []
+                            m.installs.shortcuts = lambda *x: was(*x) if len(looks) > 2 or looks.append(1) or len(looks) > 2 else type(was(*x))()
+                            backs.append(lambda: setattr(m.installs, "shortcuts", was))  # noqa: B023
                         elif how == "no owner":  # noqa: B023
                             backs.append(cant(m.INSTALLS))  # noqa: B023
                     return log(text, *x)  # noqa: B023
+                async def nap(s):
+                    pass
                 log, m.decky.logger.info = m.decky.logger.info, info
+                sleep, asyncio.sleep, given, m.SHORTCUTS_WAIT = asyncio.sleep, nap, m.SHORTCUTS_WAIT, 5
                 try:
                     run(P()._write_queued(a, GOAL))
                 finally:
-                    m.decky.logger.info = log
+                    m.decky.logger.info, asyncio.sleep, m.SHORTCUTS_WAIT = log, sleep, given
                     for x in backs:
                         x()
                 at = (ok, at_try, how)
-                eq([did, len(tries), told], [[1], at_try, [] if how != "neither" else ["gfx_applied" if ok else "gfx_failed"]], at)
+                eq([did, len(tries), told], [[1], at_try, [] if how not in ("neither", "Steam saves its list") else ["gfx_applied" if ok else "gfx_failed"]], at)
                 opens(0), T.look(a)
                 x = last(a)
                 eq([x["marker"], x.get("gfx_pending"), x["panel"]["state"]], ["A", None, "optimized" if ok else "pending"], at)
@@ -957,6 +975,44 @@ def failed_for_the_game_it_was():
                 r = run(P().apply_graphics(a, GOAL))
             eq([r["ok"], r.get("code") == "partial"], [False, not breaks])
             eq(m._op_get(a), {} if how == "changes" else {"graphics": "unexpected" if breaks else "partial"}, (breaks, how))
+
+
+@test
+@no_tries()
+def done_for_the_game_it_was():
+    """An Optimize or a Restore is written, and before that's noted the shortcut opens the second game: what that one has as failed stays, and it's said to be done all the same. With no change, the game's own goes; and with no turn to note it, or no room, it's done too"""
+    for what in ("optimize", "restore"):
+        for how in ("changes", "held", "no room", "neither"):
+            a, opens, _ = shortcut()
+            if what == "restore":
+                assert run(m.Plugin().apply_graphics(a, GOAL))["ok"] and m._get_applied(a), "(there's something to put back)"
+            opens(1), T.look(a)
+            m._op_set(a, "graphics", "partial")
+            opens(0), T.look(a)
+            m._op_set(a, "graphics", "write_failed")
+            real, op, wait, held = m._commit, m._op_set, m.LAST_WAIT, []
+
+            def commits(*x, **k):
+                out = real(*x, **k)  # noqa: B023
+                if how == "changes":  # noqa: B023
+                    hands(a, opens, 1)  # noqa: B023
+                elif how == "held":  # noqa: B023
+                    m.LAST_WAIT = 0.1
+                    held.append(Holds().__enter__())  # noqa: B023
+                return out
+
+            def full(*x):
+                raise OSError(errno.ENOSPC, "made up")
+            m._commit, m._op_set = commits, full if how == "no room" else op
+            try:
+                r = run(m.Plugin().apply_graphics(a, GOAL) if what == "optimize" else m.Plugin().restore_last(a))
+            finally:
+                m._commit, m._op_set, m.LAST_WAIT = real, op, wait
+                for x in held:
+                    x.__exit__()
+            at = (what, how, r)
+            assert r["ok"], at
+            eq(m._op_get(a), {"changes": {"graphics": "partial"}, "neither": {}}.get(how, {"graphics": "write_failed"}), at)
 
 
 @test
