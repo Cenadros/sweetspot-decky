@@ -574,8 +574,8 @@ def a_limit_and_what_its_for():
         return real(appid, fn, *x)
     kept = m._panel_active, m.Plugin._power_backend
     try:
-        for stop in range(1, 5):
-            record(a, limits_for={}, fps_cap=None, steam_pending={})
+        for stop in range(1, 7):  # (each of its writes, and none)
+            record(a, limits_for={}, fps_cap=None, steam_pending={}, auto_fps={})
             n.clear()
             m._change_last = busy
             try:
@@ -585,6 +585,7 @@ def a_limit_and_what_its_for():
             finally:
                 m._change_last = real
             eq(bool(last(a)["limits_for"].get("fps")), bool(last(a)["fps_cap"]), stop)
+        assert len(n) < stop and last(a)["fps_cap"] == 40, "the last time nothing was in the way"
     finally:
         m._panel_active, m.Plugin._power_backend = kept
 
