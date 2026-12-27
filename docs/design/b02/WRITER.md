@@ -181,6 +181,6 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
     what they were then, not as the operation began, in their turn too (`filesafe.recover`'s `records`).
   - **A change of hands has it all along**, and whoever waited for it looks again at whose the record is: what was for the first game isn't written on the second one's.
   - **One that can't be read isn't an empty one**: nothing's written over it. A damaged one is kept whole under another name first.
-  - Not covered: an earlier version's process, that takes no turns (it no longer trips over this one's temporary file); what's kept next to it (`<app id>.json`, `<app id>.op.json`) when it isn't an operation that writes it; and the limit SweetSpot's helper and SteamOS Manager go by (`native_tdp`), that's every game's.
+  - Not covered: an earlier version's process, that takes no turns (it no longer trips over this one's temporary file); what's kept next to it (`<app id>.json`, `<app id>.op.json`) when it isn't an operation that writes it; and the limit SweetSpot's helper and SteamOS Manager go by (`native_tdp`), that's every game's: a power limit is kept there and asked of Steam in separate steps.
     `tests/test_last_record.py`.
 - `tests/test_two_backends.py`: two real processes over made-up files, stopped at each step, also with the one that writes killed there.

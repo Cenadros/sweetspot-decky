@@ -4702,6 +4702,9 @@ def _fps_lower(fps) -> int | None:
     return max((x for x in FPS_LADDER if x < int(fps)), default=None)
 
 
+_TARGETS_AGAIN: dict = {}  # {app id: when what couldn't be written of its old targets is tried again}
+
+
 def _fps_user(appid: int) -> int | None:
     """The player's FPS target for the game (Automatic FPS off), or None. A target stored per goal before Dec 17
     counts for the game's goal."""
@@ -4711,8 +4714,11 @@ def _fps_user(appid: int) -> int | None:
             if x.get("targets"):  # (somebody else may have done it by now)
                 old = x["targets"].get((x.get("panel") or {}).get("goal") or x.get("goal_key"))
                 x.update(targets={}, fps_target=x.get("fps_target") or (int(old) if old else None))
-        of_the_game(last)
-        _if_it_can(appid, _change_last, of_the_game)  # (who only looks at it is told all the same)
+        of_the_game(last)  # (who only looks at it is told all the same)
+        if time.monotonic() >= _TARGETS_AGAIN.get(int(appid), 0):  # (asked for several times at each look: not waited for each of them)
+            _TARGETS_AGAIN[int(appid)] = time.monotonic() + 60
+            if _if_it_can(appid, _change_last, lambda x: (of_the_game(x), True)[1]):
+                _TARGETS_AGAIN.pop(int(appid))
     return int(last["fps_target"]) if last.get("fps_target") else None
 
 
@@ -7616,10 +7622,12 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is not None and cap != _fps_now(appid):
             ses["mixed"] = True  # played at two FPS limits: the session can't tell how either one does
-        self._accept_limit(int(appid), "fps", cap, (_get_last(appid) or {}).get("fps_cap"), fps_cap=cap)
+        ask = self._steam_asking(int(appid), **self._fps_want(int(appid), cap))
+        self._accept_limit(int(appid), "fps", cap, (_get_last(appid) or {}).get("fps_cap"), ask, fps_cap=cap)
         if ses is not None and int(appid) >= STEAM_SHORTCUT_MIN:
             self._note_ctx(appid, fps_limit=cap or 0)  # a shortcut's limit isn't in Steam's profile
-        self._steam_want(int(appid), **self._fps_want(int(appid), cap))
+        if ask:
+            self._steam_sync(int(appid))
         return True
 
     @staticmethod
@@ -9212,9 +9220,9 @@ class Plugin:
         saved = _native_get().get(str(appid))
         return part == "watts" and bool(saved) and self._power_backend() == "helper" and _helper_waits(last, saved)
 
-    def _accept_limit(self, appid: int, part: str, value, was, **with_it):
+    def _accept_limit(self, appid: int, part: str, value, was, then=None, **with_it):
         """The player accepts a limit: noted what for (priority and FPS target) and what there was, until it's written.
-        value None (a Restore): there's nothing to go out of date. with_it: what else is said in the same step, so that neither is there without the other."""
+        value None (a Restore): there's nothing to go out of date. with_it, and then(the record): what else is said in the same step, so that none is there without the others."""
         _hold_used(appid)
         if value:
             _hold_auto(appid, _game_goal(appid))
@@ -9236,6 +9244,8 @@ class Plugin:
                     keep = {"was": was, **({"off": True} if pend.get("off") or pend.get(part) == 0 else {})}
                 notes[part] = {**what, **keep}
             last.update(with_it, limits_for=notes)
+            if then:
+                then(last)
         _change_last(appid, note)
 
     def _drop_obsolete(self, appid: int):
@@ -9297,8 +9307,14 @@ class Plugin:
         """SweetSpot changed the game's power or FPS limit (watts= / fps=, 0 = no limit): it goes into the game's
         Steam profile, once. Without either of SweetSpot's limits the game goes back to the profile every game
         shares. A change by the player on Steam's sliders is never written over: only what is pending here is."""
+        if ask := self._steam_asking(appid, **want):
+            _change_last(appid, ask)
+            self._steam_sync(appid)
+
+    def _steam_asking(self, appid: int, **want):
+        """_steam_want's change to the game's record, to be done in the same step as another one. None: there's nothing to ask of Steam."""
         if int(appid) >= STEAM_SHORTCUT_MIN:
-            return  # non-Steam shortcuts: their profile goes by a 64-bit game id (not handled; see fps_cap)
+            return None  # non-Steam shortcuts: their profile goes by a 64-bit game id (not handled; see fps_cap)
         mine = self._som_mine(appid)
         som = not mine and self._power_backend() == "steamos-manager" and not _panel_active()
 
@@ -9320,8 +9336,7 @@ class Plugin:
                 # each request numbered: only Steam's answer to this one (same number, same value) confirms it
                 pend["req"] = last["steam_req"] = int(last.get("steam_req") or 0) + 1
             last["steam_pending"] = pend
-        _change_last(appid, ask)
-        self._steam_sync(appid)
+        return ask
 
     def _trial_on(self, appid: int) -> bool:
         """A comparison of two limits has the game's power, or is still to give it back: what's there is its own."""

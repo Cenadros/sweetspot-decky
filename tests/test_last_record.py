@@ -563,7 +563,7 @@ def what_is_done_stays_done():
 
 @test
 def a_limit_and_what_its_for():
-    """Both or neither: with the records another's, an FPS limit leaves no note of one that isn't there"""
+    """All or nothing: with the records another's, an FPS limit leaves no note of one that isn't there, nor one that Steam isn't asked for"""
     a = record(queued()[0], goal_key=GOAL, fps_target=40)
     real, n = m._change_last, []
 
@@ -584,10 +584,28 @@ def a_limit_and_what_its_for():
                 pass
             finally:
                 m._change_last = real
-            eq(bool(last(a)["limits_for"].get("fps")), bool(last(a)["fps_cap"]), stop)
+            eq(len({bool(last(a)["limits_for"].get("fps")), bool(last(a)["fps_cap"]), last(a)["steam_pending"].get("fps") == 40}), 1, (stop, last(a)))
         assert len(n) < stop and last(a)["fps_cap"] == 40, "the last time nothing was in the way"
     finally:
         m._panel_active, m.Plugin._power_backend = kept
+
+
+@test
+def an_old_record_is_looked_at():
+    """A target kept by priority, from before Dec 17, with the records another's: it's told all the same, and that it's to be written again is waited for once, not at each look. Written once they're free"""
+    a = record(queued()[0], goal_key=GOAL, targets={GOAL: 50})
+    turn, tried = FS.turn, []
+    wait, m.LAST_WAIT = m.LAST_WAIT, 0.1
+    FS.turn = lambda folder, *x, **k: (tried.append(1) if folder == m.APPLIED_DIR else None, turn(folder, *x, **k))[1]
+    try:
+        with Holds():
+            assert m._fps_user(a) == 50 and tried
+            tried.clear()
+            eq([m._fps_user(a), m._game_fps(a, GOAL), tried, last(a)["targets"]], [50, 50, [], {GOAL: 50}])
+        m._TARGETS_AGAIN[a] = 0
+        eq([m._fps_user(a), last(a)["targets"], last(a)["fps_target"], m._TARGETS_AGAIN], [50, {}, 50, {}])
+    finally:
+        FS.turn, m.LAST_WAIT = turn, wait
 
 
 @test
