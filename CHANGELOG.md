@@ -46,6 +46,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - If two SweetSpot processes are left running at once, a game's changes are no longer lost when both save at the same time (FPS target, limits or an Optimize that waits), nor do they end up in another game. Both have to be of this version.
 - If two SweetSpot processes are left running at once, a game session is no longer lost when both save one at the same time, nor does it end up in another game. Both have to be of this version.
 - If a game resets a setting only once, SweetSpot no longer stops writing it because two of its processes, or two looks after a single Optimize, saw the same reset. And checking a game as it's closed no longer undoes what a Restore or another Optimize wrote meanwhile.
+- If a shortcut starts opening another game while SweetSpot looks at the one you opened or closed, its notices are no longer shown under the other game's name. What was measured or learned is kept. And a notice meant to be shown once no longer comes back when two games open or close at the same time.
 - Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
   isn't available and what unlocks it. A game is no longer called "Optimized" just because nothing was left to do:
   until its performance is checked it says "Applied · not checked", and a new game says "Not optimized yet".
@@ -199,6 +200,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Si quedan dos procesos de SweetSpot en marcha a la vez, ya no se pierden cambios de un juego cuando los dos guardan al mismo tiempo (objetivo de FPS, límites o un Optimizar en espera), ni acaban en otro juego. Los dos tienen que ser de esta versión.
 - Si quedan dos procesos de SweetSpot en marcha a la vez, ya no se pierde una sesión de juego cuando los dos guardan una al mismo tiempo, ni acaba en otro juego. Los dos tienen que ser de esta versión.
 - Si un juego cambia un ajuste una sola vez, SweetSpot ya no deja de escribirlo porque dos de sus procesos, o dos revisiones tras un único Optimizar, vieran el mismo cambio. Y revisar un juego al cerrarlo ya no deshace lo que un Restaurar u otro Optimizar escribió entretanto.
+- Si un acceso directo pasa a abrir otro juego mientras SweetSpot revisa el que has abierto o cerrado, sus avisos ya no salen con el nombre del otro. Lo medido o aprendido se conserva. Y un aviso que solo debe salir una vez ya no vuelve a salir cuando dos juegos se abren o se cierran a la vez.
 - Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),
   por qué algo no está disponible y qué lo desbloquea. Un juego ya no sale «Optimizado» solo porque no quede nada
   pendiente: hasta comprobar su rendimiento dice «Aplicado · sin comprobar», y un juego nuevo dice «Sin optimizar».
