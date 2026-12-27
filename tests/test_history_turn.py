@@ -328,7 +328,7 @@ def closed_as_the_other_has_the_turn():
         one = Filing(files(g, "g1")) if busy else None
 
         async def looks(f, *x, **k):
-            if f is m._file_closed:
+            if f.__name__ == "_file_waiting":  # (off the event loop)
                 seen.append(len(B.rows(a)))  # noqa: B023
             return await real(f, *x, **k)
         asyncio.to_thread = looks
@@ -457,6 +457,95 @@ def closed_as_the_shortcut_changes_hands():
     eq(lost, [t.a], "the rest of the close isn't done for it")
     eq([seen, m._standing(t.a) != whose], [[m.errno.EBUSY, False], True], "not its turn, and then another's")
     each_its_own(t, ["first"], ["second"])
+
+
+def waits(p, *rows_):
+    p._unfiled = [(a, row(x) if isinstance(x, str) else x, m._standing(a)) for a, x in rows_]
+    return p
+
+
+@test
+def whatever_is_wrong_with_one_that_waits():
+    """The ones behind it go in all the same, once each: with one that can't be made into a file, one there's no room for, and one of a shortcut nobody can tell whose it is right now, that goes on waiting and goes in once it's known"""
+    a, t = game(), two_games()
+    p, real = waits(B.plugin(), (a, "a0"), (a, {**row("bad"), "fps": {1, 2}}), (t.a, "late"), (a, "a1")), Path.read_text
+    kept = m.STEAM.glob("userdata/*/config/shortcuts.vdf")
+    where = next(iter(kept))
+    was = where.read_bytes()
+    where.write_bytes(was[:-7])
+    try:
+        eq(m._unknown_owner(t.a), True)
+        eq([p._file_waiting(), sids(a), [x[1]["id"]["sid"] for x in p._unfiled]], [None, ["a0", "a1"], ["late"]])
+    finally:
+        where.write_bytes(was)
+    eq([p._file_waiting(), p._unfiled, both(t.a)], [None, [], [["first", "late"]] * 2])
+    real, full = os.replace, []
+
+    def no_room(x, y, **k):
+        if Path(y) == m.SESSIONS and not full:
+            full.append(1)
+            raise OSError(28, "No space left on device")
+        return real(x, y, **k)
+    os.replace = no_room
+    try:
+        eq([waits(p, (a, "a2"), (a, "a3"))._file_waiting(True), p._unfiled, sids(a)], [True, [], ["a0", "a1", "a3"]])
+    finally:
+        os.replace = real
+
+
+@test
+def thirty_wait_at_most():
+    """And not for longer than two waits in all, though the turn comes and goes"""
+    a, g, wait = game(), game(), m.TUNE_WAIT
+    p = waits(B.plugin(), *((a, f"a{n}") for n in range(35)))
+    one, m.TUNE_WAIT = Filing(files(g, "g1")), 0.3
+    try:
+        with Out() as o:
+            eq([p._file_waiting(), [x[1]["id"]["sid"] for x in p._unfiled]], [None, [f"a{n}" for n in range(5, 35)]])
+        eq(sum("5 sessions, the oldest" in x for x in o.lines), 1)
+        one.ends()
+        real, n = m._file_closed, []
+
+        def slow(*x):
+            n.append(1)
+            time.sleep(0.2)
+            return real(*x)
+        m._file_closed = slow
+        try:
+            p._file_waiting()
+        finally:
+            m._file_closed = real
+        eq([len(p._unfiled), 0 < len(n) < 5, len(sids(a))], [30 - len(n), True, len(n)])
+    finally:
+        m.TUNE_WAIT = wait
+    p._file_waiting()
+    eq([p._unfiled, sids(a)], [[], [f"a{n}" for n in range(5, 35)]])
+
+
+@test
+def let_go_as_it_waits():
+    """The close is cancelled with its session waiting, as a process that finds a newer one next to it does: that one asks for what's left once more before it's idle, and each goes in once"""
+    a, g, there = game(), game(), threading.Event()
+    p, one, real, newer, every = waits(B.plugin(), (a, "a0"), (a, "a1")), Filing(files(g, "g1")), m._file_closed, m._newer_backends, m.STALE_CHECK_S
+
+    def says(*x):
+        there.set()
+        return real(*x)
+
+    async def cancelled():
+        p.watch_task = asyncio.create_task(asyncio.to_thread(p._file_waiting))
+        await real_to_thread(there.wait, 20)
+        asyncio.get_running_loop().call_later(0.3, one.on.open)
+        await p._yield_to_newer()
+        assert p.watch_task.cancelled()
+    real_to_thread = asyncio.to_thread
+    m._file_closed, m._newer_backends, m.STALE_CHECK_S = says, lambda: [1], 0
+    try:
+        B.run(cancelled())
+    finally:
+        m._file_closed, m._newer_backends, m.STALE_CHECK_S = real, newer, every
+    one.it.end()
+    eq([p._unfiled, both(a)], [[], [["a0", "a1"]] * 2])
 
 
 # ---------------------------------------------------------------- what may go wrong

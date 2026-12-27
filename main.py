@@ -6308,6 +6308,7 @@ def _proofs() -> dict:
     return d
 
 
+_WAITING_LOCK = threading.Lock()  # one at a time with the closed sessions that wait (Plugin._file_waiting). Taken with no other
 UNFILED = 30  # closed sessions kept in memory at most till they can be filed
 _HISTORY_HELD = threading.local()  # .on: this thread has the history's turn
 
@@ -10327,24 +10328,35 @@ class Plugin:
             decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
 
-    async def _file_waiting(self) -> bool | None:
-        """The closed sessions that another process kept from being filed, in their order and off the event loop. If it still does, they go on waiting, in memory, for the next close: the last UNFILED. → what _file_closed says of the last one; None: it isn't filed"""
-        waiting, out = self.__dict__.setdefault("_unfiled", []), None
-        while waiting:
-            appid, rec, owner = waiting[0]
-            try:
-                out = await asyncio.to_thread(_file_closed, appid, rec, owner)
-            except OSError as e:
-                out = None
-                if e.errno == errno.EBUSY:
-                    del waiting[:-UNFILED]
-                    decky.logger.error(f"{len(waiting)} sessions wait to be saved, the last one of {waiting[-1][0]}: {e}")
-                    return None
-                decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
-            else:
-                if out:
-                    decky.logger.info(f"Session {appid} recorded, once another process let it")
-            waiting.pop(0)
+    def _file_waiting(self, closing: bool = False) -> bool | None:
+        """The closed sessions that another process kept from being filed, in their order. Not on the event loop: it waits, twice TUNE_WAIT at most in all. If they still can't, they go on waiting, in memory, for the next close: the last UNFILED.
+        closing: the last one is of the close that asks. → what _file_closed says of that one; None: it isn't filed, or there's none.
+        One that waited isn't dropped because whose it is can't be told right now. Each is taken out as it's done, whoever asked for it is still there or not."""
+        waiting, unsure, out, until = self.__dict__.setdefault("_unfiled", []), [], None, time.monotonic() + TUNE_WAIT
+        with _WAITING_LOCK:
+            while waiting:
+                appid, rec, owner = waiting[0]
+                last = closing and len(waiting) == 1
+                try:
+                    if time.monotonic() > until:
+                        raise OSError(errno.EBUSY, "it's been waited for long enough")
+                    done = _file_closed(appid, rec, owner)
+                    if done:
+                        decky.logger.info(f"Session {appid} recorded, once another process let it")
+                    elif not last and _unknown_owner(appid):
+                        unsure.append(waiting[0])
+                except Exception as e:  # noqa: BLE001  (whatever's wrong with one, the ones behind it aren't kept waiting for it)
+                    done = None
+                    if isinstance(e, OSError) and e.errno == errno.EBUSY:
+                        decky.logger.error(f"{len(waiting) + len(unsure)} sessions wait to be saved, the last one of {waiting[-1][0]}: {e}")
+                        break
+                    decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {type(e).__name__}: {e}")
+                waiting.pop(0)
+                out = done if last else None
+            waiting[:0] = unsure
+            if len(waiting) > UNFILED:
+                decky.logger.error(f"{len(waiting) - UNFILED} sessions, the oldest of the ones that waited, aren't saved")
+                del waiting[:-UNFILED]
         return out
 
     # ----- Updates (advisor/updater.py): GitHub releases, installed with Decky's own installer from the panel
@@ -10884,7 +10896,7 @@ class Plugin:
                 ses["filed_for"] = owner
             rec = self._close_session(appid)
             if self.__dict__.get("_unfiled"):
-                filed = await self._file_waiting()
+                filed = await asyncio.to_thread(self._file_waiting, rec is not None and "filed" not in ses)
                 if rec is not None and "filed" not in ses:  # (this one was the last of them; one too short to be kept wasn't among them)
                     ses["filed"] = filed
         except Exception as e:
@@ -11049,6 +11061,8 @@ class Plugin:
                 for task in list(getattr(self, "_following", {}).values()):
                     task.cancel()
                 self._sessions = {}
+                if self.__dict__.get("_unfiled"):  # (it has no more closes to file them at)
+                    await asyncio.to_thread(self._file_waiting)
                 decky.logger.warning(f"A newer SweetSpot backend runs next to this one (pid {newer[0]}): this one is idle")
                 return
 
