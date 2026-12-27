@@ -123,7 +123,7 @@ def two_that_note_at_once():
     A, B = Backend(lambda says: (stops_at(m, "_write_own", at, on), says(looks(a)))), None
     try:
         at.wait()
-        B = Backend(lambda says: (says_if_it_waits(there), says(looks(a)), there.open()))
+        B = Backend(lambda says: (setattr(m, "LAST_WAIT_LOOP", T.WAIT), says_if_it_waits(there), says(looks(a))))  # (for as long as it takes here: how long it's really waited for is test_last_record's)
         there.wait(), on.open()
         eq([A.end(), B.end()], [[[True]], [[True]]])
     finally:

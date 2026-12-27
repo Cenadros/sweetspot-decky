@@ -3405,6 +3405,7 @@ def _applied_when(rec: dict) -> float | None:
 
 
 def _save_applied(appid: int, rec: dict):
+    """(The tests'. The plugin writes it in the records' turn, by _write_own.)"""
     APPLIED_DIR.mkdir(parents=True, exist_ok=True)
     _write_atomic(_applied_file(appid), json.dumps(rec))
 
