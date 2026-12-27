@@ -860,7 +860,8 @@ def _unknown_owner(appid: int, was: dict | None = None) -> bool:
         if was.get("real") or was.get("conflict"):
             return True
         try:
-            return bool(_owner(appid, sure=True).get("real"))
+            was = _owner(appid, sure=True)
+            return bool(was.get("real") or was.get("conflict"))
         except OSError:  # (somebody's or nobody's: it can't be told)
             return True
     # its program isn't there: known only if its data is already tied to that very file (a card taken out)
