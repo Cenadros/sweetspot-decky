@@ -2761,9 +2761,10 @@ def _write_own(path: Path, text: str):
         raise
 
 
-def _whose_record(appid: int) -> str:
+def _whose_record(appid: int, settled: bool = False) -> str:
     """_standing, to be sure by and with no lock taken (_INSTALLS_LOCK goes before the records' turn): "" for a Steam game, with nothing read, or for a shortcut that's nobody's yet, and nothing says otherwise.
-    Raises NotKnown if it can't be told now: what's noted of it, or the copies that say it when that's lost, can't be read or isn't as it's written."""
+    Raises NotKnown if it can't be told now: what's noted of it, or the copies that say it when that's lost, can't be read or isn't as it's written.
+    settled: nor halfway from one game to another, told by the very same reading."""
     if int(appid) < STEAM_SHORTCUT_MIN:
         return ""
 
@@ -2783,6 +2784,8 @@ def _whose_record(appid: int) -> str:
     who = (read(INSTALLS) or {}).get(str(appid), {})
     if not isinstance(who, dict):
         raise NotKnown(errno.EIO, f"{INSTALLS.name} says nothing understood of {appid}")
+    if settled and who.get("moving"):
+        raise NotKnown(errno.EAGAIN, "its data are changing hands")
     if not who.get("program") and not who.get("conflict"):  # (_owner's, where what can't be read isn't passed over)
         copies = BACKUP_DIR / str(appid)
         try:
@@ -6344,9 +6347,15 @@ def _file_closed(appid: int, rec: dict, owner: str | None) -> bool:
     """A session that has just been closed, into the history. False: what's kept under its id is another game's by now, or that can't be told, and it isn't left there. owner: whose it was as the close was looked at (_standing);
     None: nobody looked. Raises OSError if it can't be written, EBUSY if it isn't its turn (_history_turn)."""
     with _history_turn():
-        if owner is not None and _changed_since(appid, owner):
-            decky.logger.info(f"Session {appid}: it's another game's by now, or that isn't known: it isn't kept")
-            return False
+        if owner is not None:
+            try:
+                same = not _changed_since(appid, owner) and _whose_record(appid, settled=True) == owner  # (the first one takes what it can't read for nothing noted)
+            except NotKnown as e:
+                decky.logger.error(f"Session {appid}: {e}")
+                same = False
+            if not same:
+                decky.logger.info(f"Session {appid}: it's another game's by now, or that isn't known: it isn't kept")
+                return False
         _file_session(appid, rec)
         return True
 
@@ -6354,10 +6363,7 @@ def _file_closed(appid: int, rec: dict, owner: str | None) -> bool:
 def _file_late(appid: int, rec: dict, owner: str) -> bool:
     """_file_closed, for one that has waited: it goes by whose what's kept under its id is, whatever the shortcut opens by now. Raises NotKnown if that can't be told, or it's halfway from one game to another."""
     with _history_turn():
-        now = _whose_record(appid)
-        if int(appid) >= STEAM_SHORTCUT_MIN and _install_note(appid).get("moving"):
-            raise NotKnown(errno.EBUSY, "its data are changing hands")
-        if now != owner:
+        if _whose_record(appid, settled=True) != owner:
             decky.logger.info(f"Session {appid}: it's another game's by now: it isn't kept")
             return False
         _file_session(appid, rec)

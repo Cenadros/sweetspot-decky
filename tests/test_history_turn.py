@@ -551,6 +551,158 @@ def let_go_as_it_waits():
         m._file_late, m._newer_backends, m.STALE_CHECK_S = real, newer, every
 
 
+def anywhere(a) -> list:
+    """Every file of the plugin's that has that game's late session: the history, what it proves, and what's put away of each game"""
+    return sorted(str(f.relative_to(m.SESSIONS.parent)) for f in m.SESSIONS.parent.rglob("*") if f.is_file() and f'"late{a}"' in f.read_text(errors="replace"))
+
+
+def starts_again(a):
+    """The plugin, just started in a process of its own: what was cut short is ended, and the game's looked at"""
+    def work(says):
+        p = B.plugin(fresh=True)
+        p._settle_installs()
+        B.run(p.get_game(a))
+        says(getattr(p, "_unfiled", []), sids(a), proved(a), bool(m._install_note(a).get("moving")))
+    return Backend(work).end()[0]
+
+
+@contextlib.contextmanager
+def cut_short(where: str):
+    """There's no room, at that point of a change of hands"""
+    real = {n: getattr(m.custody, n) for n in ("put_away", "bring_back", "write")}
+
+    def no_room(*x):
+        raise OSError(28, "No space left on device")
+
+    def halfway(path, data):
+        return no_room() if path.parent.name == "shared" and path.name == m.EVIDENCE.name else real["write"](path, data)
+    if where == "its evidence":
+        m.custody.write = halfway
+    elif where:
+        setattr(m.custody, where, no_room)
+    try:
+        yield
+    finally:
+        for n, f in real.items():
+            setattr(m.custody, n, f)
+
+
+def with_other_options(where: str) -> tuple:
+    """A shortcut with a session, another that waits, and its options changed, that may open another game: the player starts over with them, whole or cut short there. → (it, the plugin with the one that waits, its options as they were)"""
+    t = H.Two()
+    files(t.a, "first")()
+    p, f = waits(B.plugin(), (t.a, f"late{t.a}")), m.STEAM / "userdata/1/config/shortcuts.vdf"
+    was = f.read_bytes()
+    H.options(t, "--something-made-up 7 ")
+    assert m._unconfirmed(t.a), "it isn't known to be the same"
+    with cut_short(where):
+        try:
+            B.run(p.forget_detection(t.a))
+        except OSError as e:
+            assert where and e.errno == 28, e
+    eq(bool(m._install_note(t.a).get("moving")), bool(where), where)
+    return t, p, lambda: f.write_bytes(was)
+
+
+@test
+def started_over_as_a_session_waits():
+    """The player starts over with the options there are now as a session of before waits: it isn't the new start's, whether it's tried again there and then, or once the plugin has started again and ended what was cut short. With the options as they were, it's not
+    come back either; and if it hadn't been tried till then, it goes in with its own"""
+    for where in ("", "put_away", "its evidence", "bring_back"):
+        t, p, as_it_was = with_other_options(where)
+        if where:
+            eq([p._file_waiting(), len(p._unfiled), anywhere(t.a)], [None, 1, []], (where, "halfway, it goes on waiting"))
+        eq(starts_again(t.a), [[], [], [], False], (where, "the new start has none, and a plugin that has just started knows of none that waits"))
+        eq([p._file_waiting(), p._unfiled, anywhere(t.a)], [None, [], []], (where, "it isn't its own"))
+        files(t.a, "new")()
+        eq(starts_again(t.a), [[], ["new"], ["new"], False], where)
+        as_it_was()
+        eq(starts_again(t.a), [[], ["first"], ["first"], False], (where, "the first one's, as it was"))
+        eq(anywhere(t.a), [], where)
+        t, p, as_it_was = with_other_options(where)
+        as_it_was()
+        eq(starts_again(t.a), [[], ["first"], ["first"], False], where)
+        eq([p._file_waiting(), p._unfiled, both(t.a)], [None, [], [["first", f"late{t.a}"]] * 2], (where, "tried only once it's back"))
+
+
+@test
+def started_over_by_the_new_one_as_the_old_one_waits():
+    """After a reload, the process of before is still waiting for its turn with a session, and the new one has it, for the player starts over: once it's let go, that session isn't filed"""
+    for where in ("put_away", "bring_back"):
+        t, at, on, there = H.Two(), Gate(), Gate(), Gate()
+        files(t.a, "first")()
+        old = waits(B.plugin(), (t.a, f"late{t.a}"))
+        H.options(t, "--something-made-up 7 ")
+
+        def starts_over(says):
+            real = getattr(m.custody, where)  # noqa: B023
+
+            def f(*x):
+                at.open(), on.wait()  # noqa: B023
+                return real(*x)  # noqa: B023
+            setattr(m.custody, where, f)  # noqa: B023
+            B.run(B.plugin(fresh=True).forget_detection(t.a))  # noqa: B023
+        new = Backend(starts_over)
+        at.wait()
+        two = Backend(lambda says: (says_if_it_waits(there), says(old._file_waiting(), len(old._unfiled))))  # noqa: B023
+        there.wait()
+        on.open(), new.end()
+        eq([two.end(), anywhere(t.a), starts_again(t.a)], [[[None, 0]], [], [[], [], [], False]], where)
+
+
+def failing(path, nth: int):
+    """Only the nth time it's read. → how many times it was"""
+    real, n = Path.read_text, [0]
+
+    @contextlib.contextmanager
+    def f():
+        def read_text(p, *x, **k):
+            if p == path:
+                n[0] += 1
+                if n[0] == nth:
+                    raise OSError(5, "Input/output error")
+            return real(p, *x, **k)
+        Path.read_text = read_text
+        try:
+            yield n
+        finally:
+            Path.read_text = real
+    return f()
+
+
+@test
+def whose_it_is_cant_be_read_at_one_of_the_looks():
+    """An error of the disk at only one of the readings of whose the data are, whichever: a session is never left in a game that isn't known to be its own. Halfway from one to another, with the first one's name still noted; and with the second one there"""
+    for state in ("halfway", "the second one's"):
+        for late in (True, False):
+            nth, reads = 0, 0
+            while nth <= reads:  # (the first time none fails, and they're counted)
+                t = H.Two()
+                files(t.a, "first")()
+                whose = m._standing(t.a)
+                t.opens("B")
+                with cut_short("bring_back" if state == "halfway" else ""):
+                    t.look()
+                eq([bool(m._install_note(t.a).get("moving")), sids(t.a)], [state == "halfway", []])
+                for owner in (whose, ""):  # ("": as it was closed, it was nobody's yet)
+                    with failing(m.INSTALLS, nth) as n:
+                        if late:
+                            p = B.plugin()
+                            p._unfiled = [(t.a, row(f"late{t.a}"), owner)]
+                            p._file_waiting()
+                        else:
+                            m._file_closed(t.a, row(f"late{t.a}"), owner)
+                    if not nth:
+                        reads = max(reads, n[0])
+                    eq([sids(t.a), anywhere(t.a)], [[], []], (state, "late" if late else "closing", owner == whose, f"reading {nth} of {n[0]}"))
+                eq(starts_again(t.a), [[], [], [], False], state)
+                t.to("A")
+                eq(both(t.a), [["first"]] * 2)
+                nth += 1
+            assert reads
+            print("     ", state, "waiting" if late else "closing", reads, "readings", flush=True)
+
+
 # ---------------------------------------------------------------- what may go wrong
 
 @test
