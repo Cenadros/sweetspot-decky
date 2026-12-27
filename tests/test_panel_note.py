@@ -69,7 +69,7 @@ def from_the_first_look():
     build(a, 2)
     with without_it():
         eq(note(a), was, "before, it was given as this one's")
-    eq(shown(a)[GOAL], offer, "the way back is on offer as it was, with no note: the panel's card for it (index.tsx, v8.improve.undo) takes its words from the note, and has to have some for this")
+    eq(shown(a)[GOAL], offer, "the way back is on offer as it was, with no note: its card has its own words for that (src/improve.ts)")
     build(a, 1)
     eq(note(a), was, "the same version: it's its own")
 

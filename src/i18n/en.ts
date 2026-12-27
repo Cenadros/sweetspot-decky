@@ -255,6 +255,8 @@ export const en: Record<keyof typeof es, string> = {
   "v8.improve.titleDown": "To reach {fps} FPS",
   "v8.improve.titleUndo": "Lowering it didn't help",
   "v8.improve.undo": "In your last two sessions, {setting} one step lower didn't raise the FPS ({base} → {after} on average). Press «Apply improvement» and it goes back to how it was.",
+  "v8.improve.titleRestore": "Restore previous values",
+  "v8.improve.restore": "Select “Apply improvement” to restore the previous values of the graphics settings marked as new.",
   "v8.note.cpu.bodyCheck": "Lowering {setting} didn't raise the FPS ({base} → {after} on average): that isn't what keeps it from {fps} FPS, and I can't tell what does, so I won't lower the graphics further.",
   "v8.improve.gfxDown": "In your last two sessions it didn't reach {fps} FPS and the GPU was maxed out. Press «Apply improvement» and the setting marked new goes down one step.",
   "v8.atClose": "on close",
