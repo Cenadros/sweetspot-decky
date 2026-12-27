@@ -88,6 +88,7 @@ def bench(at=None, do=None):
             now("power")
 
         def _close_mark(self, *x):
+            now("turn to come")
             out = super()._close_mark(*x)
             now("turn over")
             return out
@@ -143,15 +144,15 @@ def told_once(a, opens, at):
 @test
 @no_tries()
 def another_game_as_its_told():
-    """As it's worked out, as Steam's list is waited for, once it's marked, or with its turn over: the shortcut becomes another game's (seen or not, there and back), or it can't be told whose it is. Nothing's told nor marked"""
-    for at in ("goals", "optimized", "saving", "marked", "turn over"):
+    """As it's worked out, as Steam's list is waited for, right before the turn, once it's marked, or with its turn over: the shortcut becomes another game's (seen or not, there and back), or it can't be told whose it is. Nothing's told nor marked"""
+    for at in ("goals", "optimized", "saving", "turn to come", "marked", "turn over"):
         for how in ("seen", "not seen", "there and back", "no owner", "no list"):
             if at == "marked" and how in ("seen", "there and back"):
                 continue  # (its data can't change hands inside the records' turn)
             a, opens = closed_first()
             with bench(at, lambda: becomes(a, opens, how)) as (P, told):  # noqa: B023
                 run(P()._close_notice(a))
-            eq([told, marks(a), told.written], [[], {"launch": 3}, 2 if at in ("marked", "turn over") else 0], (at, how))
+            eq([told, marks(a), told.written], [[], {"launch": 3}, 2 if at in ("marked", "turn over") or at == "turn to come" and how not in ("seen", "no owner") else 0], (at, how))  # (in the turn it's seen whose it's noted to be, and the rest right after)
             told_once(a, opens, (at, how))
 
 
