@@ -304,7 +304,8 @@ def an_offer_taken_back_by_the_one_before():
         before = known(a, v)
         with Earlier(a):
             go(a, SHORT)
-        assert "True" not in str({k: x for k, x in known(a, v).items() if "True" not in str(before.get(k))}), "nothing's known that wasn't"
+        now = known(a, v)
+        assert all(before.get(k) is True for k, x in now.items() if x is True) and all(before["gfx"].get(k) for k, x in now["gfx"].items() if x) and sum(now["lowered"]) <= sum(before["lowered"]), "nothing's known that wasn't"
         eq([entries(a)[HERE]["watts"], "unspent" in entries(a)[HERE], {k: known(a, v)[k] for k in left}], [13, False, left], v.__name__)
         out.append(says(a))
     eq(out[0], out[1])
@@ -436,6 +437,9 @@ def the_released_one_neither_reads_nor_touches_them():
         eq([entries(a)[HERE], known(a, v), before["watts"]], [was, before, True], "as it was")
         eq(entries(a)[f"{GOAL}@60"]["watts"], 9, "its own, apart")
         eq(m._tune_get(a, GOAL)["watts"], 11, "and what's learned here goes first")
+        b = game()
+        there["_update_tune"](b, GOAL, lambda g: g.update(watts=9))
+        eq([[m._tune_get(b, GOAL, f).get(k) for k in ("inherited", "watts")] for f in (60, 40)], [["before", 9], ["fps", 8]], "with nothing else, it's an estimate, at that target or a lower one")
         with v():
             go(a, SHORT)
         eq([entries(a)[HERE]["watts"], known(a, v)["watts"], entries(a)[f"{GOAL}@60"]["watts"]], [13, True, 9], "it goes on from there")
@@ -466,14 +470,14 @@ def the_released_one_and_a_damaged_file():
         go(a, SPARE, SPARE)
     whole, there = m.TUNE_FILE.read_text(), dict(m.__dict__)
     exec(RELEASED, there)  # noqa: S102
-    for writes, copies in ((there["_update_tune"], 0), (m._update_tune, 1)):
+    for writes, copies, at in ((there["_update_tune"], 0, f"{GOAL}@60"), (m._update_tune, 1, HERE)):
         for f in m.TUNE_FILE.parent.glob("tune*.json.*"):
             f.unlink()
         had = set(m.TUNE_FILE.parent.iterdir())
         m.TUNE_FILE.write_text(whole[:-3])
         writes(a, GOAL, lambda g: g.update(watts=9))
         left = [f for f in set(m.TUNE_FILE.parent.iterdir()) - had if f.read_text() == whole[:-3]]
-        eq([HERE in entries(a) and entries(a)[HERE]["watts"] == 13, len(left)], [False, copies])
+        eq([{k: v["watts"] for k, v in entries(a).items()}, len(left)], [{at: 9}, copies], "only what it has just written")
     m.TUNE_FILE.write_text("{}")
 
 

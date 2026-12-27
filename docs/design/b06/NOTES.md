@@ -85,7 +85,7 @@ There are two kinds, and they don't do the same:
 - **v0.1.6, the released one, neither shows nor changes these entries or their notes, with the file whole.** It knows an entry by its FPS stop alone, so it doesn't find one that also says the screen, the resolution and the charger, and it writes the file with those as they were. What was known still is. But:
   - a file it can't read is an empty one to it: as it learns, it writes over it and **all that was learned goes**, with no copy left. It was so before there were notes;
   - its sessions go to the same history, with no name. They're no vote of these entries; but the history keeps thirty, and once they push out one that's noted, what's decided with it isn't signed;
-  - what it learns, under the stop alone, is an estimate for today's where there's nothing learned at that target.
+  - what it learns, under the stop alone, is an estimate for today's, at that target or a lower one, where there's nothing learned that goes before it.
 - **The builds in between, never released** (block 03 on, until `plain` and `outward.tune`), read and write these very entries with all they have in them.
 
 What's tried is how each reads and writes the entry, as it was in v0.1.6 and in `d4f0d8a`; **the rest is today's code**. That build asked fewer questions before voting or taking an offer back, so it may leave more behind than is seen here. The other releases, v0.1.2 to v0.1.5, and the builds before `d4f0d8a` weren't tried.
@@ -119,7 +119,7 @@ A print kept in the entry itself would do as much for the values, but not for wh
 It protects from an entry that **was left different**, and not from one that was gone through and is the same again. By itself it can't tell these from one nobody touched, and the notes of before are found again:
 
 - **The very same entry put back whole**, `at` and all, after an earlier build went on with it: a copy of `tune.json`, say. What's decided next is signed just the same. That the version that notes read it in between changes nothing; if it wrote, the ones of before are no longer kept, and nothing's known.
-- **A session that leaves the entry as it was.** With eight votes alike and one more, the earlier build has nothing to write. The last vote is its session's, and the eight notes go on being the ones of before. Nothing has to be put back for that.
+- **A session that leaves the entry as it was.** With eight votes alike and one more, the earlier build has nothing to write. The last vote is its session's, and the eight notes go on being the ones of before. Nothing has to be put back for that. (What a decision that went by those votes would be isn't tried.)
 - **A → B → A written in the very same second**: `at` is all that tells them apart.
 
 In the first the values are the ones that were learned here, and what's lost is that others came after. In the second a note is of a vote that's gone. To tell them it'd take something that goes on by itself outside the entry, as which was the last session of the history when it was noted: one after it that nobody noted would say that somebody else was there. **It isn't designed nor tried**, and a history that's put back as well would hush it.
