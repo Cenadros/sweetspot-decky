@@ -26,11 +26,11 @@ One step wrote the same value in all of them, from the first one's, and going ba
 - A step up noted before this goes back as it did.
 - A check an earlier version left under way: of some that go together, it's let go, for it doesn't say what each one had; of only one, it's looked at as then. What that version already made even stays even: what each one had isn't known any more.
 - **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([APPLIED](APPLIED.md) looks at the first).
-- `proposals.py` and `watching.py`, that nothing of the plugin calls, still take some that go together as one, whatever each one has.
+- `proposals.py` and `watching.py`, that nothing of the plugin calls, still take some that go together as one, whatever each one has. `tests/test_watching_wide.py` asserts where that shows: with Unreal's second place the player's, watching would lower a group that the plugin leaves as it is.
 
 ## Alternatives, not taken: they change the policy on power
 
 1. **All of the group is the player's** (or its first place in Unreal, that keeps it twice: the second only goes with it): more power is still proposed, as with any setting of theirs. It could be held too; then nothing would be proposed to who sets all their graphics, though the watts are the only thing left to move.
 2. **Held for good.** With an uneven group and nothing else to lower, nothing is proposed, and the panel doesn't say why. It could offer the power as a choice, saying that some graphics were left out. That's new words in the panel: to be validated first.
-3. **Room to spare.** An uneven group isn't raised either, and with no other to raise, Balanced and Image go on to lower the watts, as with everything at its best. It could be held the same way; it'd cost battery.
+3. **Room to spare.** A group that's uneven, or whose settings wouldn't go up alike, isn't raised either, and with no other to raise, Balanced and Image go on to lower the watts, as with everything at its best. It could be held the same way; it'd cost battery.
 4. **Lower each from its own** (3, 1 → 2, 0), keeping what each one had. It'd need an earlier value for each in the check, and in what reads it (`support.py`, `transition.py`); and in the menu they're one option, that may not be able to say that.
