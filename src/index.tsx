@@ -57,6 +57,7 @@ import { look } from "./look";
 import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./looks";
 import { order } from "./order";
 import { refusedText } from "./refused";
+import { improveCard } from "./improve";
 import { lowerTo } from "./lower";
 import { ordersOn, orElse, Refused, type Orders } from "./orders";
 import { steamGameId } from "./gameid";
@@ -1024,6 +1025,7 @@ function Content() {
   // it missed its target and why isn't known ("cpu_limited": the same note as kept by earlier versions)
   const pendingCause = note?.kind === "cause_pending" || note?.kind === "cpu_limited";
   const tuneDir = info.tune?.[preset]?.dir;
+  const improving = improveCard({ only: tdpTodo && !gTodo.length, dir: tuneDir, note, fps: recFps, watts: recTdp, now: curW, dec });
   const live = info.live?.kind === "fps" ? info.live : null;
   const stateChip: [string, Tone] = live && optimizedNow
     ? [t("v10.live.chip", { fps: live.target }), "warn"]
@@ -1235,29 +1237,9 @@ function Content() {
 
           {improve && (
             <div className="aa-card aa-pane aa-improve">
-              <span className="aa-sub">
-                {tdpTodo && !gTodo.length
-                  ? t("v8.improve.powerTitle")
-                  : tuneDir === "undo"
-                  ? t("v8.improve.titleUndo")
-                  : tuneDir === "down" || tuneDir === "back"
-                  ? t("v8.improve.titleDown", { fps: recFps })
-                  : t("v8.improve.title")}
-              </span>
+              <span className="aa-sub">{t(improving.title.key, improving.title.vars)}</span>
               <div className="aa-note">
-                {tdpTodo && !gTodo.length
-                  ? tuneDir === "back"
-                    ? t("v8.improve.powerBack", { fps: recFps })
-                    : (recTdp ?? 0) > (curW ?? 0)
-                    ? t("v8.improve.powerUp", { fps: recFps })
-                    : t("v8.improve.powerDown")
-                  : tuneDir === "undo"
-                  ? t("v8.improve.undo", { setting: note?.label ?? "", base: dec(note?.base), after: dec(note?.after) })
-                  : tuneDir === "back"
-                  ? t("v8.improve.gfxBack", { fps: recFps })
-                  : tuneDir === "down"
-                  ? t("v8.improve.gfxDown", { fps: recFps })
-                  : t("v8.improve.gfx", { fps: recFps })}
+                {t(improving.body.key, improving.body.vars)}
               </div>
             </div>
           )}
