@@ -729,6 +729,10 @@ class NotKnown(OSError):
     """Whose a shortcut's data are can't be read now"""
 
 
+class CopiesNotRead(NotKnown):
+    """Only that shortcut's: its note is lost and its copies can't be read"""
+
+
 def _installs_known() -> dict:
     """installs.json; {} only if there's none. Raises NotKnown (an OSError) if it can't be read now, also one that isn't as it's written, till it's known to be damaged."""
     with _INSTALLS_LOCK:
@@ -811,16 +815,36 @@ def _box_like(appid: int, who: dict) -> dict:
     return who
 
 
-def _owner(appid: int, note: dict | None = None) -> dict:
+def _owner(appid: int, note: dict | None = None, sure: bool = False) -> dict:
     """Whose a shortcut's data is: what it opened then (_who) and the program's "stat". If that note is lost, its
-    newest copy says it. note: already read."""
-    note = _install_note(appid) if note is None else note
+    newest copy says it. note: already read. sure: raises an OSError if the note or, with it lost, the copies can't be read now, and never takes that for nobody's
+    (one that isn't as it's written is passed over, for an older one). Else it's what's known, that may be nobody, and it never raises for the copies: nothing's to be noted nor filed by it."""
+    note = (_install_known if sure else _install_note)(appid) if note is None else note
     if not note.get("program") and not note.get("conflict"):
-        for stamp in reversed(_stamps(appid)):
-            who = _manifest(appid, stamp).get("owner")
-            if isinstance(who, dict) and who.get("real"):
-                return {**note, **who}
+        try:
+            for who in _copies_owners(appid):  # (not by _stamps: whether it says that a folder can't be read depends on Python's version)
+                if isinstance(who, dict) and who.get("real"):
+                    return {**note, **who}
+        except CopiesNotRead:
+            if sure:
+                raise
     return note
+
+
+def _copies_owners(appid: int):
+    """Whose each copy says the data were, newest first. Raises CopiesNotRead (an OSError) if one can't be read before that's known."""
+    copies = BACKUP_DIR / str(appid)
+    try:
+        for stamp in sorted(os.listdir(copies), reverse=True):
+            try:
+                its = json.loads((copies / stamp / "manifest.json").read_text())
+            except (FileNotFoundError, NotADirectoryError, ValueError):
+                continue
+            yield its.get("owner") if isinstance(its, dict) else None
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        raise CopiesNotRead(e.errno, f"the copies of {appid}: {e.strerror}") from e
 
 
 def _unknown_owner(appid: int, was: dict | None = None) -> bool:
@@ -833,7 +857,13 @@ def _unknown_owner(appid: int, was: dict | None = None) -> bool:
         return True
     who, was = _who(appid), _owner(appid) if was is None else was
     if who is None:
-        return bool(was.get("real") or was.get("conflict"))
+        if was.get("real") or was.get("conflict"):
+            return True
+        try:
+            was = _owner(appid, sure=True)
+            return bool(was.get("real") or was.get("conflict"))
+        except OSError:  # (somebody's or nobody's: it can't be told)
+            return True
     # its program isn't there: known only if its data is already tied to that very file (a card taken out)
     return bool(who.get("conflict")) or (not os.path.exists(who["real"]) and was.get("real") != who["real"]
                                          and was.get("program") in (None, who["program"]))
@@ -866,7 +896,7 @@ def _not_its_turn(appid: int) -> dict | None:
 def _standing(appid: int, sure: bool = False) -> str:
     """One name for the game that what's kept under this id belongs to now ("" for a Steam game, or nobody yet): it changes only when
     the data changes hands. sure: raises OSError when it can't be read now, that otherwise is "" too."""
-    who = _owner(appid, _install_known(appid) if sure else None) if int(appid) >= STEAM_SHORTCUT_MIN else {}
+    who = _owner(appid, sure=sure) if int(appid) >= STEAM_SHORTCUT_MIN else {}
     return _tenant(who) if who.get("real") or who.get("conflict") else ""
 
 
@@ -996,7 +1026,7 @@ def _other_program(appid: int) -> bool:
     now = _who(appid)
     if not now:
         return False
-    was = _owner(appid, _install_known(appid))
+    was = _owner(appid, sure=True)
     if was.get("moving"):
         return True
     known = bool(was.get("real") or was.get("conflict"))
@@ -1041,7 +1071,7 @@ def _not_its_own(appid: int) -> bool:
             return False
     except OSError:  # what's remembered of it couldn't be written: the same one all the same, or one never noted
         try:
-            was, now = _owner(appid, _install_known(appid)), _who(appid)
+            was, now = _owner(appid, sure=True), _who(appid)
         except OSError:
             return True  # nor read: it isn't known
         same = now and (_tenant(now) == _tenant(was) or (now.get("picks") == was.get("picks") and was.get("stat") and _program_stat(now.get("real") or "") == was["stat"]))
@@ -1128,7 +1158,7 @@ def _change_hands_in_turn(appid: int, fresh: bool):
 
 def _hand_over(appid: int, fresh: bool):
     """_change_hands, with its locks taken."""
-    now, note = _who(appid), _owner(appid, _install_known(appid))  # (not known, it isn't nobody's: they'd be put away as such)
+    now, note = _who(appid), _owner(appid, sure=True)  # (not known, it isn't nobody's: they'd be put away as such)
     dirs, shared = _stores()
     copies = BACKUP_DIR / str(appid)
     moving = note.get("moving")
@@ -2771,9 +2801,10 @@ def _write_own(path: Path, text: str):
         raise
 
 
-def _whose_record(appid: int) -> str:
+def _whose_record(appid: int, settled: bool = False) -> str:
     """_standing, to be sure by and with no lock taken (_INSTALLS_LOCK goes before the records' turn): "" for a Steam game, with nothing read, or for a shortcut that's nobody's yet, and nothing says otherwise.
-    Raises NotKnown if it can't be told now: what's noted of it, or the copies that say it when that's lost, can't be read or isn't as it's written."""
+    Raises NotKnown if it can't be told now: what's noted of it, or the copies that say it when that's lost, can't be read or isn't as it's written.
+    settled: nor halfway from one game to another, told by the very same reading."""
     if int(appid) < STEAM_SHORTCUT_MIN:
         return ""
 
@@ -2793,6 +2824,8 @@ def _whose_record(appid: int) -> str:
     who = (read(INSTALLS) or {}).get(str(appid), {})
     if not isinstance(who, dict):
         raise NotKnown(errno.EIO, f"{INSTALLS.name} says nothing understood of {appid}")
+    if settled and who.get("moving"):
+        raise NotKnown(errno.EAGAIN, "its data are changing hands")
     if not who.get("program") and not who.get("conflict"):  # (_owner's, where what can't be read isn't passed over)
         copies = BACKUP_DIR / str(appid)
         try:
@@ -4608,23 +4641,29 @@ def _tune_as_now(d) -> dict:
 TUNE_WAIT = 10  # seconds what's learned waits for its turn with another process: a write takes a few thousandths
 TUNE_AGAIN = 60  # seconds after giving up in which it's waited for only POWER_LOG_WAIT, enough for one that isn't stuck: a close asks up to three times
 _TUNE_GAVE_UP = [None]
+LOOP_LOCK_WAIT = 0.2  # seconds the event loop waits for a thread that has the turn
 
 
 @contextlib.contextmanager
-def _tune_turn():
+def _tune_turn(wait: float | None = None):
     """The turn of whoever changes hands or saves the power log (_power_log_turn), among processes and threads: tune.json is written whole, and an entry goes with its game.
-    Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or if it can't be asked for."""
+    Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or if it can't be asked for.
+    wait: seconds, instead of those, whether it has just been given up on or not. 0: the event loop's, that asks once, and doesn't wait long for this process's threads either (one may be waiting there for another process).
+    It isn't taken twice: who has it finds it busy."""
     now, gave_up = time.monotonic(), _TUNE_GAVE_UP[0]
     again = gave_up is not None and now - gave_up < TUNE_AGAIN
-    until = now + (min(POWER_LOG_WAIT, TUNE_WAIT) if again else TUNE_WAIT)
+    until = now + (wait if wait is not None else min(POWER_LOG_WAIT, TUNE_WAIT) if again else TUNE_WAIT)
     while True:
         with contextlib.ExitStack() as held:
-            held.enter_context(_POWER_LOG_LOCK)
+            if not _POWER_LOG_LOCK.acquire(timeout=LOOP_LOCK_WAIT if wait == 0 else -1):
+                raise filesafe.Failed("busy", "a thread has it")
+            held.callback(_POWER_LOG_LOCK.release)
             try:
                 held.enter_context(_power_log_turn(0))
             except filesafe.Failed:
                 if time.monotonic() >= until:
-                    _TUNE_GAVE_UP[0] = gave_up if again else time.monotonic()
+                    if wait != 0:
+                        _TUNE_GAVE_UP[0] = gave_up if again and wait is None else time.monotonic()
                     raise
             except OSError as e:
                 raise filesafe.Failed("busy", f"its turn can't be asked for: {e}") from e
@@ -6344,14 +6383,78 @@ def _proofs() -> dict:
     return d
 
 
+class _Unfiled(tuple):
+    """A closed session that waits to be filed: (app id, what's noted, whose it was). said: what _file_closed or _file_late said of this very one, None till then"""
+    said: bool | None = None
+
+
+_WAITING_LOCK = threading.Lock()  # one at a time with the closed sessions that wait (Plugin._file_waiting). Taken with no other
+UNFILED = 30  # closed sessions kept in memory at most till they can be filed
+_HISTORY_HELD = threading.local()  # .on: this thread has the history's turn
+
+
+@contextlib.contextmanager
+def _history_turn():
+    """Whoever reads the history and the evidence to write them again, one at a time: threads and other processes of the plugin. It's what's learned's (_tune_turn), that a change of hands has as well: from the read to the write
+    no row of another process is lost, nor does a shortcut's data change hands. Then the locks in _change_hands' order. Again by who has it: it goes on having it.
+    The event loop doesn't wait for another process: OSError (EBUSY) at once. A thread does, TUNE_WAIT, though it has just been given up on: a session isn't worked out again. Nothing's been read nor written then."""
+    if getattr(_HISTORY_HELD, "on", False):
+        yield
+        return
+    try:
+        asyncio.get_running_loop()
+        wait = 0
+    except RuntimeError:
+        wait = TUNE_WAIT
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(_tune_turn(wait))
+        except filesafe.Failed as e:
+            raise OSError(errno.EBUSY, f"another process is writing what's kept: {e}") from e
+        held.enter_context(_INSTALLS_LOCK)
+        held.enter_context(_HISTORY_LOCK)
+        _HISTORY_HELD.on = True
+        try:
+            yield
+        finally:
+            _HISTORY_HELD.on = False
+
+
+def _file_closed(appid: int, rec: dict, owner: str | None) -> bool:
+    """A session that has just been closed, into the history. False: what's kept under its id is another game's by now, or that can't be told, and it isn't left there. owner: whose it was as the close was looked at (_standing);
+    None: nobody looked. Raises OSError if it can't be written, EBUSY if it isn't its turn (_history_turn)."""
+    with _history_turn():
+        if owner is not None:
+            try:
+                same = not _changed_since(appid, owner) and _whose_record(appid, settled=True) == owner  # (the first one takes what it can't read for nothing noted)
+            except OSError as e:  # (whatever can't be read on the way: it isn't known to be its own)
+                decky.logger.error(f"Session {appid}: {e}")
+                same = False
+            if not same:
+                decky.logger.info(f"Session {appid}: it's another game's by now, or that isn't known: it isn't kept")
+                return False
+        _file_session(appid, rec)
+        return True
+
+
+def _file_late(appid: int, rec: dict, owner: str) -> bool:
+    """_file_closed, for one that has waited: it goes by whose what's kept under its id is, whatever the shortcut opens by now. Raises NotKnown if that can't be told, or it's halfway from one game to another."""
+    with _history_turn():
+        if _whose_record(appid, settled=True) != owner:
+            decky.logger.info(f"Session {appid}: it's another game's by now: it isn't kept")
+            return False
+        _file_session(appid, rec)
+        return True
+
+
 def _file_session(appid: int, rec: dict):
     """A session goes into the history and, if it's proof of something, into evidence.json. Each file written whole or not at
-    all; one that can't be read is never written over, and one failing doesn't take the other with it."""
-    with _HISTORY_LOCK:
+    all; one that can't be read is never written over, and one failing doesn't take the other with it. In the history's turn: both are read in it, and the temporary files are this process's own."""
+    with _history_turn():
         d = _to_change(SESSIONS)
         rows = d.get(str(appid))
         d[str(appid)] = [*(rows if isinstance(rows, list) else []), rec][-30:]
-        _write_atomic(SESSIONS, json.dumps(d))
+        _write_own(SESSIONS, json.dumps(d))
         try:
             e = _to_change(EVIDENCE)
             if "_v" in e and not proofs.readable(e):
@@ -6360,7 +6463,7 @@ def _file_session(appid: int, rec: dict):
                 # (a shortcut's data may have been brought back into it meanwhile: that stays)
                 e = {**proofs.rebuild(d), **{k: v for k, v in e.items() if k.isdigit()}}
             proofs.add(e, appid, rec)
-            _write_atomic(EVIDENCE, json.dumps(e))
+            _write_own(EVIDENCE, json.dumps(e))
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
             decky.logger.error(f"Evidence of {appid}: {err}")
 
@@ -8249,7 +8352,11 @@ class Plugin:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 log = _power_log_looked()
                 for a in [a for a in log if a.isdigit()]:
-                    self._surely_theirs(int(a))
+                    try:
+                        self._surely_theirs(int(a))
+                    except CopiesNotRead as f:  # (the others' don't wait for it: not seen yet, it's read again once it's known, before anything's measured for it)
+                        self.__dict__.setdefault("_stood", {}).pop(int(a), None)
+                        self._power_failed(f"of {a} not looked at yet", f)
                 self._power_log = log
         except (filesafe.Failed, OSError, ValueError) as f:  # (whoever watches the games goes on)
             self._power_failed("not read yet", f)
@@ -8259,18 +8366,24 @@ class Plugin:
         self._power_dirty = 0
         try:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
+                unsure = set()
                 for a in [a for a in list(self._power_log) if a.isdigit()]:
-                    self._surely_theirs(int(a))
+                    try:
+                        self._surely_theirs(int(a))
+                    except CopiesNotRead as f:
+                        unsure.add(a)
+                        self._power_failed(f"of {a} not saved yet", f)
                 self._read_unread()  # (what isn't known isn't saved as nothing)
                 log, saved = dict(self._power_log), None
-                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _install_known(int(a)).get("moving")]:
-                    # a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
+                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and (a in unsure or _install_known(int(a)).get("moving"))]:
+                    # whose it is can't be told now, or a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
                     saved = _power_log_looked() if saved is None else saved
                     del log[a]
                     if a in saved:
                         log[a] = saved[a]
                 _write_power_log(log)
-                self._power_said = {}
+                self._power_dirty = int(any(log.get(a) != self._power_log.get(a) for a in unsure))  # (what's measured of it is left for the next time)
+                self._power_said = {k: v for k, v in self.__dict__.get("_power_said", {}).items() if k in {f"of {a} not saved yet" for a in unsure}}
         except (filesafe.Failed, OSError, ValueError) as f:
             self._power_dirty = 1
             self._power_failed("not saved yet", f)
@@ -8679,7 +8792,7 @@ class Plugin:
                     self._settle_install(appid)  # (its turn took a while)
                     _ordered_for(appid)
                 if _unconfirmed(appid):
-                    if _owner(appid).get("real"):
+                    if _owner(appid, sure=True).get("real"):
                         self._settle_once(int(appid), fresh=True)
                     else:  # two accounts, and nothing is anyone's yet: the player says it's one game
                         _install_note(appid, **{k: v for k, v in _who(appid).items() if k != "mixed"})
@@ -10367,13 +10480,67 @@ class Plugin:
             _hold_auto(appid, _rec_goal(rec), whose)  # (first: a session at a number of the player's doesn't make it the automatic one)
         except OSError as e:
             decky.logger.error(f"Automatic FPS of {appid}: {e}")
+        noted = identity.noted(rec, ses.get("id"), ses.get("whole0"), ses.get("whole1"))  # (what's learned and shown goes on with rec)
+        waiting = self.__dict__.setdefault("_unfiled", [])
+        if waiting and "filed_for" in ses:  # (the ones before it go first)
+            ses["waits"] = _Unfiled((appid, noted, ses["filed_for"]))
+            waiting.append(ses["waits"])
+            return rec
         try:
-            _file_session(appid, identity.noted(rec, ses.get("id"), ses.get("whole0"), ses.get("whole1")))  # (what's learned and shown goes on with rec)
+            ses["filed"] = _file_closed(appid, noted, ses.get("filed_for"))
         except OSError as e:
+            if e.errno == errno.EBUSY and "filed_for" in ses:  # (whoever looks at the close files it, off the event loop)
+                ses["waits"] = _Unfiled((appid, noted, ses["filed_for"]))
+                waiting.append(ses["waits"])
+                return rec
             decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
             return rec
-        decky.logger.info(f"Session {appid} recorded: {rec}")
+        if ses["filed"]:
+            decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
+
+    def _file_waiting(self, closing: "tuple | bool | None" = None) -> bool | None:
+        """The closed sessions that another process kept from being filed, in their order. Not on the event loop: it waits, twice TUNE_WAIT at most in all. If they still can't, they go on waiting, in memory, for the next close: the last UNFILED.
+        closing: the one of the close that asks (True: the last one there is now). → what was said of that one as it was its turn, by this or by whoever got to it first; None: it isn't filed, or there's none.
+        One that waited isn't dropped because whose it is can't be told right now: it stays in its place, and so do the ones behind it of the same game and owner, that would go in before it. Other games' don't wait for it.
+        Each is taken out as it's done, whoever asked for it is still there or not."""
+        waiting, held, out, i = self.__dict__.setdefault("_unfiled", []), set(), None, 0
+        if closing is True:
+            closing = waiting[-1] if waiting else None
+        with _WAITING_LOCK:
+            until = time.monotonic() + TUNE_WAIT
+            while i < len(waiting):  # (others are only added, behind)
+                one = waiting[i]
+                appid, rec, owner = one
+                if (appid, owner) in held:
+                    i += 1
+                    continue
+                done = None
+                try:
+                    if time.monotonic() > until:
+                        raise OSError(errno.EBUSY, "it's been waited for long enough")
+                    done = (_file_closed if one is closing else _file_late)(appid, rec, owner)
+                    if done:
+                        decky.logger.info(f"Session {appid} recorded, once another process let it")
+                except NotKnown as e:
+                    decky.logger.error(f"Session {appid} goes on waiting to be saved, whose it is can't be told: {e}")
+                    held.add((appid, owner))
+                    i += 1
+                    continue
+                except Exception as e:  # noqa: BLE001  (whatever's wrong with one, the ones behind it aren't kept waiting for it)
+                    if isinstance(e, OSError) and e.errno == errno.EBUSY:
+                        decky.logger.error(f"{len(waiting)} sessions wait to be saved, the last one of {waiting[-1][0]}: {e}")
+                        break
+                    decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {type(e).__name__}: {e}")
+                if isinstance(one, _Unfiled):
+                    one.said = done
+                if one is closing:
+                    out = done
+                del waiting[i]
+            if len(waiting) > UNFILED:
+                decky.logger.error(f"{len(waiting) - UNFILED} sessions, the oldest of the ones that waited, aren't saved")
+                del waiting[:-UNFILED]
+        return closing.said if isinstance(closing, _Unfiled) else out
 
     # ----- Updates (advisor/updater.py): GitHub releases, installed with Decky's own installer from the panel
     def _upd_state(self) -> dict:
@@ -10885,8 +11052,11 @@ class Plugin:
         if ses and ses.get("m0") and time.monotonic() - ses["m0"] >= SHORT_S:
             # (only what led to the same folder as it was opened and as it's closed: a link turned meanwhile says nothing of where it was played, nor
             # does a game that was already open when the plugin loaded)
-            now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
-            await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
+            try:
+                now = {} if ses.get("late") else await asyncio.to_thread(_root_leads, appid)
+                await asyncio.to_thread(_search_scope, appid, True, {k: x[0] for k, x in now.items() if (ses.get("roots") or {}).get(k) == x})
+            except Exception as e:  # noqa: BLE001  (a disk that can't be read now: the session is filed all the same)
+                decky.logger.error(f"Where {appid} was played: {e}")
         if getattr(self, "_power_dirty", 0):
             self._save_power_log()
         try:
@@ -10920,9 +11090,17 @@ class Plugin:
         if await gone():
             return await self._session_lost(appid, who)
         try:
+            if ses is not None:
+                ses["filed_for"] = owner
             rec = self._close_session(appid)
+            if self.__dict__.get("_unfiled") or "waits" in (ses or {}):  # (another close may have got to it already)
+                filed = await asyncio.to_thread(self._file_waiting, (ses or {}).get("waits"))
+                if ses is not None and "waits" in ses:  # (what's said of this one, and not of another's; one too short to be kept isn't among them)
+                    ses["filed"] = filed
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
+        if ses is not None and ses.get("filed") is False:  # (another process has given its data to another game, or it can't be told)
+            return await self._session_lost(appid, who)
         try:
             # the trial's session ends (recorded or too short), then its temporary limit's recovery
             if self._tr().session(appid) is not None:
@@ -11081,6 +11259,8 @@ class Plugin:
                 for task in list(getattr(self, "_following", {}).values()):
                     task.cancel()
                 self._sessions = {}
+                if self.__dict__.get("_unfiled"):  # (it has no more closes to file them at)
+                    await asyncio.to_thread(self._file_waiting)
                 decky.logger.warning(f"A newer SweetSpot backend runs next to this one (pid {newer[0]}): this one is idle")
                 return
 
