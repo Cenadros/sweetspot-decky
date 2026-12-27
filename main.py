@@ -10541,8 +10541,8 @@ class Plugin:
             _save_seen(appid, seen)
 
     async def _check_graphics(self, appid: int, gone=None) -> bool:
-        """At every close: does the file still hold what SweetSpot wrote? Emits the result. False if nothing was
-        applied, or it was applied during this session (the game hasn't used it yet)."""
+        """At every close: does the file still hold what SweetSpot wrote? Emits the result. True: it was noted, and told if the
+        shortcut is still that game. False if nothing was applied, or it was applied during this session (the game hasn't used it yet)."""
         if not self._still_theirs(appid):
             return False
         whose, rec = _whose_record(appid), _get_applied(appid)
