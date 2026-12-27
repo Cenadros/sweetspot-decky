@@ -163,9 +163,9 @@ def one_is_the_players_after_it_was_learned():
     eq([wrote(a), said(a)["watts"]], [("0", "3"), 17])
     a = pair()
     put(a, gfx={S: "3", R: "3"}, build="1", raised=[S], mirrors={S: [R]}, spent="gfx")
-    own(a, R, "3")
+    own(a, R, "1")
     go(a, "optimize", SHORT, SHORT, "optimize")
-    eq([said(a)["gfx"][S], entries(a)[HERE].get("no_raise"), wrote(a), said(a)["watts"]], ["2", [S], ("2", "3"), None])
+    eq([said(a)["gfx"][S], entries(a)[HERE].get("no_raise"), wrote(a), said(a)["watts"]], ["2", [S], ("2", "1"), None])
 
 
 @test
