@@ -711,6 +711,16 @@ def recorded(journal: Path, after: dict, before: dict | None = None):
     _write_journal(journal, {**j, "meta_after": _b64(after), **({} if before is None else {"meta": _b64(before)})})
 
 
+def unrecorded(journal: Path):
+    """None of what recorded() noted was written."""
+    def forget():
+        j = json.loads(journal.read_text())
+        if "meta_after" in j:
+            _write_journal(journal, {k: v for k, v in j.items() if k != "meta_after"})
+    with contextlib.suppress(OSError, ValueError):  # (then recovery compares them one by one)
+        forget()
+
+
 _ABSENT = object()
 
 

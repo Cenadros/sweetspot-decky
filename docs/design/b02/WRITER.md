@@ -176,6 +176,7 @@ once it sees the new one, up to a minute later (`_yield_to_newer`), and only its
   the other's reading and its writing was lost: a target, a limit, what was queued, or a second game's record with the first one's.
   - **It's read, changed and written in one go** (`_change_last`), by what's there as the turn comes: a note that's added to others (limits, watts, suspicions) goes by those, and what nobody here knows stays. Whatever takes long or another lock is worked out before.
   - **Whoever has it doesn't wait for anything.** A thread waits up to `LAST_WAIT` with nothing held, so that this process's event loop never waits for it; the event loop, and whoever has other locks, up to `LAST_WAIT_LOOP` (provisional figures). If it doesn't come, nothing's written and it raises, as with no room.
+    An Optimize that was queued takes it for `busy` and stays queued, and what's already done isn't said to have failed for a last note.
   - **An operation's records** are worked out in the turn, noted in the journal without it (a slow disk would keep the others waiting) and written in it if they're still what they were worked out from; if not, again, and after `RECORD_TRIES` all with the turn held. If it's undone, they go back to
     what they were then, not as the operation began, in their turn too (`filesafe.recover`'s `records`).
   - **A change of hands has it all along**, and whoever waited for it looks again at whose the record is: what was for the first game isn't written on the second one's.

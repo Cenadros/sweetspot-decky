@@ -243,6 +243,7 @@ def chosen_before_its_undone():
             at.close(), on.close()
         now = last(a)
         eq([f.read_text() == T.INI, now.get("preset"), now["gfx_pending"], now["fps_target"], m._get_applied(a), {k: now[k] for k in ALIEN}], [True, None, GOAL, 45, None, ALIEN], (when, code))
+        eq(code, "write_failed", when)
 
 
 @test
@@ -487,6 +488,127 @@ def the_event_loop_isnt_held_up():
 
 
 @test
+def what_waits_isnt_lost_for_that():
+    """The records are another process's as what's queued is to be written, or as it's to be recorded: nothing failed, so it goes on queued, nobody's told and nothing's left halfway. And it's written once they're free"""
+    keep = m.LAST_WAIT, m.LAST_WAIT_LOOP, FS.commit, FS.recorded
+    for when in ("before", "written", "journaled"):
+        a, f = queued()
+        record(a)
+        held = []
+
+        def hold(do, *x, **k):
+            out = do(*x, **k)
+            held.append(Holds().__enter__())
+            return out
+
+        def work(says):
+            tells(says)
+            m.LAST_WAIT = m.LAST_WAIT_LOOP = 0.1
+            if when != "before":  # noqa: B023
+                name = {"written": "commit", "journaled": "recorded"}[when]  # noqa: B023
+                real = getattr(FS, name)
+                setattr(FS, name, lambda *x, **k: hold(real, *x, **k) if not held else real(*x, **k))  # noqa: B023
+            T.writes(a)  # noqa: B023
+            for x in held:  # noqa: B023
+                x.__exit__()
+        if when == "before":
+            with Holds():
+                out = Backend(work).end()
+        else:
+            out = Backend(work).end()
+        eq([{x[1] for x in out if x[0] == "did"}, [x for x in out if x[0] == "told"]], [{"busy"}, []], (when, out))
+        now = T.story(a, f)
+        eq([now["written"], now["recorded"], now["pending"], now["copies"], now["journal"], now["attention"], {k: last(a)[k] for k in ALIEN}], [False, False, GOAL, [], [], {}, ALIEN], when)
+        T.writes(a)
+        eq(T.story(a, f), T.WHOLE, when)
+    eq((m.LAST_WAIT, m.LAST_WAIT_LOOP, FS.commit, FS.recorded), keep)
+
+
+@test
+def what_is_done_stays_done():
+    """A Restore, or an Optimize that was queued, is over but for a last note, and the records are another's: it's said to be done all the same"""
+    a, f = optimized()
+    keep, wait, op = m._obs_stale, m.LAST_WAIT_LOOP, m._op_set
+    m.LAST_WAIT_LOOP = 0.1
+
+    def stale(*x):
+        with Holds():
+            return keep(*x)
+    m._obs_stale = stale
+    try:
+        eq([run(m.Plugin().restore_last(a))["ok"], f.read_text() == T.INI], [True, True])
+    finally:
+        m._obs_stale = keep
+    a, f = queued()
+    record(a, panel={"goal": GOAL, "todo": 0})
+    held, told = [], []
+
+    def done(appid, part, *x):
+        op(appid, part, *x)
+        if part == "graphics" and not x[0]:
+            held.append(Holds().__enter__())
+
+    class P(m.Plugin):
+        async def _notice(self, appid, d):
+            told.append(d["kind"])
+    m._op_set = done
+    try:
+        run(P()._write_queued(a, GOAL))
+    finally:
+        m._op_set, m.LAST_WAIT_LOOP = op, wait
+        for x in held:
+            x.__exit__()
+    eq([len(held), told, last(a)["preset"], last(a)["gfx_pending"]], [1, ["gfx_applied"], GOAL, None])
+
+
+@test
+def a_limit_and_what_its_for():
+    """Both or neither: with the records another's, an FPS limit leaves no note of one that isn't there"""
+    a = record(queued()[0], goal_key=GOAL, fps_target=40)
+    real, n = m._change_last, []
+
+    def busy(appid, fn, *x):
+        n.append(1)
+        if len(n) == stop:
+            raise OSError(errno.EBUSY, "made up")
+        return real(appid, fn, *x)
+    kept = m._panel_active, m.Plugin._power_backend
+    try:
+        for stop in range(1, 5):
+            record(a, limits_for={}, fps_cap=None, steam_pending={})
+            n.clear()
+            m._change_last = busy
+            try:
+                run(limits().set_fps_cap(a, 40))
+            except OSError:
+                pass
+            finally:
+                m._change_last = real
+            eq(bool(last(a)["limits_for"].get("fps")), bool(last(a)["fps_cap"]), stop)
+    finally:
+        m._panel_active, m.Plugin._power_backend = kept
+
+
+@test
+def another_priority_chosen_meanwhile():
+    """The one that's left keeps the automatic target it was used at: the one there is as it's changed, not the one there was"""
+    a = record(queued()[0], goal_key="bateria", preset="bateria")
+    held, real = [], m._hold_auto
+
+    def holds(appid, goal):
+        real(appid, goal)
+        held.append(goal)
+        if len(held) == 1:
+            Backend(lambda says: m._set_last(a, goal_key="calidad", preset="calidad")).end()
+    m._hold_auto = holds
+    try:
+        m._choose_goal(a, "equilibrado")
+    finally:
+        m._hold_auto = real
+    eq([held, last(a)["goal_key"], sorted(last(a)["auto_fps"])], [["bateria", "calidad"], "equilibrado", ["bateria", "calidad"]])
+
+
+@test
 def changing_hands_doesnt_wait_either():
     """Its data can't change hands now: nothing's touched, and the next look does it"""
     a, opens, _ = shortcut()
@@ -544,7 +666,7 @@ def no_lock_out_of_turn():
             for name, x in (("set_game_goal", ["bateria"]), ("set_fps_target", [40]), ("set_fps_cap", [40]), ("set_native_tdp", [12]), ("queue_graphics", [GOAL]), ("queue_graphics", [None]), ("set_game_goal", [GOAL]),
                             ("apply_graphics", [GOAL]), ("restore_last", [])):
                 r = await p.order(a, whose, name, x)
-                assert r["done"], (name, r)
+                assert r["done"] and (name not in ("apply_graphics", "restore_last") or r["out"]["ok"]), (name, r)
             await p.steam_written(a, {"fps": 40, "req": (last(a).get("steam_req"))})
             await p.steam_written(a, {"player": True, "own": True, "watts": 9, "fps": 30})
             await p.steam_written(a, {"player": True, "profile": True, "off": True, "own": False})
@@ -560,7 +682,14 @@ def no_lock_out_of_turn():
         for n in names:
             setattr(m, n, real[n])
         m._panel_active, m.Plugin._power_backend = kept
-    eq(bad, [])
+        for n in names:
+            setattr(m, n, Looked(n))
+        found, bad = bad, []
+        with m._last_turn(), m._INSTALLS_LOCK:
+            pass
+        for n in names:
+            setattr(m, n, real[n])
+    eq([found, [x[0] for x in bad]], [[], ["_INSTALLS_LOCK"]], "none; and one that is would be seen")
 
 
 @test
@@ -572,7 +701,8 @@ def nobody_writes_it_any_other_way():
 
     def look(node, name=""):
         for x in ast.iter_child_nodes(node):
-            if isinstance(x, ast.Call) and ast.unparse(x.func) in ("_write_atomic", "_write_own", "os.replace") and "_last_file" in ast.unparse(x):
+            if isinstance(x, ast.Call) and "_last_file" in ast.unparse(x) and (
+                    ast.unparse(x.func) in ("_write_atomic", "_write_own", "os.replace") or ast.unparse(x.func).split(".")[-1] in ("write_text", "write_bytes", "unlink", "rename", "replace", "open")):
                 where.add((name, ast.unparse(x.func)))
             look(x, x.name if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) else name)
     look(tree)
