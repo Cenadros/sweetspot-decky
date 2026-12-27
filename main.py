@@ -4566,25 +4566,29 @@ def _tune_as_now(d) -> dict:
 TUNE_WAIT = 10  # seconds what's learned waits for its turn with another process: a write takes a few thousandths
 TUNE_AGAIN = 60  # seconds after giving up in which it's waited for only POWER_LOG_WAIT, enough for one that isn't stuck: a close asks up to three times
 _TUNE_GAVE_UP = [None]
+LOOP_LOCK_WAIT = 0.2  # seconds the event loop waits for a thread that has the turn
 
 
 @contextlib.contextmanager
 def _tune_turn(wait: float | None = None):
     """The turn of whoever changes hands or saves the power log (_power_log_turn), among processes and threads: tune.json is written whole, and an entry goes with its game.
     Before any other lock, as they take it, and not on the event loop, for it may wait: with nothing held, so that nobody waits for who's waiting. Raises filesafe.Failed after TUNE_WAIT, or if it can't be asked for.
-    wait: seconds, instead of those, that say nothing of whether it's stuck. The event loop may ask for it with 0."""
+    wait: seconds, instead of those, whether it has just been given up on or not. 0: the event loop's, that asks once, and doesn't wait long for this process's threads either (one may be waiting there for another process).
+    It isn't taken twice: who has it finds it busy."""
     now, gave_up = time.monotonic(), _TUNE_GAVE_UP[0]
     again = gave_up is not None and now - gave_up < TUNE_AGAIN
     until = now + (wait if wait is not None else min(POWER_LOG_WAIT, TUNE_WAIT) if again else TUNE_WAIT)
     while True:
         with contextlib.ExitStack() as held:
-            held.enter_context(_POWER_LOG_LOCK)
+            if not _POWER_LOG_LOCK.acquire(timeout=LOOP_LOCK_WAIT if wait == 0 else -1):
+                raise filesafe.Failed("busy", "a thread has it")
+            held.callback(_POWER_LOG_LOCK.release)
             try:
                 held.enter_context(_power_log_turn(0))
             except filesafe.Failed:
                 if time.monotonic() >= until:
-                    if wait is None:
-                        _TUNE_GAVE_UP[0] = gave_up if again else time.monotonic()
+                    if wait != 0:
+                        _TUNE_GAVE_UP[0] = gave_up if again and wait is None else time.monotonic()
                     raise
             except OSError as e:
                 raise filesafe.Failed("busy", f"its turn can't be asked for: {e}") from e
@@ -6304,6 +6308,7 @@ def _proofs() -> dict:
     return d
 
 
+UNFILED = 30  # closed sessions kept in memory at most till they can be filed
 _HISTORY_HELD = threading.local()  # .on: this thread has the history's turn
 
 
@@ -6311,7 +6316,7 @@ _HISTORY_HELD = threading.local()  # .on: this thread has the history's turn
 def _history_turn():
     """Whoever reads the history and the evidence to write them again, one at a time: threads and other processes of the plugin. It's what's learned's (_tune_turn), that a change of hands has as well: from the read to the write
     no row of another process is lost, nor does a shortcut's data change hands. Then the locks in _change_hands' order. Again by who has it: it goes on having it.
-    The event loop doesn't wait for another process: OSError (EBUSY) at once, and a thread does (_file_closed). There, after TUNE_WAIT, or POWER_LOG_WAIT if it has just given up on it. Nothing's been read nor written then."""
+    The event loop doesn't wait for another process: OSError (EBUSY) at once. A thread does, TUNE_WAIT, though it has just been given up on: a session isn't worked out again. Nothing's been read nor written then."""
     if getattr(_HISTORY_HELD, "on", False):
         yield
         return
@@ -6319,7 +6324,7 @@ def _history_turn():
         asyncio.get_running_loop()
         wait = 0
     except RuntimeError:
-        wait = None
+        wait = TUNE_WAIT
     with contextlib.ExitStack() as held:
         try:
             held.enter_context(_tune_turn(wait))
@@ -10306,17 +10311,41 @@ class Plugin:
         except OSError as e:
             decky.logger.error(f"Automatic FPS of {appid}: {e}")
         noted = identity.noted(rec, ses.get("id"), ses.get("whole0"), ses.get("whole1"))  # (what's learned and shown goes on with rec)
+        waiting = self.__dict__.setdefault("_unfiled", [])
+        if waiting and "filed_for" in ses:  # (the ones before it go first)
+            waiting.append((appid, noted, ses["filed_for"]))
+            return rec
         try:
-            kept = _file_closed(appid, noted, ses.get("filed_for"))
+            ses["filed"] = _file_closed(appid, noted, ses.get("filed_for"))
         except OSError as e:
             if e.errno == errno.EBUSY and "filed_for" in ses:  # (whoever looks at the close files it, off the event loop)
-                self.__dict__.setdefault("_unfiled", {})[appid] = noted, ses["filed_for"]
+                waiting.append((appid, noted, ses["filed_for"]))
                 return rec
             decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
             return rec
-        if kept:
+        if ses["filed"]:
             decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
+
+    async def _file_waiting(self) -> bool | None:
+        """The closed sessions that another process kept from being filed, in their order and off the event loop. If it still does, they go on waiting, in memory, for the next close: the last UNFILED. → what _file_closed says of the last one; None: it isn't filed"""
+        waiting, out = self.__dict__.setdefault("_unfiled", []), None
+        while waiting:
+            appid, rec, owner = waiting[0]
+            try:
+                out = await asyncio.to_thread(_file_closed, appid, rec, owner)
+            except OSError as e:
+                out = None
+                if e.errno == errno.EBUSY:
+                    del waiting[:-UNFILED]
+                    decky.logger.error(f"{len(waiting)} sessions wait to be saved, the last one of {waiting[-1][0]}: {e}")
+                    return None
+                decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
+            else:
+                if out:
+                    decky.logger.info(f"Session {appid} recorded, once another process let it")
+            waiting.pop(0)
+        return out
 
     # ----- Updates (advisor/updater.py): GitHub releases, installed with Decky's own installer from the panel
     def _upd_state(self) -> dict:
@@ -10854,12 +10883,14 @@ class Plugin:
             if ses is not None:
                 ses["filed_for"] = owner
             rec = self._close_session(appid)
-            if (late := self.__dict__.setdefault("_unfiled", {}).pop(appid, None)) is not None and await asyncio.to_thread(_file_closed, appid, *late):
-                decky.logger.info(f"Session {appid} recorded, once another process let it: {rec}")
-        except OSError as e:
-            decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
+            if self.__dict__.get("_unfiled"):
+                filed = await self._file_waiting()
+                if rec is not None and "filed" not in ses:  # (this one was the last of them; one too short to be kept wasn't among them)
+                    ses["filed"] = filed
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")
+        if ses is not None and ses.get("filed") is False:  # (another process has given its data to another game, or it can't be told)
+            return await self._session_lost(appid, who)
         try:
             # the trial's session ends (recorded or too short), then its temporary limit's recovery
             if self._tr().session(appid) is not None:

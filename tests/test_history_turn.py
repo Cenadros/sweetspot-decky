@@ -346,24 +346,73 @@ def closed_as_the_other_has_the_turn():
 
 @test
 def one_that_never_lets_go():
-    """It isn't waited for ever: the session isn't kept and it's said in the log, what there was is as it was, the close ends and the loop has gone on. The next one's kept"""
-    a, g, wait = game(), game(), m.TUNE_WAIT
-    go(a, STEADY)
+    """It isn't waited for ever: it's said in the log, what there was is as it was, the close ends and the loop has gone on. The session waits in memory, and goes in, first, with the next close; that one waits its whole time too, though the other
+    was given up on a moment ago. What another game's become of by then isn't given the first one's"""
+    a, g, t, wait = game(), game(), two_games(), m.TUNE_WAIT
+    p = B.plugin()
+    go(a, STEADY, p=p)
     had = [f.read_bytes() for f in FILES]
     one = Filing(files(g, "g1"))
     m._TUNE_GAVE_UP[0], m.TUNE_WAIT = None, 1.5
     try:
-        start = time.monotonic()
-        held, lines = closing(lambda: go(a, STEADY), lambda *x: None)
-        took = time.monotonic() - start
-        eq([[f.read_bytes() for f in FILES] == had, sum("couldn't be saved" in x for x in lines)], [True, 1])
-        assert held < 0.5 and 1.5 <= took < 6, (held, took)
+        for n, x in enumerate((a, t.a, a)):
+            start = time.monotonic()
+            held, lines = closing(lambda: go(x, STEADY, p=p), lambda *x: None)  # noqa: B023
+            took = time.monotonic() - start
+            eq([[f.read_bytes() for f in FILES] == had, len(p._unfiled), sum("wait to be saved" in x for x in lines)], [True, n + 1, 1])
+            assert held < 0.5 and 1.5 <= took < 6, (held, took)
     finally:
         m.TUNE_WAIT = wait
         one.ends()
-    m._TUNE_GAVE_UP[0] = None
+    t.to("B")
+    was = [r["id"]["sid"] for _, r, _ in p._unfiled]
+    lost, real = [], m.Plugin._session_lost
+
+    async def loses(p, *x):
+        lost.append(x[0])
+        return await real(p, *x)
+    m.Plugin._session_lost = loses
+    try:
+        p._unfiled, rest = p._unfiled[:2], p._unfiled[2:]
+        go(g, STEADY, p=p, minutes=1)  # (too short to be kept: what's said of the shortcut's, the last one that waits, isn't said of it)
+        eq([p._unfiled, lost, sids(g)], [[], [], ["g1"]])
+        p._unfiled = rest
+        go(g, STEADY, p=p)
+    finally:
+        m.Plugin._session_lost = real
+    eq([p._unfiled, sids(a)[1:], sids(t.a), sids(g)[0], len(sids(g))], [[], [was[0], was[2]], ["second"], "g1", 2])
+    t.to("A")
+    eq(sids(t.a), ["first"], "it wasn't its game's any more as it was filed")
+
+
+@test
+def a_thread_of_its_own_has_the_turn():
+    """One that waits for the other process with what's measured: the loop doesn't wait for that one either, and the session's filed"""
+    a, there, go_on = game(), threading.Event(), threading.Event()
     go(a, STEADY)
-    eq([len(B.rows(a)), sids(g)], [2, ["g1"]])
+
+    def has():
+        with m._POWER_LOG_LOCK:
+            there.set(), go_on.wait(20)
+    x = []
+
+    def filing(appid, rec, owner, real=m._file_closed):
+        if not x:
+            x.append(threading.Thread(target=has))
+            x[0].start(), there.wait(20)
+        try:
+            return real(appid, rec, owner)
+        except OSError:
+            go_on.set()
+            raise
+    real, m._file_closed = m._file_closed, filing
+    try:
+        held, _ = closing(lambda: go(a, STEADY), lambda *x: None)
+    finally:
+        m._file_closed = real
+        go_on.set(), x[0].join(20)
+    eq(len(B.rows(a)), 2)
+    assert held < 0.8, held
 
 
 @test
@@ -387,19 +436,25 @@ def closed_as_the_shortcut_changes_hands():
             t.opens("B")
             one.append(Backend(hands))
             at.wait()
-            threading.Timer(0.3, on.open).start()
         try:
             seen.append(real(appid, rec, owner))
         except OSError as e:
             seen.append(e.errno)
+            on.open()  # (only now does the other one go on)
             raise
         return seen[-1]
-    m._file_closed = filing
+    m._file_closed, lost, was = filing, [], m.Plugin._session_lost
+
+    async def loses(p, *x):
+        lost.append(x[0])
+        return await was(p, *x)
+    m.Plugin._session_lost = loses
     try:
         go(t.a, SPARE)
     finally:
-        m._file_closed = real
+        m._file_closed, m.Plugin._session_lost = real, was
     one[0].end()
+    eq(lost, [t.a], "the rest of the close isn't done for it")
     eq([seen, m._standing(t.a) != whose], [[m.errno.EBUSY, False], True], "not its turn, and then another's")
     each_its_own(t, ["first"], ["second"])
 
