@@ -3877,8 +3877,10 @@ def _migrate_applied():
         except ValueError:
             continue
         try:  # one game's broken files must not block the migration of the rest
+            if not (_get_last(appid) or {}).get("preset") or _applied_file(appid).exists():
+                continue  # nothing to rebuild, whosever it is
             whose = _whose_record(appid)
-            preset = (_get_last(appid) or {}).get("preset")
+            preset = (_get_last(appid) or {}).get("preset")  # (that one's)
             if not preset or _applied_file(appid).exists():
                 continue
             files = (((_load_profile(appid) or {}).get("presets") or {}).get(preset) or {}).get("files") or []
@@ -3903,9 +3905,9 @@ def _migrate_applied():
 
 
 def _for_now(e: Exception) -> bool:
-    """It may well be otherwise in a while: another process has the records, or whose they are couldn't be read. Not that it isn't as it's written, nor that what's there isn't a file."""
+    """It may well be otherwise in a while: another process has the records, or whose they are couldn't be read. Not that it isn't as it's written, nor that what's there isn't a file, or isn't to be read by the plugin."""
     if isinstance(e, NotKnown):
-        return isinstance(e.__cause__, OSError) and e.errno not in (errno.EISDIR, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG)
+        return isinstance(e.__cause__, OSError) and e.errno not in (errno.EACCES, errno.EPERM, errno.EISDIR, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG)
     return isinstance(e, OSError) and e.errno == errno.EBUSY
 
 

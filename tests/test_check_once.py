@@ -1,6 +1,7 @@
 """The look at a game's graphics as it's closed (Plugin._check_graphics), by two processes at once, or as it's restored or applied again: one application is counted once, and nothing older is written over what there is.
 Real processes over made-up files, stopped at a given step (test_two_backends.py's bench): nothing goes by how long anything takes.
 Plain script:  python3 tests/test_check_once.py"""
+import errno
 import json
 import sys
 import time
@@ -441,6 +442,37 @@ def not_as_its_written_isnt_waited_for():
             if f.is_dir():
                 f.rmdir()
             f.write_bytes(whole)
+
+
+@test
+def nothing_to_rebuild_waits_for_nobody():
+    """Whose a shortcut is can't be read as the plugin starts, but it has its record, or nothing applied: the data are up to date. And with one to rebuild, that the plugin isn't allowed to read it won't change by itself: they are too"""
+    for f in m.APPLIED_DIR.glob("*.last.json"):  # (what the tests before left to be rebuilt)
+        if not (m.APPLIED_DIR / f.name.replace(".last.", ".")).exists():
+            f.unlink()
+    optimize(T.shortcut()[0])
+    m._set_last(T.shortcut()[0], gfx_pending=None)
+    VERSION.unlink(missing_ok=True)
+    back = cant(m.INSTALLS)
+    try:
+        eq(starts({}), 1)
+    finally:
+        back()
+    c, files = from_before("shortcut")
+    for code, version in ((errno.EACCES, 1), (errno.EPERM, 1), (errno.EIO, None)):
+        VERSION.unlink(missing_ok=True)
+        real = Path.read_text
+
+        def text(self, *x, **k):
+            if self == m.INSTALLS:
+                raise OSError(code, "made up")  # noqa: B023
+            return real(self, *x, **k)  # noqa: B023
+        Path.read_text = text
+        try:
+            eq([starts({c: files}), m._applied_file(c).exists()], [version, False], code)
+        finally:
+            Path.read_text = real
+    eq([starts({c: files}), applied(c)["migrated"]], [1, True])
 
 
 @test
