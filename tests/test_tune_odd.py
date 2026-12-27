@@ -607,13 +607,34 @@ def seen_in_place_over_an_odd_one_and_then():
         older(o.a, odd)
         whole, had, real = m.TUNE_FILE.read_bytes(), copies(), m._to_change
 
-        def fails(*y):
-            raise OSError(5, "made up")
+        def fails(path, *y):  # (what's learned, and not the game's own record)
+            if path == m.TUNE_FILE:
+                raise OSError(5, "made up")
+            return real(path, *y)
         try:
             eq(o.says("panel", lambda: setattr(m, "_to_change", fails)), True, odd)
         finally:
             m._to_change = real
         eq([m.TUNE_FILE.read_bytes(), copies(), panel_of(o.a)["state"]], [whole, had, "improve" if odd else "optimized"], odd)
+        # the game's own record can't be read: it isn't said to be kept, and both are as they were
+        o = T.Offered()
+        older(o.a, odd)
+        whole, had, its = m.TUNE_FILE.read_bytes(), copies(), m._last_file(o.a).read_bytes()
+
+        def fails_too(path, *y):
+            if path == m._last_file(o.a):  # noqa: B023
+                raise OSError(5, "made up")
+            return real(path, *y)
+        try:
+            o.says("panel", lambda: setattr(m, "_to_change", fails_too))  # noqa: B023
+            raise AssertionError("it was hushed")
+        except OSError as e:
+            eq(e.errno, 5)
+        finally:
+            m._to_change = real
+        eq([m._last_file(o.a).read_bytes(), panel_of(o.a)], [its, {}], odd)
+        if odd:
+            eq([m.TUNE_FILE.read_bytes(), copies()], [whole, had])
 
 
 @test

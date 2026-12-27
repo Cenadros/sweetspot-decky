@@ -702,13 +702,23 @@ def _unb64(v):
     return None if v is None else base64.b64decode(v.encode(), validate=True)
 
 
-def recorded(journal: Path, after: dict):
+def recorded(journal: Path, after: dict, before: dict | None = None):
     """The operation's records as it is about to write them ({path: bytes or None}), kept in its journal before any
     of them is written: recovery then undoes only what still holds them, never what was written to the records since
     (a goal, an FPS limit, a cancelled queue). A journal without them: the operation wrote no record, and recovery
-    leaves the records alone."""
+    leaves the records alone. before: as they are right then, instead of as they were when it began: what others wrote to them in between isn't undone."""
     j = json.loads(journal.read_text())
-    _write_journal(journal, {**j, "meta_after": _b64(after)})
+    _write_journal(journal, {**j, "meta_after": _b64(after), **({} if before is None else {"meta": _b64(before)})})
+
+
+def unrecorded(journal: Path):
+    """None of what recorded() noted was written."""
+    def forget():
+        j = json.loads(journal.read_text())
+        if "meta_after" in j:
+            _write_journal(journal, {k: v for k, v in j.items() if k != "meta_after"})
+    with contextlib.suppress(OSError, ValueError):  # (then recovery compares them one by one)
+        forget()
 
 
 _ABSENT = object()
@@ -821,7 +831,7 @@ def set_aside(journal: Path, why: str = "failed") -> Path:
 WAIT_DAYS = 30  # a journal waiting for a folder that's gone (a card not mounted): set aside after this long
 
 
-def recover(journal: Path) -> dict | None:
+def recover(journal: Path, records=None) -> dict | None:
     """An operation that didn't end: the files still holding what it wrote go back to the copy taken before it, and
     its temporary files go. Never raises. → None (nothing pending) or {"copy", "own_copy", "rolled_back", "clean",
     "waiting", "state", "result"}:
@@ -836,7 +846,8 @@ def recover(journal: Path) -> dict | None:
     them (meta_after; without it the operation wrote none, and they're left alone) is undone, anything written
     since is kept (like a file the player changed: not clean). An undo cut short is finished by the next recover():
     the journal stays until everything is back, and running it again changes nothing. A record that can't be put
-    back is a failure: never reported as rolled back."""
+    back is a failure: never reported as rolled back.
+    records(): the turn of whoever changes the records, a context manager, held only while they go back. One that doesn't come (OSError) is one of those failures."""
     if not journal.exists():
         return None
     try:
@@ -862,7 +873,11 @@ def recover(journal: Path) -> dict | None:
     # the records go back once the files are back (or the player's): never while a file still holds what was
     # written and can't be put back, so files and records keep telling the same story
     if j.get("state") == "replacing" and meta_after is not None and not (r["failed"] or r["missing"]):
-        bad_meta, kept = _put_meta(meta, meta_after)
+        try:
+            with records() if records else contextlib.nullcontext():
+                bad_meta, kept = _put_meta(meta, meta_after)
+        except OSError:
+            bad_meta, kept = list(meta), []
         r["failed"] = r["failed"] + [f"record {p}" for p in bad_meta]
         r["changed"] = r["changed"] + [f"record {p}" for p in kept]
     waiting = bool(r["missing"]) and not r["failed"]
@@ -881,7 +896,7 @@ def recover(journal: Path) -> dict | None:
             "aside": str(aside) if aside else None}
 
 
-def recover_waiting(folder: Path) -> list:
+def recover_waiting(folder: Path, records=None) -> list:
     """Journals waiting for a folder to come back: tried again; set aside for good after WAIT_DAYS."""
     import time
     out = []
@@ -894,7 +909,7 @@ def recover_waiting(folder: Path) -> list:
             IO.replace(w, pending)
         except OSError:
             continue
-        r = recover(pending)
+        r = recover(pending, records)
         if r and r["waiting"] and old and r["aside"]:
             set_aside(Path(r["aside"]))  # waited long enough: the copy stays for Restore
         out.append(r)

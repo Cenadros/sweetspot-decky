@@ -43,6 +43,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - A game's panel opens even if something damaged was left in what SweetSpot had learned of it: that isn't used, and the rest is.
 - What SweetSpot learns from a game session only counts for the recommendation you were playing with when it started. If that changes meanwhile, or it can't be known after SweetSpot restarts with the game open, that session is
   recorded but doesn't change what's recommended.
+- If two SweetSpot processes are left running at once, a game's changes are no longer lost when both save at the same time (FPS target, limits or an Optimize that waits), nor do they end up in another game. Both have to be of this version.
 - Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
   isn't available and what unlocks it. A game is no longer called "Optimized" just because nothing was left to do:
   until its performance is checked it says "Applied · not checked", and a new game says "Not optimized yet".
@@ -193,6 +194,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - El panel de un juego se abre aunque haya algo dañado en lo que SweetSpot había aprendido de él: eso no se usa, y lo demás sí.
 - Lo que SweetSpot aprende de una partida solo cuenta para la recomendación que tenías al empezarla. Si cambia mientras juegas, o no se puede saber porque SweetSpot se reinició con el juego abierto, esa partida se
   guarda, pero no cambia lo recomendado.
+- Si quedan dos procesos de SweetSpot en marcha a la vez, ya no se pierden cambios de un juego cuando los dos guardan al mismo tiempo (objetivo de FPS, límites o un Optimizar en espera), ni acaban en otro juego. Los dos tienen que ser de esta versión.
 - Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),
   por qué algo no está disponible y qué lo desbloquea. Un juego ya no sale «Optimizado» solo porque no quede nada
   pendiente: hasta comprobar su rendimiento dice «Aplicado · sin comprobar», y un juego nuevo dice «Sin optimizar».
