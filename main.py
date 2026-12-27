@@ -729,6 +729,10 @@ class NotKnown(OSError):
     """Whose a shortcut's data are can't be read now"""
 
 
+class CopiesNotRead(NotKnown):
+    """Only that shortcut's: its note is lost and its copies can't be read"""
+
+
 def _installs_known() -> dict:
     """installs.json; {} only if there's none. Raises NotKnown (an OSError) if it can't be read now, also one that isn't as it's written, till it's known to be damaged."""
     with _INSTALLS_LOCK:
@@ -824,7 +828,7 @@ def _owner(appid: int, note: dict | None = None, sure: bool = False) -> dict:
 
 
 def _copies_owners(appid: int):
-    """Whose each copy says the data were, newest first. Raises NotKnown (an OSError) if one can't be read before that's known."""
+    """Whose each copy says the data were, newest first. Raises CopiesNotRead (an OSError) if one can't be read before that's known."""
     copies = BACKUP_DIR / str(appid)
     try:
         for stamp in sorted(os.listdir(copies), reverse=True):
@@ -836,7 +840,7 @@ def _copies_owners(appid: int):
     except FileNotFoundError:
         return
     except OSError as e:
-        raise NotKnown(e.errno, f"the copies of {appid}: {e.strerror}") from e
+        raise CopiesNotRead(e.errno, f"the copies of {appid}: {e.strerror}") from e
 
 
 def _unknown_owner(appid: int, was: dict | None = None) -> bool:
@@ -8333,7 +8337,8 @@ class Plugin:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
                 log = _power_log_looked()
                 for a in [a for a in log if a.isdigit()]:
-                    self._surely_theirs(int(a))
+                    with contextlib.suppress(CopiesNotRead):  # (the others' don't wait for it: it's read again once it's known, before anything's measured for it)
+                        self._surely_theirs(int(a))
                 self._power_log = log
         except (filesafe.Failed, OSError, ValueError) as f:  # (whoever watches the games goes on)
             self._power_failed("not read yet", f)
@@ -8343,18 +8348,24 @@ class Plugin:
         self._power_dirty = 0
         try:
             with _POWER_LOG_LOCK, _power_log_turn(POWER_LOG_WAIT):
+                unsure = set()
                 for a in [a for a in list(self._power_log) if a.isdigit()]:
-                    self._surely_theirs(int(a))
+                    try:
+                        self._surely_theirs(int(a))
+                    except CopiesNotRead as f:
+                        unsure.add(a)
+                        self._power_failed(f"of {a} not saved yet", f)
                 self._read_unread()  # (what isn't known isn't saved as nothing)
                 log, saved = dict(self._power_log), None
-                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and _install_known(int(a)).get("moving")]:
-                    # a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
+                for a in [a for a in log if a.isdigit() and int(a) >= STEAM_SHORTCUT_MIN and (a in unsure or _install_known(int(a)).get("moving"))]:
+                    # whose it is can't be told now, or a change of hands cut short, still to be ended: what's in the file by now is whose it's to be, and what's in memory may be the other's
                     saved = _power_log_looked() if saved is None else saved
                     del log[a]
                     if a in saved:
                         log[a] = saved[a]
                 _write_power_log(log)
-                self._power_said = {}
+                self._power_dirty = int(any(log.get(a) != self._power_log.get(a) for a in unsure))  # (what's measured of it is left for the next time)
+                self._power_said = {k: v for k, v in self.__dict__.get("_power_said", {}).items() if k in {f"of {a} not saved yet" for a in unsure}}
         except (filesafe.Failed, OSError, ValueError) as f:
             self._power_dirty = 1
             self._power_failed("not saved yet", f)
@@ -8763,7 +8774,7 @@ class Plugin:
                     self._settle_install(appid)  # (its turn took a while)
                     _ordered_for(appid)
                 if _unconfirmed(appid):
-                    if _owner(appid).get("real"):
+                    if _owner(appid, sure=True).get("real"):
                         self._settle_once(int(appid), fresh=True)
                     else:  # two accounts, and nothing is anyone's yet: the player says it's one game
                         _install_note(appid, **{k: v for k, v in _who(appid).items() if k != "mixed"})

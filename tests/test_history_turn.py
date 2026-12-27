@@ -834,6 +834,48 @@ def closed_with_its_note_lost_and_its_copies_unreadable():
     eq(both(t.a), [["first"]] * 2)
 
 
+@test
+def one_whose_copies_cant_be_read_doesnt_stop_the_others_power():
+    """With its note lost and its copies unreadable, what that shortcut was measured to draw stays in the file as it was, and the others' is read and saved. Once they can be read, each has its own"""
+    t, names = its_note_lost("A", "A")
+    g, first, more = str(game()), {"p": {"secs": 5, "wh": 1.0}}, {"p": {"secs": 10, "wh": 2.0}}
+    a = str(t.a)
+    m.POWER_LOG.write_text(json.dumps({a: first, g: first}))
+    saved = lambda: json.loads(m.POWER_LOG.read_text())  # noqa: E731
+    p = B.plugin(fresh=True)
+    with copies_failing(t.a, "all"):
+        p._load_power_log()
+        eq(sorted(p._power_log), sorted([a, g]), "read, but for it")
+        p._power_log[g], p._power_log[a] = more, more
+        p._save_power_log()
+        eq([saved(), p._power_dirty], [{a: first, g: more}, 1], "its own waits")
+        eq(p._still_theirs(t.a), False, "nothing's measured for it")
+    p._save_power_log()
+    eq([saved(), p._power_dirty, m._standing(t.a)], [{a: first, g: more}, 0, names["A"]], "read again, for it wasn't known whose what was in memory was")
+    p._power_log[a] = more
+    with copies_failing(t.a, "all"):
+        p._save_power_log()
+        eq(saved(), {a: first, g: more})
+    p._save_power_log()
+    eq(saved(), {a: more, g: more}, "known to be its own before and after: what was measured isn't lost")
+
+
+@test
+def searched_again_with_its_copies_unreadable():
+    """Two accounts with different options, and nothing noted: the player's word that it's one game doesn't make it the owner of what can't be told whose it is"""
+    t, _ = its_note_lost("A", "B")
+    real, m._unconfirmed = m._unconfirmed, lambda *x: True
+    try:
+        with copies_failing(t.a, "all"):
+            try:
+                B.run(B.plugin().forget_detection(t.a))
+            except m.NotKnown:
+                pass
+        eq(m._install_note(t.a), {})
+    finally:
+        m._unconfirmed = real
+
+
 # ---------------------------------------------------------------- what may go wrong
 
 @test
