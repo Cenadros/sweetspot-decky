@@ -1,6 +1,6 @@
 # Settings that go together, and a step of them
 
-**Status: in the plugin** (`main.py`, `_as_a_whole` and the check in `_learn_from`; `learn.decide`). Provisional design decisions, taken under delegated supervision. Tried on made-up games (`tests/test_group_step.py`); not on a console.
+**Status: in the plugin** (`main.py`, `_as_a_whole` and the check in `_learn_from`; `learn.decide`). Provisional design decisions, taken under delegated supervision. Tried on made-up games (`tests/test_group_step.py`, `tests/test_step_applied.py`), next to the fault as it was; not on a console.
 
 ## What was wrong
 
@@ -17,6 +17,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 
 - They move only if all have the same value now (what Optimize writes or, if it doesn't write one, what the file has), all take the same steps from it, none is the player's nor set by the game itself, and Optimize can write them all. So there's one earlier value, and it's true.
 - A check keeps the fingerprint of all that Optimize writes but the step. It's judged only if that's the same, the step is what's written, and the session was played with that very file. Something else changed: it's let go (`dropped: "changed"`), with nothing concluded; the step stays. If it can't be told this time, the session isn't counted.
+- What was learned and Optimize doesn't write isn't asked for again, nor taken as nothing left to lower.
 - Leaving some out doesn't raise the power, nor says that the target can't be reached, while any of those that aren't the player's could still go down.
 
 ## What stays as it was
@@ -24,7 +25,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 - A session that used the whole power limit still asks for more: it's what was short, and not the group left out.
 - A step up noted before this goes back as it did.
 - A check an earlier version left under way: of some that go together, it's let go, for it doesn't say what each one had; of only one, it's looked at as then. What that version already made even stays even: what each one had isn't known any more.
-- **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([#146](https://github.com/Cenadros/sweetspot-decky/pull/146) looks at the first).
+- **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([APPLIED](APPLIED.md) looks at the first).
 - `proposals.py` and `watching.py`, that nothing of the plugin calls, still take some that go together as one, whatever each one has.
 
 ## Alternatives, not taken: they change the policy on power

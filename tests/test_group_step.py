@@ -1,7 +1,10 @@
 """Settings that go together (one name in the menu for two keys, or a group Unreal keeps twice) and the first graphics step down: docs/USER_JOURNEY.md, "Learning from sessions". Made-up games in a folder of the run's own.  Usage: python3 tests/test_group_step.py"""
+import contextlib
+import inspect
 import json
 import re
 import sys
+import textwrap
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,6 +23,26 @@ TESTS = []
 def test(f):
     TESTS.append(f)
     return f
+
+
+# As the plugin was before: what the tests go by to say that the fault is there without the fix (tests/test_step_applied.py too)
+WAS = (('if "rest" in ck and not told:', "if False:"), ("if not alone and (", "if False and ("), ('in_file.get(r["key"]) if r.get("also") else r["optimal"]', 'r["optimal"]'), ('if told and r["key"] not in mine and any(k in learned', 'if False and any(k in learned'))
+
+
+@contextlib.contextmanager
+def before():
+    """The plugin with this taken out, in memory: the step is written in all of them, whatever each one has, and judged whatever was played"""
+    real, whole, out = m.Plugin._learn_from, m._as_a_whole, {}
+    src = inspect.getsource(real)
+    for a, b in WAS:
+        assert src.count(a) == 1, a
+        src = src.replace(a, b)
+    exec(compile(textwrap.dedent(src), "learn_from_before", "exec"), m.__dict__, out)
+    m.Plugin._learn_from, m._as_a_whole = out["_learn_from"], lambda *x: (True, False)
+    try:
+        yield
+    finally:
+        m.Plugin._learn_from, m._as_a_whole = real, whole
 
 
 def wrote(a) -> tuple:
@@ -83,6 +106,24 @@ def not_the_same_in_each():
         a = pair(((S, values[0]), (R, values[1])))
         eq(life(a, *LIFE, SHORT, SHORT, "optimize", SHORT, SHORT, "optimize"), [values])
         eq(said(a), NOTHING, values)
+
+
+@test
+def as_it_was_the_fault_is_there():
+    """NEGATIVE CONTROL: without the fix, up to the last Optimize, the game's file ends at what one of them never had; and one that's the player's, or another setting that changes, is judged as the step"""
+    with before():
+        for values, seen in ((("3", "3"), [("3", "3"), ("2", "2"), ("3", "3")]), (("3", "2"), [("3", "2"), ("2", "2"), ("3", "3")]), (("3", "1"), [("3", "1"), ("2", "2"), ("3", "3")]), (("2", "3"), [("2", "3"), ("1", "1"), ("2", "2")])):
+            a = pair(((S, values[0]), (R, values[1])))
+            eq([life(a, *LIFE), said(a)["doesnt"]], [seen, True], values)
+        a = pair()
+        own(a, R, "1")
+        go(a, *LIFE)
+        eq([said(a)["doesnt"], said(a)["gfx"]], [True, {S: "3", R: "3"}])
+        a = game()
+        go(a, "optimize", SHORT, SHORT, "optimize")
+        own(a, R, "1")
+        go(a, "optimize", SHORT, SHORT)
+        eq(said(a)["doesnt"], True)
 
 
 @test

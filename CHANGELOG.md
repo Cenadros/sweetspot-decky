@@ -16,6 +16,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   applied like any other. SweetSpot works the same without it.
 - Built-in profiles say where they come from (made and checked on a test device), and none of them claims to have
   been checked on your console.
+- Settings that go together are only lowered or raised if all of them have the same value, so going back never leaves one at a value it didn't
+  have. And lowering the graphics is only said to help, or not to, if nothing else changed meanwhile.
 - The package is checked before it is published: nothing private or from development, the settings-file index with
   its licence, and each profile with its origin.
 - SweetSpot no longer mistakes a default, template or backup copy for your game's settings file, and when two copies
@@ -158,8 +160,6 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - A game whose settings are in a format this version doesn't know (from another version, or a profile made by hand) no longer
   stops being measured when you open it, nor looks ready to optimize. SweetSpot writes nothing in it, and its measurements, FPS
   and watts go on as usual.
-- Settings that go together are only lowered or raised if all of them have the same value, so going back never leaves one at a value it didn't
-  have. And lowering the graphics is only said to help, or not to, if nothing else changed meanwhile.
 
 ### Novedades
 
@@ -171,6 +171,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   direcciones, identificadores ni texto libre. Su propuesta se comprueba y se aplica como cualquier otra. SweetSpot funciona igual sin ella.
 - Los perfiles incluidos dicen de dónde vienen (hechos y comprobados en una consola de pruebas), y ninguno afirma
   haberse comprobado en tu consola.
+- Los ajustes que van juntos solo bajan o suben si todos tienen el mismo valor, así que al volver atrás ninguno queda en un valor que no tenía.
+  Y solo se dice que bajar los gráficos ayudó, o que no, si mientras tanto no cambió nada más.
 - El paquete se revisa antes de publicarlo: nada privado ni de desarrollo, el índice de archivos de ajustes con su
   licencia y cada perfil con su procedencia.
 - SweetSpot ya no confunde una copia por defecto, una plantilla o una copia de seguridad con el archivo de ajustes de
@@ -315,8 +317,6 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Un juego con los ajustes en un formato que esta versión no conoce (de otra versión, o de un perfil hecho a mano) ya no deja de
   medirse al abrirlo ni aparece como listo para optimizar. SweetSpot no escribe nada en él, y sus mediciones, FPS y vatios
   siguen como siempre.
-- Los ajustes que van juntos solo bajan o suben si todos tienen el mismo valor, así que al volver atrás ninguno queda en un valor que no tenía.
-  Y solo se dice que bajar los gráficos ayudó, o que no, si mientras tanto no cambió nada más.
 
 ## [0.1.6] - 2026-12-20
 

@@ -10072,6 +10072,7 @@ class Plugin:
         told = gfx_now["state"] == "confirmed" and bool(gfx_now.get("at_goal")) and prints[0] == gfx_now["print"] and prints[1] in (None, gfx_now["print"]) \
             and {f["key"]: f.get("value") for f in again.get("files") or []} == written
         in_file = await asyncio.to_thread(_read_values, appid, prof["capture"]) if prof.get("capture") else {}
+        learned = gt.get("gfx") or {}
         rows, apart = [], False  # apart: some that go together were left out of a step, and could still go down
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
@@ -10085,6 +10086,9 @@ class Plugin:
                 continue  # can't move along its scale: not a candidate
             if any(_generates({"key": r["key"], "value": v, "format": (prof.get("capture") or {}).get("format")}, prof.get("menus")) for v in (down, up)):
                 continue  # a step of it would bring frame generation
+            if told and r["key"] not in mine and any(k in learned and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
+                apart = True  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
+                continue
             whole, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)))
             apart |= left
             if r["key"] in mine:
