@@ -8480,7 +8480,8 @@ class Plugin:
             decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Restored backup {stamp} of {appid}")
         await asyncio.to_thread(_op_noted, appid, None)  # back to the player's settings: nothing left half done
-        _if_it_can(appid, _obs_stale, _operated_for(appid))
+        with contextlib.suppress(_AnothersGame):  # (inside an order. It's restored all the same, and whoever's there now had its own noted as its data changed hands)
+            _if_it_can(appid, _obs_stale, _operated_for(appid))
         return {"ok": True, "restored": stamp}
 
     @_never_raises

@@ -981,7 +981,7 @@ def failed_for_the_game_it_was():
 @no_tries()
 def done_for_the_game_it_was():
     """An Optimize or a Restore is written, and before that's noted the shortcut opens the second game: what that one has as failed stays, and it's said to be done all the same. With no change, the game's own goes; and with no turn to note it, or no room, it's done too"""
-    for what in ("optimize", "restore"):
+    for what, ordered in (("optimize", False), ("restore", False), ("optimize", True), ("restore", True)):  # (ordered: by the panel, for the game it shows)
         for how in ("changes", "held", "no room", "neither"):
             a, opens, _ = shortcut()
             if what == "restore":
@@ -1005,13 +1005,14 @@ def done_for_the_game_it_was():
                 raise OSError(errno.ENOSPC, "made up")
             m._commit, m._op_set = commits, full if how == "no room" else op
             try:
-                r = run(m.Plugin().apply_graphics(a, GOAL) if what == "optimize" else m.Plugin().restore_last(a))
+                name, args = ("apply_graphics", [GOAL]) if what == "optimize" else ("restore_last", [])
+                r = run(m.Plugin().order(a, m._whose(a), name, args) if ordered else getattr(m.Plugin(), name)(a, *args))
             finally:
                 m._commit, m._op_set, m.LAST_WAIT = real, op, wait
                 for x in held:
                     x.__exit__()
-            at = (what, how, r)
-            assert r["ok"], at
+            at = (what, ordered, how, r)
+            assert r["out"]["ok"] and r["done"] if ordered else r["ok"], at
             eq(m._op_get(a), {"changes": {"graphics": "partial"}, "neither": {}}.get(how, {"graphics": "write_failed"}), at)
 
 
