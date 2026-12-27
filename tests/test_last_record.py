@@ -2,6 +2,7 @@
 Real processes over made-up files, stopped at a given step (test_two_backends.py's bench): nothing goes by how long anything takes.
 Plain script:  python3 tests/test_last_record.py"""
 import asyncio
+import contextlib
 import errno
 import json
 import os
@@ -756,12 +757,27 @@ def a_session_whose_owner_couldnt_be_read():
         m._panel_active, m.Plugin._power_backend = keep
 
 
-def but_its_look(a) -> dict:
-    """The game's record, without what its own look as it's back changes: the panel's observation is old, and what waited is tried"""
-    return {k: v for k, v in last(a).items() if k not in ("obs_epoch", "gfx_waits")}
+@contextlib.contextmanager
+def no_tries():
+    """What waits isn't tried by the look at the game: only by who's told to"""
+    async def none(self, *x):
+        pass
+    real, m.Plugin._apply_queued = m.Plugin._apply_queued, none
+    try:
+        yield
+    finally:
+        m.Plugin._apply_queued = real
+
+
+def second_opens(a, opens) -> bytes:
+    """The second game's opened and seen, with its queue not marked as waiting. → its record"""
+    hands(a, opens, 1)
+    m._set_last(a, gfx_waits=None)
+    return m._last_file(a).read_bytes()
 
 
 @test
+@no_tries()
 def both_games_queued_alike():
     """Two old queues, with no number of their own and the same priority: the first game's ends, is tried again or waits as the shortcut opens the second one, and that one's record stays as it was, with what's noted as failed of it. The first one's goes on queued with its game. With no change it's
     taken off, or marked as waiting, as ever; and if whose it is can't be read, it stays"""
@@ -775,7 +791,7 @@ def both_games_queued_alike():
                 opens(1), T.look(a)
                 m._set_last(a, gfx_pending=GOAL, gfx_req=number, marker="B")
                 m._op_set(a, "graphics", answer.get("code") or "x")
-                second = but_its_look(a), m._op_get(a)
+                second = m._op_get(a)
                 opens(0), T.look(a)
                 told, tries, backs, wait = [], [], [], m.LAST_WAIT_LOOP
 
@@ -786,7 +802,7 @@ def both_games_queued_alike():
                     async def apply_graphics(self, appid, *x):
                         tries.append(1)  # noqa: B023
                         if len(tries) == 1 and how == "changes":  # noqa: B023
-                            await asyncio.to_thread(lambda: (opens(1), T.look(appid)))  # noqa: B023
+                            backs.append(lambda x=await asyncio.to_thread(second_opens, appid, opens): x)  # noqa: B023
                         elif len(tries) == 1 and how == "fails":  # noqa: B023
                             backs.append(cant(m.INSTALLS))  # noqa: B023
                         elif how == "held":  # (another process has the records)  # noqa: B023
@@ -798,12 +814,12 @@ def both_games_queued_alike():
                     again = run(p._write_queued(a, GOAL))
                 finally:
                     m.LAST_WAIT_LOOP = wait
-                    for x in backs:
-                        x()
+                    out = [x() for x in backs]
                 at = (name, how, number)
                 assert tries, at
                 if how == "changes":
-                    eq([but_its_look(a), m._op_get(a), bool(again), bool(last(a).get("gfx_waits"))], [*second, False, False], at)
+                    eq([m._last_file(a).read_bytes(), m._op_get(a), bool(again)], [out[0], second, False], at)
+                    eq(len(tries), 1, ("it isn't tried again with the other one there", at))
                     assert name == "ok" or not told, at
                     opens(0), T.look(a)
                 x = last(a)
@@ -816,32 +832,52 @@ def both_games_queued_alike():
 
 
 @test
+@no_tries()
 def another_game_as_its_queue_is_read():
-    """The shortcut opens the second game after it was asked whose the queue is and before it's read: what's read is the second one's, and it's neither marked nor taken off as the first one's"""
-    a, opens, _ = shortcut()
-    m._set_last(a, gfx_pending=GOAL, gfx_req=None)
-    opens(1), T.look(a)
-    m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_waits=True, marker="B")
-    second = but_its_look(a)
-    opens(0), T.look(a)
-    real, took = m._whose_record, []
+    """The shortcut opens the second game right before it's asked whose the queue is, between that and its reading, or as the screen and the charger are waited for: what's tried and ended is always one game's own, whole, and the first one's is never done for the second one"""
+    for when in ("before", "between", "waiting"):
+        a, opens, _ = shortcut()
+        m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_want="A's")
+        first = m._whose_record(a)
+        opens(1), T.look(a)
+        m._set_last(a, gfx_pending=GOAL, gfx_req=None, gfx_want="B's", marker="B")
+        its = first, m._whose_record(a)
+        opens(0), T.look(a)
+        whose, known, took, tried = m._whose_record, m._context_known, [], []
 
-    class P(m.Plugin):
-        async def apply_graphics(self, *x):
-            return {"code": "moved_on"}
+        def now():
+            if not took:  # noqa: B023
+                took.append(1)  # noqa: B023
+                took.append(second_opens(a, opens))  # noqa: B023
 
-    def whose(appid):
-        out = real(appid)
-        if sys._getframe(1).f_code.co_name == "_write_queued" and not took:
-            took.append(1)
-            hands(a, opens, 1)
-        return out
-    m._whose_record = whose
-    try:
-        run(P()._write_queued(a, GOAL))
-    finally:
-        m._whose_record = real
-    eq([took, but_its_look(a)], [[1], second])
+        class P(m.Plugin):
+            async def apply_graphics(self, appid, preset, want, accepted):
+                tried.append((want, m._MEANT_FOR.get()))  # noqa: B023
+                return {"code": "moved_on"}
+
+        def asked(appid):
+            mine = sys._getframe(1).f_code.co_name == "_write_queued"
+            if mine and when == "before":  # noqa: B023
+                now()  # noqa: B023
+            out = whose(appid)  # noqa: B023
+            if mine and when == "between":  # noqa: B023
+                now()  # noqa: B023
+            return out
+
+        def context():
+            if when == "waiting":  # noqa: B023
+                now()  # noqa: B023
+            return True
+        m._whose_record, m._context_known = asked, context
+        try:
+            run(P()._write_queued(a, GOAL))
+        finally:
+            m._whose_record, m._context_known = whose, known
+        assert took, when
+        if when == "before":  # (the second one's, by its own word)
+            eq([tried, last(a)["gfx_pending"], last(a)["marker"]], [[("B's", its[1])], None, "B"], when)
+        else:
+            eq([[x[1] for x in tried], m._last_file(a).read_bytes()], [[first], took[1]], when)
 
 
 @test
