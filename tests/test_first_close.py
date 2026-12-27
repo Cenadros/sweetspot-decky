@@ -1,5 +1,5 @@
 """What's told as a game closes, as the shortcut opens another one meanwhile: the notice of a first close (Plugin._close_notice) and its mark, that there's an improvement to try (_learn_from), and what's left of what was applied (_check_graphics). They're of the game that was closed, or there are none.
-And everybody's marks (notices.json), that a game's opening writes too: nobody's is lost, whoever writes at once.
+And what's told as it's opened (_launch_notice), of that very session and game; and everybody's marks (notices.json), that a game's opening writes too: nobody's is lost, whoever writes at once.
 Simulated, over made-up files (test_two_backends.py's bench): nothing goes by how long anything takes.
 Plain script:  python3 tests/test_first_close.py"""
 import asyncio
@@ -417,7 +417,7 @@ def two_processes_mark_at_once():
                     def off(self, *x):  # (only that one's stopped, not the mark before it)
                         stop()
                         return real(self, *x)
-                    real, m.Plugin._close_unmark = m.Plugin._close_unmark, off
+                    real, m.Plugin._notice_unmark = m.Plugin._notice_unmark, off
                 else:
                     stop()
                 says(closes(a, opens if first == "off" else None))  # noqa: B023
@@ -640,6 +640,139 @@ def getting_to_know_it_is_told_once():
         for g in (at, on, there):
             g.close()
     eq(set(marks(a)), {"launch"})
+
+
+@test
+@no_tries()
+def a_launch_thats_over_by_the_time_its_told():
+    """As it's to be marked, in its turn, once it's marked, as the game's state is worked out or as Steam's list is waited for, the game's closed, closed and opened again, or the shortcut opens another one (seen or not), or it can't be told which. Nothing's told of that session, its mark's taken off (one from before isn't, nor anybody else's), and whoever's opened next has its own notice. With no change, it's told as ever.
+    What happens, happens on the event loop, with the thread stopped there"""
+    for kind in ("learning", "status", "status, marked before"):
+        for at in ("to be marked", "in the turn", "marked", "looking") + (("state",) if kind != "learning" else ()):
+            for how in ("closed", "opened again", "not seen", "seen", "no owner", "no list", "neither"):
+                if at == "in the turn" and how in ("seen", "no owner"):
+                    continue  # (its data can't change hands inside it, and whose it is has been read by then)
+                case = kind, at, how
+                a, opens = closed_first()
+                before = {"launch": 3} if "before" in kind else {}
+                m.NOTICES.write_text(json.dumps({**OTHERS, str(a): before} if before else OTHERS))
+                if kind != "learning":
+                    m._set_last(a, preset=L.GOAL)
+                there, go, been, backs, told = threading.Event(), threading.Event(), [], [], []
+
+                def new():
+                    return {"owner": m._session_owner(a)}  # noqa: B023
+
+                def happens():
+                    if how in ("closed", "opened again"):  # noqa: B023
+                        p._sessions.pop(a)  # noqa: B023
+                        if how == "opened again":  # noqa: B023
+                            p._sessions[a] = new()  # noqa: B023
+                            backs.append(asyncio.ensure_future(p._launch_notice(a)))  # noqa: B023
+                    elif how != "neither":  # noqa: B023
+                        backs.append(becomes(a, opens, how))  # noqa: B023
+
+                def now(name, thread=True):
+                    if name != at or been:  # noqa: B023
+                        return
+                    been.append(1)  # noqa: B023
+                    if thread:
+                        there.set()  # noqa: B023
+                        assert go.wait(T.WAIT)  # noqa: B023
+                    else:
+                        happens()  # noqa: B023
+
+                class P(m.Plugin):
+                    async def _notice(self, appid, d):
+                        told.append([d["kind"], asyncio.current_task() is first[0]])  # noqa: B023
+
+                    def _launch_mark(self, *x):
+                        now("to be marked")  # noqa: B023
+                        out = super()._launch_mark(*x)
+                        now("marked")  # noqa: B023
+                        return out
+
+                    def _notice_mark(self, *x):
+                        now("in the turn")  # noqa: B023
+                        return super()._notice_mark(*x)
+
+                    async def _shortcuts_whole(self, appid):
+                        now("looking", False)  # noqa: B023
+
+                    async def _eval_safe(self, *x, **k):
+                        now("state", False)  # noqa: B023
+                        return {"state": {"code": "none"}}
+                was, m.LAUNCH_NOTICE_S, m._has_goals = (m.LAUNCH_NOTICE_S, m._has_goals), 0, lambda *x: True
+                p, first = P(), []
+                p._sessions = {a: new()}
+
+                async def go_on():
+                    first.append(asyncio.ensure_future(p._launch_notice(a)))  # noqa: B023
+                    if at in ("to be marked", "in the turn", "marked"):  # noqa: B023
+                        until = time.monotonic() + T.WAIT
+                        while not there.is_set():  # noqa: B023
+                            assert time.monotonic() < until, "it never got there"
+                            await asyncio.sleep(0.001)
+                        happens()  # noqa: B023
+                        for _ in range(20):  # (the one that's opened again gets as far as it can)
+                            await asyncio.sleep(0)
+                        go.set()  # noqa: B023
+                    await first[0]  # noqa: B023
+                    if how == "opened again":  # noqa: B023
+                        await backs.pop()  # noqa: B023
+                try:
+                    run(go_on())
+                    for x in backs:
+                        if x:
+                            x()
+                    usual = kind.split(",")[0]
+                    eq([been, told], [[1], [[usual, True]] if how == "neither" else [[usual, False]] if how == "opened again" else []], case)
+                    eq(marks(a), before if before or how not in ("neither", "opened again") else {"launch": marks(a).get("launch")}, case)
+                    if how in ("closed", "not seen", "seen"):  # whoever's opened next
+                        T.look(a)
+                        told.clear()
+                        p._sessions[a], first[0] = new(), None
+                        run(p._launch_notice(a))
+                        eq([x[0] for x in told], ["learning" if not before and (kind == "learning" or how != "closed") else "status"], (case, "the next one"))
+                        eq(set(marks(a)), {"launch"}, case)
+                finally:
+                    m.LAUNCH_NOTICE_S, m._has_goals = was
+                    go.set()
+
+
+@test
+@no_tries()
+def a_launch_as_the_watcher_opens_it():
+    """The session's as _on_start makes it: a shortcut nobody has looked at before, one that's known, and a Steam game. Getting to know it, and then its state, at each launch"""
+    def never_seen():
+        a = 3190700001
+        T.two_programs(a, f"first{a}", f"second{a}")
+        assert str(a) not in json.loads(m.INSTALLS.read_text()), "nobody has looked at it"
+        return a
+    for which in (lambda: closed_first()[0], lambda: 4242003, never_seen):  # (each made as its turn comes: Steam's list is only of the last one)
+        a = which()
+        m.NOTICES.write_text(json.dumps(OTHERS))
+        told = []
+
+        class P(m.Plugin):
+            async def _notice(self, appid, d):
+                told.append(d["kind"])  # noqa: B023
+
+            async def _eval_safe(self, *x, **k):
+                return {"state": {"code": "none"}}
+        was, m.LAUNCH_NOTICE_S, m._has_goals = (m.LAUNCH_NOTICE_S, m._has_goals), 0, lambda *x: True
+
+        async def opened(p):
+            p._watch_ticked = True  # (it wasn't open already as the plugin was loaded)
+            await p._on_start(a)  # noqa: B023
+            for x in [x for x in asyncio.all_tasks() if getattr(x.get_coro(), "__name__", "") == "_launch_notice"]:
+                await x
+        try:
+            for _ in range(2):
+                run(opened(P()))
+        finally:
+            m.LAUNCH_NOTICE_S, m._has_goals = was
+        eq([told, set(marks(a))], [["learning", "status"], {"launch"}], a)
 
 
 @test
