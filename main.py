@@ -8257,14 +8257,31 @@ class Plugin:
         changes while this waits for the game to be fully closed, is refused ("proposal_changed", "moved_on") and nothing
         is written. Without them, what there is as it's asked for."""
         try:
+            whose = _MEANT_FOR.get() if _MEANT_FOR.get() is not None else _whose_record(appid)
+        except NotKnown:
+            whose = None
+
+        def failed(why: str):
+            """It's noted with the data of the game it failed for, never with another's that the shortcut opens by then"""
+            try:
+                if int(appid) < STEAM_SHORTCUT_MIN:
+                    _op_set(int(appid), "graphics", why)
+                elif whose is not None:
+                    with _record_turn(appid, whose):
+                        _op_set(int(appid), "graphics", why)
+            except (_ChangedHands, _AnothersGame):
+                decky.logger.error(f"Graphics of {appid} not done ({why}), and not noted: the shortcut is another game's by now")
+            except OSError as e:
+                decky.logger.error(f"Graphics of {appid} not done ({why}), and it can't be noted: {e}")
+        try:
             r = await self._apply_graphics(appid, preset, seen, asked)
         except Exception:
-            await asyncio.to_thread(_op_set, int(appid), "graphics", "unexpected")
+            await asyncio.to_thread(failed, "unexpected")
             raise
         code = r.get("code")
         # ("busy" is said and not kept: the other process may have applied them by now, and what it noted is what stands)
         if not r.get("ok") and code != "busy" and (code in OP_ATTENTION or "rolled_back" in r):
-            await asyncio.to_thread(_op_set, int(appid), "graphics", code or "write_failed")
+            await asyncio.to_thread(failed, code or "write_failed")
         return r
 
     async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:

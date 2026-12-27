@@ -310,7 +310,7 @@ def refused_before_its_written_for_what_the_other_one_has():
 
 @test
 def one_that_really_fails_is_said_as_ever():
-    """It isn't kept waiting for ever, and it's said: with no change of hands, and when it failed as it was being written and the shortcut opens B by then, that may have left its settings half written."""
+    """It isn't kept waiting for ever, and it's said with no change of hands. If it failed as it was being written and the shortcut opens B by then, it isn't: the notice would say it of B."""
     for r, then in (({"ok": False, "code": "unexpected", "error": "made up"}, "A"), ({"ok": False, "code": "partial", "rolled_back": False, "error": "made up"}, "B")):
         really_fails(r, then)
 
@@ -330,7 +330,7 @@ def really_fails(r, then):
         run(closes(a))
     finally:
         m.Plugin._notice, m.Plugin.apply_graphics = notice, apply
-    eq([(m._get_last(a) or {}).get("gfx_pending"), [x for x in said if x.startswith("gfx")]], [None, ["gfx_failed"]], then)
+    eq([(m._get_last(a) or {}).get("gfx_pending"), [x for x in said if x.startswith("gfx")]], [None, ["gfx_failed"] if then == "A" else []], then)
 
 
 @test

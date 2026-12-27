@@ -939,6 +939,27 @@ def told_of_the_game_it_is():
 
 
 @test
+@no_tries()
+def failed_for_the_game_it_was():
+    """A write that fails, or breaks, as the shortcut opens the second game: nothing's noted as failed of that one. With no change it's noted, as ever, and a Steam game's too, with the records taken by another process"""
+    for breaks in (False, True):
+        for how in ("changes", "neither", "steam"):
+            a, opens, _ = shortcut() if how != "steam" else (4242001, None, None)
+
+            class P(m.Plugin):
+                async def _apply_graphics(self, appid, *x):
+                    if how == "changes":  # noqa: B023
+                        await asyncio.to_thread(second_opens, appid, opens)  # noqa: B023
+                    if breaks:  # noqa: B023
+                        raise RuntimeError("made up")
+                    return {"ok": False, "code": "partial", "rolled_back": False}
+            with Holds() if how == "steam" else contextlib.nullcontext():
+                r = run(P().apply_graphics(a, GOAL))
+            eq([r["ok"], r.get("code") == "partial"], [False, not breaks])
+            eq(m._op_get(a), {} if how == "changes" else {"graphics": "unexpected" if breaks else "partial"}, (breaks, how))
+
+
+@test
 def nobody_forgets_whose():
     """Who changes the record says whose it has to be, from before working out what's written. These are the ones that don't: inside an order, that has it, or what's written comes from the record itself, the request's own number, or nothing of the game"""
     import ast

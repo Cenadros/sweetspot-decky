@@ -414,7 +414,7 @@ def another_game_while_it_waits():
             A.kill()
         else:
             on.open()
-        eq(A.end(), [] if ends == "is killed" else [["did", "ok"], ["told", "gfx_applied"]], ends)
+        eq(A.end(), [] if ends == "is killed" else [["did", "ok"]], f"{ends}: done, and not told: it'd bear the second one's name")
         look(a)
         eq([two.read_bytes() == was, m._stamps(a), m._op_get(a), bool(m._get_applied(a)), (m._get_last(a) or {}).get("gfx_pending"), m._journal(a).exists()],
            [True, [], {}, False, None, False], f"{ends}: the second one's")
@@ -462,7 +462,7 @@ def closed_as_another_game_while_its_files_are_taken():
             says("closed", a in p._sessions, a in getattr(p, "_queue_stuck", ()), m._other_program(a))
         run(go())
     eq(Backend(closes).end(), [["closed", False, True, True]])
-    eq(other.ends(), [["did", "ok"], ["told", "gfx_applied"]])
+    eq(other.ends(), [["did", "ok"]], "done, and not told: it'd bear the second one's name")
     look(a)
     eq([m._op_get(a), m._stamps(a), bool(m._get_applied(a))], [{}, [], False], "the second one's")
 
