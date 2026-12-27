@@ -6351,6 +6351,19 @@ def _file_closed(appid: int, rec: dict, owner: str | None) -> bool:
         return True
 
 
+def _file_late(appid: int, rec: dict, owner: str) -> bool:
+    """_file_closed, for one that has waited: it goes by whose what's kept under its id is, whatever the shortcut opens by now. Raises NotKnown if that can't be told, or it's halfway from one game to another."""
+    with _history_turn():
+        now = _whose_record(appid)
+        if int(appid) >= STEAM_SHORTCUT_MIN and _install_note(appid).get("moving"):
+            raise NotKnown(errno.EBUSY, "its data are changing hands")
+        if now != owner:
+            decky.logger.info(f"Session {appid}: it's another game's by now: it isn't kept")
+            return False
+        _file_session(appid, rec)
+        return True
+
+
 def _file_session(appid: int, rec: dict):
     """A session goes into the history and, if it's proof of something, into evidence.json. Each file written whole or not at
     all; one that can't be read is never written over, and one failing doesn't take the other with it. In the history's turn: both are read in it, and the temporary files are this process's own."""
@@ -10332,19 +10345,22 @@ class Plugin:
         """The closed sessions that another process kept from being filed, in their order. Not on the event loop: it waits, twice TUNE_WAIT at most in all. If they still can't, they go on waiting, in memory, for the next close: the last UNFILED.
         closing: the last one is of the close that asks. → what _file_closed says of that one; None: it isn't filed, or there's none.
         One that waited isn't dropped because whose it is can't be told right now. Each is taken out as it's done, whoever asked for it is still there or not."""
-        waiting, unsure, out, until = self.__dict__.setdefault("_unfiled", []), [], None, time.monotonic() + TUNE_WAIT
+        waiting, unsure, out = self.__dict__.setdefault("_unfiled", []), [], None
         with _WAITING_LOCK:
+            until = time.monotonic() + TUNE_WAIT
             while waiting:
                 appid, rec, owner = waiting[0]
                 last = closing and len(waiting) == 1
                 try:
                     if time.monotonic() > until:
                         raise OSError(errno.EBUSY, "it's been waited for long enough")
-                    done = _file_closed(appid, rec, owner)
+                    done = (_file_closed if last else _file_late)(appid, rec, owner)
                     if done:
                         decky.logger.info(f"Session {appid} recorded, once another process let it")
-                    elif not last and _unknown_owner(appid):
-                        unsure.append(waiting[0])
+                except NotKnown as e:
+                    done = None
+                    unsure.append(waiting[0])
+                    decky.logger.error(f"Session {appid} goes on waiting to be saved, whose it is can't be told: {e}")
                 except Exception as e:  # noqa: BLE001  (whatever's wrong with one, the ones behind it aren't kept waiting for it)
                     done = None
                     if isinstance(e, OSError) and e.errno == errno.EBUSY:

@@ -466,19 +466,19 @@ def waits(p, *rows_):
 
 @test
 def whatever_is_wrong_with_one_that_waits():
-    """The ones behind it go in all the same, once each: with one that can't be made into a file, one there's no room for, and one of a shortcut nobody can tell whose it is right now, that goes on waiting and goes in once it's known"""
+    """The ones behind it go in all the same, once each: with one that can't be made into a file, one there's no room for, and one of a shortcut nobody can tell whose data it has right now, that goes on waiting and goes in once it's known"""
     a, t = game(), two_games()
-    p, real = waits(B.plugin(), (a, "a0"), (a, {**row("bad"), "fps": {1, 2}}), (t.a, "late"), (a, "a1")), Path.read_text
-    kept = m.STEAM.glob("userdata/*/config/shortcuts.vdf")
-    where = next(iter(kept))
-    was = where.read_bytes()
-    where.write_bytes(was[:-7])
-    try:
-        eq(m._unknown_owner(t.a), True)
-        eq([p._file_waiting(), sids(a), [x[1]["id"]["sid"] for x in p._unfiled]], [None, ["a0", "a1"], ["late"]])
-    finally:
-        where.write_bytes(was)
+    p = waits(B.plugin(), (a, "a0"), (a, {**row("bad"), "fps": {1, 2}}), (t.a, "late"), (a, "a1"))
+    was = m.INSTALLS.read_text()
+    for halfway in (False, True):  # (its note is damaged; or its data are changing hands, cut short)
+        m.INSTALLS.write_text(json.dumps({**json.loads(was), str(t.a): {**json.loads(was)[str(t.a)], "moving": {"from": "x", "in": True}}}) if halfway else was[:-3])
+        try:
+            eq([p._file_waiting(), sids(a), sids(t.a), [x[1]["id"]["sid"] for x in p._unfiled]], [None, ["a0", "a1"], ["first"], ["late"]], halfway)
+        finally:
+            m.INSTALLS.write_text(was)
+    t.opens("B")  # (nobody has looked yet: the data are still the first one's)
     eq([p._file_waiting(), p._unfiled, both(t.a)], [None, [], [["first", "late"]] * 2])
+    each_its_own(t, ["first", "late"], ["second"])
     real, full = os.replace, []
 
     def no_room(x, y, **k):
@@ -504,17 +504,17 @@ def thirty_wait_at_most():
             eq([p._file_waiting(), [x[1]["id"]["sid"] for x in p._unfiled]], [None, [f"a{n}" for n in range(5, 35)]])
         eq(sum("5 sessions, the oldest" in x for x in o.lines), 1)
         one.ends()
-        real, n = m._file_closed, []
+        real, n = m._file_late, []
 
         def slow(*x):
             n.append(1)
             time.sleep(0.2)
             return real(*x)
-        m._file_closed = slow
+        m._file_late = slow
         try:
             p._file_waiting()
         finally:
-            m._file_closed = real
+            m._file_late = real
         eq([len(p._unfiled), 0 < len(n) < 5, len(sids(a))], [30 - len(n), True, len(n)])
     finally:
         m.TUNE_WAIT = wait
@@ -524,9 +524,9 @@ def thirty_wait_at_most():
 
 @test
 def let_go_as_it_waits():
-    """The close is cancelled with its session waiting, as a process that finds a newer one next to it does: that one asks for what's left once more before it's idle, and each goes in once"""
+    """The close is cancelled with its session waiting, as a process that finds a newer one next to it does: its round goes on in its thread, that one asks once more before it's idle, and each goes in once. With no round going, it's that one's asking that files it"""
     a, g, there = game(), game(), threading.Event()
-    p, one, real, newer, every = waits(B.plugin(), (a, "a0"), (a, "a1")), Filing(files(g, "g1")), m._file_closed, m._newer_backends, m.STALE_CHECK_S
+    p, one, real, newer, every = waits(B.plugin(), (a, "a0"), (a, "a1")), Filing(files(g, "g1")), m._file_late, m._newer_backends, m.STALE_CHECK_S
 
     def says(*x):
         there.set()
@@ -539,13 +539,16 @@ def let_go_as_it_waits():
         await p._yield_to_newer()
         assert p.watch_task.cancelled()
     real_to_thread = asyncio.to_thread
-    m._file_closed, m._newer_backends, m.STALE_CHECK_S = says, lambda: [1], 0
+    m._file_late, m._newer_backends, m.STALE_CHECK_S = says, lambda: [1], 0
     try:
         B.run(cancelled())
+        one.it.end()
+        eq([p._unfiled, both(a)], [[], [["a0", "a1"]] * 2])
+        p = waits(B.plugin(), (a, "a2"))
+        B.run(p._yield_to_newer())
+        eq([p._unfiled, sids(a)], [[], ["a0", "a1", "a2"]], "with no round going")
     finally:
-        m._file_closed, m._newer_backends, m.STALE_CHECK_S = real, newer, every
-    one.it.end()
-    eq([p._unfiled, both(a)], [[], [["a0", "a1"]] * 2])
+        m._file_late, m._newer_backends, m.STALE_CHECK_S = real, newer, every
 
 
 # ---------------------------------------------------------------- what may go wrong
