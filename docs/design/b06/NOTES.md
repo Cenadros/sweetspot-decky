@@ -74,7 +74,7 @@ also where the bench puts some that `noted.py` has no place for (`check["support
 with new evidence, and put back; eight votes alike and one more; a disk that says no at each kind of change; what's learned of a game when the data are another's by now; and a session that's left out, that says nothing, or that finds another offer, one that isn't understood or a file that can't be read, as it's to note one in place, vote or take it back: none is in the file, nor told to the
 panel, the list, a notice or the log.
 
-`tests/test_notes_back.py`: the version that notes, an earlier one and the one that notes again, the earlier one reading and writing the entry as it did ([below](#going-back-to-an-earlier-version)).
+`tests/test_notes_back.py`: the version that notes, an earlier one and the one that notes again, the earlier one reading and writing the entry as it did ([below](#going-back-to-an-earlier-version)). `tests/test_notes_last.py`: [going by the last session too](#going-by-the-last-session-too).
 
 Not tried on a console, nor with real data.
 
@@ -122,11 +122,47 @@ It protects from an entry that **was left different**, and not from one that was
 - **A session that leaves the entry as it was.** With eight votes alike and one more, the earlier build has nothing to write. The last vote is its session's, and the eight notes go on being the ones of before. Nothing has to be put back for that. (What a decision that went by those votes would be isn't tried.)
 - **A → B → A written in the very same second**: `at` is all that tells them apart.
 
-In the first the values are the ones that were learned here, and what's lost is that others came after. In the second a note is of a vote that's gone. To tell them it'd take something that goes on by itself outside the entry, as which was the last session of the history when it was noted: one after it that nobody noted would say that somebody else was there. **It isn't designed nor tried**, and a history that's put back as well would hush it.
+In the first the values are the ones that were learned here, and what's lost is that others came after. In the second a note is of a vote that's gone. To tell them it takes something that goes on by itself outside the entry.
+
+### Going by the last session too
+
+Tried on the bench (`tests/test_notes_last.py`), and nowhere else: next to the notes, which was the last session of the game's history as they were written. One after it that nobody here closed says that somebody else was there. A session goes by its name; one with none, by a print of all it says.
+
+**It tells the ninth vote, the entry put back and the same second**, as long as the history has those sessions. How it's asked decides what it costs. Twelve cases where an earlier build learned here and the entry is the very same, and seventeen where nobody else did:
+
+| Notes hold if | Stale, let through (of 12) | Good, thrown away (of 17) |
+|---|---|---|
+| The entry says the same (the print alone) | 12 | 0 |
+| ...and there's no session after the last one | 2 | 13 |
+| ...the last one being moved on at each close of ours | 2 | 10 |
+| **...and letting through the ones that say they're of another entry** | **2** | **8** |
+| ...and the ones that don't say how they were played | 3 | 7 |
+
+They're cases, each counted once, and not how often each happens. In whole lives with nobody else, playing elsewhere or a session that says nothing in between, the second loses notes in 37 of 57 steps, and those that move the last one on, in none.
+
+The fourth is the one proposed, provisionally. Moved on means that, as a session's filed, each entry of the game whose notes hold takes it as its last; one whose notes don't hold isn't healed by it. The last way lets v0.1.6 play with nothing lost, for a session that doesn't say how it was played teaches no version that uses these entries; but a damaged row looks the same as one of those.
+
+**What the fourth still throws away for nothing:**
+
+- the earlier build plays here and its session says nothing (no reading of the GPU, say);
+- v0.1.6 plays, once or thirty times: its sessions have no name nor say where;
+- the history is lost, can't be read, is set aside as damaged, or no longer has the last one. It's not known, so it abstains, and playing on doesn't bring them back;
+- a close of ours is cut between the history and the notes, having played here.
+
+Nothing that was learned is lost with them, only whose it is: it's known again as it's decided again.
+
+**What can't be told by any of them:**
+
+- **The entry and the history put back together**: the same as nobody having been there. What's decided next is signed.
+- **The entry put back, and those sessions not in the history**: never written, or taken out of it.
+- The earlier build accepts an offer, with no session, and the entry is put back. Nobody learned anything, so nothing's wrong with it.
+
+A mark outside both files would only move it: put back with them, it'd say the same.
 
 ### What has to be designed before it's built
 
 - A value learned in another build of the game stays known, as today: whether that has to end is for who asks to decide, by `build`.
+- **Going by the last session**: each close writes the notes' file too, also when nothing's learned, in the same turn as the history or it may be cut in between. A migration or a copy that changes the rows changes the print of those with no name.
 - **The file has to go with the game** as a shortcut changes hands (the print doesn't say which game, way or console it's of: only the seals do), be in the copies a migration makes, lose the entries that `tune.json` no longer has, and say nothing when it's damaged. It's written in `tune.json`'s own turn, that other processes wait for.
 - **Whoever writes an entry has to give its notes**, and not only who learns: with an offer noted as in place, or taken back, the print is another, and the entry would have none.
 - **It has names of sessions**: it isn't to go out, in a report or anywhere else.
