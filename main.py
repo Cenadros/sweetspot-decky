@@ -5316,6 +5316,17 @@ def _with_estimate(d: dict, kept: dict | None, goal: str, fps: int, ctx: list) -
     return kept
 
 
+def _without_old_notes(appid: int, tunes: dict) -> dict:
+    """{priority: what was learned}, to be shown: without the note of one whose sessions were of another version of the game. It isn't of this one, and its figures would be read as today's. Only what's shown: what's kept, what's recommended and what learning
+    goes by stay as they are, so it's back if that version is. Not knowing either version, it's told as it is. The version is only looked at if there's a note, and once."""
+    # of a check ("via"), with no mark of it left: the mark is noted with it, and only another version takes it away (_learn_from)
+    old = {g for g, x in tunes.items() if (x.get("note") or {}).get("via") == "check" and not x.get("cpu_limited")}
+    asks = {g: x["build"] for g, x in tunes.items() if x.get("note") and x.get("build") and g not in old}
+    if asks and (now := _version_now(appid)):
+        old |= {g for g, v in asks.items() if v != now}
+    return {g: {k: v for k, v in x.items() if k != "note"} if g in old else x for g, x in tunes.items()}
+
+
 def _estimated(gt: dict) -> str | None:
     """Where the recommendation comes from when it isn't learned as it's played now (_tune_inherit), if it changes anything."""
     return gt.get("inherited") if gt.get("watts") or gt.get("gfx") else None
@@ -7142,7 +7153,7 @@ class Plugin:
         checked = await asyncio.to_thread(_bundled_checked, appid)
         used = bool(stored) and not checked and bool((profile or {}).get("research"))
         ai_keys = _ai_keys(stored) if used else {}
-        return {
+        read = {
             "appid": appid,
             "whose": whose,
             "profile": profile,
@@ -7197,6 +7208,8 @@ class Plugin:
             # What SweetSpot can do here, what it applied and the game's state (docs/CAPABILITIES.md)
             "eval": await self._eval_safe(appid),
         }
+        read["tune"] = await asyncio.to_thread(_without_old_notes, appid, read["tune"])
+        return read
 
     async def _eval_safe(self, appid: int, light: bool = False) -> dict | None:
         try:
