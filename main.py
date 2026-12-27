@@ -818,12 +818,16 @@ def _box_like(appid: int, who: dict) -> dict:
 def _owner(appid: int, note: dict | None = None, sure: bool = False) -> dict:
     """Whose a shortcut's data is: what it opened then (_who) and the program's "stat". If that note is lost, its
     newest copy says it. note: already read. sure: raises an OSError if the note or, with it lost, the copies can't be read now, and never takes that for nobody's
-    (one that isn't as it's written is passed over, for an older one)."""
+    (one that isn't as it's written is passed over, for an older one). Else it's what's known, that may be nobody, and it never raises for the copies: nothing's to be noted nor filed by it."""
     note = (_install_known if sure else _install_note)(appid) if note is None else note
     if not note.get("program") and not note.get("conflict"):
-        for who in _copies_owners(appid) if sure else (_manifest(appid, x).get("owner") for x in reversed(_stamps(appid))):
-            if isinstance(who, dict) and who.get("real"):
-                return {**note, **who}
+        try:
+            for who in _copies_owners(appid):  # (not by _stamps: whether it says that a folder can't be read depends on Python's version)
+                if isinstance(who, dict) and who.get("real"):
+                    return {**note, **who}
+        except CopiesNotRead:
+            if sure:
+                raise
     return note
 
 
@@ -6373,6 +6377,11 @@ def _proofs() -> dict:
     return d
 
 
+class _Unfiled(tuple):
+    """A closed session that waits to be filed: (app id, what's noted, whose it was). said: what _file_closed or _file_late said of this very one, None till then"""
+    said: bool | None = None
+
+
 _WAITING_LOCK = threading.Lock()  # one at a time with the closed sessions that wait (Plugin._file_waiting). Taken with no other
 UNFILED = 30  # closed sessions kept in memory at most till they can be filed
 _HISTORY_HELD = threading.local()  # .on: this thread has the history's turn
@@ -6412,7 +6421,7 @@ def _file_closed(appid: int, rec: dict, owner: str | None) -> bool:
         if owner is not None:
             try:
                 same = not _changed_since(appid, owner) and _whose_record(appid, settled=True) == owner  # (the first one takes what it can't read for nothing noted)
-            except NotKnown as e:
+            except OSError as e:  # (whatever can't be read on the way: it isn't known to be its own)
                 decky.logger.error(f"Session {appid}: {e}")
                 same = False
             if not same:
@@ -10468,13 +10477,15 @@ class Plugin:
         noted = identity.noted(rec, ses.get("id"), ses.get("whole0"), ses.get("whole1"))  # (what's learned and shown goes on with rec)
         waiting = self.__dict__.setdefault("_unfiled", [])
         if waiting and "filed_for" in ses:  # (the ones before it go first)
-            waiting.append((appid, noted, ses["filed_for"]))
+            ses["waits"] = _Unfiled((appid, noted, ses["filed_for"]))
+            waiting.append(ses["waits"])
             return rec
         try:
             ses["filed"] = _file_closed(appid, noted, ses.get("filed_for"))
         except OSError as e:
             if e.errno == errno.EBUSY and "filed_for" in ses:  # (whoever looks at the close files it, off the event loop)
-                waiting.append((appid, noted, ses["filed_for"]))
+                ses["waits"] = _Unfiled((appid, noted, ses["filed_for"]))
+                waiting.append(ses["waits"])
                 return rec
             decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {e}")
             return rec
@@ -10482,39 +10493,48 @@ class Plugin:
             decky.logger.info(f"Session {appid} recorded: {rec}")
         return rec
 
-    def _file_waiting(self, closing: bool = False) -> bool | None:
+    def _file_waiting(self, closing: "tuple | bool | None" = None) -> bool | None:
         """The closed sessions that another process kept from being filed, in their order. Not on the event loop: it waits, twice TUNE_WAIT at most in all. If they still can't, they go on waiting, in memory, for the next close: the last UNFILED.
-        closing: the last one is of the close that asks. → what _file_closed says of that one; None: it isn't filed, or there's none.
-        One that waited isn't dropped because whose it is can't be told right now. Each is taken out as it's done, whoever asked for it is still there or not."""
-        waiting, unsure, out = self.__dict__.setdefault("_unfiled", []), [], None
+        closing: the one of the close that asks (True: the last one there is now). → what was said of that one as it was its turn, by this or by whoever got to it first; None: it isn't filed, or there's none.
+        One that waited isn't dropped because whose it is can't be told right now: it stays in its place, and so do the ones behind it of the same game and owner, that would go in before it. Other games' don't wait for it.
+        Each is taken out as it's done, whoever asked for it is still there or not."""
+        waiting, held, out, i = self.__dict__.setdefault("_unfiled", []), set(), None, 0
+        if closing is True:
+            closing = waiting[-1] if waiting else None
         with _WAITING_LOCK:
             until = time.monotonic() + TUNE_WAIT
-            while waiting:
-                appid, rec, owner = waiting[0]
-                last = closing and len(waiting) == 1
+            while i < len(waiting):  # (others are only added, behind)
+                one = waiting[i]
+                appid, rec, owner = one
+                if (appid, owner) in held:
+                    i += 1
+                    continue
+                done = None
                 try:
                     if time.monotonic() > until:
                         raise OSError(errno.EBUSY, "it's been waited for long enough")
-                    done = (_file_closed if last else _file_late)(appid, rec, owner)
+                    done = (_file_closed if one is closing else _file_late)(appid, rec, owner)
                     if done:
                         decky.logger.info(f"Session {appid} recorded, once another process let it")
                 except NotKnown as e:
-                    done = None
-                    unsure.append(waiting[0])
                     decky.logger.error(f"Session {appid} goes on waiting to be saved, whose it is can't be told: {e}")
+                    held.add((appid, owner))
+                    i += 1
+                    continue
                 except Exception as e:  # noqa: BLE001  (whatever's wrong with one, the ones behind it aren't kept waiting for it)
-                    done = None
                     if isinstance(e, OSError) and e.errno == errno.EBUSY:
-                        decky.logger.error(f"{len(waiting) + len(unsure)} sessions wait to be saved, the last one of {waiting[-1][0]}: {e}")
+                        decky.logger.error(f"{len(waiting)} sessions wait to be saved, the last one of {waiting[-1][0]}: {e}")
                         break
                     decky.logger.error(f"Session {appid} couldn't be saved, and what there was is as it was: {type(e).__name__}: {e}")
-                waiting.pop(0)
-                out = done if last else None
-            waiting[:0] = unsure
+                if isinstance(one, _Unfiled):
+                    one.said = done
+                if one is closing:
+                    out = done
+                del waiting[i]
             if len(waiting) > UNFILED:
                 decky.logger.error(f"{len(waiting) - UNFILED} sessions, the oldest of the ones that waited, aren't saved")
                 del waiting[:-UNFILED]
-        return out
+        return closing.said if isinstance(closing, _Unfiled) else out
 
     # ----- Updates (advisor/updater.py): GitHub releases, installed with Decky's own installer from the panel
     def _upd_state(self) -> dict:
@@ -11064,9 +11084,9 @@ class Plugin:
             if ses is not None:
                 ses["filed_for"] = owner
             rec = self._close_session(appid)
-            if self.__dict__.get("_unfiled"):
-                filed = await asyncio.to_thread(self._file_waiting, rec is not None and "filed" not in ses)
-                if rec is not None and "filed" not in ses:  # (this one was the last of them; one too short to be kept wasn't among them)
+            if self.__dict__.get("_unfiled") or "waits" in (ses or {}):  # (another close may have got to it already)
+                filed = await asyncio.to_thread(self._file_waiting, (ses or {}).get("waits"))
+                if ses is not None and "waits" in ses:  # (what's said of this one, and not of another's; one too short to be kept isn't among them)
                     ses["filed"] = filed
         except Exception as e:
             decky.logger.error(f"Session recording {appid}: {e}")

@@ -376,7 +376,7 @@ def one_that_never_lets_go():
         p._unfiled, rest, asks, asked = p._unfiled[:2], p._unfiled[2:], p._file_waiting, []
         p._file_waiting = lambda closing: (asked.append(closing), asks(closing))[1]
         go(g, STEADY, p=p, minutes=1)  # (too short to be kept: what's said of the shortcut's, the last one that waits, isn't said of it)
-        eq([p._unfiled, lost, sids(g), asked], [[], [], ["g1"], [False]])
+        eq([p._unfiled, lost, sids(g), asked], [[], [], ["g1"], [None]])
         p._unfiled = rest
         go(g, STEADY, p=p)
     finally:
@@ -496,6 +496,147 @@ def whatever_is_wrong_with_one_that_waits():
         eq([waits(p, (a, "a2"), (a, "a3"))._file_waiting(True), p._unfiled, sids(a)], [True, [], ["a0", "a1", "a3"]])
     finally:
         os.replace = real
+
+
+def whole(a) -> list:
+    """All that both files say of that game, whatever its id"""
+    return [json.loads(json.dumps(json.loads(f.read_text()).get(str(a))).replace(str(a), "it")) for f in FILES]
+
+
+def in_order(*names) -> list:
+    """whole() of a game that had those filed one after the other, with nothing wrong"""
+    t = two_games()
+    files(t.a, *names)()
+    return whole(t.a)
+
+
+def queue(p) -> list:
+    return [x[1]["id"]["sid"] for x in p._unfiled]
+
+
+@contextlib.contextmanager
+def halfway(a):
+    """Its data are changing hands, cut short: whose they are can't be told"""
+    was = m.INSTALLS.read_text()
+    d = json.loads(was)
+    m.INSTALLS.write_text(json.dumps({**d, str(a): {**d[str(a)], "moving": {"from": "x", "in": True}}}))
+    try:
+        yield
+    finally:
+        m.INSTALLS.write_text(was)
+
+
+@test
+def in_the_order_they_were_played():
+    """The first one can't be told whose it is, only then: the ones behind it of the same game wait with it, and the other games' go in. All in their order later, in the history and in what it proves, as if nothing had been wrong; also as a close asks for its own,
+    that's the last, or that's behind one that can't be told"""
+    right = in_order("early", "later", "last")
+    for closing in (None, True):
+        t, g = two_games(), game()
+        p = waits(B.plugin(), (g, "g1"), (t.a, "early"), (g, "g2"), (t.a, "later"), (g, "g3"), (t.a, "last"))
+        with failing(m.INSTALLS, 1) as n:
+            eq([p._file_waiting(closing), queue(p), sids(t.a), both(g)], [None, ["early", "later", "last"], ["first"], [["g1", "g2", "g3"]] * 2], closing)
+        eq(n[0], 1, "it isn't asked again for the ones behind it")
+        eq([p._file_waiting(closing), queue(p), sids(t.a), whole(t.a) == right], [closing, [], ["first", "early", "later", "last"], True], closing)
+        t = two_games()  # (the first one goes in, and it's the second that can't be told)
+        p = waits(B.plugin(), (t.a, "early"), (t.a, "later"), (t.a, "last"))
+        with failing(m.INSTALLS, 2):
+            eq([p._file_waiting(closing), queue(p), sids(t.a)], [None, ["later", "last"], ["first", "early"]], closing)
+        eq([p._file_waiting(closing), whole(t.a) == right], [closing, True], closing)
+
+
+@test
+def in_their_order_by_owner_too():
+    """Under the same id, one of another game's doesn't wait for the first one's, nor goes in with it"""
+    t = two_games()
+    p = waits(B.plugin(), (t.a, "early"), (t.a, "b1"), (t.a, "later"))
+    p._unfiled[1] = (t.a, row("b1"), "somebody")
+    with failing(m.INSTALLS, 1):
+        eq([p._file_waiting(), queue(p), sids(t.a)], [None, ["early", "later"], ["first"]], "looked at by itself: it's another's")
+    eq([p._file_waiting(), whole(t.a) == in_order("early", "later")], [None, True])
+    each_its_own(t, ["first", "early", "later"], ["second"])
+
+
+@test
+def in_their_order_with_the_queue_full():
+    """More than the ones that fit, of a game that can't be told and of others: the oldest go, and what's left goes in in its order"""
+    for closing in (None, True):
+        t, g = two_games(), game()
+        names = [f"a{n:02d}" for n in range(m.UNFILED + 2)]
+        p = waits(B.plugin(), *((t.a, x) for x in names[:5]), (g, "g1"), *((t.a, x) for x in names[5:-1]), (g, "g2"), (t.a, names[-1]))
+        with halfway(t.a):
+            # (what a close asks for by itself is told at once that it isn't known: here it's behind the ones that wait)
+            eq([p._file_waiting(closing), queue(p), sids(t.a), both(g)], [None, names[2:], ["first"], [["g1", "g2"]] * 2], closing)
+            p._unfiled.append((t.a, row("new"), m._standing(t.a)))
+            eq([p._file_waiting(closing), queue(p)], [None, [*names[3:], "new"]], "one more, and the oldest goes")
+        eq([p._file_waiting(closing), queue(p), sids(t.a)], [closing, [], [*names[3:], "new"]], closing)
+        eq(whole(t.a), in_order(*names[3:], "new"), closing)
+
+
+@test
+def still_in_the_queue_as_the_others_go_in():
+    """While another game's is being filed, the one that can't be told is seen to wait: a session closed right then goes behind it, and not straight into the history"""
+    t, g = two_games(), game()
+    p, real, seen = waits(B.plugin(), (t.a, "early"), (g, "g1")), m._file_late, []
+
+    def late(a, *x):
+        if a == g:
+            seen.append(queue(p))
+        return real(a, *x)
+    m._file_late = late
+    try:
+        with failing(m.INSTALLS, 1):
+            p._file_waiting()
+    finally:
+        m._file_late = real
+    eq([seen, queue(p)], [[["early", "g1"]], ["early"]])
+
+
+@test
+def what_a_close_is_told_is_of_its_own():
+    """Another close leaves its own behind as this one asks, or gets to this one's first: each one is told what was said of its own. And closed behind one that can't be told, it waits: it isn't lost, nor goes in first"""
+    lost, real = [], m.Plugin._session_lost
+
+    async def loses(p, *x):
+        lost.append(x[0])
+        return await real(p, *x)
+    m.Plugin._session_lost = loses
+    try:
+        for before in (False, True):  # (the other one only comes; or it files them all, this one's too, before it's asked for)
+            a, b, c = game(), game(), game()
+            p = waits(B.plugin(), (c, "c1"))
+            asks, told = p._file_waiting, []
+
+            def cross(mine):
+                p._unfiled.append(m._Unfiled((b, row("b1"), "somebody")))  # noqa: B023
+                theirs = p._unfiled[-1]  # noqa: B023
+                if before:  # noqa: B023
+                    asks(theirs)  # noqa: B023
+                told.extend([asks(mine), asks(theirs)])  # noqa: B023
+                return told[0]  # noqa: B023
+            p._file_waiting = cross
+            go(a, STEADY, p=p)
+            eq([told, lost, len(sids(a)), sids(b), sids(c), p._unfiled], [[True, False], [], 1, [], ["c1"], []], before)
+        t = two_games()
+        p = waits(B.plugin(), (t.a, "early"))
+        late, once = m._file_late, []
+
+        def unsure(*x):
+            if not once:
+                once.append(1)
+                raise m.NotKnown(5, "Input/output error")
+            return late(*x)
+        m._file_late = unsure
+        try:
+            go(t.a, STEADY, p=p)
+        finally:
+            m._file_late = late
+        eq([lost, sids(t.a), queue(p)[:1], len(p._unfiled)], [[], ["first"], ["early"], 2])
+        mine = queue(p)[1]
+        p._file_waiting()
+        eq([sids(t.a), p._unfiled], [["first", "early", mine], []])
+    finally:
+        m.Plugin._session_lost = real
 
 
 @test
@@ -736,14 +877,15 @@ def whose_it_is_cant_be_read_at_one_of_the_looks():
 
 
 def copies_failing(a, nth):
-    """Only the nth time anything of that game's copies is read, or "all" of them. → how many times it was"""
+    """Only the nth time anything of that game's copies is read, or "all" of them; "loud": all, and looking for files says so as well, as in Python 3.11 (Path.glob and Path.exists pass over it in later ones). → how many times it was"""
     copies, real, n = m.BACKUP_DIR / str(a), (Path.read_text, os.listdir, os.scandir), [0]
+    looks = Path.glob, Path.exists
 
     def but(f):
         def g(p=".", *x, **k):
             if isinstance(p, (str, Path)) and copies in (Path(p), *Path(p).parents):
                 n[0] += 1
-                if nth in ("all", n[0]):
+                if nth in ("all", "loud", n[0]):
                     raise OSError(5, "Input/output error")
             return f(p, *x, **k)
         return g
@@ -751,10 +893,13 @@ def copies_failing(a, nth):
     @contextlib.contextmanager
     def f():
         Path.read_text, os.listdir, os.scandir = map(but, real)
+        if nth == "loud":
+            Path.glob, Path.exists = map(but, looks)
         try:
             yield n
         finally:
             Path.read_text, os.listdir, os.scandir = real
+            Path.glob, Path.exists = looks
     return f()
 
 
@@ -797,9 +942,9 @@ def each_reading_of_the_copies(cases):
                     if nth == 0:
                         reads = n[0]
                         eq(anywhere(t.a), ["evidence.json", "sessions.json"] if own and (late or opens == data) else [], what)
-                    elif not own or nth == "all":
+                    elif not own or nth in ("all", "loud"):
                         eq(anywhere(t.a), [], what)
-                    if nth == "all":
+                    if nth in ("all", "loud"):
                         eq([bool(m._install_note(t.a).get("real")), len(p._unfiled) if late else 0], [False, int(late)], (what, "nobody's told to be its owner"))
                         eq(starts_again(t.a)[1:3], [["first" if opens == "A" else "second"]] * 2, (what, "after a restart"))
                         eq([anywhere(t.a), m._standing(t.a)], [[], names[opens]], what)
@@ -807,31 +952,42 @@ def each_reading_of_the_copies(cases):
                         eq(m._standing(t.a), names[data], (what, "nor is anybody else"))
                     t.to(data)
                     eq([x for x in sids(t.a) if not x.startswith("late")], [its], (what, "what it had is its own still"))
-                    nth = "end" if nth == "all" else nth + 1 if nth < reads else "all"
+                    nth = {"all": "loud", "loud": "end"}.get(nth) or (nth + 1 if nth < reads else "all")
                 assert reads
 
 
 @test
 def its_note_is_lost_and_the_copies_cant_be_read():
-    each_reading_of_the_copies((("A", "A"), ("B", "B")))
+    each_reading_of_the_copies((("A", "A"),))
+
+
+@test
+def its_note_is_lost_and_the_second_ones_copies_cant_be_read():
+    each_reading_of_the_copies((("B", "B"),))
 
 
 @test
 def its_note_is_lost_the_copies_cant_be_read_and_it_opens_another():
-    each_reading_of_the_copies((("A", "B"), ("B", "A")))
+    each_reading_of_the_copies((("A", "B"),))
+
+
+@test
+def its_note_is_lost_the_copies_cant_be_read_and_it_opens_the_first_one():
+    each_reading_of_the_copies((("B", "A"),))
 
 
 @test
 def closed_with_its_note_lost_and_its_copies_unreadable():
     """The same through a whole close, with everything that looks at whose they are on the way: B is played, over the data of A, and nothing's left of it in A's, nor after a restart"""
-    t, names = its_note_lost("A", "B")
-    with copies_failing(t.a, "all") as n:
-        go(t.a, STEADY)
-    assert n[0], "they were looked at"
-    eq([both(t.a), bool(m._install_note(t.a).get("real"))], [[["first"]] * 2, False])
-    eq(starts_again(t.a)[1:3], [["second"]] * 2)
-    t.to("A")
-    eq(both(t.a), [["first"]] * 2)
+    for how in ("all", "loud"):
+        t, names = its_note_lost("A", "B")
+        with copies_failing(t.a, how) as n:
+            go(t.a, STEADY)
+        assert n[0], "they were looked at"
+        eq([both(t.a), bool(m._install_note(t.a).get("real"))], [[["first"]] * 2, False])
+        eq(starts_again(t.a)[1:3], [["second"]] * 2)
+        t.to("A")
+        eq(both(t.a), [["first"]] * 2)
 
 
 @test
