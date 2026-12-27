@@ -602,6 +602,10 @@ def an_old_record_is_looked_at():
             assert m._fps_user(a) == 50 and tried
             tried.clear()
             eq([m._fps_user(a), m._game_fps(a, GOAL), tried, last(a)["targets"]], [50, 50, [], {GOAL: 50}])
+        b = record(queued()[0], goal_key=GOAL, targets={GOAL: 50})
+        m._TARGETS_AGAIN[b] = time.monotonic() + 1e6
+        m._choose_goal(b, "bateria")
+        eq([last(b)["goal_key"], last(b)["fps_target"], m._TARGETS_AGAIN.pop(b) > 0], ["bateria", 50, True], "not lost with another priority chosen before it's written")
         m._TARGETS_AGAIN[a] = 0
         eq([m._fps_user(a), last(a)["targets"], last(a)["fps_target"], m._TARGETS_AGAIN], [50, {}, 50, {}])
     finally:

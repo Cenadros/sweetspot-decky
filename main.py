@@ -4705,20 +4705,23 @@ def _fps_lower(fps) -> int | None:
 _TARGETS_AGAIN: dict = {}  # {app id: when what couldn't be written of its old targets is tried again}
 
 
+def _targets_moved(x: dict):
+    """In a game's record: the target kept for its goal becomes the game's."""
+    if x.get("targets"):  # (somebody else may have done it by now)
+        old = x["targets"].get((x.get("panel") or {}).get("goal") or x.get("goal_key"))
+        x.update(targets={}, fps_target=x.get("fps_target") or (int(old) if old else None))
+
+
 def _fps_user(appid: int) -> int | None:
     """The player's FPS target for the game (Automatic FPS off), or None. A target stored per goal before Dec 17
     counts for the game's goal."""
     last = _get_last(appid) or {}
     if last.get("targets"):  # once: the target of the game's goal becomes the game's
-        def of_the_game(x):
-            if x.get("targets"):  # (somebody else may have done it by now)
-                old = x["targets"].get((x.get("panel") or {}).get("goal") or x.get("goal_key"))
-                x.update(targets={}, fps_target=x.get("fps_target") or (int(old) if old else None))
-        of_the_game(last)  # (who only looks at it is told all the same)
+        _targets_moved(last)  # (who only looks at it is told all the same)
         if time.monotonic() >= _TARGETS_AGAIN.get(int(appid), 0):  # (asked for several times at each look: not waited for each of them)
             _TARGETS_AGAIN[int(appid)] = time.monotonic() + 60
-            if _if_it_can(appid, _change_last, lambda x: (of_the_game(x), True)[1]):
-                _TARGETS_AGAIN.pop(int(appid))
+            if _if_it_can(appid, _change_last, lambda x: (_targets_moved(x), True)[1]):
+                _TARGETS_AGAIN.pop(int(appid), None)
     return int(last["fps_target"]) if last.get("fps_target") else None
 
 
@@ -4787,6 +4790,7 @@ def _choose_goal(appid: int, goal: str):
     def choose(x):
         if at(x) != old and again:
             return False  # another process chose one meanwhile: it's that one that may have been in use
+        _targets_moved(x)  # (one that couldn't be written yet is by the goal there was)
         x["goal_key"] = goal
         return True
     for again in (True, True, False):
