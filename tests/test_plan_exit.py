@@ -23,7 +23,7 @@ def test(f):
 
 
 class Player:
-    """Plays a game where each step of the reflections gives FPS and nothing else does, and accepts what's proposed. held: today's learning waits, as it would have to once this is connected (INTEGRATION, "one hand on the graphics").
+    """Plays a game where each step of the reflections gives FPS and nothing else does, and accepts what's proposed. held: today's learning is stopped whole, its votes too, all along: more than INTEGRATION asks for, that only has it wait from when a test is accepted.
     What goes from one module to the next goes out as JSON and comes back."""
 
     def __init__(self, held=True, limit=15):
@@ -42,7 +42,7 @@ class Player:
         m.Plugin._learn_from = waits if self.held else real
         try:
             for _ in range(n):
-                play(self.a, 0.76 + 0.06 * (3 - int(self.values()[R])))
+                play(self.a, 0.76 + 0.04 * (3 - int(self.values()[R])))  # (from 46 to 53 of 60: nearer, nobody would know what it's short of; further, today's learning goes two steps, and that comes first)
         finally:
             m.Plugin._learn_from = real
         return m._sessions_all()[str(self.a)][-1]
@@ -58,7 +58,7 @@ class Player:
         return proposals.choose(rows, self.game, self.log, notes=self.notes if notes is None else notes, **k)
 
     def write(self, moves: dict):
-        """Accepted: it's what the priority has, and Optimize writes it"""
+        """Optimize writes it, by way of what's recommended: here a test's change goes there before it's kept, and it shouldn't once it's connected"""
         d = json.loads(m.TUNE_FILE.read_text()) if m.TUNE_FILE.exists() else {}
         e = d.setdefault(str(self.a), {}).setdefault(HERE, {})
         e["gfx"] = {**(e.get("gfx") or {}), **moves}
@@ -67,7 +67,7 @@ class Player:
         assert r["ok"], r
 
     def tries(self, o: dict, place="the harbour", do=None) -> dict:
-        """The test it proposes, from its offer to its end, and what's done with it → how it ended"""
+        """The test it proposes, from its offer to its end, and what's done with it ("leave": nothing's chosen, and the change stays in the file) → how it ended. during: what the file had meanwhile"""
         p, g, rows = o["proposal"], self.game, self.rows
         e = p["test"]
         x = experiment.offer("t", e, g["values"], [gains.print_of(rows[-1]), g["prints"][gains.fingerprint(e["values"])][0]], g["whole"], g["files"], gains.context(rows[-1]), rows, g["mark"])
@@ -79,7 +79,9 @@ class Player:
         for _ in range(3):
             if not experiment.may_apply(x, self.t):
                 x = on(x)
+        assert experiment.may_apply(x, self.t)
         self.write(p["moves"])
+        self.during = self.values()
         x = experiment.applied(x, self.t)
         for _ in range(3):
             if x["state"] == "applied":
@@ -125,7 +127,7 @@ def reflections_come_next():
     p = learned()
     eq(says(p.look()), ("test", {R: "1"}, "gave"))
     p.log = []
-    eq(says(p.choose({}))[2], "cost")
+    eq(says(p.choose({})), ("test", {S: "2"}, "cost"))
     # (shadows from where nobody tried them: that they were already played isn't why they don't come)
     p.write({S: "2"})
     p.look()
@@ -135,18 +137,31 @@ def reflections_come_next():
     eq(says(p.look()), ("test", {S: "1"}, "cost"), "another limit is another question")
 
 
+def drop(p):
+    """Nothing's theirs any more"""
+    B.run(m.Plugin().clear_overrides(p.a, GOAL))
+    p.write({})
+
+
 @test
 def whats_the_players_or_the_games_stays():
-    """However much it gave: another one is proposed, that nobody knows of, and not the shadows, that gave nothing. With none left, nothing. Theirs no more, it comes first again"""
+    """However much it gave: another one is proposed, that nobody knows of, and not the shadows, that gave nothing; and trying that one leaves theirs as they set it. With that one theirs too, nothing: the shadows' step was already tried. Theirs no more, or the game's no more, it comes first again"""
     p = learned()
-    own(p.a, R, "2")
+    own(p.a, R, "0")  # (not 1: what was played already isn't gone to again)
+    p.write({})
     o = p.look()
-    eq(says(o), ("test", {T: "2"}, "cost"))
-    eq(p.choose(asked=ASK)["proposal"], None)
+    eq([says(o), p.values()[R]], [("test", {T: "2"}, "cost"), "0"])
+    log, p.log = p.log, []
+    eq([says(p.choose()), says(p.choose({}))], [("test", {T: "2"}, "cost"), ("test", {S: "2"}, "cost")], "by what's noted, and not for having been answered")
+    p.log = log
+    x = p.choose(asked=ASK)
+    eq([x["proposal"], x["why"], x["passed"]], [None, "cant_now", []])
+    r = p.tries(p.choose())
+    eq([r["offers"][0]["do"], [p.during[k] for k in (S, R, T)], [p.values()[k] for k in (S, R, T)]], ["back", ["3", "0", "2"], ["3", "0", "3"]], "written, and written back: theirs isn't what was learned, and stays")
     own(p.a, T, "3")
-    p.play(2)
-    eq(says(p.choose()), None)
-    eq([p.values()[k] for k in (R, T)], ["2", "3"])
+    eq(says(p.look()), None)
+    drop(p)
+    eq([p.values()[R], says(p.look())], ["2", ("test", {R: "1"}, "gave")])
     p = learned()
     by_the_game(p.a, R)
     o = p.look()
@@ -159,7 +174,7 @@ def whats_the_players_or_the_games_stays():
 
 @test
 def an_update_forgets_it_till_its_seen_again():
-    """In build 2 it's the usual order, the player's own are still theirs, and once the reflections are concluded there they come first again"""
+    """In build 2 it's the usual order, the player's own are still theirs, and once the reflections are concluded there they come first again. By itself the shadows would be tried first: here the player asks for the reflections"""
     p = learned()
     p.write({S: "2"})
     updated(p.a)
@@ -170,16 +185,19 @@ def an_update_forgets_it_till_its_seen_again():
     # the player's own, in the new one too
     p = learned()
     p.write({S: "2"})
-    own(p.a, S, "2")
+    own(p.a, S, "1")
+    p.write({})
     updated(p.a)
     o = p.look()
-    eq([says(o), p.values()[S]], [("test", {R: "1"}, "gave_before"), "2"], "the next in the usual order, and it's told that it's to be seen")
+    eq([says(o), p.values()[S]], [("test", {R: "1"}, "gave_before"), "1"], "the next in the usual order, and it's told that it's to be seen")
+    p.tries(o)
+    eq([p.during[S], p.values()[S], p.values()[R]], ["1", "1", "1"])
 
 
 @test
 def a_hint_doesnt_put_it_first():
-    """The very same gain, kept by the player in both: with the place confirmed the reflections come next, and with nobody saying where it was played, the shadows do, as with nothing noted"""
-    for place, do, then in (("the harbour", "keep", ({R: "1"}, "gave")), (None, "mine", ({S: "2"}, "cost"))):
+    """The very same gain, that stays in the file in both: with the place confirmed the reflections come next, and with nobody saying where it was played, the shadows do, as with nothing noted"""
+    for place, do, then in (("the harbour", "keep", ({R: "1"}, "gave")), (None, "leave", ({S: "2"}, "cost"))):
         p = Player()
         p.look()
         r = p.tries(p.choose(asked=ASK), place, do)
