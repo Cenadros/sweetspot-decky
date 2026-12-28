@@ -253,6 +253,9 @@ class _Choice:
         ctx = {"limit": self.limit, "priority": self.game["goal"], "power": self.energy, **{k: self.limits.get(k) for k in ("min_w", "max_w", "step_w", "fps_lower", "floor", "last_raised", "last_lowered", "undo_first")}}
         if not back:
             ctx.update(last_raised=None, last_lowered=None)
+        rest = watching._rest(self.game) if back else None  # raised as one, and the one that names them is the player's by now: the others go back, from what they were raised to, that somebody has to have told
+        if rest:
+            rows = [*(r for r in rows if r["key"] != rest["key"]), {"key": rest["key"], "category": rest["category"], "lowest": False, "highest": False, "cap": False, "moves": ()}]
         for _ in range(len(rows) + 3):
             d = learn.decide(self.kinds, {**ctx, "rows": rows})
             if not d or d["kind"] not in ("gfx", "power"):
@@ -269,13 +272,19 @@ class _Choice:
                     continue
             else:
                 moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked}).items() if k in self.values}  # (one that isn't in the file isn't written)
-                p = self.make("today", "gfx", d["key"], self.values[d["key"]], moves[d["key"]], moves, "up" if d["steps"] > 0 else "down", undo) if d["key"] in moves else None
-                if p and undo and d["steps"] not in self.steps(by[d["key"]], fixed, undo=True):
+                half = bool(rest) and d["key"] == rest["key"]
+                key = next(iter(moves), None) if half else d["key"]
+                p = self.make("today", "gfx", key, rest["from"] if half else self.values[key], moves[key], moves, "up" if d["steps"] > 0 else "down", undo) if key in moves else None
+                if half and not self.unseen(d["key"], rest):
+                    if not p or not all(watching.equal(self.values[k], rest["from"]) for k in moves):
+                        self.leave("today", d["key"], "down", "group_split")  # it isn't what it was raised to: nobody knows what it'd go back to
+                        p = None
+                elif not half and p and undo and d["steps"] not in self.steps(by[d["key"]], fixed, undo=True):
                     self.leave("today", d["key"], p["dir"], "group_split")  # what was raised as one isn't one any more: nobody knows what each would go back to
                     p = None
-                if p and self.unseen(d["key"]):
+                if (p or half) and self.unseen(d["key"], rest if half else None):
                     # the plugin would write that mirror all the same, and here it isn't moved: how it'd be left isn't what'd be said
-                    self.passed.append({"source": "today", "key": d["key"], "dir": p["dir"], "why": "mirror_hidden"})
+                    self.passed.append({"source": "today", "key": d["key"], "dir": p["dir"] if p else "down", "why": "mirror_hidden"})
                     p = None
             if self.ok(p):
                 return p
@@ -285,9 +294,9 @@ class _Choice:
                 rows = [r for r in rows if r["key"] != d["key"]]
         return None
 
-    def unseen(self, key: str) -> set:
+    def unseen(self, key: str, rest: dict | None = None) -> set:
         """What goes with a setting, that the game's menu hides and the player didn't set."""
-        also = {k for r in self.game["rows"] if r["key"] == key for k in r.get("also") or []}
+        also = {k for r in [*self.game["rows"], *([rest] if rest else [])] if r["key"] == key for k in r.get("also") or []}
         return also & set(self.game.get("hidden") or ()) - set(self.game.get("fixed") or ())
 
     def test(self, dir_: str, only: str | None = None, but=()) -> dict | None:
@@ -390,7 +399,7 @@ def _known(game) -> bool:
     """What a proposal can't be worked out without."""
     return isinstance(game, dict) and isinstance(game.get("goal"), str) and isinstance(game.get("values"), dict) and isinstance(game.get("rows"), list) \
         and all(isinstance(r, dict) and isinstance(r.get("key"), str) and isinstance(r.get("category"), str) for r in game["rows"]) \
-        and all(game.get(k) is None or isinstance(game[k], t) for k, t in (("power", dict), ("limits", dict), ("steps", list), ("files", dict), ("fixed", (list, tuple)), ("hidden", (list, tuple)), ("by_the_game", (list, tuple))))
+        and all(game.get(k) is None or isinstance(game[k], t) for k, t in (("power", dict), ("limits", dict), ("steps", list), ("files", dict), ("fixed", (list, tuple)), ("hidden", (list, tuple)), ("by_the_game", (list, tuple)), ("rest", dict)))
 
 
 def _sound(notes, seen: _Seen, game: dict) -> dict:

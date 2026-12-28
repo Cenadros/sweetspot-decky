@@ -43,10 +43,7 @@ def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=(),
     capped: at their most by the table alone (never by what was learned: that's limits["no_raise"]). skip: the ones it can't write, or that would bring frame generation. mirrors: {key: [the ones that go
     with it]}, whichever says it: Unreal's group and its second place, that Optimize moves together though the table and what's learned only name the group.
     values: {key: value} in the file. able: whether Optimize could write a key it doesn't yet; brings: whether a value brings frame generation."""
-    out, along = [], {}
-    for k, also in (mirrors or {}).items():
-        for x in (k, *also):
-            along.setdefault(x, []).extend(y for y in (k, *also) if y != x)
+    out, along = [], _along(mirrors)
     for r in table:
         sc = scales.get(r["key"])
         base = base_of(r, written, values)
@@ -72,6 +69,28 @@ def base_of(r: dict, written: dict, values: dict | None):
     return written.get(r["key"], (values or {}).get(r["key"]) if r.get("also") and values is not None else r.get("optimal"))
 
 
+def _along(mirrors: dict | None) -> dict:
+    out: dict = {}
+    for k, also in (mirrors or {}).items():
+        for x in (k, *also):
+            out.setdefault(x, []).extend(y for y in (k, *also) if y != x)
+    return out
+
+
+def rest_up(table: list, scales: dict, written: dict, learned: dict, fixed=(), mirrors: dict | None = None) -> list:
+    """Some that go together, raised as one, whose first is the player's by now: rows() leaves them out, and the way back is for the rest, from what they were raised to ("from"). As main.py's rest_up, in _learn_from."""
+    gfx, along = learned.get("gfx") or {}, _along(mirrors)
+    return [{"key": r["key"], "category": r["category"], "scale": scales.get(r["key"]), "also": list(dict.fromkeys([*r["also"], *(y for x in r["also"] if x not in fixed for y in along.get(x, ()) if y != r["key"])])), "from": gfx[r["key"]]} for r in table
+            if r.get("also") and r["key"] in fixed and r["key"] in gfx and any(k not in fixed and k in gfx and k in written and watching.equal(written[k], gfx[k]) for k in r["also"])]
+
+
+def goes_back(raised: list, rows: list, by_the_game=()) -> str | None:
+    """The last raise that can be taken back, as main.py: not one that's the player's by now, nor, while there's another, one that Optimize doesn't write. rows: rows(), and rest_up()."""
+    can = {r["key"]: {r["key"], *(r.get("also") or [])} for r in rows}
+    left = [k for k in raised if k in can]
+    return ([k for k in left if not can[k] & set(by_the_game)] or left or [None])[-1]
+
+
 def left_apart(table: list, kept: list, scales: dict, written: dict, values: dict, fixed=(), able=lambda k: True, brings=lambda k, v: False) -> bool:
     """Some that go together were left out of rows() (kept) before being looked at as a whole, and any of them, not the player's, still could go down: main.py's could(), in _learn_from.
     One that isn't among them can't say so by itself, and it's no reason for more power."""
@@ -84,23 +103,33 @@ def left_apart(table: list, kept: list, scales: dict, written: dict, values: dic
 
 
 def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list, learned: dict, whole: dict | None = None, mark: str | None = None, hidden=(), limits: dict | None = None,
-         sure: bool = False, version=None, target=None, apart: bool = False) -> dict:
+         sure: bool = False, version=None, target=None, apart: bool = False, rest: list | None = None, file: str | None = None) -> dict:
     """watching.look()'s game. values: {key: value}, all the file says now, or {} if it can't be read. look, io: prints.now()'s. table: rows()'s. learned: the entry of
-    tune.json for this way of playing, as it was before this session taught it anything. sure: learned_here(). apart: left_apart(). version, target: the session's. limits: what the console takes ("min_w", "max_w", "step_w") and "fps_lower"."""
+    tune.json for this way of playing, as it was before this session taught it anything. sure: learned_here(). apart: left_apart(). rest: rest_up(). file: where Optimize would write a setting that its priority doesn't list. version, target: the session's. limits: what the console takes ("min_w", "max_w", "step_w") and "fps_lower"."""
     if version and learned.get("build") and learned["build"] != version:
         learned = {**{k: v for k, v in learned.items() if k not in AN_UPDATE}, "votes": []}
     places: dict = {}
     for e in look["entries"]:
         places.setdefault(e["key"], set()).add(e["file"])
+    sets = look.get("game_sets") or ()
+    theirs = sorted({e["key"] for e in look["entries"] if f"{e['file']}::{e['key']}" in sets} | {k for r in table for k in (r["key"], *(r.get("also") or [])) if k not in places and f"{file}::{k}" in sets})  # (main.py's _gkey)
+    back = goes_back(learned.get("raised") or [], [*(rest or []), *table], theirs)
+    one = next((r for r in rest or [] if r["key"] == back), None)
+    free = [k for k in one["also"] if k not in (look.get("fixed") or ())] if one else []
+    going = [*table, *([{**one, "key": free[0], "also": [one["key"], *(k for k in one["also"] if k != free[0])]}] if free else [])]  # (for its print: it's told by the ones that would move)
     out = {"goal": goal, "values": dict(values), "rows": table, "fixed": sorted(look.get("fixed") or ()), "hidden": sorted(hidden), "mark": mark, "whole": whole,
            # (a key that's in two files: nobody says which, and it isn't followed)
            "files": {k: next(iter(fs)) for k, fs in places.items() if len(fs) == 1},
-           "print": prints.now(look, io)["print"], "prints": prints.steps(look, io, table, values) if values else {},
-           "limits": {**(limits or {}), "last_raised": (learned.get("raised") or [None])[-1], "last_lowered": (learned.get("lowered") or [None])[-1],
+           "print": prints.now(look, io)["print"], "prints": prints.steps(look, io, going, values) if values else {},
+           "limits": {**(limits or {}), "last_raised": back, "last_lowered": (learned.get("lowered") or [None])[-1],
                       "undo_first": learned.get("spent"), "floor": learned.get("floor"), "no_raise": list(learned.get("no_raise") or [])},
            "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in learned.get("votes") or []], "settled": bool(learned.get("settled"))}
-    if theirs := sorted({e["key"] for e in look["entries"] if f"{e['file']}::{e['key']}" in (look.get("game_sets") or ())}):
-        out["by_the_game"] = theirs  # (main.py's _gkey)
+    if theirs:
+        out["by_the_game"] = theirs
+        if said := {e["key"]: e["value"] for e in look["entries"] if e["key"] in theirs and "value" in e}:
+            out["writes"] = said  # what the plugin goes by, though the file has the game's: it's what a step of them starts from
+    if one:
+        out["rest"] = one
     if apart:
         out["apart"] = True
     if not sure:
