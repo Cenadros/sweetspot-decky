@@ -108,10 +108,10 @@ def options(*entries, group="/graphics"):
 
 # format: (key, [texts that say 0 of it and nothing else], [texts of which it isn't known, though most getters give 0])
 SAYS = {
-    "ini": ("V/S", ["[V]\nS=0\n", "[V]\nS=0\n[W]\nS=3\n", "[V]\n;S=3\nS = 0\n"],
-            ["[V]\nS=0\nS=3\n", "[V]\nS=3\nS=0\n", "[V]\nS=0\n[W]\n[V]\ns=3\n", "[V]\nS=0\n[ v ]\nS=3\n", "[V]\n;S=0\n", "[V]\n[W] ; other\nS=0\n", "[V]\n/*\nS=0\n*/\n", "[W]\nS=0\n"]),
-    "kv": ("S", ["S 0\nT 1\n", "S=0\n#S=3\n"], ["S 0\nS 3\n", "S 0\ns 3\n", "/*\nS 0\n*/\n", "# S 0\n"]),
-    "vdf": ("S", ['"g"\n{\n"S" "0"\n}\n'], ['"S" "0"\n"s" "3"\n', '"S" "0"\n"g" { "S" "3" }\n', '// "S" "0"\n', '"S" "0"\n// "S" "3"\n']),
+    "ini": ("V/S", ["[V]\nS=0\n", "[V]\nS=0\n[W]\nS=3\n", "[V]\n;S=3\nS = 0\n", "[V]\nS=0\n[W] ; other\nT=3\n", "[V]\nS=0\nP=Mods/*\n"],
+            ["[V]\nS=0\nS=3\n", "[V]\nS=3\nS=0\n", "[V]\nS=0\n[W]\n[V]\ns=3\n", "[V]\nS=0\n[ v ]\nS=3\n", "[V]\n;S=0\n", "[V]\n[W] ; other\nS=0\n", "[V]\n/*\nS=0\n*/\n", "[W]\nS=0\n", "[V]\nT=1 /* old\nS=0\n*/\n", "\ufeff[V]\nS=3\n[V]\nS=0\n", "[V]\nS=0\n[V] ; other\nS=3\n"]),
+    "kv": ("S", ["S 0\nT 1\n", "S=0\n#S=3\n"], ["S 0\nS 3\n", "S 0\ns 3\n", "/*\nS 0\n*/\n", "# S 0\n", "T 1 /* old\nS 0\n*/\n", "S 0\nseta S 3\n", "\ufeffS 3\nS 0\n"]),
+    "vdf": ("S", ['"g"\n{\n"S" "0"\n}\n', '"S" "0" // the least\n// "S" "3"\n'], ['"S" "0"\n"s" "3"\n', '"S" "0"\n"g" { "S" "3" }\n', '// "S" "0"\n', '"S" "0"\nS 3\n', '"S" "0"\n"S"\n"3"\n', '"S" "0" [$X360]\n', '"T" "1" /* old\n"S" "0"\n*/\n']),
     "json": ("a.S", ['{"a": {"S": 0}, "S": 3}', '{"a": {"S": 0, "name": "x", "value": 3}}', '{"a": {"S": 0}, "b": {"S": 3}, "b": {}}'],
              ['{"a": {"S": 0, "S": 3}}', '{"a": {"S": 3, "S": 0}}', '{"a": {"S": 0}, "a": {"S": 3}}', '{"a":{},"a":{"S":0}}', '{"a":{"S":0},"A":{}}', '{"a": {"S": 0, "s": 3}}', '{"a": {"S": [0]}}', '{"a": [{"S": 0}]}', '{"a": {"S": 0}']),
     "options": ("/graphics|S", [json.dumps({"data": [options(("S", 0), ("T", 3)), options(("S", 3), group="/video")]})],
@@ -119,11 +119,11 @@ SAYS = {
                 + [json.dumps({"data": [options(("S", 0))]}).replace(a, b) for a, b in (('"value": 0', '"value": 3, "value": 0'), ('"name": "S"', '"name": "T", "name": "S"'), ('"group_name"', '"group_name": "/x", "group_name"'), ('"options"', '"options": [], "options"'), ('{"data"', '{"data": [], "data"'))]),
     "xml_elem": ("S", ["<root><S>0</S></root>", "<?xml version='1.0'?>\n<root><T a='>'>3</T><S>0</S><!-- <S>3</S> --></root>", "<root><S>0</S><![CDATA[<S>3</S>]]></root>"],
                  ["<root><!-- <S>0</S> --></root>", "<root><!-- <S>0</S> --><S>3</S></root>", "<root><!-- <S>3</S> --><S>0</S></root>", "<root><S>0</S><S><![CDATA[3]]></S></root>", "<root><S>0</S><S a='1'>3</S></root>", "<root><S>0</S><A><S>3</S></A></root>", "<root><S>0</S><x:S>3</x:S></root>", "<root><S>0</S><s>3</s></root>", "<root><S>0</S><S/></root>",
-                  "<root><![CDATA[<S>0</S>]]></root>", "<root><?x <S>0</S> ?></root>", "<root><S>0</S>", "<root><S>0</S></rot>", "<S>0</S><T>1</T>", '<!DOCTYPE root [<!ENTITY e SYSTEM "file:///nowhere">]><root><S>0</S>&e;</root>', "<!DOCTYPE root><root><S>0</S></root>", "<root><S>0</S><!-- </root>", "<root a='1' a='2'><S>0</S></root>"]),
+                  "<root><![CDATA[<S>0</S>]]></root>", "<root><?x <S>0</S> ?></root>", "<root><S>0</S>", "<root><S>0</S></rot>", "<S>0</S><T>1</T>", '<!DOCTYPE root [<!ENTITY e SYSTEM "file:///nowhere">]><root><S>0</S>&e;</root>', "<!DOCTYPE root><root><S>0</S></root>", "<root><S>0</S><!-- </root>", "<root a='1' a='2'><S>0</S></root>", "3<root><S>0</S></root>"]),
     "xml_attr": ("option@value", ['<root><option value="0"/></root>', '<root><option value="0"/><!-- <option value="3"/> --><other value="3"/></root>', '<root><option id="X"/><option value="0"></option></root>'],
                  ["<root><option value=\"0\"/><option value='3'/></root>", "<root><option value='3'/><option value=\"0\"/></root>", '<root><!-- <option value="0"/> --></root>', '<root><option value="0"/><option value="3"/></root>', '<root><option id="X" value="0"/><option value="3"/></root>', '<root><option my-value="0"/></root>',
-                  '<root><option value="0" Value="3"/></root>', '<root><option value="0" value="3"/></root>', '<root><option value="0" isDynamic="1" dynamicValue="3"/></root>', '<root><option value="0"/>', '<root><![CDATA[<option value="0"/>]]></root>', '<!DOCTYPE root [<!ATTLIST option value CDATA "3">]><root><option value="0"/><option/></root>']),
-    "xml_attr ": ("option[id=X]@value", ['<root><option id="X" value="0"/><option id="Y" value="3"/><option value="3"/></root>'],
+                  '<root><option value="0" Value="3"/></root>', '<root><option value="0" value="3"/></root>', '<root><option value="0" isDynamic="1" dynamicValue="3"/></root>', '<root><option value="0" isDynamic="true" dynamicValue="3"/></root>', '<root><option value="0" isDynamic="0" ISDYNAMIC="1" dynamicValue="3"/></root>', '<root><option value="0"/>', '<root><![CDATA[<option value="0"/>]]></root>', '<!DOCTYPE root [<!ATTLIST option value CDATA "3">]><root><option value="0"/><option/></root>']),
+    "xml_attr ": ("option[id=X]@value", ['<root><option id="X" value="0"/><option id="Y" value="3"/><option value="3"/></root>', '<root><option id="X" value="0"/><option id="A &amp; B" value="3"/></root>'],
                   ['<root><option id="X" value="0"/><option id="X" value="3"/></root>', "<root><option id=\"X\" value=\"0\"/><option value='3' id='X'/></root>", '<root><option id="X" value="0"/><option id="&#88;" value="3"/></root>']),
     "xml_attr  ": ("option[id=X]@dynamicValue", ['<root><option id="X" value="3" isDynamic="1" dynamicValue="0"/></root>'], ['<root><option id="X" value="3" isDynamic="0" dynamicValue="0"/></root>']),
     "reg": ("Software\\\\G|S", ['[Software\\\\G] 12\n"S"="0"\n[Software\\\\H]\n"S"="3"\n'], ['[Software\\\\G] 12\n"S"="0"\n"s"="3"\n', '[Software\\\\G] 12\n"S"="3"\n[Software\\\\G] 13\n"S"="0"\n', '[Software\\\\G] 12\n[Software\\\\H] x\n"S"="0"\n']),
@@ -174,7 +174,7 @@ def the_files_xml_as_a_parser_has_it():
     bits = ["<S>", "</S>", "<a>", "</a>", "<S/>", '<a v="0"/>', "<a v='3' w=\"1\">", "0", "3", " ", "\n", "<!-- <S>0</S> -->", "<![CDATA[<S>3]]>", "<?p x?>", "<", ">", '"']
     for i in range(20000):
         inside = [rng.choice(bits[4:14] if i % 2 else bits) for _ in range(rng.randrange(6))]
-        text = "<r>" + "".join(f"<S>{x}</S>" if i % 2 and rng.random() < .3 else x for x in inside if not i % 2 or x != bits[6]) + "</r>"
+        text = rng.choice(["", "", "", "", "3", " "]) + "<r>" + "".join(f"<S>{x}</S>" if i % 2 and rng.random() < .3 else x for x in inside if not i % 2 or x != bits[6]) + "</r>"
         try:
             want = theirs(text)
         except expat.ExpatError:
@@ -195,7 +195,9 @@ def it_doesnt_take_longer_than_the_file():
     many = lambda n: json.dumps({"data": [options(*((f"T{i}", 1) for i in range(n)), ("S", 0))]})  # noqa: E731
     wide = lambda n: json.dumps({"data": [{"group_name": "/graphics", "options": [{"name": "S", "value": 0, **{f"x{i}": i for i in range(n)}}]}]})  # noqa: E731
     tags = lambda n: "<root>" + '<T a="1">2</T>' * n + "<S>0</S></root>"  # noqa: E731
-    for fmt, key, make in (("options", "/graphics|S", many), ("options", "/graphics|S", wide), ("json", "data.S", lambda n: json.dumps({"data": {"S": 0, **{f"x{i}": i for i in range(n)}}})), ("xml_elem", "S", tags)):
+    for fmt, key, make in (("options", "/graphics|S", many), ("options", "/graphics|S", wide), ("json", "data.S", lambda n: json.dumps({"data": {"S": 0, **{f"x{i}": i for i in range(n)}}})), ("xml_elem", "S", tags),
+                           ("xml_attr", "S@v", lambda n: "<root>" + '<T v="1"/>' * n + '<S v="0"/></root>'), ("ini", "V/S", lambda n: "[V]\n" + "T=1\n" * n + "S=0\n"), ("kv", "S", lambda n: "T 1\n" * n + "S 0\n"),
+                           ("vdf", "S", lambda n: '"T" "1"\n' * n + '"S" "0"\n'), ("reg", "V|S", lambda n: "[V]\n" + '"T"=1\n' * n + '"S"=0\n')):
         def took(n):
             text, best = make(n), 9e9  # noqa: B023
             for _ in range(3):

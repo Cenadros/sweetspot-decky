@@ -10,6 +10,7 @@ Supported formats (keys):
                                        values it takes (REDengine: Cyberpunk 2077)
   reg       "Software\\\\X\\\\Y|Value"     Wine registry (user.reg), Unity games
 """
+import html
 import json
 import os
 import re
@@ -383,9 +384,11 @@ def xml_elements(text: str) -> list:
         elif m := _XML_TAG.match(text, at):
             if open_:
                 out[open_[-1]][2].append(said)
-                said = ""
+            elif said.strip():
+                raise ValueError("something said outside")
             else:
                 roots += 1
+            said = ""
             attrs = [(a, v or w) for a, v, w in _XML_ATTR.findall(m.group(2))]
             if len({a for a, _ in attrs}) != len(attrs):
                 raise ValueError("an attribute said twice")
@@ -416,11 +419,11 @@ def _only_xml(fmt: str, text: str, key: str):
     for t, attrs, _ in every:
         if name(t) != name(m.group(1) if m else tag):
             continue  # (without a filter, any tag of that name: the getter takes the first one)
-        if m and not any(name(a) == name(m.group(2)) and (v.strip().lower() == m.group(3).strip().lower() or "&" in v) for a, v in attrs):
+        if m and not any(name(a) == name(m.group(2)) and html.unescape(v).strip().lower() == m.group(3).strip().lower() for a, v in attrs):
             continue
         says = {name(a): v for a, v in attrs}
-        dynamic = "dynamicvalue" in says and says.get("isdynamic") == "1"  # then that's the one the game goes by
-        its += [v if dynamic == (name(attr) == "dynamicvalue") else None for a, v in attrs if name(a) == name(attr)]
+        dynamic = "dynamicvalue" in says and {None: False, "0": False, "1": True}.get(says.get("isdynamic"))  # then that's the one the game goes by; said another way, it isn't known
+        its += [v if len(says) == len(attrs) and dynamic is (name(attr) == "dynamicvalue") else None for a, v in attrs if name(a) == name(attr)]
     return its[0] if len(its) == 1 else None
 
 
@@ -462,11 +465,19 @@ def only(fmt: str, text: str, key: str):
                 its.append(m.group(2))
             goes_on = line.endswith("\\")
         return its[0] if len(its) == 1 else None
-    if fmt == "ini" and re.search(r"(?m)^[ \t]*\[[^\]\n]*\][ \t]*[^\s]", text) or fmt in ("kv", "vdf", "ini") and re.search(r"(?m)^[ \t]*/\*", text):
-        return None  # a section it wouldn't see, or a comment of several lines
-    if fmt == "vdf" and len(re.findall(rf'"{re.escape(key)}"[ \t]*"', text, re.I)) != 1:
-        return None  # another one that isn't by itself in its line
-    named = lambda k: re.sub(r"\s*/\s*", "/", k.strip().lower()) if fmt == "ini" else k.lower()  # noqa: E731
+    text = text.lstrip("\ufeff")
+    if re.search(r"(?m)^[ \t]*/\*", text) or 0 <= text.find("/*") < text.rfind("*/"):
+        return None  # a comment of several lines: what's in it isn't told apart
+    if fmt == "ini":
+        named = lambda k: re.sub(r"\s*/\s*", "/", k.strip().lower())  # noqa: E731
+        odd = re.search(r"(?m)^[ \t]*\[[^\]\n]*\][ \t]*[^\s]", text)  # a header with something after it: it isn't seen, nor which section is what follows of
+        if odd and re.search(rf"(?mi)^[ \t]*{re.escape(key.rpartition('/')[2])}[ \t]*=", text[odd.start():]):
+            return None
+    else:
+        named = str.lower
+        lines = [x for x in text.split("\n") if re.search(rf"(?i)(?<![\w.\-]){re.escape(key)}(?![\w.\-])", x) and not x.lstrip().startswith(("#", ";", "//"))]
+        if len(lines) != 1 or fmt == "vdf" and not re.fullmatch(r'\s*"[^"]+"[ \t]+"[^"]*"\s*(?://.*)?', lines[0]):
+            return None  # it's named in another line, as a command or without quotes, or only holds with a condition
     its = [v for k, v in every_pair(fmt, text) if named(k) == named(key)]
     return its[0] if len(its) == 1 else None
 
