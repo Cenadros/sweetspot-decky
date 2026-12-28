@@ -18,7 +18,7 @@ The second one is right about Optimize, that writes both. It's wrong for a test,
 | | Taken back while something waits, and worked out again | Reserved only when it's accepted |
 |---|---|---|
 | Another setting's test | not there in any session, till the player answers the other. The one that's waiting can be offered | offered, and concluded by itself |
-| Today's learning while it's offered | the same in both: with a step waiting it looks at no session, with a test or without | |
+| Today's learning while it's offered | the same in both: with a step waiting it learns from no session, with a test or without. A bad one may still take back a raise or fewer watts (`_reconsider`), as today | |
 | From accepted to its end | the same in both: it waits | |
 | Two changes put down to one | no | no: only the test's keys are written |
 | What may last for ever | the test's wait | nothing of the test: it's over after 14 days without a session that counts |
@@ -29,19 +29,20 @@ What was waiting waits for its answer in both, as today. Offering the test and l
 
 **Reserved when it's accepted, and the offer taken back only if what it was made for is no longer so.**
 
-1. **Offered**: nothing waits for it. All of it is worked out as if Optimize's own were what the file has, only to look. Not just how the file would be left: also what can still go up, that otherwise counts a raise that's waiting as done.
+1. **Offered**: nothing waits for it. The values are worked out as if Optimize's own were what the file has, only to look. Not just how the file would be left: also what can still go up, that otherwise counts a raise that's waiting as done.
 2. **Accepted**: worked out again at that moment. The same change, from the same values, whole print and context: it goes on, with the last sessions there are. If not, it's gone, and another one has to be accepted by itself. Why it was proposed doesn't count, nor what's waiting.
-3. **Applied**: right before, the file is looked at again. If it isn't as it was offered, it's over, with nothing written on top. Only its own keys, all or none, and never by the button that writes all that's recommended.
+3. **Applied**: right before, the file is looked at again. If it's another, it's over, with nothing written on top; if it can't be told, nothing's written and it waits. Only its own keys, all or none, and never by the button that writes all that's recommended.
 4. **Till its end**, learning waits. What was waiting isn't moved nor copied, its check too: nothing to put back, and nothing to lose if the plugin stops half way.
 5. **Over**, learning is free, and only the entry of that way of playing is touched:
 
 | The player | What was waiting |
 |---|---|
-| Goes back | as it was, all of it |
+| Goes back | as it was |
 | Goes back, and it's the very step that was tried, known for sure | answered: taken back |
-| Keeps it, or makes it their own | taken back, for learning to work it out from sessions played as it is now: the shadows may not be needed any more, or the room for them may be gone |
+| Keeps it, or makes it their own | taken back, for learning to work it out from sessions played as it is now: the shadows may not be needed any more, or the room for them may be gone. The limit in force stays |
+| Any of them, and it was undoing what didn't hold or didn't help | still there: it's what was learned of that one by itself. Only a test of that very setting, kept, answers it |
 
-Taken back is all that it noted, not only the value: a raise leaves `raised` and `spent` too, and with them there, the next bad sessions would undo a raise that never was, to under where it began. A test that's kept notes its own as learning would: raised if it went up, and no longer raised if it went down.
+Taken back is all that it noted, not only the value: a raise leaves `raised` and `spent` too, and with them there, the next bad sessions would undo a raise that never was, to under where it began. A test that's kept notes its own as learning would: raised if it went up, with the ones that go with it, and no longer raised if it went down.
 
 ## Case by case
 
@@ -56,7 +57,7 @@ Taken back is all that it noted, not only the value: a raise leaves `raised` and
 | Left, before or after it's written; or never gone on with | free at once, or after those 14 days |
 | Optimize pressed before it's written | the reference isn't there any more: over |
 | Optimize pressed with it written | the priority's are written, what was waiting too. It's over as the player's (`edited`), with nothing put down to either |
-| A check that was open | it doesn't have to end first. Gone back, it goes on where it was; with the test's change kept, the plugin's own rule lets it go |
+| A check that was open | it doesn't have to end first. Gone back, it goes on where it was; with another setting's change kept, the plugin's own rule lets it go. With one of its own setting it wouldn't, and its two sessions would be of two steps: the test's answer has to take it out |
 | Watts waiting | the test doesn't write them. As with the rest: there if it's gone back, worked out again if it's kept |
 
 ## Open: it has to be solved before connecting it
@@ -66,7 +67,10 @@ Taken back is all that it noted, not only the value: a raise leaves `raised` and
 - **Writing only some keys** isn't something Optimize does today: the bench does it on a made-up `ini`. It needs its backup, its read back, its way back and its applied record, or on closing the game it'd be told as changed from outside.
 - **What the player is told** when an offer is gone as they accept it, or with two things on offer at once: it needs its design, and the owner's validation.
 - After a test, with its change in the file and no answer, learning looks at nothing till there's one.
-- **A raise being undone, of the test's own setting**, is taken back if the test's is kept; of another one it's left. Only the first was tried.
+- **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
+- **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
+- **Unreal's second place**: a test names both, and learning only the group. The answer to the very step that was waiting wouldn't be recognised. By reading: only `ini` files with keys of a label were tried.
+- `_reconsider` goes on with a test accepted, and may take back what was waiting to spend room. It seems right; it's to be decided.
 
 ## Seen on the way, in the plugin as it is
 

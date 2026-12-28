@@ -98,10 +98,11 @@ class Desk(Player):
             self.still()
 
     def still(self) -> bool:
-        """Accepted and not written yet, the file is as it was offered. If not it's over: there's nothing left to compare with"""
-        if self.x["state"] == "accepted" and identity.compared(self.x["whole"], m.Plugin._whole(self.a))[0] != "same":
+        """Accepted and not written yet, the file is as it was offered. If it's another it's over: there's nothing left to compare with. If it can't be told (it couldn't be read, say), nothing's written, and it waits"""
+        now = identity.compared(self.x["whole"], m.Plugin._whole(self.a))[0]
+        if self.x["state"] == "accepted" and now == "other":
             self.x = experiment.stop(self.x)
-        return self.x["state"] == "accepted"
+        return self.x["state"] == "accepted" and now == "same"
 
     def only(self, moves: dict):
         """Those keys and no others, all or none"""
@@ -143,22 +144,32 @@ class Desk(Player):
                 own(self.a, k, e["to"])
         d = json.loads(m.TUNE_FILE.read_text())
         gt = d[str(self.a)][HERE]
-        same = set(gt.get("new") or ()) & set(keys)
-        if do != "back" or sure and same and all(m._same_value(gt["gfx"].get(k), e["to"]) for k in keys):
-            take_back(gt, {**there, **self.x["reference"]}, bool(same))
+        same = bool(set(gt.get("new") or ()) & set(keys))
+        undoes = gt.get("dir") in ("back", "undo")
+        if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and all(m._same_value(gt["gfx"].get(k), e["to"]) for k in keys):
+            also = [k for r in self.game["rows"] if r["key"] in (gt.get("new") or ()) for k in r["also"]]
+            pr = m._load_profile(self.a)["presets"][GOAL]
+            tdp = pr.get("tdp_profile", pr.get("tdp_w"))  # (the second is what's waiting, once it's learned)
+            take_back(gt, {**there, **self.x["reference"]}, also, None if self.limit == tdp else self.limit)
         if do == "keep":  # as learning notes a step of its own
             gt["gfx"] = {**(gt.get("gfx") or {}), **{k: e["to"] for k in keys}}
             gt["raised"] = [k for k in gt.get("raised") or [] if k != e["key"]] + ([e["key"]] if e["dir"] == "up" else [])
             if e["dir"] == "up":
                 gt["spent"] = "gfx"
+                if len(keys) > 1:
+                    gt["mirrors"] = {**(gt.get("mirrors") or {}), e["key"]: [k for k in keys if k != e["key"]]}
+        ck = gt.get("check") or {}
+        if do != "back" and {ck.get("key"), *(ck.get("also") or [])} & set(keys):  # begun, and waiting for nobody: it can't go on with another step of its own setting
+            gt.pop("check")
         m.TUNE_FILE.write_text(json.dumps(d))
         self.notes = saved(experiment.remember(self.notes, self.x))
 
 
-def take_back(gt: dict, there: dict, same: bool):
-    """What was waiting, as if it hadn't been decided. there: what the file has, without the test's. What gives back a raise that didn't hold is left, unless it's of the test's own setting: what there was before it isn't noted."""
+def take_back(gt: dict, there: dict, also: list, limit):
+    """What was waiting isn't recommended any more: its own keys (also: the ones that go with it) are as it's played. there: what the file has, without the test's. limit: the one in force, if it isn't the profile's.
+    What gives back a step that didn't hold or didn't help isn't for here, unless it's of the test's own setting."""
     new = gt.get("new")
-    if not new or gt.get("dir") == "back" and not same:
+    if not new:
         return
     if un := gt.get("unspent"):  # (it spent margin: it says what there was, as main.py's _withdraw_spend)
         for k in m.SPENDS:
@@ -166,9 +177,10 @@ def take_back(gt: dict, there: dict, same: bool):
         gt.update(un.get("was") or {})
     elif new == ["watts"]:
         gt.pop("watts", None)
+        if limit is not None:
+            gt["watts"] = limit
     else:
-        gone = {k for k, v in gt["gfx"].items() if k in there and not m._same_value(v, there[k])}
-        gt["gfx"] = {k: there[k] if k in gone else v for k, v in gt["gfx"].items()}
+        gt["gfx"] = {**gt["gfx"], **{k: there[k] for k in (*new, *also) if k in gt["gfx"] and k in there}}
     for k in ("new", "unspent", "dir", "check"):
         gt.pop(k, None)
     gt["votes"] = []
@@ -363,19 +375,107 @@ def one_that_was_raised_and_a_test_lowers():
     eq([p.values()[R], e["raised"], p.waiting(), "new" in e], ["0", [], {}, False])
 
 
+def limited(p, watts):
+    p.limit = watts
+    m._set_last(p.a, steam={"fps": m._game_fps(p.a, GOAL), "watts": watts})
+
+
 @test
 def with_watts_waiting():
-    """The limit's too: a graphics test doesn't write it. Gone back it's there; kept, it's taken back, for what it was worked out from isn't how it's played now"""
-    for do in ("back", "keep"):
-        p = Desk("reserve")
-        p.share, p.gpu, p.watts = lambda p=p: 0.76 + 0.04 * (3 - int(p.values()[R])), 70, 14.9
-        p.play(2)
+    """The limit's too: a graphics test doesn't write it. Gone back it's there; kept, it's taken back, for what it was worked out from isn't how it's played now. The limit that's in force stays, learned before or the profile's own"""
+    for do, before in (("back", None), ("keep", None), ("keep", 17)):
+        p = Desk("reserve", limit=before or 15)
+        now = p.limit
+        p.share, p.gpu, p.watts = lambda p=p: 0.76 + 0.04 * (3 - int(p.values()[R])), 70, now - 0.1
+        if before:
+            p.play()
+            d = json.loads(m.TUNE_FILE.read_text())
+            d[str(p.a)][HERE]["watts"] = before
+            m.TUNE_FILE.write_text(json.dumps(d))
+        p.play(1 if before else 2)
         was = p.entry()
-        eq([was["new"], was["watts"], p.waiting()], [["watts"], 17, {}])
+        eq([was["new"], was["watts"] > now, p.waiting()], [["watts"], True, {}])
         eq(p.accept(p.ask()), None)
         p.run()
         p.choice(do)
-        eq([(m._get_last(p.a) or {})["steam"]["watts"], p.entry().get("watts"), p.entry().get("new")], [15, 17, ["watts"]] if do == "back" else [15, None, None], do)
+        eq([(m._get_last(p.a) or {})["steam"]["watts"], p.entry().get("watts"), p.entry().get("new")], [now, was["watts"], ["watts"]] if do == "back" else [now, before, None], (do, before))
+
+
+@test
+def an_undo_that_was_waiting():
+    """The shadows' check said that they give nothing, and going back is waiting. The reflections are tried and kept: it's still there, for it's what was learned of the shadows by themselves"""
+    p = with_shadows_waiting("reserve")
+    p.optimize()
+    p.play(2)
+    e = p.entry()
+    eq([e["dir"], e["new"], p.waiting()], ["undo", [S], {S: "3"}])
+    eq(p.accept(p.ask()), None)
+    p.run()
+    p.choice("keep")
+    e = p.entry()
+    eq([e["dir"], e["new"], p.waiting(), p.values()[R], bool(e["cpu_limited"])], ["undo", [S], {S: "3"}, "2", True])
+
+
+@test
+def an_open_check_of_the_very_same_setting():
+    """The shadows are one down, with one session of their check's two. One more is tried, at another limit (at its own, the two sessions a test asks for would end the check). Back at its limit: kept, the check goes: its second session would be of two steps. Gone back, it goes on with its own"""
+    for do in ("keep", "back"):
+        p = Desk("reserve")
+        p.share = lambda p=p: 0.76 + 0.06 * (3 - int(p.values()[S]))
+        p.play(2)
+        p.optimize()
+        p.play()
+        was = p.entry()
+        eq([len(was["check"]["after"]), "new" in was, p.values()[S]], [1, False, "2"])
+        limited(p, 17)
+        p.play(2)
+        eq(p.accept(p.ask({"kind": "gfx", "key": S, "dir": "down"})), None)
+        p.run()
+        p.choice(do)
+        e = p.entry()
+        eq([p.values()[S], e["gfx"][S], e.get("check")], ["1", "1", None] if do == "keep" else ["2", "2", was["check"]], do)
+        limited(p, 15)
+        p.play()
+        e = p.entry()
+        eq([bool(e.get("checked")), bool(e.get("cpu_limited")), p.waiting()], [do == "back", False, {}], do)
+
+
+@test
+def a_file_that_cant_be_told():
+    """It couldn't be read for once: nothing's written, and it isn't over. The next time, it is"""
+    p = with_shadows_waiting("reserve")
+    eq(p.accept(p.ask()), None)
+    p.session(2)
+    real, was = m.Plugin._whole, p.values()
+    m.Plugin._whole = staticmethod(lambda a: None)
+    try:
+        eq([p.apply(), p.x["state"], p.values()], [False, "accepted", was])
+    finally:
+        m.Plugin._whole = real
+    eq([p.apply(), p.values()[R]], [True, "2"])
+
+
+@test
+def some_raised_together():
+    """Kept, it's noted as learning would: one that's raised, with the one that goes with it. What's learned of another, that isn't waiting, isn't touched"""
+    p = grouped("reserve", ("0", "0", "3"))
+    p.share, p.gpu, p.watts = lambda: 1.0, 55, 9.0
+    p.play(2)
+    eq(p.waiting(), {S: "1", R: "1"})
+    key = p.entry()["new"][0]
+    d = json.loads(m.TUNE_FILE.read_text())
+    d[str(p.a)][HERE]["gfx"][T] = "2"
+    m.TUNE_FILE.write_text(json.dumps(d))
+    own(p.a, T, "3")
+    was = p.entry()
+    eq(p.accept(p.ask({"kind": "gfx", "key": key, "dir": "up"})), None)
+    p.run()
+    d = json.loads(m.TUNE_FILE.read_text())
+    d[str(p.a)][HERE]["unspent"]["was"].setdefault("gfx", {})[T] = "2"
+    m.TUNE_FILE.write_text(json.dumps(d))
+    p.choice("keep")
+    e = p.entry()
+    eq([e["gfx"], e["raised"], e["mirrors"], p.waiting()], [{S: "1", R: "1", T: "2"}, [key], was["mirrors"], {}])
 
 
 @test
@@ -406,9 +506,9 @@ def only_its_own_way_of_playing():
     eq(json.loads(m.TUNE_FILE.read_text())[str(p.a)][there], other)
 
 
-def grouped(how) -> Desk:
+def grouped(how, values=("3", "3", "3")) -> Desk:
     """S and R go together"""
-    p = Desk(how)
+    p = Desk(how, values=values)
     f = m.PROFILES_DIR / f"{p.a}.json"
     d = json.loads(f.read_text())
     for e in d["presets"][GOAL]["files"]:
