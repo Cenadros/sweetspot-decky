@@ -120,34 +120,37 @@ KINDS = ("power", "gfx", "settled", "checked", "undo")  # the decisions that lea
 
 
 def _names(x, *more) -> bool:
-    return isinstance(x, (list, *more)) and all(isinstance(k, str) for k in x)
+    """Whether they're settings' keys, and nothing else: one with nothing in it, or only blanks, isn't one."""
+    return isinstance(x, (list, *more)) and all(isinstance(k, str) and k.strip() for k in x)
 
 
 def _went_back(key: str, went: list, start: dict, now: dict, aside, places, knows: dict) -> bool:
-    """Whether it's shown that this is the raise that went back. The last one, as ever. One before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
+    """Whether it's shown that this is the raise that went back. Some of it has to be free, for what's all the player's by now doesn't go back. Then the last one, as ever; one before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
     what went back has to have been in place as it was played, and nothing else be gone from the row. That all of a later one was the player's is only known if it was seen being raised here, with all that went along. What the game writes isn't written back, whichever it is, if it's told.
     A row with anything in it that isn't a setting's key, before or after, shows nothing, whichever went back; nor does an aside that hasn't its two fields as they should be, or what's noted as going along of another shape. None: it isn't told."""
     row, along, aside = start.get("raised"), start.get("mirrors"), {"fixed": [], "by_the_game": []} if aside is None else aside
     along = {} if along is None else along
-    if not _names(row) or key not in row or now.get("raised") != [k for k in row if k != key]:
+    if not _names(row) or not _names(now.get("no_raise")) or not _names([x["key"] for x in went]) or key not in row or now.get("raised") != [k for k in row if k != key]:
         return False
-    if not isinstance(along, dict) or not all(v is None or _names(v) for v in along.values()):
+    if not isinstance(along, dict) or not _names([*along]) or not all(v is None or _names(v) for v in along.values()):
         return False
-    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(all(x.rpartition("::")[::2]) for x in aside["by_the_game"]):
+    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(_names([*x.rpartition("::")[::2]]) for x in aside["by_the_game"]):
         return False
     fixed, games = set(aside["fixed"]), set(aside["by_the_game"])
 
     def written(k):  # (main.py's _step_places. Nothing: it isn't told, or not whole)
         at_ = support._list(support._dict(places).get(k))
-        return {f"{x[0]}::{x[1]}" for x in at_} if all(isinstance(x, (list, tuple)) and len(x) == 2 and all(isinstance(y, str) for y in x) for x in at_) else set()
+        return {f"{x[0]}::{x[1]}" for x in at_} if all(_names(x, tuple) and len(x) == 2 for x in at_) else set()
     moved_ = {key, *(x["key"] for x in went), *(along.get(key) or [])}
     if moved_ & {x.rpartition("::")[2] for x in games} or games and not all((at_ := written(k)) and not at_ & games for k in moved_):
         return False  # (by its key in whatever file, and by its second place, that may have another name: if it isn't told where one's written, nobody knows)
+    if not (free := [x for x in went if x["key"] not in fixed]):
+        return False
     at = len(row) - row[::-1].index(key)
     if at == len(row):
         return True
     seen = support._list(knows.get("raised"))
-    free, notes = [x for x in went if x["key"] not in fixed], origin._said(start)
+    notes = origin._said(start)
 
     def aside_(n):
         k = row[n]
@@ -157,7 +160,7 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
         known = fixed >= whole and seen[n:n + 1] == [True] and (k not in along or support._dict(knows.get("mirrors")).get(k) is True)
         return known and not any(o["sid"] == notes["raised"][n]["sid"] for at_, o in notes.items() if at_[0] == "gfx" and len(at_) == 2 and at_[1] not in whole)  # (a session decides one thing: that one went along)
     return all(aside_(n) for n in range(at, len(row))) \
-        and bool(free) and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free)
+        and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free)
 
 
 def _left(said: dict, start: dict, now: dict, row: dict, shown: tuple = (None, None, {})) -> list | None:

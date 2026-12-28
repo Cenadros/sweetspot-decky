@@ -238,6 +238,22 @@ def what_the_game_writes_doesnt_go_back():
 
 
 @test
+def whats_all_the_players_doesnt_go_back():
+    """The last raise, by itself or as one, told that all that went back is the player's by now: nothing of it is Optimize's to take back, and it isn't signed. CONTROLS: nobody's, another one the player's, a part of the group free, and not told"""
+    a = game(((S, "1"), (R, "0")))
+    with Through() as o:
+        go(a, "optimize", SPARE, SPARE, "optimize", SHORT, SHORT)
+    group = [raises(theirs=[(k, "1")], group=True)[1].calls[-1] for k in (S, R)]
+    for given, went in ((o.calls[-1], [R]), *((x, sorted([S, R])) for x in group)):
+        eq([sorted(x["key"] for x in given[6]["moved"]), transition.moved(*given)["credited"]], [went, True])
+        eq(transition.moved(*saved(given[:10]))["credited"], True, "not told")
+        for fixed in ([], [T.T], *([[k] for k in went] if went[1:] else [[S]])):
+            eq(transition.moved(*saved(given[:10]), {"fixed": fixed, "by_the_game": []})["credited"], True, (went, fixed))
+        for fixed in (went, [*went, T.T], set(went)):
+            one_by_one(given, [*saved(given[:10]), {"fixed": fixed, "by_the_game": []}], (went, fixed))
+
+
+@test
 def a_damaged_row_shows_nothing():
     """The last raise goes back, with something in the row that isn't a setting's key, before or after, or an aside that isn't as it should be: nobody's, whether the game writes it or not, and nothing's thrown. It's what let the game's one through.
     CONTROLS: whole, nobody's is signed and the game's isn't; and with another key before it, the same"""
@@ -259,23 +275,35 @@ def a_damaged_row_shows_nothing():
     for given, credited in ((games, False), (free, True)):
         eq(transition.moved(*given)["credited"], credited)
         eq(transition.moved(*with_(given, "abc"))["credited"], credited, "another key")
-        for junk in (99, {}, [], None, True, 1.5, [R], {R: R}):
+        for junk in ("", " ", "\t\n", 99, {}, [], None, True, 1.5, [R], {R: R}):
             one_by_one(given, with_(given, junk), f"before it: {junk!r}")
             one_by_one(given, with_(given, junk, 1), f"after it: {junk!r}")
-        for n, rows in ((2, (None, R, {}, {R: 1}, 7, [], [[R]])), (3, (None, "x", {}, 7, [99], [None], ["abc"], [R]))):
+        for n, rows in ((2, (None, R, {}, {R: 1}, 7, [], [[R]])), (3, (None, "x", {}, 7, [99], [None], ["abc"], [""], [" "], [R]))):
             for row in rows:
                 x = saved(given)
                 x[n]["raised"] = row
                 one_by_one(given, x, f"{n}: {row!r}")
-        for told in ("x", [], 7, True, {}, {"fixed": []}, {"by_the_game": []}, *({"fixed": [], "by_the_game": [v]} for v in (S, "", "::", "f::", f"::{S}")), *({"fixed": [], "by_the_game": [], k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]]))):
+        for told in ("x", [], 7, True, {}, {"fixed": []}, {"by_the_game": []}, *({"fixed": [], "by_the_game": [v]} for v in (S, "", " ", "::", "f::", "f:: ", f"::{S}", f" ::{S}")), *({"fixed": [], "by_the_game": [], k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]], [""], [" "], [S, "\t"]))):
             one_by_one(given, [*saved(given[:10]), told], f"told {told!r}")
         # sets, as main.py has them, are as good as lists
         eq(transition.moved(*saved(given[:10]), {k: set(v) for k, v in given[10].items()})["credited"], credited)
-        for along in ([], "", "x", 7, [R], {R: "x"}, {R: {}}, {S: [99]}):
+        for along in ([], "", "x", 7, [R], {R: "x"}, {R: {}}, {S: [99]}, {S: [""]}, {R: [" "]}, {"": [S]}, {" ": None}):
             x = saved(given)
             for n in (1, 2, 3):
                 x[n]["mirrors"] = along
             one_by_one(given, x, f"along {along!r}")
+        for junk in ("", " ", 99, None, {}):
+            x = saved(given)
+            x[3]["no_raise"].insert(0, junk)
+            one_by_one(given, x, f"no_raise {junk!r}")
+        for junk in ("", " "):  # (one that went back with it, all the rest of what's said and written agreeing)
+            x = saved(given)
+            for n in (1, 2):
+                x[n]["gfx"][junk] = "1"
+            x[3]["gfx"][junk] = "0"
+            x[6]["moved"].append({**x[6]["moved"][0], "key": junk})
+            x[6]["decided"].append(["gfx", junk])
+            one_by_one(given, x, f"moved {junk!r}")
 
     def noted(given, along, games_, places):
         x = saved(given)
@@ -292,7 +320,7 @@ def a_damaged_row_shows_nothing():
     # the game writes its second place, that has another name: by where it's written, and if that isn't told, nobody knows. CONTROL: with nothing the game's there's nothing to look at
     second = {**places, R: [*places[R], ["f", "Other"]]}
     eq(transition.moved(*noted(free, None, ["Other"], second))["credited"], False, "without its file it can't be told apart")
-    for at, credited in ((second, False), (places, True), (None, False), ({}, False), ("x", False), ({**places, R: "x"}, False), ({**places, R: [99]}, False), ({**places, R: [*places[R], 99]}, False)):
+    for at, credited in ((second, False), (places, True), (None, False), ({}, False), ("x", False), ({**places, R: "x"}, False), ({**places, R: [99]}, False), ({**places, R: [*places[R], 99]}, False), ({**places, R: [*places[R], ["f", ""]]}, False), ({**places, R: [*places[R], [" ", R]]}, False)):
         eq(transition.moved(*noted(free, None, ["f::Other"], at))["credited"], credited, str(at))
         eq(transition.moved(*noted(free, None, [], at))["credited"], True, str(at))
 
