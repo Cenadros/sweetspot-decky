@@ -67,7 +67,7 @@ def with_answers(answers: list, rec: dict, scales: dict, kinds: list, ctx: dict,
                 out.add(n)
             elif hit and (d == "up") == up:
                 later = True
-        r = {**r, "moves": tuple(n for n in r.get("moves", (-2, -1, 1)) if n not in out and not (n == -2 and -1 in out)), "answered": bool(out)} if out else r
+        r = {**r, "moves": tuple(n for n in r.get("moves", (-2, -1, 1)) if n not in out and not (n == -2 and -1 in out)), "answered": -1 in out and -1 in r.get("moves", (-1,))} if out else r
         (behind if later else rows).append(r)
     return {**ctx, "rows": [*behind, *rows] if up else [*rows, *behind]}
 
@@ -537,6 +537,9 @@ def by_itself():
         eq(gone([{**a, k: "another"}]), [], k)
     eq([gone([a], {}), gone([{}])], [[], []])
     eq(gone([a], now={**ctx, "rows": [{**rows[0], "also": [R]}]}), [])
+    # left by its answer, and not for another reason: the game's by now it couldn't move anyway, and an answer about going up doesn't count
+    marked = lambda answers, moves: with_answers(answers, rec, scales, ["gpu", "gpu"], {"rows": [{**rows[0], "moves": moves}]}, "exact")["rows"][0].get("answered")  # noqa: E731
+    eq([marked([a], (-2, -1, 1)), marked([a], ()), marked([{**a, "dir": "up", "to": "3"}], (-1, 1))], [True, False, False])
     # weak, though somebody put it down as a result
     eq([bool(answer_of({**p.x, "end": {"result": {**p.x["end"]["result"], "confidence": c}}})[0]) for c in ("strong", "weak", None)], [True, False, False])
     # the same value written another way

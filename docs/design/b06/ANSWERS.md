@@ -60,7 +60,7 @@ Provisional, taken under delegated supervision: **neither more watts nor fewer F
 | As if it were at its lowest (control) | 17 W | "it can't", and 45 FPS |
 | **Proposed** | the cause isn't known | the cause isn't known |
 
-What it costs: there's nothing to accept till the build, the limit or the graphics change.
+What it costs: there's nothing to accept till the build, the limit or the graphics change, the player asks for that step again and it gives something, or its sessions show that it's the power that's short.
 
 What isn't by having nothing left goes on as it is:
 - **another setting** that nobody answered;
@@ -76,9 +76,11 @@ What isn't by having nothing left goes on as it is:
 | It reached its target, that note went, and it falls short again | as it is, it comes back. Here it doesn't: with nothing said at all, for `main.py` can't say it without the FPS |
 | With `cpu_limited` and another setting that could go down | as it is, that one isn't recommended either, and the lower FPS are offered. It's from before, and isn't touched here |
 
-## Missing
-- **Unreal's second place** isn't in the rows learning goes by: it has to be looked up in the profile's files (`_graphics_parts`' `mirrors`, both ways), or the answer never matches and the step comes back. Tried going down, and going back.
+A setting that the player makes their own isn't one of learning's any more. With the rest at their lowest, more watts or "it can't" may come out, as today: it's from before too, and isn't touched here.
 
+## Missing
+
+- **Unreal's second place** isn't in the rows learning goes by: it has to be looked up in the profile's files (`_graphics_parts`' `mirrors`, both ways), or the answer never matches and the step comes back. Tried going down, and going back.
 - **Where it's kept.** Here it's only in the bench's memory. It'd have to be written along with taking back what was waiting, in one go. If only the second were written, the step comes back, as today; if only the first, it'd wait with its answer known.
 - **Another limit isn't put behind**, as other graphics are. Learning itself changes the watts, and with each change the useless steps are asked again in their usual order.
 - **The same graphics written another way** by the game have another print: the step goes behind, and isn't ruled out. The values of the step itself are recognised either way.
