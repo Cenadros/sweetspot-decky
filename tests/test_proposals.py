@@ -299,6 +299,16 @@ def one_that_the_game_writes_isnt_raised():
 
 
 @test
+def down_the_games_isnt_why():
+    """S has a row of its own and another one names it: by halves it isn't lowered, and that's what's said, though the game writes it. Up, it's the game"""
+    table = [r if r["key"] != T else {**r, "also": [S]} for r in ROWS]
+    for v, rows, dir_, why in (({**TOP, S: "2"}, gpu, "down", "group_split"), ({**TOP, S: "1"}, spare, "up", "the_games")):
+        rows = rows(values=v)
+        o = choose(rows, of(table, rows, v, fixed=[R, R2], by_the_game=[S]), asked={"kind": "gfx", "key": S, "dir": dir_})
+        eq([o["proposal"], [q["why"] for q in o["passed"] if q["key"] == S]], [None, [why]], dir_)
+
+
+@test
 def going_down_and_back_its_as_it_was():
     """Only raising it is in vain by what's known (APPLIED.md): going down, and back from a raise, it's as with nobody's"""
     v = {**TOP, S: "2"}
