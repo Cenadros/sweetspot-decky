@@ -72,15 +72,16 @@ def with_answers(answers: list, rec: dict, scales: dict, kinds: list, ctx: dict,
     return {**ctx, "rows": [*behind, *rows] if up else [*rows, *behind]}
 
 
-def decided(kinds: list, ctx: dict) -> dict | None:
-    """With all that's left already answered, nothing's known of what's missing: neither more watts for that, nor "it can't". It's said that the cause isn't known"""
+def decided(kinds: list, ctx: dict, checked: bool = False) -> dict | None:
+    """With all that's left already answered, nothing's known of what's missing: neither more watts for that, nor "it can't". It's said that the cause isn't known.
+    checked: its own check had already seen that lowering didn't help (cpu_limited). Then main.py puts the next lower FPS in whatever says that the cause isn't known: what that check said stays as it is, and it isn't said again for having nothing left"""
     left = [r for r in ctx["rows"] if r.get("answered") and not r.get("lowest") and -1 not in r["moves"]]
     d = learn.decide(kinds, {**ctx, "apart": ctx.get("apart") or bool(left)})
-    return d or ({"kind": "cause_pending"} if left and not ctx.get("apart") and learn.decide(kinds, ctx) else None)  # (only where it'd have gone on to the watts, or to "it can't")
+    return d or ({"kind": "cause_pending"} if left and not checked and not ctx.get("apart") and learn.decide(kinds, ctx) else None)  # (only where it'd have gone on to the watts, or to "it can't")
 
 
 class Told(Desk):
-    """how: "nothing" (as it is), "cpu_limited" (as its own check notes it), "by_step", "exact" (the proposed one)"""
+    """how: "nothing" (as it is), "cpu_limited" (as its own check notes it), "by_step", "exact" (the proposed one), "by_default" (the same, and what's answered counts as being at its lowest: the control)"""
 
     def __init__(self, how="exact", **k):
         super().__init__("reserve", **k)
@@ -94,13 +95,14 @@ class Told(Desk):
             return await real(p, appid, rec, *a, **k)
 
         def asks(kinds, ctx):
-            if self.told not in ("by_step", "exact"):
+            if self.told not in ("by_step", "exact", "by_default"):
                 return decide(kinds, ctx)
             m.learn.decide = decide  # (decided asks the plugin's own)
             try:
                 scales, prof = m._optimal_table(self.a, GOAL).get("scales") or {}, m._load_profile(self.a)
                 second = observed._along((m._graphics_parts(self.a, prof["capture"], prof) or {}).get("mirrors"))  # (each says the other)
-                return decided(kinds, with_answers(self.answers, now["rec"], scales, kinds, ctx, self.told, second))
+                ctx = with_answers(self.answers, now["rec"], scales, kinds, ctx, self.told, second)
+                return decide(kinds, ctx) if self.told == "by_default" else decided(kinds, ctx, bool(self.entry().get("cpu_limited")))
             finally:
                 m.learn.decide = asks
         m.Plugin._learn_from, m.learn.decide = learns, asks
@@ -431,6 +433,94 @@ def nothing_left():
     limited(p, 17)
     p.play(2)
     eq(p.waiting(), {S: "2"})
+
+
+def one_left(how="exact", **k) -> Told:
+    """The rest is at its lowest, and the only one that could go down is known to give nothing"""
+    p = Told(how, values=("3", "0", "0"), **k)
+    p.share = lambda: 0.8
+    p.play(2)
+    eq(p.waiting(), {S: "2"})
+    eq([p.answered(S), p.waiting()], ["same", {}])
+    return p
+
+
+def said(p) -> dict:
+    """All that the player would be told or given"""
+    return {k: v for k, v in p.entry().items() if k in ("watts", "new", "note", "check") and v}
+
+
+@test
+def one_left_and_it_gives_nothing():
+    """What it comes to in the end, at 15 W and at 35. As it is, the same step again. CONTROL, as if it were at its lowest: more watts, or with no more to give, "it can't" and fewer FPS, that nobody measured. Told: only that the cause isn't known"""
+    for limit in (15, 35):
+        for how in ("nothing", "by_default", "exact"):
+            p = one_left(how, limit=limit)
+            p.play(4)
+            x = said(p)
+            if how == "nothing":
+                eq([p.waiting(), x["new"]], [{S: "2"}, [S]], limit)
+            elif how == "exact":
+                eq([p.waiting(), x], [{}, {"note": {"kind": "cause_pending", "avg": 48, "target": 60}}], limit)
+            elif limit == 15:
+                eq([x["watts"], x["new"]], [17, ["watts"]])
+            else:
+                eq([x["note"]["kind"], x["note"]["fps"], "new" in x], ["cant_reach", 45, False])
+
+
+@test
+def one_left_that_does_harm():
+    """The same when lowering it was worse, as when it gave nothing"""
+    p = Told(values=("3", "0", "0"))
+    p.share = lambda: 0.85 if p.values()[S] == "3" else 0.77
+    p.play(2)
+    eq([p.answered(S), p.waiting()], ["worse", {}])
+    p.play(4)
+    eq([p.waiting(), said(p)], [{}, {"note": {"kind": "cause_pending", "avg": 51, "target": 60}}])
+
+
+@test
+def with_what_its_own_check_had_said():
+    """Its own check had already measured that lowering didn't help, and offered fewer FPS for that: it's there, and it's left as it was, to the letter. Once it reached its target that's gone; and falling short again, as it is, it's said again by what was measured. By having nothing left to lower, it isn't"""
+    for how in ("nothing", "exact"):
+        p = Told(how, values=("3", "0", "0"))
+        p.share = lambda: 0.8
+        p.play(2)
+        p.optimize()
+        p.play(2)
+        eq([p.waiting(), p.entry()["dir"]], [{S: "3"}, "undo"])
+        p.optimize()
+        p.play()
+        was = said(p)
+        eq([was["note"]["via"], was["note"]["fps"]], ["check", 45])
+        eq(p.answered(S), "same")
+        p.play(4)
+        x = said(p)
+        eq([p.waiting(), x["note"]["fps"], "new" in x], [{}, 45, False], how)
+        if how == "exact":
+            eq(x, was)
+        p.share = lambda: 1.0
+        p.play()
+        eq(said(p), {}, how)
+        p.share = lambda: 0.8
+        p.play(4)
+        eq([p.waiting(), (said(p).get("note") or {}).get("fps"), bool(p.entry()["cpu_limited"])], [{}, 45 if how == "nothing" else None, True], how)
+
+
+@test
+def the_power_is_measured():
+    """What isn't by having nothing left goes on. Its sessions show that it's the power limit that's short: more watts, though nothing's left to lower, and though its own check said what it said. And watts that were lowered and don't hold go back"""
+    for checked in (False, True):
+        p = one_left()
+        if checked:
+            p.note(cpu_limited={"label": S, "base": 48.0, "after": 48.0})
+        p.gpu, p.watts = 70, 14.9
+        p.play(2)
+        eq([p.entry()["new"], p.entry()["watts"], p.entry()["dir"], p.waiting()], [["watts"], 17, "up", {}], checked)
+    p = one_left()
+    p.note(watts=15, lowered=[17], spent="watts")
+    p.play(2)
+    eq([p.entry()["new"], p.entry()["watts"], p.entry()["dir"]], [["watts"], 17, "back"])
 
 
 @test

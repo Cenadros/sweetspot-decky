@@ -11,7 +11,7 @@ The shadows were tried, it's known for sure that they give nothing, and the play
 | As it is | the shadows again | the player answers the same thing for ever |
 | Noted as its own check does (`cpu_limited`) | nothing | the reflections, that do give something, aren't recommended either |
 | Told by the step alone, whatever the rest of the graphics are | the reflections | the shadows never come back in that version, though they were only tried with one set of the others |
-| **Told by the step and by what it was tried from** | the reflections | with other graphics the shadows may be recommended again, but behind the rest: these go down to their lowest first. And with something answered that could still go down, more watts aren't recommended (see the decision below) |
+| **Told by the step and by what it was tried from** | the reflections | with other graphics the shadows may be recommended again, but behind the rest: these go down to their lowest first. And with something answered that could still go down, more watts aren't recommended (see below) |
 
 ## Proposed
 
@@ -50,17 +50,31 @@ It never holds back:
 | Another changed by hand | other graphics: behind the rest |
 | Two that go together | the two aren't recommended together. If each goes by itself by now, it wasn't asked; nor of the two, if it was asked of one |
 
-## To be decided: what to do with nothing else to lower
+## With nothing else to lower but what was answered
 
-One setting answered, and the rest at their lowest, is enough for 4. As it is, the shadows would go down to their lowest and then more watts would be recommended. Here it stops: the cause isn't known, and it stays so till the build, the limit or the graphics change.
+Provisional, taken under delegated supervision: **neither more watts nor fewer FPS come out of having nothing left.** That those graphics give nothing isn't evidence that watts do, nor that the target is out of reach.
+
+| One left, and it gives nothing | At 15 W | At 35 W, with no more to give |
+|---|---|---|
+| As it is | the same step, for ever | the same step, for ever |
+| As if it were at its lowest (control) | 17 W | "it can't", and 45 FPS |
+| **Proposed** | the cause isn't known | the cause isn't known |
+
+What it costs: there's nothing to accept till the build, the limit or the graphics change.
+
+What isn't by having nothing left goes on as it is:
+- **another setting** that nobody answered;
+- **the power limit, measured**: two sessions that show it's what's short recommend more watts, whatever was answered;
+- **going back**: watts that were lowered and don't hold, a raise that doesn't, or a step that its own check undid.
+
+**With an earlier `cpu_limited`** it has to be looked at to the end. `main.py` puts the next lower FPS in anything that says the cause isn't known, if its own check had seen before that lowering didn't help. So:
 
 | | |
 |---|---|
-| **Stop and say it** (tried) | nothing's recommended without evidence. The player has nothing to accept |
-| Say it and offer the next lower FPS, as `cpu_limited` does | something to accept. It isn't known that the target is out of reach |
-| Go on to more watts | what today would come to. That those graphics give nothing isn't evidence that watts do |
-
-The first is the one that agrees with what was asked for the groups: neither more power nor "it can't" from leaving something out.
+| What that check measured and offered | was there before the answer, and is left to the letter |
+| Saying it again by having nothing left | it'd be new, and would bring those FPS: nothing's said |
+| It reached its target, that note went, and it falls short again | as it is, it comes back. Here it doesn't: with nothing said at all, for `main.py` can't say it without the FPS |
+| With `cpu_limited` and another setting that could go down | as it is, that one isn't recommended either, and the lower FPS are offered. It's from before, and isn't touched here |
 
 ## Missing
 - **Unreal's second place** isn't in the rows learning goes by: it has to be looked up in the profile's files (`_graphics_parts`' `mirrors`, both ways), or the answer never matches and the step comes back. Tried going down, and going back.
