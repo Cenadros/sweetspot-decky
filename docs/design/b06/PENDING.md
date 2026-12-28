@@ -62,7 +62,7 @@ Taken back is all that it noted, not only the value: a raise leaves `raised` and
 
 ## Open: it has to be solved before connecting it
 
-- **Learning doesn't know what a test answered.** Gone back from the shadows, known for sure to give nothing, two sessions later today's learning has the very same step waiting again. `choose` doesn't offer it, by its log or its notes; but the button would write it. Either learning asks them too, or what's recommended goes through `choose`. To write `cpu_limited`, as its own check does, would say more than was seen: that no graphics help.
+- **Learning doesn't know what a test answered.** Gone back from the shadows, known for sure to give nothing, two sessions later today's learning has the very same step waiting again. `choose` doesn't offer it, by its log or its notes; but the button would write it. [ANSWERS](ANSWERS.md) proposes how to tell it, and tries it. To write `cpu_limited`, as its own check does, would say more than was seen: that no graphics help.
 - **`_confirm_new` has to wait too.** With the very step that's waiting written by the test, the panel would take it as accepted. By reading: the bench has no panel.
 - **Writing only some keys** isn't something Optimize does today: the bench does it on a made-up `ini`. It needs its backup, its read back, its way back and its applied record, or on closing the game it'd be told as changed from outside.
 - **What the player is told** when an offer is gone as they accept it, or with two things on offer at once: it needs its design, and the owner's validation.
