@@ -561,9 +561,9 @@ class Real:
             assert kept is None, "nobody says here what there was as it was opened"
             return self.kept.get(key(goal, fps, ctx), {})
         ours = {"_tune_get": get, "_update_tune": update, "_load_overrides": lambda a: {}, "_tdp_step": lambda: 2,
-                "_load_profile": lambda a: {"presets": {self.goal: {"files": [{"key": k, "value": v} for k, v in self.values.items()]}}}, "_generates": lambda *a, **k: False,
+                "_load_profile": lambda a: {"presets": {self.goal: {"files": [{"file": FILES[k], "key": k, "value": v} for k, v in self.values.items()]}}}, "_generates": lambda *a, **k: False,
                 "_optimal_table": lambda a, goal, *x: {"rows": [{"key": r["key"], "category": r["category"], "also": r.get("also"), "optimal": "3" if x else self.values[r["key"]]} for r in rows],
-                                                       "scales": {r["key"]: r["scale"] for r in rows}}}
+                                                       "scales": {k: r["scale"] for r in rows for k in (r["key"], *(r.get("also") or []))}}}
         self.was = {k: getattr(m, k) for k in ours}
         for k, f in ours.items():
             setattr(m, k, f)

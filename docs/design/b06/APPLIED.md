@@ -1,6 +1,8 @@
 # Block 06 · A step is judged only if it was in the game's file
 
-**Status: tried on the bench (`tests/test_step_applied.py`), and a proposal. Nothing of the plugin changes with it**, and notes stay off. Made-up games.
+**Status: what this trial found is mended in the plugin by [GROUPS.md](GROUPS.md), but for a setting by itself that the game writes.** What follows is the trial as it was made, with "today" as the plugin was then, and the proposal as it was tried: its code and its results are those of commit f9d6b38, and can't be run from here. `tests/test_step_applied.py` goes on showing each fault as it was, in memory, next to what the plugin does now. Notes stay off. Made-up games.
+
+What was done differently from the proposal: what's kept to judge by is the fingerprint of all that Optimize writes but the step (it mends the two divergences under "What it doesn't mend"); leaving some that go together out no longer asks for more power; and what's let go is said as `dropped: "changed"`.
 
 ## What happens today
 

@@ -169,19 +169,19 @@ def each_kind_of_file():
 
 @test
 def a_companion_that_didnt_move():
-    """The entry says that it went along, and the player had it fixed at another value: the two sides aren't the step, whole. With the very value the step gives, it's where the step says."""
-    for value, credited in (("1", False), ("2", True)):
+    """The player has one of the two fixed, at another value or at the very one the step would give: the two sides wouldn't be the step, whole. It isn't taken, so there's nothing to judge (docs/design/b06/GROUPS.md)."""
+    for value in ("1", "2", "3"):
         a = pair()
         B.run(m.Plugin().set_override(a, T.GOAL, T.R, value))
         optimize(a)
         with Beside() as o:
             go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
-            eq([Beside.seen[-1]["kind"], o.last["credited"], {x["state"] for x in o.last["supports"]}], ["undo", credited, {"proved"}], value)
+            eq([o.last, {k: (entries(a).get(HERE) or {}).get(k) for k in ("gfx", "watts", "check", "cpu_limited")}], [None, dict.fromkeys(("gfx", "watts", "check", "cpu_limited"))], value)
 
 
 @test
 def a_check_played_with_something_else():
-    """The player changes another setting of the game's with a step being checked: whose the looks are is known, and it isn't the step that they tell of. main.py decides all the same."""
+    """The player changes another setting of the game's with a step being checked: it isn't the step that they tell of. main.py doesn't say that it helped, and with nothing changed both do."""
     for when in (1, 2, None):
         a = game()
         with Beside() as o:
@@ -191,7 +191,9 @@ def a_check_played_with_something_else():
                     B.run(m.Plugin().set_override(a, T.GOAL, T.R, "1"))
                     optimize(a)
                 go(a, (0.95, 97, 10.0))
-            eq([entries(a)[HERE].get("checked"), o.last["credited"], o.last["together"], {x["state"] for x in o.last["supports"]}], [True, when is None, when is None, {"proved"}], str(when))
+            eq([entries(a)[HERE].get("checked"), entries(a)[HERE].get("check"), o.last["kind"] if "kind" in o.last else Beside.seen[-1]["kind"]], [True if when is None else None, None, "checked" if when is None else "gfx"], str(when))
+            if when is None:
+                eq([o.last["credited"], o.last["together"], {x["state"] for x in o.last["supports"]}], [True, True, {"proved"}])
 
 
 @test
