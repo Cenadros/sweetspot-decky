@@ -10229,6 +10229,7 @@ class Plugin:
                 if to is not None and not _same_value(to, v) and not generates(k, to):
                     return True
             return False
+        second = _second_places(files)
         theirs, looked = [], set()  # the places of each row that the game writes any of, but the player's: Optimize takes no step of it; and all the rows' places
         rest_up = {}  # some that go together, raised as one, and the first is the player's by now: going back is for the rest, with what it was raised to
         for r in table.get("rows") or []:
@@ -10245,7 +10246,8 @@ class Plugin:
             looked |= places
             games = bool(by_the_game & places)
             if games:
-                theirs.append([(e, r["key"]) for e in [*(f for f in files if _gkey(f) in places), *goes_to] if e["key"] not in mine and r["key"] not in mine or r.get("also") and e["key"] not in mine])
+                # (a second place is the player's if its group is)
+                theirs.append([(e, r["key"]) for e in [*(f for f in files if _gkey(f) in places), *goes_to] if not {e["key"], second.get(_gkey(e), e)["key"]} & mine])
             # (whether what the game writes any of could still go down is told by its file, and not by what Optimize would write: _all_least)
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
                 apart |= not games and could(r)
@@ -10274,7 +10276,8 @@ class Plugin:
         for g in () if pr.get("captured_at") else by_the_game - looked:
             f, _, k = g.partition("::")
             e = next((x for x in files if _gkey(x) == g), None) or ({"file": f, "format": spec.get("format"), "key": k} if f == spec.get("file") else None)
-            if e and k not in {*mine, *(prof.get("not_in_menu") or [])} and optimal.category(autoprofile._base_name(e["format"], k) or k):
+            name = e and (autoprofile._base_name(e["format"], k) or k)
+            if e and k not in {*mine, *(prof.get("not_in_menu") or [])} and discovery.is_gfx(name) and optimal.category(name):
                 theirs.append([(e, k)])
         # What the game writes isn't out of the way because there's nothing left in it to lower, unless that's known: neither more watts nor fewer FPS for that
         apart = bool(apart or any(x and not known for x, known in [(x, await asyncio.to_thread(_all_least, appid, x, scales, by_the_game)) for x in theirs]))

@@ -127,7 +127,7 @@ It's read by the same safe reading as the rest (`_own_text`: the game's own file
 
 - **It keeps quiet.** With what the game writes over its lowest and nothing else to lower, a game that falls short gets no proposal nor a word of why, though more watts might help. A text for it needs its own design and the owner's look.
 - That's so of any setting in the table, vertical sync too, however little it'd save.
-- **What was learned that way stays.** Nothing tells it from a check that was right: "it didn't help" and `checked` go with the game's next version, and the value of the step stays learned. Nothing is migrated. So a note from before, "it can't" or "the cause isn't known", goes on offering the lower FPS till a session reaches its target or the game's next version, though the setting could go down; and with that "it didn't help", so does a new one.
+- **What was learned that way stays.** Nothing tells it from a check that was right: "it didn't help" and `checked` go with the game's next version, and the value of the step stays learned. Nothing is migrated. So a note from before, "it can't" or "the cause isn't known", goes on offering the lower FPS till a session reaches its target, another step is offered or the game's next version, though the setting could go down; and with that "it didn't help", so does a new one.
 - **The lower FPS can still come of another setting.** If reflections are lowered, it's checked, and it doesn't help, that's said, with the lower FPS: it's what those sessions showed, as with the player's own on shadows, and not a deduction from leaving them out.
 - That the game writes it is known only after it's put it back twice. Till then it's as nobody's.
 - A registry can't say a key twice, so there it isn't looked for.

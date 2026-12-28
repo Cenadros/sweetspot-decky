@@ -273,6 +273,19 @@ def a_second_place_goes_by_its_groups_scale():
             m._set_last(a, game_sets=[f"{{user}}/Docs/a.ini::{second}"])
             go(a, SHORT, SHORT)
             eq(says(a), {**NOTHING, "watts": watts}, v)
+        # with the group the player's, so is its second place: at 3, it's no reason to hold the watts back. R goes with it, and it's the game's, at its lowest or not
+        for r, watts in (("0", 17), ("3", None)):
+            a = two_and_one(((S, "0"), (R, "0")))
+            f = B.file_of(a)
+            f.write_text(f.read_text().replace("[Video]\n", f"[Video]\n{second.rpartition('/')[2]}=0\n"))
+            profile(a, lambda files: files.append({**next(x for x in files if x["key"] == S), "key": second}))
+            own(a, S, "3")
+            go(a, "optimize")
+            put(a, "3", second)
+            put(a, r, R)
+            m._set_last(a, game_sets=[f"{{user}}/Docs/a.ini::{k}" for k in (R, second)])
+            go(a, SHORT, SHORT)
+            eq([says(a)["watts"], says(a)["note"], wrote(a)[0]], [watts, None, "3"], r)
     finally:
         m._second_places = real
 

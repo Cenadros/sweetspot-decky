@@ -356,7 +356,7 @@ def every_pair(fmt: str, text: str) -> list:
 
 
 def times(fmt: str, text: str, key: str) -> int:
-    """How many values a file has that may be the one a getter gives for a key, whatever its case: with more than one, which the game goes by isn't known. Not for a registry."""
+    """How many values a file has that may be the one a getter gives for a key, whatever its case: with more than one, which the game goes by isn't known. 0: there's none, or it isn't named as every_pair does (a kv key with spaces). Not for a registry."""
     want = key.lower()
     if fmt == "options":
         repeated = []
