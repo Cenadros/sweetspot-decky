@@ -66,6 +66,9 @@ provisional design decisions, taken under delegated supervision, till they're va
   count like any other. Where it never had one, that limit isn't known as the game's own, and they don't. Nor do a power comparison's.
 - With frame generation on, or an FPS limit still waiting, it says that and names no limit.
 - It's worked out each time it's looked at, with the rest of Measure. This installation's mark is only read, never made.
+- **Looking notes nothing.** Reading a game's setup notes things on the way: its original values, where its folders are, a target kept the old way. While
+  `energy_evidence` reads (`_ONLY_LOOKING`, for that read alone) none of that's done, whoever looked at the game before. The panel and the sessions note it as ever.
+  Which game a shortcut opens is another matter: it's seen to, and noted, around any call about it, so that nobody is told another game's data. That stays.
 
 ## Hypotheses, for block 09
 

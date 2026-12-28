@@ -690,6 +690,9 @@ _INSTALLS_LOCK = threading.RLock()
 SHORTCUTS_WAIT = 5  # seconds given to a shortcuts file that isn't whole when a game opens or closes
 
 
+_ONLY_LOOKING = contextvars.ContextVar("only_looking", default=False)  # nothing that looking at a game would note is written (_diagnosis_facts)
+
+
 def _install_note(appid: int, **kw) -> dict:
     """What is remembered about an install: the program a shortcut opens, and that a game was played without Proton
     making a prefix. Writes only a change."""
@@ -704,6 +707,8 @@ def _install_note(appid: int, **kw) -> dict:
         mine = mine if isinstance(mine, dict) else {}
         if any(mine.get(k) != v for k, v in kw.items()):
             data[str(appid)] = mine = {**mine, **kw}
+            if _ONLY_LOOKING.get():
+                return mine
             INSTALLS.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(INSTALLS, json.dumps(data))
         return mine
@@ -716,6 +721,8 @@ _BAD: dict = {}  # {file: (which one it was, when it was first seen so)}
 def _damaged(path: Path, why) -> bool:
     """One that isn't as it's written may be read as it's being written: only if it's still the very same a while later is it a damaged one, and it's set aside whole.
     Raises OSError if that can't be."""
+    if _ONLY_LOOKING.get():
+        return False
     st = path.stat()
     which = (st.st_ino, st.st_size, st.st_mtime_ns)
     if _BAD.get(str(path), (None,))[0] != which:
@@ -1758,6 +1765,8 @@ def _seen_in_use(spec: dict) -> bool:
 def _set_aside_discovery(appid: int, why: str):
     """A discovery that's no longer believed: moved aside (kept for diagnosis), never deleted. The copies, the record
     of what was applied and the player's captures stay: Restore still goes back."""
+    if _ONLY_LOOKING.get():
+        return
     stamp = time.strftime("%Y%m%d-%H%M%S")
     aside = DISCOVERED_DIR / "superseded"
     aside.mkdir(parents=True, exist_ok=True)
@@ -2010,7 +2019,7 @@ def _baseline(appid: int, spec: dict) -> dict:
                 values[k] = None
         if _links_on(path) != links:
             continue  # it led somewhere else for all of the read, and doesn't any more
-        if not known or not sure:
+        if not known or not sure or _ONLY_LOOKING.get():
             return values
         with _if_free(_INSTALLS_LOCK) as free:
             if not free:
@@ -4984,7 +4993,7 @@ def _fps_user(appid: int) -> int | None:
     last = _get_last(appid) or {}
     if last.get("targets"):  # once: the target of the game's goal becomes the game's
         _targets_moved(last)  # (who only looks at it is told all the same)
-        if time.monotonic() >= _TARGETS_AGAIN.get(int(appid), 0):  # (asked for several times at each look: not waited for each of them)
+        if not _ONLY_LOOKING.get() and time.monotonic() >= _TARGETS_AGAIN.get(int(appid), 0):  # (asked for several times at each look: not waited for each of them)
             _TARGETS_AGAIN[int(appid)] = time.monotonic() + 60
             if _if_it_can(appid, _change_last, lambda x: (_targets_moved(x), True)[1]):
                 _TARGETS_AGAIN.pop(int(appid), None)
@@ -7380,7 +7389,14 @@ class Plugin:
         """The game's sessions as evidence (block U2): what each is good for and why not, and the energy comparisons
         between sessions that share their context. With goal and fps, "observed" holds the comparisons Measure
         shows for that priority and FPS target (block U2.1), and "limits" what's known of the power limits played as the
-        game is set up now (block 07). Observation only: nothing is learned or applied."""
+        game is set up now (block 07). Observation only: nothing is learned or applied, nor noted by looking, whoever looked at the game before."""
+        def only_looks():
+            token = _ONLY_LOOKING.set(True)  # (for this read alone: what the panel or a session does meanwhile notes what it always has)
+            try:
+                return run()
+            finally:
+                _ONLY_LOOKING.reset(token)
+
         def run():
             rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
             out, ok = [], []
@@ -7409,7 +7425,7 @@ class Plugin:
                 seen = []
             return {"sessions": out[-12:], "comparisons": [c for c in pairs if c["comparable"]][-6:],
                     "observed": seen, "limits": _limits_told(int(appid), goal, int(fps), self._power_backend(), rows) if goal and fps else None, "appid": int(appid), "goal": goal, "fps": fps}
-        return await asyncio.to_thread(run)
+        return await asyncio.to_thread(only_looks)
 
     async def controlled_trial(self, appid: int, scene: str | None, confirmed: bool = False) -> bool:
         """A controlled trial for a game whose graphics SweetSpot can't read: the player names the scene and says the
