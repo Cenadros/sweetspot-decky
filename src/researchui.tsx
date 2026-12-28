@@ -154,7 +154,7 @@ const S_KV = { display: "grid", gridTemplateColumns: "auto 1fr", gap: "5px 12px"
 const S_BTNS = { display: "flex", flexDirection: "row", gap: "8px" } as const;
 const S_MORE = { fontSize: "12px", color: "#8cc8ff", textAlign: "center", paddingTop: "4px" } as const;
 
-function ModalBody({ children, root }: { children: any; root?: { current: HTMLDivElement | null } }) {
+export function ModalBody({ children, root }: { children: any; root?: { current: HTMLDivElement | null } }) {
   return (
     <div className="aa-rs-modal" ref={root as any}>
       <style>{MODAL_CSS}</style>
@@ -164,7 +164,7 @@ function ModalBody({ children, root }: { children: any; root?: { current: HTMLDi
 }
 // `first`: the row asks for the focus, and its first button is the safe one (Cancel, Not now, Back). Steam does not
 // rely on it: a dialog opens on its first focusable in document order (V4: 06 opened on its toggle, above the row).
-const Btns = ({ children, first }: { children: any; first?: boolean }) => (
+export const Btns = ({ children, first }: { children: any; first?: boolean }) => (
   <Focusable className="aa-rs-btns" flow-children="horizontal" style={S_BTNS} preferredFocus={first}>{children}</Focusable>
 );
 // The dialog's first focus goes to its .aa-rs-safe button (Cancel), pad and document focus alike (Steam's pad focus
@@ -251,7 +251,7 @@ function measureEnd(box: HTMLElement | null): RS.EndMetrics | null {
 // on screen inside a styled box of bounded height, with the scrolling stopped (SETTLE_MS without moving, then two
 // samples SAMPLE_MS apart that agree): a fling or bounce that only passes the end unlocks nothing. Once seen it stays
 // seen, so scrolling back up never takes the button away. seen() lets a handler check it before acting.
-function useEnd() {
+export function useEnd() {
   const box = useRef<HTMLDivElement>(null);
   const [end, setEnd] = useState(false);
   const latched = useRef(false);
@@ -352,7 +352,7 @@ function keepFocusOnScreen(el: HTMLElement) {
   const to = Array.prototype.find.call(el.querySelectorAll(".aa-rs-stop"), shown) as HTMLElement | undefined;
   to?.focus({ preventScroll: true } as any);
 }
-function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }) {
+export function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }) {
   const idle = useRef(0);
   const byHand = useRef(false); // the last thing that moved the box was a finger or a wheel, not the pad
   const onScroll = () => {
@@ -392,7 +392,7 @@ function Scroll({ e, children }: { e: ReturnType<typeof useEnd>; children: any }
     </div>
   );
 }
-const Stop = ({ first, children, className, onFocus }: { first?: boolean; children: any; className?: string; onFocus?: () => void }) => (
+export const Stop = ({ first, children, className, onFocus }: { first?: boolean; children: any; className?: string; onFocus?: () => void }) => (
   <Focusable className={"aa-rs-stop " + (className || "")} preferredFocus={first} onActivate={() => {}}
     onGamepadFocus={onFocus} noFocusRing={false}>
     {children}

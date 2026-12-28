@@ -50,6 +50,7 @@ import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
 // The AI proposal in force is named on the game and its values marked, even with the research turned off (design 24)
+import { DiagnosisRow } from "./diagnosisui";
 import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, forgetOutcome, researchEvent } from "./researchui";
 import { reloadOn } from "./research";
 import { loadGame, perGame } from "./loads";
@@ -2053,6 +2054,7 @@ function GameList() {
       )}
       <UpdateCard />
       <AdvancedSettings />
+      <DiagnosisRow />
       <UpdateFooter />
       <UpdateToggle />
     </div>

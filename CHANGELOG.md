@@ -169,6 +169,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - When Optimize applies the graphics with the game closed, an earlier Optimize no longer stays waiting: it could be
   applied later, over whatever you had changed since. If another one is queued meanwhile, or SweetSpot can't tell
   for sure what was waiting, it changes nothing and asks you to try again.
+- "See the diagnosis", at the end of "Your games": a summary of what SweetSpot can do with your games and what it has
+  measured, made of counts and middle values, with no game names, paths nor accounts. It's only shown on your screen: it isn't kept nor sent.
 
 ### Novedades
 
@@ -336,6 +338,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Cuando Optimizar aplica los gráficos con el juego cerrado, ya no queda en espera un Optimizar anterior: antes podía
   aplicarse más tarde, encima de lo que hubieras cambiado después. Si entretanto se pone otro en espera, o SweetSpot no
   puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo.
+- «Ver diagnóstico», al final de «Tus juegos»: un resumen de lo que SweetSpot puede hacer con tus juegos y de lo que ha
+  medido, hecho de recuentos y valores centrales, sin nombres de juegos, rutas ni cuentas. Solo se muestra en tu pantalla: no se guarda ni se envía.
 
 ## [0.1.6] - 2026-12-20
 
