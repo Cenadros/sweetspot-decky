@@ -57,7 +57,25 @@ What's known to be another counts though the rest can't be told: each is read ap
 
 **This departs from [INTEGRATION](INTEGRATION.md) in one thing.** There, another limit, charger or screen pauses the test till it's back. So it is here between sessions, and if it's asked for before its reference is complete. But when it's about to be written, it's over: nothing's been written, two sessions are all there is to lose, and learning isn't held for a way of playing that isn't the one there is.
 
-Going back, or keeping it, looks again at whose its keys are: over one that's the player's or the game's by now, or that can't be told, nothing's written, and what was waiting stays. What the test gave is remembered all the same. Nor is it made the player's own over a file that can't be read: the rest of what they chose would be lost.
+### Answered late
+
+The test is over and its change is in the file. The player may answer the next day: going back, keeping it or making it theirs. So all of it is looked at again right as they answer, in the same turn as it's written, and it's all of its keys or none (`tests/test_late_answer.py`):
+
+| Since it was over | Any of the three answers |
+|---|---|
+| Any of its keys has another value, or is the player's or the game's by now | nothing's written, noted nor made theirs, not even for the others that go with it. It's as they have it, for good: with the test's value there again, it was still somebody else who put it |
+| All of them are as before the test | going back is done, with nothing to write. The other two aren't followed |
+| It can't be told for once: whose they are, what's learned, the file, or any of its keys in it | nothing's written, and the same answer may be given again |
+| Something else changed: another setting, the limit, the build | followed: only its own keys are written, and the rest stays as they have it |
+| It's played another way: priority, FPS target, screen, resolution or charger | nothing's written: each has its own learned, and the value may be that one's by now. Back in its own, it may be answered |
+| It can't be written | all of it is put back as it was, the game's file, what's learned and what's theirs, and it may be answered again |
+| It was answered already | nothing: neither the same answer nor another |
+
+In all where nothing's done, what was waiting stays, and learning is free: the test was over. What it gave is remembered all the same, once.
+
+Graphics that were waiting and are taken back are noted as they were before the test, whatever the file says by now. If what's learned was started over meanwhile, there's nothing to take back.
+
+What nobody can see: a value that was changed and put back before anybody answered.
 
 The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file that isn't there and of one that can't be read. Taken as they are, one that's damaged would pass for "nobody's", and it'd be written over. The bench reads them apart.
 
@@ -79,6 +97,9 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 
 ## Open: it has to be solved before connecting it
 
+- **An answer has to be kept with its test**, or why it won't be followed. The bench has it in memory: after a restart it could be answered again, or a value somebody put back would pass for the test's. What the settings were before the test has to be kept too.
+- **An answer cut short** by a power cut, between one file and the next, or that can't be put back either: it needs a note of what was being done.
+- **A resolution the game stops saying**, as in a window mode that can't be told, leaves the answer waiting for as long as it lasts. And if the test had none known and now there's one, that change isn't noticed.
 - **Once it's written**, that one of its keys is somebody else's, or the build another, is only seen with the next session, or when it's over. Till then learning waits.
 - **Some that can't be read and don't say so**: a damaged profile of the player's, with one of the plugin's own for that game, gives that other one (`_read_profile_file`); and what a table can't read comes out as settings that aren't there. The helper's limits, if they can't be read, come out as none; Power Control, as if it were on; and SteamOS Manager, while it isn't up yet, as another source of power. Any of them may end a test that was good. Nothing's written in any.
 - **Learning doesn't know what a test answered.** Gone back from the shadows, known for sure to give nothing, two sessions later today's learning has the very same step waiting again. `choose` doesn't offer it, by its log or its notes; but the button would write it. [ANSWERS](ANSWERS.md) proposes how to tell it, and tries it. To write `cpu_limited`, as its own check does, would say more than was seen: that no graphics help.
