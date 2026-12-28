@@ -300,18 +300,11 @@ class Desk(Player):
     def is_back(self, there: dict) -> bool:
         return all(k in there and m._same_value(there[k], v) for k, v in self.x["reference"].items())
 
-    def choice(self, do: str) -> str | None:
-        """→ why nothing was done for it (refused; "unwritten": it couldn't be written, all's as it was, and it may be given again). What the player answers once it's over, in the entry of this way of playing and no other.
-        back: only its own keys. What was waiting is as it was; but the very step that was tried, if it's known for sure what it gives, that has been answered.
-        keep, or mine (the player's own from then on): what was waiting came of sessions played with something else, so it's taken back, for learning to work it out again."""
-        if self.x["state"] == "ended":
-            self.notes = saved(experiment.remember(self.notes, self.x))  # (what it gave is known, whoever's they are)
-        if (why := self.refused(do)):
-            return why
+    def learned(self, do: str, gt: dict) -> dict:
+        """What's learned of this way of playing once it's answered. gt: what there is ({}: nothing any more, and there's nothing waiting to take back)"""
         e = self.x["exp"]
-        sure, keys, there = self.x["end"]["result"], e["keys"], self.values()
-        d = kept(m.TUNE_FILE, {})
-        gt, was = (d.get(str(self.a)) or {}).get(HERE) or {}, json.dumps(d)  # (nothing learned any more: there's nothing waiting to take back)
+        sure, keys = self.x["end"]["result"], e["keys"]
+        gt = saved(gt)
         same = bool(set(gt.get("new") or ()) & set(keys))
         undoes = gt.get("dir") in ("back", "undo")
         if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and e["key"] in gt["gfx"] and all(m._same_value(gt["gfx"][k], e["to"]) for k in keys if k in gt["gfx"]):  # (learning only notes the group, and not its second place)
@@ -330,6 +323,21 @@ class Desk(Player):
         ck = gt.get("check") or {}
         if do != "back" and {ck.get("key"), *(ck.get("also") or [])} & set(keys):  # begun, and waiting for nobody: it can't go on with another step of its own setting
             gt.pop("check")
+        return gt
+
+    def choice(self, do: str) -> str | None:
+        """→ why nothing was done for it (refused; "unwritten": it couldn't be written, all's as it was, and it may be given again). What the player answers once it's over, in the entry of this way of playing and no other.
+        back: only its own keys. What was waiting is as it was; but the very step that was tried, if it's known for sure what it gives, that has been answered.
+        keep, or mine (the player's own from then on): what was waiting came of sessions played with something else, so it's taken back, for learning to work it out again."""
+        if self.x["state"] == "ended":
+            self.notes = saved(experiment.remember(self.notes, self.x))  # (what it gave is known, whoever's they are)
+        if (why := self.refused(do)):
+            return why
+        e = self.x["exp"]
+        keys, there = e["keys"], self.values()
+        d = kept(m.TUNE_FILE, {})
+        was = json.dumps(d)
+        gt = self.learned(do, (d.get(str(self.a)) or {}).get(HERE) or {})
         if gt:
             d.setdefault(str(self.a), {})[HERE] = gt
         steps = []

@@ -77,6 +77,33 @@ Graphics that were waiting and are taken back are noted as they were before the 
 
 What nobody can see: a value that was changed and put back before anybody answered.
 
+### Cut short
+
+An answer is up to two changes: what's learned, and the settings or whose they are. There may be no plugin any more between one and the other. Provisional, and only in the bench (`tests/test_answer_cut.py`):
+
+- **The test's kept in one file** with what there was before it, what it gave, how it was answered, or why it won't be followed. It's changed in one go: what there was or what there'll be, never half.
+- **What's going to be done is noted there first**: each field of what's learned, as it was and as it'll be, and a print of the file to write last, that says which one it is too: put back to the letter by somebody, it's another. No file is kept whole, nor put back whole: what others changed in it isn't ours to undo.
+- **What's learned goes first and the settings last.** So if it isn't there, nothing had been written; and to put it back, only what's learned has to be. That it's being put back is noted before doing it: from then on it's only put back, and what's learned being as before says nothing any more.
+- **It's over in one go too**: "answered" and the end of the note are the same write.
+
+There's plugin again, or it couldn't be written, and all of it is looked at as it is right now, with the same checks as an answer:
+
+| What there is | What's done |
+|---|---|
+| All of it, but saying so | it's said, and nothing's written again |
+| Part of it or none, and all is as it was left | it's carried through |
+| One of its keys has another value, or is somebody else's | no setting's written, and it's closed. What had been learned from the answer stays |
+| What's learned was started over, or went on | it isn't touched. Going back, or making it theirs, is carried through; keeping it isn't, and it's closed |
+| It's played another way, or it can't be written now | what was begun is put back, and it may be answered again |
+| It had begun, or there was nothing to note as learned, and somebody wrote in the file that was left | it can't be told from having been done, and undone by them. No setting's written, what was begun is put back, and it may be answered again |
+| It can't be told, nor put back | it stays noted and learning waits, 14 days at the most. Then it's left as it is, for good; but if that can't be written either, it's only till there's another restart |
+
+Another answer given before anything was written, or once it's been put back, takes the first one's place. With part of it written it's too late: the first one is carried through.
+
+What's learned that has gone on by itself is never put back.
+
+What can't be told: that all of "mine" was done and somebody deleted the whole file of what's theirs, when there was none before. It's made theirs again. SweetSpot's own button to take it back leaves the file there, so that is told.
+
 The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file that isn't there and of one that can't be read. Taken as they are, one that's damaged would pass for "nobody's", and it'd be written over. The bench reads them apart.
 
 ## Case by case
@@ -97,8 +124,10 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 
 ## Open: it has to be solved before connecting it
 
-- **An answer has to be kept with its test**, or why it won't be followed. The bench has it in memory: after a restart it could be answered again, or a value somebody put back would pass for the test's. What the settings were before the test has to be kept too.
-- **An answer cut short** by a power cut, between one file and the next, or that can't be put back either: it needs a note of what was being done.
+- **What a test and its answer are kept in** ("Cut short") is the bench's: its place, when it's let go of, and its turn with the rest of the plugin's files. If it's damaged, the bench writes nothing over it no answer is followed and no other test is accepted; whether learning waits then is to be decided.
+- **Writing the test itself**, and not its answer, may be cut too: its change in the file, and nothing that says it's there. The bench doesn't try it.
+- **A power cut**, and not only no plugin: changed in one go isn't yet on the disk. It needs its `fsync`, of the file and of its folder. The bench only cuts between one write and the next, or halfway of one.
+- **A game's file that's a link**, or with its own permissions: changing it in one go puts another in its place. The bench has none.
 - **A resolution the game stops saying**, as in a window mode that can't be told, leaves the answer waiting for as long as it lasts. And if the test had none known and now there's one, that change isn't noticed.
 - **Once it's written**, that one of its keys is somebody else's, or the build another, is only seen with the next session, or when it's over. Till then learning waits.
 - **Some that can't be read and don't say so**: a damaged profile of the player's, with one of the plugin's own for that game, gives that other one (`_read_profile_file`); and what a table can't read comes out as settings that aren't there. The helper's limits, if they can't be read, come out as none; Power Control, as if it were on; and SteamOS Manager, while it isn't up yet, as another source of power. Any of them may end a test that was good. Nothing's written in any.
@@ -106,7 +135,7 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 - **`_confirm_new` has to wait too.** With the very step that's waiting written by the test, the panel would take it as accepted. By reading: the bench has no panel.
 - **Writing only some keys** isn't something Optimize does today: the bench does it on a made-up `ini`. It needs its backup, its read back, its way back and its applied record, or on closing the game it'd be told as changed from outside.
 - **What the player is told** when an offer is gone as they accept it, or with two things on offer at once: it needs its design, and the owner's validation.
-- After a test, with its change in the file and no answer, learning looks at nothing till there's one.
+- After a test, with its change in the file and no answer, learning looks at nothing till there's one. The bench doesn't do it yet, and it matters: with the very step that was waiting tried, one session played before answering is enough for today's learning to take it as accepted. Gone back from after that, it isn't taken back, and it's recommended again.
 - **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
 - **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
 - **Unreal's second place**: a test names both, and learning only the group. The answer to the very step that was waiting is recognised all the same (tried in [ANSWERS](ANSWERS.md)'s bench): by leaving out whatever learning didn't note, which should be only the known second places. Kept, both would be noted as learned, and learning only notes the group.
