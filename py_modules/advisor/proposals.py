@@ -217,11 +217,7 @@ class _Choice:
         return bool(p) and not why
 
     def whole(self, r: dict) -> set:
-        """All that goes with a row, by any of the rows."""
-        out = {r["key"], *(r.get("also") or [])}
-        while more := {k for q in self.game["rows"] if out & (ks := {q["key"], *(q.get("also") or [])}) for k in ks} - out:
-            out |= more
-        return out
+        return watching.linked(self.game["rows"], r)
 
     def steps(self, r: dict, locked, undo=False) -> tuple:
         """Which steps, of -2, -1 and 1, move all that goes with a row alike from what each has, and touch none of the ones locked (docs/design/b06/GROUPS.md). One that isn't in the file is no part of it.

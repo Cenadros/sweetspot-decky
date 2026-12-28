@@ -27,7 +27,7 @@ With each session that closes it works out what block 06 would offer and conclud
 
 | | What happens |
 |---|---|
-| The file can't be read as it closes | what's offered or followed stays as it was: neither withdrawn, edited nor counted |
+| The file can't be read as it closes | what's offered or followed stays as it was: neither withdrawn, edited nor counted, unless it's the player's or the game's by now |
 | The file isn't as it was played | nothing's offered: `graphics_moved` |
 | Nobody can say what print it'd have | `print_unknown` |
 | The values are the ones it was offered from, in another form | the offer stays, and that session isn't one more to compare with |
@@ -38,7 +38,7 @@ With each session that closes it works out what block 06 would offer and conclud
 ## With nothing to go by of its graphics
 
 It says why, in `no_today` and `no_offer`, and nothing else (`observed.why_blind`, `blind`). The session is counted, and what was measured is in the history as ever. What was going on stays, though its
-time is up: it isn't ended while going back can't be told.
+time is up: it isn't ended while going back can't be told. (Nobody's told then what the game writes.)
 
 | | |
 |---|---|
@@ -49,6 +49,22 @@ time is up: it isn't ended while going back can't be told.
 | `not_editable` | it's read, and there's nothing its priority would write |
 
 From the session after the plugin finds its settings it's as any other game. The ones from before are no reference.
+
+## What the game writes by itself
+
+Optimize doesn't write it ([APPLIED](APPLIED.md#a-step-down-that-optimize-doesnt-write)), so there'd be no change to look at.
+
+- **It isn't tried**, up nor down, nor is anything that goes with it by any row. The rest is tried as if the game's were the player's: left where it is. If there'd have been something to try but for that, it says `the_games`; if not, `nothing_to_try`.
+- **If the game takes what was offered, the offer is gone**, though the file has the very change: nobody accepted it.
+- **If it takes what was being followed, that ends there** (`the_games`), whatever the file has, though its time is up, and also if the file can't be read just then: no result, no hint, nothing learned, and no going back offered. With some that go together, by any row, one is enough, and the other stays as it was left. If it's the player's too, it's `edited`, as ever.
+- One that waits from another installation goes on waiting, and going back isn't offered meanwhile.
+- **What's decided and what'd be written are told apart.** The plugin may still say to take back a raise of the game's. `today` and `today_moves` are what it says, and `not_written` which of those wouldn't get to the file. Nothing of that changes what's compared with the plugin.
+
+What it doesn't see:
+
+- **Only what it's told** (`by_the_game`, from what the last Optimize saw). Till then, a change the game made looks like the player's: if it's the one offered, it's followed, and may end in a hint, that stays noted. A hint is only told: it changes nothing of what's tried.
+- It goes by key, not by file: with one key in two files, and only one the game's, it's left out whole, and `not_written` names it though the other file would get it.
+- With no prints of the files nothing's tried, as before: `print_unknown`, or `the_games` if there was nothing else.
 
 ## Unreal's second place
 

@@ -2,6 +2,7 @@
 block 06 would, side by side. Pure. Usage: python3 tests/test_watching.py"""
 import ast
 import asyncio
+import contextlib
 import copy
 import json
 import random
@@ -13,7 +14,7 @@ sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, identity as I, watching as W  # noqa: E402
 from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
-from test_gains import R, ROWS, S, T, TOP  # noqa: E402
+from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
 from test_one_session import kept  # noqa: E402
 
 TESTS, DAY = [], 24 * 3600
@@ -710,6 +711,139 @@ def many_games_in_figures():
     eq(set(every["short of watts"]["beside"]), {"none", "only_today"})
     if "-v" in sys.argv:
         print(json.dumps(every, indent=1))
+
+
+R2, SHORT, SPARE = "Reflections2", {"gpu": 97}, {"gpu": 50, "base": 62}
+SWAP = [{**r, "key": R2, "also": [R]} if r["key"] == R else r for r in ROWS]  # the same two, named by the other one
+HALVES = [r if r["key"] != R else {**r, "also": []} for r in ROWS] + [{"key": R2, "category": "effects", "scale": FOUR, "also": [R]}]  # and one of whose rows doesn't say it
+
+
+def twice(values, how, **k):
+    """Two sessions alike → (noted, the last report)"""
+    seen = None
+    for i in range(2):
+        seen, r = W.look(saved(seen), close(values, how["gpu"], {}, **{x: y for x, y in how.items() if x != "gpu"}), game(values, **k), i * 3600)
+    return seen, r
+
+
+def tried(r):
+    return r["offer"] and r["offer"]["moves"], r["no_offer"]
+
+
+@contextlib.contextmanager
+def trying_the_games():
+    """As it was, the negative control: what the game writes was tried like any other"""
+    real, W.linked = W.linked, lambda rows, r: set()
+    try:
+        yield
+    finally:
+        W.linked = real
+
+
+@test
+def what_the_game_writes_isnt_tried():
+    """Optimize doesn't write it (docs/design/b06/APPLIED.md): there'd be no change to look at. What else there is, is tried as if it were the player's; with nothing else, it's said why. What today's learning says isn't touched by it. NEGATIVE CONTROL: as it was"""
+    for how, sign, end in ((SHORT, -1, "0"), (SPARE, 1, "3")):
+        for v in ("1", "2"):
+            values = {**TOP, S: v, R: "2", R2: "2"}
+            to = str(int(v) + sign)
+            eq(tried(twice(values, how)[1])[0], {S: to} if sign < 0 else {R: "3", R2: "3"}, "CONTROL: nobody's")
+            a, b = twice(values, how, by_the_game=[S])[1], twice(values, how, fixed=[S])[1]
+            eq([tried(a), a["offer"]], [({R: str(2 + sign), R2: str(2 + sign)}, None), b["offer"]], (how, v))
+            alone = {"fixed": [R, R2, T], "by_the_game": [S]}
+            r = twice(values, how, **alone)[1]
+            eq([tried(r), r["following"]], [(None, "the_games"), None], (how, v))
+            with trying_the_games():
+                old = twice(values, how, **alone)[1]
+            eq([tried(old), old["today"]], [({S: to}, None), r["today"]], (how, v))
+            for theirs in ({"fixed": [S, R, R2, T]}, {"hidden": [S]}):
+                eq(tried(twice(values, how, **{**alone, **theirs})[1]), (None, "nothing_to_try"), "left out by the player, or the menu, already")
+        values = {**TOP, S: end}
+        eq(tried(twice(values, how, fixed=[R, R2, T], by_the_game=[S])[1]), (None, "nothing_to_try"), "it couldn't go that way, whoever writes it")
+    # (by what the file has, and not by what Optimize would write)
+    eq(tried(twice({**TOP, S: "0"}, SHORT, fixed=[R, R2, T], by_the_game=[S], writes={S: "3"})[1]), (None, "nothing_to_try"))
+
+
+@test
+def nor_what_goes_with_it():
+    """By either of the two, whichever names the other, and also if it's another row that says that they go together"""
+    for table in (ROWS, SWAP, HALVES):
+        for how, sign, v in ((SHORT, -1, {**TOP, S: "0"}), (SPARE, 1, {**TOP, S: "3", R: "2", R2: "2"})):
+            for theirs in ([R], [R2], [R, R2]):
+                more = {"rows": table, "fixed": [T], "by_the_game": theirs}
+                eq(tried(twice(v, how, **more)[1]), (None, "the_games"), (theirs, sign))
+                with trying_the_games():
+                    assert twice(v, how, **more)[1]["offer"], (theirs, sign)
+                r = twice({**v, S: "2"}, how, **more)[1]
+                eq(tried(r)[0], {S: str(2 + sign)}, "the other one is tried")
+
+
+@test
+def the_game_takes_what_was_being_tried():
+    """Offered: it's gone, and a change that the game made isn't taken for an accepted one. Applied: it ends there, nothing is concluded nor learned of it, and going back isn't offered, for Optimize wouldn't write it. By either of a pair, whatever the file has by then"""
+    for first, keys in ((TOP, [S]), ({**TOP, S: "0"}, [R, R2])):
+        offered, r = twice(first, SHORT)
+        eq([r["following"], list(r["offer"]["moves"])], ["offered", keys])
+        low = {**first, **r["offer"]["moves"]}
+        on, r = W.look(saved(offered), close(low, 97, {}), game(low), 7200)
+        on, r = W.look(on, close(low, 97, {}), game(low), 3 * 3600)
+        eq([r["following"], len(on["following"]["sides"][1])], ["applied", 2], "CONTROL, and the limit: with nobody saying that the game writes it, it's followed")
+        for theirs in (*([k] for k in keys), keys):
+            for now in (first, low):
+                y, r = W.look(saved(offered), close(now, 97, {}), game(now, by_the_game=theirs), 7200)
+                eq([r["concluded"], y["notes"]], [None, offered["notes"]], theirs)
+                assert not y["following"] or not set(y["following"]["exp"]["keys"]) & {*keys}, theirs
+            for now in (low, first, {k: v for k, v in low.items() if k != keys[0]}):
+                for later in (4 * 3600, 15 * DAY):  # its time up too
+                    for copy_ in (False, True):
+                        rec = close(now, 97, {})
+                        y, r = W.look(saved(on), kept(rec) if copy_ else rec, game(now, by_the_game=theirs), later)
+                        eq([r["concluded"], y["notes"]], [{"why": "the_games", "result": None, "hint": None, "offers": []}, on["notes"]], (theirs, later, copy_))
+                        assert not y["following"] or not set(y["following"]["exp"]["keys"]) & {*keys}, theirs
+                        eq([W.read(saved(y)), r["writes"]], [True, []])
+            y, r = W.look(saved(on), close(low, 97, {}), game(low, by_the_game=theirs, fixed=theirs), 4 * 3600)
+            eq(r["concluded"]["why"], "edited", "the player's too: it's theirs")
+        y, r = W.look(saved(on), close(low, 97, {}), game(low, by_the_game=[T]), 4 * 3600)
+        eq(r["concluded"]["why"], "three_after", "another one isn't its: it goes on to its end")
+        assert r["concluded"]["offers"]
+        # the file can't be read, and what's written by the game isn't told: as ever, it waits
+        y, r = W.look(saved(on), close(low, 97, {}), game({}, rows=[]), 4 * 3600)
+        eq([r["concluded"], r["following"]], [None, "applied"])
+        for g in (game({}, rows=[], by_the_game=[keys[0]]), game({}, by_the_game=[keys[0]])):
+            eq(W.look(saved(on), close(low, 97, {}), g, 4 * 3600)[1]["concluded"], {"why": "the_games", "result": None, "hint": None, "offers": []}, "told, it ends there too")
+    # one that goes with it only by another row: it wouldn't be tried by now, nor is it gone on with
+    v, seen = {**TOP, S: "0"}, None
+    for i, now in enumerate((v, v, {**v, R: "2"})):
+        seen, r = W.look(saved(seen), close(now, 97, {}), game(now, rows=HALVES, fixed=[T]), i * 3600)
+    eq([r["following"], seen["following"]["exp"]["keys"]], ["applied", [R]])
+    for theirs, why in (([R2], "the_games"), ([T], None)):
+        r = W.look(saved(seen), close(now, 97, {}), game(now, rows=HALVES, fixed=[T], by_the_game=theirs), 3 * 3600)[1]
+        eq(r["concluded"] and r["concluded"]["why"], why, theirs)
+
+
+@test
+def one_that_waits_from_another_installation():
+    """Its change is in the file, and going back isn't offered with the game writing it by now; back on its own, it ends"""
+    a, b = "a" * 32, "b" * 32
+    seen, low = None, {**TOP, S: "2"}
+    for i, v in enumerate((TOP, TOP, low)):
+        seen, r = W.look(saved(seen), at([close(v, 97, {})], a)[0], game(v, mark=a), i)
+    eq(r["following"], "applied")
+    for theirs, backs in (([], True), ([S], False), ([R], True)):
+        g = game(low, mark=b, by_the_game=theirs)
+        s, r = W.look(saved(seen), at([close(low, 97, {})], b)[0], g, 3)
+        eq([r["concluded"]["why"], bool(r["concluded"]["offers"]), "aside" in r, len(s["aside"])], ["another_install", backs, backs, 1], theirs)
+        s, r = W.look(saved(s), at([close(low, 97, {})], a)[0], game(low, mark=a, by_the_game=theirs), 4)
+        eq(r["concluded"] and [r["concluded"]["why"], r["concluded"]["offers"]], None if backs else ["the_games", []], theirs)
+
+
+@test
+def whats_decided_isnt_whats_written():
+    """Today's learning takes back a raise of what the game writes by now, as the plugin does: that's said as it is, and that it wouldn't get to the file, apart"""
+    v = {**TOP, S: "0", R: "2", R2: "2"}
+    for theirs in ([], [R], [R2], [R, R2], [T]):
+        r = twice(v, SHORT, fixed=[S], by_the_game=theirs, limits={**LIMITS, "last_raised": R, "undo_first": "gfx"})[1]
+        eq([r["today"].get("undo_raise"), r["today_moves"], r.get("not_written"), r["writes"]], [True, {R: "1", R2: "1"}, [k for k in theirs if k != T] or None, []], theirs)
 
 
 @test
