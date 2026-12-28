@@ -154,6 +154,21 @@ Provisional, and only in the bench (`tests/test_optimize_halfway.py`):
 
 If Optimize fails after the older one gave way, or there's no plugin any more, neither has been followed: the step isn't taken as accepted, and it's asked again. If it had written, and that it's "taken" couldn't be noted, it's asked again too, with the step in the file: never undone by itself.
 
+### An Optimize that waits
+
+With the game open, Optimize is queued and written as it's closed (`queue_graphics`, `_write_queued`), or as the plugin starts if there was none, or later if it couldn't be then. Right before writing, the plugin looks at whether what's proposed, the priority and the FPS target are still those they saw. It knows nothing of a test: an answer that was halfway as they pressed is carried through afterwards over what was written; and one given since, or a step that's on offer again after going back, doesn't stop the old order. Looked at only as it's written, as if they were pressing then ("Optimize with an answer halfway"), an answer that's newer gives way to an order that's older, and a test that wasn't over as they pressed is taken as answered.
+
+Provisional, and only in the bench (`tests/test_optimize_queued.py`), that drives the plugin's own queue with sessions that are made up:
+- **What's older is told as they press, and not at the close.** An answer of which nothing had begun gives way then, once it's known that it'd be queued; if that can't be noted, it isn't queued, and it's said. One that had begun can't be seen to with the game open: it stays, and goes first at the close.
+- **What there was of the test goes with the request**: which test, how it stood, the values of its settings then and the ones this press would leave, and whether pressing was an answer to it. It's written with the request, so it's there after a restart.
+- **An answer given while it waits is newer.** If it leaves another value than the request for that step, the request ends before anything of the answer's noted, whatever comes of it afterwards. It can't be ended: the answer isn't begun ("unwritten"), and it's given again. If it leaves the same, both stand.
+- **It's looked at again once the game's closed**, and at the write itself, where the plugin looks at the priority. Not before: an answer that's halfway goes first, and it may have to write the game's file. It can't be seen to, or its note can't be read for once: the request goes on waiting. Another test accepted since, a note that's damaged by now, or a request that says nothing of the test: it's over, and it isn't written.
+- **If the test was still open as they pressed** (not even tried yet, being tried, or over and not answered), its step is looked at too: at a value that's neither the one there was nor the one asked for, or gone from the file since, somebody changed it, or the test itself did, and the request's over. Answered already as they pressed, its settings are any others. With no file to read, it's the plugin that says so: over, and told.
+- **An answer that had begun and they give another by then:** the one that's being carried through is the one that counts against the request. If it was being put back already, it doesn't.
+- **It's an answer ("taken") only once it's written**, if it was one as they pressed, nobody has given another since, and the step isn't the player's or the game's by now. Waiting, cancelled, given up or failed, nobody's said anything: the step isn't noted as in place, and it's asked.
+- **Cancelling it doesn't bring back** the older answer that gave way to it: it's asked again. A later press takes the place of the one before, with what there is by then; also one that's written at once, with the game closed, and in that same write. If it fails, the one before is still there.
+- **It fails for good:** it's over, and never tried by itself later. For now (another process has the files, the game's open again): it waits, and it's all looked at again.
+
 The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file that isn't there and of one that can't be read. Taken as they are, one that's damaged would pass for "nobody's", and it'd be written over. The bench reads them apart.
 
 ## Case by case
@@ -191,7 +206,10 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 - **A note that's there and can never be read** (no permission) keeps Optimize from writing for good, a restart or not: there's no telling whether an answer's halfway, and the 14 days don't count. It needs a way out.
 - **A note of another version** is refused like a damaged one, and Optimize is written. If a version that can read it comes back, it'd carry through what it says over that. It has to be told from real damage once there's more than one version.
 - **Optimize for another priority** than the test's, with an answer halfway, isn't looked at: the bench only presses the test's.
-- **An Optimize that waits for the game to be closed** (the plugin's queue) has to be looked at like this as it's written, and not only as it's pressed. The bench has no queue.
+- **An Optimize that waits and isn't written in the end** is only told if it failed. That it ended because of an answer, or of something changed by hand, has to be shown: it's to be designed, with the owner's validation.
+- **Whose the game is**, for a shortcut that opens another by now, has to be known before an answer that's halfway is seen to: the plugin looks at it for the write, and the bench has only Steam's games.
+- **A setting changed by hand while it waits**, and that isn't the test's, is written over, as the plugin does today: it can't tell the player's change in the game from the game writing its file.
+- **Going back with the game open** can't write the game's file: in the bench it's put back and asked again. Whether an answer waits for the close too is to be decided.
 - **Putting the test's value there by hand** in the silence, when it was there already, can't be told from saying nothing.
 - **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
 - **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
