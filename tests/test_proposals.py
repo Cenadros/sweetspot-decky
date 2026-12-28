@@ -260,6 +260,58 @@ def nor_going_back_with_the_first_the_players():
             eq([o["why"], o["proposal"] and o["proposal"]["moves"], [q["why"] for q in o["passed"]][:1]], [None, moves, ["mirror_hidden"] if hidden else []], (main, hidden))
 
 
+@contextlib.contextmanager
+def raising_the_games():
+    """As it was, the negative control: one by itself that the game writes went up like any other"""
+    real = P._Choice.steps
+    P._Choice.steps = lambda c, r, locked, undo=False: (-2, -1, 1) if not undo and not r.get("also") else real(c, r, locked, undo)
+    try:
+        yield
+    finally:
+        P._Choice.steps = real
+
+
+@test
+def one_that_the_game_writes_isnt_raised():
+    """docs/design/b06/APPLIED.md, "A step up": Optimize doesn't write it, so it'd be raised in vain. By itself and by being asked, and it's said why. NEGATIVE CONTROL: as it was, it was offered"""
+    ask = {"kind": "gfx", "key": S, "dir": "up"}
+    for value in ("0", "1", "2"):
+        v = {**TOP, S: value}
+        rows = spare(values=v)
+        alone = game(rows, v, fixed=[T, R, R2], by_the_game=[S])
+        for asked, source in ((None, "today"), (ask, "test")):
+            o = choose(rows, alone, asked=asked)
+            assert S not in ((o["proposal"] or {}).get("moves") or {}), (value, asked, o["proposal"])
+            eq([q for q in o["passed"] if q["key"] == S], [{"source": source, "key": S, "dir": "up", "why": "the_games"}], (value, asked))
+            with raising_the_games():
+                eq(choose(rows, alone, asked=asked)["proposal"]["moves"], {S: str(int(value) + 1)}, (value, asked))
+            # CONTROL: nobody's, it goes up
+            eq(choose(rows, {**alone, "by_the_game": []}, asked=asked)["proposal"]["moves"], {S: str(int(value) + 1)}, (value, asked))
+        # what comes instead, with nothing else to raise, is what came with it at its most: the watts, by the same rule
+        o, top = choose(rows, alone), choose(spare(), game(spare(), fixed=[T, R, R2]))
+        eq([says(o), o["proposal"]["kind"]], [says(top), "power"])
+        # another one that can go up does
+        v = {**v, R: "1", R2: "1"}
+        rows = spare(values=v)
+        eq(choose(rows, game(rows, v, fixed=[T], by_the_game=[S]))["proposal"]["moves"], {R: "2", R2: "2"}, value)
+    # at its most, there's nothing to say of it
+    eq([q for q in choose(spare(), game(spare(), by_the_game=[S]))["passed"] if q["key"] == S], [])
+
+
+@test
+def going_down_and_back_its_as_it_was():
+    """Only raising it is in vain by what's known (APPLIED.md): going down, and back from a raise, it's as with nobody's"""
+    v = {**TOP, S: "2"}
+    rows = gpu(values=v)
+    for more in ({}, {"limits": {"last_raised": S, "undo_first": "gfx"}}, {"asked": True}):
+        asked = {"kind": "gfx", "key": S, "dir": "down"} if more.pop("asked", None) else None
+        a, b = (choose(rows, game(rows, v, fixed=[T, R, R2], by_the_game=x, **more), asked=asked) for x in ([S], []))
+        eq(a, b)
+        eq(a["proposal"]["moves"], {S: "1"})
+        # what Optimize would write of it (observed.game's "writes") is for watching: what's proposed is a step from what the file has
+        eq(choose(rows, game(rows, v, fixed=[T, R, R2], by_the_game=[S], writes={S: "3"}, **more), asked=asked), a)
+
+
 @test
 def one_said_in_two_rows():
     """The other one has a row of its own that doesn't name the first, or the first comes twice: never by halves, in any order. NEGATIVE CONTROL: as it was, by halves"""
