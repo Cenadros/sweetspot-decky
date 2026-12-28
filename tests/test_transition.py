@@ -472,9 +472,41 @@ def what_the_proposal_would_do():
         eq([after(other, w, 2)["lie"] for w in sessions], [False, True, True])
     with X2.before(MENDED[:2], as_a_whole=True):
         eq([after(other, w, 2)["lie"] for w in sessions], [False, False, True])
-    free = [after(v, None, 4) for v in (low, other)]
+
+    def right(make, *kinds, old=False):  # what's Optimize's: all that's learned, written and signed
+        a = make()
+        with Through() as o:
+            go(a, "optimize", SHORT, SHORT, "optimize")
+            if old:
+                d = json.loads(m.TUNE_FILE.read_text())
+                d[str(a)][HERE]["check"].pop("rest")
+                m.TUNE_FILE.write_text(json.dumps(d))
+        more(a, o, *kinds)
+        e = entries(a)[HERE]
+        return [{k: e.get(k) for k in ("gfx", "raised", "no_raise", "checked", "cpu_limited", "watts")}, X2.wrote(a), said(o)]
+
+    def back():
+        a = game(X2.LOW)
+        with Through() as o:
+            go(a, "optimize", SPARE, SPARE, "optimize", SHORT, SHORT, "optimize")
+        return [entries(a)[HERE]["gfx"], entries(a)[HERE]["no_raise"], X2.wrote(a), said(o)]
+    lives = [lambda v=v, kind=kind, old=old: right(lambda: game(v), *[kind] * 4, old=old) for v in (low, other) for kind in (SHORT, STEADY) for old in (False, True)]
+    lives += [lambda kind=kind: right(lambda: X2.two_and_one(((S, "3"), (R, "3"))), *[kind] * 4) for kind in (SHORT, STEADY)] + [back]
+    now = [f() for f in lives]
+    assert {k for x in now for k, c, _ in x[-1] if c} >= {"gfx", "undo", "checked"}, now
     with X2.before(MENDED, as_a_whole=True):
-        eq([after(v, None, 4) for v in (low, other)], free)
+        eq([f() for f in lives], now, "nobody's, today's check or an old one, passed or not, of a group too, and a way back")
+    # with the watts at their most, and nothing else to lower: it can't, and the lower FPS
+    kinds = []
+    for mended in (False, True):
+        with X2.before(MENDED, as_a_whole=True) if mended else X2.contextlib.nullcontext():
+            a = game(low)
+            limit_(a, 35)
+            go(a, "optimize")
+            X2.by_the_game(a, S)
+            go(a, *[SHORT] * 4)
+            kinds.append([entries(a)[HERE]["note"]["kind"], bool(entries(a)[HERE]["note"].get("fps"))])
+    eq(kinds, [["cause_pending", True], ["cant_reach", True]])
     # and reaching it: S goes on being lowered, only in what's learned
     a, o = down(games=[S])
     told = more(a, o, STEADY, STEADY, *[SHORT] * 4)
