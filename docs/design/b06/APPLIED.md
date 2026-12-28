@@ -86,3 +86,19 @@ With room to spare a setting is raised; if it no longer holds, the last one rais
 `watching.py` and `observed.py`, not connected, choose the way back as the plugin does (`tests/test_watching_raise.py`), and don't say to raise what the game writes.
 
 What isn't mended: with the player's own on the only one raised, and nothing left to lower, more power is still proposed, as before. One the game took over after it was raised, with no other raise left, is still said to go back though Optimize doesn't write it.
+
+## A step down that Optimize doesn't write
+
+**Not mended in the plugin: a proposal, for a review of its own.** Shadows at 3, by itself and written by the game, and two short sessions with the GPU busy (`tests/test_transition.py`, on made-up games):
+
+| | in the file | what's learned after the check | what comes next |
+|---|---|---|---|
+| nobody's | 2, then 3 again | lowering it didn't help, and it's so | it says so, as before |
+| **the game's** | **3 all along** | **"lowering it didn't help", of a step that never was** | nothing more goes down, reflections at 2 neither, and with nothing else to lower more watts aren't proposed: it only says that |
+| the player's since the start | 3 all along | nothing of it | reflections are lowered and checked; with nothing to lower, 15 → 17 W |
+
+If it reaches its target instead, it's noted that the graphics do limit it (`checked`), of the same step that never was.
+
+- **To mend it:** a row by itself that the game writes takes no step down either, as it takes none up (`moves` in `_learn_from`). What's learned already in that way would stay: nothing tells it from a check that was right, so it goes with the game's next version, as any other.
+- **It moves the power**: more watts would be proposed where now nothing is. It's what's done with one that's the player's, and it needs its own look.
+- **A check from an earlier version, of a setting the player has set since**, is still looked at as it was then. At another value than the step's, it says "it didn't help" of what wasn't played. Letting it go, as the ones of today are, would mend it. After it the watts come all the same, two sessions later than if it's let go.

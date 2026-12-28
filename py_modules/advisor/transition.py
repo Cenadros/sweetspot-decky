@@ -16,7 +16,7 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
 
     notes: the ones it had, as this gave them: {"origin", "support", "check": {"origin", "fresh"}, "unspent": {"origin"}}, each only if there's any. before: the entry as it was in the file. was: as main.py
     worked on it, its own filters gone through, or an estimate. now: as it's left. w: origin.who(). event: SESSION, BACK or OTHER. said, row, rows, places: as support.judged() takes them, of a session.
-    aside: {"fixed": [the keys that were the player's], "by_the_game": ["file::key", for each one the game writes by itself]}, both, lists or sets, as main.py had them as it decided. Without it nobody can tell why a raise that isn't the last one went back, and it isn't signed."""
+    aside: {"fixed": [the keys that were the player's], "by_the_game": ["file::key", for each one the game writes by itself]}, both, lists or sets, as main.py had them as it decided. Without it nobody can tell why a raise that isn't the last one went back, and it isn't signed; and any other step is taken as Optimize's."""
     nothing = event != SESSION or said == {}  # (it taught nothing: nor did it vote)
     notes, before, was, now, w, said, row = (support._dict(x) for x in (notes, before, was, now, w, said, row))
     rows = support._list(rows)
@@ -124,11 +124,40 @@ def _names(x, *more) -> bool:
     return isinstance(x, (list, *more)) and all(isinstance(k, str) and k.strip() for k in x)
 
 
+def _whose(aside) -> tuple | None:
+    """(the keys that were the player's, the "file::key" of the ones the game writes), as they're told. Not told, none. None: it isn't as it should be."""
+    if aside is None:
+        return set(), set()
+    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(_names([*x.rpartition("::")[::2]]) for x in aside["by_the_game"]):
+        return None
+    return set(aside["fixed"]), set(aside["by_the_game"])
+
+
+def _written(k: str, places) -> set:
+    """Where a setting is written, as main.py's _step_places. Nothing: it isn't told, or not whole."""
+    at = support._list(support._dict(places).get(k))
+    return {f"{x[0]}::{x[1]}" for x in at} if all(_names(x, tuple) and len(x) == 2 for x in at) else set()
+
+
+def _optimizes(keys: list, aside, places) -> bool:
+    """Whether a step, up or down, or one that was being checked, was Optimize's to take, as far as it's told: none of it the player's, for it moves all that go together or none, nor written by the game.
+    One that places doesn't have isn't written yet for this priority: by its key in any file, then. One it has and doesn't say whole may be anybody's, if anything is."""
+    if aside is None:
+        return True
+    if (told := _whose(aside)) is None or not _names(keys):
+        return False
+    (fixed, games), at = told, {k: _written(k, places) for k in keys}
+    if (fixed or games) and any(not at[k] for k in keys if k in support._dict(places)) or games and not isinstance(places, dict):
+        return False
+    every = {*keys, *(x.rpartition("::")[2] for p in at.values() for x in p)}
+    return not every & fixed and not set(keys) & {x.rpartition("::")[2] for x in games} and not any(p & games for p in at.values())
+
+
 def _went_back(key: str, went: list, start: dict, now: dict, aside, places, knows: dict) -> bool:
     """Whether it's shown that this is the raise that went back. Some of it has to be free, and to have moved from what was learned: what's all the player's by now doesn't go back. Then the last one, as ever; one before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
     what went back has to have been in place as it was played, and nothing else be gone from the row. That all of a later one was the player's is only known if it was seen being raised here, with all that went along. What the game writes isn't written back, whichever it is, if it's told.
     A row with anything in it that isn't a setting's key, before or after, shows nothing, whichever went back; nor do what moved, if it's told twice or not as the entry had it, and a no_raise that isn't the one before and that key; nor does an aside that hasn't its two fields as they should be, or what's noted as going along of another shape. None: it isn't told."""
-    row, along, aside = start.get("raised"), start.get("mirrors"), {"fixed": [], "by_the_game": []} if aside is None else aside
+    row, along, told = start.get("raised"), start.get("mirrors"), _whose(aside)
     along = {} if along is None else along
     keys, had, held_back = [x["key"] for x in went], support._dict(start.get("gfx")), start.get("no_raise") or []
     if not _names(row) or key not in row or now.get("raised") != [k for k in row if k != key]:
@@ -139,13 +168,9 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
         return False  # (what's said they had is what the entry had)
     if not isinstance(along, dict) or not _names([*along]) or not all(v is None or _names(v) for v in along.values()):
         return False
-    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(_names([*x.rpartition("::")[::2]]) for x in aside["by_the_game"]):
+    if told is None:
         return False
-    fixed, games = set(aside["fixed"]), set(aside["by_the_game"])
-
-    def written(k):  # (main.py's _step_places. Nothing: it isn't told, or not whole)
-        at_ = support._list(support._dict(places).get(k))
-        return {f"{x[0]}::{x[1]}" for x in at_} if all(_names(x, tuple) and len(x) == 2 for x in at_) else set()
+    (fixed, games), written = told, lambda k: _written(k, places)
     moved_ = {key, *(x["key"] for x in went), *(along.get(key) or [])}
     if moved_ & {x.rpartition("::")[2] for x in games} or games and not all((at_ := written(k)) and not at_ & games for k in moved_):
         return False  # (by its key in whatever file, and by its second place, that may have another name: if it isn't told where one's written, nobody knows)
@@ -190,13 +215,14 @@ def _left(said: dict, start: dict, now: dict, row: dict, shown: tuple = (None, N
             leaves, fine = [("watts",)], watts > limit
     elif kind == "gfx" and keys and now.get("new") == keys[:1]:
         key, leaves = keys[0], [("gfx", k) for k in keys]
+        ours = _optimizes(keys, *shown[:2])
         if way == "down":
-            fine = True
+            fine = ours
         elif way == "back":
             leaves, fine, taken = [*leaves, ("no_raise", key)], last("no_raise") == key and _went_back(key, went, start, now, *shown), ["raised", key]
         elif way == "up":
             leaves += [("raised", key), ("spent",), *([("mirrors", key)] if keys[1:] else [])]
-            fine = last("raised") == key and now.get("spent") == "gfx" and (not keys[1:] or support._dict(now.get("mirrors")).get(key) == keys[1:])
+            fine = ours and last("raised") == key and now.get("spent") == "gfx" and (not keys[1:] or support._dict(now.get("mirrors")).get(key) == keys[1:])
     elif kind == "settled" and not went:
         mine = support._dict(next((x.get("vote") for x in map(support._dict, support._list(said.get("votes"))) if x.get("ago") == 0), None))
         leaves, fine = [("settled",), ("settled_as",)], now.get("settled") is True and bool(mine.get("as")) and origin._same(now.get("settled_as"), mine["as"]) and bool(votes) and origin._same(votes[-1], mine)
@@ -206,6 +232,7 @@ def _left(said: dict, start: dict, now: dict, row: dict, shown: tuple = (None, N
             leaves, fine = [("checked",)], now.get("checked") is True and not went
         else:
             leaves, fine = [("cpu_limited",)], way == "undo" and keys == _keys(check) and now.get("new") == keys[:1] and all(origin._same(x["to"], check.get("before")) for x in went) and isinstance(now.get("cpu_limited"), dict)
+        fine = fine and _optimizes(_keys(check), *shown[:2])
     count = lambda xs: sorted(identity._text_of(list(x)) for x in xs)  # noqa: E731
     return says if fine and count(says) == count(leaves) and origin._same(said.get("taken"), taken) else None
 
