@@ -119,13 +119,20 @@ def _places(said: dict) -> list:
 KINDS = ("power", "gfx", "settled", "checked", "undo")  # the decisions that learn something
 
 
+def _names(x) -> bool:
+    return isinstance(x, list) and all(isinstance(k, str) for k in x)
+
+
 def _went_back(key: str, went: list, start: dict, now: dict, aside, places, knows: dict) -> bool:
     """Whether it's shown that this is the raise that went back. The last one, as ever. One before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
-    what went back has to have been in place as it was played, and nothing else be gone from the row. That all of a later one was the player's is only known if it was seen being raised here, with all that went along. What the game writes isn't written back, whichever it is, if it's told."""
-    row, aside = support._list(start.get("raised")), support._dict(aside)
-    if key not in row or not all(isinstance(k, str) for k in row):
-        return row[-1:] == [key]
-    fixed, games = ({k for k in support._list(aside.get(f)) if isinstance(k, str)} for f in ("fixed", "by_the_game"))
+    what went back has to have been in place as it was played, and nothing else be gone from the row. That all of a later one was the player's is only known if it was seen being raised here, with all that went along. What the game writes isn't written back, whichever it is, if it's told.
+    A row with anything in it that isn't a setting's key, before or after, shows nothing, whichever went back; nor does an aside that isn't as it should be. None: it isn't told."""
+    row, aside = start.get("raised"), {} if aside is None else aside
+    if not _names(row) or key not in row or now.get("raised") != [k for k in row if k != key]:
+        return False
+    if not isinstance(aside, dict) or not all(_names(aside[f]) for f in ("fixed", "by_the_game") if f in aside):
+        return False
+    fixed, games = (set(aside.get(f) or ()) for f in ("fixed", "by_the_game"))
     written = lambda k: {f"{x[0]}::{x[1]}" for x in support._list(support._dict(places).get(k)) if isinstance(x, (list, tuple)) and len(x) == 2}  # noqa: E731  (main.py's _step_places)
     moved_ = {key, *(x["key"] for x in went)}
     if moved_ & {x.rpartition("::")[2] for x in games} or any(written(k) & games for k in moved_):
@@ -144,7 +151,7 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
         known = fixed >= whole and seen[n:n + 1] == [True] and (k not in along or support._dict(knows.get("mirrors")).get(k) is True)
         return known and not any(o["sid"] == notes["raised"][n]["sid"] for at_, o in notes.items() if at_[0] == "gfx" and len(at_) == 2 and at_[1] not in whole)  # (a session decides one thing: that one went along)
     return all(aside_(n) for n in range(at, len(row))) \
-        and bool(free) and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free) and origin._same(now.get("raised"), [k for k in row if k != key])
+        and bool(free) and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free)
 
 
 def _left(said: dict, start: dict, now: dict, row: dict, shown: tuple = (None, None, {})) -> list | None:

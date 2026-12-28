@@ -238,6 +238,40 @@ def what_the_game_writes_doesnt_go_back():
 
 
 @test
+def a_damaged_row_shows_nothing():
+    """The last raise goes back, with something in the row that isn't a setting's key, before or after, or an aside that isn't as it should be: nobody's, whether the game writes it or not, and nothing's thrown. It's what let the game's one through.
+    CONTROLS: whole, nobody's is signed and the game's isn't; and with another key before it, the same"""
+    a = game(((S, "1"), (R, "0")))
+    with Through() as o:
+        go(a, "optimize", SPARE, SPARE, "optimize")
+        X2.by_the_game(a, R)
+        go(a, SHORT, SHORT)
+    games, free = saved(o.calls[-1]), saved(o.calls[-1])
+    free[10] = {"fixed": [], "by_the_game": []}
+    eq([games[2]["raised"], games[3]["raised"], games[10]["by_the_game"]], [[R], [], [f"{games[9][R][0][0]}::{R}"]])
+
+    def with_(given, junk, at=0):
+        x = saved(given)
+        for n in (1, 2, 3):
+            x[n]["raised"].insert(at, junk)
+        x[0]["origin"]["raised"].insert(at, None)
+        return x
+    for given, credited in ((games, False), (free, True)):
+        eq(transition.moved(*given)["credited"], credited)
+        eq(transition.moved(*with_(given, "abc"))["credited"], credited, "another key")
+        for junk in (99, {}, [], None, True, 1.5, [R], {R: R}):
+            one_by_one(given, with_(given, junk), f"before it: {junk!r}")
+            one_by_one(given, with_(given, junk, 1), f"after it: {junk!r}")
+        for n, rows in ((2, (None, R, {}, {R: 1}, 7, [], [[R]])), (3, (None, "x", {}, 7, [99], [None], ["abc"], [R]))):
+            for row in rows:
+                x = saved(given)
+                x[n]["raised"] = row
+                one_by_one(given, x, f"{n}: {row!r}")
+        for told in ("x", [], 7, True, *({k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]]))):
+            one_by_one(given, [*saved(given[:10]), told], f"told {told!r}")
+
+
+@test
 def undone():
     """A step that didn't help. What the entry had goes back to whose it was, known or not; what it said nothing of is of the session that puts it."""
     a = game()
