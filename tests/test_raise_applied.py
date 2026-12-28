@@ -59,9 +59,8 @@ def the_players_on_the_last_one():
                 eq(wrote(a), (v, "0"), "theirs stays")
                 go(a, SHORT, SHORT, "optimize")
             eq([wrote(a), says(a)["doesnt"]], [(v, "1" if old else "0"), old], (v, old))
+            eq(says(a)["watts"], None if old else 17, "with nothing left to take back nor lower, the watts, as with nothing of theirs (nobodys). As it was, that false word on R kept anything from being proposed")
             eq(m._load_overrides(a), {GOAL: {S: v}})
-            go(a, SHORT, SHORT)
-            eq(says(a)["watts"], None if old else 17, "and once it's back, what comes is what came with nothing of theirs (nobodys): with that false word on R, nothing did")
 
 
 @test
