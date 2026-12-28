@@ -134,12 +134,15 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
     if at == len(row):
         return True
     along, seen = support._dict(start.get("mirrors")), support._list(knows.get("raised"))
-    free = [x for x in went if x["key"] not in fixed]
+    free, notes = [x for x in went if x["key"] not in fixed], origin._said(start)
 
     def aside_(n):
         k = row[n]
         whole = {k, *(x for x in support._list(along.get(k)) if isinstance(x, str))}
-        return any(written(x) & games for x in whole) or fixed >= whole and seen[n:n + 1] == [True] and (k not in along or support._dict(knows.get("mirrors")).get(k) is True)
+        if any(written(x) & games for x in whole):
+            return True
+        known = fixed >= whole and seen[n:n + 1] == [True] and (k not in along or support._dict(knows.get("mirrors")).get(k) is True)
+        return known and not any(o["sid"] == notes["raised"][n]["sid"] for at_, o in notes.items() if at_[0] == "gfx" and len(at_) == 2 and at_[1] not in whole)  # (a session decides one thing: that one went along)
     return all(aside_(n) for n in range(at, len(row))) \
         and bool(free) and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free) and origin._same(now.get("raised"), [k for k in row if k != key])
 

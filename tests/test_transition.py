@@ -215,6 +215,14 @@ def the_rest_of_a_group_going_back():
         y = saved(x)
         y[0]["origin"]["mirrors"] = {S: note} if note else {}
         eq(transition.moved(*y[:10], {"fixed": fixed})["credited"], credited, (fixed, bool(note)))
+    # what went along is gone from the entry, and its value still says it's of the session that raised that one: it wasn't by itself. CONTROL: of another session, it says nothing
+    given = raises(theirs=[(S, "1")])[1].calls[-1]
+    for sid, credited in ((given[0]["origin"]["raised"][1]["sid"], False), ("another", True)):
+        y = saved(given)
+        for n in (1, 2, 3):
+            y[n]["gfx"][T.T] = "1"
+        y[0]["origin"]["gfx"][T.T] = origin._new(y[4], sid, "gfx", T.T, "1")
+        eq(transition.moved(*y)["credited"], credited, sid)
 
 
 @test
