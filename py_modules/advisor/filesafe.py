@@ -840,7 +840,7 @@ def recover(journal: Path, records=None) -> dict | None:
       the player's or the game's; the copy stays for it).
     - clean: every file is as in the copy; only then may the operation's own copy go.
     - waiting: some file's folder is gone (a card not mounted yet): the journal is moved aside as
-      journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later (given_up: it won't any more).
+      journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later (given_up: it won't any more; waited: it's one of those).
     - keys: commit()'s.
     Anything else that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal
     aside: the copy stays, Restore can go back to it.
@@ -912,6 +912,8 @@ def recover_waiting(folder: Path, records=None) -> list:
         except OSError:
             continue
         r = recover(pending, records)
+        if r:
+            r["waited"] = True
         if r and r["waiting"] and old and r["aside"]:
             r.update(given_up=True, aside=str(set_aside(Path(r["aside"]))))  # waited long enough: the copy stays for Restore
         out.append(r)

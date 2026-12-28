@@ -33,7 +33,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   change could undo the other, or a link could be replaced.
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
   leads elsewhere since the copy was made, or nowhere, nothing is touched and the copy is kept.
-- If writing the graphics is cut short and can't be undone, the game stays as "Incomplete" until that file is right: also if
+- If writing the graphics is cut short and can't be undone, the game stays as "Incomplete" until that file is known to be right: also if
   SweetSpot finds out as it starts, or if you then apply another priority that doesn't touch it. The copy
   from before isn't deleted meanwhile, so that Restore can go back to it.
 - After a game update, whether lowering the graphics helps is checked again as you play the new version. What was learned stays, to start from.
@@ -200,8 +200,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.
   Si desde la copia el enlace lleva a otro sitio, o a ninguno, no se toca nada y la copia se conserva.
-- Si una escritura de los gráficos se corta y no se puede deshacer, el juego sigue como «Aplicación incompleta» hasta que ese
-  archivo quede bien: también si SweetSpot lo descubre al arrancar, o si después aplicas otra prioridad que no lo toca.
+- Si una escritura de los gráficos se corta y no se puede deshacer, el juego sigue como «Aplicación incompleta» hasta
+  saber que ese archivo está bien: también si SweetSpot lo descubre al arrancar, o si después aplicas otra prioridad que no lo toca.
   Mientras tanto no se borra la copia de antes, para que Restaurar pueda volver a ella.
 - Tras una actualización del juego se vuelve a comprobar, al jugar a la nueva versión, si bajar los gráficos ayuda. Los valores aprendidos se
   mantienen como punto de partida.

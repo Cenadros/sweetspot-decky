@@ -4261,7 +4261,7 @@ def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, 
         elif not f.rolled_back:
             filesafe.promote(bdir)  # the files may hold the new contents: the copy is listed, Restore goes back
             if not journal.exists():  # (it won't be tried again: something else took a file's place meanwhile)
-                _left_halfway(appid, [str(p) for p in targets], stamp, keys)
+                _left_halfway(appid, {str(p): stamp for p in targets}, keys)
         raise f
     code, noted = "write_failed", True
     try:
@@ -5645,7 +5645,7 @@ def _names(x) -> bool:
 
 def _op_half(appid: int) -> dict:
     """The files that a write left halfway, till they're known to be right: {path: {"copy": the copy taken right before that write, "keys": what
-    it was writing there (None: it isn't known)}}. HALF_UNKNOWN as a path: which ones isn't known. Kept beside the graphics' mark, that stays as long as there's any."""
+    it was writing there (None: it isn't known)}}. HALF_UNKNOWN as a path, with no copy: nothing says which ones, so nothing that's written or restored later shows that they're right, and it's never taken off. Kept beside the graphics' mark, that stays as long as there's any."""
     try:
         d = json.loads(_op_file(appid).read_text()).get("half")
         return {p: {"copy": x.get("copy"), "keys": x.get("keys")} for p, x in d.items() if isinstance(x, dict)
@@ -5663,7 +5663,7 @@ def _still_half(half: dict, wrote: set | None = None, back: tuple | None = None)
     before that write: one taken since has the file as it was left."""
     def settled(p: str, x: dict) -> bool:
         if back:
-            return (p in back[1] or p == HALF_UNKNOWN) and (x["copy"] is None or back[0] <= x["copy"])
+            return p in back[1] and x["copy"] is not None and back[0] <= x["copy"]
         return x["keys"] is not None and set(x["keys"]) <= (wrote or set())
     return {p: x for p, x in half.items() if not settled(p, x)}
 
@@ -5705,25 +5705,54 @@ def _op_noted(appid: int, part: str | None, reason: str | None = None, half=None
     return True
 
 
-def _left_halfway(appid: int, paths: list | None, copy: str | None, keys: dict | None) -> bool:
+def _left_halfway(appid: int, files: dict | None, keys: dict | None) -> bool:
     """A write was cut short or failed, it couldn't be undone and nobody will try again: it's noted, whoever found out (also the plugin as it starts, with nobody to tell).
-    paths: the files that aren't back; None: it isn't known. copy: the stamp of the one taken right before. keys: {path: the settings being written in it},
+    files: {path that isn't back: the stamp of the copy from right before}; None: which ones can't be known. keys: {path: the settings being written in it},
     or None (a Restore, or a journal of an earlier version). → _op_noted"""
-    if paths is None:
-        paths, copy = [HALF_UNKNOWN], copy or next(reversed(_stamps(appid)), None)
-
     def add(was: dict) -> dict:
         out = dict(was)
-        for p in paths:
+        for p, copy in ({HALF_UNKNOWN: None} if files is None else files).items():
             x, k = {"copy": copy, "keys": None}, (keys if isinstance(keys, dict) else {}).get(p)
             if _names(k):
                 x["keys"] = k
             if (old := out.get(p)):  # twice: what there was before the first, and all that was being written
-                x = {"copy": min(old["copy"], copy) if old["copy"] and copy else None,
+                x = {"copy": min((c for c in (old["copy"], copy) if c), default=None),
                      "keys": sorted({*old["keys"], *x["keys"]}) if old["keys"] is not None and x["keys"] is not None else None}
             out[p] = x
         return out
     return _op_noted(appid, "graphics", "interrupted", add)
+
+
+def _files_in(appid: int, stamp: str) -> list:
+    """The paths that a copy has, confirmed or not; none if it can't be read or isn't as it's written."""
+    try:
+        return [str(e["path"]) for e in _manifest(appid, stamp, provisional=True)["files"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def _copies_of_it(appid: int) -> list:
+    """The journal can't be read, so it doesn't say which its copy was. A write that took one leaves it there, the newest and not confirmed: it's confirmed, for Restore to go back
+    to it. The newest one listed counts too: a Restore that finds the files to be as that one has them takes none (_same_as_copy), and the other may be of an earlier write.
+    → their stamps; none if one's there and can't be used"""
+    root, listed = _journal(appid).parent, _stamps(appid)[-1:]
+    try:
+        own = max((d.name for d in root.iterdir() if d.is_dir() and d.name > (listed or [""])[0] and filesafe.provisional(d)), default=None)
+    except OSError:
+        return []
+    if own is None:
+        return listed
+    return [*listed, own] if _files_in(appid, own) and filesafe.promote(root / own) else []
+
+
+def _could_be_halfway(appid: int, copies: list) -> dict | None:
+    """_left_halfway's files for such a journal, by _copies_of_it: each one's that they have. None: they don't say, or one isn't there any more."""
+    out: dict = {}
+    for stamp in copies:
+        if not (files := _files_in(appid, stamp)):
+            return None
+        out.update(dict.fromkeys(files, stamp))
+    return out or None
 
 
 UNSAID = "journal.unsaid-"  # one set aside that couldn't be noted (no room, most likely: a rename needs none). It's tried again with the game's next operation, or as the plugin starts
@@ -5733,26 +5762,31 @@ def _not_undone(appid: int, r: dict | None):
     """_left_halfway, by what filesafe.recover says. With every file back and only a record that isn't, or its journal still there, nothing's noted here. (Pressed right then, Optimize says it was interrupted all the same, and notes that: any Optimize that's written takes it off.)"""
     if not r or r["rolled_back"] or r["waiting"] and not r.get("given_up"):
         return
-    res, aside = r.get("result") or {}, Path(r["aside"]) if r.get("aside") else None
-    files = [p for k in ("failed", "missing") for p in res.get(k) or [] if not p.startswith("record ")] if res else None
-    if files != [] and not _left_halfway(appid, files, Path(r["copy"]).name if r["copy"] else None, r.get("keys")) and aside:
-        with contextlib.suppress(OSError):
-            os.replace(aside, aside.with_name(UNSAID + aside.name.partition("-")[2]))
+    res, aside, copies = r.get("result") or {}, Path(r["aside"]) if r.get("aside") else None, []
+    if res:
+        files = {p: Path(r["copy"]).name for k in ("failed", "missing") for p in res.get(k) or [] if not p.startswith("record ")}
+    else:
+        copies = [] if r.get("waited") else _copies_of_it(appid)  # (one that waited for its folder may be older than those there are now)
+        files = _could_be_halfway(appid, copies)
+    if files != {} and not _left_halfway(appid, files, r.get("keys")) and aside:
+        with contextlib.suppress(OSError):  # (its name says which copies: there may be others by the time it's noted)
+            os.replace(aside, aside.with_name(f"{UNSAID}{'+'.join(copies) or 'none'}.{aside.name.partition('-')[2]}"))
 
 
 def _say_unsaid(appid: int):
     """Those that couldn't be noted then. (Which of its files were back isn't known by now: all of them are.)"""
     for j in sorted(_journal(appid).parent.glob(UNSAID + "*.json")):
+        copies, _, rest = j.name.removeprefix(UNSAID).partition(".")
         try:
             d = json.loads(j.read_text())
-            files, copy, keys = [str(p) for p in d["files"]], Path(d["copy"]).name, d.get("keys")
+            files, keys = {str(p): Path(d["copy"]).name for p in d["files"]}, d.get("keys")
         except OSError:
             continue
         except (ValueError, KeyError, TypeError):
-            files = copy = keys = None
-        if _left_halfway(appid, files, copy, keys):
+            files, keys = _could_be_halfway(appid, copies.split("+")), None
+        if _left_halfway(appid, files, keys):
             with contextlib.suppress(OSError):
-                os.replace(j, j.with_name("journal.failed-" + j.name.removeprefix(UNSAID)))
+                os.replace(j, j.with_name("journal.failed-" + rest))
 
 
 def _proposal(profile: dict | None, preset: str | None) -> str | None:
