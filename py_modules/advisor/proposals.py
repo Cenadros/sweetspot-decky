@@ -227,13 +227,19 @@ class _Choice:
             return ()
         if undo:
             return watching.together({**r, "also": [k for k in also if k not in locked], "unable": (), "barred": {}}, self.values)[0]
+        if self.games(r):
+            return (-2, -1)
         return watching.together({**r, "also": also}, self.values, locked, self.game.get("by_the_game") or ())[0]
 
+    def games(self, r: dict) -> bool:
+        """One by itself that the game writes: Optimize doesn't, so it'd be raised in vain (docs/design/b06/APPLIED.md, "A step up"). Of some that go together none is moved."""
+        return not any(k in self.values for k in r.get("also") or []) and bool({r["key"], *(r.get("also") or [])} & set(self.game.get("by_the_game") or ()))
+
     def split(self, r: dict, dir_: str, source: str):
-        """Told, once: some that go together aren't moved, for it wouldn't move them all alike. Not of what wouldn't go that way anyhow."""
+        """Told, once: one isn't raised because the game writes it, or some that go together aren't moved, for it wouldn't move them all alike. Not of what wouldn't go that way anyhow."""
         t = watching.table([r], self.values, self.locked)
         if t and not t[0]["lowest" if dir_ == "down" else "highest"] and not (dir_ == "up" and (t[0]["cap"] or r["category"] in learn.NEVER_RAISE)):
-            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "group_split")
+            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "the_games" if dir_ == "up" and self.games(r) else "group_split")
 
     def leave(self, source: str, key: str, dir_: str, why: str):
         x = {"source": source, "key": key, "dir": dir_, "why": why}
@@ -271,7 +277,7 @@ class _Choice:
                         return None
                     continue
             else:
-                moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked}).items() if k in self.values}  # (one that isn't in the file isn't written)
+                moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked, "writes": None}).items() if k in self.values}  # (one that isn't in the file isn't written)
                 half = bool(rest) and d["key"] == rest["key"]
                 key = next(iter(moves), None) if half else d["key"]
                 p = self.make("today", "gfx", key, rest["from"] if half else self.values[key], moves[key], moves, "up" if d["steps"] > 0 else "down", undo) if key in moves else None
