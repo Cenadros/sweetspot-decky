@@ -601,7 +601,7 @@ await test("graphics already as asked, with an earlier Optimize still waiting: t
 
 await test("it can't go: it's said, nothing else is written on what's out of date, and it's never written nor queued instead", async () => {
   for (const [answer, state, reason, power] of [
-    [{ ok: false, code: "running" }, "unchanged", undefined, "applied"],
+    [{ ok: false, code: "running", error: "close it" }, "failed", "running", "applied"],
     [{ ok: false, code: "moved_on" }, "failed", "proposal_changed", "failed"],
     [{ ok: false, code: "proposal_changed" }, "failed", "proposal_changed", "failed"],
     [{ ok: false, code: "busy", error: "e" }, "failed", "busy", "applied"],
@@ -611,6 +611,7 @@ await test("it can't go: it's said, nothing else is written on what's out of dat
     const c = con({ graphicsAsAsked: async () => { if (answer === "throw") throw new Error("boom"); return answer; } });
     const rs = await O.runOptimize(c.deps, plan({ graphics: false, waiting: true, parts: ["graphics", "power"] }));
     eq([rs[0].state, rs[0].reason, rs[1].state, c.log.some((x) => /^(gfx|queue)/.test(x)), c.rec.some((r) => r.graphics)], [state, reason, power, false, false], JSON.stringify(answer));
+    if (answer?.code === "running") eq(O.say(rs), [{ key: "caps.result.applied", parts: ["power"] }, { key: "caps.line.notApplied", parts: ["graphics"], why: "close it" }], "opened since: the earlier one is still waiting, and it isn't passed over");
   }
 });
 

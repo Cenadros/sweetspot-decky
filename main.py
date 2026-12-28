@@ -8619,9 +8619,8 @@ class Plugin:
         if r.get("code") == "interrupted":  # (nothing of this one's: a write that had been cut short, and can't be undone. It's told only once)
             await asyncio.to_thread(_op_noted, appid, "graphics", "interrupted")
         elif not r["ok"]:
-            r.setdefault("rolled_back", True)  # (refused before anything's touched)
-        if r["ok"]:
-            await asyncio.to_thread(_op_noted, appid, "graphics")  # (all of them have just been seen to be as asked)
+            r.setdefault("rolled_back", True)  # (nothing of this one's was written)
+        if r["ok"]:  # (an incomplete application stays noted: it may be of another priority's files, that nobody has looked at here)
             self.__dict__.get("_queue_stuck", set()).discard(int(appid))
         return r
 

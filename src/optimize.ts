@@ -116,7 +116,8 @@ async function asAsked(d: Deps, p: Plan): Promise<Result> {
   if (!p.waiting) return { part, state: "unchanged" };
   try {
     const r = await d.graphicsAsAsked(p.appid, p.goal, p.seen, { goal: p.goal, target: p.target });
-    if (r?.ok || r?.code === "running") return { part, state: "unchanged" }; // (opened since: it's to be written at its close, as asked)
+    if (r?.ok) return { part, state: "unchanged" };
+    // (also if it was opened since: the earlier one is still there, and it's said)
     return { part, state: "failed", reason: r?.code === "moved_on" ? CHANGED : r?.code ?? "still_waiting", error: r?.error };
   } catch (e) {
     return { part, state: "failed", reason: "still_waiting", error: String(e) };

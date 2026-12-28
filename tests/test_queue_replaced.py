@@ -813,7 +813,7 @@ def as_asked_and_a_write_cut_short():
         with for_now(m, "_recover", lambda appid: {"rolled_back": False, "waiting": False}):
             r = await take_off(g)
         eq([r["ok"], r["code"], g.request(), m._op_get(g.a).get("graphics")], [False, "interrupted", rid, "interrupted"])
-        eq([await take_off(g), g.request(), m._op_get(g.a).get("graphics")], [{"ok": True}, None, None], "and once they're seen to be as asked, it's not incomplete any more")
+        eq([await take_off(g), g.request(), m._op_get(g.a).get("graphics")], [{"ok": True}, None, "interrupted"], "the request goes; what was left halfway isn't known to be right for that")
         g = await as_asked()
         rid = g.request()
 
@@ -822,6 +822,68 @@ def as_asked_and_a_write_cut_short():
         with for_now(m, "_recover", cut):
             r = await take_off(g)
         eq([r["ok"], r["code"], g.request(), m._op_get(g.a).get("graphics")], [False, "busy", rid, None])
+    run(go())
+
+
+@test
+def whats_incomplete_stays_noted():
+    """Taking a request off writes nothing, so it says nothing of what was left halfway before: why isn't looked at, nor whose. The other parts' neither"""
+    async def go():
+        for theirs in (GOAL, OTHER):
+            for why in ("interrupted", "partial", "queue_failed", "file_missing", "unexpected"):
+                g = await as_asked(theirs)
+                m._op_set(g.a, "graphics", why)
+                m._op_set(g.a, "power", "rejected")
+                eq([await take_off(g), g.request(), m._op_get(g.a)], [{"ok": True}, None, {"graphics": why, "power": "rejected"}], (theirs, why))
+    run(go())
+
+
+@test
+def another_ones_file_left_halfway():
+    """The one that waits is another priority's, with a file more. It's cut short as it's written, and as this one's pressed that file can't be put back. This priority's own are as asked, so the request goes; but the other file
+    isn't right, and nobody has looked at it: it goes on being told, after a restart too, till "Restore my settings" puts it back, in one step"""
+    async def go():
+        g = await as_asked(OTHER)
+        a, b = B.file_of(g.a), B.file_of(g.a).with_name("b.ini")
+        b.write_text("[Video]\nShadowQuality=0\n")
+        f = m.PROFILES_DIR / f"{g.a}.json"
+        d = json.loads(f.read_text())
+        its = d["presets"][OTHER]["files"]
+        its.append({**next(x for x in its if x["key"].endswith("ShadowQuality")), "file": its[0]["file"].replace("a.ini", "b.ini"), "label": "b"})
+        f.write_text(json.dumps(d))
+        await g.p.set_game_goal(g.a, OTHER)
+        m._set_last(g.a, gfx_want=m._proposal(m._load_profile(g.a), OTHER), gfx_for=m._accepted_for(g.a))
+        rid, was = g.request(), [a.read_bytes(), b.read_bytes()]
+        real = filesafe.IO.replace
+
+        def cut(src, dst):
+            out = real(src, dst)
+            if Path(dst).name == "b.ini":
+                raise Cut
+            return out
+
+        def stuck(src, dst):
+            if Path(dst).name == "b.ini":
+                raise OSError(5, "it can't be written")
+            return real(src, dst)
+        filesafe.IO.replace = cut
+        try:
+            with contextlib.suppress(Cut):
+                await g.looked_at()
+            eq([a.read_bytes() == was[0], b.read_bytes() == was[1], m._journal(g.a).exists(), g.request()], [False, False, True, rid], "cut short, with both written")
+            filesafe.IO.replace = stuck
+            g.p = m.Plugin()  # started again, and they pick this one
+            await g.p.set_game_goal(g.a, GOAL)
+            r = await take_off(g)
+        finally:
+            filesafe.IO.replace = real
+        half = b.read_bytes()
+        eq([r["ok"], r["code"], a.read_bytes() == was[0], half == was[1], g.request(), m._op_get(g.a)], [False, "interrupted", True, False, rid, {"graphics": "interrupted"}], "this one's file is back, the other isn't")
+        eq([await take_off(g), g.request(), b.read_bytes(), m._op_get(g.a)], [{"ok": True}, None, half, {"graphics": "interrupted"}], "the request goes, and it's still told")
+        g.p = m.Plugin()
+        await g.looked_at()
+        eq([(await take_off(g))["ok"], b.read_bytes(), m._op_get(g.a)], [True, half, {"graphics": "interrupted"}], "after a restart, and pressing again")
+        eq([(await g.p.restore_last(g.a))["ok"], a.read_bytes(), b.read_bytes(), m._op_get(g.a)], [True, *was, {}], "put back in one step: not incomplete any more")
     run(go())
 
 
