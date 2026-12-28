@@ -105,6 +105,32 @@ What's learned that has gone on by itself is never put back.
 
 What can't be told: that all of "mine" was done and somebody deleted the whole file of what's theirs, when there was none before. It's made theirs again. SweetSpot's own button to take it back leaves the file there, so that is told.
 
+### Silence isn't an answer
+
+A test's over, its change is in the file, and nobody's said anything. If it's the very step that was waiting, today's learning sees it in place and takes it as accepted (`_confirm_new`): with one session, and also with none, by only opening the panel (`game_state`, `set_panel_state`), even while it's still being tried. Its check begins, and gone back from after that, it isn't taken back: it's recommended again.
+
+There's another way in. Where the game has nothing learned of its own (another target, screen or charger), it starts from what's learned here (`_tune_inherit`), the step on offer too, and not as an offer. The file has it because of the test, so the sessions there count, and a lesson is written over it that going back doesn't reach.
+
+Provisional, and only in the bench (`tests/test_silent_accept.py`):
+
+| | Learning waits, 14 days at the most | The same, and the panel waits too | That step isn't learned from |
+|---|---|---|---|
+| A session in the silence | not accepted | not accepted | not accepted |
+| The panel's opened | **accepted** | not accepted | not accepted |
+| Past the 14 days | **accepted**, by silence | **accepted**, by silence | not accepted |
+| Another way of playing, with its own learned | **nothing's learned** | **nothing's learned** | it's learned as ever |
+| Another way of playing, that starts from here | nothing's learned | nothing's learned | nothing's learned |
+
+**Proposed: the third.** It's looked at in two places, `_confirm_new` and where a session is learned from (`_learn_from`), the second for what's inherited:
+- **From when the test's change is written till it's answered**, there's no noting as in place what's on offer if it's of any of the test's keys, nor learning over the test's value where it's only inherited. In whatever way it's played: the file is one for all. The offer goes on being there, and its check with nothing counted.
+- **It's only while it's still for them to say**: all of its keys at the test's value, and nobody else's. Another value, or the player's or the game's now, and it's over as if they had answered then ("changed", "the player's", "the game's"): it holds nothing more, though nobody ever answers, and what the test gave is noted all the same. As it was before the test, it holds nothing either, and going back may still be answered. If it can't be told for once, it's as it was.
+- **It doesn't run out.** Where the step's on offer nothing's learned meanwhile, as today with any that hasn't been taken. Each answer does what it'd have done at once.
+- **Pressing Optimize is an answer**, once the test's over and if that step is among what it writes: they've asked for it by its name. Only for the test there is then, and not for the next one. It's noted as in place, its check begins, and the test isn't asked about any more ("taken"). What couldn't be kept of that is kept as soon as it can be; if there's a restart first, it's lost, and it's asked again.
+- **An answer given up halfway** ("left") is no answer: it goes on being barred.
+- **If the test's note can't be told**, nothing on offer in that game is noted by itself, nor is anything learned where it's only inherited; pressing Optimize still notes it.
+
+What the panel asks for gets the plugin's own answer for an offer that goes on being there (`NOT_TOLD`), and it doesn't ask again. In the plugin it'd be looked at inside `_confirm_new`, in the learning's turn, with the offer as it is then.
+
 The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file that isn't there and of one that can't be read. Taken as they are, one that's damaged would pass for "nobody's", and it'd be written over. The bench reads them apart.
 
 ## Case by case
@@ -127,16 +153,19 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 
 - **What a test and its answer are kept in** ("Cut short") is the bench's: its place, when it's let go of, and its turn with the rest of the plugin's files. If it's damaged, the bench writes nothing over it, no answer is followed, no other test is accepted and what was halfway is never carried through nor put back; how it's got out of, and whether learning waits then, are to be decided.
 - **Writing the test itself**, and not its answer, may be cut too: its change in the file, and nothing that says it's there. The bench doesn't try it.
+- **A note that can't be read back** is never written, and then each answer is "unwritten" every time, though there's no use in trying again: it needs a reason of its own. And one kept by an earlier version, with other fields, would be refused: it has to be brought up to date before it's checked.
 - **A power cut**, and not only no plugin: changed in one go isn't yet on the disk. It needs its `fsync`, of the file and of its folder. The bench only cuts between one write and the next, or halfway of one.
 - **A game's file that's a link**, or with its own permissions: changing it in one go puts another in its place. The bench has none.
 - **A resolution the game stops saying**, as in a window mode that can't be told, leaves the answer waiting for as long as it lasts. And if the test had none known and now there's one, that change isn't noticed.
 - **Once it's written**, that one of its keys is somebody else's, or the build another, is only seen with the next session, or when it's over. Till then learning waits.
 - **Some that can't be read and don't say so**: a damaged profile of the player's, with one of the plugin's own for that game, gives that other one (`_read_profile_file`); and what a table can't read comes out as settings that aren't there. The helper's limits, if they can't be read, come out as none; Power Control, as if it were on; and SteamOS Manager, while it isn't up yet, as another source of power. Any of them may end a test that was good. Nothing's written in any.
 - **Learning doesn't know what a test answered.** Gone back from the shadows, known for sure to give nothing, two sessions later today's learning has the very same step waiting again. `choose` doesn't offer it, by its log or its notes; but the button would write it. [ANSWERS](ANSWERS.md) proposes how to tell it, and tries it. To write `cpu_limited`, as its own check does, would say more than was seen: that no graphics help.
-- **`_confirm_new` has to wait too.** With the very step that's waiting written by the test, the panel would take it as accepted. By reading: the bench has no panel.
 - **Writing only some keys** isn't something Optimize does today: the bench does it on a made-up `ini`. It needs its backup, its read back, its way back and its applied record, or on closing the game it'd be told as changed from outside.
 - **What the player is told** when an offer is gone as they accept it, or with two things on offer at once: it needs its design, and the owner's validation.
-- After a test, with its change in the file and no answer, learning looks at nothing till there's one. The bench doesn't do it yet, and it matters: with the very step that was waiting tried, one session played before answering is enough for today's learning to take it as accepted. Gone back from after that, it isn't taken back, and it's recommended again.
+- **A step nobody's answered about** ("Silence isn't an answer") shows as an improvement on offer that's in the file already: what the panel says then, and how it asks, needs its design and the owner's validation. And that way of playing learns nothing more till there's an answer.
+- **An answer given up halfway has no question left**: the step goes on being barred, and the only way out is Optimize, or putting another value. Whether it's asked again is to be decided.
+- **Optimize pressed with an answer halfway** isn't one till that's over; carried through afterwards, "back" undoes what they had just asked for. Put back, it's one, unless there's been a restart.
+- **Putting the test's value there by hand** in the silence, when it was there already, can't be told from saying nothing.
 - **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
 - **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
 - **Unreal's second place**: a test names both, and learning only the group. The answer to the very step that was waiting is recognised all the same (tried in [ANSWERS](ANSWERS.md)'s bench): by leaving out whatever learning didn't note, which should be only the known second places. Kept, both would be noted as learned, and learning only notes the group.

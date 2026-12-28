@@ -72,7 +72,7 @@ def stands(diff: dict, gt: dict) -> str:
 
 
 NOTED = ("x", "before", "given", "doing", "notes", "answers", "rows")  # a note's fields: all of them, and no other
-GIVEN = ("answered", "changed", "the player's", "the game's", "left")
+GIVEN = ("answered", "changed", "the player's", "the game's", "left", "taken")  # (taken: by pressing Optimize, tests/test_silent_accept.py)
 TOUCHES = ("gfx", "watts", "raised", "lowered", "spent", "dir", "new", "unspent", "mirrors", "check", "votes")  # what an answer may change of what's learned
 
 
@@ -1177,7 +1177,9 @@ def other_good_notes():
                  *({"doing": None, "given": why} for why in GIVEN)):
         p.store().write_text(json.dumps(sealed({**d, **good})))
         eq(read_note(p.store())[1], False, good)
-    for bad in ({"notes": {k: {**n, "hints": {}}}}, {"notes": {k: {**n, "before": [1]}}}, {"notes": {k: {**n, "other": {}}}}, {"notes": {k: {**n, "hints": {"build": "1", "keys": {S: 1}}}}}, {"given": "taken away", "doing": None}):
+    for bad in ({"notes": {k: {**n, "hints": {}}}}, {"notes": {k: {**n, "before": [1]}}}, {"notes": {k: {**n, "other": {}}}}, {"notes": {k: {**n, "hints": {"build": "1", "keys": {S: 1}}}}}, {"given": "taken away", "doing": None},
+                *({"doing": {**d["doing"], **x}} for x in ({"other": 1}, {"at": "x"}, {"at": None}, {"at": True}, {"undo": "x"}, {"do": "leave"},
+                                                          {"learned": {**d["doing"]["learned"], "note": [[None], []]}}))):
         p.store().write_text(json.dumps(sealed({**d, **bad})))
         eq(read_note(p.store()), (None, True), bad)
     p = as_in(p, [(f, b) for f, b in was])
