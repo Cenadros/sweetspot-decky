@@ -4819,6 +4819,24 @@ def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: se
     return moves, -1 not in moves and any(k in keys and k not in mine and (k in there or writable(k)) and x[-1] is not None and not _same_value(x[-1], v) for (k, v), x in zip(has, to))
 
 
+def _all_least(appid: int, entries: list, scales: dict, by_the_game: set) -> bool:
+    """Whether every one of these places, [(file entry, the key whose scale it goes by)], is known to be at its lowest: by what its file says now, for the ones the game writes hold what it put and
+    not what Optimize would; and the others by that and by what Optimize writes. One that isn't there, can't be read, is there twice or isn't of its scale isn't known to be. Never in the event loop."""
+    texts: dict = {}
+    for e, of in entries:
+        try:
+            if (e["file"], e["format"]) not in texts:
+                text = _own_text(appid, e["file"])
+                texts[e["file"], e["format"]] = text, None if text is None or e["format"] == "reg" else [k.lower() for k, _ in discovery.every_pair(e["format"], text)]
+            text, named = texts[e["file"], e["format"]]
+            v = None if text is None or named is not None and named.count(str(e["key"]).lower()) != 1 else GETTERS[e["format"]](text, e["key"])
+        except Exception:  # noqa: BLE001  (not its own, no permission, or not in the shape it should be)
+            return False
+        if not optimal.least(scales.get(e["key"], scales.get(of)), v) or _gkey(e) not in by_the_game and not optimal.least(scales.get(e["key"], scales.get(of)), e.get("value")):
+            return False
+    return bool(entries)
+
+
 def _rest_of(files: list, places: set) -> str:
     """The fingerprint of all that Optimize writes but those places: whether anything else changed while a step was looked at."""
     return hashlib.sha256(json.dumps(sorted([_gkey(f), str(f.get("value"))] for f in files if "value" in f and _gkey(f) not in places)).encode()).hexdigest()[:16]
@@ -10212,6 +10230,7 @@ class Plugin:
                 if to is not None and not _same_value(to, v) and not generates(k, to):
                     return True
             return False
+        theirs, looked = [], set()  # the places of each row that the game writes any of, but the player's: Optimize takes no step of it; and all the rows' places
         rest_up = {}  # some that go together, raised as one, and the first is the player's by now: going back is for the rest, with what it was raised to
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
@@ -10220,6 +10239,14 @@ class Plugin:
             if r["key"] in mine and r["key"] in learned and any(k not in mine and k in learned and k in written and _same_value(written[k], learned[k]) for k in r.get("also") or []):
                 rest_up[r["key"]] = {"key": r["key"], "category": r["category"], "also": r["also"], "moves": (), "lowest": False, "highest": False, "rest": True,
                                      "optimal": learned[r["key"]], "label": r.get("label"), "optimal_text": optimal.text(sc, learned[r["key"]])}
+            keys = [r["key"], *(r.get("also") or [])]
+            goes_to = [e for k in keys if k not in written and (e := _tune_entry(spec, k, in_file.get(k)))]  # (this priority doesn't write it yet)
+            places = _step_places(keys, files)
+            places |= {_gkey(e) for e in goes_to}
+            looked |= places
+            games = bool(by_the_game & places)
+            if games:
+                theirs.append([(e, r["key"]) for e in [*(f for f in files if _gkey(f) in places), *goes_to] if e["key"] not in mine and r["key"] not in mine or r.get("also") and e["key"] not in mine])
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
                 apart |= could(r)
                 continue  # Optimize couldn't write it
@@ -10236,16 +10263,20 @@ class Plugin:
                 continue
             moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)), generates)
             apart |= left
-            goes_to = [_tune_entry(spec, k, None) for k in [r["key"], *(r.get("also") or [])] if k not in written]  # (this priority doesn't write it yet)
-            if by_the_game & {*_step_places([r["key"], *(r.get("also") or [])], files), *(_gkey(e) for e in goes_to if e)}:
-                # Optimize doesn't write it: it'd be noted as raised, and it never would be. Nor does one of some that go together move without it, up or down
-                apart |= bool(r.get("also")) and -1 in moves and could(r)
-                moves = () if r.get("also") else tuple(n for n in moves if n != 1)
+            if games:
+                moves = ()  # Optimize doesn't write it: it'd be noted as raised or lowered, and it never would be. Nor does one of some that go together move without it
             if r["key"] in mine:
                 continue
             rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [], "moves": moves,
                          "lowest": _same_value(down, base), "highest": _same_value(up, base), "optimal": base,
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
+        # one with no row (its file doesn't have it, or it can't be told what its value is) isn't known to be at its lowest either
+        for g in () if pr.get("captured_at") else by_the_game - looked:
+            e = next((f for f in files if _gkey(f) == g), None) or (_tune_entry(spec, g.partition("::")[2], None) if g.partition("::")[0] == spec.get("file") else None)
+            if e and e["key"] not in {*mine, *(prof.get("not_in_menu") or [])} and optimal.category(autoprofile._base_name(e["format"], e["key"]) or e["key"]):
+                theirs.append([(e, e["key"])])
+        # What the game writes isn't out of the way because there's nothing left in it to lower, unless that's known: neither more watts nor fewer FPS for that
+        apart = bool(apart or any(x and not known for x, known in [(x, await asyncio.to_thread(_all_least, appid, x, scales, by_the_game)) for x in theirs]))
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
             cal = {r["key"]: r["optimal"] for r in (await asyncio.to_thread(_optimal_table, appid, "calidad", False)).get("rows") or []}
             for r in rows:
@@ -10290,9 +10321,9 @@ class Plugin:
                     return None  # it can't be told this time: it isn't counted, and it's looked at with another
                 there = {f["key"]: f.get("value") for f in files if _gkey(f) in places}
                 g = gt.get("gfx") or {}
-                alone = "rest" in ck and not mine & {*keys, *there} and not (len({*keys, *there}) > 1 and by_the_game & places) and all(k in there and _same_value(there[k], g.get(k)) for k in keys) \
+                alone = "rest" in ck and not mine & {*keys, *there} and not by_the_game & places and all(k in there and _same_value(there[k], g.get(k)) for k in keys) \
                     and all(_same_value(v, g.get(ck["key"])) for v in there.values()) and ck["rest"] == _rest_of(files, places)
-                if not alone and ("rest" in ck or len({*keys, *there}) > 1):  # (one kept by an earlier version doesn't say it: of only one setting, it's looked at as then)
+                if not alone and ("rest" in ck or len({*keys, *there}) > 1 or mine & {*keys} or by_the_game & places):  # (one kept by an earlier version doesn't say it: of only one setting, and Optimize's, it's looked at as then)
                     gt.pop("check")  # what's compared isn't the step alone: it neither helped nor didn't
                     _tell(said, dropped="changed")
                     ck = None

@@ -32,6 +32,10 @@ WAS = (('if "rest" in ck and not told:', "if False:"), ("if not alone and (", "i
 # And with the rule for a group, but without asking, of one that's left out before it's looked at as a whole, whether something of it could still go down
 NOT_ASKED = (('for k in [r["key"], *r["also"]] if r.get("also") else []:', "for k in []:"),)
 
+# And with one by itself that the game writes as it was till then: noted as lowered though Optimize doesn't write it, checked, and nothing said of what it leaves out (docs/design/b06/APPLIED.md)
+THEN = (("moves = ()  # Optimize", 'apart |= bool(r.get("also")) and -1 in moves and could(r); moves = () if r.get("also") else tuple(n for n in moves if n != 1)  # Optimize'), ("for x in theirs]))", "for x in theirs if False]))"),
+        ("and not by_the_game & places and all(", "and not (len({*keys, *there}) > 1 and by_the_game & places) and all("), (" or mine & {*keys} or by_the_game & places):", "):"))
+
 
 @contextlib.contextmanager
 def before(changes=WAS, as_a_whole=False):

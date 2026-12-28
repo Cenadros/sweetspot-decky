@@ -182,7 +182,7 @@ def theirs_on_the_second_place():
 
 @test
 def one_the_game_writes_itself():
-    """THE LIMIT, as it was and as it is: the game rewrites that very setting, by itself in its menu. Its fingerprint leaves it out, and nobody can tell what it was played with: it's judged all the same. (One of some that go together isn't: test_group_step.py)"""
+    """The game rewrites that very setting, by itself in its menu. Its fingerprint leaves it out, and nobody can tell what it was played with: AS IT WAS it was judged all the same, and now it's let go, and another one is looked at. CONTROL: the game's in another file, that Optimize doesn't write"""
     for was in both():
         for same in (True, False):
             a = game()
@@ -190,7 +190,7 @@ def one_the_game_writes_itself():
             f = next(x for x in m._load_profile(a)["presets"][GOAL]["files"] if x["key"] == S)
             m._set_last(a, game_sets=[m._gkey(f if same else {**f, "file": "{user}/Docs/other.ini"})])
             go(a, SHORT, SHORT)
-            eq(says(a)["doesnt"], True, (was, same))
+            eq([says(a)["doesnt"], checking(a)], [was or not same, None if was or not same else R], (was, same))
 
 
 @test

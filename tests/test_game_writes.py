@@ -1,0 +1,341 @@
+"""A setting by itself that the game writes: Optimize takes no step of it, and leaving it out is no reason for more power nor fewer FPS, unless its file says it's at its lowest (docs/design/b06/APPLIED.md).
+Made-up games in a folder of the run's own; the power is only what's proposed, nothing's applied.  Usage: python3 tests/test_game_writes.py"""
+import contextlib
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_session_ids as B  # noqa: E402
+from origin_bench import entries, m  # noqa: E402
+from test_group_step import THEN, before, two_and_one, wrote  # noqa: E402
+from test_origin_real import GOAL, HERE, POWER, S, SHORT, SPARE, STEADY, eq, game, go, limit as limit_  # noqa: E402
+from test_raise_applied import LOW, by_the_game, own  # noqa: E402
+from test_session_ids import R  # noqa: E402
+
+from advisor import optimal  # noqa: E402
+
+TESTS = []
+NOTHING = {"watts": None, "gfx": None, "note": None, "fps": None, "said": [], "check": None}
+
+
+def test(f):
+    TESTS.append(f)
+    return f
+
+
+def then(old=True):
+    """The plugin as it was, in memory: the negative control"""
+    return before(THEN, as_a_whole=True) if old else contextlib.nullcontext()
+
+
+def says(a) -> dict:
+    e = (entries(a) or {}).get(HERE) or {}
+    n = e.get("note") or {}
+    return {"watts": e.get("watts"), "gfx": e.get("gfx") or None, "note": n.get("kind"), "fps": n.get("fps"), "said": [k for k in ("cpu_limited", "checked") if e.get(k)], "check": (e.get("check") or {}).get("key")}
+
+
+def put(a, v, k=S):
+    """The game writes it"""
+    f, name = B.file_of(a), k.rpartition("/")[2]
+    t, n = re.subn(rf"(?m)^{name}=.*$", f"{name}={v}", f.read_text())
+    eq(n, 1)
+    f.write_text(t)
+
+
+def its(writes="3", there="3", r="0", watts=None, make=game):
+    """S is the game's: Optimize would write one thing, and the file has another. R is Optimize's"""
+    a = make(((S, writes), (R, r)))
+    if watts:
+        limit_(a, watts)
+    go(a, "optimize")
+    by_the_game(a, S)
+    put(a, there)
+    return a
+
+
+def profile(a, change):
+    f = m.PROFILES_DIR / f"{a}.json"
+    d = json.loads(f.read_text())
+    change(d["presets"][GOAL]["files"])
+    f.write_text(json.dumps(d))
+
+
+@test
+def whats_known_to_be_the_lowest():
+    """shift() leaves as it is what it doesn't know how to lower, and that's no lowest"""
+    scale, words, toggle = {"kind": "scale", "order": ["0", "1", "2"]}, {"kind": "words"}, {"kind": "toggle"}
+    for sc, v, known in ((scale, "0", True), (scale, 0, True), (scale, "0.0", True), (scale, '"0"', True), (scale, "1", False), (scale, "7", False), (scale, "", False), (scale, None, False), (scale, "nan", False), ({"kind": "scale", "order": []}, "0", False),
+                         (words, "Low", True), (words, "Very Low", True), (words, "Medium", False), (words, "Custom", False), (toggle, "False", True), (toggle, False, True), (toggle, "0", True), (toggle, "True", False), (toggle, "maybe", False),
+                         (None, "0", False), ({}, "0", False), ({"kind": "other"}, "0", False)):
+        eq(optimal.least(sc, v), known, (sc, v))
+        if known:
+            eq(m._same_value(optimal.shift(sc, v, -1), v), True, (sc, v))
+
+
+@test
+def it_could_go_down():
+    """At 3 in the file, whatever Optimize would write, with the rest at its lowest: nothing's lowered, learned nor offered, with room in the watts or without. AS IT WAS: a word of a step that never was, or the watts by what Optimize would write"""
+    for writes, watts, was in (("3", None, {"note": "cause_pending", "said": ["cpu_limited"]}), ("0", None, {"watts": 19}), ("3", 35, {"note": "cause_pending", "said": ["cpu_limited"]}), ("0", 35, {"note": "cant_reach"})):
+        for old in (True, False):
+            a = its(writes, watts=watts)
+            with then(old):
+                go(a, *[SHORT] * 2, "optimize", *[SHORT] * 2)
+            x = says(a)
+            if old:
+                eq({k: x[k] for k in was}, was, (writes, watts))
+            else:
+                eq([x, wrote(a)], [NOTHING, ("3", "0")], (writes, watts))
+
+
+@test
+def its_at_its_lowest():
+    """0 in the file: there's nothing in it to lower, whatever Optimize would write, and it's the watts, or that it can't"""
+    for writes in ("0", "3"):
+        a = its(writes, "0")
+        go(a, SHORT, SHORT)
+        eq(says(a), {**NOTHING, "watts": 17}, writes)
+        a = its(writes, "0", watts=35)
+        go(a, SHORT, SHORT)
+        x = says(a)
+        eq([x["note"], bool(x["fps"]), x["watts"], x["said"]], ["cant_reach", True, None, []], writes)
+
+
+@test
+def it_isnt_known():
+    """Not there, twice, of no scale, with no file, a file that can't be read, or that isn't its own: no lowest, no watts, no FPS. The rest of the file is as it was"""
+    line = "ShadowQuality=0\n"
+    ways = {"gone": lambda f: f.write_text(f.read_text().replace(line, "")), "twice": lambda f: f.write_text(f.read_text().replace(line, line * 2)), "twice, another": lambda f: f.write_text(f.read_text().replace(line, line + "ShadowQuality=3\n")),
+            "other case": lambda f: f.write_text(f.read_text().replace(line, line + "shadowquality=3\n")), "empty": lambda f: f.write_text(f.read_text().replace(line, "ShadowQuality=\n")), "out of its scale": lambda f: f.write_text(f.read_text().replace(line, "ShadowQuality=9\n")),
+            "a word": lambda f: f.write_text(f.read_text().replace(line, "ShadowQuality=Custom\n"))}
+    for name, do in ways.items():
+        for watts in (None, 35):
+            a = its("0", "0", watts=watts)
+            do(B.file_of(a))
+            go(a, *[SHORT] * 4)
+            eq(says(a), NOTHING, (name, watts))
+    # nor one that this priority doesn't write, and the file doesn't have any more. Nor one with nobody to say what its values are. CONTROLS: it has it, at its lowest; the player's; and one that's no graphics
+    for there, whose, watts in ((False, S, None), (True, S, 17), (True, "no scale", None), (False, "player", 17), (False, "Audio/Music", 17)):
+        a = its("0", "0")
+        if whose in (S, "no scale"):
+            f = m.PROFILES_DIR / f"{a}.json"
+            d = json.loads(f.read_text())
+            if whose == S:  # another priority's entry says them
+                d["presets"]["calidad"] = json.loads(json.dumps(d["presets"][GOAL]))
+            d["presets"][GOAL]["files"] = [x for x in d["presets"][GOAL]["files"] if x["key"] != S]
+            f.write_text(json.dumps(d))
+        elif whose == "player":
+            own(a, S, "0")
+            go(a, "optimize")
+        else:
+            m._set_last(a, game_sets=[f"{{user}}/Docs/a.ini::{whose}"])
+        if not there:
+            f = B.file_of(a)
+            f.write_text(re.sub(r"(?m)^(ShadowQuality|Music)=.*\n" if whose != "Audio/Music" else r"(?m)^Music=.*\n", "", f.read_text()))
+        go(a, SHORT, SHORT)
+        eq(says(a)["watts"], watts, (there, whose))
+    entry = lambda a: next(f for f in m._load_profile(a)["presets"][GOAL]["files"] if f["key"] == S)  # noqa: E731
+    a = its("0", "0")
+    e = entry(a)
+    scales = m._optimal_table(a, GOAL)["scales"]
+    least = lambda *es: m._all_least(a, [(x, S) for x in es], scales, {m._gkey(e)})  # noqa: E731
+    eq([least(e), least(), least(e, {**e, "file": "{user}/Docs/none.ini"}), m._all_least(a, [(e, S)], {}, {m._gkey(e)})], [True, False, False, False])
+    real = m._own_text
+    for error in (PermissionError("no"), m._NotItsOwn("another's"), UnicodeDecodeError("utf-8", b"x", 0, 1, "no")):
+        def fails(*x, **k):
+            raise error  # noqa: B023
+        m._own_text = fails
+        try:
+            eq(least(e), False, repr(error))
+        finally:
+            m._own_text = real
+    # one that's Optimize's by itself, in the same row, counts by what it'd write as well
+    other = {**e, "key": R, "value": "1"}
+    put(a, "0", R)
+    eq([least(e, other), least(e, {**other, "value": "0"})], [False, True])
+
+
+def twice(theirs, a_, b_, writes="0"):
+    """The same key in two files, and the game writes it in "theirs" (0, 1) of them. a_, b_: what each has"""
+    a = game(((S, writes), (R, "0")))
+    go(a, "optimize")
+    f = B.file_of(a)
+    other = f.with_name("b.ini")
+    other.write_text(f"[Video]\nShadowQuality={b_}\n")
+    profile(a, lambda files: files.append({**next(x for x in files if x["key"] == S), "file": "{user}/Docs/b.ini"}))
+    m._set_last(a, game_sets=[f"{'{user}/Docs/' + 'ab'[i]}.ini::{S}" for i in theirs])
+    put(a, a_)
+    return a, other
+
+
+@test
+def in_two_files():
+    """The game writes one, or both: no step of it, and only with both at their lowest is there nothing left. CONTROL: none's the game's"""
+    for theirs in ((0,), (1,), (0, 1)):
+        for a_, b_ in (("0", "0"), ("3", "0"), ("0", "3"), ("3", "3")):
+            a, other = twice(theirs, a_, b_)
+            go(a, SHORT, SHORT)
+            eq(says(a), {**NOTHING, "watts": 17} if (a_, b_) == ("0", "0") else NOTHING, (theirs, a_, b_))
+            eq([wrote(a)[0], other.read_text().split("=")[1].strip()], [a_, b_])
+    a, other = twice((1,), "0", "0")
+    other.unlink()
+    go(a, *[SHORT] * 4)
+    eq(says(a), NOTHING, "one of them isn't there")
+    a, _ = twice((), "3", "3", "3")
+    go(a, SHORT, SHORT)
+    eq(says(a)["gfx"], {S: "2"}, "nobody's")
+
+
+@test
+def in_its_second_place():
+    """Unreal's second place of a group (which is of which is made up here): with either the game's, no step, and only with both at their lowest is there nothing left"""
+    real = m._second_places
+    m._second_places = lambda files: {m._gkey(f): next(x for x in files if x["key"] == S) for f in files or [] if f["key"] == R}
+    try:
+        for key in (S, R):
+            for s, r in (("0", "0"), ("3", "0"), ("0", "3")):
+                a = game(LOW)
+                go(a, "optimize")
+                by_the_game(a, key)
+                put(a, s)
+                put(a, r, R)
+                files = m._load_profile(a)["presets"][GOAL]["files"]
+                least = m._all_least(a, [(f, S) for f in files if m._gkey(f) in m._step_places([S], files)], m._optimal_table(a, GOAL)["scales"], {f"{files[0]['file']}::{key}"})
+                go(a, SHORT, SHORT)
+                x = says(a)
+                eq([least, x["watts"], x["gfx"], x["note"]], [(s, r) == ("0", "0"), 17 if (s, r) == ("0", "0") else None, None, None], (key, s, r))
+    finally:
+        m._second_places = real
+
+
+@test
+def another_one_can_go_down():
+    """R, that's Optimize's, is lowered, written and checked, as with S nobody's. If it doesn't help it's said, and it's so; if it helps, once it's at its lowest nothing more is asked for in S's place"""
+    a = its(r="2")
+    go(a, SHORT, SHORT)
+    eq([says(a)["gfx"], says(a)["check"]], [{R: "1"}, R])
+    go(a, "optimize", SHORT, SHORT, "optimize")
+    eq([wrote(a), says(a)["said"], says(a)["watts"]], [("3", "2"), ["cpu_limited"], None])
+    a = its(r="1")
+    go(a, SHORT, SHORT, "optimize", STEADY, STEADY)
+    eq([wrote(a), says(a)["said"]], [("3", "0"), ["checked"]])
+    go(a, *[SHORT] * 4)
+    eq([wrote(a), says(a)["watts"], says(a)["note"], says(a)["gfx"]], [("3", "0"), None, None, {R: "0"}])
+
+
+@test
+def some_that_go_together():
+    """As they were: the game writes one, and neither moves; with both at their lowest, in the file, the watts"""
+    for v, r, watts in (("3", "3", None), ("0", "0", 17), ("3", "0", None)):
+        a = its(v, v, r, make=two_and_one)
+        go(a, SHORT, SHORT)
+        eq(says(a), {**NOTHING, "watts": watts}, (v, r))
+    for writes, there in (("0", "3"), ("3", "0")):  # what Optimize would write isn't what tells it
+        a = its(writes, there, writes, make=two_and_one)
+        put(a, there, R)
+        go(a, SHORT, SHORT)
+        eq([says(a)["gfx"], says(a)["watts"], wrote(a)], [None, None, (there, there)], (writes, there))
+
+
+@test
+def the_power_thats_measured():
+    """The sessions say by themselves that it's the power: the watts, whatever S could do"""
+    a = its()
+    go(a, POWER, POWER)
+    eq(says(a), {**NOTHING, "watts": 17})
+
+
+@test
+def whats_spent_goes_back():
+    """A raise of R, or the watts, goes back first, as it did. After it, nothing's asked for in S's place"""
+    a = game(LOW)
+    by_the_game(a, S)
+    go(a, "optimize", SPARE, SPARE, "optimize")
+    eq([says(a)["gfx"], wrote(a)[1]], [{R: "1"}, "1"])
+    put(a, "3")
+    go(a, SHORT, SHORT, "optimize")
+    eq([says(a)["gfx"], wrote(a)], [{R: "0"}, ("3", "0")])
+    go(a, *[SHORT] * 4)
+    eq([says(a)["watts"], says(a)["note"], wrote(a)], [None, None, ("3", "0")])
+    a = its("1", "3")  # (R's at its most with this one: the watts go down)
+    own(a, R, "0")
+    go(a, SPARE, SPARE)
+    eq(says(a)["watts"], 13)
+    limit_(a, 13)
+    go(a, "optimize", SHORT, SHORT)
+    eq(says(a)["watts"], 15, "to where it held")
+
+
+@test
+def a_check_of_what_isnt_optimizes_by_now():
+    """S goes down, and then it's the game's, or the player's: let go with nothing concluded, and one from before they said "rest" too. The player's stays as it is, and it's the watts: it's their choice. CONTROL: nobody's"""
+    for old_check in (False, True):
+        for whose in ("game", "player", None):
+            a = game(((S, "3"), (R, "0")))
+            go(a, "optimize", SHORT, SHORT, "optimize")
+            eq([wrote(a)[0], says(a)["check"]], ["2", S])
+            if old_check:
+                d = json.loads(m.TUNE_FILE.read_text())
+                d[str(a)][HERE]["check"].pop("rest")
+                m.TUNE_FILE.write_text(json.dumps(d))
+            if whose == "game":
+                by_the_game(a, S)
+            elif whose:
+                own(a, S, "3")
+                go(a, "optimize")
+            go(a, SHORT, SHORT)
+            x = says(a)
+            eq([x["said"], x["check"], x["watts"]], [[] if whose else ["cpu_limited"], None, 17 if whose == "player" else None], (whose, old_check))
+            if whose:
+                eq([wrote(a)[0], x["note"]], ["2" if whose == "game" else "3", None])
+
+
+@test
+def the_players():
+    """The player's own is never moved, the game's too or not, and it's no reason not to ask for the watts"""
+    for games in (False, True):
+        a = its() if games else game(((S, "3"), (R, "0")))
+        own(a, S, "3")
+        go(a, "optimize")
+        go(a, SHORT, SHORT)
+        eq([says(a), wrote(a)[0]], [{**NOTHING, "watts": 17}, "3"], games)
+
+
+@test
+def nobodys_is_as_it_was():
+    """With nothing the game's, all that's learned and written is the same"""
+    lives = [((S, "3"), (R, "2")), ((S, "1"), (R, "0")), LOW]
+    for make in (game, two_and_one):
+        for values in lives:
+            for kinds in ((SHORT,) * 4, (SPARE, SPARE, SHORT, SHORT), (POWER, POWER), (SHORT, SHORT, STEADY, STEADY)):
+                out = []
+                for old in (True, False):
+                    a = make(values)
+                    with then(old):
+                        for k in ("optimize", *[x for k in kinds for x in (k, "optimize")]):
+                            go(a, k)
+                    out.append([says(a), wrote(a)])
+                eq(out[0], out[1], (make.__name__, values, kinds))
+
+
+def main():
+    bad = 0
+    for f in [f for f in TESTS if not sys.argv[1:] or f.__name__ in sys.argv[1:]]:
+        try:
+            f()
+            print("ok   ", f.__name__)
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            tb, at = e.__traceback__, []
+            while tb:
+                if tb.tb_frame.f_code.co_filename == __file__:
+                    at.append(tb.tb_lineno)
+                tb = tb.tb_next
+            print("FAIL ", f.__name__, at[1:], type(e).__name__, str(e)[:900])
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

@@ -454,6 +454,21 @@ def why_untouched(name: str, value, rt_off: bool) -> dict:
     return {"group": "unclear", "off": False}
 
 
+def least(scale: dict | None, value) -> bool:
+    """Whether a value is known to be the lowest of its scale. shift() leaves as it is one it can't lower, also when it doesn't know what it is: that's no lowest."""
+    if not scale or value is None:
+        return False
+    raw, kind = _norm(value), scale.get("kind")
+    if kind == "scale":
+        order = scale.get("order") or []
+        return bool(order) and (raw == order[0] or raw not in order and _num(value) is not None and _num(value) == _num(order[0]))
+    if kind == "toggle":
+        return raw.lower() in ("false", "off", "no", "disabled", "0")
+    if kind == "words":
+        return WORD_RANK.get(_word(value) or "", 99) <= 2  # (Low, or what's under it: only Low, Medium and High are sure to exist)
+    return False
+
+
 def shift(scale: dict | None, value, steps: int):
     """value moved steps along its scale (negative: cheaper), staying inside the values that are known; None when
     the scale can't say. Used by learning from sessions to lower or raise one setting a step."""

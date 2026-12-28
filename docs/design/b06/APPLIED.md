@@ -1,6 +1,6 @@
 # Block 06 · A step is judged only if it was in the game's file
 
-**Status: what this trial found is mended in the plugin by [GROUPS.md](GROUPS.md), but for a setting by itself that the game writes.** What follows is the trial as it was made, with "today" as the plugin was then, and the proposal as it was tried: its code and its results are those of commit f9d6b38, and can't be run from here. `tests/test_step_applied.py` goes on showing each fault as it was, in memory, next to what the plugin does now. Notes stay off. Made-up games.
+**Status: what this trial found is mended in the plugin by [GROUPS.md](GROUPS.md), and for a setting by itself that the game writes, by [the last section](#a-step-down-that-optimize-doesnt-write).** What follows is the trial as it was made, with "today" as the plugin was then, and the proposal as it was tried: its code and its results are those of commit f9d6b38, and can't be run from here. `tests/test_step_applied.py` goes on showing each fault as it was, in memory, next to what the plugin does now. Notes stay off. Made-up games.
 
 What was done differently from the proposal: what's kept to judge by is the fingerprint of all that Optimize writes but the step (it mends the two divergences under "What it doesn't mend"); leaving some that go together out no longer asks for more power; and what's let go is said as `dropped: "changed"`.
 
@@ -81,7 +81,7 @@ With room to spare a setting is raised; if it no longer holds, the last one rais
 
 - What goes back of a group whose first one is the player's is told as new in the panel, as any other change to be written.
 - What's the player's by now stays noted as raised, and so do the rest: if they take theirs off, it's written, and it can go back.
-- `learn.decide` is as it was, and so is its rule for the power. Falling short, the watts still come only once what was raised is back and nothing's left to lower. With the last raise the game's, that's after the same sessions as before. With it the player's, **more power is now proposed where before it wasn't** (15 → 17 W on the bench, once the first one is back and it's still short): it's what the same rule says with nothing of theirs, and what stopped it was the false word on the first setting. And if those sessions used the whole power limit, the watts now come **two sessions later**: the first one goes back before. With room to spare, a setting that the game writes no longer takes a turn: with nothing else to raise, Balanced and Image go on to lower the watts, as with everything at its best, two sessions sooner than when that step was offered in vain.
+- `learn.decide` is as it was, and so is its rule for the power. Falling short, the watts still come only once what was raised is back and nothing's left to lower. With the last raise the game's, that's after the same sessions as before, but only if its file has it at its lowest ([below](#a-step-down-that-optimize-doesnt-write)): if not, no watts are asked for. With it the player's, **more power is now proposed where before it wasn't** (15 → 17 W on the bench, once the first one is back and it's still short): it's what the same rule says with nothing of theirs, and what stopped it was the false word on the first setting. And if those sessions used the whole power limit, the watts now come **two sessions later**: the first one goes back before. With room to spare, a setting that the game writes no longer takes a turn: with nothing else to raise, Balanced and Image go on to lower the watts, as with everything at its best, two sessions sooner than when that step was offered in vain.
 
 `watching.py` and `observed.py`, not connected, choose the way back as the plugin does (`tests/test_watching_raise.py`), and don't say to raise what the game writes.
 
@@ -89,26 +89,45 @@ What isn't mended: with the player's own on the only one raised, and nothing lef
 
 ## A step down that Optimize doesn't write
 
-**Not mended in the plugin: what follows is a proposal, for a review of its own.** Shadows at 3, by itself, and short sessions with the GPU busy (`tests/test_transition.py`, on made-up games; "reflections" can go down from 2, or are at their lowest):
+**Mended in the plugin**, as provisional design decisions taken under delegated supervision, on made-up games only (`tests/test_game_writes.py`, `tests/test_transition.py`), not on a console. Shadows at 3, by itself, and short sessions with the GPU busy ("reflections" can go down from 2, or are at their lowest):
 
-| whose shadows are | in the file | what's learned | what comes next, today |
+| whose shadows are | what was learned | what came next, as it was | now |
 |---|---|---|---|
-| nobody's | 2, then 3 again | lowering them didn't help, and it's so | it says so, and proposes nothing else |
-| **the game's, since before** | **3 all along** | **they didn't help: of a step that never was** | **the same: no reflections, no watts** |
-| **the game's, once the step is written** | what the game puts (2, as tried) | they didn't help, and going back isn't written | the same |
-| the player's, since before | 3 all along | nothing of them | reflections are lowered and checked. At their lowest, 15 → 17 W |
-| **the player's since, with a check of an earlier version** | what they set | **they didn't help**, though it may not have been played | no reflections, no watts. With reflections at their lowest, the watts, two sessions later than with a check of today |
+| nobody's | lowering them didn't help, and it's so | it says so, and proposes nothing else | the same |
+| **the game's, since before** | **they didn't help: of a step that never was** | **no reflections, no watts. "The cause isn't known", and the lower FPS** | reflections are lowered and checked. At their lowest, nothing |
+| **the game's, once the step is written** | the same | the same | the check is let go, and then as above |
+| the player's, since before | nothing of them | reflections are lowered and checked. At their lowest, 15 → 17 W | the same |
+| **the player's since, with a check of an earlier version** | **they didn't help**, though it may not have been played | no reflections. With them at their lowest, the watts, two sessions late | the check is let go: reflections, or the watts |
 
-If it reaches its target instead, or gains 6 %, it's noted that the graphics do limit it (`checked`), of the same step that never was. From then on shadows go on being "lowered" with no check, 1 and then 0, with 3 in the file, and nothing else is proposed meanwhile.
+If it reached its target instead, or gained 6 %, it was noted that the graphics do limit it (`checked`), of the same step that never was, and shadows went on being "lowered", 1 and then 0, with 3 in the file.
 
-**To mend it, three things in `_learn_from`**, tried only in memory in that same test:
+**What the plugin does now** (`_learn_from`):
 
-- A row by itself that the game writes takes no step, neither up nor down (`moves`).
-- A check of one by itself is let go too if the game writes it (`alone` only asks that of more than one).
-- And so is one of an earlier version, of one by itself, if it's the player's or the game's by now.
+1. **It takes no step, up or down, of what the game writes**, by itself or in a group.
+2. **A check of it is let go**, with nothing concluded. So is one from an earlier version if the setting is the player's or the game's by now.
+3. **Leaving it out says nothing of the rest.** It counts as something that could still go down, as an excluded group does: neither more watts, nor "it can't", nor the lower FPS, come of there being nothing else to lower.
+4. **Unless it's known to be at its lowest** (`_all_least`, `optimal.least`): then there's nothing in it to lower, and the watts come as they did.
 
-With the three, reflections are lowered in all of those, and at their lowest the watts are proposed (15 → 17 W); nobody's stays as it is. With only the first, a check that's under way still ends in that false word.
+**What tells its lowest is the game's file, not what Optimize would write**, for the two may differ:
 
-- **It moves the power**: more watts would be proposed where now nothing is. And with the watts at their most and nothing else to lower, it'd say that it can't reach it and offer the lower FPS, where now it says that the cause isn't known. It's what's done with one that's the player's, and it needs its own look.
-- **A key that's in two files, and the game writes only one**, counts as the game's: today it goes down, and Optimize does write the other file. It'd take no step, as it takes none up. That's from reading, not tried.
-- **What's learned already in that way stays**: nothing tells it from a check that was right. "It didn't help" and `checked` go with the game's next version; the value of the step stays learned.
+| Optimize would write | the file has | as it was | now |
+|---|---|---|---|
+| 0 | 3 | 17 W, or with the watts at their most "it can't" and the lower FPS | nothing: it could go down |
+| 3 | 0 | the false word above | 17 W, or that it can't: there's nothing to lower |
+
+It's read by the same safe reading as the rest (`_own_text`: the game's own file, or none). **It isn't known, and so nothing is asked for,** if the file isn't there, can't be read or isn't this install's; if the setting isn't in it, or is there twice, whatever each says; or if its value isn't of a known scale. Each place counts:
+
+- **A key in two files, and the game writes only one**: no step of it, though Optimize writes the other. Only with both at their lowest is there nothing left.
+- **Unreal's second place** of a group: the same.
+- **One the game writes that has no row in the table** (its file doesn't have it any more, or nobody says what its values are) isn't known to be at its lowest either. Not if it's no graphics, is hidden in the game's menu, or is the player's.
+
+**What stays as it was**: the player's own, that's never moved and is no reason to hold the watts back, the game's too or not; the power when it's measured that it's what limits; room to spare; the ways back, of what was raised and of the watts; and all that's nobody's.
+
+**What it costs, and what isn't solved**
+
+- **It keeps quiet.** With what the game writes over its lowest and nothing else to lower, a game that falls short gets no proposal nor a word of why, though more watts might help. A text for it needs its own design and the owner's look.
+- That's so of any setting in the table, vertical sync too, however little it'd save.
+- **What was learned that way stays.** Nothing tells it from a check that was right: "it didn't help" and `checked` go with the game's next version, and the value of the step stays learned. Nothing is migrated.
+- That the game writes it is known only after it's put it back twice. Till then it's as nobody's.
+- A registry can't say a key twice, so there it isn't looked for.
+- `watching.py`, not connected, goes by the same rule with the values it's given: it doesn't see a key that's twice in a file, nor in two, nor one with no row.

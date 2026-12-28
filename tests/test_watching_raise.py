@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
 import test_watching_wide as V  # noqa: E402
-from test_group_step import own, two_and_one, wrote  # noqa: E402
+from test_group_step import THEN, before, own, two_and_one, wrote  # noqa: E402
 from test_origin_real import POWER, SHORT, SPARE, STEADY, eq, game, go  # noqa: E402
 from test_raise_applied import LOW, by_the_game  # noqa: E402
 from test_session_ids import R, T  # noqa: E402
@@ -25,11 +25,9 @@ def test(f):
 
 
 @contextlib.contextmanager
-def as_it_was(*parts):  # "file": what the game writes, by what the file has
+def as_it_was(*parts):
     """Watching before this, the negative control: the last one noted as raised, whoever has it; no rest of a group; and what the game writes raised like any other"""
     back, rest, today = observed.goes_back, observed.rest_up, watching._today
-    if "file" in parts:
-        watching._today = lambda s, rec, g: today(s, rec, {k: v for k, v in g.items() if k != "writes"})
     if "last" in parts:
         observed.goes_back = lambda raised, rows, sets=(): (raised or [None])[-1]
     if "rest" in parts:
@@ -118,16 +116,19 @@ def the_games():
 
 @test
 def once_its_back_what_the_game_writes_is_as_optimize_would():
-    """Both raises are back, and the file still has the game's 1 for S: for the plugin it's at 0, with nothing left to lower, and it's the watts. As it was, watching lowered S once more"""
-    for parts in ((), ("file",)):
-        with as_it_was(*parts), Watch() as w:
+    """Both raises are back, and the file still has the game's 1 for S, that Optimize would have at 0: it could go down, and nothing's asked for in its place, in both. As the plugin was, it went by the 0, and it was the watts. With 0 in the file, they are"""
+    for there, then in (("1", False), ("1", True), ("0", False)):
+        with before(THEN, as_a_whole=True) if then else contextlib.nullcontext(), Watch() as w:
             a = game(LOW)
             n = raised(w, a)
             go(a, "optimize")
             by_the_game(a, S)
+            f = B.file_of(a)
+            f.write_text(f.read_text().replace("ShadowQuality=1", f"ShadowQuality={there}"))
             go(a, SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
-            eq([wrote(a), [h for h, *_ in after(w, n)], w.said[-1]["real"], w.said[-1]["said"]["today"]["kind"]],
-               [("1", "0"), ["same", "same", "other" if parts else "same"], {"kind": "power", "watts": 17}, "gfx" if parts else "power"], parts)
+            watts = there == "0"
+            eq([wrote(a), [h for h, *_ in after(w, n)][:2], w.said[-1]["real"], w.said[-1]["said"]["today"]],
+               [(there, "0"), ["same", "same"], {"kind": "power", "watts": 17} if watts or then else None, {"kind": "power", "watts": 17} if watts else None], (there, then))
 
 
 @test

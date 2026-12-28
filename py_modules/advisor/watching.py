@@ -117,11 +117,13 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
         e["settled"] = None
     fixed = game.get("fixed") or ()
     whole = {r["key"]: together(r, game["values"], fixed, game.get("by_the_game") or ()) for r in game["rows"] if r["category"] in optimal.COST_ORDER}
-    sets = {r["key"] for r in game["rows"] if {r["key"], *(r.get("also") or [])} & set(game.get("by_the_game") or ())}  # Optimize doesn't write them: none is raised
-    rows = [{**r, "moves": tuple(n for n in whole[r["key"]][0] if n != 1 or r["key"] not in sets)} for r in table(game["rows"], {**game["values"], **(game.get("writes") or {})}, fixed)]
+    sets = {r["key"]: r for r in game["rows"] if {r["key"], *(r.get("also") or [])} & set(game.get("by_the_game") or ())}  # Optimize doesn't write them: none is raised nor lowered
+    # nor is one out of the way for there being nothing left in it to lower, unless what the file has is known to be its lowest (main.py's _all_least, that looks at each file too)
+    more = any(not optimal.least((r.get("scales") or {}).get(k, r.get("scale")), game["values"].get(k)) for r in sets.values() if r.get("also") or r["key"] not in fixed for k in [r["key"], *(r.get("also") or [])] if k not in fixed)
+    rows = [{**r, "moves": () if r["key"] in sets else whole[r["key"]][0]} for r in table(game["rows"], {**game["values"], **(game.get("writes") or {})}, fixed)]
     if rest := _rest(game):
         rows.append({"key": rest["key"], "category": rest["category"], "lowest": False, "highest": False, "cap": False, "moves": ()})  # (only to go back)
-    d = learn.decide(kinds, {**limits, "limit": limit, "rows": rows, "apart": bool(game.get("apart")) or any(left for _, left in whole.values()), "priority": game["goal"], "power": len(votes) >= 2 and all(v["power"] for v in votes[-2:])})
+    d = learn.decide(kinds, {**limits, "limit": limit, "rows": rows, "apart": bool(game.get("apart")) or more or any(left for _, left in whole.values()), "priority": game["goal"], "power": len(votes) >= 2 and all(v["power"] for v in votes[-2:])})
     if not d:
         return kind, pair, None, known
     if game.get("cpu_limited") and d["kind"] == "gfx" and d["steps"] < 0 and not d.get("undo_raise"):
