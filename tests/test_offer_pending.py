@@ -265,7 +265,7 @@ class Desk(Player):
         gt = d[str(self.a)][HERE]
         same = bool(set(gt.get("new") or ()) & set(keys))
         undoes = gt.get("dir") in ("back", "undo")
-        if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and all(m._same_value(gt["gfx"].get(k), e["to"]) for k in keys):
+        if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and e["key"] in gt["gfx"] and all(m._same_value(gt["gfx"][k], e["to"]) for k in keys if k in gt["gfx"]):  # (learning only notes the group, and not its second place)
             # (the entry says it too: a row whose first key is the player's by now isn't there)
             also = [k for r in self.game["rows"] if r["key"] in (gt.get("new") or ()) for k in r["also"]] + ((gt.get("check") or {}).get("also") or []) + [k for x in gt.get("new") or () for k in (gt.get("mirrors") or {}).get(x) or []]
             pr = m._load_profile(self.a)["presets"][GOAL]
