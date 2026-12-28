@@ -285,9 +285,10 @@ def a_damaged_row_shows_nothing():
         return x
     places = free[9]
     eq(transition.moved(*noted(free, None, [], places))["credited"], True)
-    # the entry says that T went along, and what's said to have moved leaves it out: with T the game's, it isn't signed. CONTROL: with another one the game's, it is
-    for games_, credited in (([f"f::{T.T}"], False), ([f"f::{S}"], True)):
-        eq(transition.moved(*noted(free, {R: [T.T]}, games_, places))["credited"], credited, games_)
+    # the entry says that T went along, and what's said to have moved leaves it out: with T the game's, it isn't signed. CONTROL: with another one the game's, it is, if it's told where T is written
+    whole = {**places, T.T: [["f", T.T]]}
+    for games_, at, credited in (([f"f::{T.T}"], whole, False), ([f"f::{S}"], whole, True), ([f"f::{S}"], places, False)):
+        eq(transition.moved(*noted(free, {R: [T.T]}, games_, at))["credited"], credited, games_)
     # the game writes its second place, that has another name: by where it's written, and if that isn't told, nobody knows. CONTROL: with nothing the game's there's nothing to look at
     second = {**places, R: [*places[R], ["f", "Other"]]}
     for at, credited in ((second, False), (places, True), (None, False), ({}, False), ("x", False), ({**places, R: "x"}, False), ({**places, R: [99]}, False), ({**places, R: [*places[R], 99]}, False)):
