@@ -4,13 +4,15 @@ import contextlib
 import copy
 import hashlib
 import json
+import math
 import os
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_offer_pending import kept, limit, told, unread  # noqa: E402
-from test_answers_learning import Told, tell  # noqa: E402
+from test_answers_learning import SAME, Told, tell  # noqa: E402
 from test_late_answer import played, tune_unread  # noqa: E402
 from test_group_step import own  # noqa: E402
 from test_origin_real import HERE, eq, updated  # noqa: E402
@@ -69,6 +71,90 @@ def stands(diff: dict, gt: dict) -> str:
     return "none" if not diff else "after" if all(here[k] == b for k, (_, b) in diff.items()) else "before" if all(here[k] == a for k, (a, _) in diff.items()) else "other"
 
 
+NOTED = ("x", "before", "given", "doing", "notes", "answers", "rows")  # a note's fields: all of them, and no other
+GIVEN = ("answered", "changed", "the player's", "the game's", "left")
+TOUCHES = ("gfx", "watts", "raised", "lowered", "spent", "dir", "new", "unspent", "mirrors", "check", "votes")  # what an answer may change of what's learned
+
+
+def plain(v) -> bool:
+    """What a setting may say: in some files, yes or no too"""
+    return isinstance(v, (str, bool)) or experiment._time(v)
+
+
+def names(v) -> bool:
+    return isinstance(v, list) and all(isinstance(k, str) for k in v)
+
+
+def sound_step(y, x: dict) -> bool:
+    """What was being done of an answer (doing), against its test. It's what'll be written: a field that isn't one an answer changes, or isn't what's kept there, and none of it is taken"""
+    if not isinstance(y, dict) or not {"do", "at", "learned", "print"} <= {*y} <= {"do", "at", "learned", "print", "undo"}:
+        return False
+    if y["do"] not in DO or not experiment._time(y["at"]) or "undo" in y and y["undo"] not in ("elsewhere", "unsure", "unwritten"):
+        return False
+    f, own_ = y["print"], [k for k in x["exp"]["keys"]]
+    if f is None and y["do"] == "back" or f is not None and (y["do"] == "keep" or not isinstance(f, list) or len(f) != 3 or not isinstance(f[0], str) or not re.fullmatch("[0-9a-f]{64}", f[0]) or any(type(n) is not int for n in f[1:])):
+        return False
+    if not isinstance(y["learned"], dict) or not {*y["learned"]} <= {*TOUCHES}:
+        return False
+    for k, v in y["learned"].items():
+        if not isinstance(v, list) or len(v) != 2 or any(not isinstance(e, list) or len(e) > 1 or e and e[0] and not m._ENTRY[k](e[0]) for e in v) or v[0] == v[1] and (k, y["do"]) != ("gfx", "keep"):
+            return False
+    return y["do"] != "keep" or all(m._same_value(y["learned"]["gfx"][1][0][k], x["exp"]["to"]) for k in own_)
+
+
+def sound_known(n) -> bool:
+    """What's known in one way of playing, as gains.conclude leaves it: with what was known of another version ("before") and what's only a hint, if there's any"""
+    def steps(v):
+        return isinstance(v, dict) and all(isinstance(s, dict) and all(isinstance(e, dict) for e in s.values()) for s in v.values())
+    hints = n.get("hints", {"build": None, "keys": {}})
+    return {"build", "keys", "seen"} <= {*n} <= {"build", "keys", "seen", "before", "hints"} and steps(n["keys"]) and steps(n.get("before", {})) and {*hints} == {"build", "keys"} and steps(hints["keys"]) \
+        and all(b is None or plain(b) for b in (n["build"], hints["build"])) and isinstance(n["seen"], dict) and all(isinstance(e, str) for e in n["seen"].values())
+
+
+def sealed(d: dict) -> dict:
+    """With its seal, of all it says: one that's well formed and isn't what was kept (a part of what's learned that's missing) can't be told by its shape"""
+    d = {k: d[k] for k in d if k != "seal"}
+    return {**d, "seal": hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()}
+
+
+def sound_note(d) -> bool:
+    """All of a note is as it's kept, and its parts agree: only then is any of it taken. The test by experiment.read, that judges it again: one it'd mend, or leave only the way back of, isn't what was kept"""
+    if not isinstance(d, dict) or {*d} != {*NOTED, "seal"} or d["seal"] != sealed(d)["seal"]:
+        return False
+    x, was = d["x"], d["before"]
+    if experiment.read(x) != x or x is None or x["state"] == "offered":
+        return False
+    there = x["state"] == "applied" or x["state"] == "ended" and x["end"]["applied"]
+    if was is not None and not (isinstance(was, dict) and all(plain(v) for v in was.values())) or there and not (was and all(m._same_value(was[k], v) for k, v in x["reference"].items())):
+        return False
+    if d["given"] is not None and (d["given"] not in GIVEN or not there or x["state"] != "ended" or d["doing"] is not None):
+        return False
+    if d["doing"] is not None and (not there or x["state"] != "ended" or not sound_step(d["doing"], x)):
+        return False
+    return isinstance(d["notes"], dict) and all(sound_known(n) for n in d["notes"].values()) \
+        and isinstance(d["answers"], list) and all(isinstance(a, dict) and {*a} == {*SAME} and names(a["keys"]) and a["key"] in a["keys"] and a["dir"] in ("up", "down") and plain(a["from"]) and plain(a["to"])
+                                                   and all(isinstance(a[k], str) for k in ("context", "print", "key")) for a in d["answers"]) \
+        and isinstance(d["rows"], list) and all(isinstance(q, dict) and isinstance(q["key"], str) and names(q["also"]) for q in d["rows"])
+
+
+def can_be_read(d) -> bool:
+    try:
+        return sound_note(d)
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError, RecursionError):
+        return False
+
+
+def read_note(f: Path) -> tuple:
+    """→ (the note, whether there's one that can't be taken). It never raises"""
+    if not told(lambda: [os.path.lexists(f)])[0]:
+        return None, False
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError, RecursionError):
+        return None, True
+    return (d, False) if can_be_read(d) else (None, True)
+
+
 class Kept(Told):
     """Its test, what there was before, what it gave and how it was answered are in one file, changed in one go. doing: an answer being carried out, noted before anything's written.
     What's learned is written first and the settings last: if it's there, it had begun; if it isn't, nothing of it was written."""
@@ -90,8 +176,12 @@ class Kept(Told):
         return m.OVERRIDES_DIR / f"{self.a}.json"
 
     def save(self) -> bool:
+        """Never one that couldn't be read back: what it was doing would be left halfway for good"""
+        d = sealed(saved({**{k: getattr(self, k) for k in NOTED if k != "rows"}, "rows": self.game["rows"]}))
+        if not can_be_read(d):
+            return False
         try:
-            put(self.store(), json.dumps({**{k: getattr(self, k) for k in ("x", "before", "given", "doing", "notes", "answers")}, "rows": self.game["rows"]}))
+            put(self.store(), json.dumps(d))
             return True
         except OSError:
             return False
@@ -103,13 +193,14 @@ class Kept(Told):
         q.notes, q.answers, q.game = {}, [], {"rows": []}
         q.limit = ((m._get_last(q.a) or {}).get("steam") or {}).get("watts")
         q.t += 60
-        d = told(lambda: kept(q.store(), {}))
-        q.lost = d is None
-        for k, v in (d or {}).items():
+        d, q.lost = read_note(q.store())
+        if q.lost:
+            return q  # (nothing is touched: not the note, nor what may have been left halfway)
+        for k in NOTED if d else ():
             if k == "rows":
-                q.game = {"rows": v}
+                q.game = {"rows": d[k]}
             else:
-                setattr(q, k, v)
+                setattr(q, k, d[k])
         for f in (q.store(), m.TUNE_FILE, q.file(), q.theirs()):  # (only its own, by its whole name)
             with contextlib.suppress(OSError):
                 f.with_name(f.name + NEW).unlink(missing_ok=True)
@@ -118,7 +209,14 @@ class Kept(Told):
 
     def session(self, n=1):
         self.resume()
-        super().session(n)
+        if self.x is None:
+            self.t += 3600 * n
+            self.play(n)  # (there's no test, or none that can be told)
+        else:
+            super().session(n)
+
+    def apply(self) -> bool:
+        return self.x is not None and super().apply()
 
     def play(self, n=1):
         if self.given or self.doing:
@@ -251,6 +349,8 @@ class Kept(Told):
     def choice(self, do: str) -> str | None:
         if self.lost:
             return "unread"
+        if self.x is None:
+            return "nothing"
         if self.doing:
             was = self.doing
             if do != was["do"] and told(self.nothing_begun):  # they've thought better of it, in time
@@ -900,16 +1000,201 @@ def its_line_ends():
     eq(f.read_bytes(), was.replace(b"ShadowQuality=2", b"ShadowQuality=3"))
 
 
+def refuses(p, note, msg=""):
+    """A note that can't be taken: nothing's touched, there's no exception, and it can neither be answered nor another test accepted"""
+    f = p.store()
+    f.write_bytes(note) if isinstance(note, bytes) else f.write_text(json.dumps(note))
+    f.with_name(f.name + NEW).write_text("half")  # (what may have been left lying about says something of it too)
+    was = photo(p)
+    q = p.again()
+    eq([q.lost, q.x, q.given, q.doing], [True, None, None, None], msg)
+    eq([[q.choice(do) for do in DO], q.accept(p.x), q.resume(), q.apply(), q.held], [["unread"] * 3, "unread", None, False, False], msg)
+    eq([photo(q), f.with_name(f.name + NEW).read_text()], [was, "half"], msg)
+    f.with_name(f.name + NEW).unlink()
+    return q
+
+
 @test
 def its_note_is_damaged():
-    """What's kept of the test can't be read: nothing's written over it nor anywhere else"""
+    """What's kept of the test isn't a note: cut, empty, or another thing. The two that raised (a step with nothing in it, and one that only says which answer) among them"""
     p = over(S)
     with contextlib.suppress(Cut), cut_at(8):
         p.choice("back")
-    p.store().write_text("{")
-    was = photo(p)
+    good = p.store().read_bytes()
+    d = json.loads(good)
+    for bad in (b"{", b"", b"\xff\xfe", b"[" * 100000, good[:-1], b"null", b"[]", b"1", {}, {"doing": {}}, {**d, "doing": {}}, {**d, "doing": {"do": "back"}}, {**d, "another": 1}, sealed({**d, "doing": {}}), sealed({**d, "doing": {"do": "back"}}), sealed({**d, "another": 1})):
+        q = refuses(p, bad, str(bad)[:60])
+    q.session(2)  # it goes on being played
+    eq([p.store().read_text(), q.choice("back")], [json.dumps(sealed({**d, "another": 1})), "unread"])
+    # CONTROL: the good one, there again, is carried through
+    p.store().write_bytes(good)
     q = p.again()
-    eq([[q.choice(do) for do in DO], q.accept(p.x), photo(q)], [["unread"] * 3, "unread", was])
+    eq([q.lost, q.given, q.values()[S]], [False, "answered", "3"])
+
+
+@test
+def any_part_of_its_note():
+    """Each of its fields missing, or with something else in it, and each part of what was being done: it isn't taken, or it's one that could have been kept"""
+    p = over(S)
+    with contextlib.suppress(Cut), cut_at(8):
+        p.choice("back")
+    d, was = json.loads(p.store().read_text()), photo(p)
+    junk = [None, True, -1, 0.5, math.nan, "x", [], {}, [1], {"a": 1}, [[], []], [[1], [2]]]
+
+    def parts(v, depth):
+        """The way to each part of it"""
+        yield ()
+        if depth and isinstance(v, (dict, list)):
+            for k in v if isinstance(v, dict) else range(len(v)):
+                yield from ((k, *w) for w in parts(v[k], depth - 1))
+
+    def with_(v, way, new):
+        if not way:
+            return new
+        c = copy.copy(v)
+        c[way[0]] = with_(v[way[0]], way[1:], new)
+        return c
+
+    def without(v, way):
+        c = copy.copy(v)
+        if len(way) == 1:
+            del c[way[0]]
+        else:
+            c[way[0]] = without(v[way[0]], way[1:])
+        return c
+    ways, taken, tried = [w for w in parts(d, 2) if w] + [("doing", *w) for w in parts(d["doing"], 5) if len(w) > 1], set(), 0
+    for way in ways:
+        for new in [*junk, "gone"]:
+            bad = without(d, way) if new == "gone" else with_(d, way, new)
+            if json.dumps(bad) == json.dumps(d):
+                continue
+            p.store().write_text(json.dumps(bad))
+            eq(read_note(p.store()), (None, True), "it isn't what was sealed")
+            if way == ("seal",):
+                continue
+            bad = sealed(bad)  # by its shape alone, then
+            tried += 1
+            p.store().write_text(json.dumps(bad))
+            if read_note(p.store())[1]:
+                if tried % 7 == 0 or way[0] == "doing" and len(way) < 4:
+                    refuses(p, bad, (way, new))
+            else:
+                taken.add(way)
+                q = p.again()
+                assert q.choice("back") in (None, "answered", "changed", "unsure", "left", "the player's", "the game's"), (way, new)
+            as_in(p, was)
+    assert tried > 700, tried
+    fine = {("doing",), ("notes",), ("answers",), ("rows",), ("before", R), ("before", T), ("doing", "at"), ("rows", 0), ("rows", 1), ("rows", 2), ("answers", 0),
+            ("x", "seen"), ("x", "gone"), ("x", "before"), ("notes", next(iter(d["notes"])))}  # (another time, none of the sessions from before, nothing known)
+    odd = {w for w in taken if w not in fine and w[:2] != ("doing", "learned") and w[:2] != ("doing", "print")}
+    eq(odd, set(), "nothing else may be another thing and still be a note")
+
+
+@test
+def a_good_note_is_taken():
+    """CONTROL: each one there may be, of any answer, cut anywhere, or of a test that isn't over, is taken as it was"""
+    for name, make in CASES.items():
+        p = make()
+        was = photo(p)
+        for do in DO:
+            n = len(writes(as_in(p, was), do)[1])
+            for i in range(n):
+                q = as_in(p, was)
+                with contextlib.suppress(Cut), cut_at(i):
+                    q.choice(do)
+                d, lost = read_note(q.store())
+                eq([lost, d], [False, json.loads(q.store().read_text())], (name, do, i))
+                for f in files(q):
+                    f.with_name(f.name + NEW).unlink(missing_ok=True)
+    p = Kept()
+    p.play(2)
+    eq(p.again().choice("back"), "nothing")
+    eq(p.accept(p.ask({"kind": "gfx", "key": S, "dir": "down"})), None)
+    eq([p.again().lost, p.again().x["state"]], [False, "accepted"])
+    p.session(2)
+    assert p.save() and p.apply() and p.save()
+    eq([p.again().lost, p.again().x["state"], p.again().held], [False, "applied", True])
+
+
+@test
+def a_good_note_after_an_update():
+    """CONTROL: a test that ended for sure, the game's updated, and another one: what was known of the version before is in the note too. It's taken, cut at any place"""
+    p = over(S)
+    eq(p.choice("back"), None)
+    updated(p.a)
+    p.play(2)
+    eq(p.accept(p.ask({"kind": "gfx", "key": R, "dir": "down"})), None)
+    p.run()
+    assert p.save()
+    was = photo(p)
+    q = as_in(p, was)
+    n = len(writes(q, "back")[1])
+    eq([q.given, q.values()[R]], ["answered", "3"])
+    assert any("before" in k for k in q.notes.values()), q.notes
+    whole = all_of_it(q)
+    for i in range(n):
+        q = as_in(p, was)
+        with contextlib.suppress(Cut), cut_at(i):
+            q.choice("back")
+        q = q.again()
+        eq([q.lost, q.given in (None, "answered"), q.choice("back") in (None, "answered"), all_of_it(q)], [False, True, True, whole], i)
+
+
+@test
+def a_raise():
+    """CONTROL: a test that raises a setting, cut at any place of the three answers, ends as in one go too"""
+    p = Kept(values=("0", "0", "0"))
+    p.share, p.gpu, p.watts = lambda: 1.0, 55, 9.0
+    p.play(2)
+    x = p.ask({"kind": "gfx", "key": S, "dir": "up"})
+    eq([p.accept(x), x["exp"]["dir"], x["exp"]["to"]], [None, "up", "1"])
+    p.run()
+    assert p.save()
+    was = photo(p)
+    for do in DO:
+        q = as_in(p, was)
+        n, whole = len(writes(q, do)[1]), all_of_it(q)
+        eq([q.given, q.values()[S]], ["answered", "0" if do == "back" else "1"])
+        for i in range(n):
+            q = as_in(p, was)
+            with contextlib.suppress(Cut), cut_at(i):
+                q.choice(do)
+            q = q.again()
+            eq([q.lost, q.choice(do) in (None, "answered"), all_of_it(q)], [False, True, whole], (do, i))
+
+
+@test
+def other_good_notes():
+    """CONTROL: what a note may have that the made-up games don't: only hints, settings that are yes or no, and fields of what's learned with nothing in them. And one being put back, given up, or not followed for whatever it was"""
+    p = over(S)
+    was = photo(p)
+    with contextlib.suppress(Cut), cut_at(8):
+        p.choice("back")
+    d = json.loads(p.store().read_text())
+    k, n = next(iter(d["notes"].items()))
+    for good in ({"notes": {k: {**n, "hints": {"build": "1", "keys": {S: {"down:3>2": {"state": "same"}}}}}}}, {"notes": {k: {**n, "build": None}}}, {"before": {**d["before"], T: True}},
+                 {"doing": {**d["doing"], "learned": {**d["doing"]["learned"], "watts": [[None], []], "spent": [[""], ["gfx"]]}}}, *({"doing": {**d["doing"], "undo": why}} for why in ("elsewhere", "unsure", "unwritten")),
+                 *({"doing": None, "given": why} for why in GIVEN)):
+        p.store().write_text(json.dumps(sealed({**d, **good})))
+        eq(read_note(p.store())[1], False, good)
+    for bad in ({"notes": {k: {**n, "hints": {}}}}, {"notes": {k: {**n, "before": [1]}}}, {"notes": {k: {**n, "other": {}}}}, {"notes": {k: {**n, "hints": {"build": "1", "keys": {S: 1}}}}}, {"given": "taken away", "doing": None}):
+        p.store().write_text(json.dumps(sealed({**d, **bad})))
+        eq(read_note(p.store()), (None, True), bad)
+    p = as_in(p, [(f, b) for f, b in was])
+
+
+@test
+def never_one_that_cant_be_read():
+    """A note that couldn't be read back isn't written: the answer isn't begun, and it's said"""
+    p = over(S)
+    p.notes = {"x": {"build": "1"}}
+    was, real = photo(p), experiment.remember
+    experiment.remember = lambda notes, *_: notes
+    try:
+        for do in DO:
+            eq([p.choice(do), photo(p), p.held], ["unwritten", was, False], do)
+    finally:
+        experiment.remember = real
 
 
 def main():

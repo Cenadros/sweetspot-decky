@@ -85,6 +85,7 @@ An answer is up to two changes: what's learned, and the settings or whose they a
 - **What's going to be done is noted there first**: each field of what's learned, as it was and as it'll be, and a print of the file to write last, that says which one it is too: put back to the letter by somebody, it's another. No file is kept whole, nor put back whole: what others changed in it isn't ours to undo.
 - **What's learned goes first and the settings last.** So if it isn't there, nothing had been written; and to put it back, only what's learned has to be. That it's being put back is noted before doing it: from then on it's only put back, and what's learned being as before says nothing any more.
 - **It's over in one go too**: "answered" and the end of the note are the same write.
+- **It's read whole before any of it is taken**: its own fields and no other, each what it should be, agreeing with one another, and with its seal. The test by `experiment.read`, and what's learned by the shapes the plugin keeps it in. If it isn't so, it's as if it couldn't be read: no file is touched, not even what may have been left halfway, and neither an answer nor another test is taken ("unread"). What was halfway stays that way. That's why one that couldn't be read back is never written: then nothing's begun.
 
 There's plugin again, or it couldn't be written, and all of it is looked at as it is right now, with the same checks as an answer:
 
@@ -124,7 +125,7 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 
 ## Open: it has to be solved before connecting it
 
-- **What a test and its answer are kept in** ("Cut short") is the bench's: its place, when it's let go of, and its turn with the rest of the plugin's files. If it's damaged, the bench writes nothing over it no answer is followed and no other test is accepted; whether learning waits then is to be decided.
+- **What a test and its answer are kept in** ("Cut short") is the bench's: its place, when it's let go of, and its turn with the rest of the plugin's files. If it's damaged, the bench writes nothing over it, no answer is followed, no other test is accepted and what was halfway is never carried through nor put back; how it's got out of, and whether learning waits then, are to be decided.
 - **Writing the test itself**, and not its answer, may be cut too: its change in the file, and nothing that says it's there. The bench doesn't try it.
 - **A power cut**, and not only no plugin: changed in one go isn't yet on the disk. It needs its `fsync`, of the file and of its folder. The bench only cuts between one write and the next, or halfway of one.
 - **A game's file that's a link**, or with its own permissions: changing it in one go puts another in its place. The bench has none.
