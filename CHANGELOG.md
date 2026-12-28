@@ -33,6 +33,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   change could undo the other, or a link could be replaced.
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
   leads elsewhere since the copy was made, or nowhere, nothing is touched and the copy is kept.
+- If writing the graphics is cut short and can't be undone, the game stays as "Incomplete" until that file is known to be right: also if
+  SweetSpot finds out as it starts, or if you then apply another priority that doesn't touch it. The copy
+  from before isn't deleted meanwhile, so that Restore can go back to it.
 - After a game update, whether lowering the graphics helps is checked again as you play the new version. What was learned stays, to start from.
 - While it writes a game's settings, SweetSpot never uses, follows or removes a temporary file that isn't its own.
 - If an older SweetSpot process is still running next to a new one, one no longer undoes what the other is
@@ -168,7 +171,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   before, nor, until you play the new one, the one that it can't reach its target.
 - When Optimize applies the graphics with the game closed, an earlier Optimize no longer stays waiting: it could be
   applied later, over whatever you had changed since. If another one is queued meanwhile, or SweetSpot can't tell
-  for sure what was waiting, it changes nothing and asks you to try again.
+  for sure what was waiting, it changes nothing and asks you to try again. If the graphics are already as
+  recommended, the one waiting is dropped, whatever its priority, with nothing written and no extra copy.
 - "See the diagnosis", at the end of "Your games": a summary of what SweetSpot can do with your games and what it has
   measured, made of counts and middle values, with no game names, paths nor accounts. It's only shown on your screen: it isn't kept nor sent.
 
@@ -199,6 +203,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.
   Si desde la copia el enlace lleva a otro sitio, o a ninguno, no se toca nada y la copia se conserva.
+- Si una escritura de los gráficos se corta y no se puede deshacer, el juego sigue como «Aplicación incompleta» hasta
+  saber que ese archivo está bien: también si SweetSpot lo descubre al arrancar, o si después aplicas otra prioridad que no lo toca.
+  Mientras tanto no se borra la copia de antes, para que Restaurar pueda volver a ella.
 - Tras una actualización del juego se vuelve a comprobar, al jugar a la nueva versión, si bajar los gráficos ayuda. Los valores aprendidos se
   mantienen como punto de partida.
 - Al escribir los ajustes de un juego, SweetSpot nunca usa, sigue ni borra un archivo temporal que no sea suyo.
@@ -337,7 +344,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   hasta que juegues a la nueva, el de que no llega a su objetivo.
 - Cuando Optimizar aplica los gráficos con el juego cerrado, ya no queda en espera un Optimizar anterior: antes podía
   aplicarse más tarde, encima de lo que hubieras cambiado después. Si entretanto se pone otro en espera, o SweetSpot no
-  puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo.
+  puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo. Si los gráficos ya
+  están como se recomienda, el que esperaba se retira, sea cual sea su prioridad, sin escribir nada ni hacer otra copia.
 - «Ver diagnóstico», al final de «Tus juegos»: un resumen de lo que SweetSpot puede hacer con tus juegos y de lo que ha
   medido, hecho de recuentos y valores centrales, sin nombres de juegos, rutas ni cuentas. Solo se muestra en tu pantalla: no se guarda ni se envía.
 

@@ -75,7 +75,7 @@ ALL = {  # every order there is, with something that would show in B's
     "view_stands": [], "set_game_goal": ["bateria"], "set_fps_target": [40], "set_fps_cap": [45, ASKED], "set_override": [GOAL, S1, "1"], "clear_overrides": [GOAL], "clear_capture": [GOAL], "set_tdp_pending": [None, 11, None, ASKED],
     "asked_stands": [ASKED, None], "tdp_pending_done": [lambda t: {"key": "x", "watts": 9}], "panel_intent": [{"watts": 9, "fps": None}], "panel_left": [{"watts": 9, "fps": None}], "record_apply": [{"power": {"ok": False, "reason": "x"}}],
     "dismiss_live": [], "save_launch_original": ["-a"], "pop_launch_original": [], "learn_cancel": [], "capture_preset": [GOAL], "learn_start": [], "learn_finish": [], "set_native_tdp": [9, ASKED], "discard_research": [],
-    "trial_prepare": [None, True, None], "trial_set_limit": [9], "trial_cancel": [], "trial_retry": [], "trial_keep": [], "apply_graphics": [GOAL, SEEN, ASKED], "restore_last": [], "restore_backup": [lambda t: t.copy_],
+    "trial_prepare": [None, True, None], "trial_set_limit": [9], "trial_cancel": [], "trial_retry": [], "trial_keep": [], "apply_graphics": [GOAL, SEEN, ASKED], "graphics_as_asked": [GOAL, SEEN, ASKED], "restore_last": [], "restore_backup": [lambda t: t.copy_],
     "queue_graphics": [GOAL, SEEN, ASKED], "forget_detection": [], "learn_presets": [], "research_game": ["Made", "x"], "cancel_research": [], "presets_cancel": []}
 NO = {"done": False, "why": "changed", "maybe": False}  # (it's been seen that it opens another one)
 UNKNOWN = {**NO, "why": "unknown"}
@@ -395,19 +395,20 @@ def changed_or_not_known():
     t.to("A")
     eq([m._why_refused(t.a, b), pressed(t, ordered("set_game_goal", "bateria", whose=lambda t: b))[0]], ["changed", [NO]], "B's view, once it's A's again")
     # one that began and stopped halfway may have left something; one that says it was put back, or never began, not
-    for out, maybe in (({"ok": False, "code": "outside", "rolled_back": True}, False), ({"ok": False, "code": "unexpected"}, True)):
+    for (out, maybe), name in ((x, name) for name in ("apply_graphics", "graphics_as_asked")
+                               for x in (({"ok": False, "code": "outside", "rolled_back": True}, False), ({"ok": False, "code": "unexpected"}, True))):
         t.to("A")
-        real = m.Plugin.apply_graphics
+        real = getattr(m.Plugin, name)
 
         async def stops(self, appid, *x, out=out):
             t.opens("B")
             self._settle_install(appid)
             return out
-        m.Plugin.apply_graphics = stops
+        setattr(m.Plugin, name, stops)
         try:
-            eq(B.run(m.Plugin().order(t.a, a, "apply_graphics", [GOAL])), {**NO, "maybe": maybe})
+            eq(B.run(m.Plugin().order(t.a, a, name, [GOAL])), {**NO, "maybe": maybe}, name)
         finally:
-            m.Plugin.apply_graphics = real
+            setattr(m.Plugin, name, real)
     t.to("A")
     # the same program with other options, that the player started over with, and as it was again: it may well be the same game
     whole = (m.STEAM / "userdata/1/config/shortcuts.vdf").read_bytes()

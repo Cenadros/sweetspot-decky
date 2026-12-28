@@ -206,6 +206,8 @@ await test("when it can't be told whether a step was kept, it's said to look", a
   eq([await one(async () => ({ done: true, out: true }), "queue_graphics")], [see([], true)], "(with nothing to queue: taken back)");
   eq(await one(async () => ({ done: true, out: { ok: false, code: "x", rolled_back: true } }), "apply_graphics"), see([], false), "put back");
   eq(await one(async () => ({ done: true, out: { ok: false, code: "x" } }), "apply_graphics"), see([], true));
+  eq([await one(async () => ({ done: true, out: { ok: true } }), "graphics_as_asked"), await one(async () => ({ done: true, out: { ok: false, rolled_back: true } }), "graphics_as_asked"),
+    await one(async () => ({ done: true, out: { ok: false, code: "interrupted", rolled_back: false } }), "graphics_as_asked")], [see([], true), see([], false), see([], true)], "what waited isn't there any more, or a write that had been cut short");
   eq(await one(async () => { throw new Error("no answer"); }, "asked_stands"), see([], false), "it only asked");
   const half = ordersOn(async () => ({ done: false, why: "changed", maybe: true }), "A");
   await half("restore_last")(7).catch(() => {});
@@ -226,7 +228,7 @@ await test("the panel gives no order any other way, and each says the view it's 
   const main = readFileSync(new URL("../../main.py", import.meta.url), "utf8");
   const block = main.slice(main.indexOf("ORDERS = {"), main.indexOf("class _AnothersGame"));
   const names = [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((x) => !["now", "held", "own"].includes(x));
-  eq(names.length, 36);
+  eq([names.length, names.includes("graphics_as_asked")], [37, true]);
   // what the launch of a game does by itself, with no view: what waited for it, by its own order
   const byItself = new Set(["tdp_pending_done", "panel_left", "panel_intent"]);
   for (const f of readdirSync(dir, { recursive: true }) as string[]) {
