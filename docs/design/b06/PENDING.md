@@ -1,0 +1,99 @@
+# Block 06 · A test, with today's step still waiting
+
+**Status: a proposal, tried on a bench (`tests/test_offer_pending.py`). Nothing of it is in the plugin, connected nor kept.** Made-up games, with the plugin's own learning at work.
+
+Two agreeing sessions, and today's learning has its step recommended: it waits for the player to accept it. [INTEGRATION](INTEGRATION.md) says that a test that's only offered doesn't hold learning, and that stays. What it didn't say is what happens to a test of **another** setting meanwhile.
+
+## What to offer and what may be applied are two questions
+
+| | Goes by | With the shadows waiting, and the player asking for the reflections |
+|---|---|---|
+| What to try (`proposals.choose`) | what was measured, and the file as it is | are offered |
+| How the file would be left (`prints`) | all that Optimize would write | can't be told by themselves (`others_pending`), so with real files they aren't offered |
+
+The second one is right about Optimize, that writes both. It's wrong for a test, that has to write one.
+
+## Side by side
+
+| | Taken back while something waits, and worked out again | Reserved only when it's accepted |
+|---|---|---|
+| Another setting's test | not there in any session, till the player answers the other. The one that's waiting can be offered | offered, and concluded by itself |
+| Today's learning while it's offered | the same in both: with a step waiting it learns from no session, with a test or without. A bad one may still take back a raise or fewer watts (`_reconsider`), as today | |
+| From accepted to its end | the same in both: it waits | |
+| Two changes put down to one | no | no: only the test's keys are written |
+| What may last for ever | the test's wait | nothing of the test: it's over after 14 days without a session that counts |
+
+What was waiting waits for its answer in both, as today. Offering the test and letting Optimize write both, as a control: no session with the change ever counts (`other_graphics`).
+
+## Proposed
+
+**Reserved when it's accepted, and the offer taken back only if what it was made for is no longer so.**
+
+1. **Offered**: nothing waits for it. The values are worked out as if Optimize's own were what the file has, only to look. Not just how the file would be left: also what can still go up, that otherwise counts a raise that's waiting as done.
+2. **Accepted**: it's looked at as it is **right now**, and not as the last session said: there may have been none since. Then it's worked out again. The same change, from the same values, whole print and context: it goes on, with the last sessions there are. If not, it's gone, and another one has to be accepted by itself. Why it was proposed doesn't count, nor what's waiting.
+3. **Applied**: right before writing, all of that is looked at again, in the same turn. Only its own keys, all or none, and never by the button that writes all that's recommended.
+4. **Till its end**, learning waits. What was waiting isn't moved nor copied, its check too: nothing to put back, and nothing to lose if the plugin stops half way.
+5. **Over**, learning is free, and only the entry of that way of playing is touched:
+
+| The player | What was waiting |
+|---|---|
+| Goes back | as it was |
+| Goes back, and it's the very step that was tried, known for sure | answered: taken back |
+| Keeps it, or makes it their own | taken back, for learning to work it out from sessions played as it is now: the shadows may not be needed any more, or the room for them may be gone. The limit in force stays |
+| Any of them, and it was undoing what didn't hold or didn't help | still there: it's what was learned of that one by itself. Only a test of that very setting, kept, answers it |
+
+Taken back is all that it noted, not only the value: a raise leaves `raised` and `spent` too, and with them there, the next bad sessions would undo a raise that never was, to under where it began. A test that's kept notes its own as learning would: raised if it went up, with the ones that go with it, and no longer raised if it went down.
+
+### Known to be another, and not known
+
+What's looked at both times, with no session needed: the build, whose each of its keys is (the player's, the game's), which ones go together, the print of all the graphics, and how it'd be played (limit, target, charger, screen).
+
+| | When it's accepted | Right before writing |
+|---|---|---|
+| **Any of it is known to be another** | the offer is gone, and nothing's reserved | the test is over with nothing written, and learning is free at once |
+| **It can't be told for once** (a file that can't be read, a limit that's pending) | nothing's reserved, and the offer is still there | nothing's written, and it waits: 14 days at the most, as any other |
+
+What's known to be another counts though the rest can't be told: each is read apart. A limit that isn't there any more, with nothing pending, is another limit. Graphics that were read well and can't be compared are others too: one more setting is the game's by now, two places that said the same don't, or something nobody knows by its name is another. That last one may be put back by itself, and the test is over all the same: with it, no session would have counted. What was waiting is as it was in all of them.
+
+**This departs from [INTEGRATION](INTEGRATION.md) in one thing.** There, another limit, charger or screen pauses the test till it's back. So it is here between sessions, and if it's asked for before its reference is complete. But when it's about to be written, it's over: nothing's been written, two sessions are all there is to lose, and learning isn't held for a way of playing that isn't the one there is.
+
+Going back, or keeping it, looks again at whose its keys are: over one that's the player's or the game's by now, or that can't be told, nothing's written, and what was waiting stays. What the test gave is remembered all the same. Nor is it made the player's own over a file that can't be read: the rest of what they chose would be lost.
+
+The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file that isn't there and of one that can't be read. Taken as they are, one that's damaged would pass for "nobody's", and it'd be written over. The bench reads them apart.
+
+## Case by case
+
+| | |
+|---|---|
+| Another step of the same setting | kept, the other goes with its check. Gone back, it's still there: nobody tried that one |
+| Stopped, or with only a hint | nobody answered: it's still there |
+| Some that go together | they wait as one and are tried as one. With one of them the player's or the game's by now, an offer of both is gone when it's accepted, and none is made of half |
+| Another build | offered: gone. Accepted: it ends, played since or not, with nothing concluded. What was waiting is still recommended |
+| Another limit, or the file, the player's or the game's by now | offered: gone. Accepted: over right before writing |
+| Turned down | learning never waited, and what's waiting is there |
+| Left, before or after it's written; or never gone on with | free at once, or after those 14 days |
+| Optimize pressed before it's written | the reference isn't there any more: over |
+| Optimize pressed with it written | the priority's are written, what was waiting too. It's over as the player's (`edited`), with nothing put down to either |
+| A check that was open | it doesn't have to end first. Gone back, it goes on where it was; with another setting's change kept, the plugin's own rule lets it go. With one of its own setting it wouldn't, and its two sessions would be of two steps: the test's answer has to take it out |
+| Watts waiting | the test doesn't write them. As with the rest: there if it's gone back, worked out again if it's kept |
+
+## Open: it has to be solved before connecting it
+
+- **Once it's written**, that one of its keys is somebody else's, or the build another, is only seen with the next session, or when it's over. Till then learning waits.
+- **Some that can't be read and don't say so**: a damaged profile of the player's, with one of the plugin's own for that game, gives that other one (`_read_profile_file`); and what a table can't read comes out as settings that aren't there. The helper's limits, if they can't be read, come out as none; Power Control, as if it were on; and SteamOS Manager, while it isn't up yet, as another source of power. Any of them may end a test that was good. Nothing's written in any.
+- **Learning doesn't know what a test answered.** Gone back from the shadows, known for sure to give nothing, two sessions later today's learning has the very same step waiting again. `choose` doesn't offer it, by its log or its notes; but the button would write it. Either learning asks them too, or what's recommended goes through `choose`. To write `cpu_limited`, as its own check does, would say more than was seen: that no graphics help.
+- **`_confirm_new` has to wait too.** With the very step that's waiting written by the test, the panel would take it as accepted. By reading: the bench has no panel.
+- **Writing only some keys** isn't something Optimize does today: the bench does it on a made-up `ini`. It needs its backup, its read back, its way back and its applied record, or on closing the game it'd be told as changed from outside.
+- **What the player is told** when an offer is gone as they accept it, or with two things on offer at once: it needs its design, and the owner's validation.
+- After a test, with its change in the file and no answer, learning looks at nothing till there's one.
+- **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
+- **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
+- **Unreal's second place**: a test names both, and learning only the group. The answer to the very step that was waiting wouldn't be recognised. By reading: only `ini` files with keys of a label were tried.
+- **What there was before what's waiting isn't noted anywhere**, but for what spends room. The limit that's left is the one in force: if the player set another by hand meanwhile, that one would be noted as learned. And if they make their own the very setting whose undo was waiting, the step that didn't help stays noted under it. It'd have to be noted as the step is recommended.
+- `_reconsider` goes on with a test accepted, and may take back what was waiting to spend room. It seems right; it's to be decided.
+
+## Seen on the way, in the plugin as it is
+
+A check only counts sessions at the limit it began with. Another target drops it, but another limit doesn't: while that limit lasts, no session teaches anything of that way of playing. That's why a test can't wait for it. It isn't touched here.
+
+Each screen, charger and target has its own step waiting. The bench plays in one.

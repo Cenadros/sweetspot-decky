@@ -74,7 +74,7 @@ From end to end is with the backend's own sessions, files and prints: what's pro
 
 **No module joins them: the test does it.** What it does by hand is what's missing to connect it:
 
-1. **Today's learning has to wait for an answer.** It writes its step in what's recommended as soon as two sessions agree. With that pending, the test of another setting isn't proposed (`print_unknown`), for Optimize would write both (`with_todays_learning_not_waiting`). [INTEGRATION](INTEGRATION.md) only has it wait from when a test is accepted: that isn't enough, and what it does till then is to be decided. In the other tests it's stopped whole, its votes too.
+1. **Today's learning has to wait for an answer.** It writes its step in what's recommended as soon as two sessions agree. With that pending, the test of another setting isn't proposed (`print_unknown`), for Optimize would write both (`with_todays_learning_not_waiting`). [INTEGRATION](INTEGRATION.md) only has it wait from when a test is accepted: that isn't enough by itself. [PENDING](PENDING.md) proposes how, and tries it. In the other tests it's stopped whole, its votes too.
 2. **Whoever keeps the test under way**, its place and the answers: from the offer to `remember`, and `answer` once it's over. `watching` doesn't ask for a place, so by itself it only comes to hints.
 3. **Writing a test's change without making it what's recommended**, till it's kept. Here it goes to what's learned as it's applied, and going back leaves the earlier value there as learned. And keeping it as the player's own (`mine`) has to be written as an override.
 4. **Putting together what `choose` is given**, the bench's `gather` and how it'd be played now (`prints.context`; here, the last session's).
