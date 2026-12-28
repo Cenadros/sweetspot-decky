@@ -296,14 +296,33 @@ def a_damaged_row_shows_nothing():
             x = saved(given)
             x[3]["no_raise"].insert(0, junk)
             one_by_one(given, x, f"no_raise {junk!r}")
-        for junk in ("", " "):  # (one that went back with it, all the rest of what's said and written agreeing)
+        for rows in (["abc", R], [R, "abc"], [R, R]):  # (not the ones there were and that one)
+            x = saved(given)
+            x[3]["no_raise"] = rows
+            one_by_one(given, x, f"no_raise {rows!r}")
+        for n_ in (1, 19, 20, 25):  # CONTROL: more there before, cut as main.py cuts it
+            x = saved(given)
+            for n in (1, 2):
+                x[n]["no_raise"] = [f"k{i}" for i in range(n_)]
+            x[3]["no_raise"] = [*x[2]["no_raise"], R][-20:]
+            eq(transition.moved(*x)["credited"], credited, n_)
+        for junk in (T.T, "", " "):  # (one that went back with it, all the rest of what's said and written agreeing. CONTROL: a good key)
             x = saved(given)
             for n in (1, 2):
                 x[n]["gfx"][junk] = "1"
             x[3]["gfx"][junk] = "0"
             x[6]["moved"].append({**x[6]["moved"][0], "key": junk})
             x[6]["decided"].append(["gfx", junk])
-            one_by_one(given, x, f"moved {junk!r}")
+            if junk == T.T and credited:
+                eq(transition.moved(*x)["credited"], True)
+            else:
+                one_by_one(given, x, f"moved {junk!r}")
+        for change in (lambda x: [x[6]["moved"].append(dict(x[6]["moved"][0])), x[6]["decided"].append(["gfx", R])], lambda x: x[6]["moved"][0].update(held=False), lambda x: x[6]["moved"][0].update(held="yes"), lambda x: x[6]["moved"][0].pop("held"),
+                       lambda x: x[6]["moved"][0].pop("was"), lambda x: x[6]["moved"][0].update(was="9"), lambda x: [x[n]["gfx"].update({R: "0"}) for n in (1, 2)],
+                       lambda x: [[x[n]["gfx"].update({R: "0"}) for n in (1, 2)], x[6]["moved"][0].update(was="0", played="0")], lambda x: [x[n]["gfx"].pop(R) for n in (1, 2)], lambda x: [x[n].update(gfx="x") for n in (1, 2)]):
+            x = saved(given)
+            change(x)
+            one_by_one(given, x, "said twice, or not what the entry had, or nothing went back")
 
     def noted(given, along, games_, places):
         x = saved(given)

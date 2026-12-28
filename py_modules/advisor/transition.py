@@ -125,13 +125,18 @@ def _names(x, *more) -> bool:
 
 
 def _went_back(key: str, went: list, start: dict, now: dict, aside, places, knows: dict) -> bool:
-    """Whether it's shown that this is the raise that went back. Some of it has to be free, for what's all the player's by now doesn't go back. Then the last one, as ever; one before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
+    """Whether it's shown that this is the raise that went back. Some of it has to be free, and to have moved from what was learned: what's all the player's by now doesn't go back. Then the last one, as ever; one before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
     what went back has to have been in place as it was played, and nothing else be gone from the row. That all of a later one was the player's is only known if it was seen being raised here, with all that went along. What the game writes isn't written back, whichever it is, if it's told.
-    A row with anything in it that isn't a setting's key, before or after, shows nothing, whichever went back; nor does an aside that hasn't its two fields as they should be, or what's noted as going along of another shape. None: it isn't told."""
+    A row with anything in it that isn't a setting's key, before or after, shows nothing, whichever went back; nor do what moved, if it's told twice or not as the entry had it, and a no_raise that isn't the one before and that key; nor does an aside that hasn't its two fields as they should be, or what's noted as going along of another shape. None: it isn't told."""
     row, along, aside = start.get("raised"), start.get("mirrors"), {"fixed": [], "by_the_game": []} if aside is None else aside
     along = {} if along is None else along
-    if not _names(row) or not _names(now.get("no_raise")) or not _names([x["key"] for x in went]) or key not in row or now.get("raised") != [k for k in row if k != key]:
+    keys, had, held_back = [x["key"] for x in went], support._dict(start.get("gfx")), start.get("no_raise") or []
+    if not _names(row) or key not in row or now.get("raised") != [k for k in row if k != key]:
         return False
+    if not _names(held_back) or now.get("no_raise") != [*held_back, key][-20:]:  # (as many as main.py keeps)
+        return False
+    if not _names(keys) or len(set(keys)) != len(keys) or not all(x.get("held") is (x["key"] in had) and origin._same(x.get("was"), had.get(x["key"])) for x in went):
+        return False  # (what's said they had is what the entry had)
     if not isinstance(along, dict) or not _names([*along]) or not all(v is None or _names(v) for v in along.values()):
         return False
     if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(_names([*x.rpartition("::")[::2]]) for x in aside["by_the_game"]):
@@ -144,7 +149,8 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
     moved_ = {key, *(x["key"] for x in went), *(along.get(key) or [])}
     if moved_ & {x.rpartition("::")[2] for x in games} or games and not all((at_ := written(k)) and not at_ & games for k in moved_):
         return False  # (by its key in whatever file, and by its second place, that may have another name: if it isn't told where one's written, nobody knows)
-    if not (free := [x for x in went if x["key"] not in fixed]):
+    free = [x for x in went if x["key"] not in fixed]
+    if not any(x["held"] and not origin._same(x["to"], x["was"]) for x in free):
         return False
     at = len(row) - row[::-1].index(key)
     if at == len(row):
