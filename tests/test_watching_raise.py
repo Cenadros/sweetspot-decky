@@ -186,6 +186,23 @@ def what_would_be_proposed():
         if group and theirs == S:
             o = proposals.choose(rows, {k: v for k, v in g.items() if k != "rest"})
             assert not (o["proposal"] or {}).get("back"), o["proposal"]
+    # the game took over what was raised: with the file's own prints, what it writes isn't offered, and half of a group has no print yet
+    for group, theirs, moves in ((True, S, None), (True, R, None), (False, S, {R: "0"})):
+        with Watch() as w:
+            a = two_and_one((*LOW, (T, "3"))) if group else game(LOW)
+            raised(w, a, group)
+            go(a, "optimize")
+            by_the_game(a, theirs)
+            go(a, SHORT, SHORT)
+            x = w.said[-1]
+        rows = m._sessions_all()[str(a)]
+        g = {**x["game"], "steps": powersearch.steps_of(7, 29, 2), "power": {"limit": 15, "source": "steam", "auto": False}, "context": evidence.same_config(rows[-1])}
+        o = proposals.choose(rows, g)
+        back = o["proposal"] if (o["proposal"] or {}).get("back") else None
+        eq(back and back["moves"], moves, (group, theirs, o["why"], o["passed"]))
+        assert theirs not in ((o["proposal"] or {}).get("moves") or {}), o["proposal"]
+        if group:
+            assert "print_unknown" in {q["why"] for q in o["passed"]}, o["passed"]
 
 
 def lives(kinds, control=False):
