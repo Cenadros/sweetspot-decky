@@ -150,7 +150,7 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
     if moved_ & {x.rpartition("::")[2] for x in games} or games and not all((at_ := written(k)) and not at_ & games for k in moved_):
         return False  # (by its key in whatever file, and by its second place, that may have another name: if it isn't told where one's written, nobody knows)
     free = [x for x in went if x["key"] not in fixed]
-    if not any(x["held"] and not origin._same(x["to"], x["was"]) for x in free):
+    if not any(x["held"] and origin._holds(x.get("was")) and not origin._same(x["to"], x["was"]) for x in free):
         return False
     at = len(row) - row[::-1].index(key)
     if at == len(row):

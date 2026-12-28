@@ -319,7 +319,8 @@ def a_damaged_row_shows_nothing():
                 one_by_one(given, x, f"moved {junk!r}")
         for change in (lambda x: [x[6]["moved"].append(dict(x[6]["moved"][0])), x[6]["decided"].append(["gfx", R])], lambda x: x[6]["moved"][0].update(held=False), lambda x: x[6]["moved"][0].update(held="yes"), lambda x: x[6]["moved"][0].pop("held"),
                        lambda x: x[6]["moved"][0].pop("was"), lambda x: x[6]["moved"][0].update(was="9"), lambda x: [x[n]["gfx"].update({R: "0"}) for n in (1, 2)],
-                       lambda x: [[x[n]["gfx"].update({R: "0"}) for n in (1, 2)], x[6]["moved"][0].update(was="0", played="0")], lambda x: [x[n]["gfx"].pop(R) for n in (1, 2)], lambda x: [x[n].update(gfx="x") for n in (1, 2)]):
+                       lambda x: [[x[n]["gfx"].update({R: "0"}) for n in (1, 2)], x[6]["moved"][0].update(was="0", played="0")], lambda x: [x[n]["gfx"].pop(R) for n in (1, 2)], lambda x: [x[n].update(gfx="x") for n in (1, 2)],
+                       lambda x: [[x[n]["gfx"].update({R: None}) for n in (1, 2)], x[6]["moved"][0].pop("was")], lambda x: [[x[n]["gfx"].update({R: None}) for n in (1, 2)], x[6]["moved"][0].update(was=None)]):
             x = saved(given)
             change(x)
             one_by_one(given, x, "said twice, or not what the entry had, or nothing went back")
