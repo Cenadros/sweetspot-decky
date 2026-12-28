@@ -28,8 +28,7 @@ def test(f):
 
 def aside(a) -> dict:
     """What was the player's and what the game writes by itself, as main.py has them as it decides"""
-    sets = set((m._get_last(a) or {}).get("game_sets") or [])
-    return {"fixed": sorted(m._load_overrides(a).get(GOAL) or {}), "by_the_game": sorted({x.rpartition("::")[2] for x in sets})}
+    return {"fixed": sorted(m._load_overrides(a).get(GOAL) or {}), "by_the_game": sorted((m._get_last(a) or {}).get("game_sets") or [])}
 
 
 class Through(X.Watched):
@@ -173,9 +172,12 @@ def a_raise_thats_not_the_last():
         eq([by(o, a, "gfx", R), by(o, a, "no_raise"), by(o, a, "gfx", S), by(o, a, "raised")], [n, [n], 4, [4]], f"{name}: and what was of the other is still of the one that raised it")
         given = o.calls[-1]
         eq([given[2]["raised"], given[6]["taken"]], [[R, S], ["raised", R]])
-        for told in (None, {}, "x", {"fixed": []}, {"fixed": [R]}, {"fixed": "S"}, {"by_the_game": [R]}, {"fixed": [S], "by_the_game": [R]}, {"fixed": [None, 3, {}]}):
+        f = given[9][S][0][0]
+        for told in (None, {}, "x", {"by_the_game": [S]}, {"by_the_game": [f"{{user}}/Docs/other.ini::{S}"]}, {"fixed": [S], "by_the_game": [f"{f}::{R}"]}, {"fixed": [S], "by_the_game": [f"other::{R}"]}, {"fixed": []}, {"fixed": [R]}, {"fixed": "S"}, {"fixed": [None, 3, {}]}):
             one_by_one(given, [*saved(given[:10]), told], f"{name}: told {told!r}")
         one_by_one(given, saved(given[:10]), f"{name}: not told")
+        if name == "the game's":
+            one_by_one(given, [*saved(given[:9]), None, saved(given[10])], "nor where each is written")
         for change in (lambda x: x[6]["moved"][0].update(played="0"), lambda x: x[6]["moved"][0].update(held=False), lambda x: x[6]["moved"][0].pop("played"), lambda x: x[3].update(raised=[]), lambda x: x[3].update(raised=[R, S]),
                        lambda x: [x[n]["raised"].append(T.T) for n in (1, 2, 3)], lambda x: [x[n]["raised"].append(99) for n in (1, 2, 3)], lambda x: [x[n].update(mirrors={S: [T.T]}) for n in (1, 2, 3)] if name != "the game's" else x[6].update(taken=None)):
             x = saved(given)
@@ -185,14 +187,18 @@ def a_raise_thats_not_the_last():
 
 @test
 def it_goes_by_its_own_place_in_the_row():
-    """Whether it's known who raised it is asked of the one that goes back, and not of the last: either may be nobody's"""
+    """Whether it's known who raised it is asked of the one that goes back, by its own place. And of a later one that's the player's, to know that it was raised by itself"""
     given = raises(theirs=[(S, "1")])[1].calls[-1]
-    for lost, credited in ((0, False), (1, True)):
+    for lost, why in ((0, "taken"), (1, "said")):  # (of the later one: nobody saw whether others went along with it, that aren't theirs)
         x = saved(given)
         x[0]["origin"]["raised"][lost] = None
         r = transition.moved(*x)
-        eq([r["credited"], r["why"]], [credited, None if credited else "taken"], lost)
+        eq([r["credited"], r["why"]], [False, why], lost)
         eq(r["notes"]["origin"].get("raised"), [x[0]["origin"]["raised"][1]] if lost == 0 else None)
+    given = raises(games=[S])[1].calls[-1]  # what the game writes is out of the way whoever raised it
+    x = saved(given)
+    x[0]["origin"]["raised"][1] = None
+    eq(transition.moved(*x)["credited"], True)
 
 
 @test
@@ -204,8 +210,11 @@ def the_rest_of_a_group_going_back():
     x = saved(raises(theirs=[(S, "1")])[1].calls[-1])
     for n in (1, 2, 3):
         x[n]["mirrors"] = {S: [T.T]}
-    for fixed, credited in (([S], False), ([S, T.T], True)):
-        eq(transition.moved(*x[:10], {"fixed": fixed})["credited"], credited, fixed)
+    seen = origin._new(x[4], x[0]["origin"]["raised"][1]["sid"], "mirrors", S, [T.T])
+    for fixed, note, credited in (([S], seen, False), ([S, T.T], seen, True), ([S, T.T], None, False)):
+        y = saved(x)
+        y[0]["origin"]["mirrors"] = {S: note} if note else {}
+        eq(transition.moved(*y[:10], {"fixed": fixed})["credited"], credited, (fixed, bool(note)))
 
 
 @test

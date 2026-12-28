@@ -114,7 +114,7 @@ def without(o, parts: set):
 
 
 def raise_known(knows: dict, was: dict, key) -> bool:
-    """Whether the raise of that setting is known to be of here, the last time it was: it may not be the last one of the row."""
+    """Whether the raise of that setting is known to be of here, the last time it was: it may not be the last one of the row. Whose it was, and no more: why the later ones were passed over is transition.py's to ask, and it abstains where it isn't told."""
     at = [n for n, k in enumerate(was.get("raised") or []) if k == key]
     return bool(at) and bool((knows.get("raised") or [])[at[-1]:][:1] == [True])
 
