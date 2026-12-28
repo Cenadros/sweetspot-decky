@@ -1,6 +1,6 @@
 # Block 07, first part · The lowest power limit that holds the target
 
-**Status: a pure module, `py_modules/advisor/powersearch.py`. Nothing calls it, shows it nor writes from it.** Made-up games only. Between
+**Status: a pure module, `py_modules/advisor/powersearch.py`. Measure tells what's known (below). Nothing proposes, keeps nor writes from it.** Made-up games only. Between
 sessions: trying limits while playing isn't here.
 
 ## What it goes by
@@ -51,6 +51,22 @@ further away.
 - **In other hands, nothing**: an Auto-TDP, Power Control, a limit the player set, no way to set it, or no known steps. What's known is
   told all the same.
 
+## What Measure tells
+
+`told()` gives the game's details (`energy_evidence`, `limits`) the state, the limits played and whose the limit is now: never `recommend` nor
+`next`. **The lowest proven stable** and **the lowest measured** are told apart, each with what it rests on. The screen's place and its texts are
+provisional design decisions, taken under delegated supervision, till they're validated.
+
+- **The context is how the game is set up now**, not the last session's. If part of it can't be read, no session is told to be like it.
+  Its watts are the only thing that isn't part of it, so Power Control's limit, unknown with the game closed, doesn't matter.
+- **The steps** (`around`): the slider takes any watt, and SweetSpot's own start wherever the player's limit was, so 15 and 17 W aren't
+  whole steps from 8. They're the ones played, and those in between wherever two are further apart than a step. **Right under it** is, then,
+  a step of SweetSpot's or less (2 W, or 1 W on consoles that top out at 15): with 15 W short and 17 W holding, 16 may do, and nobody has tried it.
+- A limit the player set in Steam is said to be theirs. Where SweetSpot had one before, and the player's is held from start to end, its sessions
+  count like any other. Where it never had one, that limit isn't known as the game's own, and they don't. Nor do a power comparison's.
+- With frame generation on, or an FPS limit still waiting, it says that and names no limit.
+- It's worked out each time it's looked at, with the rest of Measure. This installation's mark is only read, never made.
+
 ## Hypotheses, for block 09
 
 Two sessions that agree, and five before it's left as unclear. That a session that fell short having drawn less than it was allowed still
@@ -59,4 +75,4 @@ counts for the limit under the lowest stable: its cause is told.
 ## Not here
 
 The battery's drain and hours left; trying while playing; going up in graphics instead; how it lives with today's learning, that already
-moves the watts (`learn.decide`); where it'd be kept, and what the player sees.
+moves the watts (`learn.decide`); and where it'd be kept.

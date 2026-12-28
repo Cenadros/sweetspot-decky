@@ -1,6 +1,6 @@
-"""The lowest power limit that holds the target, looked for between sessions (plan block 07, first part). Pure: nothing calls it, and it
+"""The lowest power limit that holds the target, looked for between sessions (plan block 07, first part). Pure: it
 writes nothing. From sessions already played it says what's known of each limit, and which one would be worth playing next, one step at a
-time. Nothing is tried while playing.
+time. Nothing is tried while playing. Measure tells what's known (told()), and none of what would come next.
 
 A limit is what the console was allowed to draw, never what it drew: the search goes by limits alone. The watts measured are told next to
 them, and only used to tell whether a session that fell short had used what it was allowed.
@@ -25,6 +25,20 @@ def steps_of(lo, hi, step) -> list:
         return []
     out = [round(lo + i * step, 3) for i in range(int((hi - lo) / step) + 1)]
     return out if out[-1] == hi else [*out, hi]
+
+
+def around(played: list, lo, hi, step) -> list:
+    """The limits to go by when the ones played aren't whole steps from the console's least one (its slider takes any watt, and SweetSpot's steps
+    start wherever the player's limit was): the ones played, and steps in between, down from each, wherever there's more than one to the next.
+    So the one right under another is never further than a step, and one played in between is never passed over."""
+    if not all(_num(x) and x > 0 for x in (lo, hi, step)) or lo > hi:
+        return []
+    ends = sorted({x for x in (*played, lo, hi) if _num(x) and x > 0})
+    out = set(ends)
+    for a, b in zip(ends, ends[1:]):
+        while (b := round(b - step, 3)) > a:
+            out.add(b)
+    return sorted(out)
 
 
 def why_not(rec: dict) -> str | None:
@@ -174,6 +188,20 @@ def search(rows: list, steps: list, now: dict, context: list | None = None, mark
     if res["blocked"]:
         res.update(recommend=None, next=None, why=None)
     return res
+
+
+def told(rows: list, now: dict, context: list | None, span: tuple | None, step, mark: str | None = None) -> dict:
+    """What the player is shown (Measure): what's known of the limits played as the game is set up now, and never what to do about it.
+    context: None, it isn't known how it is now: no session is told to be like it. → {"state": search()'s, or "context_unknown",
+    "lowest_measured", "lowest_stable", "highest_failed", "tried": [{"limit", "state", "met", "missed"}], "floor": the lowest measured is the least
+    the console takes, "control": whose the limit is, when it isn't SweetSpot's to propose (_hold)}"""
+    first = search(rows, [], now, context or [], mark)
+    steps = around([v["limit"] for v in first["limits"]], *(span or (None, None)), step)
+    x = search(rows, steps, now, context or [], mark) if steps else first
+    low = x["lowest_measured"]
+    return {"state": x["state"] if context else "context_unknown", "lowest_measured": low, "lowest_stable": x["lowest_stable"], "highest_failed": x["highest_failed"],
+            "tried": [{k: v[k] for k in ("limit", "state", "met", "missed")} for v in x["limits"]], "floor": bool(steps) and low == span[0],
+            "control": None if x["blocked"] == "no_steps" else x["blocked"]}
 
 
 def _conclude(res: dict, levels: dict, steps: list, now: dict):

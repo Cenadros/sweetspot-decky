@@ -2150,7 +2150,7 @@ type MeasureSessions = Omit<Sessions, "history" | "group" | "live" | "regress"> 
   group?: (SesGroup & { n_w?: number; n_cmp?: number; reached?: number; reach_pct?: number; n_hist?: number; states?: Partial<Record<M.PerfState, number>> }) | null;
   live: (NonNullable<Sessions["live"]> & { warmup_min?: number; save_min?: number }) | null;
 };
-type MeasureEvidence = { appid?: number; goal?: string | null; fps?: number | null; observed?: M.Observed[] };
+type MeasureEvidence = { appid?: number; goal?: string | null; fps?: number | null; observed?: M.Observed[]; limits?: M.Limits | null };
 
 /** "Today, 19:40" from a session's "YYYY-MM-DD HH:MM". */
 function sesDate(at: string): string {
@@ -2290,6 +2290,8 @@ function MeasureTab({
   const pct = grp?.reach_pct ?? 97;
   // only comparisons of sessions in this answer's history (the two answers can come from different moments)
   const observed = M.linked(e?.d?.observed ?? [], hist, d.sids);
+  const limits = M.limitsView(e?.d?.limits);
+  const said = (l: M.Line) => t(l.key as any, l.vars);
   const since = (x: M.Slot<unknown>) => new Date(x.at ?? Date.now()).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   const goBack = () => setView(null);
 
@@ -2530,6 +2532,23 @@ function MeasureTab({
               <div className="aa-note">{t("m3.obsNote")}</div>
             </>
           )}
+        </div>
+      )}
+      {sessions.length > 0 && fps && e && !limits && (
+        <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("m3.pl.title", { fps })}</div>
+          <div className="aa-note aa-m3-body">{t("m3.pl.err")}</div>
+        </div>
+      )}
+      {sessions.length > 0 && fps && limits && (
+        <div className="aa-card aa-pane">
+          <div className="aa-sub">{t("m3.pl.title", { fps })}</div>
+          {e?.stale && <div className="aa-note">{t("m3.pl.stale", { time: since(e) })}</div>}
+          <Verdict tone={limits.tone}>{said(limits.head)}</Verdict>
+          {limits.why && <div className="aa-note aa-m3-body">{said(limits.why)}</div>}
+          {limits.rows.length > 0 && <KV rows={limits.rows.map((r) => [t("m3.pl.row", { w: watts(r.w) }), said(r.line)])} />}
+          {limits.control && <div className="aa-note aa-m3-body">{said(limits.control)}</div>}
+          <div className="aa-note">{t("m3.pl.foot")}</div>
         </div>
       )}
       {d.regress && d.regress.goal === goal && d.regress.target === fps && (

@@ -159,6 +159,39 @@ def the_least_and_the_most_the_console_takes():
 
 
 @test
+def the_steps_when_the_limits_played_arent_on_the_grid():
+    eq(P.around([15, 17], 8, 30, 2)[:6], [8, 9, 11, 13, 15, 17])
+    eq(P.around([13, 17], 8, 12, 2), [8, 10, 12, 13, 15, 17], "15 is missed, and what was played past the console's range counts")
+    eq([P.around([], 3, 5, 1), P.around([15, 16, 17], 15, 17, 2)], [[3, 4, 5], [15, 16, 17]])
+    eq([P.around([15], *bad) for bad in ((None, 30, 2), (8, None, 2), (8, 30, 0), (30, 8, 2), (8, 30, None))], [[]] * 5)
+    for lo, hi, step in ((8, 30, 2), (3, 15, 1), (7, 25.5, 1.5)):
+        for played in ([], [9], [9, 14], [8, 9.5, 14]):
+            s = P.around(played, lo, hi, step)
+            assert s == sorted(set(s)) and {lo, hi, *played} <= set(s) and all(b - a <= step for a, b in zip(s, s[1:])), s
+
+
+@test
+def what_the_player_is_told():
+    def told(rows, limit=17, span=(8, 30), **k):
+        here = {**now(limit), **k}
+        x = P.told(rows, here, evidence.same_config(at(17)[0]), span, 2)
+        eq([k for k in x if k in ("next", "recommend")], [], "never what to do")
+        return x
+    short = lambda x: [x[k] for k in ("state", "lowest_measured", "lowest_stable", "highest_failed", "floor", "control")]  # noqa: E731
+    eq(short(told(at(15, False, 2) + at(17, n=2))), ["stable", 17, 17, 15, False, None], "15 and 17 aren't whole steps from 8, and count")
+    eq(short(told(at(17, n=2))), ["measured", 17, None, None, False, None])
+    eq(short(told(at(15, False) + at(17, n=2)))[:4], ["measured", 17, None, None], "once isn't proof")
+    eq(short(told(at(13, False, 2) + at(17, n=2)))[:4], ["measured", 17, None, 13], "15 is in between")
+    eq(short(told(at(15, False, 2) + at(16) + at(17, n=2)))[:3], ["measured", 17, None], "and 16, played, too")
+    eq(short(told(at(8, n=2)))[:5], ["measured", 8, None, None, True])
+    eq(short(told(at(7, n=2)))[:5], ["measured", 7, None, None, False], "past its range: it isn't its least")
+    eq(short(told(at(15, False, 2) + at(17, n=2), span=None)), ["measured", 17, None, 15, False, None], "nobody knows what's right under it")
+    eq(short(told(at(15, False, 2) + at(17, n=2), manual=True)), ["stable", 17, 17, 15, False, "manual"], "told all the same")
+    eq(short(P.told(at(17, n=2), now(17), None, (8, 30), 2)), ["context_unknown", None, None, None, False, None])
+    eq(short(told([])), ["nothing", None, None, None, False, None])
+
+
+@test
 def the_steps_a_console_takes():
     eq(P.steps_of(7, 15, 2), [7, 9, 11, 13, 15])
     eq(P.steps_of(7, 30, 2)[-3:], [27, 29, 30], "its top is one of them")
@@ -454,13 +487,14 @@ def nothing_is_ever_said_without_reason():
 
 
 @test
-def nobody_calls_it_and_it_touches_nothing():
+def its_only_told_and_it_touches_nothing():
     src = (ROOT / "py_modules" / "advisor" / "powersearch.py").read_text()
     names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     eq(names, {"evidence", "gains", "identity", "performance", "proofs"})
     assert not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open" for n in ast.walk(ast.parse(src)))
-    assert not any("powersearch" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")] if p.name not in ("powersearch.py", "proposals.py")), \
-        "but the selector, that nobody calls either (test_proposals.py)"
+    assert not any("powersearch" in p.read_text() for p in (ROOT / "py_modules" / "advisor").glob("*.py") if p.name not in ("powersearch.py", "proposals.py")), \
+        "but the selector, that nobody calls (test_proposals.py)"
+    eq([x for x in (ROOT / "main.py").read_text().split() if "powersearch." in x], ["(powersearch.told).", "powersearch.told([x"], "Measure tells what's known, and only that")
 
 
 def main():

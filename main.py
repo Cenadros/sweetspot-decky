@@ -103,6 +103,7 @@ sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
 from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, noted, optimal, outward, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
+from advisor import powersearch  # noqa: E402
 
 PLUGIN_DIR = Path(decky.DECKY_PLUGIN_DIR)
 PROFILES_DIR = PLUGIN_DIR / "profiles"
@@ -6308,18 +6309,22 @@ def _open_sessions() -> dict | None:
         return None
 
 
+def _mark_there() -> str | None:
+    """This installation's mark, if there's one: only looked at, never made."""
+    try:
+        mark = INSTALL_MARK.read_bytes().decode("ascii", "replace").strip()
+    except FileNotFoundError:
+        return None
+    return mark if identity.is_mark(mark) else None
+
+
 def _install_mark() -> str | None:
     """This installation's mark, made the first time it's needed. None: it can't be read or kept, and nothing's claimed. A damaged one is replaced (it's random:
     nothing of the player's), and what was sealed with it is no longer told to be this one's. Made or put right by one at a time (a backend, or a thread of
     it), that looks again first: a good one is never replaced."""
     import fcntl
 
-    def read() -> str | None:
-        try:
-            mark = INSTALL_MARK.read_bytes().decode("ascii", "replace").strip()
-        except FileNotFoundError:
-            return None
-        return mark if identity.is_mark(mark) else None
+    read = _mark_there
     if mark := read():
         return mark
     INSTALL_MARK.parent.mkdir(parents=True, exist_ok=True)
@@ -6441,6 +6446,35 @@ def _power_now(appid: int, backend: str | None) -> dict:
             return {"source": "helper", "limit": None, "pending": True}
         return {"source": "helper", "limit": written if saved else None, "pending": False}
     return {"source": "none", "limit": None, "pending": False}
+
+
+def _way_now(appid: int, goal: str, fps: int, power: dict, fg) -> list | None:
+    """How it'd be played as it's set up right now (evidence.same_config), with that power. None: part of it isn't known."""
+    return evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": 0,  # (only looked at when it has no limit of its own)
+        "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": power,
+        "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "plugged": _here()["plugged"],
+        "version": _version_now(appid), "fg": fg}})
+
+
+def _limits_told(appid: int, goal: str, fps: int, backend: str | None, rows: list) -> dict | None:
+    """What Measure says of the power limits played as the game is set up now (powersearch.told). Only looked at: nothing is kept, proposed nor
+    applied. None: it couldn't be worked out."""
+    try:
+        with _one_look():
+            now = _power_now(appid, backend)
+            last = _get_last(appid) or {}
+            # the player's, moved on Steam's slider or in the game's own profile, where SweetSpot had none (as _power_part tells it)
+            now["manual"] = now["source"] == "steam" and bool((last.get("steam_player") or {}).get("watts") and (last.get("steam") or {}).get("watts") or last.get("player_watts"))
+            # the watts are what's compared: how it's played now is known without them (Power Control's aren't, with the game closed)
+            fg = _fg_now(appid)
+            way = _way_now(appid, goal, fps, {"source": now["source"], "limit": 1, "auto": False}, fg)
+            out = powersearch.told([x for r in rows if (x := evidence.legible(r)) is not None], now, way, _span(), _tdp_step(), _mark_there())
+            if way is None:  # why, when it's known how it is and it's that that can't be compared
+                out["state"] = "generated" if evidence.generated({"ctx0": {"fg": fg}}) else "fps_pending" if _fps_limit_now(appid)["source"] == "pending" else out["state"]
+            return out
+    except Exception as e:  # noqa: BLE001  (the rest of Measure is shown all the same)
+        decky.logger.error(f"Power limits known {appid}: {type(e).__name__}")
+        return None
 
 
 _PROOFS_SEEN: dict = {}
@@ -6810,10 +6844,7 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, 
         # with no limit of its own that SweetSpot knows of, whatever watts it was last played with this way: read while it
         # ran, and not to be asked of the console now, that may have another game on
         power = _power_now(appid, backend)
-        now = evidence.same_config({"build": _buildid(appid), "ctx0": {"watts_on": 0,  # (only looked at when it has no limit of its own)
-            "goal": goal, "target": fps, "fps_limit": _fps_limit_now(appid), "power": power,
-            "gfx": _gfx_now(appid, goal), "where": _where_now(appid), "plugged": _here()["plugged"],
-            "version": _version_now(appid), "fg": fg}})
+        now = _way_now(appid, goal, fps, power, fg)
         if now is not None and not evidence.certain(now):
             # how it did is shown; that two sessions were drawn at the same resolution isn't known, so nothing is proven
             return None, "resolution_unknown" if judged or kept.get(str(appid)) else performance.goal([])[1]
@@ -7348,7 +7379,8 @@ class Plugin:
     async def energy_evidence(self, appid: int, goal: str | None = None, fps: int | None = None) -> dict:
         """The game's sessions as evidence (block U2): what each is good for and why not, and the energy comparisons
         between sessions that share their context. With goal and fps, "observed" holds the comparisons Measure
-        shows for that priority and FPS target (block U2.1). Observation only: nothing is learned or applied."""
+        shows for that priority and FPS target (block U2.1), and "limits" what's known of the power limits played as the
+        game is set up now (block 07). Observation only: nothing is learned or applied."""
         def run():
             rows = [r for r in (_sessions_all().get(str(int(appid))) or []) if isinstance(r, dict)]
             out, ok = [], []
@@ -7376,7 +7408,7 @@ class Plugin:
                 decky.logger.error(f"Observed comparisons {appid}: {e}")
                 seen = []
             return {"sessions": out[-12:], "comparisons": [c for c in pairs if c["comparable"]][-6:],
-                    "observed": seen, "appid": int(appid), "goal": goal, "fps": fps}
+                    "observed": seen, "limits": _limits_told(int(appid), goal, int(fps), self._power_backend(), rows) if goal and fps else None, "appid": int(appid), "goal": goal, "fps": fps}
         return await asyncio.to_thread(run)
 
     async def controlled_trial(self, appid: int, scene: str | None, confirmed: bool = False) -> bool:

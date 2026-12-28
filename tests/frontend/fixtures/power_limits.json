@@ -1,0 +1,201 @@
+{
+ "auto_tdp": {
+  "control": "auto_tdp",
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "nothing",
+  "tried": []
+ },
+ "changed": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "nothing",
+  "tried": []
+ },
+ "external": {
+  "control": "external",
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "nothing",
+  "tried": []
+ },
+ "external_known": {
+  "control": "external",
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": 17,
+  "lowest_stable": 17,
+  "state": "stable",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   },
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
+ },
+ "fps_pending": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "fps_pending",
+  "tried": []
+ },
+ "generated": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "generated",
+  "tried": []
+ },
+ "manual": {
+  "control": "manual",
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": 17,
+  "lowest_stable": 17,
+  "state": "stable",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   },
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
+ },
+ "measured": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": 17,
+  "lowest_stable": null,
+  "state": "measured",
+  "tried": [
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
+ },
+ "nothing": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "nothing",
+  "tried": []
+ },
+ "once": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": 17,
+  "lowest_stable": null,
+  "state": "measured",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 1,
+    "state": "failed_once"
+   },
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
+ },
+ "short": {
+  "control": null,
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "short",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   }
+  ]
+ },
+ "stable": {
+  "control": null,
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": 17,
+  "lowest_stable": 17,
+  "state": "stable",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   },
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
+ },
+ "unconfirmed": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "unconfirmed",
+  "tried": [
+   {
+    "limit": 17,
+    "met": 1,
+    "missed": 0,
+    "state": "held_once"
+   }
+  ]
+ },
+ "unknown": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "context_unknown",
+  "tried": []
+ }
+}
