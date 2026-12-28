@@ -127,9 +127,32 @@ Provisional, and only in the bench (`tests/test_silent_accept.py`):
 - **It doesn't run out.** Where the step's on offer nothing's learned meanwhile, as today with any that hasn't been taken. Each answer does what it'd have done at once.
 - **Pressing Optimize is an answer**, once the test's over and if that step is among what it writes: they've asked for it by its name. Only for the test there is then, and not for the next one. It's noted as in place, its check begins, and the test isn't asked about any more ("taken"). What couldn't be kept of that is kept as soon as it can be; if there's a restart first, it's lost, and it's asked again.
 - **An answer given up halfway** ("left") is no answer: it goes on being barred.
-- **If the test's note can't be told**, nothing on offer in that game is noted by itself, nor is anything learned where it's only inherited; pressing Optimize still notes it.
+- **If the test's note can't be told**, nothing on offer in that game is noted by itself, nor is anything learned where it's only inherited; pressing Optimize still notes it, if the note's damaged ("Optimize with an answer halfway").
 
 What the panel asks for gets the plugin's own answer for an offer that goes on being there (`NOT_TOLD`), and it doesn't ask again. In the plugin it'd be looked at inside `_confirm_new`, in the learning's turn, with the offer as it is then.
+
+### Optimize with an answer halfway
+
+An answer's noted and couldn't be carried through nor put back ("Cut short"), and they press Optimize. It's a decision too, and newer. As it is, it's written whatever's halfway, and what's noted goes on afterwards by itself: a "back" that hadn't begun undoes the step they've just asked for by its name, and a "mine" makes it theirs and takes it out of what's recommended. With what's learned half changed, Optimize writes by that, and once it's put back it's in nobody's recommendation.
+
+Provisional, and only in the bench (`tests/test_optimize_halfway.py`):
+
+| | The answer first, and then it's written, whatever comes of it | Nothing's written while there's one | Both |
+|---|---|---|---|
+| It can be written by now, and nothing had begun | "back" is carried out **over the newer one**, and Optimize writes something else than they saw | nothing's written, and **they can't say it** though it could be | the newer one is followed, if it writes the test's value; if not, the older one is, and nothing's written unless it's still what they saw |
+| Nothing can be written but the game's file | it's written, and **undone later** | nothing's written | nothing's written |
+| What's learned had been changed | it's written by what's **half changed** | nothing's written | it's put right first; if that can't be, nothing's written |
+
+**Proposed: both.** Before Optimize writes anything:
+- **Nothing of the answer had begun, and the test's step is in what Optimize would write:** this one takes its place, as any other answer given in time ("Cut short"). The older one is taken out of the note first; then it's written, and then it's noted as an answer ("taken").
+- **It had begun, or what Optimize writes isn't the test's value:** the older one is seen to first, as after a restart. One that was being put back is put back, and then neither has been followed: it's asked again.
+- **Another value for that step** is a choice made here, and could be the other way round: it may be that they want that one, or that they were only after the rest. The older one is about that very step, so it goes first, and nothing's written behind their back. But after a "mine" the step is theirs, and pressing again doesn't change it. A setting Optimize doesn't write isn't spoken of at all, and its answer isn't lost.
+- **It's only written if nothing's halfway any more, here and in the note.** Else nothing is, and it's said: there's no order kept for later, that would be carried out over who knows what. They press again.
+- **Nor if seeing to it changed what they had on the screen.** The plugin tells already (`seen`, "proposal_changed"): they see it as it is now, and press if they want that.
+- **One that was left only till there's a restart**, for not even that could be noted, still is in the note. It's noted before anything's written.
+- **A note that couldn't be read for once** is read again. If it can't be yet, nothing's written. Damaged, nobody will take up what it says, and it's written. It isn't there any more: there's nothing halfway.
+
+If Optimize fails after the older one gave way, or there's no plugin any more, neither has been followed: the step isn't taken as accepted, and it's asked again. If it had written, and that it's "taken" couldn't be noted, it's asked again too, with the step in the file: never undone by itself.
 
 The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file that isn't there and of one that can't be read. Taken as they are, one that's damaged would pass for "nobody's", and it'd be written over. The bench reads them apart.
 
@@ -164,7 +187,11 @@ The plugin's own readers (`_load_overrides`, `_get_last`) say the same of a file
 - **What the player is told** when an offer is gone as they accept it, or with two things on offer at once: it needs its design, and the owner's validation.
 - **A step nobody's answered about** ("Silence isn't an answer") shows as an improvement on offer that's in the file already: what the panel says then, and how it asks, needs its design and the owner's validation. And that way of playing learns nothing more till there's an answer.
 - **An answer given up halfway has no question left**: the step goes on being barred, and the only way out is Optimize, or putting another value. Whether it's asked again is to be decided.
-- **Optimize pressed with an answer halfway** isn't one till that's over; carried through afterwards, "back" undoes what they had just asked for. Put back, it's one, unless there's been a restart.
+- **Optimize when nothing of the bench's can be noted** (no room, or the note can't be written) doesn't write while an answer's halfway, however long that takes, though the game's file could be. What the panel says then, and of an answer that gave way, is to be designed, with the owner's validation.
+- **A note that's there and can never be read** (no permission) keeps Optimize from writing for good, a restart or not: there's no telling whether an answer's halfway, and the 14 days don't count. It needs a way out.
+- **A note of another version** is refused like a damaged one, and Optimize is written. If a version that can read it comes back, it'd carry through what it says over that. It has to be told from real damage once there's more than one version.
+- **Optimize for another priority** than the test's, with an answer halfway, isn't looked at: the bench only presses the test's.
+- **An Optimize that waits for the game to be closed** (the plugin's queue) has to be looked at like this as it's written, and not only as it's pressed. The bench has no queue.
 - **Putting the test's value there by hand** in the silence, when it was there already, can't be told from saying nothing.
 - **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
 - **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
