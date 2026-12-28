@@ -274,11 +274,11 @@ no processor reading shows it either. Hence:
   can't reach its target. At most one useless step is ever kept, and only for two sessions.
 - While a step is being checked nothing else is proposed and the recommendation isn't settled. Sessions at another
   goal, target or power limit don't count; a game update or a different device cancels the check and clears the
-  mark.
+  mark. In the new version of the game the first step down is checked again, also if one had helped before.
 - After an update, a note seen in the version before isn't shown, from the first look at the game and with nothing played. It's only not shown:
   it stays kept, and if that version is put back with nothing played in between, it's shown again. Only what's known: with no version kept,
   or none to be read now, it's shown. And nothing kept says which version the other notes are of (it can't reach its target; a cause nobody
-  looked at): after the first session in the new one they're shown again, till they're replaced.
+  looked at): if an earlier SweetSpot left one there after a session in the new one, it's shown, till it's replaced. Now that session takes them out.
   With the way back still on offer, its card says what was compared only if all of it is known (the setting, and its FPS before and after);
   else it only says that the settings marked new go back to their previous values.
 
@@ -364,7 +364,7 @@ Not learned there yet, it starts from an estimate, and says so in the game's sta
 3. A higher target, with its watts scaled.
 
 Values only: no votes, no mark of what limits it, no limit that didn't hold, nothing settled nor verified. It stops being an
-estimate when something is learned there. An update of the game starts that place's learning over. Another console's isn't
+estimate when something is learned there. An update of the game starts that place's learning over: also whether lowering the graphics helps there, that's checked again, and what was told of it. What was learned stays, to start from. Another console's isn't
 used. What an earlier SweetSpot learned is never changed, so going back to it finds it as it left it (and it doesn't see
 what was learned since). The ladder (30 · 40 · 45 · 60 · 90 · 120) is still what lower targets are offered from.
 

@@ -1,7 +1,8 @@
-"""The game is updated and put back, build 1 → 2 → 1 (docs/design/b06/BUILDS.md): what's known, what's recommended, what's written and what's learned from, each by itself; and what goes first, reflections or shadows. As it is today, and with
-what's proposed, that's only put in here, in memory: nothing of the plugin changes. Made-up games in a folder of the run's own.  Usage: python3 tests/test_build_back.py"""
+"""The game is updated and put back, build 1 → 2 → 1 (docs/design/b06/BUILDS.md): what's known, what's recommended, what's written and what's learned from, each by itself; and what goes first, reflections or shadows. As it is, and as it
+was, that's only put in here, in memory, for the fault to be seen. Made-up games in a folder of the run's own.  Usage: python3 tests/test_build_back.py"""
 import contextlib
 import inspect
+import itertools
 import json
 import re
 import sys
@@ -25,7 +26,7 @@ def test(f):
     return f
 
 
-# ---------------------------------------------------------------- what's proposed
+# ---------------------------------------------------------------- as it was: the negative controls
 
 def changed(src: str, *pairs) -> str:
     for a, b in pairs:
@@ -34,21 +35,21 @@ def changed(src: str, *pairs) -> str:
     return src
 
 
-def proposed_gains():
-    """gains.py with what was known of another build told, and not gone by"""
-    mod = types.ModuleType("advisor.gains_proposed")
+def was_gains():
+    """gains.py going by what was known of another build, as it did"""
+    mod = types.ModuleType("advisor.gains_was")
     mod.__package__ = "advisor"
-    src = changed(Path(G.__file__).read_text(), ("(*w, old[0], old[1], -i if", "(*w, -i if"))
-    exec(compile(src, "gains_proposed", "exec"), mod.__dict__)
+    src = changed(Path(G.__file__).read_text(), ("(*w, -i if", "(*w, old[0], old[1], -i if"))
+    exec(compile(src, "gains_was", "exec"), mod.__dict__)
     return mod
 
 
 @contextlib.contextmanager
-def proposed_learning():
-    """_learn_from with two more things forgotten in another build: that lowering the graphics was seen to help, and what's told of what was seen there"""
+def was_learning():
+    """_learn_from without two of the things that another build forgets: that lowering the graphics was seen to help, and what's told of what was seen there"""
     real, out = m.Plugin._learn_from, {}
-    src = changed(textwrap.dedent(inspect.getsource(real)), ('for k in ("settled", "settled_as", "check", "cpu_limited",', 'for k in ("settled", "settled_as", "check", "checked", "note", "cpu_limited",'))
-    exec(compile(src, "learn_from_proposed", "exec"), m.__dict__, out)
+    src = changed(textwrap.dedent(inspect.getsource(real)), ('for k in ("settled", "settled_as", "check", "checked", "note", "cpu_limited",', 'for k in ("settled", "settled_as", "check", "cpu_limited",'))
+    exec(compile(src, "learn_from_was", "exec"), m.__dict__, out)
     m.Plugin._learn_from = out["_learn_from"]
     try:
         yield
@@ -164,8 +165,8 @@ def the_players_own_stay():
 
 
 @test
-def that_lowering_helps_is_taken_from_another_build():
-    """DEVIATION. In 1 a step down was checked, and it helped. In 2 the next one isn't: it goes by what was seen in 1, where a game that starts in 2 has its first step checked. That it didn't help is forgotten, as all the rest. PROPOSED: forgotten too, and the first step in
+def that_lowering_helps_is_seen_again_in_another_build():
+    """In 1 a step down was checked, and it helped. In 2 that's forgotten, as that it didn't help and all the rest, and the first step in
     each build is checked"""
     def checks(a, *builds) -> list:
         out = []
@@ -179,36 +180,35 @@ def that_lowering_helps_is_taken_from_another_build():
     build(fresh, 2)
     go(fresh, SHORT, SHORT)
     eq(bool(entries(fresh)[HERE].get("check")), True, "CONTROL: with nothing from before, it's checked")
-    for today in (True, False):
+    for was in (True, False):
         a = game()
-        with contextlib.nullcontext() if today else proposed_learning():
+        with was_learning() if was else contextlib.nullcontext():
             go(a, SHORT, SHORT, "optimize", STEADY, STEADY)
             eq([entries(a)[HERE].get("checked"), said(a)["recommends"][1]], [True, {S: "2"}], "seen to help")
-            eq(checks(a, 2), [(True, False)] if today else [(False, True)], today)
+            eq(checks(a, 2), [(True, False)] if was else [(False, True)], was)
             eq(said(a)["recommends"][1][S], "1", "the step itself is the same: what changes is whether it's looked at after")
-            if not today:
+            if not was:
                 go(a, "optimize", SHORT, SHORT)  # (it doesn't help here)
                 e = entries(a)[HERE]
                 eq([bool(e.get("cpu_limited")), e["gfx"][S]], [True, "2"], "and it's undone: it goes back to what there was")
     a = game()  # (within one build it's the same with both)
-    with proposed_learning():
-        go(a, SHORT, SHORT, "optimize", STEADY, STEADY)
-        eq(checks(a, 1), [(True, False)])
+    go(a, SHORT, SHORT, "optimize", STEADY, STEADY)
+    eq(checks(a, 1), [(True, False)])
 
 
 @test
-def what_the_player_is_told_is_of_another_build():
-    """DEVIATION, and the one the player sees. In 1 lowering the graphics was checked, and it didn't help. A first bad session in 2 takes that away for learning, and the player goes on being told what was seen in 1, with its figures. PROPOSED: that goes as well"""
-    for today in (True, False):
+def what_the_player_is_told_isnt_of_another_build():
+    """In 1 lowering the graphics was checked, and it didn't help. A first bad session in 2 takes that away for learning, and what the player is told, that has the figures of 1, goes as well. As it was, it stayed"""
+    for was in (True, False):
         a = game()
-        with contextlib.nullcontext() if today else proposed_learning():
+        with was_learning() if was else contextlib.nullcontext():
             go(a, SHORT, SHORT, "optimize", SHORT, SHORT)
             told = m._tune_get(a, GOAL)["note"]
             eq([told["kind"], told["via"], bool(entries(a)[HERE].get("cpu_limited"))], ["cause_pending", "check", True], "seen in 1")
             build(a, 2)
             eq(m._tune_get(a, GOAL).get("note"), told, "updated, and not played")
             go(a, "optimize", SHORT)
-            eq([entries(a)[HERE].get("cpu_limited"), m._tune_get(a, GOAL).get("note")], [None, told if today else None], today)
+            eq([entries(a)[HERE].get("cpu_limited"), m._tune_get(a, GOAL).get("note")], [None, told if was else None], was)
 
 
 # ---------------------------------------------------------------- reflections or shadows (gains.py: nobody calls it yet)
@@ -230,9 +230,9 @@ def first(g, notes: dict, b: str, **k) -> tuple:
 
 @test
 def reflections_first_only_where_they_were_seen_to_give():
-    """DEVIATION from the plan's exit (forget the preference in another build till it's confirmed again). In 1 shadows gave nothing and reflections did. In 2, with nothing seen there, today reflections go first for what they gave in 1. PROPOSED: the usual order, as with
+    """The plan's exit: the preference is forgotten in another build till it's confirmed again. In 1 shadows gave nothing and reflections did. In 2, with nothing seen there, the usual order, as with
     nothing known; and first again once they're seen to give in 2"""
-    for g, there in ((G, (TG.R, "gave_before")), (proposed_gains(), (TG.S, "cost"))):
+    for g, there in ((was_gains(), (TG.R, "gave_before")), (G, (TG.S, "cost"))):
         eq([first(g, {}, b) for b in "12"], [(TG.S, "cost")] * 2, "CONTROL: nothing known")
         notes = concluded(g, concluded(g, {}, TG.S, GAME, "1"), TG.R, GAME, "1")
         eq([first(g, notes, "1"), first(g, notes, "2")], [(TG.R, "gave"), there])
@@ -247,10 +247,10 @@ def reflections_first_only_where_they_were_seen_to_give():
 
 @test
 def and_back_to_the_first_build():
-    """Back in 1. With something concluded in 2, what was known of 1 isn't there any more: today reflections go by what they gave in 2, or behind for not giving there; proposed, the usual order. With nothing concluded in 2, the notes are 1's own and nobody knows it was
-    updated: reflections first, with both. THE LIMIT: whether that has to be confirmed again too is to be decided"""
+    """Back in 1. With something concluded in 2, what was known of 1 isn't there any more, and what they gave in 2 doesn't count: the usual order. With nothing concluded in 2, the notes are 1's own and nobody knows it was
+    updated: reflections first (decided: it's the same build)"""
     flat = {TG.S: 0.0, TG.R: 0.0}
-    for g, gave in ((G, (TG.R, "gave_before")), (proposed_gains(), (TG.S, "cost"))):
+    for g, gave in ((was_gains(), (TG.R, "gave_before")), (G, (TG.S, "cost"))):
         notes = concluded(g, concluded(g, {}, TG.S, GAME, "1"), TG.R, GAME, "1")
         eq(first(g, notes, "1"), (TG.R, "gave"), "nothing concluded in 2")
         eq(first(g, concluded(g, notes, TG.R, GAME, "2"), "1"), gave, "they gave in 2")
@@ -261,8 +261,8 @@ def and_back_to_the_first_build():
 
 @test
 def what_gave_nothing_there_isnt_put_behind_either():
-    """The same the other way: in 1 shadows gave nothing. Today, in 2, they go behind what's never been tried; proposed, in their usual place"""
-    for g, there in ((G, TG.R), (proposed_gains(), TG.S)):
+    """The same the other way: in 1 shadows gave nothing. In 2 they're in their usual place, and not behind what's never been tried"""
+    for g, there in ((was_gains(), TG.R), (G, TG.S)):
         notes = concluded(g, {}, TG.S, GAME, "1")
         eq([first(g, notes, "1"), first(g, notes, "2")], [(TG.R, "cost"), (there, "cost")])
 
@@ -270,11 +270,11 @@ def what_gave_nothing_there_isnt_put_behind_either():
 @test
 def nor_with_only_a_part_concluded_there():
     """In 2 something else is concluded, and reflections aren't: what they gave in 1 still doesn't count. It did before ("before" is kept next to what's concluded in 2). And in 2 what's concluded there does"""
-    for g, there in ((G, (TG.R, "gave_before")), (proposed_gains(), (TG.T, "cost"))):
+    for g, there in ((was_gains(), (TG.R, "gave_before")), (G, (TG.T, "cost"))):
         notes = concluded(g, concluded(g, {}, TG.R, GAME, "1"), TG.S, GAME, "2")
         eq(sorted(notes[g.key_of(CTX["2"])]["before"]), [TG.R])
         e = g.propose([ROWS[1], ROWS[2]], TOP, notes, CTX["2"])
-        eq((e["key"], e["hypothesis"]), there if g is G else (TG.R, "gave_before"), "between the two nobody tried there, the usual order")
+        eq((e["key"], e["hypothesis"]), there if g is not G else (TG.R, "gave_before"), "between the two nobody tried there, the usual order")
         rows = [{**r, "category": {"reflections": "textures", "textures": "reflections"}.get(r["category"], r["category"])} for r in ROWS]
         e = g.propose(rows, TOP, notes, CTX["2"])  # (the same with reflections the last of the usual order)
         eq((e["key"], e["hypothesis"]), there)
@@ -286,7 +286,7 @@ def nor_to_raise():
     """The same for more image, that goes the other way round: in 2, with nothing concluded and with something, the usual order"""
     low = {**TOP, TG.S: "1", TG.R: "1", "Reflections2": "1"}
     held = {"state": "better", "why": "fps", "confidence": "strong", "held": [G.HOLDS["met"]] * 2, "fps": {"delta": 5, "rel": 0.1, "way": 1}}
-    for g, moves in ((G, True), (proposed_gains(), False)):
+    for g, moves in ((was_gains(), True), (G, False)):
         up = {r["key"]: g.propose([r], low, {}, CTX["1"], dir="up") for r in ROWS[:2]}
         usual = g.propose(ROWS[:2], low, {}, CTX["2"], dir="up")["key"]
         other = next(k for k in up if k != usual)
@@ -298,9 +298,53 @@ def nor_to_raise():
 
 
 @test
+def nothing_known_before_ever_chooses():
+    """Whatever was concluded in 1 of each setting, whatever part of it in 2, whichever kind each one is, down and up: what comes first in 2 is what comes with nothing of 1. NEGATIVE CONTROL: as it was, some of them come in another order"""
+    kinds, low = [r["category"] for r in ROWS], {TG.S: "2", TG.R: "2", "Reflections2": "2", TG.T: "2"}
+    was, other, all_, told = was_gains(), {"down": 0, "up": 0}, 0, 0
+    def noted(notes, r, dir, state, b, rel=0.1):
+        e = G.propose([r], TOP if dir == "down" else {k: "1" for k in TOP}, {}, CTX[b], dir=dir)
+        if state is None or e is None:
+            return notes
+        return G.conclude(notes, e, {"state": state, "why": "fps", "confidence": "strong", "held": [G.HOLDS["met"]] * 2, "fps": {"delta": 5, "rel": rel, "way": {"better": 1, "worse": -1}.get(state, 0)}}, CTX[b])
+    for dir in ("down", "up"):
+        for order in itertools.permutations(kinds):
+            rows = [{**r, "category": c} for r, c in zip(ROWS, order)]
+            for states in itertools.product((None, "better", "same", "worse", "unclear"), repeat=3):
+                one = {}
+                for n, (r, state) in enumerate(zip(rows, states)):
+                    one = noted(one, r, dir, state, "1", 0.1 + n / 10)
+                for part in (None, *((r, state) for r in rows for state in ("better", "same", "worse"))):
+                    two, alone = (noted(x, *(part[0], dir, part[1]), "2") if part else x for x in (one, {}))
+                    now, usual, old = (g.propose(rows, low, x, CTX["2"], dir=dir) for g, x in ((G, two), (G, alone), (was, two)))
+                    what = lambda e: e and (e["key"], e["to"], e["values"])  # noqa: E731
+                    eq(what(now), what(usual), (dir, order, states, part and (part[0]["key"], part[1])))
+                    other[dir] += what(old) != what(usual)
+                    all_, told = all_ + 1, told + bool(now and now["hypothesis"] == "gave_before")
+    eq([all_, all(other.values()), told > 0], [2 * 6 * 125 * 10, True, True], "and that it gave something before is still told")
+
+
+@test
+def what_was_checked_in_the_first_counts_there():
+    """Updated and put back with nothing played in 2: what was seen in 1 goes on, that it helps or that it doesn't, and what's told. With a session in 2 it's forgotten, and back in 1 it has to be seen again, as all the rest. What was learned stays in all of them, where to start from"""
+    for looks, field in (((STEADY, STEADY), "checked"), ((SHORT, SHORT), "cpu_limited")):
+        for plays in (0, 1):
+            a = game()
+            go(a, SHORT, SHORT, "optimize", *looks)
+            gfx, seen = entries(a)[HERE]["gfx"], []
+            for n, k in ((1, 0), (2, plays), (1, 0), (1, 1)):
+                build(a, n)
+                if k:
+                    go(a, "optimize", SHORT)
+                e = entries(a)[HERE]
+                seen.append([bool(e.get(field)), e["gfx"]])
+            eq(seen, [[True, gfx]] + [[not plays, gfx]] * 3, (field, plays))
+
+
+@test
 def back_in_the_first_its_own_counts_only_there():
     """DECIDED: back in 1 with nothing concluded in 2, what was seen in 1 counts, if all it was played with is the same. On another screen, limit, size, target, priority, charger or console it doesn't"""
-    for g in (G, proposed_gains()):
+    for g in (was_gains(), G):
         notes = concluded(g, concluded(g, {}, TG.S, GAME, "1"), TG.R, GAME, "1")
         g.propose(ROWS, LOW, notes, CTX["2"])  # (asked in 2: nothing's concluded)
         eq(first(g, notes, "1"), (TG.R, "gave"))
@@ -322,7 +366,7 @@ def back_in_the_first_its_own_counts_only_there():
 @test
 def what_the_player_set_isnt_moved_in_any():
     """Reflections, or shadows, set by the player: never what's tried, in 1, in 2 nor back, by either of their keys"""
-    for g in (G, proposed_gains()):
+    for g in (was_gains(), G):
         notes = concluded(g, concluded(g, {}, TG.S, GAME, "1"), TG.R, GAME, "1")
         for x in (notes, concluded(g, notes, TG.R, GAME, "2")):
             for b in "121":
