@@ -11,11 +11,12 @@ SESSION = "session"  # one taught it something, or nothing: said has it
 BACK = "back"        # an offer nobody applied was taken back (_withdraw_spend): what unspent["was"] kept is put back
 OTHER = "other"      # anything else: nobody learned anything
 
-def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict | None, w: dict, event: str, said: dict | None = None, row: dict | None = None, rows=(), places: dict | None = None) -> dict:
+def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict | None, w: dict, event: str, said: dict | None = None, row: dict | None = None, rows=(), places: dict | None = None, aside: dict | None = None) -> dict:
     """→ {"notes": the ones the entry has now, "credited": whether what this session decided is signed as its own (None: it decided nothing), "why": if it isn't, what was missing}.
 
     notes: the ones it had, as this gave them: {"origin", "support", "check": {"origin", "fresh"}, "unspent": {"origin"}}, each only if there's any. before: the entry as it was in the file. was: as main.py
-    worked on it, its own filters gone through, or an estimate. now: as it's left. w: origin.who(). event: SESSION, BACK or OTHER. said, row, rows, places: as support.judged() takes them, of a session."""
+    worked on it, its own filters gone through, or an estimate. now: as it's left. w: origin.who(). event: SESSION, BACK or OTHER. said, row, rows, places: as support.judged() takes them, of a session.
+    aside: {"fixed": [the keys that were the player's], "by_the_game": ["file::key", for each one the game writes by itself]}, both, lists or sets, as main.py had them as it decided. Without it nobody can tell why a raise that isn't the last one went back, and it isn't signed."""
     nothing = event != SESSION or said == {}  # (it taught nothing: nor did it vote)
     notes, before, was, now, w, said, row = (support._dict(x) for x in (notes, before, was, now, w, said, row))
     rows = support._list(rows)
@@ -25,7 +26,7 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
     start = origin.decided({**before, "origin": had["origin"]}, was)
     learned, sid, back, credited, why = [], None, [], None, None
     if event == SESSION and (said.get("kind") in KINDS or support._list(said.get("decided"))):
-        learned = _left(said, start, now, row)
+        learned = _left(said, start, now, row, (aside, places, origin.known(start, w)))
         if learned is None:  # (what's different is nobody's, and what's as it was goes on being whose it was)
             credited, why, learned = False, "said", _added(start, now)
         else:
@@ -118,7 +119,57 @@ def _places(said: dict) -> list:
 KINDS = ("power", "gfx", "settled", "checked", "undo")  # the decisions that learn something
 
 
-def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
+def _names(x, *more) -> bool:
+    """Whether they're settings' keys, and nothing else: one with nothing in it, or only blanks, isn't one."""
+    return isinstance(x, (list, *more)) and all(isinstance(k, str) and k.strip() for k in x)
+
+
+def _went_back(key: str, went: list, start: dict, now: dict, aside, places, knows: dict) -> bool:
+    """Whether it's shown that this is the raise that went back. Some of it has to be free, and to have moved from what was learned: what's all the player's by now doesn't go back. Then the last one, as ever; one before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
+    what went back has to have been in place as it was played, and nothing else be gone from the row. That all of a later one was the player's is only known if it was seen being raised here, with all that went along. What the game writes isn't written back, whichever it is, if it's told.
+    A row with anything in it that isn't a setting's key, before or after, shows nothing, whichever went back; nor do what moved, if it's told twice or not as the entry had it, and a no_raise that isn't the one before and that key; nor does an aside that hasn't its two fields as they should be, or what's noted as going along of another shape. None: it isn't told."""
+    row, along, aside = start.get("raised"), start.get("mirrors"), {"fixed": [], "by_the_game": []} if aside is None else aside
+    along = {} if along is None else along
+    keys, had, held_back = [x["key"] for x in went], support._dict(start.get("gfx")), start.get("no_raise") or []
+    if not _names(row) or key not in row or now.get("raised") != [k for k in row if k != key]:
+        return False
+    if not _names(held_back) or now.get("no_raise") != [*held_back, key][-20:]:  # (as many as main.py keeps)
+        return False
+    if not _names(keys) or len(set(keys)) != len(keys) or not all(x.get("held") is (x["key"] in had) and origin._same(x.get("was"), had.get(x["key"])) for x in went):
+        return False  # (what's said they had is what the entry had)
+    if not isinstance(along, dict) or not _names([*along]) or not all(v is None or _names(v) for v in along.values()):
+        return False
+    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(_names([*x.rpartition("::")[::2]]) for x in aside["by_the_game"]):
+        return False
+    fixed, games = set(aside["fixed"]), set(aside["by_the_game"])
+
+    def written(k):  # (main.py's _step_places. Nothing: it isn't told, or not whole)
+        at_ = support._list(support._dict(places).get(k))
+        return {f"{x[0]}::{x[1]}" for x in at_} if all(_names(x, tuple) and len(x) == 2 for x in at_) else set()
+    moved_ = {key, *(x["key"] for x in went), *(along.get(key) or [])}
+    if moved_ & {x.rpartition("::")[2] for x in games} or games and not all((at_ := written(k)) and not at_ & games for k in moved_):
+        return False  # (by its key in whatever file, and by its second place, that may have another name: if it isn't told where one's written, nobody knows)
+    free = [x for x in went if x["key"] not in fixed]
+    if not any(x["held"] and origin._holds(x.get("was")) and not origin._same(x["to"], x["was"]) for x in free):
+        return False
+    at = len(row) - row[::-1].index(key)
+    if at == len(row):
+        return True
+    seen = support._list(knows.get("raised"))
+    notes = origin._said(start)
+
+    def aside_(n):
+        k = row[n]
+        whole = {k, *(along.get(k) or [])}
+        if any(written(x) & games for x in whole):
+            return True
+        known = fixed >= whole and seen[n:n + 1] == [True] and (k not in along or support._dict(knows.get("mirrors")).get(k) is True)
+        return known and not any(o["sid"] == notes["raised"][n]["sid"] for at_, o in notes.items() if at_[0] == "gfx" and len(at_) == 2 and at_[1] not in whole)  # (a session decides one thing: that one went along)
+    return all(aside_(n) for n in range(at, len(row))) \
+        and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free)
+
+
+def _left(said: dict, start: dict, now: dict, row: dict, shown: tuple = (None, None, {})) -> list | None:
     """What was decided, as origin.decided() takes it, if it's all that such a decision leaves, once each, it's what the entry has, and it says what it was taken from. None: it isn't, or it wasn't written.
     Of the watts, the very ones it says it decided, and a figure that can be."""
     kind, says, went = said.get("kind"), _places(said), [support._dict(x) for x in support._list(said.get("moved"))]
@@ -142,7 +193,7 @@ def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
         if way == "down":
             fine = True
         elif way == "back":
-            leaves, fine, taken = [*leaves, ("no_raise", key)], last("no_raise") == key and last("raised", start) == key, ["raised", key]
+            leaves, fine, taken = [*leaves, ("no_raise", key)], last("no_raise") == key and _went_back(key, went, start, now, *shown), ["raised", key]
         elif way == "up":
             leaves += [("raised", key), ("spent",), *([("mirrors", key)] if keys[1:] else [])]
             fine = last("raised") == key and now.get("spent") == "gfx" and (not keys[1:] or support._dict(now.get("mirrors")).get(key) == keys[1:])
@@ -170,6 +221,8 @@ def _stands(judged: dict, said: dict, start: dict, w: dict) -> tuple:
         return (True, None) if all(gfx.get(k) for k in _keys(start.get("check"))) else (False, "step")
     if said.get("taken"):
         known = knows.get(said["taken"][0])
-        if known is not True if said["taken"][0] == "floor" else not (isinstance(known, list) and known[-1:] == [True]):  # (the last one of its row is the one that's gone back to)
+        if said["taken"][0] == "raised" and isinstance(known, list):
+            known = known[:len(known) - start["raised"][::-1].index(said["taken"][1])]  # (up to the one that went back: it may not be the last)
+        if known is not True if said["taken"][0] == "floor" else not (isinstance(known, list) and known[-1:] == [True]):  # (it's the one that's gone back to)
             return False, "taken"
     return True, None
