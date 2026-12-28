@@ -44,6 +44,8 @@ Not tried on a console, nor with real data.
 
 ## What it needs before it's connected
 
+- The way back of a raise that isn't the last one noted, for that one is the player's by now ([APPLIED](APPLIED.md#a-step-up)). It asks for the last one, so it abstains: what's put back is left with no known origin.
+- The observer (`observed.py`) goes by the last one noted too, and there it'd say another thing than the plugin.
 - A place for the notes: `origin` and `support` in the entry, `check["origin"]`, `check["fresh"]` and `unspent["was"]["origin"]`. That's where [EXITS](EXITS.md) takes them out as they leave, and with the notes of real learning put there none of them does (`tests/test_notes_out.py`). Nobody keeps them yet. They go **in the place of the ones there were**, not on top of them: one that's no longer given is no longer so.
 - `_update_tune` giving it the entry before its filters, after them and **as it was really written**, the event, and `said` whole; the session's own row, already in the history as it's asked; and `places`, where each setting is written: without it no check that ends is ever signed.
 - Not calling it, or saying `{}`, for a session that taught nothing: with nobody saying whether it voted (`None`), a full list of votes stops being known.

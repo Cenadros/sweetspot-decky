@@ -5526,6 +5526,7 @@ def _apply_tune(appid: int, data: dict):
             if e:
                 pr["files"].append(e)
         pairs = _second_places(pr.get("files"))
+        new |= {k for x in new & mine.keys() for k in (gt.get("mirrors") or {}).get(x) or []}  # raised as one, and the one that names them is the player's: what's new is the rest
         held = {c for c, group in pairs.items() if group["key"] in mine}  # the player set the group: its second place isn't moved from under it
         for f in pr.get("files") or []:
             if f["key"] in g and f["key"] not in mine and _gkey(f) not in held:
@@ -10211,10 +10212,14 @@ class Plugin:
                 if to is not None and not _same_value(to, v) and not generates(k, to):
                     return True
             return False
+        rest_up = {}  # some that go together, raised as one, and the first is the player's by now: going back is for the rest, with what it was raised to
         for r in table.get("rows") or []:
             sc = scales.get(r["key"])
             if pr.get("captured_at"):
                 continue
+            if r["key"] in mine and r["key"] in learned and any(k not in mine and k in learned and k in written and _same_value(written[k], learned[k]) for k in r.get("also") or []):
+                rest_up[r["key"]] = {"key": r["key"], "category": r["category"], "also": r["also"], "moves": (), "lowest": False, "highest": False, "rest": True,
+                                     "optimal": learned[r["key"]], "label": r.get("label"), "optimal_text": optimal.text(sc, learned[r["key"]])}
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
                 apart |= could(r)
                 continue  # Optimize couldn't write it
@@ -10231,6 +10236,11 @@ class Plugin:
                 continue
             moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)), generates)
             apart |= left
+            goes_to = [_tune_entry(spec, k, None) for k in [r["key"], *(r.get("also") or [])] if k not in written]  # (this priority doesn't write it yet)
+            if by_the_game & {*_step_places([r["key"], *(r.get("also") or [])], files), *(_gkey(e) for e in goes_to if e)}:
+                # Optimize doesn't write it: it'd be noted as raised, and it never would be. Nor does one of some that go together move without it, up or down
+                apart |= bool(r.get("also")) and -1 in moves and could(r)
+                moves = () if r.get("also") else tuple(n for n in moves if n != 1)
             if r["key"] in mine:
                 continue
             rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [], "moves": moves,
@@ -10306,7 +10316,12 @@ class Plugin:
                 _tell(said, unsettled=True)
                 gt.pop("settled", None)  # it no longer holds, or it was settled for another way of playing
                 gt.pop("settled_as", None)
-            ctx["last_raised"] = (gt.get("raised") or [None])[-1]
+            # The last raise that can be taken back: one that's the player's by now doesn't stand for the ones before it, nor, while there's another, one that Optimize doesn't write
+            can_undo = {x["key"]: x for x in [*rest_up.values(), *rows]}
+            raised = [k for k in gt.get("raised") or [] if k in can_undo]
+            back = ([k for k in raised if not by_the_game & _step_places([k, *can_undo[k]["also"]], files)] or raised or [None])[-1]
+            ctx["last_raised"] = back
+            ctx["rows"] = [*rows, rest_up[back]] if back in rest_up else rows
             ctx["last_lowered"] = (gt.get("lowered") or [None])[-1]
             ctx["undo_first"], ctx["floor"] = gt.get("spent"), gt.get("floor")
             for r in rows:
@@ -10353,7 +10368,7 @@ class Plugin:
                 gt.pop("note", None)
                 return {**d, "from": rec.get("limit")}
             if d["kind"] == "gfx":
-                r = next(x for x in rows if x["key"] == d["key"])
+                r = next(x for x in ctx["rows"] if x["key"] == d["key"])
                 v = optimal.shift(scales.get(r["key"]), r["optimal"], d["steps"])
                 if v is None or _same_value(v, r["optimal"]):
                     _tell(said, kind=None)  # (its votes are gone all the same)
@@ -10364,7 +10379,7 @@ class Plugin:
                     g[k] = v
                 if said is not None:
                     up = [["raised", r["key"]], *([["mirrors", r["key"]]] if r["also"] else []), ["spent"]] if d["steps"] > 0 else [["no_raise", r["key"]]] if d.get("undo_raise") else []
-                    _tell(said, decided=[*(["gfx", k] for k in [r["key"]] + r["also"]), *up], moved=_moved([r["key"]] + r["also"], was, g, {**written, r["key"]: r["optimal"]}),
+                    _tell(said, decided=[*(["gfx", k] for k in [r["key"]] + r["also"]), *up], moved=_moved([r["key"]] + r["also"], was, g, written if r.get("rest") else {**written, r["key"]: r["optimal"]}),
                           taken=["raised", r["key"]] if d.get("undo_raise") else None)
                 gt["new"], gt["dir"] = [r["key"]], "up" if d["steps"] > 0 else "back" if d.get("undo_raise") else "down"
                 if d.get("undo_raise"):
