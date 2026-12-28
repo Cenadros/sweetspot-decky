@@ -166,6 +166,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   and watts go on as usual.
 - When a game is updated, the panel no longer shows, as if it were today's, the notice that lowering the graphics didn't help in the version
   before, nor, until you play the new one, the one that it can't reach its target.
+- When Optimize applies the graphics with the game closed, an earlier Optimize no longer stays waiting: it could be
+  applied later, over whatever you had changed since.
 
 ### Novedades
 
@@ -330,6 +332,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   siguen como siempre.
 - Cuando un juego se actualiza, el panel ya no muestra como actual el aviso de que bajar los gráficos no ayudó en la versión anterior ni,
   hasta que juegues a la nueva, el de que no llega a su objetivo.
+- Cuando Optimizar aplica los gráficos con el juego cerrado, ya no queda en espera un Optimizar anterior: antes podía
+  aplicarse más tarde, encima de lo que hubieras cambiado después.
 
 ## [0.1.6] - 2026-12-20
 

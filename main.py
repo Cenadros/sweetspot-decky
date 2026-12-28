@@ -4312,6 +4312,7 @@ def _failed(f: "filesafe.Failed") -> dict:
 
 _IN_OPERATION = contextvars.ContextVar("sweetspot_operation", default=False)  # inside a game's file operation
 _QUEUED = contextvars.ContextVar("sweetspot_queued", default=None)  # the goal a queued operation writes
+_REPLACES = contextvars.ContextVar("sweetspot_replaces", default=None)  # the request (_queue_id) that was waiting as an operation was asked for: an Optimize written now takes its place
 _MEANT_FOR = contextvars.ContextVar("sweetspot_meant_for", default=None)  # _standing when a queued operation was started, or of the view an order was given on
 _ORDERED = contextvars.ContextVar("sweetspot_ordered", default=None)  # the game an order of the panel's is about, inside it (Plugin.order)
 
@@ -4392,7 +4393,9 @@ def _never_raises(fn):
     @functools.wraps(fn)
     async def wrapper(self, appid, *a, **k):
         locks = self.__dict__.setdefault("_file_locks", {})
+        replaces = _REPLACES.set(None)
         try:
+            _REPLACES.set(_queue_id(_get_last(int(appid))))  # (before its turn, that may take a while: one queued meanwhile is newer than this)
             async with locks.setdefault(int(appid), asyncio.Lock()):
                 try:
                     self._settle_install(appid)
@@ -4411,6 +4414,8 @@ def _never_raises(fn):
         except Exception as e:  # noqa: BLE001
             decky.logger.exception(f"{fn.__name__} {appid}: {e}")
             return {"ok": False, "code": "unexpected", "error": tr("err.write.unexpected")}
+        finally:
+            _REPLACES.reset(replaces)
     return wrapper
 
 
@@ -8662,10 +8667,11 @@ class Plugin:
             last = _to_change(_last_file(appid))  # (not to be read isn't empty: it'd be written over)
             prefs = dict(last.get("situ") or {})
             prefs[situ] = preset  # what you pick in each situation is your preference for it
-            if _QUEUED.get() and _queue_id(last) == _QUEUED.get():
+            if (mine := _QUEUED.get() or _REPLACES.get()) and _queue_id(last) == mine:
                 # no longer queued in the same step as it's written: cut short right after, it isn't written twice (the
-                # second copy would hold what the first one wrote)
-                last = {**last, **NO_QUEUE}
+                # second copy would hold what the first one wrote). Asked for with one still waiting, it takes its place: that
+                # one would be written later, over whatever has changed since. One queued after this was asked for stays
+                last = {**last, **NO_QUEUE, "gfx_waits": None}
             return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
                                            "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
                                                         "label": c.get("setting") or c.get("label") or c["key"]}
@@ -8683,6 +8689,8 @@ class Plugin:
             decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Applied preset {preset} to {appid} ({len(changes)} settings in {len(new_contents)} files)")
         await asyncio.to_thread(_op_noted, appid, "graphics")  # applied: no longer left to do
+        if (now := _get_last(appid)) is not None and not now.get("gfx_pending"):  # (not to be read: one may be waiting)
+            self.__dict__.get("_queue_stuck", set()).discard(int(appid))  # (nor does the next one queued start as one that waits)
         return {"ok": True, "backup": stamp, "files": len(new_contents)}
 
     def _forget_optimize(self, appid: int) -> dict:
