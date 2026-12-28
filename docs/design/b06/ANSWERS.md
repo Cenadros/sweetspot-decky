@@ -25,7 +25,7 @@ The shadows were tried, it's known for sure that they give nothing, and the play
 | What moved | the setting, and all that go with it, Unreal's second place too: neither one of them alone nor with another |
 | How | down or up, from which value to which |
 
-1. **Only what's known for sure**, to give nothing or to do harm: down, "same" or "worse"; up, "worse", or that it held its target less than before, whatever else it gave (`target_lost`). A hint, a test that was left, or one that another build ended tells nothing. Nor does any other "unclear".
+1. **Only what's known for sure**, to give nothing or to do harm: down, "same" or "worse"; up, "worse"; and either way, that it held its target less than before, whatever else it gave (`target_lost`). A hint, a test that was left, or one that another build ended tells nothing. Nor does any other "unclear".
 2. **It goes in with what `learn.decide` is given**, that isn't changed. Which steps each setting may take is there already (`moves`): that one is taken out, and it goes on to the next setting, or to fewer watts with room to spare. That alone isn't enough: the order of the settings changes too (3), and it's told that something's left nobody can answer for (`apart`, 4).
 3. **The same step, from other graphics**, isn't ruled out, for nobody asked there. It goes behind the rest: it's recommended when there's nothing else.
 4. **Falling short, with nothing else to lower but what was answered**, it's said once that the cause isn't known. Neither more watts nor "it can't" come out of it. If something of the rest could still go down and it can't be told, or the power isn't known, nothing's said, as today.
@@ -63,6 +63,7 @@ One setting answered, and the rest at their lowest, is enough for 4. As it is, t
 The first is the one that agrees with what was asked for the groups: neither more power nor "it can't" from leaving something out.
 
 ## Missing
+- **Unreal's second place** isn't in the rows learning goes by: it has to be looked up in the profile's files (`_graphics_parts`' `mirrors`, both ways), or the answer never matches and the step comes back. Tried going down, and going back.
 
 - **Where it's kept.** Here it's only in the bench's memory. It'd have to be written along with taking back what was waiting, in one go. If only the second were written, the step comes back, as today; if only the first, it'd wait with its answer known.
 - **Another limit isn't put behind**, as other graphics are. Learning itself changes the watts, and with each change the useless steps are asked again in their usual order.
