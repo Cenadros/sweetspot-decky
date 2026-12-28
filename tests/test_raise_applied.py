@@ -15,7 +15,7 @@ from test_session_ids import R, T  # noqa: E402
 TESTS, LOW = [], ((S, "0"), (R, "0"))  # both can go up to 1, where the Image column has them
 # As it was: the last one noted as raised, whoever has it by now; nothing for the rest of a group; and what the game writes raised like any other
 WAS = (('raised = [k for k in gt.get("raised") or [] if k in can_undo]', 'raised = gt.get("raised") or []'), ("if not by_the_game & _step_places([k, *can_undo", "if True or not by_the_game & _step_places([k, *can_undo"),
-       ('if r["key"] in mine and r["key"] in learned and any(', "if False and any("), ('if by_the_game & {*_step_places([r["key"], *(r.get("also") or [])], files), *(_gkey(e) for e in goes_to if e)}:', "if False:"))
+       ('if r["key"] in mine and r["key"] in learned and any(', "if False and any("), ("games = bool(by_the_game & ", "games = bool(set() & "))
 
 
 def was():
@@ -193,7 +193,7 @@ def one_of_a_group_that_another_priority_writes():
 
 @test
 def the_game_writes_the_last_one():
-    """Raised and written, and then the game takes S over: what Optimize can put back goes first. AS IT WAS, S, that it doesn't write any more. The watts come no sooner than they came"""
+    """Raised and written, and then the game takes S over: what Optimize can put back goes first. AS IT WAS, S, that it doesn't write any more. Then S still could go down, and no watts are asked for in its place"""
     for old in (True, False):
         a, out = raised_twice(), []
         go(a, "optimize")
@@ -202,7 +202,7 @@ def the_game_writes_the_last_one():
             for _ in range(3):
                 go(a, SHORT, SHORT, "optimize")
                 out.append([wrote(a), says(a)["raised"], says(a)["watts"]])
-        eq(out, [[("1", "1"), [R], None], [("1", "0"), [], None], [("1", "0"), [], 17]] if old else [[("1", "0"), [S], None], [("1", "0"), [], None], [("1", "0"), [], 17]], old)
+        eq(out, [[("1", "1"), [R], None], [("1", "0"), [], None], [("1", "0"), [], 17]] if old else [[("1", "0"), [S], None], [("1", "0"), [], None], [("1", "0"), [], None]], old)
 
 
 @test

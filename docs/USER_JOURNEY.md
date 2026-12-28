@@ -263,7 +263,9 @@ no processor reading shows it either. Hence:
   measured to confirm it.
 - **It's judged only if nothing else that Optimize writes changed** since the sessions that asked for it. If one of its settings is the player's by now, or
   another one was changed, the check is let go, and the step is said neither to help nor not to.
-  What's changed in the game's own menu in a setting Optimize doesn't write isn't noticed, nor one by itself that the game writes.
+  What's changed in the game's own menu in a setting Optimize doesn't write isn't noticed.
+- **What the game writes by itself takes no step**, for Optimize doesn't write it, and a check of it is let go. Leaving it out is no reason to ask for more
+  power, nor to say that the target can't be reached, unless the game's file is known to have it at its lowest.
 - **Settings that go together** (one name in the menu for several, or a group Unreal keeps twice) take a step only if all of them have the same
   value now and it moves them all alike: that's also what they go back to. If not, or if one is the player's or set by the game itself, they're
   left as they are, neither lowered nor raised. While some of what's left out could still go down, a busy GPU isn't answered with more power, nor
