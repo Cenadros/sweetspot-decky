@@ -113,6 +113,12 @@ def without(o, parts: set):
     return {k: without(v, parts) for k, v in o.items()} if isinstance(o, dict) else [without(x, parts) for x in o] if isinstance(o, list) else o
 
 
+def raise_known(knows: dict, was: dict, key) -> bool:
+    """Whether the raise of that setting is known to be of here, the last time it was: it may not be the last one of the row."""
+    at = [n for n, k in enumerate(was.get("raised") or []) if k == key]
+    return bool(at) and bool((knows.get("raised") or [])[at[-1]:][:1] == [True])
+
+
 class Origins:
     """Follows every change of tune.json, with what's noted going out as JSON and back each time."""
 
@@ -270,7 +276,7 @@ class Origins:
         knows, check = origin.known(was, w), word["check"] or {}
         if check.get("event") in ("passed", "failed"):
             return all((knows.get("gfx") or {}).get(k) for k in (check["key"], *check["also"])) and all(looks[len(looks) - n] for n in check["used"] if n)
-        if word["taken"] and not (knows.get("floor") if word["taken"][0] == "floor" else (knows.get(word["taken"][0]) or [False])[-1]):
+        if word["taken"] and not (knows.get("floor") if word["taken"][0] == "floor" else raise_known(knows, was, word["taken"][1]) if word["taken"][0] == "raised" else (knows.get(word["taken"][0]) or [False])[-1]):
             return False
         return all(votes[len(votes) - v["ago"]] for v in word["votes"] if v["ago"])
 
@@ -283,7 +289,7 @@ class Origins:
         if was.get("check") and not now.get("check") and fields & {"checked", "cpu_limited"}:
             keys = [was["check"]["key"], *(was["check"].get("also") or [])]
             return all((knows.get("gfx") or {}).get(k) for k in keys) and all(looks)
-        if "floor" in fields and not (knows.get("lowered") or [False])[-1] or "no_raise" in fields and not (knows.get("raised") or [False])[-1]:
+        if "floor" in fields and not (knows.get("lowered") or [False])[-1] or "no_raise" in fields and not raise_known(knows, was, (now.get("no_raise") or [None])[-1]):
             return False
         if "lowered" in fields and origin._holds(was.get("floor")) and origin._same(now.get("watts"), was["floor"]) and not knows["floor"]:
             return False

@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import origin_bench as OB  # noqa: E402
 import test_origin_real as T  # noqa: E402
+import test_raise_applied as X2  # noqa: E402
 import test_session_ids as B  # noqa: E402
 import test_support_real as X  # noqa: E402
 import watch_bench as W  # noqa: E402
@@ -23,6 +24,12 @@ TESTS = []
 def test(f):
     TESTS.append(f)
     return f
+
+
+def aside(a) -> dict:
+    """What was the player's and what the game writes by itself, as main.py has them as it decides"""
+    sets = set((m._get_last(a) or {}).get("game_sets") or [])
+    return {"fixed": sorted(m._load_overrides(a).get(GOAL) or {}), "by_the_game": sorted({x.rpartition("::")[2] for x in sets})}
 
 
 class Through(X.Watched):
@@ -40,7 +47,7 @@ class Through(X.Watched):
         plain = {k: v for k, v in saved(rec).items() if isinstance(v, (str, int, float))}
         row = next((r for r in reversed(rows) if all(r.get(k) == v for k, v in plain.items())), None) if step else None
         event = transition.SESSION if step else transition.BACK if how == "again" and said else transition.OTHER
-        given = saved([self.mine.get(name), before, was, now, w, event, word if step else None, row, rows, X.where(a)])
+        given = saved([self.mine.get(name), before, was, now, w, event, word if step else None, row, rows, X.where(a), aside(a)])
         kept = saved(given)
         r = transition.moved(*given)
         assert given == kept, "nothing it's given is touched"
@@ -133,6 +140,84 @@ def from_nothing():
             e = entries(a)[HERE]
             eq([said(o), known(o, a), {by(o, a, "gfx", k) for k in e["gfx"]}], [[("gfx", True, None)], {"gfx": dict.fromkeys(e["gfx"], True)}, {2}], name)
             eq([set(notes(o, a)), set(notes(o, a)["check"]), set(notes(o, a)["check"]["fresh"])], [{"origin", "support", "check"}, {"fresh"}, set(e["gfx"])], f"{name}: it goes back to nothing the entry had")
+
+
+def raises(theirs=(), games=(), group=False, kind=SHORT):
+    """Two raised apart, or as one, and what's the player's or the game's by the time it falls short: → (what moved() was given as it decided, the way back's keys)"""
+    a = X2.two_and_one(X2.LOW) if group else game(X2.LOW)
+    with Through() as o:
+        go(a, "optimize", SPARE, SPARE, *(() if group else ("optimize", SPARE, SPARE)))
+        for k, v in theirs:
+            X2.own(a, k, v)
+        go(a, "optimize")
+        X2.by_the_game(a, *games)
+        go(a, kind, kind)
+    eq(o.told[-1]["kind"], "gfx")
+    return a, o
+
+
+def one_by_one(given, x, how):
+    """Not signed: nothing it decided is, and what was known goes on being"""
+    r, sid = transition.moved(*x), given[7]["id"]["sid"]
+    eq([r["credited"], r["why"], sid in json.dumps(r["notes"].get("origin") or {})], [False, "said", False], how)
+    assert {k for k, v in flat(origin.known({**x[3], "origin": r["notes"].get("origin")}, x[4])) if v} <= {k for k, v in flat(origin.known({**x[2], "origin": support._dict(x[0]).get("origin")}, x[4])) if v}, how
+
+
+@test
+def a_raise_thats_not_the_last():
+    """R is raised, then S, and by the time it falls short S is the player's, or the game writes it: R goes back, and it's signed, for it's shown that S couldn't. NEGATIVE CONTROLS: without being told, told otherwise, or with anything in what's said that doesn't go with it, nobody's"""
+    for name, k in (("theirs, the same", {"theirs": [(S, "1")]}), ("theirs, another", {"theirs": [(S, "2")]}), ("the game's", {"games": [S]})):
+        a, o = raises(**k)
+        eq([said(o)[-1], entries(a)[HERE]["raised"], entries(a)[HERE]["no_raise"], entries(a)[HERE]["gfx"]], [("gfx", True, None), [S], [R], {R: "0", S: "1"}], name)
+        n = len(T.sids(a))
+        eq([by(o, a, "gfx", R), by(o, a, "no_raise"), by(o, a, "gfx", S), by(o, a, "raised")], [n, [n], 4, [4]], f"{name}: and what was of the other is still of the one that raised it")
+        given = o.calls[-1]
+        eq([given[2]["raised"], given[6]["taken"]], [[R, S], ["raised", R]])
+        for told in (None, {}, "x", {"fixed": []}, {"fixed": [R]}, {"fixed": "S"}, {"by_the_game": [R]}, {"fixed": [S], "by_the_game": [R]}, {"fixed": [None, 3, {}]}):
+            one_by_one(given, [*saved(given[:10]), told], f"{name}: told {told!r}")
+        one_by_one(given, saved(given[:10]), f"{name}: not told")
+        for change in (lambda x: x[6]["moved"][0].update(played="0"), lambda x: x[6]["moved"][0].update(held=False), lambda x: x[6]["moved"][0].pop("played"), lambda x: x[3].update(raised=[]), lambda x: x[3].update(raised=[R, S]),
+                       lambda x: [x[n]["raised"].append(T.T) for n in (1, 2, 3)], lambda x: [x[n]["raised"].append(99) for n in (1, 2, 3)], lambda x: [x[n].update(mirrors={S: [T.T]}) for n in (1, 2, 3)] if name != "the game's" else x[6].update(taken=None)):
+            x = saved(given)
+            change(x)
+            one_by_one(given, x, name)
+
+
+@test
+def it_goes_by_its_own_place_in_the_row():
+    """Whether it's known who raised it is asked of the one that goes back, and not of the last: either may be nobody's"""
+    given = raises(theirs=[(S, "1")])[1].calls[-1]
+    for lost, credited in ((0, False), (1, True)):
+        x = saved(given)
+        x[0]["origin"]["raised"][lost] = None
+        r = transition.moved(*x)
+        eq([r["credited"], r["why"]], [credited, None if credited else "taken"], lost)
+        eq(r["notes"]["origin"].get("raised"), [x[0]["origin"]["raised"][1]] if lost == 0 else None)
+
+
+@test
+def the_rest_of_a_group_going_back():
+    """Raised as one and one of them the player's: it's the last raise, and it goes back. As one raised after another, it's only out of the way if all of it is theirs"""
+    for theirs in (S, R):
+        a, o = raises(theirs=[(theirs, "1")], group=True)
+        eq([said(o)[-1], entries(a)[HERE]["gfx"]], [("gfx", True, None), {S: "0", R: "0"}], theirs)
+    x = saved(raises(theirs=[(S, "1")])[1].calls[-1])
+    for n in (1, 2, 3):
+        x[n]["mirrors"] = {S: [T.T]}
+    for fixed, credited in (([S], False), ([S, T.T], True)):
+        eq(transition.moved(*x[:10], {"fixed": fixed})["credited"], credited, fixed)
+
+
+@test
+def what_the_game_writes_doesnt_go_back():
+    """The only one raised, and the game took it over: main.py says it goes back, and Optimize doesn't write it. Told, it isn't signed; not told, nobody could know, as before"""
+    a = game(((S, "1"), (R, "0")))
+    with Through() as o:
+        go(a, "optimize", SPARE, SPARE, "optimize")
+        X2.by_the_game(a, R)
+        go(a, SHORT, SHORT)
+    eq([entries(a)[HERE]["no_raise"], said(o)[-1]], [[R], ("gfx", False, "said")])
+    eq(transition.moved(*saved(o.calls[-1])[:10])["credited"], True)
 
 
 @test

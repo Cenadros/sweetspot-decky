@@ -5,7 +5,7 @@
 [ORIGIN](ORIGIN.md) says how a value is signed, [SUPPORT](SUPPORT.md) whether what a decision went by proves anything, and [DECISION](DECISION.md) what was decided. How they go together, each time an entry changes, was only written
 in the tests' bench. `moved()` is that, in one place, so that whoever connects it later has one thing to call.
 
-`moved(notes, before, was, now, who, event, said, row, rows, places)` → `{"notes", "credited", "why"}`
+`moved(notes, before, was, now, who, event, said, row, rows, places, aside)` → `{"notes", "credited", "why"}`
 
 | | |
 |---|---|
@@ -22,6 +22,9 @@ in the tests' bench. `moved()` is that, in one place, so that whoever connects i
   **the very figure the decision says** (`watts`), and one that can be; missing, different or impossible, on either side, and nothing's signed. Going back, it's also the last one of
   `lowered`; down, under the limit it was played at and not under the floor there was; up, over that limit. Within that it's `main.py`'s word: with another good figure put in both sides nobody could tell, for how big a step is and how far a console goes aren't given.
 - **What's put back has the notes it was kept with**, known or not: of a step, in `check`; of an offer, in `unspent`. With those lost, or an older entry that had none, it isn't known, though a session of here put it back.
+- **A raise that goes back and isn't the last one** ([APPLIED](APPLIED.md#a-step-up)) is signed only if it's shown why it was that one: all that was raised after it couldn't go back, for all of it was the player's or the game writes some of it, by `aside`; it
+  was in place as it was played; nothing else is gone from the row; and it's known who raised it, by its own place in the row and not the last's. Without `aside`, or with anything after it that isn't told to be out of the way, it abstains (`said`): what goes back is learned all the same, and it's nobody's.
+  There may be other reasons why the plugin passed over one (it can't write it, it's at a value nobody knows): nothing tells them, so with those it abstains too. What the game writes isn't written back: told so, it isn't signed, though it's the last.
 - **`fresh`**: the settings of a step that the entry said nothing of before it. As the step is undone it's that session that gives them a value, and it's signed as its own. It's noted as the check starts, sealed with that very check, the setting, the game,
   the way of playing and the console, and by one of the two sessions its step came from: another check's, or another installation's, says nothing.
 - **A session that turns out to be a part of another** loses what it had signed once the history says so. One that's no longer in the history can't be asked: what was signed with it there stays, and nothing new is decided with it.
@@ -44,7 +47,7 @@ Not tried on a console, nor with real data.
 
 ## What it needs before it's connected
 
-- The way back of a raise that isn't the last one noted, for that one is the player's by now ([APPLIED](APPLIED.md#a-step-up)). It asks for the last one, so it abstains: what's put back is left with no known origin.
+- `aside`, `{"fixed", "by_the_game"}`: the keys that were the player's and the ones the game writes by itself, as `_learn_from` had them as it decided (`mine`, `by_the_game`). Neither the entry nor `said` has them, and read later they may be others.
 - A place for the notes: `origin` and `support` in the entry, `check["origin"]`, `check["fresh"]` and `unspent["was"]["origin"]`. That's where [EXITS](EXITS.md) takes them out as they leave, and with the notes of real learning put there none of them does (`tests/test_notes_out.py`). Nobody keeps them yet. They go **in the place of the ones there were**, not on top of them: one that's no longer given is no longer so.
 - `_update_tune` giving it the entry before its filters, after them and **as it was really written**, the event, and `said` whole; the session's own row, already in the history as it's asked; and `places`, where each setting is written: without it no check that ends is ever signed.
 - Not calling it, or saying `{}`, for a session that taught nothing: with nobody saying whether it voted (`None`), a full list of votes stops being known.

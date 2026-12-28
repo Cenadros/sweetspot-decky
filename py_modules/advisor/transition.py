@@ -11,11 +11,12 @@ SESSION = "session"  # one taught it something, or nothing: said has it
 BACK = "back"        # an offer nobody applied was taken back (_withdraw_spend): what unspent["was"] kept is put back
 OTHER = "other"      # anything else: nobody learned anything
 
-def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict | None, w: dict, event: str, said: dict | None = None, row: dict | None = None, rows=(), places: dict | None = None) -> dict:
+def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict | None, w: dict, event: str, said: dict | None = None, row: dict | None = None, rows=(), places: dict | None = None, aside: dict | None = None) -> dict:
     """→ {"notes": the ones the entry has now, "credited": whether what this session decided is signed as its own (None: it decided nothing), "why": if it isn't, what was missing}.
 
     notes: the ones it had, as this gave them: {"origin", "support", "check": {"origin", "fresh"}, "unspent": {"origin"}}, each only if there's any. before: the entry as it was in the file. was: as main.py
-    worked on it, its own filters gone through, or an estimate. now: as it's left. w: origin.who(). event: SESSION, BACK or OTHER. said, row, rows, places: as support.judged() takes them, of a session."""
+    worked on it, its own filters gone through, or an estimate. now: as it's left. w: origin.who(). event: SESSION, BACK or OTHER. said, row, rows, places: as support.judged() takes them, of a session.
+    aside: {"fixed": [the keys that were the player's], "by_the_game": [the ones the game writes by itself]}, both as main.py had them as it decided. Without it nobody can tell why a raise that isn't the last one went back, and it isn't signed."""
     nothing = event != SESSION or said == {}  # (it taught nothing: nor did it vote)
     notes, before, was, now, w, said, row = (support._dict(x) for x in (notes, before, was, now, w, said, row))
     rows = support._list(rows)
@@ -25,7 +26,7 @@ def moved(notes: dict | None, before: dict | None, was: dict | None, now: dict |
     start = origin.decided({**before, "origin": had["origin"]}, was)
     learned, sid, back, credited, why = [], None, [], None, None
     if event == SESSION and (said.get("kind") in KINDS or support._list(said.get("decided"))):
-        learned = _left(said, start, now, row)
+        learned = _left(said, start, now, row, aside)
         if learned is None:  # (what's different is nobody's, and what's as it was goes on being whose it was)
             credited, why, learned = False, "said", _added(start, now)
         else:
@@ -118,7 +119,25 @@ def _places(said: dict) -> list:
 KINDS = ("power", "gfx", "settled", "checked", "undo")  # the decisions that learn something
 
 
-def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
+def _went_back(key: str, went: list, start: dict, now: dict, aside) -> bool:
+    """Whether it's shown that this is the raise that went back. The last one, as ever. One before it, only if every one raised after couldn't: all of it was the player's, or the game writes some of it. And then
+    what went back has to have been in place as it was played, and nothing else be gone from the row. What the game writes isn't written back, whichever it is, if it's told."""
+    row, aside = support._list(start.get("raised")), support._dict(aside)
+    if key not in row or not all(isinstance(k, str) for k in row):
+        return row[-1:] == [key]
+    fixed, games = ({k for k in support._list(aside.get(f)) if isinstance(k, str)} for f in ("fixed", "by_the_game"))
+    if games & {key, *(x["key"] for x in went)}:
+        return False
+    later = row[len(row) - row[::-1].index(key):]
+    if not later:
+        return True
+    along = support._dict(start.get("mirrors"))
+    free = [x for x in went if x["key"] not in fixed]
+    return all(fixed >= (whole := {k, *(x for x in support._list(along.get(k)) if isinstance(x, str))}) or bool(games & whole) for k in later) \
+        and bool(free) and all("played" in x and x.get("held") is True and origin._same(x.get("was"), x["played"]) for x in free) and origin._same(now.get("raised"), [k for k in row if k != key])
+
+
+def _left(said: dict, start: dict, now: dict, row: dict, aside=None) -> list | None:
     """What was decided, as origin.decided() takes it, if it's all that such a decision leaves, once each, it's what the entry has, and it says what it was taken from. None: it isn't, or it wasn't written.
     Of the watts, the very ones it says it decided, and a figure that can be."""
     kind, says, went = said.get("kind"), _places(said), [support._dict(x) for x in support._list(said.get("moved"))]
@@ -142,7 +161,7 @@ def _left(said: dict, start: dict, now: dict, row: dict) -> list | None:
         if way == "down":
             fine = True
         elif way == "back":
-            leaves, fine, taken = [*leaves, ("no_raise", key)], last("no_raise") == key and last("raised", start) == key, ["raised", key]
+            leaves, fine, taken = [*leaves, ("no_raise", key)], last("no_raise") == key and _went_back(key, went, start, now, aside), ["raised", key]
         elif way == "up":
             leaves += [("raised", key), ("spent",), *([("mirrors", key)] if keys[1:] else [])]
             fine = last("raised") == key and now.get("spent") == "gfx" and (not keys[1:] or support._dict(now.get("mirrors")).get(key) == keys[1:])
@@ -170,6 +189,8 @@ def _stands(judged: dict, said: dict, start: dict, w: dict) -> tuple:
         return (True, None) if all(gfx.get(k) for k in _keys(start.get("check"))) else (False, "step")
     if said.get("taken"):
         known = knows.get(said["taken"][0])
-        if known is not True if said["taken"][0] == "floor" else not (isinstance(known, list) and known[-1:] == [True]):  # (the last one of its row is the one that's gone back to)
+        if said["taken"][0] == "raised" and isinstance(known, list):
+            known = known[:len(known) - start["raised"][::-1].index(said["taken"][1])]  # (up to the one that went back: it may not be the last)
+        if known is not True if said["taken"][0] == "floor" else not (isinstance(known, list) and known[-1:] == [True]):  # (it's the one that's gone back to)
             return False, "taken"
     return True, None
