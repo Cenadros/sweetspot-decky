@@ -154,6 +154,77 @@ def one_that_another_priority_writes():
                 observed.game = real
 
 
+def offer(w):
+    x = w.said[-1]["said"]
+    return x["offer"] and x["offer"]["moves"], x["no_offer"]
+
+
+@test
+def what_the_game_writes_isnt_tried():
+    """With the files' own prints: another one is, and with none left it's said why. With all of it the game's, how it was played isn't known to be the priority's, and the session votes for nothing. NEGATIVE CONTROL: nobody's, or nobody saying it, S is tried"""
+    for theirs, own_, said in (((), (), ({S: "2"}, None)), ((S,), (), ({R: "2"}, None)), ((S,), (R,), (None, "the_games")), ((S, R), (), (None, None)), ((), (S,), ({R: "2"}, None))):
+        with Watch() as w:
+            a = game(((S, "3"), (R, "3")))
+            for k in own_:
+                own(a, k, "3")
+            if theirs:
+                by_the_game(a, *theirs)
+            go(a, SHORT, SHORT)
+            eq([offer(w), {h for h, *_ in told(w)} - {"same"}], [said, set()], (theirs, own_))
+    for theirs in (S, R):
+        with Watch() as w:
+            a = two_and_one(((S, "3"), (R, "3"), (T, "3")))
+            by_the_game(a, theirs)
+            go(a, SHORT, SHORT)
+            eq([offer(w), {h for h, *_ in told(w)}], [({T: "2"}, None), {"same"}], theirs)
+
+
+@test
+def with_no_prints_nothing_is_tried():
+    """Nobody can say how the file would be left: neither what's Optimize's, nor what the game writes for want of it"""
+    real = observed.game
+    for lost, how in (({"prints": {}}, "print_unknown"), ({"prints": None}, "print_unknown")):
+        for theirs, own_, said in (((S,), (), how), ((S,), (R,), "the_games")):
+            observed.game = lambda *x, **k: {**real(*x, **k), **lost}  # noqa: B023
+            try:
+                with Watch() as w:
+                    a = game(((S, "3"), (R, "3")))
+                    for k in own_:
+                        own(a, k, "3")
+                    by_the_game(a, *theirs)
+                    go(a, SHORT, SHORT)
+                    eq([offer(w), w.said[-1]["said"]["following"]], [(None, said), None], (lost, own_))
+            finally:
+                observed.game = real
+
+
+@test
+def the_game_takes_it_half_way():
+    """Offered, and the game writes the very change: it isn't followed as if it had been accepted. Applied, and the game takes it: it ends, with nothing concluded nor to go back to. NEGATIVE CONTROL: with nobody saying it's the game's, the first is followed"""
+    for says in (True, False):
+        with Watch() as w:
+            a = game(((S, "3"), (R, "3")))
+            go(a, SHORT, SHORT)
+            eq(offer(w), ({S: "2"}, None))
+            f = B.file_of(a)
+            f.write_text(f.read_text().replace("ShadowQuality=3", "ShadowQuality=2"))
+            if says:
+                by_the_game(a, S)
+            go(a, SHORT)
+            x = w.said[-1]["said"]
+            eq([x["following"], x["concluded"], w.wrote], [None if says else "applied", None, []], says)
+    for there in ("2", "3"):
+        with Watch() as w:
+            a = game(((S, "3"), (R, "3")))
+            go(a, SHORT, SHORT, "optimize", SHORT)
+            eq(w.said[-1]["said"]["following"], "applied")
+            f = B.file_of(a)
+            f.write_text(f.read_text().replace("ShadowQuality=2", f"ShadowQuality={there}"))
+            by_the_game(a, S)
+            go(a, SHORT)
+            eq([w.said[-1]["said"]["concluded"], w.wrote], [{"why": "the_games", "result": None, "hint": None, "offers": []}, []], there)
+
+
 @test
 def what_isnt_known_to_be_learned_here():
     """Watching that starts later doesn't know who raised it: it abstains, with the rest of a group too"""

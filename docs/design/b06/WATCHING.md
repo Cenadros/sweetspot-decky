@@ -50,6 +50,22 @@ time is up: it isn't ended while going back can't be told.
 
 From the session after the plugin finds its settings it's as any other game. The ones from before are no reference.
 
+## What the game writes by itself
+
+Optimize doesn't write it ([APPLIED](APPLIED.md#a-step-down-that-optimize-doesnt-write)), so there'd be no change to look at.
+
+- **It isn't tried**, up nor down, nor is anything that goes with it by any row. What's left is looked at as if it were the player's. If there'd have been something to try but for that, it says `the_games`; if not, `nothing_to_try`.
+- **If the game takes what was offered, the offer is gone**, though the file has the very change: nobody accepted it.
+- **If it takes what was being followed, that ends there** (`the_games`), whatever the file has and though its time is up: no result, no hint, nothing learned, and no going back offered. With a pair, one is enough, and the other stays as it was left. If it's the player's too, it's `edited`, as ever.
+- One that waits from another installation goes on waiting, and going back isn't offered meanwhile.
+- **What's decided and what'd be written are told apart.** The plugin may still say to take back a raise of the game's. `today` and `today_moves` are what it says, and `not_written` which of those wouldn't get to the file. Nothing of that changes what's compared with the plugin.
+
+What it doesn't see:
+
+- **Only what it's told** (`by_the_game`, from what the last Optimize saw). Till then, a change the game made looks like the player's: if it's the one offered, it's followed, and may end in a hint.
+- It goes by key, not by file: with one key in two files, and only one the game's, it's left out whole.
+- With no prints of the files nothing's tried, as before (`print_unknown`).
+
 ## Unreal's second place
 
 A group (`sg.*`) and its second place are one change: Optimize moves both, though the table and what's learned only name the group. So what's offered moves both, and what's said of today's learning is what both

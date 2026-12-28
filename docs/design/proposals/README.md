@@ -117,7 +117,7 @@ What it doesn't see:
 - With real prints, going back by halves has none yet (`prints.steps` takes the game's as part of the group): it's left out, `print_unknown`.
 - A test under way goes on while the file has its value, though the game writes that setting by now. If the game leaves another value, it's over as if the player had changed it (`edited`): who did it isn't told apart.
 - With the player's own on the first of a group, `observed.rows` leaves the row out: one that goes with it and is the game's is then `the_games` even at its lowest.
-- `watching.py`, for its own test of a setting, still doesn't look at who writes it.
+- `watching.py` ends a test it's following when the game takes its setting over ([WATCHING](../b06/WATCHING.md#what-the-game-writes-by-itself)). Here, where the test is somebody else's note, it's only left with nothing but stopping it.
 
 ## The prints of the real files (`prints.py`)
 

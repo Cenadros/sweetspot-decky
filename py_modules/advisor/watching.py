@@ -44,6 +44,14 @@ def together(r: dict, values: dict, fixed=(), by_the_game=()) -> tuple:
     return moves, -1 not in moves and any(k not in fixed and k not in unable and k not in (r.get("second") or ()) and x[-1] is not None and not equal(x[-1], v) for k, v, x in zip(keys, has, to))
 
 
+def linked(rows: list, r: dict) -> set:
+    """All that goes with a row, by any of the rows."""
+    out = {r["key"], *(r.get("also") or [])}
+    while more := {k for q in rows if out & (ks := {q["key"], *(q.get("also") or [])}) for k in ks} - out:
+        out |= more
+    return out
+
+
 def table(rows: list, values: dict, fixed=()) -> list:
     """gains.propose()'s rows as learn.decide() takes them, the most expensive first: without what the player set nor what can't be moved."""
     out = []
@@ -171,9 +179,13 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
         return None, "context_unknown"
     if way == "up" and not evidence.certain(evidence.same_config(rec)):
         return None, "resolution_unknown"  # as today (block 03): no margin is spent on sessions that may not have been drawn alike
-    exp = gains.propose(game["rows"], game["values"], s["notes"], ctx, dir=way, fixed=game.get("fixed") or (), limit=rec.get("limit"), hidden=game.get("hidden") or (), mark=game.get("mark"))
+
+    def best(rows):
+        return gains.propose(rows, game["values"], s["notes"], ctx, dir=way, fixed=game.get("fixed") or (), limit=rec.get("limit"), hidden=game.get("hidden") or (), mark=game.get("mark"))
+    theirs = set(game.get("by_the_game") or ())  # Optimize doesn't write them, nor moves by halves what goes with one: there'd be no change to try
+    exp = best([r for r in game["rows"] if not theirs & linked(game["rows"], r)])
     if not exp:
-        return None, "nothing_to_try"
+        return None, "the_games" if theirs and best(game["rows"]) else "nothing_to_try"
     here, there, on = names(game, game["values"]), names(game, exp["values"]), gains.print_of(rec)
     if real(game) and on not in here:
         return None, "graphics_moved" if on and here else "print_unknown"  # the file isn't as it was played, or nobody can say
@@ -192,7 +204,7 @@ def _rest(game: dict) -> dict | None:
 
 
 def _moves(today: dict | None, game: dict) -> dict:
-    """{key: value} the file would have by today's answer, as the plugin works it out: its steps on the setting's own scale, that stop at
+    """{key: value} today's answer comes to, as the plugin works it out (what the game writes by itself is among them, though it wouldn't get to the file: "not_written"): its steps on the setting's own scale, that stop at
     its ends, and the same value for the keys that go with it, but for those the player set. Nothing, if it's about something else or it'd stay as it is."""
     r = next((r for r in game["rows"] if today and today["kind"] == "gfx" and r["key"] == today["key"]), None)
     now = {**game["values"], **(game.get("writes") or {})}.get(r["key"]) if r else None
@@ -202,14 +214,20 @@ def _moves(today: dict | None, game: dict) -> dict:
     return {} if to is None or _same(to, now) else {k: to for k in (r["key"], *(r.get("also") or [])) if k not in (game.get("fixed") or ())}
 
 
+def _taken(x: dict, game: dict) -> set:
+    """What it moves that the game writes by itself by now: Optimize would neither put it there nor back."""
+    return set(x["exp"]["keys"]) & set(game.get("by_the_game") or ())
+
+
 def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) -> dict | None:
     """What was offered, a session later. Followed only if it was played with that change; let go if with anything else. Till then, one more
     session as it was is one more to compare with. What the player sets by themselves is theirs from then on, also at the very same value, and
-    by any of the keys that go together: that's looked at before anything else, its time included.
+    by any of the keys that go together: that's looked at before anything else, its time included. So is what the game writes by itself by now: an offer isn't taken for
+    accepted because the game left that very value, nor is anything concluded of a change that isn't Optimize's any more.
     news: it's a session that hadn't been seen, with how it was played. If not (its copy, or the same one again), it says nothing of how it's
     played now: only whether the ones it was built on still hold."""
     theirs = [k for k in x["exp"]["keys"] if k in (game.get("fixed") or ())]
-    if theirs:
+    if theirs or (theirs := _taken(x, game)):
         return experiment.edited(x, theirs)
     if x["state"] == "offered":
         on, here = gains.print_of(rec) if news else x["prints"][0], names(game, game["values"])
@@ -259,11 +277,11 @@ def look(seen: dict | None, rec: dict, game: dict, now: float) -> tuple:
     {key: value}, "whole": identity.graphics() of them, "files": {key: file}, "mark": this installation's (identity.ours), "rows": gains.propose()'s, "limits": learn.decide()'s
     min_w, max_w, step_w, fps_lower and what's been learned (LEARNED, with sign_learned's "of"; the limit is the session's), "fixed", "hidden"}. And of a real one (observed.game): "print", "prints" (names), "unsure": nobody knows where
     what was learned comes from, "checking": today's learning is checking its first step, "cpu_limited": it saw that lowering doesn't help, "blind": there's nothing to go by of its graphics, and why, "votes": the ones it has ([kind, power, as]), "settled": it has nothing more to say, till that no longer holds.
-    Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd leave in the file, "offer": {"key", "from", "to", "dir",
+    Report: {"kind", "today": learn.decide()'s, "today_moves": {key: value} it'd recommend, "offer": {"key", "from", "to", "dir",
     "hypothesis", "hint", "moves"} | None, "no_offer": why, "beside": None (not counted) | "same" | "another_step" (the same
     setting and way, and not the same value) | "another" | "only_today" | "only_06" | "waits" | "none", "counted": it's a session, with how it was played, that hadn't been seen (the only ones that vote and are
     compared), "following": the state of the one followed, "concluded": None | {"why",
-    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}; "no_today", only if nothing could be said for it: why it's blind (observed.why_blind; "no_offer" too), "learned_unknown", "checking", "started_late" (the plugin had votes this didn't see); and "aside", only if there's any: [what can be offered to go
+    "result", "hint", "offers"}, "repeated": it's a session already seen, "writes": always none}; "no_today", only if nothing could be said for it: why it's blind (observed.why_blind; "no_offer" too), "learned_unknown", "checking", "started_late" (the plugin had votes this didn't see); "not_written", only if there's any: [the keys of today_moves that the game writes by itself: it's what the plugin decides, and Optimize wouldn't put it in the file]; and "aside", only if there's any: [what can be offered to go
     back from a change that was being followed on another installation, and is in the file]."""
     if read(seen):
         try:
@@ -279,10 +297,10 @@ def _here(x: dict, where: str, mark: str | None) -> bool:
     return (where == identity.UNKNOWN) == (x["context"][gains.DEVICE] == identity.UNKNOWN) and experiment.own(x, mark)
 
 
-def _back(x: dict, values: dict) -> list:
-    """What's left to offer of one that isn't of this console."""
+def _back(x: dict, game: dict) -> list:
+    """What's left to offer of one that isn't of this console. Nothing, if the game writes any of it by now."""
     y = experiment.left_of(x)
-    return experiment.outcome(y, values)["offers"] if y else []
+    return experiment.outcome(y, game["values"])["offers"] if y and not _taken(x, game) else []
 
 
 def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
@@ -306,20 +324,21 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
     if where and not lost:  # (a copy that doesn't say where it was played decides nothing of this)
         # one followed on another installation waits, whole, till it's played there again; meanwhile its change may be in the file, and going back is told each time
         if x and not _here(x, where, mark):
-            out["concluded"] = {"why": "another_install", "result": None, "hint": None, "offers": _back(x, game["values"])}
+            out["concluded"] = {"why": "another_install", "result": None, "hint": None, "offers": _back(x, game)}
             aside, x = [*aside, x], None
         if not x and (mine := [y for y in aside if _here(y, where, mark)]):
             # (what it waited wasn't time with nothing done)
             x, aside = {**mine[0], "seen": mine[0]["seen"] if mine[0]["seen"] is None else now}, [y for y in aside if y is not mine[0]]
     if aside:
         s["aside"] = aside
-        if (backs := [b for y in aside if (b := _back(y, game["values"]))]):
+        if (backs := [b for y in aside if (b := _back(y, game))]):
             out["aside"] = backs
     if x and not lost and experiment.own(x, mark):
         x = _follow(x, rec, game, now, s["rows"], out["counted"])
         if x and x["state"] == "ended":
             said = experiment.outcome(x, game["values"])
-            out["concluded"] = {"why": x["end"]["why"], "result": said["conclusion"], "hint": said["hint"], "offers": said["offers"]}
+            taken = x["end"]["why"] == "edited" and _taken(x, game) and not set(x["exp"]["keys"]) & set(game.get("fixed") or ())
+            out["concluded"] = {"why": "the_games" if taken else x["end"]["why"], "result": said["conclusion"], "hint": said["hint"], "offers": said["offers"]}
             s["notes"] = experiment.remember(s["notes"], x, mark)
             if said["hint"]:
                 s["notes"] = gains.conclude(s["notes"], x["exp"], said["hint"], x["context"], mark)
@@ -342,6 +361,8 @@ def _look(s: dict, rec: dict, game: dict, now: float) -> tuple:
                 out["offer"] = {k: x["exp"][k] for k in ("key", "from", "to", "dir", "hypothesis", "hint")}
                 out["offer"]["moves"] = {k: x["exp"]["to"] for k in x["exp"]["keys"]}
         out["today_moves"] = _moves(out["today"], game)
+        if unwritten := sorted({*out["today_moves"]} & {*(game.get("by_the_game") or ())}):
+            out["not_written"] = unwritten
         out["beside"] = _beside(out["today"], out["today_moves"], out["offer"], experiment.holds_learning(x))
     s["following"], out["following"] = x, x and x["state"]
     return s, out
