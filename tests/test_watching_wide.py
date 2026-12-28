@@ -3,12 +3,14 @@ edited, added as a shortcut, with JSON files, Unreal's that say each group twice
 plugin's real backend, next to what today's learning really does.  Usage: python3 tests/test_watching_wide.py"""
 import asyncio
 import collections
+import contextlib
 import json
 import random
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_group_step as G  # noqa: E402
 import test_session_ids as B  # noqa: E402
 import watch_bench as W  # noqa: E402
 from watch_bench import GOAL, S, SEC, UE_FILE, Watch, at, gather, m, observed, play, ready, tree, watching  # noqa: E402
@@ -40,10 +42,15 @@ def how(x):
     return observed.beside_real(x["said"], x["real"], x["moves"])
 
 
-def apart(x) -> bool:
-    """The one thing in which watching, that nothing of the plugin calls, is known not to say what's really done (docs/design/b06/GROUPS.md): the second place of a group is the player's, the plugin leaves the group as it is, and watching would still lower it"""
-    today, real = x["said"]["today"] or {}, x["real"] or {}
-    return today.get("kind") == "gfx" and today["key"] == SG and today["steps"] < 0 and real.get("key") != SG and COPY in x["game"]["fixed"]
+@contextlib.contextmanager
+def without_the_rule():
+    """Watching as it was before it knew that some that go together may not be moved as one (docs/design/b06/GROUPS.md): the negative control"""
+    real = watching.together
+    watching.together = lambda *x: ((-2, -1, 1), False)
+    try:
+        yield
+    finally:
+        watching.together = real
 
 
 def profile(a, **k):
@@ -138,15 +145,78 @@ def unreals_second_place():
         eq([last(w)["concluded"]["why"], last(w)["concluded"]["hint"], w.wrote], ["edited", None, []])
     # set by the player, either of them: today's learning goes on as it does, and here nobody knows which one the game goes by
     GI = "ScalabilityGroups/sg.GlobalIlluminationQuality"
-    for fixed, says, beside in ((COPY, SG, "other"), (SG, GI, "same")):
+    for fixed in (COPY, SG):
         a = W.unreal()
         B.run(m.Plugin().set_override(a, GOAL, fixed, "3"))
         ready(a)
         with Watch() as w:
             for _ in range(2):
                 play(a)
-            eq([w.said[-1]["real"], w.said[-1]["moves"], last(w)["today"], how(w.said[-1]), apart(w.said[-1])], [{"kind": "gfx", "key": GI, "steps": -1}, {GI: 0, COPY.replace("[3]", "[4]"): 0}, {"kind": "gfx", "key": says, "steps": -1}, beside, fixed == COPY], fixed)
+            eq([w.said[-1]["real"], w.said[-1]["moves"], last(w)["today"], how(w.said[-1])], [{"kind": "gfx", "key": GI, "steps": -1}, {GI: 0, COPY.replace("[3]", "[4]"): 0}, {"kind": "gfx", "key": GI, "steps": -1}, "same"], fixed)
             eq([last(w)["offer"], last(w)["no_offer"], w.said[-1]["game"]["whole"]["why"], fixed in last(w)["today_moves"]], [None, "graphics_unknown", "split", False], fixed)
+
+
+@test
+def the_second_place_that_isnt_as_its_group():
+    """The player's on the second place of one group, or of them all, or the two at another value: watching says what the plugin does. NEGATIVE CONTROL: without the rule it'd lower what the plugin leaves"""
+    GI, sg = "ScalabilityGroups/sg.GlobalIlluminationQuality", {"kind": "gfx", "key": SG, "steps": -1}
+    copies = [f"{SEC}/CustomScalabilityGroupSettings[{i + 1}]" for i in range(len(W.GROUPS))]
+    for name, theirs, value, real in (("one, at the same", [COPY], "3", {"kind": "gfx", "key": GI, "steps": -1}), ("one, at another", [COPY], "1", {"kind": "gfx", "key": GI, "steps": -1}), ("all of them", copies, "3", None)):
+        for rule in (True, False):
+            a = W.unreal()
+            for k in theirs:
+                B.run(m.Plugin().set_override(a, GOAL, k, value))
+            ready(a)
+            with contextlib.nullcontext() if rule else without_the_rule(), Watch() as w:
+                for _ in range(2):
+                    play(a)
+                x = w.said[-1]
+                eq([x["real"], last(w)["today"], how(x) == "other", w.wrote], [real, real if rule else sg, not rule, []], (name, rule))
+
+
+@test
+def one_left_out_before_its_looked_at():
+    """One of the two at a value nobody knows, or missing, or that Optimize can't write, or whose step would bring frame generation, whichever it is: watching says what the plugin does, with the other free, or the player's. NEGATIVE CONTROL: without left_apart, more watts than the plugin"""
+    entry, brings, told, seen = m._tune_entry, m._generates, observed.left_apart, []
+    for name, key, value in [(v, k, v) for k in (S, G.R) for v in ("9", "custom", None)] + [(n, k, "3") for n in ("not writable", "frame generation") for k in (S, G.R)]:
+        for theirs in (False, True):
+            for rule in (True, False) if name == "9" and key == S and not theirs else (True,):
+                a, _ = G.only_one_written(key, value) if name != "frame generation" else (G.pair(), None)
+                if theirs:
+                    G.own(a, G.R if key == S else S, "3")
+                if name == "not writable":
+                    m._tune_entry = lambda spec, k, v, bad=key: None if k == bad else entry(spec, k, v)
+                if name == "frame generation":
+                    m._generates = lambda e, menus, bad=key: e["key"] == bad and str(e.get("value")) == "2" or brings(e, menus)
+                if not rule:
+                    observed.left_apart = lambda *x: False
+                try:
+                    with Watch() as w:
+                        G.go(a, "optimize", G.SHORT, G.SHORT)
+                finally:
+                    m._tune_entry, m._generates, observed.left_apart = entry, brings, told
+                x = w.said[-1]
+                eq([last(w)["today"] == x["real"], last(w).get("no_today"), w.wrote, w.failed], [rule, None, [], []], (name, key, theirs, rule, last(w)["today"], x["real"]))
+                seen.append((x["real"] or {}).get("kind"))
+    assert {None, "power", "gfx"} == set(seen), seen
+
+
+@test
+def the_rule_by_itself():
+    sc = {"kind": "scale", "order": ["0", "1", "2", "3"]}
+    r = {"key": "a", "category": "shadows", "scale": sc, "also": ["b"]}
+    w = lambda a, b, fixed=(), game=(), **k: watching.together({**r, **k}, {"a": a, "b": b}, fixed, game)  # noqa: E731
+    ALL, NONE = (-2, -1, 1), ()
+    eq([w("3", 3), w("0", "0"), watching.together({**r, "also": []}, {}, ["a"])], [(ALL, False)] * 3)
+    eq([w("3", "2"), w("3", "3", ["b"]), w("3", "3", (), ["b"]), w("3", None)], [(NONE, True)] * 4)
+    eq([w("0", "2"), w("0", "2", second=["b"]), w("3", "3", ["a", "b"]), w("9", "9")], [(NONE, True), (NONE, False), (NONE, False), (NONE, False)], "the second place, by itself, is nothing left to lower")
+    eq(w("3", "3", scales={"b": {"kind": "scale", "order": ["0", "2", "3"]}}), ((-1, 1), False), "one step down is the same, and two aren't")
+    eq([w("3", "3.0"), w("3", "2.0")], [(ALL, False), (NONE, True)])
+    # each one's own scale, as the backend's table gives it
+    table, other = [{"key": "a", "category": "shadows", "optimal": "3", "also": ["b"]}], {"kind": "scale", "order": ["0", "2", "3"]}
+    for b, moves in ((sc, ALL), (other, (-1, 1)), (None, NONE)):
+        got = observed.rows(table, {"a": sc, "b": b}, {"a": "3", "b": "3"}, mirrors={"a": ["c"]})[0]
+        eq([watching.together(got, dict.fromkeys("abc", "3"))[0], got["second"]], [moves, ["c"]], b)
 
 
 GAMES = {"ini": W.game, "json": W.in_json, "unreal": W.unreal, "shortcut": lambda: ready(found(W.shortcut({UE_FILE: W.unreal_text()}))), "copy fixed": lambda: fixing(COPY), "group fixed": lambda: fixing(SG)}
@@ -166,7 +236,7 @@ def fixing(key):
 
 @test
 def each_kind_of_game_in_each_place():
-    """From the first session to the end of what's followed, with JSON, Unreal and a shortcut, wherever it's played and at whatever FPS: never another answer than the real one, but for the one that's known (apart)."""
+    """From the first session to the end of what's followed, with JSON, Unreal and a shortcut, wherever it's played and at whatever FPS: never another answer than the real one."""
     for kind, make in GAMES.items():
         for n, (where, k) in enumerate(PLACES.items()):
             for fps in ((None, 45)[n % 2],):
@@ -180,11 +250,11 @@ def each_kind_of_game_in_each_place():
                         for i in range(5):
                             play(a)
                             if i == 1:
-                                eq([last(w)["today"] == w.said[-1]["real"], how(w.said[-1]), apart(w.said[-1])], [True, "same", False] if kind != "copy fixed" else [False, "other", True], name)
+                                eq([last(w)["today"], how(w.said[-1])], [w.said[-1]["real"], "same"], name)
                                 assert w.said[-1]["real"]["kind"] == "gfx", name
                                 eq([bool(last(w)["offer"]), w.said[-1]["rec"]["target"]], ["fixed" not in kind, fps or w.said[-1]["rec"]["target"]], name)
                                 ready(a)
-                        assert all(how(x) != "other" or apart(x) for x in w.said), (name, [(x["said"]["today"], x["real"]) for x in w.said])
+                        assert "other" not in map(how, w.said), (name, [(x["said"]["today"], x["real"]) for x in w.said])
                         eq([w.wrote, m.evidence.context(w.said[-1]["rec"])[0::2]], [[], [k.get("screen", "own"), k.get("plugged", False)]], name)
                         if "fixed" not in kind:
                             # (once the change is in the file; what comes after, going back by today's learning, changes only what's recommended)
@@ -210,11 +280,10 @@ def moving_about_half_way():
                         play(a, share, gpu, watts=watts)
             eq(w.wrote, [], kind)
             for i, x in enumerate(w.said):
-                assert how(x) != "other" or apart(x), (kind, i, x["said"]["today"], x["said"]["today_moves"], x["real"], x["moves"], x["game"]["limits"])
+                assert how(x) != "other", (kind, i, x["said"]["today"], x["said"]["today_moves"], x["real"], x["moves"], x["game"]["limits"])
                 got[how(x)] += 1
                 why[x["said"].get("no_today")] += 1
                 decided[(x["real"] or {}).get("kind") if how(x) == "same" else None] += 1
-    assert got["other"], "the one that's known is seen here too"
     # (it abstains more than it speaks: what was learned at one place is only an estimate at the next, and nobody saw it being learned there)
     assert got["same"] >= 40 and decided["gfx"] >= 8 and decided["power"] >= 5 and set(why) <= {None, "learned_unknown", "checking", "started_late"}, (got, decided, why)
 

@@ -38,27 +38,55 @@ def attest(origins: dict | None, way: list, before: dict, after: dict, device: s
     return {**out, _name(way): seal} if any(_holds(after)) and seal is not None and learned_here(origins, way, before, device, mark) else out
 
 
-def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=(), mirrors: dict | None = None) -> list:
+def rows(table: list, scales: dict, written: dict, fixed=(), capped=(), skip=(), mirrors: dict | None = None, values: dict | None = None, able=lambda k: True, brings=lambda k, v: False) -> list:
     """gains.propose()'s rows, from the reference table (main.py's _optimal_table): the ones today's learning would move. written: {key: what Optimize writes}. fixed: the player's.
     capped: at their most by the table alone (never by what was learned: that's limits["no_raise"]). skip: the ones it can't write, or that would bring frame generation. mirrors: {key: [the ones that go
-    with it]}, whichever says it: Unreal's group and its second place, that Optimize moves together though the table and what's learned only name the group."""
+    with it]}, whichever says it: Unreal's group and its second place, that Optimize moves together though the table and what's learned only name the group.
+    values: {key: value} in the file. able: whether Optimize could write a key it doesn't yet; brings: whether a value brings frame generation."""
     out, along = [], {}
     for k, also in (mirrors or {}).items():
         for x in (k, *also):
             along.setdefault(x, []).extend(y for y in (k, *also) if y != x)
     for r in table:
         sc = scales.get(r["key"])
-        base = written.get(r["key"], r.get("optimal"))
+        base = base_of(r, written, values)
         if r["key"] in fixed or r["key"] in skip or None in (optimal.shift(sc, base, -1), optimal.shift(sc, base, 1)):
             continue
-        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": list(dict.fromkeys([*(r.get("also") or []), *(y for x in (r["key"], *(r.get("also") or [])) for y in along.get(x, ()) if y != r["key"])])), "cap": r["key"] in capped})
+        own = [r["key"], *(r.get("also") or [])]
+        also = list(dict.fromkeys([*own[1:], *(y for x in own for y in along.get(x, ()) if y != r["key"])]))
+        second = [k for k in also if k not in own]  # only the files say that it goes along: it has no scale nor place of its own in the table
+        scaled = {k: scales.get(k) for k in own[1:] if scales.get(k) != sc}  # (none: it can't be told where a step takes it, and it isn't its companion's)
+        out.append({"key": r["key"], "category": r["category"], "scale": sc, "also": also, "cap": r["key"] in capped, **({"second": second} if second else {}), **({"scales": scaled} if scaled else {})})
+        unable, barred = [k for k in own[1:] if k not in written and not able(k)], {}
+        for k in also:
+            v = written.get(k, (values or {}).get(k))
+            to = [optimal.shift(sc if k in second else scales.get(k), v, n) for n in (-2, -1, 1)] if v is not None else []
+            if no := [x for x in to if x is not None and not watching.equal(x, v) and brings(k, x)]:
+                barred[k] = no
+        out[-1].update({k: v for k, v in (("unable", unable), ("barred", barred)) if v})
     return out
 
 
+def base_of(r: dict, written: dict, values: dict | None):
+    """What a step of a row of the table starts from, as main.py: what Optimize writes; if it doesn't, what the file has, for some that go together, or the reference."""
+    return written.get(r["key"], (values or {}).get(r["key"]) if r.get("also") and values is not None else r.get("optimal"))
+
+
+def left_apart(table: list, kept: list, scales: dict, written: dict, values: dict, fixed=(), able=lambda k: True, brings=lambda k, v: False) -> bool:
+    """Some that go together were left out of rows() (kept) before being looked at as a whole, and any of them, not the player's, still could go down: main.py's could(), in _learn_from.
+    One that isn't among them can't say so by itself, and it's no reason for more power."""
+    def could(k):
+        v = written.get(k, values.get(k))
+        to = optimal.shift(scales.get(k), v, -1) if v is not None and k not in fixed and (k in written or able(k)) else None
+        return to is not None and not watching.equal(to, v) and not brings(k, to)
+    there = {r["key"] for r in kept}
+    return any(could(k) for r in table if r.get("also") and r["key"] not in there for k in (r["key"], *r["also"]))
+
+
 def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list, learned: dict, whole: dict | None = None, mark: str | None = None, hidden=(), limits: dict | None = None,
-         sure: bool = False, version=None, target=None) -> dict:
+         sure: bool = False, version=None, target=None, apart: bool = False) -> dict:
     """watching.look()'s game. values: {key: value}, all the file says now, or {} if it can't be read. look, io: prints.now()'s. table: rows()'s. learned: the entry of
-    tune.json for this way of playing, as it was before this session taught it anything. sure: learned_here(). version, target: the session's. limits: what the console takes ("min_w", "max_w", "step_w") and "fps_lower"."""
+    tune.json for this way of playing, as it was before this session taught it anything. sure: learned_here(). apart: left_apart(). version, target: the session's. limits: what the console takes ("min_w", "max_w", "step_w") and "fps_lower"."""
     if version and learned.get("build") and learned["build"] != version:
         learned = {**{k: v for k, v in learned.items() if k not in AN_UPDATE}, "votes": []}
     places: dict = {}
@@ -71,6 +99,10 @@ def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list
            "limits": {**(limits or {}), "last_raised": (learned.get("raised") or [None])[-1], "last_lowered": (learned.get("lowered") or [None])[-1],
                       "undo_first": learned.get("spent"), "floor": learned.get("floor"), "no_raise": list(learned.get("no_raise") or [])},
            "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in learned.get("votes") or []], "settled": bool(learned.get("settled"))}
+    if theirs := sorted({e["key"] for e in look["entries"] if f"{e['file']}::{e['key']}" in (look.get("game_sets") or ())}):
+        out["by_the_game"] = theirs  # (main.py's _gkey)
+    if apart:
+        out["apart"] = True
     if not sure:
         out["unsure"] = True
     elif device == identity.UNKNOWN:
