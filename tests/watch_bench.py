@@ -236,7 +236,7 @@ def decided(was: dict, now: dict, game: dict) -> dict | None:
         r = next((r for r in game["rows"] if r["key"] in moved), None)
         if r is None:
             return {"kind": "gfx", "key": sorted(moved)[0], "steps": None}  # one the watcher has no row for: it's said, and it's another answer than any of its own
-        base, to = game["values"][r["key"]], now["gfx"][r["key"]]
+        base, to = {**game["values"], **(game.get("writes") or {})}[r["key"]], now["gfx"][r["key"]]
         steps = next(n for n in (-1, 1, -2, 2, -3, 3) if m._same_value(m.optimal.shift(r["scale"], base, n), to))
         return {"kind": "gfx", "key": r["key"], "steps": steps}
     if now.get("watts") and now["watts"] != was.get("watts"):  # (one it let go of, that wasn't its own, is no decision)

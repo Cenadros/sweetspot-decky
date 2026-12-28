@@ -279,7 +279,7 @@ class _Choice:
                     if not p or not all(watching.equal(self.values[k], rest["from"]) for k in moves):
                         self.leave("today", d["key"], "down", "group_split")  # it isn't what it was raised to: nobody knows what it'd go back to
                         p = None
-                elif p and undo and d["steps"] not in self.steps(by[d["key"]], fixed, undo=True):
+                elif not half and p and undo and d["steps"] not in self.steps(by[d["key"]], fixed, undo=True):
                     self.leave("today", d["key"], p["dir"], "group_split")  # what was raised as one isn't one any more: nobody knows what each would go back to
                     p = None
                 if (p or half) and self.unseen(d["key"], rest if half else None):

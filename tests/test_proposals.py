@@ -251,6 +251,13 @@ def nor_going_back_with_the_first_the_players():
                     o = choose(rows, {**alone, "rest": rest, **change})
                     eq([o["proposal"], o["passed"]], [None, [{"source": "today", "key": main, "dir": "down", "why": why}]], (main, value, change))
                 eq(choose(rows, {**alone, "rest": 3})["why"], "game_unknown")
+        # three of them, one hidden by the menu: neither of the others goes back, it's said, and the next setting is looked at
+        for hidden, moves in (([T], {S: "2"}), ([], {other: "2", T: "2"})):
+            v = {**TOP, T: "3", main: "1"}
+            rows = gpu(values=v)
+            three = {**of([r for r in table if r["key"] not in (main, T)], rows, v, fixed=[main], hidden=hidden, limits={"last_raised": main, "undo_first": "gfx"}), "rest": {**rest, "also": [other, T]}}
+            o = choose(rows, three)
+            eq([o["why"], o["proposal"] and o["proposal"]["moves"], [q["why"] for q in o["passed"]][:1]], [None, moves, ["mirror_hidden"] if hidden else []], (main, hidden))
 
 
 @test

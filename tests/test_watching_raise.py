@@ -25,9 +25,11 @@ def test(f):
 
 
 @contextlib.contextmanager
-def as_it_was(*parts):
+def as_it_was(*parts):  # "file": what the game writes, by what the file has
     """Watching before this, the negative control: the last one noted as raised, whoever has it; no rest of a group; and what the game writes raised like any other"""
     back, rest, today = observed.goes_back, observed.rest_up, watching._today
+    if "file" in parts:
+        watching._today = lambda s, rec, g: today(s, rec, {k: v for k, v in g.items() if k != "writes"})
     if "last" in parts:
         observed.goes_back = lambda raised, rows, sets=(): (raised or [None])[-1]
     if "rest" in parts:
@@ -40,7 +42,7 @@ def as_it_was(*parts):
         observed.goes_back, observed.rest_up, watching._today = back, rest, today
 
 
-ALL = ("last", "rest", "game")
+ALL = ("last", "rest")  # (without "game": it'd take the groups' own rule out too)
 
 
 def told(w) -> list:
@@ -75,7 +77,7 @@ def the_players_on_the_last_one():
                 n = raised(w, a)
                 own(a, S, v)
                 go(a, "optimize", SHORT, SHORT)
-                eq(after(w, n), [("other" if parts else "same", R, -1)] if not parts else after(w, n))
+                eq(after(w, n)[-1], ("same", R, -1), "the same step: as it was, by chance, as if it had never been raised")
                 x = w.said[-1]["said"]
                 eq([x["today"].get("undo_raise"), x["today_moves"]], [None if parts else True, {R: "0"}], (v, parts))
 
@@ -112,6 +114,20 @@ def the_games():
             by_the_game(a, R)
             go(a, SPARE, SPARE)
             eq(told(w), [("other" if parts else "same", S, 1)], parts)
+
+
+@test
+def once_its_back_what_the_game_writes_is_as_optimize_would():
+    """Both raises are back, and the file still has the game's 1 for S: for the plugin it's at 0, with nothing left to lower, and it's the watts. As it was, watching lowered S once more"""
+    for parts in ((), ("file",)):
+        with as_it_was(*parts), Watch() as w:
+            a = game(LOW)
+            n = raised(w, a)
+            go(a, "optimize")
+            by_the_game(a, S)
+            go(a, SHORT, SHORT, "optimize", SHORT, SHORT, "optimize", SHORT, SHORT)
+            eq([wrote(a), [h for h, *_ in after(w, n)], w.said[-1]["real"], w.said[-1]["said"]["today"]["kind"]],
+               [("1", "0"), ["same", "same", "other" if parts else "same"], {"kind": "power", "watts": 17}, "gfx" if parts else "power"], parts)
 
 
 @test

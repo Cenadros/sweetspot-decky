@@ -126,6 +126,8 @@ def game(goal: str, device: str, values: dict, look: dict, io: dict, table: list
            "votes": [[v.get(k) for k in ("kind", "power", "as")] for v in learned.get("votes") or []], "settled": bool(learned.get("settled"))}
     if theirs:
         out["by_the_game"] = theirs
+        if said := {e["key"]: e["value"] for e in look["entries"] if e["key"] in theirs and "value" in e}:
+            out["writes"] = said  # what the plugin goes by, though the file has the game's: it's what a step of them starts from
     if one:
         out["rest"] = one
     if apart:
