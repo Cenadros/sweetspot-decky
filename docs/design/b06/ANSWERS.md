@@ -81,7 +81,7 @@ A setting that the player makes their own isn't one of learning's any more. With
 ## Missing
 
 - **Unreal's second place** isn't in the rows learning goes by: it has to be looked up in the profile's files (`_graphics_parts`' `mirrors`, both ways), or the answer never matches and the step comes back. Tried going down, and going back.
-- **Where it's kept.** Here it's only in the bench's memory. It'd have to be written along with taking back what was waiting, in one go. If only the second were written, the step comes back, as today; if only the first, it'd wait with its answer known.
+- **Where it's kept.** Here it's only in the bench's memory. It'd have to be written along with taking back what was waiting, in one go. If only the second were written, the step comes back, as today; if only the first, it'd wait with its answer known. [PENDING](PENDING.md), "Cut short", tries it: kept with its test before anything else is written, and what was cut is carried through or put back. For how long, once the test is let go of, is still open.
 - **Another limit isn't put behind**, as other graphics are. Learning itself changes the watts, and with each change the useless steps are asked again in their usual order.
 - **The same graphics written another way** by the game have another print: the step goes behind, and isn't ruled out. The values of the step itself are recognised either way.
 - **Two steps at once.** Very short of FPS, learning goes down two. With one known to give nothing, the two aren't recommended either, though nobody tried them. The player may ask for one, not for two.
