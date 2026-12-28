@@ -250,10 +250,11 @@ class _Choice:
             whole = self.whole(r)
             seen |= whole
             for k in whole - aside if whole & self.theirs else ():
-                scale = next((x for q in self.game["rows"] if k in (q["key"], *(q.get("also") or [])) and (x := (q.get("scales") or {}).get(k, q.get("scale")))), None)
+                rows = sorted((q for q in self.game["rows"] if k in (q["key"], *(q.get("also") or []))), key=lambda q: q["key"] != k)  # noqa: B023  (its own first)
+                scale = next((x for q in rows if (x := (q.get("scales") or {}).get(k, q.get("scale")))), None)
                 if (k in self.values or k in self.theirs) and not optimal.least(scale, self.values.get(k)):
                     return False
-        return not any(optimal.category(k) for k in self.theirs - seen - aside)  # (one with no row: nobody says what its values are)
+        return not any(optimal.category(k.rpartition("|")[2].rpartition("/")[2]) for k in self.theirs - seen - aside)  # (one with no row: nobody says what its values are)
 
     def split(self, r: dict, dir_: str, source: str):
         """Told, once: one isn't raised because the game writes it, or some that go together aren't moved, for it wouldn't move them all alike. Not of what wouldn't go that way anyhow."""
@@ -302,15 +303,14 @@ class _Choice:
                 games = undo and not half and d["key"] in self.theirs  # the first one can't be put back, for Optimize doesn't write it: the ones that go with it can
                 key = next(iter(moves), None) if half or games else d["key"]
                 p = self.make("today", "gfx", key, rest["from"] if half else self.values[key], moves[key], moves, "up" if d["steps"] > 0 else "down", undo) if key in moves else None
-                if games and not (p and all(watching.equal(self.values[k], self.values[d["key"]]) for k in moves)):
-                    self.leave("today", d["key"], "down", "the_games")  # there's none, or with the game's at another value it isn't known what they were raised to
-                    p = None
+                if games and not p:
+                    self.leave("today", d["key"], "down", "the_games")
                 elif half and not self.unseen(d["key"], rest):
                     if not p or not all(watching.equal(self.values[k], rest["from"]) for k in moves):
                         self.leave("today", d["key"], "down", "group_split")  # it isn't what it was raised to: nobody knows what it'd go back to
                         p = None
                 elif not half and p and undo and d["steps"] not in self.steps(by[d["key"]], fixed, undo=True):
-                    self.leave("today", d["key"], p["dir"], "group_split")  # what was raised as one isn't one any more: nobody knows what each would go back to
+                    self.leave("today", d["key"], p["dir"], "group_split")  # what was raised as one isn't one any more, or the game has the first one at another value: nobody knows what each would go back to
                     p = None
                 if (p or half) and self.unseen(d["key"], rest if half else None):
                     # the plugin would write that mirror all the same, and here it isn't moved: how it'd be left isn't what'd be said
@@ -325,9 +325,9 @@ class _Choice:
         return None
 
     def unseen(self, key: str, rest: dict | None = None) -> set:
-        """What goes with a setting, that the game's menu hides and the player didn't set."""
+        """What goes with a setting, that the game's menu hides and Optimize would write all the same: not what the player set, nor what the game writes."""
         also = {k for r in [*self.game["rows"], *([rest] if rest else [])] if r["key"] == key for k in r.get("also") or []}
-        return also & set(self.game.get("hidden") or ()) - set(self.game.get("fixed") or ())
+        return also & set(self.game.get("hidden") or ()) - set(self.game.get("fixed") or ()) - self.theirs
 
     def test(self, dir_: str, only: str | None = None, but=()) -> dict | None:
         """block 06's: the best one that can be offered, and that could get somewhere. but: settings it leaves alone."""

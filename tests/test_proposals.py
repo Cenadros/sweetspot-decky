@@ -361,7 +361,12 @@ def the_games_at_its_lowest():
     others = [r for r in ROWS if r["key"] != S]
     eq([why(low), why({**TOP, S: 0}), why(low, writes={S: "3"}), why(low, by_the_game=[])], ["nothing_left"] * 4)
     eq([why({**TOP, S: "custom"}), why({**TOP, S: "9"}), why({k: x for k, x in TOP.items() if k != S}), why(low, rows=others), why(low, rows=[*others, {"key": S, "category": "shadows", "scale": None}])], ["the_games"] * 5)
-    eq(why(low, by_the_game=["Fullscreen"]), "nothing_left", "one with no row that's no graphics that cost")
+    # one with no row, by its own name and not its section's: no graphics that cost, or the player's too
+    for key, more, told in (("Fullscreen", {}, "nothing_left"), ("Shadow/Fullscreen", {}, "nothing_left"), ("Software\\SoundCo|ShadowQuality", {}, "the_games"), ("Sound/ShadowQuality", {}, "the_games"), ("Sound/ShadowQuality", {"fixed": [T, R, R2, "Sound/ShadowQuality"]}, "nothing_left")):
+        eq(why(low, by_the_game=[key], **more), told, (key, more))
+    # its own row's scale, and not another's that names it
+    back = {**next(r for r in ROWS if r["key"] == T), "also": [S], "scale": {"kind": "scale", "order": ["3", "2", "1", "0"]}}
+    eq([why({**low, T: "3", S: v}, rows=[back, *(r for r in ROWS if r["key"] not in (T,))], fixed=[R, R2, T]) for v in ("0", "3")], ["nothing_left", "the_games"])
 
 
 @test
@@ -421,8 +426,9 @@ def only_whats_optimizes_goes_back():
         for theirs, there, moves in ((other, "3", {main: "2"}), (other, "1", {main: "2"}), (main, "3", {other: "2"}), (main, "1", None)):
             v = {**TOP, S: "0", theirs: there}
             rows = gpu(values=v)
-            o = choose(rows, of(table, rows, v, fixed=[T], by_the_game=[theirs], limits={"last_raised": main, "undo_first": "gfx"}))
-            eq(o["proposal"] and [o["proposal"]["moves"], o["proposal"]["back"], o["proposal"]["from"], o["proposal"]["key"]], moves and [moves, True, "3", next(iter(moves))], (main, theirs, there))
+            for hidden in ([], [other]) if theirs == other else ([],):  # (hidden by the menu too: it isn't Optimize's to write either way. With the first one hidden, none of it moves, whoever writes it)
+                o = choose(rows, of(table, rows, v, fixed=[T], hidden=hidden, by_the_game=[theirs], limits={"last_raised": main, "undo_first": "gfx"}))
+                eq(o["proposal"] and [o["proposal"]["moves"], o["proposal"]["back"], o["proposal"]["from"], o["proposal"]["key"]], moves and [moves, True, "3", next(iter(moves))], (main, theirs, there, hidden))
 
 
 @test
@@ -435,6 +441,9 @@ def a_test_of_what_the_game_writes_by_now():
         for theirs in (*([k] for k in keys), keys):
             eq(choose(rows + now, game(now, mid, by_the_game=theirs), test=x)["exits"], [{"do": "stop"}], theirs)
             eq(choose(rows + now, game(now, mid, by_the_game=theirs), test=X.stop(x))["undecided"], [], theirs)
+        put = {**mid, keys[0]: "3"}  # it leaves its own value: over, as if the player had changed it
+        o = choose(rows + now, game(gpu(values=put), put, by_the_game=[keys[0]]), test=x)
+        eq([o["edited"], o["exits"], o["undecided"]], [[keys[0]], [], []])
         g = game(now, mid, by_the_game=[T])
         eq([[q["do"] for q in choose(rows + now, g, test=x)["exits"]], [q["do"] for q in choose(rows + now, g, test=X.stop(x))["undecided"]]], [["stop", "stop_and_back"], ["back", "mine"]])
 
@@ -450,9 +459,11 @@ def nothing_offered_ever_moves_the_games():
                 for theirs in ([S], [R], [R2], [S, R2]):
                     for last in (None, S, R):
                         for asked in (None, DOWN, {**DOWN, "key": R}):
-                            p = P.choose(rows, game(rows, v, by_the_game=theirs, limits={"last_raised": last, "undo_first": "gfx"}), asked=asked)["proposal"]
-                            moved += bool(p)
-                            bad += bool(p and set(p["moves"]) & set(theirs))
+                            for searching in (False, True):
+                                o = P.choose(rows, game(rows, v, by_the_game=theirs, limits={"last_raised": last, "undo_first": "gfx"}), asked=asked, searching=searching)
+                                for p in (o["proposal"], *(n.get("proposal") for n in o["notices"])):
+                                    moved += bool(p)
+                                    bad += bool(p and set(p["moves"]) & set(theirs))
         return bad, moved > 100
     eq(tried(), (0, True))
     with lowering_the_games():

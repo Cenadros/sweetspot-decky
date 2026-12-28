@@ -104,18 +104,19 @@ how the game is, or with something in it that isn't what it should be, nothing's
 
 ## What the game writes by itself
 
-Optimize doesn't write it, so it's never moved, as in the plugin ([APPLIED](../b06/APPLIED.md#a-step-down-that-optimize-doesnt-write)): neither up nor down, by itself nor by being asked, nor what goes with it. It's told in `passed`.
+Optimize doesn't write it, so it's never moved: neither up nor down, as in the plugin ([APPLIED](../b06/APPLIED.md#a-step-down-that-optimize-doesnt-write)), by itself nor by being asked, nor what goes with it; nor back, where the plugin still says it of the only one raised. It's told in `passed` (`the_games`, or `group_split` of some that go together).
 
 - **It's no reason for anything else.** Another setting is looked at as if it weren't there; the watts come only of what was measured, or of a limit that held.
-- **`nothing_left` only if it's known to be at its lowest**, by the value in the file and its scale. If not, `the_games`.
-- **Only what Optimize can write goes back.** Of some raised as one, the game's stays and the rest go back; if the game's is the one that names them, only while it's at the same value as the rest, for else what they were raised to isn't known. Of a test, neither going back nor keeping it is offered.
+- **`nothing_left` only if it's known to be at its lowest**, by the value in the file and its scale. If not, `the_games`. That's when it falls short: with room to spare `nothing_left` is said all the same, and `passed` tells what was left out.
+- **Only what Optimize can write goes back.** Of some raised as one, the game's stays and the rest go back; if the game's is the one that names them, only while it's at the same value as the rest, for else what they were raised to isn't known. Of a test, neither going back nor keeping it is offered: with a pair, if the game took over only one, the other stays as the test had it, and it's for the player to put it back.
 
 What it doesn't see:
 
 - **Only the values it's given.** That a key is twice in its file, in two files or in a comment (`discovery.only`), it isn't told: its lowest is as good as the reading. Whoever connects it has to leave out of `values` what isn't known for sure.
 - `by_the_game` goes by key, not by file: with one key in two files, and only one the game's, it's left out whole.
 - With real prints, going back by halves has none yet (`prints.steps` takes the game's as part of the group): it's left out, `print_unknown`.
-- A test under way isn't ended because the game takes its setting over: its sessions still count, and it's for whoever keeps its note to end it.
+- A test under way goes on while the file has its value, though the game writes that setting by now. If the game leaves another value, it's over as if the player had changed it (`edited`): who did it isn't told apart.
+- With the player's own on the first of a group, `observed.rows` leaves the row out: one that goes with it and is the game's is then `the_games` even at its lowest.
 - `watching.py`, for its own test of a setting, still doesn't look at who writes it.
 
 ## The prints of the real files (`prints.py`)
