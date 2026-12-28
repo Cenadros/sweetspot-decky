@@ -11,10 +11,10 @@ none. It's worked out again each time: no turns, no queue. All that's kept betwe
 | | |
 |---|---|
 | `proposal` | one, or `None`: `source` (`test`, block 06; `limit`, block 07; `today`), `moves` (every key and value the file or the limit would end up with), `back` (it gets back what held), `test` (`gains.propose()`'s), `uncompared` (it can also be applied without comparing, as a second option) |
-| `why` | why there's none: `not_enough`, `they_differ`, `holds`, `smoothness_unknown`, `resolution_unknown`, `cause_unknown`, `limit_pending`, `nothing_left`, `test_open`, `test_paused`, `search_open`, `cant_now`, `goal_differs`, `control_differs`, `limit_differs`, `graphics_differ` (the priority, who sets the power, its limit or the graphics aren't now the ones of those sessions), `game_unknown` |
+| `why` | why there's none: `not_enough`, `they_differ`, `holds`, `smoothness_unknown`, `resolution_unknown`, `cause_unknown`, `limit_pending`, `nothing_left`, `the_games` (it falls short, and what's left out for being written by the game could still go down, or it isn't known: it's neither that nothing's left nor a reason for more watts or fewer FPS), `test_open`, `test_paused`, `search_open`, `cant_now`, `goal_differs`, `control_differs`, `limit_differs`, `graphics_differ` (the priority, who sets the power, its limit or the graphics aren't now the ones of those sessions), `game_unknown` |
 | `target` | how the last session played like now held its target. Always, whatever else it says |
 | `notices` | `short`; `worse`, the last session with the test's change; `recover`, what held before, to be got back once what's going on is stopped |
-| `exits` | with a test: stopping it, and stopping it and going back if its change is still in the file as it was put |
+| `exits` | with a test: stopping it, and stopping it and going back if its change is still in the file as it was put, and the game doesn't write any of it by now |
 | `undecided` | what a test that's over still offers. It holds nothing: only its own settings are left to its own card |
 | `edited` | the test's keys the player set or changed since, that its note doesn't know of yet: whoever keeps it has to tell it (`experiment.edited`), and the log that it ended (`answer(…, "ended")`), or once the note is gone it'd be offered again |
 | `waiting`, `passed` | who had something to say and waits; what wasn't offered, and why |
@@ -101,6 +101,22 @@ how the game is, or with something in it that isn't what it should be, nothing's
 | What else Optimize would write | `pending`, worked out from the file |
 | With a test's change on, or undecided | those sessions aren't at the priority's graphics and teach nothing (`not_at_goal`): the target and its notices are told, and no cause is |
 | The words and where it's shown | block 06's screens, not built |
+
+## What the game writes by itself
+
+Optimize doesn't write it, so it's never moved, as in the plugin ([APPLIED](../b06/APPLIED.md#a-step-down-that-optimize-doesnt-write)): neither up nor down, by itself nor by being asked, nor what goes with it. It's told in `passed`.
+
+- **It's no reason for anything else.** Another setting is looked at as if it weren't there; the watts come only of what was measured, or of a limit that held.
+- **`nothing_left` only if it's known to be at its lowest**, by the value in the file and its scale. If not, `the_games`.
+- **Only what Optimize can write goes back.** Of some raised as one, the game's stays and the rest go back; if the game's is the one that names them, only while it's at the same value as the rest, for else what they were raised to isn't known. Of a test, neither going back nor keeping it is offered.
+
+What it doesn't see:
+
+- **Only the values it's given.** That a key is twice in its file, in two files or in a comment (`discovery.only`), it isn't told: its lowest is as good as the reading. Whoever connects it has to leave out of `values` what isn't known for sure.
+- `by_the_game` goes by key, not by file: with one key in two files, and only one the game's, it's left out whole.
+- With real prints, going back by halves has none yet (`prints.steps` takes the game's as part of the group): it's left out, `print_unknown`.
+- A test under way isn't ended because the game takes its setting over: its sessions still count, and it's for whoever keeps its note to end it.
+- `watching.py`, for its own test of a setting, still doesn't look at who writes it.
 
 ## The prints of the real files (`prints.py`)
 

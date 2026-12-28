@@ -154,6 +154,7 @@ class _Choice:
         self.apart, self.asking = apart, False
         self.seen, self.game, self.notes, self.asked = seen, game, notes or {}, asked
         self.values, self.locked = game["values"], {*(game.get("fixed") or ()), *(game.get("hidden") or ())}
+        self.theirs = set(game.get("by_the_game") or ())  # what the game writes by itself, and Optimize then doesn't
         self.limit = (game.get("power") or {}).get("limit")
         self.limits = game.get("limits") or {}
         self.log = [e for e in log if e["place"] == seen.where and own(e, game.get("mark"))]
@@ -215,31 +216,50 @@ class _Choice:
             self.passed.append({"source": p["source"], "key": p["key"], "dir": p["dir"], "why": why})
         return bool(p) and not why
 
+    def whole(self, r: dict) -> set:
+        """All that goes with a row, by any of the rows."""
+        out = {r["key"], *(r.get("also") or [])}
+        while more := {k for q in self.game["rows"] if out & (ks := {q["key"], *(q.get("also") or [])}) for k in ks} - out:
+            out |= more
+        return out
+
     def steps(self, r: dict, locked, undo=False) -> tuple:
         """Which steps, of -2, -1 and 1, move all that goes with a row alike from what each has, and touch none of the ones locked (docs/design/b06/GROUPS.md). One that isn't in the file is no part of it.
         A row that doesn't name all that goes with it by the others would move it by halves: none.
-        undo: as the plugin goes back, whoever else sets them: the locked ones are left where they are, and it's the rest that has to be alike."""
-        whole = {r["key"]}
-        while more := {k for q in self.game["rows"] if whole & (ks := {q["key"], *(q.get("also") or [])}) for k in ks} - whole:
-            whole |= more
+        What the game writes takes none, nor what goes with it: Optimize wouldn't write it (docs/design/b06/APPLIED.md).
+        undo: as the plugin goes back, whoever else sets them: the locked ones, and the game's, are left where they are, and it's the rest that has to be alike."""
+        whole = self.whole(r)
         also = [k for k in r.get("also") or [] if k in self.values]
         if {k for k in whole if k in self.values} - {r["key"], *also}:
             return ()
         if undo:
-            return watching.together({**r, "also": [k for k in also if k not in locked], "unable": (), "barred": {}}, self.values)[0]
-        if self.games(r):
-            return (-2, -1)
-        return watching.together({**r, "also": also}, self.values, locked, self.game.get("by_the_game") or ())[0]
+            return watching.together({**r, "also": [k for k in also if k not in locked and k not in self.theirs], "unable": (), "barred": {}}, self.values)[0]
+        if self.theirs & whole:
+            return ()
+        return watching.together({**r, "also": also}, self.values, locked)[0]
 
     def games(self, r: dict) -> bool:
-        """One by itself that the game writes: Optimize doesn't, so it'd be raised in vain (docs/design/b06/APPLIED.md, "A step up"). Of some that go together none is moved."""
-        return not any(k in self.values for k in r.get("also") or []) and bool({r["key"], *(r.get("also") or [])} & set(self.game.get("by_the_game") or ()))
+        """It'd go by itself, but for the game writing it, or something it names that isn't in the file. Of more than one that is, it's told as a group."""
+        also = set(r.get("also") or [])
+        return not also & set(self.values) and bool({r["key"], *also} & self.theirs)
+
+    def least(self) -> bool:
+        """Nothing that was left out for being the game's could still go down, as far as it's known: by what the file has, and not by what Optimize would write. Not of what's the player's, or hidden by the menu."""
+        aside, seen = {*(self.game.get("fixed") or ()), *(self.game.get("hidden") or ())}, set()
+        for r in self.game["rows"]:
+            whole = self.whole(r)
+            seen |= whole
+            for k in whole - aside if whole & self.theirs else ():
+                scale = next((x for q in self.game["rows"] if k in (q["key"], *(q.get("also") or [])) and (x := (q.get("scales") or {}).get(k, q.get("scale")))), None)
+                if (k in self.values or k in self.theirs) and not optimal.least(scale, self.values.get(k)):
+                    return False
+        return not any(optimal.category(k) for k in self.theirs - seen - aside)  # (one with no row: nobody says what its values are)
 
     def split(self, r: dict, dir_: str, source: str):
         """Told, once: one isn't raised because the game writes it, or some that go together aren't moved, for it wouldn't move them all alike. Not of what wouldn't go that way anyhow."""
         t = watching.table([r], self.values, self.locked)
         if t and not t[0]["lowest" if dir_ == "down" else "highest"] and not (dir_ == "up" and (t[0]["cap"] or r["category"] in learn.NEVER_RAISE)):
-            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "the_games" if dir_ == "up" and self.games(r) else "group_split")
+            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "the_games" if self.games(r) else "group_split")
 
     def leave(self, source: str, key: str, dir_: str, why: str):
         x = {"source": source, "key": key, "dir": dir_, "why": why}
@@ -277,11 +297,15 @@ class _Choice:
                         return None
                     continue
             else:
-                moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked, "writes": None}).items() if k in self.values}  # (one that isn't in the file isn't written)
+                moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked | self.theirs, "writes": None}).items() if k in self.values}  # (one that isn't in the file isn't written, nor what the game writes)
                 half = bool(rest) and d["key"] == rest["key"]
-                key = next(iter(moves), None) if half else d["key"]
+                games = undo and not half and d["key"] in self.theirs  # the first one can't be put back, for Optimize doesn't write it: the ones that go with it can
+                key = next(iter(moves), None) if half or games else d["key"]
                 p = self.make("today", "gfx", key, rest["from"] if half else self.values[key], moves[key], moves, "up" if d["steps"] > 0 else "down", undo) if key in moves else None
-                if half and not self.unseen(d["key"], rest):
+                if games and not (p and all(watching.equal(self.values[k], self.values[d["key"]]) for k in moves)):
+                    self.leave("today", d["key"], "down", "the_games")  # there's none, or with the game's at another value it isn't known what they were raised to
+                    p = None
+                elif half and not self.unseen(d["key"], rest):
                     if not p or not all(watching.equal(self.values[k], rest["from"]) for k in moves):
                         self.leave("today", d["key"], "down", "group_split")  # it isn't what it was raised to: nobody knows what it'd go back to
                         p = None
@@ -393,7 +417,7 @@ class _Choice:
                 p = self.watts("up")
             if not p and self.said in ("power", "gpu"):
                 p = self.graphics("down")
-            return p, None if p else "cause_unknown" if self.said == "unknown" else "nothing_left"
+            return p, None if p else "cause_unknown" if self.said == "unknown" else "nothing_left" if self.least() else "the_games"
         if not evidence.certain(evidence.same_config(self.seen.alike[-1])):
             return None, "resolution_unknown"  # no margin is spent on sessions that may not have been drawn alike
         p = self.graphics("up") if self.game["goal"] in UP_FOR else None
@@ -459,10 +483,15 @@ def _worse(x: dict) -> bool:
     return False
 
 
-def _during(x: dict, values: dict) -> list:
-    """The ways out of a test going on. Always there, whatever it's paused for."""
+def _games(x: dict, game: dict) -> bool:
+    """The game writes any of a test's settings by now: Optimize wouldn't put them back, nor half of a pair."""
+    return bool(set(x["exp"]["keys"]) & set(game.get("by_the_game") or ()))
+
+
+def _during(x: dict, values: dict, games: bool = False) -> list:
+    """The ways out of a test going on. Stopping it is always there, whatever it's paused for; going back too, but for what the game writes by now."""
     out = [{"do": "stop"}]
-    if x["state"] == "applied":
+    if x["state"] == "applied" and not games:
         out += [{"do": "stop_and_back", "values": o["values"]} for o in experiment.outcome(experiment.stop(x), values)["offers"] if o["do"] == "back"]
     return out
 
@@ -513,7 +542,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
     if c.said in SHORT or (out["target"] or {}).get("state") in ("below", "unstable"):
         out["notices"].append({"kind": "short", "cause": c.said if c.said in SHORT else None})
     if x and x["state"] == "ended":
-        out["undecided"] = experiment.outcome(x, game["values"])["offers"]
+        out["undecided"] = [] if _games(x, game) else experiment.outcome(x, game["values"])["offers"]
         # (undone by the player: it isn't offered again right away, unless they ask. Undone on another console, that says nothing here)
         if out["undecided"] or x["edited"] and asked is None and experiment.own(x, game.get("mark")):
             c.locked |= set(x["exp"]["keys"])  # its own card is where that's decided: nothing else moves it meanwhile
@@ -523,7 +552,7 @@ def _choose(rows: list, game: dict, log: list, notes, x: dict | None, searching:
     # one is going on: the rest wait, and what held can still be got back once it's stopped
     back = c.recover()
     if open_:
-        out["why"], out["exits"] = "test_paused" if x["paused"] else "test_open", _during(x, game["values"])
+        out["why"], out["exits"] = "test_paused" if x["paused"] else "test_open", _during(x, game["values"], _games(x, game))
         if x["state"] == "applied" and _worse(x):
             out["notices"].append({"kind": "worse"})
         p, _ = c.pick() if asked is None else (None, None)
