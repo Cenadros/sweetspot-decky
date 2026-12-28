@@ -1758,7 +1758,7 @@ def trial_compares_two_limits_and_puts_the_first_back():
                           {"n": 2, "ok": True, "opt": False, "limit": b, "win": 12}], tag)
         eq((q["measure_pairs"], q["tune_untouched"]), ([[prof, b]], True), tag)
         eq(q["after_restore"], {"state": "done", "game_profile": prof, "restore": "restored", "verified": True}, tag)
-        eq(q["idempotent"], True, tag)
+        eq((q["idempotent"], q["slept"]), (True, False), tag)
         eq((q["cut_state"], q["after_power_off"]), ("active_2", "restore_on_launch"), tag)
         eq(q["recovered"], {"state": "ready_2", "game_profile": prof, "b_why": "cut"}, tag + ": repeat only session 2")
         eq(q["cancel"], "cancelled", tag)

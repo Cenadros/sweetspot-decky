@@ -76,6 +76,13 @@ if os.environ.get("SWEETSPOT_TEST_MINUTE"):
         return _strftime(fmt, _minute) if fmt == "%Y-%m-%d %H:%M" and not t else _strftime(fmt, *t)
     time.strftime = _at_that_minute
 
+# SWEETSPOT_TEST_LATE: halfway through each session trial_flow plays, the machine takes 0.6 s, enough for a whole second more once rounded, and the clock that goes on
+# asleep, 6 s, what SweetSpot takes for a sleep. They go on by themselves, and nobody waits.
+_LATE = [0.0, 0.0]
+if os.environ.get("SWEETSPOT_TEST_LATE"):
+    _mono, _clock = time.monotonic, time.clock_gettime
+    time.monotonic, time.clock_gettime = lambda: _mono() + _LATE[0], lambda c: _clock(c) + (_LATE[1] if c == time.CLOCK_BOOTTIME else 0)
+
 # Path.home() and DECKY_PLUGIN_SETTINGS_DIR are read at import by some modules (ludusavi.FRESH, the native
 # placeholders): point both into a temporary home before importing anything of SweetSpot's
 OWN = Path(tempfile.mkdtemp(prefix="sweetspot-clean-"))
@@ -3995,9 +4002,12 @@ async def trial_flow(p):
     lo, hi = m.device.detect()["tdp_range"]
     step = m._tdp_step()
     prof = min(hi, 15)
-    con = {"game": prof, "shared": hi, "on": False, "apply": True}
+    con = {"game": prof, "shared": hi, "on": False, "apply": True, "played": 0}
     sent, out = [], {}
-    olds = (m._som_get, m._battery, m._apu_watts, m._panel_active)
+    olds = (m._som_get, m._battery, m._apu_watts, m._panel_active, m._played)
+    # How long it's been played is only what play() says. With the time that this run really takes on top, whether the last reading is in the window
+    # depended on the machine: they're noted in whole seconds, and the window starts at a fraction of one.
+    m._played = lambda ses: con["played"]
     m._som_get = lambda prop="TdpLimit": {"TdpLimit": con["game"] if con["on"] else con["shared"],
                                           "TdpLimitMin": lo, "TdpLimitMax": hi}.get(prop)
     m._battery = lambda: {**olds[1](), "status": "Discharging", "pct": 80}
@@ -4025,13 +4035,18 @@ async def trial_flow(p):
                                                             "before": {"on": 1, "tdp": prof}, **extra}))
 
     async def play(pl, minutes, on_tick=None):
+        con["played"] = 0
         await pl._on_start(a)
         con["on"] = True
         pl._running_now = {a}
         ses = pl._sessions[a]
         for i in range(minutes * 6):  # every 10 s of play
+            if i == minutes * 3 and os.environ.get("SWEETSPOT_TEST_LATE"):
+                _LATE[0] += 0.6
+                _LATE[1] += 6
+            con["played"] += 10
             ses["m0"] -= 10
-            ses["boot0"] -= 10
+            ses["boot0"] = time.clock_gettime(time.CLOCK_BOOTTIME) - con["played"]  # (awake all along: what the run takes isn't a sleep)
             ses["t0"] -= 10
             pl._sample_power({a})
             if i % 6 == 5:
@@ -4039,6 +4054,7 @@ async def trial_flow(p):
             await asyncio.to_thread(pl._trial_tick, {a})
             if on_tick:
                 await on_tick(pl, i)
+        out["slept"] = out.get("slept", False) or any(x[5] >= m.performance.SLEEP_JUMP_S for x in ses["fps"])
 
     async def close(pl):
         con["on"] = False
@@ -4179,7 +4195,7 @@ async def trial_flow(p):
             out["pairs"] = res4
         out["tune_untouched_end"] = json.dumps(m._load_tune().get(str(a)), sort_keys=True) == tune0
     finally:
-        m._som_get, m._battery, m._apu_watts, m._panel_active = olds
+        m._som_get, m._battery, m._apu_watts, m._panel_active, m._played = olds
     out["prof"], out["b"] = prof, prof - step
     return out
 

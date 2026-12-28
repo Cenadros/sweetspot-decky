@@ -154,6 +154,8 @@ def bundled_profiles_say_where_they_come_from():
 MINUTE = "2031-05-06 07:08"
 
 
+# Nor do they say how long the machine took (SWEETSPOT_TEST_LATE, in one of the two): on a slow one, trial_flow's "sid" said a reading less, "...|13|83"
+# and not "...|14|84".
 def _stable(x, key=None):
     """Without what's made up in each run: a trial's random ids and its timestamps. Nothing else: both runs share their minute (MINUTE)."""
     if isinstance(x, dict):
@@ -187,10 +189,10 @@ def _norm(text: str) -> dict:
 def installed_package_behaves_like_the_clone():
     """The backend imported from the staged package (not the clone): same answers, nothing reached outside."""
     pkg = stage("run") / "sweetspot"
-    env = {**{k: v for k, v in os.environ.items() if k != "SWEETSPOT_PLUGIN_DIR"}, "SWEETSPOT_TEST_MINUTE": MINUTE}
+    env = {**{k: v for k, v in os.environ.items() if k not in ("SWEETSPOT_PLUGIN_DIR", "SWEETSPOT_TEST_LATE")}, "SWEETSPOT_TEST_MINUTE": MINUTE}
     cmd = [sys.executable, str(REPO / "tests/clean_env.py"), "rog_ally_x", "dist"]
     procs = [subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True),
-             subprocess.Popen(cmd, env={**env, "SWEETSPOT_PLUGIN_DIR": str(pkg)}, stdout=subprocess.PIPE,
+             subprocess.Popen(cmd, env={**env, "SWEETSPOT_PLUGIN_DIR": str(pkg), "SWEETSPOT_TEST_LATE": "1"}, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True)]
     outs = []
     for p in procs:
