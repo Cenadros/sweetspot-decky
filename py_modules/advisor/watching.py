@@ -117,7 +117,10 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
         e["settled"] = None
     fixed = game.get("fixed") or ()
     whole = {r["key"]: together(r, game["values"], fixed, game.get("by_the_game") or ()) for r in game["rows"] if r["category"] in optimal.COST_ORDER}
-    rows = [{**r, "moves": whole[r["key"]][0]} for r in table(game["rows"], game["values"], fixed)]
+    sets = {r["key"] for r in game["rows"] if {r["key"], *(r.get("also") or [])} & set(game.get("by_the_game") or ())}  # Optimize doesn't write them: none is raised
+    rows = [{**r, "moves": tuple(n for n in whole[r["key"]][0] if n != 1 or r["key"] not in sets)} for r in table(game["rows"], game["values"], fixed)]
+    if rest := _rest(game):
+        rows.append({"key": rest["key"], "category": rest["category"], "lowest": False, "highest": False, "cap": False, "moves": ()})  # (only to go back)
     d = learn.decide(kinds, {**limits, "limit": limit, "rows": rows, "apart": bool(game.get("apart")) or any(left for _, left in whole.values()), "priority": game["goal"], "power": len(votes) >= 2 and all(v["power"] for v in votes[-2:])})
     if not d:
         return kind, pair, None, known
@@ -180,11 +183,19 @@ def _offer(s: dict, rec: dict, game: dict, way: str) -> tuple:
     return (x, None) if len(x["sides"][0]) >= gains.NEED else (None, "reference_short")
 
 
+def _rest(game: dict) -> dict | None:
+    """Some that go together, raised as one, whose first is the player's by now (observed.rest_up), if that's the raise that would go back: one that isn't gone by (learned()) takes it along."""
+    x = game.get("rest")
+    return x if x and (game.get("limits") or {}).get("last_raised") == x["key"] else None
+
+
 def _moves(today: dict | None, game: dict) -> dict:
     """{key: value} the file would have by today's answer, as the plugin works it out: its steps on the setting's own scale, that stop at
     its ends, and the same value for the keys that go with it, but for those the player set. Nothing, if it's about something else or it'd stay as it is."""
     r = next((r for r in game["rows"] if today and today["kind"] == "gfx" and r["key"] == today["key"]), None)
     now = game["values"].get(r["key"]) if r else None
+    if today and today.get("undo_raise") and (rest := _rest(game)) and rest["key"] == today["key"]:
+        r, now = rest, rest["from"]  # (what it was raised to: in the file there's the player's)
     to = optimal.shift(r.get("scale"), now, today["steps"]) if now is not None else None
     return {} if to is None or _same(to, now) else {k: to for k in (r["key"], *(r.get("also") or [])) if k not in (game.get("fixed") or ())}
 

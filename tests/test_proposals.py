@@ -232,6 +232,28 @@ def nor_going_back():
 
 
 @test
+def nor_going_back_with_the_first_the_players():
+    """Raised as one, and the player's own on the one that names them. Without being told what they were raised to nothing's proposed: that the other one is at 3 doesn't say it. Told (observed.rest_up), the other one goes back a step from that, if it's still there. By either of the two, whatever theirs is"""
+    for main, other, table in ((R, R2, ROWS), (R2, R, SWAP)):
+        row = next(r for r in table if r["key"] == main)
+        rest = {"key": main, "category": row["category"], "scale": row["scale"], "also": [other], "from": "3"}
+        for value in ("1", "3", "custom"):
+            v = {**TOP, S: "0", main: value}
+            rows = gpu(values=v)
+            g = of(table, rows, v, fixed=[T, main], limits={"last_raised": main, "undo_first": "gfx"})
+            for alone in (g, {**g, "rows": [r for r in table if r["key"] != main]}):  # (observed.rows leaves it out)
+                eq([choose(rows, alone)[k] for k in ("proposal", "why")], [None, "nothing_left"], (main, value, "not told"))
+                p = choose(rows, {**alone, "rest": rest})["proposal"]
+                eq([p["moves"], p["from"], p["to"], p["dir"], p["back"]], [{other: "2"}, "3", "2", "down", True], (main, value))
+                # another one was raised last, it isn't where it was raised to, it's the player's too, or the menu hides it
+                eq(choose(rows, {**alone, "rest": rest, "limits": {**alone["limits"], "last_raised": T}})["proposal"], None)
+                for change, why in (({"rest": {**rest, "from": "2"}}, "group_split"), ({"fixed": [T, main, other]}, "group_split"), ({"hidden": [other]}, "mirror_hidden")):
+                    o = choose(rows, {**alone, "rest": rest, **change})
+                    eq([o["proposal"], o["passed"]], [None, [{"source": "today", "key": main, "dir": "down", "why": why}]], (main, value, change))
+                eq(choose(rows, {**alone, "rest": 3})["why"], "game_unknown")
+
+
+@test
 def one_said_in_two_rows():
     """The other one has a row of its own that doesn't name the first, or the first comes twice: never by halves, in any order. NEGATIVE CONTROL: as it was, by halves"""
     v = {**TOP, S: "0"}

@@ -145,7 +145,8 @@ def _gather(p, a, rec: dict, origins: dict | None) -> dict:
     apart = not pr.get("captured_at") and observed.left_apart(table["rows"], rows, scales, written, values, mine, able, brings)
     return observed.game(goal, dev["id"], values, look, IO, rows, learned, m.Plugin._whole(a), mark,
                          profile.get("not_in_menu") or (), limits,
-                         observed.learned_here(origins, way(a, rec), learned, dev["id"], mark), m.evidence.version(rec), rec.get("target"), apart)
+                         observed.learned_here(origins, way(a, rec), learned, dev["id"], mark), m.evidence.version(rec), rec.get("target"), apart,
+                         [] if pr.get("captured_at") else observed.rest_up(table["rows"], scales, written, learned, mine, look.get("mirrors")), spec["file"])
 
 
 class Watch:
@@ -228,6 +229,10 @@ def decided(was: dict, now: dict, game: dict) -> dict | None:
         return {"kind": "settled"}
     moved = {k for k, v in (now.get("gfx") or {}).items() if (was.get("gfx") or {}).get(k) != v}
     if moved:
+        rest = game.get("rest")
+        if rest and rest["key"] in moved:
+            to = next(n for n in (-1, 1, -2, 2) if m._same_value(m.optimal.shift(rest["scale"], rest["from"], n), now["gfx"][rest["key"]]))
+            return {"kind": "gfx", "key": rest["key"], "steps": to}
         r = next((r for r in game["rows"] if r["key"] in moved), None)
         if r is None:
             return {"kind": "gfx", "key": sorted(moved)[0], "steps": None}  # one the watcher has no row for: it's said, and it's another answer than any of its own
