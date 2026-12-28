@@ -419,7 +419,7 @@ def _only_xml(fmt: str, text: str, key: str):
     for t, attrs, _ in every:
         if name(t) != name(m.group(1) if m else tag):
             continue  # (without a filter, any tag of that name: the getter takes the first one)
-        if m and not any(name(a) == name(m.group(2)) and html.unescape(v).strip().lower() == m.group(3).strip().lower() for a, v in attrs):
+        if m and not any(name(a) == name(m.group(2)) and html.unescape(v).strip().lower() == html.unescape(m.group(3)).strip().lower() for a, v in attrs):
             continue
         says = {name(a): v for a, v in attrs}
         dynamic = "dynamicvalue" in says and {None: False, "0": False, "1": True}.get(says.get("isdynamic"))  # then that's the one the game goes by; said another way, it isn't known

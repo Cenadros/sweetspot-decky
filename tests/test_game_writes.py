@@ -110,7 +110,7 @@ def options(*entries, group="/graphics"):
 SAYS = {
     "ini": ("V/S", ["[V]\nS=0\n", "[V]\nS=0\n[W]\nS=3\n", "[V]\n;S=3\nS = 0\n", "[V]\nS=0\n[W] ; other\nT=3\n", "[V]\nS=0\nP=Mods/*\n"],
             ["[V]\nS=0\nS=3\n", "[V]\nS=3\nS=0\n", "[V]\nS=0\n[W]\n[V]\ns=3\n", "[V]\nS=0\n[ v ]\nS=3\n", "[V]\n;S=0\n", "[V]\n[W] ; other\nS=0\n", "[V]\n/*\nS=0\n*/\n", "[W]\nS=0\n", "[V]\nT=1 /* old\nS=0\n*/\n", "\ufeff[V]\nS=3\n[V]\nS=0\n", "[V]\nS=0\n[V] ; other\nS=3\n"]),
-    "kv": ("S", ["S 0\nT 1\n", "S=0\n#S=3\n"], ["S 0\nS 3\n", "S 0\ns 3\n", "/*\nS 0\n*/\n", "# S 0\n", "T 1 /* old\nS 0\n*/\n", "S 0\nseta S 3\n", "\ufeffS 3\nS 0\n"]),
+    "kv": ("S", ["S 0\nT 1\n", "S=0\n#S=3\n"], ["S 0\nS 3\n", "S 0\ns 3\n", "/*\nS 0\n*/\n", "# S 0\n", "T 1 /* old\nS 0\n*/\n", "S 0\nseta S 3\n", "S 0\nT S\n", "S 0\nT 1 // S\n", "\ufeffS 3\nS 0\n"]),
     "vdf": ("S", ['"g"\n{\n"S" "0"\n}\n', '"S" "0" // the least\n// "S" "3"\n'], ['"S" "0"\n"s" "3"\n', '"S" "0"\n"g" { "S" "3" }\n', '// "S" "0"\n', '"S" "0"\nS 3\n', '"S" "0"\n"S"\n"3"\n', '"S" "0" [$X360]\n', '"T" "1" /* old\n"S" "0"\n*/\n']),
     "json": ("a.S", ['{"a": {"S": 0}, "S": 3}', '{"a": {"S": 0, "name": "x", "value": 3}}', '{"a": {"S": 0}, "b": {"S": 3}, "b": {}}'],
              ['{"a": {"S": 0, "S": 3}}', '{"a": {"S": 3, "S": 0}}', '{"a": {"S": 0}, "a": {"S": 3}}', '{"a":{},"a":{"S":0}}', '{"a":{"S":0},"A":{}}', '{"a": {"S": 0, "s": 3}}', '{"a": {"S": [0]}}', '{"a": [{"S": 0}]}', '{"a": {"S": 0}']),
@@ -125,6 +125,7 @@ SAYS = {
                   '<root><option value="0" Value="3"/></root>', '<root><option value="0" value="3"/></root>', '<root><option value="0" isDynamic="1" dynamicValue="3"/></root>', '<root><option value="0" isDynamic="true" dynamicValue="3"/></root>', '<root><option value="0" isDynamic="1" ISDYNAMIC="0" dynamicValue="3"/></root>', '<root><option value="0"/>', '<root><![CDATA[<option value="0"/>]]></root>', '<!DOCTYPE root [<!ATTLIST option value CDATA "3">]><root><option value="0"/><option/></root>']),
     "xml_attr ": ("option[id=X]@value", ['<root><option id="X" value="0"/><option id="Y" value="3"/><option value="3"/></root>', '<root><option id="X" value="0"/><option id="A &amp; B" value="3"/></root>'],
                   ['<root><option id="X" value="0"/><option id="X" value="3"/></root>', "<root><option id=\"X\" value=\"0\"/><option value='3' id='X'/></root>", '<root><option id="X" value="0"/><option id="&#88;" value="3"/></root>']),
+    "xml_attr   ": ("option[id=A &amp; B]@value", ['<root><option id="A &amp; B" value="0"/><option id="A" value="3"/></root>'], ['<root><option id="A &amp; B" value="0"/><option id="A &#38; B" value="3"/></root>']),
     "xml_attr  ": ("option[id=X]@dynamicValue", ['<root><option id="X" value="3" isDynamic="1" dynamicValue="0"/></root>'], ['<root><option id="X" value="3" isDynamic="0" dynamicValue="0"/></root>']),
     "reg": ("Software\\\\G|S", ['[Software\\\\G] 12\n"S"="0"\n[Software\\\\H]\n"S"="3"\n'], ['[Software\\\\G] 12\n"S"="0"\n"s"="3"\n', '[Software\\\\G] 12\n"S"="3"\n[Software\\\\G] 13\n"S"="0"\n', '[Software\\\\G] 12\n[Software\\\\H] x\n"S"="0"\n']),
 }
