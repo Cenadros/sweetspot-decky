@@ -1,5 +1,5 @@
 """What a test answered for sure, told to today's learning so that two sessions later it doesn't recommend the very same step again (docs/design/b06/ANSWERS.md). A bench: nothing here is in the plugin, nor connected, nor kept.
-The learning is the plugin's own, and it's told by the one door it has: which steps each setting may take. Made-up games in a folder of the run's own. Usage: python3 tests/test_answers_learning.py"""
+The learning is the plugin's own, and it's told by what decide is given: which steps each setting may take, in which order, and that something's left that nobody can answer for. Made-up games in a folder of the run's own. Usage: python3 tests/test_answers_learning.py"""
 import json
 import sys
 from pathlib import Path
@@ -8,9 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_offer_pending import Desk, limited  # noqa: E402
 from test_origin_real import HERE, eq, saved, updated  # noqa: E402
 from test_group_step import own  # noqa: E402
-from watch_bench import GOAL, R, S, T, m  # noqa: E402
+import watch_bench as W  # noqa: E402
+from watch_bench import GOAL, IO, R, S, T, m  # noqa: E402
 
-from advisor import experiment, gains, learn, optimal, proposals  # noqa: E402
+from advisor import experiment, gains, identity, learn, observed, optimal  # noqa: E402
 
 TESTS = []
 SAME = ("context", "build", "print", "key", "keys", "dir", "from", "to")  # what an answer is about: all of it, or it says nothing
@@ -27,22 +28,27 @@ def answer_of(x: dict, mark: str | None = None) -> tuple:
     """→ (what it's about, whether that step is known for sure to give nothing or to do harm). (None, False): it says nothing for sure"""
     res, e = (x.get("end") or {}).get("result"), x["exp"]
     k = gains.key_of(x["context"], mark)
-    if not gains.sure(res) or res["state"] not in ("better", "same", "worse") or k is None or not experiment.own(x, mark):
+    if not gains.sure(res) or res["state"] not in ("better", "same", "worse") and not (res["state"] == "unclear" and res["why"] == "target_lost") or k is None or not experiment.own(x, mark):
         return None, False
     a, b = gains._held(res)
-    bad = res["state"] == "worse" or (res["state"] == "same" if e["dir"] == "down" else None not in (a, b) and b < a)
+    bad = res["state"] in ("worse", "unclear") or (res["state"] == "same" if e["dir"] == "down" else None not in (a, b) and b < a)
     return dict(zip(SAME, (k, gains.build_of(x["context"]), x["prints"][0], e["key"], sorted(e["keys"]), e["dir"], optimal._norm(e["from"]), optimal._norm(e["to"])))), bad
+
+
+def alike(a: dict, b: dict, but=()) -> bool:
+    """The same question, but for that. The values, either way they're written"""
+    return all(k in a and (optimal.alike(a[k], b[k]) if k in ("from", "to") else a[k] == b[k]) for k in SAME if k not in but)
 
 
 def tell(answers: list, x: dict, mark: str | None = None) -> list:
     """The last answer to the very same question is the one that counts"""
     about, bad = answer_of(x, mark)
-    return answers if about is None else [a for a in answers if a != about] + ([about] if bad else [])
+    return answers if about is None else [a for a in answers if not alike(a, about)] + ([about] if bad else [])
 
 
-def with_answers(answers: list, rec: dict, scales: dict, kinds: list, ctx: dict, how: str, mark: str | None = None) -> dict:
+def with_answers(answers: list, rec: dict, scales: dict, kinds: list, ctx: dict, how: str, second: dict | None = None, mark: str | None = None) -> dict:
     """What decide is given. exact: from the very same graphics, that step isn't there. The same step from others: nobody knows there, and it only goes behind the rest.
-    by_step: the control, whatever the rest of the graphics are. Undoing a raise that doesn't hold isn't asked here: decide does it first, whatever the steps are."""
+    by_step: the control, whatever the rest of the graphics are. second: {key: [its other places]}, that Optimize moves too and the rows don't name. Undoing a raise that doesn't hold isn't asked here: decide does it first, whatever the steps are."""
     c = gains.context(rec)
     k, build, now = gains.key_of(c, mark), gains.build_of(c), gains.print_of(rec)
     if k is None or now is None:
@@ -53,9 +59,11 @@ def with_answers(answers: list, rec: dict, scales: dict, kinds: list, ctx: dict,
         out, later = set(), False
         for n, d in ((-1, "down"), (1, "up")):
             to = optimal.shift(scales.get(r["key"]), r["optimal"], n)
-            about = dict(zip(SAME, (k, build, now, r["key"], sorted([r["key"], *r["also"]]), d, optimal._norm(r["optimal"]), optimal._norm(to))))
-            hit = [a for a in answers if all(a.get(x) == about[x] for x in SAME if x != "print")]
-            if any(a["print"] == now for a in hit) or hit and how == "by_step":
+            own_ = [r["key"], *r["also"]]
+            keys = sorted({*own_, *(y for x in own_ for y in (second or {}).get(x, ()))})
+            about = dict(zip(SAME, (k, build, now, r["key"], keys, d, optimal._norm(r["optimal"]), optimal._norm(to))))
+            hit = [a for a in answers if alike(a, about, ("print",))]
+            if any(alike(a, about) for a in hit) or hit and how == "by_step":
                 out.add(n)
             elif hit and (d == "up") == up:
                 later = True
@@ -68,8 +76,7 @@ def decided(kinds: list, ctx: dict) -> dict | None:
     """With all that's left already answered, nothing's known of what's missing: neither more watts for that, nor "it can't". It's said that the cause isn't known"""
     left = [r for r in ctx["rows"] if r.get("answered") and not r.get("lowest") and -1 not in r["moves"]]
     d = learn.decide(kinds, {**ctx, "apart": ctx.get("apart") or bool(left)})
-    ks = [k for k in kinds if k][-2:]
-    return d or ({"kind": "cause_pending"} if left and len(ks) == 2 and all(k in ("gpu", "gpu_far") for k in ks) else None)
+    return d or ({"kind": "cause_pending"} if left and not ctx.get("apart") and learn.decide(kinds, ctx) else None)  # (only where it'd have gone on to the watts, or to "it can't")
 
 
 class Told(Desk):
@@ -91,8 +98,9 @@ class Told(Desk):
                 return decide(kinds, ctx)
             m.learn.decide = decide  # (decided asks the plugin's own)
             try:
-                scales = m._optimal_table(self.a, GOAL).get("scales") or {}
-                return decided(kinds, with_answers(self.answers, now["rec"], scales, kinds, ctx, self.told))
+                scales, prof = m._optimal_table(self.a, GOAL).get("scales") or {}, m._load_profile(self.a)
+                second = observed._along((m._graphics_parts(self.a, prof["capture"], prof) or {}).get("mirrors"))  # (each says the other)
+                return decided(kinds, with_answers(self.answers, now["rec"], scales, kinds, ctx, self.told, second))
             finally:
                 m.learn.decide = asks
         m.Plugin._learn_from, m.learn.decide = learns, asks
@@ -190,6 +198,18 @@ def a_raise_that_did_harm():
         eq([p.waiting(), "new" in p.entry()], [{}, False])
         p.play(2)
         eq(p.entry()["new"], new, how)
+    # with another that can go up: that one. And from other graphics, it goes behind it
+    for by_hand in (False, True):
+        p = Told(values=("0", "0", "3"))
+        p.share, p.gpu, p.watts = lambda p=p: 1.0 if p.values()[R] == "0" else 0.8, 55, 9.0
+        p.play(2)
+        eq(p.waiting(), {R: "1"})
+        eq(p.answered(R, "up"), "worse")
+        if by_hand:
+            own(p.a, T, "2")
+            p.only({T: "2"})
+        p.play(2)
+        eq(p.waiting(), {S: "1"}, by_hand)
 
 
 @test
@@ -199,6 +219,14 @@ def only_from_where_it_was_tried():
     limited(p, 17)
     p.play(2)
     eq(p.waiting(), {S: "2"}, "another limit")
+    p = useless_shadows()
+    f = m.STEAM / f"steamapps/appmanifest_{p.a}.acf"
+    was = f.read_text()
+    updated(p.a)
+    p.play()
+    f.write_text(was)
+    p.play(2)
+    eq(p.waiting(), {R: "2"}, "the build it was tried in, again")
     p = useless_shadows()
     updated(p.a)
     p.play(2)
@@ -269,6 +297,8 @@ def one_thats_useful():
     p = useless_shadows()
     eq([p.answered(R, do="keep"), len(p.answers), p.values()[R]], ["better", 1, "2"])
     eq(p.next(), {R: "1"}, "and it goes on with it, the shadows behind")
+    p = useless_shadows()
+    eq([p.answered(R), len(p.answers), p.next()], ["better", 1, {R: "2"}], "gone back")
 
 
 @test
@@ -329,8 +359,13 @@ def an_undo_of_its_own_check():
     p.play(2)
     eq(p.waiting(), {R: "2"})
     p.share = lambda: 0.76
+    rec = m._sessions_all()[str(p.a)][-1]
     p.optimize()
-    p.play(2)
+    p.play()
+    now = m._sessions_all()[str(p.a)][-1]
+    p.answers += [{**p.answers[0], "key": R, "keys": [R], "dir": "up", "from": "2", "to": "3", "print": gains.print_of(now)}]  # (as if somebody had tried that)
+    assert gains.print_of(now) != gains.print_of(rec)
+    p.play()
     eq([p.waiting(), p.entry()["dir"]], [{R: "3"}, "undo"])
 
 
@@ -412,7 +447,66 @@ def by_itself():
         eq(gone([{**a, k: "another"}]), [], k)
     eq([gone([a], {}), gone([{}])], [[], []])
     eq(gone([a], now={**ctx, "rows": [{**rows[0], "also": [R]}]}), [])
-    eq(answer_of({**p.x, "mark": "another's"}, "mine")[0] if p.x.get("mark") else None, None)
+    # weak, though somebody put it down as a result
+    eq([bool(answer_of({**p.x, "end": {"result": {**p.x["end"]["result"], "confidence": c}}})[0]) for c in ("strong", "weak", None)], [True, False, False])
+    # the same value written another way
+    eq(gone([{**a, "from": "3.0", "to": "2.0"}]), [S])
+    # on a console nobody knows: only by this installation's mark
+    mine, other = identity.new_mark(), identity.new_mark()
+    c = [*p.x["context"]]
+    c[gains.DEVICE] = identity.UNKNOWN
+    x = {**p.x, "context": c}
+    x["of"] = identity.sealed(mine, x["seal"])
+    eq([bool(answer_of(x, k)[0]) for k in (mine, other, None)], [True, False, False])
+    # a raise that gave something and lost the target: it isn't a hint, and going back is what's offered
+    lost = {**p.x, "exp": {**p.x["exp"], "dir": "up"}, "end": {"result": {"state": "unclear", "why": "target_lost", "confidence": "strong", "held": [2, 0]}}}
+    eq([answer_of(lost)[1], answer_of({**lost, "end": {"result": {**lost["end"]["result"], "why": "mixed"}}})], [True, (None, False)])
+
+
+@test
+def its_only_said_when_its_so():
+    """The shadows are answered, and the rest is the game's, or can't be told: as it is nothing's said, and nothing is"""
+    row = {"category": "shadows", "also": [], "lowest": False, "highest": False, "optimal": "3"}
+    ctx = {"rows": [{**row, "key": S, "moves": (1,), "answered": True}], "limit": 15, "min_w": 7, "max_w": 30, "step_w": 2, "priority": GOAL}
+    eq(decided(["gpu", "gpu"], ctx), {"kind": "cause_pending"})
+    eq(decided(["gpu", "gpu"], {**ctx, "apart": True}), None, "some of the rest could still go down")
+    eq(decided(["gpu", "gpu"], {**ctx, "power": False}), None, "it's waiting to know of its power")
+    eq(decided(["gpu", "power"], ctx), None)
+
+
+class Unreal(Told):
+    """One nobody has a profile of, with each group said in two places of its file"""
+
+    def __init__(self, how="exact"):
+        super().__init__(how)
+        self.a = W.unreal()
+
+    def waiting(self) -> dict:
+        there = self.values()  # (what Optimize adds and the game doesn't say isn't looked at)
+        return {f["key"]: f["value"] for f in m._load_profile(self.a)["presets"][GOAL]["files"] if f["key"] in there and not m._same_value(there[f["key"]], f["value"])}
+
+    def only(self, moves):
+        f = W.settings(self.a)
+        text = f.read_text()
+        for k, v in moves.items():
+            text = IO["ini"][1](text, k, v)
+        f.write_text(text)
+        eq({k: str(self.values()[k]) for k in moves}, {k: str(v) for k, v in moves.items()})
+
+
+@test
+def said_in_two_places():
+    """Unreal's: a test moves the group and its second place, and learning's rows only name the group. It's the same question. As it is, it comes back"""
+    for how in ("nothing", "exact"):
+        p = Unreal(how)
+        p.share = lambda: 0.76
+        p.play(2)
+        key = p.entry()["new"][0]
+        was = p.waiting()
+        eq(len(was), 2)
+        eq([p.answered(key), len(p.x["exp"]["keys"]), p.waiting()], ["same", 2, {}])
+        p.play(2)
+        eq((key in p.waiting(), bool(p.waiting())), (how == "nothing", True), how)
 
 
 def main():
