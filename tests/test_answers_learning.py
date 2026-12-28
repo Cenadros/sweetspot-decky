@@ -578,8 +578,11 @@ class Unreal(Told):
         there = self.values()  # (what Optimize adds and the game doesn't say isn't looked at)
         return {f["key"]: f["value"] for f in m._load_profile(self.a)["presets"][GOAL]["files"] if f["key"] in there and not m._same_value(there[f["key"]], f["value"])}
 
+    def file(self):
+        return W.settings(self.a)
+
     def only(self, moves):
-        f = W.settings(self.a)
+        f = self.file()
         text = f.read_text()
         for k, v in moves.items():
             text = IO["ini"][1](text, k, v)

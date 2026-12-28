@@ -59,6 +59,21 @@ def told(f):
         return None
 
 
+def all_or_none(steps: list) -> bool:
+    """[(the file, what writes it)], one after another. If one can't be written, or doesn't say what it should, all of them are put back as they were, and none is left half written"""
+    was = [(f, f.read_bytes() if f.exists() else None) for f, _ in steps]
+    try:
+        for _, write in steps:
+            write()
+        return True
+    except Exception:  # noqa: BLE001  (whatever it is, half of an answer is nobody's)
+        for f, there in was:
+            with contextlib.suppress(OSError):
+                if (f.read_bytes() if f.exists() else None) != there:
+                    f.unlink() if there is None else f.write_bytes(there)
+        return False
+
+
 def whose(keys: list, a: int) -> str | None:
     """Of any of them: "the player's", "the game's", "owner" (it can't be told now), or None: Optimize's. Each is read apart: what one says counts though the other can't be told"""
     mine = told(lambda: {*(kept(m.OVERRIDES_DIR / f"{a}.json", {}).get(GOAL) or {})})
@@ -71,11 +86,16 @@ def whose(keys: list, a: int) -> str | None:
     return "owner" if None in (mine, sets, files) else None
 
 
+def place(now: dict) -> dict:
+    """What it's played for, and where: what's learned is told apart by it. None: it can't be told now. now: _session_ctx's"""
+    w = now.get("where") or {}
+    return {"goal": now.get("goal") and gains._goal(now["goal"]), "target": now.get("target"), "plugged": now.get("plugged"), "device": w.get("device"), "screen": w.get("screen"), "size": w.get("size")}
+
+
 def another_way(x: dict, now: dict) -> bool:
     """Whether something of how it'd be played is known to be another, though the rest can't be told. now: _session_ctx's. A limit that isn't there any more, with nothing pending, is known: it's another"""
-    was, w, fl, pw = dict(zip(experiment.FIELDS, x["context"])), now.get("where") or {}, now.get("fps_limit") or {}, now.get("power") or {}
-    there = {"goal": now.get("goal") and gains._goal(now["goal"]), "target": now.get("target"), "plugged": now.get("plugged"), "device": w.get("device"), "screen": w.get("screen"), "size": w.get("size")}
-    if any(v is not None and was[k] is not None and v != was[k] for k, v in there.items()):
+    was, fl, pw = dict(zip(experiment.FIELDS, x["context"])), now.get("fps_limit") or {}, now.get("power") or {}
+    if any(v is not None and was[k] is not None and v != was[k] for k, v in place(now).items()):
         return True
     if fl.get("source") != "pending" and fl.get("value") != was["fps_limit"]:
         return True
@@ -148,7 +168,7 @@ class Desk(Player):
 
     def __init__(self, how, **k):
         super().__init__(held=False, **k)
-        self.how, self.x, self.o = how, None, None
+        self.how, self.x, self.o, self.given = how, None, None, None
 
     @property
     def held(self):
@@ -191,7 +211,7 @@ class Desk(Player):
         self.why = ["none"] if y is None else [k for k in ("reference", "prints", "whole", "moves", "context") if x[k] != y[k]] + [k for k in ("keys", "from", "to", "values") if e[k] != y["exp"][k]]  # (not why it came: what was asked for doesn't say it)
         if self.why:
             return "changed"
-        self.x = experiment.accept(y, self.t, place)
+        self.x, self.given = experiment.accept(y, self.t, place), None
         return None
 
     def session(self, n=1):
@@ -218,9 +238,12 @@ class Desk(Player):
                 self.x = experiment.stop(self.x)
         return how == "same"
 
+    def file(self) -> Path:
+        return B.file_of(self.a)
+
     def only(self, moves: dict):
         """Those keys and no others, all or none"""
-        f = B.file_of(self.a)
+        f = self.file()
         text = f.read_text()
         for k, v in moves.items():
             text = IO["ini"][1](text, k, v)
@@ -246,31 +269,50 @@ class Desk(Player):
                 self.session()
         return experiment.outcome(self.x, self.values())
 
-    def choice(self, do: str) -> str | None:
-        """→ whose they are, if nothing was done for that. What the player answers once it's over, in the entry of this way of playing and no other.
-        back: only its own keys. What was waiting is as it was; but the very step that was tried, if it's known for sure what it gives, that has been answered.
-        keep, or mine (the player's own from then on): what was waiting came of sessions played with something else, so it's taken back, for learning to work it out again."""
+    def refused(self, do: str) -> str | None:
+        """Why an answer isn't followed, by how it is right now: it may come long after the test was over.
+        For good, whatever's answered next: "answered" already; "the player's", "the game's" by now, any of its keys; "changed": any of them isn't at the test's value any more. It's left as they have it, and not one key of them is written.
+        For now, and the same answer may be given again: "open", it isn't over; "nothing", it was never written; "owner", "unread": it can't be told, or not all of its keys; "elsewhere": another priority, target, screen, resolution or charger has its own learned, and the value may be that one's by now."""
+        if self.x["state"] != "ended" or not self.x["end"]["applied"]:
+            return "open" if self.x["state"] != "ended" else "nothing"
+        if self.given:
+            return self.given
+        keys = self.x["exp"]["keys"]
+        who = whose(keys, self.a)
+        if who == "owner":
+            return who
+        if who is None:
+            there = told(self.values) or {}
+            if any(there.get(k) is None for k in keys) or told(lambda: kept(m.TUNE_FILE, {})) is None:
+                return "unread"  # (one that isn't there may be a file half written by the game: it's no change of anybody's)
+            was = dict(zip(experiment.FIELDS, self.x["context"]))
+            now = {k: v for k, v in place(B.plugin()._session_ctx(self.a)).items() if was[k] is not None}
+            if any(v is not None and v != was[k] for k, v in now.items()):
+                return "elsewhere"
+            if None in now.values():
+                return "unread"
+            if "left" in experiment.outcome(self.x, there) and not (do == "back" and self.is_back(there)):
+                who = "changed"
+        if who:
+            self.given = who
+        return who
+
+    def is_back(self, there: dict) -> bool:
+        return all(k in there and m._same_value(there[k], v) for k, v in self.x["reference"].items())
+
+    def learned(self, do: str, gt: dict) -> dict:
+        """What's learned of this way of playing once it's answered. gt: what there is ({}: nothing any more, and there's nothing waiting to take back)"""
         e = self.x["exp"]
-        sure, keys, there = self.x["end"]["result"], e["keys"], self.values()
-        self.notes = saved(experiment.remember(self.notes, self.x))  # (what it gave is known, whoever's they are)
-        who = whose(self.x["exp"]["keys"], self.a)
-        if who and not (do == "mine" and who == "the player's"):
-            return who  # one of them is somebody else's by now, or nobody knows: it's left as they have it
-        if do == "back":
-            self.only(self.x["reference"])
-        elif do == "mine":
-            for k in keys:
-                own(self.a, k, e["to"])
-        d = json.loads(m.TUNE_FILE.read_text())
-        gt = d[str(self.a)][HERE]
+        sure, keys = self.x["end"]["result"], e["keys"]
+        gt = saved(gt)
         same = bool(set(gt.get("new") or ()) & set(keys))
         undoes = gt.get("dir") in ("back", "undo")
-        if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and e["key"] in gt["gfx"] and all(m._same_value(gt["gfx"][k], e["to"]) for k in keys if k in gt["gfx"]):  # (learning only notes the group, and not its second place)
+        if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and e["key"] in (gt.get("gfx") or {}) and all(m._same_value(gt["gfx"][k], e["to"]) for k in keys if k in gt["gfx"]):  # (learning only notes the group, and not its second place)
             # (the entry says it too: a row whose first key is the player's by now isn't there)
             also = [k for r in self.game["rows"] if r["key"] in (gt.get("new") or ()) for k in r["also"]] + ((gt.get("check") or {}).get("also") or []) + [k for x in gt.get("new") or () for k in (gt.get("mirrors") or {}).get(x) or []]
             pr = m._load_profile(self.a)["presets"][GOAL]
             tdp = pr.get("tdp_profile", pr.get("tdp_w"))  # (the second is what's waiting, once it's learned)
-            take_back(gt, {**there, **self.x["reference"]}, also, None if self.limit == tdp else self.limit)
+            take_back(gt, self.before, also, None if self.limit == tdp else self.limit)
         if do == "keep":  # as learning notes a step of its own
             gt["gfx"] = {**(gt.get("gfx") or {}), **{k: e["to"] for k in keys}}
             gt["raised"] = [k for k in gt.get("raised") or [] if k != e["key"]] + ([e["key"]] if e["dir"] == "up" else [])
@@ -281,7 +323,36 @@ class Desk(Player):
         ck = gt.get("check") or {}
         if do != "back" and {ck.get("key"), *(ck.get("also") or [])} & set(keys):  # begun, and waiting for nobody: it can't go on with another step of its own setting
             gt.pop("check")
-        m.TUNE_FILE.write_text(json.dumps(d))
+        return gt
+
+    def choice(self, do: str) -> str | None:
+        """→ why nothing was done for it (refused; "unwritten": it couldn't be written, all's as it was, and it may be given again). What the player answers once it's over, in the entry of this way of playing and no other.
+        back: only its own keys. What was waiting is as it was; but the very step that was tried, if it's known for sure what it gives, that has been answered.
+        keep, or mine (the player's own from then on): what was waiting came of sessions played with something else, so it's taken back, for learning to work it out again."""
+        if self.x["state"] == "ended":
+            self.notes = saved(experiment.remember(self.notes, self.x))  # (what it gave is known, whoever's they are)
+        if (why := self.refused(do)):
+            return why
+        e = self.x["exp"]
+        keys, there = e["keys"], self.values()
+        d = kept(m.TUNE_FILE, {})
+        was = json.dumps(d)
+        gt = self.learned(do, (d.get(str(self.a)) or {}).get(HERE) or {})
+        if gt:
+            d.setdefault(str(self.a), {})[HERE] = gt
+        steps = []
+        if do == "back" and not self.is_back(there):
+            steps.append((self.file(), lambda: self.only(self.x["reference"])))
+        elif do == "mine":
+            f = m.OVERRIDES_DIR / f"{self.a}.json"
+            o = kept(f, {})
+            o[GOAL] = {**(o.get(GOAL) or {}), **{k: e["to"] for k in keys}}  # (all of them in one go)
+            steps.append((f, lambda: m._save_overrides(self.a, o)))
+        if json.dumps(d) != was:
+            steps.append((m.TUNE_FILE, lambda: m.TUNE_FILE.write_text(json.dumps(d))))
+        if not all_or_none(steps):
+            return "unwritten"
+        self.given = "answered"
         return None
 
 
