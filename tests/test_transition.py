@@ -267,7 +267,7 @@ def a_damaged_row_shows_nothing():
                 x = saved(given)
                 x[n]["raised"] = row
                 one_by_one(given, x, f"{n}: {row!r}")
-        for told in ("x", [], 7, True, {}, {"fixed": []}, {"by_the_game": []}, *({"fixed": [], "by_the_game": [], k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]]))):
+        for told in ("x", [], 7, True, {}, {"fixed": []}, {"by_the_game": []}, *({"fixed": [], "by_the_game": [v]} for v in (S, "", "::", "f::", f"::{S}")), *({"fixed": [], "by_the_game": [], k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]]))):
             one_by_one(given, [*saved(given[:10]), told], f"told {told!r}")
         # sets, as main.py has them, are as good as lists
         eq(transition.moved(*saved(given[:10]), {k: set(v) for k, v in given[10].items()})["credited"], credited)
@@ -291,6 +291,7 @@ def a_damaged_row_shows_nothing():
         eq(transition.moved(*noted(free, {R: [T.T]}, games_, at))["credited"], credited, games_)
     # the game writes its second place, that has another name: by where it's written, and if that isn't told, nobody knows. CONTROL: with nothing the game's there's nothing to look at
     second = {**places, R: [*places[R], ["f", "Other"]]}
+    eq(transition.moved(*noted(free, None, ["Other"], second))["credited"], False, "without its file it can't be told apart")
     for at, credited in ((second, False), (places, True), (None, False), ({}, False), ("x", False), ({**places, R: "x"}, False), ({**places, R: [99]}, False), ({**places, R: [*places[R], 99]}, False)):
         eq(transition.moved(*noted(free, None, ["f::Other"], at))["credited"], credited, str(at))
         eq(transition.moved(*noted(free, None, [], at))["credited"], True, str(at))

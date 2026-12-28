@@ -133,7 +133,7 @@ def _went_back(key: str, went: list, start: dict, now: dict, aside, places, know
         return False
     if not isinstance(along, dict) or not all(v is None or _names(v) for v in along.values()):
         return False
-    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")):
+    if not isinstance(aside, dict) or not all(_names(aside.get(f), tuple, set, frozenset) for f in ("fixed", "by_the_game")) or not all(all(x.rpartition("::")[::2]) for x in aside["by_the_game"]):
         return False
     fixed, games = set(aside["fixed"]), set(aside["by_the_game"])
 
