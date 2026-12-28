@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -66,8 +67,9 @@ class Game:
         assert await self.p.queue_graphics(self.a, GOAL, self.seen(), m._accepted_for(self.a)) is True
         return self.request()
 
-    async def press(self) -> dict:
-        return await self.p.apply_graphics(self.a, GOAL, self.seen(), m._accepted_for(self.a))
+    def press(self):
+        """What's on the screen is there already: the first thing read is the backend's"""
+        return self.p.apply_graphics(self.a, GOAL, self.seen(), m._accepted_for(self.a))
 
     async def looked_at(self, p=None):
         """What's waiting gets its turn, as at a close, or as the plugin starts"""
@@ -124,37 +126,52 @@ def the_one_before_goes():
     run(go())
 
 
+def another(g):
+    m._set_last(g.a, gfx_pending=GOAL, gfx_want=g.seen(), gfx_for=m._accepted_for(g.a), gfx_req="newer")
+
+
 @test
 def a_newer_one_stays():
-    """Queued again after pressing: while it waits for its turn, for the game to be closed, or right at the write. That one's newer: it stays, whole, and it's written once in its turn"""
+    """Queued again after pressing: while it waits for its turn, for the game to be closed, or right before the write. It's what they asked for last: it stays, whole, theirs isn't written, and it's written once in its turn.
+    Queued once the files are being written: theirs is in, and that one stays for its turn"""
     async def go():
-        for when in ("turn", "close", "write"):
+        for when in ("turn", "close", "write", "at the last look", "written"):
             g = Game()
             first = await g.queue()
             new = []
-
-            def another():
-                m._set_last(g.a, gfx_pending=GOAL, gfx_want=g.seen(), gfx_for=m._accepted_for(g.a), gfx_req="newer")
-                new.append(g.request())
 
             async def closing(self, appid):
                 if when == "close" and not new:
                     new.append(await g.queue())
                 return await closed(self, appid)
-            with g.counted(before=another if when == "write" else None), for_now(m.Plugin, "_wait_closed", closing) as closed:
+
+            def committed(*a, **k):
+                out = real(*a, **k)
+                if when == "written" and not new:
+                    another(g)
+                    new.append("newer")
+                return out
+            def screen():  # (the look before the last one goes on to the screen once it has seen who waits)
+                if when == "at the last look" and g.writes and not new:
+                    new.append("newer")
+                    another(g)
+                return looked()
+            with for_now(m, "_screen_now", screen) as looked, g.counted(before=(lambda: (another(g), new.append("newer"))) if when == "write" else None), for_now(m.Plugin, "_wait_closed", closing) as closed, for_now(filesafe, "commit", committed) as real:
                 if when == "turn":
-                    lock = g.p.__dict__.setdefault("_file_locks", {}).setdefault(g.a, asyncio.Lock())
-                    async with lock:
+                    async with g.p.__dict__.setdefault("_file_locks", {}).setdefault(g.a, asyncio.Lock()):
                         pressed = asyncio.create_task(g.press())
                         await asyncio.sleep(0.05)
                         new.append(await g.queue())
                     r = await pressed
                 else:
                     r = await g.press()
-                eq([r["ok"], g.request() == new[0], new[0] != first, g.last()["gfx_pending"], g.writes], [True, True, True, GOAL, 1], when)
-                eq(g.last()["gfx_want"], g.seen(), when)
+                done = when == "written"
+                eq([r["ok"], r.get("code"), g.request() == new[0], new[0] != first, g.last()["gfx_pending"]], [done, None if done else "busy", True, True, GOAL], when)
+                eq([g.last()["gfx_want"], g.values()["ShadowQuality"], g.copies()], [g.seen(), "2" if done else "0", int(done)], when)
+                n = g.writes
                 await g.looked_at()
-                eq([g.request(), g.writes], [None, 2], when)
+                eq([g.request(), g.writes - n, g.values()["ShadowQuality"]], [None, 1, "2"], when)
+                await nothing_later(g, when)
     run(go())
 
 
@@ -181,7 +198,7 @@ def both_at_once():
 
 @test
 def cancelled():
-    """Cancelled before they press, or while theirs waits: theirs is written all the same, nothing's left waiting, and nothing's written later. Cancelled, and queued again: that one stays"""
+    """Cancelled before they press, or while theirs waits: theirs is written all the same, nothing's left waiting, and nothing's written later. Cancelled, and queued again: that one's newer, and it's the one that's written"""
     async def go():
         for when in ("before", "meanwhile", "and again"):
             g = Game()
@@ -197,10 +214,10 @@ def cancelled():
                 return await closed(self, appid)
             with g.counted():
                 with for_now(m.Plugin, "_wait_closed", closing) as closed:
-                    eq((await g.press())["ok"], True, when)
+                    eq((await g.press())["ok"], when != "and again", when)
                 eq(bool(g.request()), when == "and again", when)
                 await g.looked_at()
-                eq([g.request(), g.writes], [None, 2 if when == "and again" else 1], when)
+                eq([g.request(), g.values()["ShadowQuality"], g.copies()], [None, "2", 1], when)
     run(go())
 
 
@@ -274,7 +291,7 @@ def by_whatever_name():
             m._set_last(appid, gfx_pending=GOAL, gfx_req=None)
             return await closed(self, appid)
         with for_now(m.Plugin, "_wait_closed", closing) as closed:
-            eq([(await g.press())["ok"], g.last()["gfx_pending"]], [True, GOAL])
+            eq([(await g.press())["ok"], g.last()["gfx_pending"], g.values()["ShadowQuality"]], [False, GOAL, "0"])
         g = Game()
         f = m.PROFILES_DIR / f"{g.a}.json"
         d = json.loads(f.read_text())
@@ -299,17 +316,18 @@ def nothing_of_it_is_left():
             await g.looked_at()
         eq([bool(g.request()), g.last()["gfx_waits"], g.a in g.p._queue_stuck], [True, True, True])
         eq([(await g.press())["ok"], g.request(), g.last()["gfx_waits"], g.a in g.p._queue_stuck], [True, None, None, False])
-        # one queued meanwhile that waits goes on being noted
+        # one queued as the files are written, and that waits, goes on being noted
         g = Game()
         await g.queue()
 
-        async def closing(self, appid):
-            await g.queue()
-            self._queue_stuck = {appid}
-            return await closed(self, appid)
-        with for_now(m.Plugin, "_wait_closed", closing) as closed:
+        def committed(*a, **k):
+            out = real(*a, **k)
+            another(g)
+            g.p._queue_stuck = {g.a}
+            return out
+        with for_now(filesafe, "commit", committed) as real:
             eq((await g.press())["ok"], True)
-        eq([bool(g.request()), g.a in g.p._queue_stuck], [True, True])
+        eq([g.request(), g.a in g.p._queue_stuck], ["newer", True])
         # and so it does if the record can't be read right after the write
         g = Game()
         written = []
@@ -323,26 +341,246 @@ def nothing_of_it_is_left():
     run(go())
 
 
-@test
-def its_record_cant_be_read_for_once():
-    """Just as they press, or as what waits gets its turn. What waits goes off in the same write as ever. Pressed, nobody knows that there was one: it stays, as it did, and none that may be newer is lost"""
-    async def go():
-        for how, left in (("queue", False), ("press", True)):
-            g = Game()
-            await g.queue()
-            blind = []
+def set_by_hand(g):
+    f = B.file_of(g.a)
+    f.write_text(f.read_text().replace("ShadowQuality=2", "ShadowQuality=1"))
 
-            def last(appid):
-                import inspect
-                if inspect.stack()[1].function == "wrapper" and not blind:
-                    blind.append(1)
-                    return None
-                return real(appid)
-            seen = []
-            with for_now(m, "_get_last", last) as real, g.counted(after=lambda: seen.append(g.request())):
-                await (g.press() if how == "press" else g.looked_at())
-            eq([len(blind), g.writes, bool(seen[0])], [1, 1, left], how)
+
+@contextlib.contextmanager
+def unread(g, which):
+    """Those reads of its record fail (the first is 1), and no others → how many there were"""
+    reads, path = [], m._last_file(g.a)
+
+    def failing(real):
+        def f(self, *a, **k):
+            if self == path:
+                reads.append(1)
+                if len(reads) in which:
+                    raise OSError(5, "it can't be read now")
+            return real(self, *a, **k)
+        return f
+    with for_now(Path, "read_text", failing(Path.read_text)), for_now(Path, "read_bytes", failing(Path.read_bytes)):
+        yield reads
+
+
+async def nothing_later(g, why):
+    """What they change afterwards stays: looked at again, started again, opened and closed"""
+    set_by_hand(g)
+    n = g.writes
+    await g.p._apply_queued(g.a, GOAL)
+    p = m.Plugin()
+    await p._recover_pending(set())
+    await g.looked_at(p)
+    await p._on_start(g.a)
+    await p._on_exit(g.a)
+    await asyncio.sleep(0.05)
+    eq([g.values()["ShadowQuality"], g.writes - n], ["1", 0], why)
+
+
+@test
+def it_cant_be_told_what_waits():
+    """Its record can't be read just as they press: whether there's one waiting isn't known. There is: nothing's written, no copy's left, and it's said. The request is the very same. Pressed again, it takes its place, and what they change later stays"""
+    async def go():
+        g = Game()
+        await g.queue()
+        was = {k: g.last()[k] for k in m.NO_QUEUE}
+        with g.counted():
+            theirs = g.press()
+            with unread(g, {1}):
+                r = await theirs
+            eq([r["ok"], r["code"], r["error"]], [False, "busy", m.tr("err.write.busy")])
+            eq([{k: g.last()[k] for k in m.NO_QUEUE}, g.values()["ShadowQuality"], g.writes, g.copies()], [was, "0", 0, 0])
+            theirs = g.press()
+            with unread(g, range(1, 10 ** 6)):  # nor later: it isn't found out with the files written already
+                r = await theirs
+            eq([r["ok"], r["code"], g.writes, g.request()], [False, "busy", 0, was["gfx_req"]])
+            eq([(await g.press())["ok"], g.request(), g.writes, g.copies()], [True, None, 1, 1])
+            await nothing_later(g, "pressed again")
     run(go())
+
+
+@test
+def whichever_read_fails():
+    """Any of the times its record is read as they press, one or from then on: either it's written and nothing's left waiting, or nothing is and the request is the very same. Never written with the older one still there"""
+    async def go():
+        n, ended = 1, {True: 0, False: 0}
+        while True:
+            for which in ({n}, range(n, 10 ** 6)):
+                g = Game()
+                rid = await g.queue()
+                with g.counted():
+                    theirs = g.press()
+                    with unread(g, which) as reads:
+                        r = await theirs
+                    case = (n, len(which), r.get("code"))
+                    eq([g.request(), g.values()["ShadowQuality"], g.copies()], [None, "2", 1] if r["ok"] else [rid, "0", 0], case)
+                    ended[r["ok"]] += 1
+                    if r["ok"]:
+                        await nothing_later(g, case)
+            if len(reads) < n:
+                break
+            n += 1
+        assert n > 5 and ended[False] > 3 and ended[True] > 3, (n, ended)
+    run(go())
+
+
+@test
+def it_cant_be_told_and_theres_a_newer_one():
+    """Unread as they press, and one's queued while theirs waits for its turn, or for the close: it's newer, but nobody can tell. Nothing's written, and that one stays and is written once"""
+    async def go():
+        for before in (False, True):
+            for when in ("turn", "close"):
+                g, new = Game(), []
+                if before:
+                    rid = await g.queue()
+
+                async def closing(self, appid):
+                    if when == "close" and not new:
+                        new.append(await g.queue())
+                    return await closed(self, appid)
+                with g.counted(), for_now(m.Plugin, "_wait_closed", closing) as closed:
+                    async with g.p.__dict__.setdefault("_file_locks", {}).setdefault(g.a, asyncio.Lock()):
+                        pressed = asyncio.create_task(g.press())
+                        with unread(g, {1}):
+                            await asyncio.sleep(0.05)
+                        if when == "turn":
+                            new.append(await g.queue())
+                    r = await pressed
+                    if before and when == "close":  # (it's told before waiting for the close, with nobody queueing meanwhile)
+                        eq(new, [])
+                        new.append(rid)
+                    eq([r["ok"], r.get("code"), g.request() == new[0], g.writes, g.copies()], [False, "busy", True, 0, 0], (before, when))
+                    await g.looked_at()
+                    eq([g.request(), g.writes, g.values()["ShadowQuality"]], [None, 1, "2"], (before, when))
+                    await nothing_later(g, (before, when))
+    run(go())
+
+
+@test
+def theres_nothing_waiting():
+    """CONTROL: no record at all, one that's damaged, or one that couldn't be read and has nobody waiting: it's written as ever. And one queued right once the files are written is newer: it stays"""
+    async def go():
+        for how in ("none", "damaged", "unread", "unread, and one at the end"):
+            g = Game()
+            if how == "none":
+                m._last_file(g.a).unlink(missing_ok=True)
+            if how == "damaged":
+                await g.queue()
+                m._last_file(g.a).write_text("{")
+
+            def newer():
+                if how.endswith("end"):
+                    m._set_last(g.a, gfx_pending=GOAL, gfx_want=g.seen(), gfx_for=m._accepted_for(g.a), gfx_req="newer")
+            theirs = g.press()
+            with g.counted(), unread(g, {1} if how.startswith("unread") else set()), for_now(filesafe, "commit", lambda *a, **k: (real(*a, **k), newer())[0]) as real:
+                r = await theirs
+            eq([r["ok"], g.writes, g.values()["ShadowQuality"], g.request()], [True, 1, "2", "newer" if how.endswith("end") else None], how)
+    run(go())
+
+
+@test
+def what_waits_goes_by_its_own_number():
+    """Its record can't be read as its turn comes: what's queued knows which it is. It's off in the same write as the files"""
+    async def go():
+        g = Game()
+        await g.queue()
+        seen = []
+
+        def blind(appid):
+            raise OSError(5, "it can't be read now")
+        with for_now(m, "_waiting", blind), g.counted(after=lambda: seen.append(g.request())):
+            await g.looked_at()
+            eq([g.writes, seen, g.values()["ShadowQuality"], g.copies()], [1, [None], "2", 1])
+            await nothing_later(g, "queued")
+    run(go())
+
+
+@test
+def one_put_back_by_undoing():
+    """Theirs was cut right after its record was written, and nobody has undone it yet. They press again: there was none waiting as they did, and undoing it brings the request back. It isn't left there under what's written: nothing is, and it's said; once more, and it takes its place"""
+    def cut(*_, **__):
+        raise Cut
+    g = Game()
+    rid = run(g.queue())
+    with contextlib.suppress(Cut), for_now(filesafe, "done", cut):
+        run(g.press())
+    eq([g.request(), g.values()["ShadowQuality"], m._journal(g.a).exists()], [None, "2", True], "cut once it was all written")
+
+    async def go():
+        g.p = m.Plugin()
+        with g.counted():
+            r = await g.press()
+            eq([r["ok"], r.get("code"), g.request(), g.values()["ShadowQuality"], g.writes], [False, "busy", rid, "0", 1])
+            r = await g.press()
+            eq([r["ok"], g.request(), g.values()["ShadowQuality"], g.copies()], [True, None, "2", 1])
+            await nothing_later(g, "undone")
+    run(go())
+
+
+@test
+def one_put_back_by_somebody_else():
+    """Theirs waits for its turn, and there was none waiting as they pressed: the operation ahead had taken it off. That one's undone before theirs goes in (it was cut short and the plugin's starting, or its copy couldn't be confirmed): the request is back, and theirs isn't written over it"""
+    async def go(how):
+        g = Game()
+        rid = await g.queue()
+        pressed, loop = [], asyncio.get_running_loop()
+
+        def noted():
+            """They've pressed, there was none, and it waits for its turn (nobody else is asking in the meantime)"""
+            end = time.monotonic() + 20
+            while not looks:
+                assert time.monotonic() < end, "it never looked at what waits"
+                time.sleep(0.01)
+            eq(looks[0], None, how)
+
+        looks = []
+
+        def looking(appid):
+            out = waits(appid)
+            if pressed:
+                looks.append(out)
+            return out
+        if how == "started again":
+            def cut(*_, **__):
+                raise Cut
+            real_thread = asyncio.to_thread
+
+            async def here(f, *a, **k):  # (a cut in a thread would end the loop's too)
+                return f(*a, **k)
+            with for_now(asyncio, "to_thread", here), for_now(filesafe, "done", cut):
+                try:
+                    await g.press()
+                except Cut:
+                    pass
+            assert asyncio.to_thread is real_thread
+            eq([g.request(), m._journal(g.a).exists()], [None, True])
+            g.p = m.Plugin()
+
+            def recover(*a, **k):
+                if not pressed:
+                    pressed.append(asyncio.run_coroutine_threadsafe(g.press(), loop))
+                    noted()
+                return real(*a, **k)
+            with for_now(m, "_waiting", looking) as waits, for_now(m, "_recover", recover) as real:
+                await g.p._recover_pending(set())
+                r = await asyncio.wrap_future(pressed[0])
+        else:
+            def done(*a, **k):
+                if not pressed:
+                    eq(g.request(), None)
+                    pressed.append(asyncio.run_coroutine_threadsafe(g.press(), loop))
+                    noted()
+                    return False
+                return real(*a, **k)
+            with for_now(m, "_waiting", looking) as waits, for_now(filesafe, "done", done) as real:
+                eq((await g.press())["ok"], False)
+                r = await asyncio.wrap_future(pressed[0])
+        eq([r["ok"], r.get("code"), g.request(), g.values()["ShadowQuality"]], [False, "busy", rid, "0"], how)
+        with g.counted():
+            eq([(await g.press())["ok"], g.request(), g.copies()], [True, None, 1], how)
+            await nothing_later(g, how)
+    for how in ("started again", "the one ahead"):
+        run(go(how))
 
 
 @test

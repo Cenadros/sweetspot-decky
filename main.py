@@ -4395,7 +4395,8 @@ def _never_raises(fn):
         locks = self.__dict__.setdefault("_file_locks", {})
         replaces = _REPLACES.set(None)
         try:
-            _REPLACES.set(_queue_id(_get_last(int(appid))))  # (before its turn, that may take a while: one queued meanwhile is newer than this)
+            with contextlib.suppress(OSError, ValueError):  # (it can't be told: whichever waits as this is written isn't known to be the one there was)
+                _REPLACES.set(_waiting(int(appid)))  # (before its turn, that may take a while)
             async with locks.setdefault(int(appid), asyncio.Lock()):
                 try:
                     self._settle_install(appid)
@@ -6012,6 +6013,29 @@ def _queue_id(last: dict | None):
     priority."""
     last = last or {}
     return last.get("gfx_req") or last.get("gfx_pending")
+
+
+def _waiting(appid: int):
+    """The request that waits, None if there's none (nor a record). Raises OSError or ValueError when it can't be told: that isn't the same as none."""
+    try:
+        last = json.loads(_last_file(appid).read_text())
+    except FileNotFoundError:
+        return None
+    if not isinstance(last, dict):
+        raise ValueError("not a record")
+    return _queue_id(last) if last.get("gfx_pending") else None
+
+
+def _another_waits(appid: int) -> bool:
+    """One waits that isn't the one there was as this was asked for (_REPLACES). It may have been queued since, or be an older one: it couldn't be
+    read then, or it's been put back by undoing what was cut short. Left there under what's written, an older one would be written over it later;
+    taken off, a newer one would be lost. (A damaged record has none to be written later: it's set aside as the new one's made.)"""
+    try:
+        return _waiting(appid) not in (None, _REPLACES.get())
+    except ValueError:
+        return False
+    except OSError:
+        return True
 
 
 NO_QUEUE = {"gfx_pending": None, "gfx_want": None, "gfx_for": None, "gfx_req": None}
@@ -8557,6 +8581,8 @@ class Plugin:
             (_commit). quick: only what the player chose, not the values."""
             if _QUEUED.get() and _queue_id(_get_last(appid)) != _QUEUED.get():
                 return {"ok": False, "code": "superseded"}
+            if not _QUEUED.get() and _another_waits(appid):
+                return {"ok": False, "code": "busy", "rolled_back": True, "error": tr("err.write.busy")}
             if _moved_on(appid, asked) or _accepted_for(appid) != accepted:
                 return {"ok": False, "code": "moved_on", "error": tr("err.proposalChanged")}
             # The screen and the charger may change the proposal by themselves, with nobody choosing anything. What's compared
@@ -8670,7 +8696,7 @@ class Plugin:
             if (mine := _QUEUED.get() or _REPLACES.get()) and _queue_id(last) == mine:
                 # no longer queued in the same step as it's written: cut short right after, it isn't written twice (the
                 # second copy would hold what the first one wrote). Asked for with one still waiting, it takes its place: that
-                # one would be written later, over whatever has changed since. One queued after this was asked for stays
+                # one would be written later, over whatever has changed since. One queued as this is written stays
                 last = {**last, **NO_QUEUE, "gfx_waits": None}
             return {_applied_file(appid): {"preset": preset, "at": time.time(), "known": {},
                                            "changes": [{**{k: c[k] for k in ("file", "format", "key", "value")},
