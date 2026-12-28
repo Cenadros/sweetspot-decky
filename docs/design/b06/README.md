@@ -59,6 +59,27 @@ Every key that would move is looked at by its own name, scale and menu, and if o
 game's menu hides, textures or their memory upwards, what's never raised or is at its most, a value one of its places doesn't take, a setting of no known kind, one said in two places that don't agree, and anything of frame
 generation.
 
+## The plan's exit
+
+Shadows that give nothing, and reflections that clearly do: the next recommendation puts reflections first in that context, keeps the player's own, and forgets it in another build till it's confirmed again. **It holds in simulation**, in two ways:
+
+| | By each module, on made-up sessions | From end to end, `tests/test_plan_exit.py` |
+|---|---|---|
+| Reflections next, in that context only | `test_gains.py`, `shadows_that_give_nothing_and_reflections_that_do` | `reflections_come_next` |
+| The player's own, and what the game writes | the same one; `test_proposals.py`, `one_that_the_game_writes_isnt_lowered` | `whats_the_players_or_the_games_stays` |
+| Another build, till it's seen there | `test_gains.py`, `another_version_of_the_game_forgets_till_it_is_seen_again`; `test_build_back.py` | `an_update_forgets_it_till_its_seen_again` |
+| A weak one doesn't reorder | `test_gains.py`, `a_weak_one_is_only_a_hint` | `a_hint_doesnt_put_it_first` |
+
+From end to end is with the backend's own sessions, files and prints: what's proposed (`proposals`) is offered, accepted at a place, applied, played and concluded (`experiment`), noted (`gains`), and proposed again.
+
+**No module joins them: the test does it.** What it does by hand is what's missing to connect it:
+
+1. **Today's learning has to wait for an answer.** It writes its step in what's recommended as soon as two sessions agree. With that pending, the test of another setting isn't proposed (`print_unknown`), for Optimize would write both (`with_todays_learning_not_waiting`).
+2. **Whoever keeps the test under way**, its place and the answers: from the offer to `remember`, and `answer` once it's over. `watching` doesn't ask for a place, so by itself it only comes to hints.
+3. **Writing only what was accepted**, by Optimize.
+
+Seen on the way: a test the player asks for by themselves is worked out without the notes, so that it can be tried again; so what a hint or the build before said of it isn't told there. It doesn't change what's proposed.
+
 ## Before connecting it
 
 - How it lives with today's learning (`learn.decide`, `_check_session`), that already lowers and raises a setting at a time.
