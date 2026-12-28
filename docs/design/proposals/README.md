@@ -143,6 +143,6 @@ it out. A file that can't be interpreted (`opaque`) has no print there'd be. `ex
   isn't offered; in made-up games, without them, it would be.
 - **Seen on the way, in the plugin as it is**: with a priority that writes one file by two paths, one of them through a linked folder,
   `_apply_graphics` works out each path's text apart, and what the first one wrote is undone by the second. No two paths of the bundled profiles end in one file name.
-- And `_apply_tune` moves Unreal's second place by its label, also when it's that one the player set. `after` abstains there (`mirror_left_out`).
+- `_apply_tune` moved Unreal's second place with its group also when it's that one the player set. It no longer does: what they set there stays. `after` abstains there (`mirror_left_out`).
 - A mirror the game's menu hides, that the player didn't set: the selector would leave it out of today's step and `_apply_tune` doesn't, so that
   step isn't offered (`mirror_hidden`), and the next setting is looked at. Which of the two is right has to be settled before connecting it.

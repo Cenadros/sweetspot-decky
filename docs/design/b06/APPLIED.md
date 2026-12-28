@@ -56,8 +56,30 @@ To mend both, the check would have to keep what each setting had in the sessions
 - **Graphics against watts.** With the player's own on one of a group, that group isn't lowered; with nothing else left to lower, more power is proposed (15 → 17 W on the bench), where today the other half goes down first.
 - **Two readings that fail alike**, with a good one between them, still let a check go; so does the charger in, out and in within them. It'd be worked out in one single look before it goes into the plugin.
 - What was learned for a setting that's the player's stays in the entry, under theirs. If they take theirs off, it's recommended with nobody having checked it.
-- **A step up has part of this too**, by reading, and it isn't tried: with the player's own on it, it's taken as in place and noted as raised without having been written. Undoing it leaves that setting alone while it's theirs. With this, one the game writes couldn't be undone either.
+- **A step up has part of this too**: tried since, and mended in the plugin ([below](#a-step-up)).
 - **A game that writes only one of a setting's places** leaves the whole setting out, for as long as it's noted that it does, though the other place may be the one that works. How often that happens isn't known.
 - **When it can't be told**, and with no check under way, the candidates are today's: a setting learned and not written may go down another step. It takes something passing at each of those decisions.
 - **"Can't reach its target"** may be said with a setting left out for being the game's, and not at its lowest. It already happens with the player's own.
 - If it's taken, `dropped: "held"` is a new answer for [DECISION.md](DECISION.md).
+
+## A step up
+
+**Status: in the plugin** (`_learn_from`; `tests/test_raise_applied.py`, next to each fault as it was). Provisional design decisions, taken under delegated supervision. Made-up games, not a console.
+
+With room to spare a setting is raised; if it no longer holds, the last one raised goes back. Tried with the player's own, or the game's, put in after it's recommended and before Optimize, or later:
+
+| Raised, and then | In the file | It falls short, twice | Now |
+|---|---|---|---|
+| nothing else | the step | it goes back | the same |
+| the player sets it, only one raised | theirs | nothing's said of it; theirs stays | the same |
+| the player sets it as it was, before it's applied | as it was | the first one takes the offer back | the same |
+| two raised, and the last is the player's | the first one's step, and theirs | **the first isn't taken back: it's lowered as if it were new, said not to help, and left raised for good** | the first goes back |
+| two that go together, and the first is the player's | theirs, and the other one's step | **the other one stays raised**, and another setting is lowered | the other one goes back |
+| two that go together, and the second is the player's | the first one's step, and theirs | the first goes back | the same |
+| two raised, and the game takes the last over | both, and Optimize doesn't write the last any more | **the last one "goes back" first, and isn't written** | the first goes back first |
+| the game writes it since before | as the game has it | noted as raised, **and never written** | not raised: the next one is |
+
+- What's the player's by now stays noted as raised, and so do the rest: if they take theirs off, it's written, and it can go back.
+- `learn.decide` is as it was, and so is its rule for the power. Falling short, the watts still come only once what was raised is back and nothing's left to lower. With the last raise the game's, that's after the same sessions as before. With it the player's, it's after the same ones as with nothing of theirs; before, the false word on the first setting kept anything else from being proposed. With room to spare, a setting that the game writes no longer takes a turn: with nothing else to raise, Balanced and Image go on to lower the watts, as with everything at its best, two sessions sooner than when that step was offered in vain.
+
+What isn't mended: with the player's own on the only one raised, and nothing left to lower, more power is still proposed, as before. One the game took over after it was raised, with no other raise left, is still said to go back though Optimize doesn't write it.

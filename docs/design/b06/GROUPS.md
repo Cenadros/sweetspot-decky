@@ -25,7 +25,7 @@ One step wrote the same value in all of them, from the first one's, and going ba
 - A session that used the whole power limit still asks for more: it's what was short, and not the group left out.
 - A step up noted before this goes back as it did.
 - A check an earlier version left under way: of some that go together, it's let go, for it doesn't say what each one had; of only one, it's looked at as then. What that version already made even stays even: what each one had isn't known any more.
-- **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([APPLIED](APPLIED.md) looks at the first).
+- **A setting by itself that the game writes**, or that Optimize doesn't write and is at another value than the reference's: not touched here ([APPLIED](APPLIED.md) looks at the first, and a step up of one isn't offered since).
 - `proposals.py` and `watching.py`, that nothing of the plugin calls, still take some that go together as one, whatever each one has. `tests/test_watching_wide.py` asserts where that shows: with Unreal's second place the player's, watching would lower a group that the plugin leaves as it is.
 
 ## Alternatives, not taken: they change the policy on power
