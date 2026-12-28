@@ -239,7 +239,7 @@ class _Choice:
         """Told, once: one isn't raised because the game writes it, or some that go together aren't moved, for it wouldn't move them all alike. Not of what wouldn't go that way anyhow."""
         t = watching.table([r], self.values, self.locked)
         if t and not t[0]["lowest" if dir_ == "down" else "highest"] and not (dir_ == "up" and (t[0]["cap"] or r["category"] in learn.NEVER_RAISE)):
-            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "the_games" if self.games(r) else "group_split")
+            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "the_games" if dir_ == "up" and self.games(r) else "group_split")
 
     def leave(self, source: str, key: str, dir_: str, why: str):
         x = {"source": source, "key": key, "dir": dir_, "why": why}
