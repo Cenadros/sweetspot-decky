@@ -214,7 +214,7 @@ def the_rest_of_a_group_going_back():
     for fixed, note, credited in (([S], seen, False), ([S, T.T], seen, True), ([S, T.T], None, False)):
         y = saved(x)
         y[0]["origin"]["mirrors"] = {S: note} if note else {}
-        eq(transition.moved(*y[:10], {"fixed": fixed})["credited"], credited, (fixed, bool(note)))
+        eq(transition.moved(*y[:10], {"fixed": fixed, "by_the_game": []})["credited"], credited, (fixed, bool(note)))
     # what went along is gone from the entry, and its value still says it's of the session that raised that one: it wasn't by itself. CONTROL: of another session, it says nothing
     given = raises(theirs=[(S, "1")])[1].calls[-1]
     for sid, credited in ((given[0]["origin"]["raised"][1]["sid"], False), ("another", True)):
@@ -267,8 +267,32 @@ def a_damaged_row_shows_nothing():
                 x = saved(given)
                 x[n]["raised"] = row
                 one_by_one(given, x, f"{n}: {row!r}")
-        for told in ("x", [], 7, True, *({k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]]))):
+        for told in ("x", [], 7, True, {}, {"fixed": []}, {"by_the_game": []}, *({"fixed": [], "by_the_game": [], k: v} for k in ("fixed", "by_the_game") for v in (None, "x", {}, 7, [99], [None], [{}], [[R]]))):
             one_by_one(given, [*saved(given[:10]), told], f"told {told!r}")
+        # sets, as main.py has them, are as good as lists
+        eq(transition.moved(*saved(given[:10]), {k: set(v) for k, v in given[10].items()})["credited"], credited)
+        for along in ([], "", "x", 7, [R], {R: "x"}, {R: {}}, {S: [99]}):
+            x = saved(given)
+            for n in (1, 2, 3):
+                x[n]["mirrors"] = along
+            one_by_one(given, x, f"along {along!r}")
+
+    def noted(given, along, games_, places):
+        x = saved(given)
+        for n in (1, 2, 3):
+            x[n]["mirrors"] = along
+        x[9], x[10] = places, {"fixed": [], "by_the_game": games_}
+        return x
+    places = free[9]
+    eq(transition.moved(*noted(free, None, [], places))["credited"], True)
+    # the entry says that T went along, and what's said to have moved leaves it out: with T the game's, it isn't signed. CONTROL: with another one the game's, it is
+    for games_, credited in (([f"f::{T.T}"], False), ([f"f::{S}"], True)):
+        eq(transition.moved(*noted(free, {R: [T.T]}, games_, places))["credited"], credited, games_)
+    # the game writes its second place, that has another name: by where it's written, and if that isn't told, nobody knows. CONTROL: with nothing the game's there's nothing to look at
+    second = {**places, R: [*places[R], ["f", "Other"]]}
+    for at, credited in ((second, False), (places, True), (None, False), ({}, False), ("x", False), ({**places, R: "x"}, False), ({**places, R: [99]}, False), ({**places, R: [*places[R], 99]}, False)):
+        eq(transition.moved(*noted(free, None, ["f::Other"], at))["credited"], credited, str(at))
+        eq(transition.moved(*noted(free, None, [], at))["credited"], True, str(at))
 
 
 @test
