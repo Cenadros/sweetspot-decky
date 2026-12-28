@@ -26,6 +26,7 @@ export type Plan = {
   running: boolean;
   parts: Part[]; // what the backend says can be applied now
   graphics: boolean; // there are graphics to change
+  waiting?: boolean; // an earlier Optimize's graphics are still to be written, with the game closed
   power: { watts: number; fps: number | null } | null; // fps: Power Control's Auto-TDP, with that target
   fps: number | null; // null: no FPS limit can be set for this game
 };
@@ -49,6 +50,8 @@ export type Deps = {
   setGoal: (appid: number, goal: string) => Promise<boolean | "changed">;
   applyGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<{ ok: boolean; code?: string; error?: string }>;
   queueGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<boolean | "changed">;
+  /** The graphics are already as asked: an earlier Optimize that still waits goes, with nothing written. Refused if they aren't after all. */
+  graphicsAsAsked: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<{ ok: boolean; code?: string; error?: string }>;
   power: PowerDeps;
   /** The FPS limit's own flow (src/fpscap.ts, applyFpsCap): confirmed, waiting or failed. power: how that part went. */
   limit: (appid: number, fps: number, running: boolean, power: Result | undefined) => Promise<FpsOutcome>;
@@ -107,13 +110,26 @@ async function graphics(d: Deps, p: Plan): Promise<Result> {
   }
 }
 
+/** Nothing to change, and an earlier Optimize still waiting, for this priority or for another: it'd be written later over whatever is changed since. */
+async function asAsked(d: Deps, p: Plan): Promise<Result> {
+  const part = "graphics" as const;
+  if (!p.waiting) return { part, state: "unchanged" };
+  try {
+    const r = await d.graphicsAsAsked(p.appid, p.goal, p.seen, { goal: p.goal, target: p.target });
+    if (r?.ok || r?.code === "running") return { part, state: "unchanged" }; // (opened since: it's to be written at its close, as asked)
+    return { part, state: "failed", reason: r?.code === "moved_on" ? CHANGED : r?.code ?? "still_waiting", error: r?.error };
+  } catch (e) {
+    return { part, state: "failed", reason: "still_waiting", error: String(e) };
+  }
+}
+
 export async function runOptimize(d: Deps, p: Plan): Promise<Result[]> {
   const out: Result[] = [];
   const asked = (["graphics", "power", "fps_limit"] as Part[]).filter((x) => p.parts.includes(x));
   // the priority first: everything else is accepted for it, and what waits is only written while it's still this one
   const goal = await d.setGoal(p.appid, p.goal).catch(() => false);
   if (goal !== true) return asked.map((part) => ({ part, state: "failed", reason: goal === "changed" ? CHANGED : "goal_not_saved" }));
-  if (asked.includes("graphics")) out.push(p.graphics ? await graphics(d, p) : { part: "graphics", state: "unchanged" });
+  if (asked.includes("graphics")) out.push(p.graphics ? await graphics(d, p) : await asAsked(d, p));
   if (out.some((r) => r.reason === CHANGED)) {
     // what's on screen is out of date: the limits it shows may be too. Nothing else is written until it's seen again
     return [...out, ...asked.filter((x) => x !== "graphics").map((part): Result => ({ part, state: "failed", reason: CHANGED }))];

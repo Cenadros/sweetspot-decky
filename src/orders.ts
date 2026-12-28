@@ -55,6 +55,7 @@ export function ordersOn(call: Call, whose: string | undefined): Orders {
     }
     const out = r.out;
     if (name === "tdp_pending_done") maybe = maybe || out !== false; // what waited for Power Control isn't there any more
+    else if (name === "graphics_as_asked") maybe = maybe || out?.ok !== false || !out.rolled_back; // nor what waited to be written
     else if (KEEPS[name]) {
       const undone = (name === "queue_graphics" || name === "set_tdp_pending") && args[name === "queue_graphics" ? 0 : 1] == null; // taken back, not kept
       // (what waits for Power Control answers with all that's waiting, or "unknown": it's there, and may not last)

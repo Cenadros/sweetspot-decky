@@ -168,7 +168,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   before, nor, until you play the new one, the one that it can't reach its target.
 - When Optimize applies the graphics with the game closed, an earlier Optimize no longer stays waiting: it could be
   applied later, over whatever you had changed since. If another one is queued meanwhile, or SweetSpot can't tell
-  for sure what was waiting, it changes nothing and asks you to try again.
+  for sure what was waiting, it changes nothing and asks you to try again. If the graphics are already as
+  recommended, the one waiting is dropped, whatever its priority, with nothing written and no extra copy.
 
 ### Novedades
 
@@ -335,7 +336,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   hasta que juegues a la nueva, el de que no llega a su objetivo.
 - Cuando Optimizar aplica los gráficos con el juego cerrado, ya no queda en espera un Optimizar anterior: antes podía
   aplicarse más tarde, encima de lo que hubieras cambiado después. Si entretanto se pone otro en espera, o SweetSpot no
-  puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo.
+  puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo. Si los gráficos ya
+  están como se recomienda, el que esperaba se retira, sea cual sea su prioridad, sin escribir nada ni hacer otra copia.
 
 ## [0.1.6] - 2026-12-20
 

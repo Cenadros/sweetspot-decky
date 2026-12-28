@@ -4332,7 +4332,7 @@ def _operated_for(appid: int) -> str | None:
 ORDERS = {**dict.fromkeys(("view_stands", "set_game_goal", "set_fps_target", "set_fps_cap", "set_override", "clear_overrides", "clear_capture", "set_tdp_pending", "asked_stands", "tdp_pending_done", "panel_intent", "panel_left",
                            "record_apply", "dismiss_live", "save_launch_original", "pop_launch_original", "learn_cancel", "presets_cancel"), "now"),
           **dict.fromkeys(("capture_preset", "learn_start", "learn_finish", "set_native_tdp", "discard_research", "trial_prepare", "trial_set_limit", "trial_cancel", "trial_retry", "trial_keep"), "held"),
-          **dict.fromkeys(("apply_graphics", "restore_last", "restore_backup", "queue_graphics", "forget_detection", "learn_presets", "research_game", "cancel_research"), "own")}
+          **dict.fromkeys(("apply_graphics", "graphics_as_asked", "restore_last", "restore_backup", "queue_graphics", "forget_detection", "learn_presets", "research_game", "cancel_research"), "own")}
 
 
 class _AnothersGame(Exception):
@@ -6036,6 +6036,51 @@ def _another_waits(appid: int) -> bool:
         return False
     except OSError:
         return True
+
+
+def _take_off(appid: int, pr: dict, lapsed) -> dict:
+    """The request that was waiting as this was asked for goes, and nothing else: the game's files are already as pr has them, and no copy's made nor
+    file written. Once nobody else is changing them (nor halfway through it: it could be undone) it's all looked at again, and with the records' lock held
+    what was accepted, the files and which request it is. Anything else by then: it's left as it is, and it's said. lapsed: _apply_graphics'."""
+    def no(code: str, why: str) -> dict:
+        return {"ok": False, "code": code, "rolled_back": True, "error": tr(why)}
+
+    def there() -> dict:
+        return {p: p.read_bytes() for p in {_expand(f["file"], appid) for f in pr.get("files") or []}}
+
+    def off(last):
+        if last.get("gfx_pending") and _queue_id(last) != _REPLACES.get():
+            return False
+        if last.get("gfx_pending"):
+            last.update({**NO_QUEUE, "gfx_waits": None})
+        return True
+    folder = _journal(appid).parent
+    try:
+        with filesafe.turn(folder, stop=lambda: _wait_is_over(appid)) if folder.is_dir() else contextlib.nullcontext():
+            if _journal(appid).exists():
+                return no("busy", "err.write.busy")  # (somebody's write was cut short since this one looked: the files may go back)
+            was = there()
+            if not was:
+                return {"ok": False, "rolled_back": True, "error": tr("err.presetNoFiles")}
+            if any(r["changed"] for r in _diff_rows(appid, pr)):
+                return no("proposal_changed", "err.proposalChanged")  # (what's on screen isn't what there is)
+            if _game_running(appid):
+                return no("running", "err.closeGameToApply")
+            if (gone := lapsed()):
+                return gone
+            with _last_turn():  # (other processes' too; and not _LAST_LOCK by itself: it'd be held as their turn is waited for, and the event loop with it)
+                if (gone := lapsed(True)):
+                    return gone
+                if there() != was:
+                    return no("proposal_changed", "err.proposalChanged")
+                if not _change_last(appid, off, _operated_for(appid)):
+                    return no("busy", "err.write.busy")
+    except FileNotFoundError:
+        return no("proposal_changed", "err.proposalChanged")
+    except (filesafe.Failed, OSError) as e:
+        decky.logger.error(f"What waits for {appid} stays: {e}")
+        return no("busy", "err.write.busy")
+    return {"ok": True}
 
 
 NO_QUEUE = {"gfx_pending": None, "gfx_want": None, "gfx_for": None, "gfx_req": None}
@@ -8139,7 +8184,7 @@ class Plugin:
                     var.reset(token)
         if owner != _standing(appid) and isinstance(out, dict) and not out.get("ok"):
             # it stopped by itself, for that
-            return no(name in ("apply_graphics", "restore_last", "restore_backup") and not out.get("rolled_back"))
+            return no(name in ("apply_graphics", "graphics_as_asked", "restore_last", "restore_backup") and not out.get("rolled_back"))
         return {"done": True, "out": out}
 
     async def _follow_queue(self, appid: int):
@@ -8565,7 +8610,22 @@ class Plugin:
             await asyncio.to_thread(_op_noted, appid, "graphics", code or "write_failed")
         return r
 
-    async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
+    @_never_raises
+    async def graphics_as_asked(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None) -> dict:
+        """Optimize for graphics that are as recommended already, with an earlier one still waiting: that one would be written later over whatever is
+        changed since, so it goes. Refused like apply_graphics, and if anything's to be written after all. Nothing's written nor copied: "Restore my
+        settings" still goes back in one step."""
+        r = await self._apply_graphics(appid, preset, seen, asked, take_off=True)
+        if r.get("code") == "interrupted":  # (nothing of this one's: a write that had been cut short, and can't be undone. It's told only once)
+            await asyncio.to_thread(_op_noted, appid, "graphics", "interrupted")
+        elif not r["ok"]:
+            r.setdefault("rolled_back", True)  # (refused before anything's touched)
+        if r["ok"]:
+            await asyncio.to_thread(_op_noted, appid, "graphics")  # (all of them have just been seen to be as asked)
+            self.__dict__.get("_queue_stuck", set()).discard(int(appid))
+        return r
+
+    async def _apply_graphics(self, appid: int, preset: str, seen: str | None = None, asked: dict | None = None, take_off: bool = False) -> dict:
         if preset not in PRESETS:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         if (no := _not_its_turn(appid)):
@@ -8619,6 +8679,8 @@ class Plugin:
             return await self._refused(appid, f, "err.closeGameToApply")
         if r and not r["rolled_back"] and not r["waiting"]:
             return {"ok": False, "code": "interrupted", "rolled_back": False, "error": tr("err.write.interrupted")}
+        if take_off:
+            return await asyncio.to_thread(_take_off, appid, profile["presets"].get(preset) or {}, lapsed)
         game_sets = set((_get_last(appid) or {}).get("game_sets") or [])
         every = (profile["presets"].get(preset) or {}).get("files") or []
         changes = [c for c in every if _gkey(c) not in game_sets]
