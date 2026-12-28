@@ -76,12 +76,15 @@ def from_the_first_look():
 
 @test
 def nor_once_its_played():
-    """A bad session in 2 puts the entry at 2, with the note of 1 still in it: it doesn't come back. Nor in 1 again, where nobody can tell any more"""
+    """A bad session in 2 puts the entry at 2 and takes the note of 1 out (docs/design/b06/BUILDS.md). One an earlier version of the plugin left with it still there: it doesn't come back. Nor in 1 again, where nobody can tell any more"""
     a = game()
     go(a, *MADE)
+    was = entries(a)[HERE]["note"]
     build(a, 2)
     go(a, "optimize", SHORT)
-    eq([entries(a)[HERE]["build"], bool(entries(a)[HERE].get("note"))], ["2", True], "it's kept")
+    eq([entries(a)[HERE]["build"], entries(a)[HERE].get("note"), note(a)], ["2", None, None], "it's forgotten")
+    put(a, note=was)
+    eq([entries(a)[HERE]["build"], bool(entries(a)[HERE].get("note"))], ["2", True], "as an earlier version left it")
     eq(note(a), None)
     with without_it():
         eq(note(a)["via"], "check")
@@ -106,7 +109,7 @@ def one_made_in_the_new_one_is_told():
 
 @test
 def the_other_kinds():
-    """"Can't reach it", and a cause nobody looked at, go the same way till something is played in 2. THE LIMIT: after that nothing kept says of which version they were, and they're told as they are"""
+    """"Can't reach it", and a cause nobody looked at, go the same way till something is played in 2. THE LIMIT: in what an earlier version of the plugin left after that, nothing kept says of which version they were, and they're told as they are"""
     for n in ({"kind": "cant_reach", "avg": 41, "target": 60, "fps": 45}, {"kind": "cause_pending", "avg": 41, "target": 60}):
         a = game()
         go(a, STEADY)

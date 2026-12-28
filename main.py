@@ -10271,8 +10271,8 @@ class Plugin:
                 gt["votes"], gt["build"] = [], ver  # an update can change how the game runs: start over
                 # (not what was raised or lowered: it's still in place, and if the update makes it too much, the way back)
                 if said is not None:
-                    _tell(said, dropped="version" if gt.get("check") else None, forgot=[k for k in ("settled", "cpu_limited", "floor", "no_raise") if gt.get(k)])
-                for k in ("settled", "settled_as", "check", "cpu_limited", "floor", "no_raise", "unspent"):
+                    _tell(said, dropped="version" if gt.get("check") else None, forgot=[k for k in ("settled", "cpu_limited", "checked", "note", "floor", "no_raise") if gt.get(k)])
+                for k in ("settled", "settled_as", "check", "checked", "note", "cpu_limited", "floor", "no_raise", "unspent"):
                     gt.pop(k, None)
             for k in ("kinds", "fpss", "pws"):
                 gt.pop(k, None)  # votes from before block 01: they don't say how smooth it was, nor played with what

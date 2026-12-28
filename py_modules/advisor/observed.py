@@ -6,7 +6,7 @@ not where what's in it was learned."""
 from . import identity, optimal, prints, watching
 
 LEARNED = ("watts", "lowered", "floor", "gfx", "raised", "no_raise", "spent", "cpu_limited")  # of an entry of tune.json
-AN_UPDATE = ("settled", "check", "cpu_limited", "floor", "no_raise")  # what main.py forgets with another version of the game
+AN_UPDATE = ("settled", "check", "checked", "note", "cpu_limited", "floor", "no_raise")  # what main.py forgets with another version of the game
 
 
 def _holds(gt: dict) -> list:
