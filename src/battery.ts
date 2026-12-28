@@ -16,7 +16,7 @@ export type Battery = {
 /** hours: of a full charge, never the ones left. wh, w and min: what they're worked out from, to be told with them. */
 export type FullCharge = { hours: number; wh: number; w: number; min: number };
 
-const MIN_MINUTES = 5; // as a session needs to be kept
+const MIN_MINUTES = 5; // about five: get_battery gives them rounded, so 275 s are 5
 const MIN_W = 0.5; // no console being played drains less (as drain.MIN_W): it's a reading that isn't one
 const figure = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x > 0;
 

@@ -31,6 +31,11 @@ test("no figures if any of what it needs is missing or isn't one", () => {
   eq([fullCharge(null, "calidad"), fullCharge(undefined, "calidad"), fullCharge(bat(), "equilibrado"), fullCharge(bat({ measured: {} }), "calidad"), fullCharge(bat({ measured: undefined }), "calidad")], Array(5).fill(null));
 });
 
+test("from about five minutes, as the backend rounds them (tests/test_power_log.py, its_minutes_are_rounded)", () => {
+  // 265 s, 275 s and 295 s
+  eq([4, 5, 5].map((min) => fullCharge(bat({}, { min }), "calidad")?.hours ?? null), [null, 4, 4]);
+});
+
 test("neither the APU's watts nor the limit stand for it", () => {
   eq(fullCharge(bat({ measured: {}, apu_w: 12, limit: 15, design_wh: 80 }), "calidad"), null);
   eq(fullCharge(bat({ full_wh: null, design_wh: 90 }), "calidad"), null, "nor the factory's capacity");

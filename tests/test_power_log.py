@@ -164,6 +164,15 @@ def the_mean_is_the_whole_consoles():
 
 
 @test
+def its_minutes_are_rounded():
+    """The panel shows its hours from 5 of these (src/battery.ts): about five minutes, not five whole ones"""
+    fresh()
+    for s, says in ((265, 4), (275, 5), (295, 5), (300, 5), (325, 5), (335, 6)):
+        m.POWER_LOG.write_text(json.dumps({"1002": {"bateria": {"secs": s, "wh": s / 360, "at": "2031-01-02"}}}))
+        eq(run(m.Plugin().get_battery(1002))["measured"], {"bateria": {"w": 10.0, "min": says}}, s)
+
+
+@test
 def cut_short_and_started_again():
     fresh()
     Saving().killed()
