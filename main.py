@@ -10275,9 +10275,10 @@ class Plugin:
         # one with no row (its file doesn't have it, or it can't be told what its value is) isn't known to be at its lowest either
         for g in () if pr.get("captured_at") else by_the_game - looked:
             f, _, k = g.partition("::")
-            e = next((x for x in files if _gkey(x) == g), None) or ({"file": f, "format": spec.get("format"), "key": k} if f == spec.get("file") else None)
+            its = next((x for x in files if _gkey(x) == g), None)
+            e = its or ({"file": f, "format": spec.get("format"), "key": k} if f == spec.get("file") else None)
             name = e and (autoprofile._base_name(e["format"], k) or k)
-            if e and k not in {*mine, *(prof.get("not_in_menu") or [])} and discovery.is_gfx(name) and optimal.category(name):
+            if e and not {k, second.get(g, e)["key"]} & {*mine, *(prof.get("not_in_menu") or [])} and (its or discovery.is_gfx(name)) and optimal.category(name):
                 theirs.append([(e, k)])
         # What the game writes isn't out of the way because there's nothing left in it to lower, unless that's known: neither more watts nor fewer FPS for that
         apart = bool(apart or any(x and not known for x, known in [(x, await asyncio.to_thread(_all_least, appid, x, scales, by_the_game)) for x in theirs]))

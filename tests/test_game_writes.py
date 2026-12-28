@@ -162,6 +162,29 @@ def it_isnt_known():
     m._set_last(a, game_sets=["{user}/Docs/a.ini::Video/Fullscreen"])
     go(a, SHORT, SHORT)
     eq(says(a)["watts"], 17)
+    for key, mode, watts in (("Video/PathTracing", "files", None), ("Video/PathTracing", "mark", 17), ("Video/FogQuality", "files", None)):  # one Optimize would write counts by its kind; one that's only a mark, if it's still taken as graphics
+        a = its("0", "0")
+        if mode == "files":
+            profile(a, lambda files: files.append({**files[0], "key": key, "value": "0", "label": "Other"}))  # noqa: B023
+        m._set_last(a, game_sets=["{user}/Docs/a.ini::" + key])
+        go(a, SHORT, SHORT)
+        eq([says(a)["watts"], says(a)["note"]], [watts, None], (key, mode))
+    # a second place with no row for its group, that's the player's
+    real, second = m._second_places, "Video/CustomScalabilityGroupSettings.ShadowQuality"
+    m._second_places = lambda files: {m._gkey(f): next(x for x in files if x["key"] == S) for f in files or [] if f["key"] == second}
+    try:
+        for whose, watts in (("player", 17), (None, None)):
+            a = its("0", "0")
+            profile(a, lambda files: files.append({**next(x for x in files if x["key"] == S), "key": second}))
+            if whose:
+                own(a, S, "3")
+            f = B.file_of(a)
+            f.write_text(re.sub(r"(?m)^ShadowQuality=.*\n", "", f.read_text()))
+            m._set_last(a, game_sets=[f"{{user}}/Docs/a.ini::{k}" for k in (S, second)])
+            go(a, SHORT, SHORT)
+            eq(says(a)["watts"], watts, ("second", whose))
+    finally:
+        m._second_places = real
     entry = lambda a: next(f for f in m._load_profile(a)["presets"][GOAL]["files"] if f["key"] == S)  # noqa: E731
     a = its("0", "0")
     e = entry(a)
