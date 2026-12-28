@@ -715,6 +715,7 @@ def many_games_in_figures():
 
 R2, SHORT, SPARE = "Reflections2", {"gpu": 97}, {"gpu": 50, "base": 62}
 SWAP = [{**r, "key": R2, "also": [R]} if r["key"] == R else r for r in ROWS]  # the same two, named by the other one
+HALVES = [r if r["key"] != R else {**r, "also": []} for r in ROWS] + [{"key": R2, "category": "effects", "scale": FOUR, "also": [R]}]  # and one of whose rows doesn't say it
 
 
 def twice(values, how, **k):
@@ -766,8 +767,7 @@ def what_the_game_writes_isnt_tried():
 @test
 def nor_what_goes_with_it():
     """By either of the two, whichever names the other, and also if it's another row that says that they go together"""
-    halves = [r if r["key"] != R else {**r, "also": []} for r in ROWS] + [{"key": R2, "category": "effects", "scale": FOUR, "also": [R]}]
-    for table in (ROWS, SWAP, halves):
+    for table in (ROWS, SWAP, HALVES):
         for how, sign, v in ((SHORT, -1, {**TOP, S: "0"}), (SPARE, 1, {**TOP, S: "3", R: "2", R2: "2"})):
             for theirs in ([R], [R2], [R, R2]):
                 more = {"rows": table, "fixed": [T], "by_the_game": theirs}
@@ -809,6 +809,16 @@ def the_game_takes_what_was_being_tried():
         # the file can't be read, and what's written by the game isn't told: as ever, it waits
         y, r = W.look(saved(on), close(low, 97, {}), game({}, rows=[]), 4 * 3600)
         eq([r["concluded"], r["following"]], [None, "applied"])
+        for g in (game({}, rows=[], by_the_game=[keys[0]]), game({}, by_the_game=[keys[0]])):
+            eq(W.look(saved(on), close(low, 97, {}), g, 4 * 3600)[1]["concluded"], {"why": "the_games", "result": None, "hint": None, "offers": []}, "told, it ends there too")
+    # one that goes with it only by another row: it wouldn't be tried by now, nor is it gone on with
+    v, seen = {**TOP, S: "0"}, None
+    for i, now in enumerate((v, v, {**v, R: "2"})):
+        seen, r = W.look(saved(seen), close(now, 97, {}), game(now, rows=HALVES, fixed=[T]), i * 3600)
+    eq([r["following"], seen["following"]["exp"]["keys"]], ["applied", [R]])
+    for theirs, why in (([R2], "the_games"), ([T], None)):
+        r = W.look(saved(seen), close(now, 97, {}), game(now, rows=HALVES, fixed=[T], by_the_game=theirs), 3 * 3600)[1]
+        eq(r["concluded"] and r["concluded"]["why"], why, theirs)
 
 
 @test

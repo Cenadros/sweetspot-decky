@@ -215,8 +215,9 @@ def _moves(today: dict | None, game: dict) -> dict:
 
 
 def _taken(x: dict, game: dict) -> set:
-    """What it moves that the game writes by itself by now: Optimize would neither put it there nor back."""
-    return set(x["exp"]["keys"]) & set(game.get("by_the_game") or ())
+    """What it moves, or goes with it by any row, that the game writes by itself by now: Optimize would neither put it there nor back. The keys of the test that are left with it."""
+    theirs = set(game.get("by_the_game") or ())
+    return {k for k in x["exp"]["keys"] if theirs & linked(game["rows"], {"key": k})}
 
 
 def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) -> dict | None:
@@ -262,7 +263,7 @@ def _follow(x: dict, rec: dict, game: dict, now: float, rows: list, news: bool) 
 
 
 def _beside(today: dict | None, moves: dict, offer: dict | None, open_: bool) -> str:
-    """How both answers are to each other, by what the file would end up with. waits: with one accepted, today's learning would be on hold, and it had something to say."""
+    """How both answers are to each other, by what each comes to (what wouldn't get to the file, for being the game's, is told apart: "not_written"). waits: with one accepted, today's learning would be on hold, and it had something to say."""
     if open_:
         return "waits" if today and today["kind"] != "settled" else "none"
     if moves and offer:
