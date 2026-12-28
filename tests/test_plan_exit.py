@@ -33,6 +33,10 @@ class Player:
     def values(self) -> dict:
         return m._read_values(self.a, m._load_profile(self.a)["capture"])
 
+    def share(self) -> float:
+        """Of its target"""
+        return 0.76 + 0.04 * (3 - int(self.values()[R]))
+
     def play(self, n=1):
         """n sessions, short of its target with the GPU busy → the last one, as it's kept"""
         real = m.Plugin._learn_from
@@ -42,7 +46,7 @@ class Player:
         m.Plugin._learn_from = waits if self.held else real
         try:
             for _ in range(n):
-                play(self.a, 0.76 + 0.04 * (3 - int(self.values()[R])))  # (from 46 to 53 of 60: nearer, nobody would know what it's short of; further, today's learning goes two steps, and that comes first)
+                play(self.a, self.share())  # (from 46 to 53 of 60: nearer, nobody would know what it's short of; further, today's learning goes two steps, and that comes first)
         finally:
             m.Plugin._learn_from = real
         return m._sessions_all()[str(self.a)][-1]
