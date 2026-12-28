@@ -89,16 +89,25 @@ What isn't mended: with the player's own on the only one raised, and nothing lef
 
 ## A step down that Optimize doesn't write
 
-**Not mended in the plugin: a proposal, for a review of its own.** Shadows at 3, by itself and written by the game, and two short sessions with the GPU busy (`tests/test_transition.py`, on made-up games):
+**Not mended in the plugin: what follows is a proposal, for a review of its own.** Shadows at 3, by itself, and short sessions with the GPU busy (`tests/test_transition.py`, on made-up games; "reflections" can go down from 2, or are at their lowest):
 
-| | in the file | what's learned after the check | what comes next |
+| whose shadows are | in the file | what's learned | what comes next, today |
 |---|---|---|---|
-| nobody's | 2, then 3 again | lowering it didn't help, and it's so | it says so, as before |
-| **the game's** | **3 all along** | **"lowering it didn't help", of a step that never was** | nothing more goes down, reflections at 2 neither, and with nothing else to lower more watts aren't proposed: it only says that |
-| the player's since the start | 3 all along | nothing of it | reflections are lowered and checked; with nothing to lower, 15 → 17 W |
+| nobody's | 2, then 3 again | lowering them didn't help, and it's so | it says so, and proposes nothing else |
+| **the game's, since before** | **3 all along** | **they didn't help: of a step that never was** | **the same: no reflections, no watts** |
+| **the game's, once the step is written** | 2 all along | they didn't help, and going back isn't written | the same |
+| the player's, since before | 3 all along | nothing of them | reflections are lowered and checked. At their lowest, 15 → 17 W |
+| **the player's since, with a check of an earlier version** | what they set | **they didn't help**, though it may not have been played | no reflections, no watts. With reflections at their lowest, the watts, two sessions later than with a check of today |
 
-If it reaches its target instead, it's noted that the graphics do limit it (`checked`), of the same step that never was.
+If it reaches its target instead, it's noted that the graphics do limit it (`checked`), of the same step that never was. From then on shadows go on being "lowered" with no check, 1 and then 0, with 3 in the file, and nothing else is proposed meanwhile.
 
-- **To mend it:** a row by itself that the game writes takes no step down either, as it takes none up (`moves` in `_learn_from`). What's learned already in that way would stay: nothing tells it from a check that was right, so it goes with the game's next version, as any other.
+**To mend it, three things in `_learn_from`**, tried only in memory in that same test:
+
+- A row by itself that the game writes takes no step, neither up nor down (`moves`).
+- A check of one by itself is let go too if the game writes it (`alone` only asks that of more than one).
+- And so is one of an earlier version, of one by itself, if it's the player's or the game's by now.
+
+With the three, reflections are lowered in all of those, and at their lowest the watts are proposed (15 → 17 W); nobody's stays as it is. With only the first, a check that's under way still ends in that false word.
+
 - **It moves the power**: more watts would be proposed where now nothing is. It's what's done with one that's the player's, and it needs its own look.
-- **A check from an earlier version, of a setting the player has set since**, is still looked at as it was then. At another value than the step's, it says "it didn't help" of what wasn't played. Letting it go, as the ones of today are, would mend it. After it the watts come all the same, two sessions later than if it's let go.
+- **What's learned already in that way stays**: nothing tells it from a check that was right. "It didn't help" and `checked` go with the game's next version; the value of the step stays learned.

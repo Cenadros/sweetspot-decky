@@ -413,7 +413,7 @@ def an_old_check_of_what_the_player_set_since():
 
 @test
 def what_comes_after_a_step_that_never_was():
-    """What main.py does today with it, to be mended there or not (APPLIED.md, "A step down that Optimize doesn't write"). The power is only what's proposed: nothing's applied. And what's learned is the same looking or not"""
+    """What main.py does today with it, to be mended there or not (APPLIED.md, "A step down that Optimize doesn't write"). The power is only what's proposed: nothing's applied"""
     low, other = ((S, "3"), (R, "0")), ((S, "3"), (R, "2"))
     # it says that lowering didn't help, and there it stays: no more watts, and R isn't lowered either
     for values in (low, other):
@@ -445,6 +445,42 @@ def what_comes_after_a_step_that_never_was():
         eq(known(o, a).get("cpu_limited"), False if old else None)
 
 
+# What APPLIED.md proposes for main.py, only in memory: one by itself that the game writes takes no step; its check is let go; and so is an earlier version's, of what's somebody else's by now
+MENDED = (('moves = () if r.get("also") else tuple(n for n in moves if n != 1)', "moves = ()"), ("and not (len({*keys, *there}) > 1 and by_the_game & places)", "and not by_the_game & places"),
+          ('if not alone and ("rest" in ck or len({*keys, *there}) > 1):', 'if not alone and ("rest" in ck or len({*keys, *there}) > 1 or mine & {*keys} or by_the_game & places):'))
+
+
+@test
+def what_the_proposal_would_do():
+    """The game's since before, the game's once the step is written, and the player's since with an old check: as it is, and with all or a part of what's proposed. CONTROL: nobody's is the same with it"""
+    def after(values, whose, n):
+        a, o = down(values, games=[S] if whose == "game" else (), theirs=(S, "3") if whose == "old" else None, old=whose == "old")
+        if whose == "taken":
+            X2.by_the_game(a, S)
+        told, e = more(a, o, *[SHORT] * n), entries(a)[HERE]
+        lie = any(k != "gfx" and k != "power" and not c for k, c, _ in told)  # something was concluded, of a check that wasn't Optimize's
+        return {"lie": lie, "R": (e.get("gfx") or {}).get(R), "lowered R": (e.get("check") or {}).get("key") == R, "watts": e.get("watts")}
+    low, other = ((S, "3"), (R, "0")), ((S, "3"), (R, "2"))
+    sessions, nothing = {"game": 0, "taken": 2, "old": 2}, {"R": None, "lowered R": False, "watts": None}
+    for whose, n in sessions.items():
+        for values in (low, other):  # as it is: a false word, and nothing comes of it, but the watts with an old check and nothing left to lower
+            eq(after(values, whose, 6), {"lie": True, **nothing, "watts": 19 if whose == "old" and values == low else None}, whose)
+        with X2.before(MENDED, as_a_whole=True):
+            eq(after(low, whose, n), {"lie": False, **nothing, "watts": 17}, whose)
+            eq(after(other, whose, n), {"lie": False, "R": "1", "lowered R": True, "watts": None}, whose)
+    with X2.before(MENDED[:1], as_a_whole=True):  # only the first: what's under way still ends so
+        eq([after(other, w, 2)["lie"] for w in sessions], [False, True, True])
+    with X2.before(MENDED[:2], as_a_whole=True):
+        eq([after(other, w, 2)["lie"] for w in sessions], [False, False, True])
+    free = [after(v, None, 4) for v in (low, other)]
+    with X2.before(MENDED, as_a_whole=True):
+        eq([after(v, None, 4) for v in (low, other)], free)
+    # and reaching it: S goes on being lowered, only in what's learned
+    a, o = down(games=[S])
+    told = more(a, o, STEADY, STEADY, *[SHORT] * 4)
+    eq([entries(a)[HERE]["gfx"], X2.wrote(a), entries(a)[HERE].get("watts"), {c for _, c, _ in told}], [{S: "0"}, ("3", "0"), None, {False}])
+
+
 @test
 def a_step_thats_partly_somebody_elses():
     """Up or down, some that go together are moved all or none: with any of it the player's or the game's, or its second place, it isn't signed. CONTROLS: another one's, and with one that this priority doesn't write yet"""
@@ -467,7 +503,7 @@ def a_step_thats_partly_somebody_elses():
                     eq([of((), (), {**places, k: bad})["credited"], of(["else"], (), {**places, k: bad})["why"], of((), ["f::else"], {**places, k: bad})["why"]], [True, "said", "said"], (name, k, bad))
         if name.startswith("gfx"):
             for bad in (None, "x", []):
-                eq([of((), (), bad)["credited"], of((), ["f::else"], bad)["why"]], [True, "said"], (name, bad))
+                eq([of((), (), bad)["credited"], of(["else"], (), bad)["why"], of((), ["f::else"], bad)["why"]], [True, "said", "said"], (name, bad))
 
 
 @test

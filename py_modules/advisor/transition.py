@@ -147,7 +147,7 @@ def _optimizes(keys: list, aside, places) -> bool:
     if (told := _whose(aside)) is None or not _names(keys):
         return False
     (fixed, games), at = told, {k: _written(k, places) for k in keys}
-    if (fixed or games) and any(not at[k] for k in keys if k in support._dict(places)) or games and not isinstance(places, dict):
+    if (fixed or games) and (not isinstance(places, dict) or any(not at[k] for k in keys if k in places)):
         return False
     every = {*keys, *(x.rpartition("::")[2] for p in at.values() for x in p)}
     return not every & fixed and not set(keys) & {x.rpartition("::")[2] for x in games} and not any(p & games for p in at.values())
