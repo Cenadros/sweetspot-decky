@@ -607,7 +607,7 @@ def _quiet(fn, *a):
 
 
 def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta: dict | None = None,
-           finish: bool = True, real: dict | None = None):
+           finish: bool = True, real: dict | None = None, keys: dict | None = None):
     """Write targets ({path: bytes, Path to copy, or None to remove}) all or none. bdir: the copy of their current
     state (backup()). own_copy: bdir was taken for this operation (recover() may remove it once rolled back).
     Raises only Failed: rolled_back True means every file is as before (the copy can go), False that some file may
@@ -615,6 +615,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     meta: {path: bytes or None (absent)} of the caller's records as they were before the operation: put back by
     recover() with the files, so files and records always tell the same story.
     real: landings() of the targets as they were checked: only those files are written. Not so any more: refused ("outside").
+    keys: {path: what's being written in it}, the caller's own: kept in the journal, and recover() gives it back.
     finish False: once written the journal stays, for the caller to record the operation and then call done(); a
     stop in between is undone by recover(), records included."""
     _each_its_own(targets)  # again: a folder may have become a link while the copy was made
@@ -634,7 +635,7 @@ def commit(targets: dict, bdir: Path, journal: Path, own_copy: bool = True, meta
     try:
         record = {"copy": str(bdir), "own_copy": own_copy, "files": [str(p) for p in paths], "owner": _owner(),
                   "written": {str(p): _digest(src) for p, src in targets.items()}, "real": noted,
-                  "meta": _b64(meta)}
+                  "meta": _b64(meta), **({"keys": keys} if keys else {})}
         _write_journal(journal, {**record, "state": "staging"})
         for path, src in targets.items():
             if src is not None:
@@ -839,7 +840,8 @@ def recover(journal: Path, records=None) -> dict | None:
       the player's or the game's; the copy stays for it).
     - clean: every file is as in the copy; only then may the operation's own copy go.
     - waiting: some file's folder is gone (a card not mounted yet): the journal is moved aside as
-      journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later.
+      journal.waiting-*.json, which doesn't block the game, and recover_waiting() tries it again later (given_up: it won't any more).
+    - keys: commit()'s.
     Anything else that can't be put back (unreadable journal or file, missing copy, a failed write) sets the journal
     aside: the copy stays, Restore can go back to it.
     The records the journal holds (meta) go back too, once the files are back: only what the operation wrote to
@@ -862,8 +864,8 @@ def recover(journal: Path, records=None) -> dict | None:
                 raise TypeError("malformed journal")
         temps = _idents(j.get("temps"))  # (as it isn't written, nothing is known to be its own: the rest goes on)
     except (OSError, ValueError, KeyError, TypeError):
-        set_aside(journal)
-        return {"copy": None, "own_copy": False, "rolled_back": False, "clean": False, "waiting": False,
+        aside = set_aside(journal)
+        return {"aside": str(aside), "copy": None, "own_copy": False, "rolled_back": False, "clean": False, "waiting": False,
                 "state": "unreadable", "result": {}}
     if j.get("state") == "replacing":
         r = put_back(paths, bdir, written, real, lambda own: _write_journal(journal, {**j, "temps": {**temps, **own}}))
@@ -892,7 +894,7 @@ def recover(journal: Path, records=None) -> dict | None:
     if not (rolled_back and not r["changed"]):
         promote(bdir)  # the files may differ from the copy: it stays as a way back
     return {"copy": bdir, "own_copy": bool(j.get("own_copy")), "rolled_back": rolled_back,
-            "clean": rolled_back and not r["changed"], "waiting": waiting, "state": j.get("state"), "result": r,
+            "clean": rolled_back and not r["changed"], "waiting": waiting, "state": j.get("state"), "result": r, "keys": j.get("keys"),
             "aside": str(aside) if aside else None}
 
 
@@ -911,6 +913,6 @@ def recover_waiting(folder: Path, records=None) -> list:
             continue
         r = recover(pending, records)
         if r and r["waiting"] and old and r["aside"]:
-            set_aside(Path(r["aside"]))  # waited long enough: the copy stays for Restore
+            r.update(given_up=True, aside=str(set_aside(Path(r["aside"]))))  # waited long enough: the copy stays for Restore
         out.append(r)
     return out

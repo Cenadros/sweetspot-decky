@@ -4045,10 +4045,10 @@ def _snapshot(appid: int, paths, kind: str, preset: str | None = None, lands: di
 
 
 def _prune_backups(appid: int, protect: str | None = None):
-    """Keep the oldest copy (the original settings), the KEEP_BACKUPS most recent ones and `protect`."""
-    stamps = _stamps(appid)
+    """Keep the oldest copy (the original settings), the KEEP_BACKUPS most recent ones and `protect`; and those from before a write left halfway."""
+    stamps, needed = _stamps(appid), {x["copy"] for x in _op_half(appid).values()}
     for stamp in stamps[1:-KEEP_BACKUPS] if len(stamps) > KEEP_BACKUPS + 1 else []:
-        if stamp == protect:
+        if stamp == protect or stamp in needed:
             continue
         shutil.rmtree(BACKUP_DIR / str(appid) / stamp, ignore_errors=True)
 
@@ -4134,6 +4134,7 @@ def _recover(appid: int) -> dict | None:
 def _recover_in_turn(appid: int) -> dict | None:
     found = []
     folder = _journal(appid).parent
+    _say_unsaid(appid)
     for j in [_journal(appid), *sorted(folder.glob("journal.waiting-*.json"))] if folder.exists() else []:
         try:
             data = json.loads(j.read_text())
@@ -4156,6 +4157,7 @@ def _recover_in_turn(appid: int) -> dict | None:
         filesafe.sweep(data.get("temps"))
         filesafe.set_aside(j, "outside")
         filesafe.promote(folder / Path(data["copy"]).name)
+        _op_noted(appid, "graphics", "interrupted")  # (not as _left_halfway: that file isn't this game's any more, and nothing here could ever settle it)
         found.append({"rolled_back": False, "waiting": False, "clean": False, "own_copy": False, "copy": None})
     # (the records go back too, in their turn: not while the watcher, or another process, updates them)
     pending = [filesafe.recover(_journal(appid), _last_turn), *filesafe.recover_waiting(_journal(appid).parent, _last_turn)]
@@ -4163,6 +4165,7 @@ def _recover_in_turn(appid: int) -> dict | None:
         if not r:
             continue
         decky.logger.info(f"Interrupted write of {appid}: {r}")
+        _not_undone(appid, r)
         if r["clean"] and r["own_copy"] and r["copy"]:  # every file as in the copy: it would only be a duplicate
             shutil.rmtree(r["copy"], ignore_errors=True)
         found.append(r)
@@ -4192,7 +4195,7 @@ RECORD_TRIES = 3  # times an operation's records are worked out again because ot
 
 
 def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, copy: str | None = None,
-            record=None, where: dict | None = None, lapsed=None, was: dict | None = None) -> str:
+            record=None, where: dict | None = None, lapsed=None, was: dict | None = None, keys: dict | None = None) -> str:
     """One operation on the game's files, all or nothing: a copy of them (or with copy, an existing one that already
     holds them), the write, its records (record() → {path: new content (a dict) or None to remove}, journaled before
     they're written), then the copy confirmed and the journal gone.
@@ -4200,6 +4203,7 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
     made and, quick (the player's choices only: no other lock taken), with the records' lock held until the files are
     written: a choice changes either before, and it's seen, or once they're written.
     was: what each file held as what's to be written was worked out (filesafe.backup).
+    keys: {path: the settings being written in it}, for if it's left halfway (_op_half).
     The journal holds the records as they were: if record() fails, or anything stops before the end, recovery puts
     back files and records alike. → the copy's stamp. Raises filesafe.Failed (rolled_back False: something may hold
     the new contents or a record couldn't go back; the copy is listed for Restore)."""
@@ -4225,10 +4229,10 @@ def _commit(appid: int, targets: dict, kind: str, preset: str | None = None, cop
             held.enter_context(filesafe.turn(folder, stop=lambda: _wait_is_over(appid)))
         except OSError as e:
             raise filesafe.Failed("backup_failed", str(e)) from e
-        return _commit_in_turn(appid, targets, kind, preset, copy, record, lapsed, was, lands, ours)
+        return _commit_in_turn(appid, targets, kind, preset, copy, record, lapsed, was, lands, ours, keys)
 
 
-def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, lapsed, was, lands: dict, ours) -> str:
+def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, lapsed, was, lands: dict, ours, keys: dict | None = None) -> str:
     before = _records(appid)
     own = copy is None
     stamp = _snapshot(appid, targets, kind, preset, lands, was) if own else copy
@@ -4248,7 +4252,7 @@ def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, 
             if lapsed and lapsed(True):
                 raise filesafe.Failed("lapsed", "no longer what was accepted")
             filesafe.commit(targets, bdir, journal, own_copy=own, meta={str(k): v for k, v in before.items()},
-                            finish=False, real=lands)
+                            finish=False, real=lands, keys=keys)
     except (filesafe.Failed, OSError) as f:
         if not isinstance(f, filesafe.Failed):  # not filesafe's own verdict: the files may have changed
             f = filesafe.Failed("partial", str(f), rolled_back=False)
@@ -4256,6 +4260,8 @@ def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, 
             shutil.rmtree(bdir, ignore_errors=True)  # nothing changed: the copy would be the next Restore's target
         elif not f.rolled_back:
             filesafe.promote(bdir)  # the files may hold the new contents: the copy is listed, Restore goes back
+            if not journal.exists():  # (it won't be tried again: something else took a file's place meanwhile)
+                _left_halfway(appid, [str(p) for p in targets], stamp, keys)
         raise f
     code, noted = "write_failed", True
     try:
@@ -4297,6 +4303,8 @@ def _commit_in_turn(appid: int, targets: dict, kind: str, preset, copy, record, 
             filesafe.unrecorded(journal)  # (what it was about to write isn't there: the records are left alone, with no turn to wait for)
     decky.logger.error(f"Operation on {appid} undone ({why})")
     r = filesafe.recover(journal, _last_turn) or {}
+    if r:
+        _not_undone(appid, r)
     if r.get("clean"):
         if own:
             shutil.rmtree(bdir, ignore_errors=True)
@@ -5625,13 +5633,47 @@ def _op_get(appid: int) -> dict:
         return {}
 
 
-def _op_set(appid: int, part: str | None, reason: str | None = None):
-    """part None: everything was put back (Restore)."""
+def _names(x) -> bool:
+    return isinstance(x, list) and all(isinstance(k, str) for k in x)
+
+
+def _op_half(appid: int) -> dict:
+    """The files that a write left halfway, till they're known to be right: {path: {"copy": the copy taken right before that write, "keys": what
+    it was writing there (None: it isn't known)}}. HALF_UNKNOWN as a path: which ones isn't known. Kept beside the graphics' mark, that stays as long as there's any."""
+    try:
+        d = json.loads(_op_file(appid).read_text()).get("half")
+        return {p: {"copy": x.get("copy"), "keys": x.get("keys")} for p, x in d.items() if isinstance(x, dict)
+                and isinstance(x.get("copy"), (str, type(None))) and (x.get("keys") is None or _names(x["keys"]))}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+HALF_UNKNOWN = "?"
+
+
+def _still_half(half: dict, wrote: set | None = None, back: tuple | None = None) -> dict:
+    """What of it an operation that ended well hasn't settled. wrote, an Optimize: the settings that are as asked, by their _gkey; settled if everything that was
+    being written there is among them (another priority's may not touch it), wherever the game's folder is by now. back, a Restore: (its copy, the paths put back); settled if the copy's from
+    before that write: one taken since has the file as it was left."""
+    def settled(p: str, x: dict) -> bool:
+        if back:
+            return (p in back[1] or p == HALF_UNKNOWN) and (x["copy"] is None or back[0] <= x["copy"])
+        return x["keys"] is not None and set(x["keys"]) <= (wrote or set())
+    return {p: x for p, x in half.items() if not settled(p, x)}
+
+
+def _op_set(appid: int, part: str | None, reason: str | None = None, half=None):
+    """part None: everything was put back (Restore). half(what there is) → what's left halfway from now on (_op_half): while there's any, the graphics' mark isn't taken off."""
     with _LAST_LOCK:
-        op = _op_get(appid)
+        op, was = _op_get(appid), _op_half(appid)
         new = {} if part is None else {**{k: v for k, v in op.items() if k != part}, **({part: reason} if reason else {})}
-        if new == op:
+        left = half(was) if half else was
+        if left:
+            new.setdefault("graphics", "interrupted")
+        if new == op and left == was:
             return
+        if left:
+            new["half"] = left
         if new:
             APPLIED_DIR.mkdir(parents=True, exist_ok=True)
             _write_atomic(_op_file(appid), json.dumps(new))
@@ -5639,18 +5681,72 @@ def _op_set(appid: int, part: str | None, reason: str | None = None):
             _op_file(appid).unlink(missing_ok=True)
 
 
-def _op_noted(appid: int, part: str | None, reason: str | None = None):
-    """_op_set as an operation on the game's files ends, done or not: with the data of the game it was for, never with another's that the shortcut opens by then. That it can't be noted is logged, and changes nothing of how it ended."""
+def _op_noted(appid: int, part: str | None, reason: str | None = None, half=None) -> bool:
+    """_op_set as an operation on the game's files ends, done or not: with the data of the game it was for, never with another's that the shortcut opens by then. That it can't be noted is logged, and changes nothing of how it ended.
+    → False: it can't be, for now."""
     try:
         if int(appid) < STEAM_SHORTCUT_MIN:
-            _op_set(int(appid), part, reason)
+            _op_set(int(appid), part, reason, half)
         else:
             with _record_turn(appid, _operated_for(appid)):
-                _op_set(int(appid), part, reason)
+                _op_set(int(appid), part, reason, half)
     except (_ChangedHands, _AnothersGame):
         decky.logger.error(f"How it ended for {appid} ({reason or 'done'}) isn't noted: the shortcut is another game's by now")
+        return False
     except OSError as e:
         decky.logger.error(f"How it ended for {appid} ({reason or 'done'}) can't be noted: {e}")
+        return False
+    return True
+
+
+def _left_halfway(appid: int, paths: list | None, copy: str | None, keys: dict | None) -> bool:
+    """A write was cut short or failed, it couldn't be undone and nobody will try again: it's noted, whoever found out (also the plugin as it starts, with nobody to tell).
+    paths: the files that aren't back; None: it isn't known. copy: the stamp of the one taken right before. keys: {path: the settings being written in it},
+    or None (a Restore, or a journal of an earlier version). → _op_noted"""
+    if paths is None:
+        paths, copy = [HALF_UNKNOWN], copy or next(reversed(_stamps(appid)), None)
+
+    def add(was: dict) -> dict:
+        out = dict(was)
+        for p in paths:
+            x, k = {"copy": copy, "keys": None}, (keys if isinstance(keys, dict) else {}).get(p)
+            if _names(k):
+                x["keys"] = k
+            if (old := out.get(p)):  # twice: what there was before the first, and all that was being written
+                x = {"copy": min(old["copy"], copy) if old["copy"] and copy else None,
+                     "keys": sorted({*old["keys"], *x["keys"]}) if old["keys"] is not None and x["keys"] is not None else None}
+            out[p] = x
+        return out
+    return _op_noted(appid, "graphics", "interrupted", add)
+
+
+UNSAID = "journal.unsaid-"  # one set aside that couldn't be noted (no room, most likely: a rename needs none). It's tried again with the game's next operation, or as the plugin starts
+
+
+def _not_undone(appid: int, r: dict | None):
+    """_left_halfway, by what filesafe.recover says. With every file back and only a record that isn't, or its journal still there, nothing's noted here. (Pressed right then, Optimize says it was interrupted all the same, and notes that: any Optimize that's written takes it off.)"""
+    if not r or r["rolled_back"] or r["waiting"] and not r.get("given_up"):
+        return
+    res, aside = r.get("result") or {}, Path(r["aside"]) if r.get("aside") else None
+    files = [p for k in ("failed", "missing") for p in res.get(k) or [] if not p.startswith("record ")] if res else None
+    if files != [] and not _left_halfway(appid, files, Path(r["copy"]).name if r["copy"] else None, r.get("keys")) and aside:
+        with contextlib.suppress(OSError):
+            os.replace(aside, aside.with_name(UNSAID + aside.name.partition("-")[2]))
+
+
+def _say_unsaid(appid: int):
+    """Those that couldn't be noted then. (Which of its files were back isn't known by now: all of them are.)"""
+    for j in sorted(_journal(appid).parent.glob(UNSAID + "*.json")):
+        try:
+            d = json.loads(j.read_text())
+            files, copy, keys = [str(p) for p in d["files"]], Path(d["copy"]).name, d.get("keys")
+        except OSError:
+            continue
+        except (ValueError, KeyError, TypeError):
+            files = copy = keys = None
+        if _left_halfway(appid, files, copy, keys):
+            with contextlib.suppress(OSError):
+                os.replace(j, j.with_name("journal.failed-" + j.name.removeprefix(UNSAID)))
 
 
 def _proposal(profile: dict | None, preset: str | None) -> str | None:
@@ -8496,7 +8592,7 @@ class Plugin:
         another live process of the plugin in this boot (a reload) is left for the game's next Optimize or Restore,
         like a running game's."""
         done = []
-        games = {f.parent for f in [*BACKUP_DIR.glob("*/journal.json"), *BACKUP_DIR.glob("*/journal.waiting-*.json")]} \
+        games = {f.parent for f in [*BACKUP_DIR.glob("*/journal.json"), *BACKUP_DIR.glob("*/journal.waiting-*.json"), *BACKUP_DIR.glob(f"*/{UNSAID}*.json")]} \
             if BACKUP_DIR.exists() else set()
         for folder in sorted(games):
             try:
@@ -8674,9 +8770,13 @@ class Plugin:
                                         "gfx_from": _gfx_noted(appid, last, optimal.GOAL_OF_PRESET.get(preset, preset), like, at_fps),
                                         "total": len(changes), "verified": None, "situation": situ, "situ": prefs}}
         try:
-            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops, was)
+            stamp = await asyncio.to_thread(_commit, appid, targets, "optimize", preset, None, record, None, stops, was,
+                                            {str(p): [_gkey(c) for c in cs] for p, cs in by_file.items()})
         except filesafe.Failed as f:
             return why[-1] if f.code == "lapsed" else await self._refused(appid, f, "err.closeGameToApply")
+        if _op_half(appid):  # what an earlier write left halfway, if this one puts it right (with none, no turn's waited for). While there's any other file, the mark stays (_op_set)
+            as_asked = {_gkey(c) for c in every}  # (with those the game sets itself: they're its own)
+            await asyncio.to_thread(_op_noted, appid, "graphics", None, lambda half: _still_half(half, wrote=as_asked))
         try:
             _prune_backups(appid)  # only once the new copy, the write and its record are in place
         except Exception as e:  # noqa: BLE001  (housekeeping: the write stands)
@@ -8733,7 +8833,8 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Pruning copies of {appid}: {e}")
         decky.logger.info(f"Restored backup {stamp} of {appid}")
-        await asyncio.to_thread(_op_noted, appid, None)  # back to the player's settings: nothing left half done
+        # back to the player's settings: nothing left half done, but for a file this copy hasn't, or has as it was left
+        await asyncio.to_thread(_op_noted, appid, None, None, lambda half: _still_half(half, back=(stamp, {str(p) for p in targets})))
         with contextlib.suppress(_AnothersGame):  # (inside an order. It's restored all the same, and whoever's there now had its own noted as its data changed hands)
             _if_it_can(appid, _obs_stale, _operated_for(appid))
         return {"ok": True, "restored": stamp}
