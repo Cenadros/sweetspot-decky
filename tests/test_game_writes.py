@@ -183,6 +183,27 @@ def it_isnt_known():
     eq([least(e, other), least(e, {**other, "value": "0"})], [False, True])
 
 
+@test
+def said_twice_in_one_file():
+    """0 and 3 in the same [Video], in either order: which one the game goes by isn't known. AS IT WAS, with 0 the one Optimize would write: 17 W, or that it can't and the lower FPS"""
+    for there in (("0", "3"), ("3", "0")):
+        for watts in (None, 35):
+            for old in (True, False):
+                a = its("0", "0", watts=watts)
+                f = B.file_of(a)
+                text = f.read_text().replace("ShadowQuality=0\n", "".join(f"ShadowQuality={v}\n" for v in there))
+                f.write_text(text)
+                eq([text.split("[Audio]")[0].count("ShadowQuality="), m.discovery.times("ini", text, S)], [2, 2])
+                with then(old):
+                    go(a, SHORT, SHORT)
+                x = says(a)
+                if old:
+                    eq([x["watts"], x["note"], bool(x["fps"])], [None, "cant_reach", True] if watts else [17, None, False], (there, watts))
+                else:
+                    eq(x, NOTHING, (there, watts))
+                eq(f.read_text(), text, "the file is as it was")
+
+
 def twice(theirs, a_, b_, writes="0"):
     """The same key in two files, and the game writes it in "theirs" (0, 1) of them. a_, b_: what each has"""
     a = game(((S, writes), (R, "0")))
@@ -232,6 +253,26 @@ def in_its_second_place():
                 go(a, SHORT, SHORT)
                 x = says(a)
                 eq([least, x["watts"], x["gfx"], x["note"]], [(s, r) == ("0", "0"), 17 if (s, r) == ("0", "0") else None, None, None], (key, s, r))
+    finally:
+        m._second_places = real
+
+
+@test
+def a_second_place_goes_by_its_groups_scale():
+    """The second place has no row nor scale of its own: it's looked at with its group, and isn't one that nobody knows"""
+    real, second = m._second_places, "Video/CustomScalabilityGroupSettings.ShadowQuality"
+    m._second_places = lambda files: {m._gkey(f): next(x for x in files if x["key"] == S) for f in files or [] if f["key"] == second}
+    try:
+        for v, watts in (("0", 17), ("3", None)):
+            a = game(((S, "0"), (R, "0")))
+            f = B.file_of(a)
+            f.write_text(f.read_text().replace("[Video]\n", f"[Video]\n{second.rpartition('/')[2]}={v}\n"))
+            profile(a, lambda files: files.append({**next(x for x in files if x["key"] == S), "key": second}))
+            go(a, "optimize")
+            put(a, v, second)
+            m._set_last(a, game_sets=[f"{{user}}/Docs/a.ini::{second}"])
+            go(a, SHORT, SHORT)
+            eq(says(a), {**NOTHING, "watts": watts}, v)
     finally:
         m._second_places = real
 
