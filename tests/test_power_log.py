@@ -139,6 +139,31 @@ def saved_by_both_at_once():
 
 
 @test
+def the_mean_is_the_whole_consoles():
+    """What the panel works its hours out from: the battery's own draw, all sessions of a priority together, and nothing else in its place"""
+    fresh()
+    p, real, apu = m.Plugin(), m._battery, m._apu_watts
+    say = lambda **k: setattr(m, "_battery", lambda: {"status": "Discharging", "power_w": 10, "pct": 50, "full_wh": 80.0, "now_wh": 40.0, **k})  # noqa: E731
+    try:
+        m._apu_watts = lambda: 99.0
+        for w in (10, 20):
+            say(power_w=w)
+            for _ in range(12):
+                measured(p, 1003)
+        for k in ({"status": "Charging"}, {"status": "Full"}, {"status": "Unknown"}, {"power_w": None}, {"power_w": 0}):
+            say(**k)
+            measured(p, 1003)
+        say(power_w=None)
+        b = run(p.get_battery(1003))
+        eq([b["measured"], b["full_wh"]], [{"sin_perfil": {"w": 15.0, "min": 2}}, 80.0])
+        for _ in range(3):
+            measured(p, 1004)
+        eq(run(p.get_battery(1004))["measured"], {}, "the APU was read, and the battery's draw wasn't: there's no mean")
+    finally:
+        m._battery, m._apu_watts = real, apu
+
+
+@test
 def cut_short_and_started_again():
     fresh()
     Saving().killed()

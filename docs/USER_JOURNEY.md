@@ -87,7 +87,8 @@ the one GeForce Experience uses:
      Quality) and the FPS target follows it. After that, the game's own priority and FPS are remembered and win;
      plugging in or unplugging never changes them, nor the state. Changing either recomputes the "Optimal" column at
      once.
-   - **Battery hours** are shown only once a session has been measured ("about 3 h, measured").
+   - **Battery hours** are shown only once the console's own draw has been read for 5 minutes unplugged, and as an estimate for a full charge
+     ("≈ 3 h · on a full charge, estimated"), with what it's from: never as what's left, nor as measured.
    - **If the first session taught too little** (an unknown game where the player changed nothing), the graphics rows
      say what's needed to learn them (see [Learning](#1-learn-each-settings-values-and-order)); Optimize still applies
      the power and FPS rows.

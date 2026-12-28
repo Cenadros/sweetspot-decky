@@ -41,6 +41,7 @@ import {
 } from "./pdc";
 import * as launchMerge from "./launch";
 import { readFps } from "./lab";
+import { fullCharge, hoursText, type Battery } from "./battery";
 import { claim, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
@@ -197,14 +198,6 @@ const GOALS: PresetKey[] = ["bateria", "equilibrado", "calidad"];
 const goalFps = (k: PresetKey, dev: Device | null) =>
   (dev?.max_hz ?? 60) < 90 ? (k === "bateria" ? 30 : 40) : k === "bateria" ? 40 : 60;
 type Backup = { stamp: string; at: number | null; kind: "optimize" | "restore"; preset: string | null; original: boolean };
-type Battery = {
-  full_wh: number | null;
-  now_wh: number | null;
-  pct: number | null;
-  status: string;
-  power_w?: number | null;
-  measured: Record<string, { w: number; min: number }>;
-};
 type SesAgg = { min: number; n: number; fps: number; low: number; w: number };
 type HistItem = {
   kind: "ses" | "crash";
@@ -268,14 +261,6 @@ type LiveWarn = { kind: string; title: string; body: string };
 const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("live_check");
 const addFps = callable<[appid: number, avg: number, low: number, n: number, source: string], boolean>("add_fps");
 
-
-function fmtHours(h: number): string {
-  if (!isFinite(h) || h <= 0) return "—";
-  const m = Math.round((h * 60) / 10) * 10;
-  const hh = Math.floor(m / 60);
-  const mm = m % 60;
-  return hh ? `${hh} h${mm ? ` ${mm} min` : ""}` : `${mm} min`;
-}
 
 type TdpPending = { key: string; watts: number; fps?: number | null; tried?: boolean; undecided?: boolean; for?: Partial<O.Asked> };
 /** What waits for Power Control for a game, whatever it was accepted for; and its end, only if it's still that very one. */
@@ -1016,8 +1001,7 @@ function Content() {
   const optimizedNow = nTodo === 0 && !gfxQueued && (gState === "rows" || gState === "none" || gManualOnly);
   const nKnown = gRows.length;
   const sesNow = ses?.presets?.[preset] && ses.presets[preset].min >= 5 ? ses.presets[preset] : null;
-  const bm = battery?.measured?.[preset];
-  const hoursMeasured = battery?.full_wh && bm && bm.min >= 5 && bm.w ? battery.full_wh / bm.w : null; // no watts measured: no hours
+  const charge = fullCharge(battery, preset); // an estimate; null: not known, and no figure's shown
   // Everything left to change was just learned from the player's sessions: an improvement, not a fault
   const improve =
     !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
@@ -1230,7 +1214,12 @@ function Content() {
               <div className="aa-stats">
                 <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(sesNow.fps)} />
                 <Stat k={t("v8.stat.w")} v={sesNow.w != null ? `${dec(sesNow.w)} W` : "—"} />
-                {hoursMeasured != null && <Stat k={t("v8.stat.hours")} v={fmtHours(hoursMeasured)} />}
+                {charge && <Stat k={t("v8.stat.hours")} v={`≈ ${hoursText(charge.hours)}`} />}
+              </div>
+            )}
+            {optimizedNow && sesNow && charge && (
+              <div className="aa-note">
+                {t("v8.stat.hoursNote", { wh: dec(charge.wh), w: dec(charge.w), min: charge.min, goal: PRESET_LABEL[preset] })}
               </div>
             )}
           </div>

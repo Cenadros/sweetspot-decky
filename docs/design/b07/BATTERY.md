@@ -61,7 +61,8 @@ So of today's sessions it only says `old_record` (a rounded share, of nobody kno
 if they weren't played unplugged all along. They can't be made up for afterwards.
 
 The hours the panel shows now come from `_power_log`: the whole console's drain, but with every light, place, limit and target of that preset
-in one mean. They stay as they are.
+in one mean. The panel says so next to them (`src/battery.ts`): an estimate for a full charge, the mean draw it's from and for how long, and that
+it's neither what's left nor a time that's been checked. If either figure is missing there are no hours. Its place and texts are provisional.
 
 Not controlled, nor noted: variable refresh, volume, Wi-Fi and downloads, what's plugged into its ports, and how hot or how worn the
 battery is. The hours don't keep back what it has left when it turns itself off.

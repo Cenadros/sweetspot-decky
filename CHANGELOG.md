@@ -63,6 +63,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - The Quality priority is called Quality everywhere (it was "Image" in places).
 - Sessions are kept even when the console doesn't report the processor's power use: their FPS still counts in
   Measure, and no watts or hours are shown for them instead of "0 W".
+- The hours of battery are told as what they are: an estimate for a full charge, from the whole console's average draw with the game open
+  and unplugged, and what that average puts together is said. They aren't what you have left, nor measured. Without that data, no hours are shown.
 - SweetSpot no longer suggests saving power when a game nearly reached its FPS target (55 of 60): only once it
   reaches it.
 - Battery use counts as measured only for a session played unplugged from start to end.
@@ -228,6 +230,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).
 - Las partidas se guardan aunque la consola no informe del consumo del procesador: sus FPS siguen contando en Medir,
   y en vez de «0 W» no se muestran vatios ni horas.
+- Las horas de batería se cuentan como lo que son: una estimación con la carga completa, a partir del consumo medio de toda la consola con el
+  juego abierto y sin enchufar, y se explica qué junta esa media. No son las que te quedan ni están medidas. Sin esos datos, no se muestran horas.
 - SweetSpot ya no propone ahorrar potencia cuando un juego casi alcanza su objetivo de FPS (55 de 60): solo cuando lo
   alcanza.
 - El consumo de batería solo cuenta como medido en partidas jugadas sin enchufar de principio a fin.
