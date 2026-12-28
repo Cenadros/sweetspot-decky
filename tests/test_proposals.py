@@ -1,6 +1,7 @@
 """One proposal at a time (advisor/proposals.py): block 06, block 07 and today's learning over the same made-up sessions. Pure.
 Usage: python3 tests/test_proposals.py"""
 import ast
+import contextlib
 import itertools
 import json
 import random
@@ -104,14 +105,15 @@ def another_step_of_the_same_setting_is_only_todays():
     # what the player set stays, by itself or as part of the pair, and what the menu hides too
     for k in ("fixed", "hidden"):
         if k == "fixed":
-            eq(says(choose(rows, game(rows, low, fixed=[R2]))), ("test", {T: "1"}), "no test of half a pair, and another setting that can be tried comes before today's half")
-            eq(says(choose(rows, game(rows, low, fixed=[R2, T]))), ("today", {R: "1"}), "today's own values: the one they set isn't in it")
+            eq(says(choose(rows, game(rows, low, fixed=[R2]))), ("today", {T: "0"}), "no half of a pair, from either: the next setting")
+            o = choose(rows, game(rows, low, fixed=[R2, T]))
+            eq([says(o), o["why"], o["passed"]], [None, "nothing_left", [{"source": "today", "key": R, "dir": "down", "why": "group_split"}]], "nor today's: with one of them theirs, the other isn't moved by itself")
         else:
             # hidden and not set by them, the plugin would write it all the same: that change isn't told by halves
             o = choose(rows, game(rows, low, hidden=[R2]))
             eq([says(o), o["passed"][0]], [("today", {T: "0"}), {"source": "today", "key": R, "dir": "down", "why": "mirror_hidden"}])
             eq([choose(rows, game(rows, low, hidden=[R2, T]))[q] for q in ("proposal", "why")], [None, "nothing_left"])
-            eq(says(choose(rows, game(rows, low, hidden=[R2, T], fixed=[R2]))), ("today", {R: "1"}), "hidden, and set by them: it's left alone")
+            eq(says(choose(rows, game(rows, low, hidden=[R2, T], fixed=[R2]))), None, "hidden, and set by them: the same")
         o = choose(rows, game(rows, low, **{k: [R, R2]}))
         eq([says(o), o["why"]], [("today", {T: "0"}), None])
         rows3 = gpu(base=30)
@@ -123,6 +125,148 @@ def another_step_of_the_same_setting_is_only_todays():
     o = choose(rows, log=log)
     eq(says(o), ("today", {R: "1", R2: "1"}))
     eq(o["passed"], [{"source": "today", "key": S, "dir": "down", "why": "refused"}])
+
+
+@contextlib.contextmanager
+def by_halves():
+    """As it was, the negative control: a step of some that go together is taken by the first one's value, whatever each of them has"""
+    real = P._Choice.steps
+    P._Choice.steps = lambda *x, **k: (-2, -1, 1)
+    try:
+        yield
+    finally:
+        P._Choice.steps = real
+
+
+def of(table, rows, v, **k):
+    return {**game(rows, v, **k), "rows": table}
+
+
+SWAP = [{**r, "key": R2, "also": [R]} if r["key"] == R else r for r in ROWS]  # the same two, named by the other one
+
+
+@test
+def some_that_go_together_move_as_one_or_not_at_all():
+    """docs/design/b06/GROUPS.md. Going down two steps or one, by either of the two: at another value, at one nobody knows, the player's or set by the game, neither is moved, and that's said. NEGATIVE CONTROL: as it was, one went up in a step to lower, and the unknown one was written over"""
+    for main, other, table in ((R, R2, ROWS), (R2, R, SWAP)):
+        for base in (30, 50):
+            for value, more, before in (("0", {}, True), ("custom", {}, True), ("2", {}, True), ("3", {"fixed": [T, other]}, False), ("3", {"by_the_game": [other]}, False), ("3", {"by_the_game": [main]}, False)):
+                v = {**TOP, S: "0", other: value}
+                rows = gpu(base=base, values=v)
+                g = of(table, rows, v, **{"fixed": [T], **more})
+                o = choose(rows, g)
+                eq([says(o), o["why"], o["passed"]], [None, "nothing_left", [{"source": "today", "key": main, "dir": "down", "why": "group_split"}]], (main, base, value, more))
+                o = choose(rows, g, asked={"kind": "gfx", "key": main, "dir": "down"})
+                eq([o["proposal"], o["why"], o["passed"]], [None, "cant_now", [{"source": "test", "key": main, "dir": "down", "why": "group_split"}]], "nor asked for")
+                if before:
+                    with by_halves():
+                        eq(says(choose(rows, g)), ("today", dict.fromkeys((main, other), "1" if base == 30 else "2")), (main, base, value))
+                # what goes by itself is offered all the same
+                o = choose(rows, {**g, "fixed": [k for k in g["fixed"] if k != T]})
+                eq([o["proposal"]["key"], set(o["proposal"]["moves"])], [T, {T}], (main, base, value, more))
+            # the first one at a value nobody knows: it wasn't moved before either
+            v = {**TOP, S: "0", main: "custom"}
+            rows = gpu(base=base, values=v)
+            eq(says(choose(rows, of(table, rows, v, fixed=[T]))), None)
+            # CONTROL: alike, they go down as one, said another way too; and one that isn't in the file is no part of it
+            for value in ("3", 3):
+                v = {**TOP, S: "0", other: value}
+                rows = gpu(base=base, values=v)
+                eq(choose(rows, of(table, rows, v, fixed=[T]))["proposal"]["moves"], dict.fromkeys((main, other), "1" if base == 30 else "2"), (main, base, value))
+            v = {k: x for k, x in {**TOP, S: "0"}.items() if k != other}
+            rows = gpu(base=base, values=v)
+            eq(says(choose(rows, of(table, rows, v, fixed=[T]))), ("today", {main: "1" if base == 30 else "2"}))
+
+
+@test
+def nor_to_raise():
+    """With room to spare, the same: neither is raised, and the watts are looked at as with nothing to raise. NEGATIVE CONTROL: as it was, the other one was lowered in a step to raise"""
+    for main, other, table in ((R, R2, ROWS), (R2, R, SWAP)):
+        for value, more in (("3", {}), ("custom", {}), ("1", {"fixed": [S, other]}), ("1", {"by_the_game": [other]})):
+            v = {S: "3", main: "1", other: value, T: "3"}
+            rows = spare(values=v)
+            g = of(table, rows, v, **{"fixed": [S], **more})
+            o = choose(rows, g)
+            eq([main in (o["proposal"] or {"moves": {}})["moves"], other in (o["proposal"] or {"moves": {}})["moves"]], [False, False], (main, value, more))
+            assert {"source": "today", "key": main, "dir": "up", "why": "group_split"} in o["passed"], (main, value, more)
+            if not more:
+                with by_halves():
+                    eq(says(choose(rows, g)), ("today", {main: "2", other: "2"}), (main, value))
+        v = {S: "3", main: "1", other: "1", T: "3"}
+        rows = spare(values=v)
+        eq(choose(rows, of(table, rows, v, fixed=[S]))["proposal"]["moves"], {main: "2", other: "2"}, "CONTROL")
+
+
+@test
+def whatever_each_of_them_has():
+    """Every pair of values, whoever set each, short or with room to spare: what's offered moves both, from the same, or neither. NEGATIVE CONTROL: as it was, some moved by halves, or from two values"""
+    def tried():
+        bad = moved = 0
+        for a, b in itertools.product(("0", "1", "2", "3", "custom"), repeat=2):
+            v = {S: "0", R: a, R2: b, T: "3"}
+            for rows in (gpu(values=v), gpu(base=30, values=v), spare(values=v)):
+                for theirs in ((), (R,), (R2,), (R, R2)):
+                    for table in (ROWS, SWAP):
+                        p = P.choose(rows, of(table, rows, v, fixed=[S, T, *theirs]))["proposal"]
+                        touched = {R, R2} & set(p["moves"] if p else ())
+                        moved += bool(touched)
+                        bad += bool(touched) and (len(touched) < 2 or a != b or bool(theirs))
+        return bad, moved > 0
+    eq(tried(), (0, True))
+    with by_halves():
+        assert tried()[0] > 0
+
+
+@test
+def nor_going_back():
+    """What was raised and no longer holds goes back as one if it's still one. With one of them the player's by now, that one stays, and the other goes back by itself, as the plugin does; at another value that nobody set, neither"""
+    for main, other, table in ((R, R2, ROWS), (R2, R, SWAP)):
+        for value, more, moves in (("3", [], {main: "2", other: "2"}), ("1", [other], {main: "2"}), ("custom", [other], {main: "2"}), ("1", [], None), ("custom", [], None)):
+            v = {**TOP, S: "0", other: value}
+            rows = gpu(values=v)
+            g = of(table, rows, v, fixed=[T, *more], limits={"last_raised": main, "undo_first": "gfx"})
+            o = choose(rows, g)
+            eq(o["proposal"] and [o["proposal"]["moves"], o["proposal"]["back"]], moves and [moves, True], (main, value, more))
+            if moves:
+                eq(choose(rows, {**g, "by_the_game": [other]})["proposal"], o["proposal"], "as the plugin, that goes back whatever the game sets")
+
+
+@test
+def one_said_in_two_rows():
+    """The other one has a row of its own that doesn't name the first, or the first comes twice: never by halves, in any order. NEGATIVE CONTROL: as it was, by halves"""
+    v = {**TOP, S: "0"}
+    alone = {k: x for k, x in next(r for r in ROWS if r["key"] == R).items() if k != "also"}
+    halves = 0
+    for more in ({**alone, "key": R2}, alone):
+        for table in ([*ROWS, more], [more, *ROWS]):
+            for base in (30, 50):
+                rows = gpu(base=base, values=v)
+                g = of(table, rows, v, fixed=[T])
+                for asked in (None, *({"kind": "gfx", "key": k, "dir": "down"} for k in (R, R2))):
+                    p = choose(rows, g, asked=asked)["proposal"]
+                    assert not p or set(p["moves"]) == {R, R2}, (more["key"], base, asked, p)
+                    with by_halves():
+                        p = choose(rows, g, asked=asked)["proposal"]
+                        halves += bool(p) and set(p["moves"]) != {R, R2}
+    assert halves
+    # CONTROL: with the whole one first, it's offered
+    rows = gpu(values=v)
+    eq(choose(rows, of([*ROWS, {**alone, "key": R2}], rows, v, fixed=[T]))["proposal"]["moves"], {R: "2", R2: "2"})
+
+
+@test
+def its_told_where_its_the_reason():
+    """Also with the power short and no more of it to give; not of what wouldn't be raised anyhow"""
+    v = {**TOP, S: "0", R2: "0"}
+    rows = power(values=v, limit=29)
+    o = choose(rows, game(rows, v, limit=29, limits={"max_w": 40}, fixed=[T]))
+    eq([o["proposal"], o["said"]], [None, "power"])
+    assert {"source": "test", "key": R, "dir": "down", "why": "group_split"} in o["passed"], o["passed"]
+    v = {S: "3", R: "1", R2: "0", T: "3"}
+    rows = spare(values=v)
+    for more in ({"cap": True}, {"category": "textures"}):
+        o = choose(rows, of([{**r, **more} if r["key"] == R else r for r in ROWS], rows, v, fixed=[S]))
+        eq([q for q in o["passed"] if q["why"] == "group_split"], [], more)
 
 
 @test
@@ -572,7 +716,7 @@ def damaged_or_missing_it_proposes_nothing_and_doesnt_break():
     rows, g = gpu(), game(gpu())
     rows, g = rows, game(rows)
     eq(says(choose([None, 3, *rows, "x", {}], g)), ("test", {S: "2"}), "what isn't a session isn't looked at")
-    for bad in (None, {}, 3, *({k: v for k, v in g.items() if k != q} for q in ("goal", "values", "rows")), {**g, "rows": [3]}, {**g, "rows": [{}]}, {**g, "values": []}, {**g, "goal": 3}, {**g, "power": 3}, {**g, "limits": []}, {**g, "steps": 3}, {**g, "fixed": 3}):
+    for bad in (None, {}, 3, *({k: v for k, v in g.items() if k != q} for q in ("goal", "values", "rows")), {**g, "rows": [3]}, {**g, "rows": [{}]}, {**g, "values": []}, {**g, "goal": 3}, {**g, "power": 3}, {**g, "limits": []}, {**g, "steps": 3}, {**g, "fixed": 3}, {**g, "by_the_game": 3}, {**g, "by_the_game": R}):
         o = P.choose(rows, bad)
         eq([o["proposal"], o["why"], o["writes"]], [None, "game_unknown", []], str(bad)[:60])
         eq(P.choose(rows, bad, test=tested()[2])["exits"], [{"do": "stop"}], "and what's going on can be stopped")

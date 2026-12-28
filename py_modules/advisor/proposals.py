@@ -215,10 +215,41 @@ class _Choice:
             self.passed.append({"source": p["source"], "key": p["key"], "dir": p["dir"], "why": why})
         return bool(p) and not why
 
+    def steps(self, r: dict, locked, undo=False) -> tuple:
+        """Which steps, of -2, -1 and 1, move all that goes with a row alike from what each has, and touch none of the ones locked (docs/design/b06/GROUPS.md). One that isn't in the file is no part of it.
+        A row that doesn't name all that goes with it by the others would move it by halves: none.
+        undo: as the plugin goes back, whoever else sets them: the locked ones are left where they are, and it's the rest that has to be alike."""
+        whole = {r["key"]}
+        while more := {k for q in self.game["rows"] if whole & (ks := {q["key"], *(q.get("also") or [])}) for k in ks} - whole:
+            whole |= more
+        also = [k for k in r.get("also") or [] if k in self.values]
+        if {k for k in whole if k in self.values} - {r["key"], *also}:
+            return ()
+        if undo:
+            return watching.together({**r, "also": [k for k in also if k not in locked], "unable": (), "barred": {}}, self.values)[0]
+        return watching.together({**r, "also": also}, self.values, locked, self.game.get("by_the_game") or ())[0]
+
+    def split(self, r: dict, dir_: str, source: str):
+        """Told, once: some that go together aren't moved, for it wouldn't move them all alike. Not of what wouldn't go that way anyhow."""
+        t = watching.table([r], self.values, self.locked)
+        if t and not t[0]["lowest" if dir_ == "down" else "highest"] and not (dir_ == "up" and (t[0]["cap"] or r["category"] in learn.NEVER_RAISE)):
+            self.leave(source, r["key"], dir_, "mirror_hidden" if self.unseen(r["key"]) else "group_split")
+
+    def leave(self, source: str, key: str, dir_: str, why: str):
+        x = {"source": source, "key": key, "dir": dir_, "why": why}
+        if x not in self.passed:
+            self.passed.append(x)
+
     def today(self, back: bool) -> dict | None:
         """learn.decide's graphics, with the values the file would really end up with; back: only what undoes something that no longer
         holds, watts too. One that can't be offered makes room for the next."""
-        rows = watching.table(self.game["rows"], self.values, self.locked)
+        fixed, by = set(self.game.get("fixed") or ()), {r["key"]: r for r in reversed(self.game["rows"])}  # (of one that comes twice, the first: the one that would be written)
+        # (one of them the menu hides is another thing: the plugin would write it, and that's said below)
+        rows = [{**r, "moves": self.steps(by[r["key"]], fixed)} for r in watching.table(self.game["rows"], self.values, self.locked)]
+        way = None if back else "down" if self.said == "gpu" else "up" if self.said == ROOM and self.game["goal"] in UP_FOR else None
+        for r in rows:
+            if way and (-1 if way == "down" else 1) not in r["moves"]:
+                self.split(by[r["key"]], way, "today")
         ctx = {"limit": self.limit, "priority": self.game["goal"], "power": self.energy, **{k: self.limits.get(k) for k in ("min_w", "max_w", "step_w", "fps_lower", "floor", "last_raised", "last_lowered", "undo_first")}}
         if not back:
             ctx.update(last_raised=None, last_lowered=None)
@@ -239,6 +270,9 @@ class _Choice:
             else:
                 moves = {k: v for k, v in watching._moves(d, {**self.game, "fixed": self.locked}).items() if k in self.values}  # (one that isn't in the file isn't written)
                 p = self.make("today", "gfx", d["key"], self.values[d["key"]], moves[d["key"]], moves, "up" if d["steps"] > 0 else "down", undo) if d["key"] in moves else None
+                if p and undo and d["steps"] not in self.steps(by[d["key"]], fixed, undo=True):
+                    self.leave("today", d["key"], p["dir"], "group_split")  # what was raised as one isn't one any more: nobody knows what each would go back to
+                    p = None
                 if p and self.unseen(d["key"]):
                     # the plugin would write that mirror all the same, and here it isn't moved: how it'd be left isn't what'd be said
                     self.passed.append({"source": "today", "key": d["key"], "dir": p["dir"], "why": "mirror_hidden"})
@@ -263,7 +297,11 @@ class _Choice:
             return None
         if self.ctx is None or dir_ == "up" and not evidence.certain(evidence.same_config(self.seen.alike[-1])):
             return None
+        n = 1 if dir_ == "up" else -1
         rows = [r for r in self.game["rows"] if r["key"] not in but and (only is None or r["key"] == only)]
+        for r in [r for r in rows if n not in self.steps(r, self.locked)]:
+            self.split(r, dir_, "test")
+            rows.remove(r)
         for _ in range(len(rows)):
             e = gains.propose(rows, self.values, {} if only else self.notes, self.ctx, dir=dir_, fixed=self.locked, limit=self.limit, mark=self.game.get("mark"))
             if not e:
@@ -352,7 +390,7 @@ def _known(game) -> bool:
     """What a proposal can't be worked out without."""
     return isinstance(game, dict) and isinstance(game.get("goal"), str) and isinstance(game.get("values"), dict) and isinstance(game.get("rows"), list) \
         and all(isinstance(r, dict) and isinstance(r.get("key"), str) and isinstance(r.get("category"), str) for r in game["rows"]) \
-        and all(game.get(k) is None or isinstance(game[k], t) for k, t in (("power", dict), ("limits", dict), ("steps", list), ("files", dict), ("fixed", (list, tuple)), ("hidden", (list, tuple))))
+        and all(game.get(k) is None or isinstance(game[k], t) for k, t in (("power", dict), ("limits", dict), ("steps", list), ("files", dict), ("fixed", (list, tuple)), ("hidden", (list, tuple)), ("by_the_game", (list, tuple))))
 
 
 def _sound(notes, seen: _Seen, game: dict) -> dict:
