@@ -5526,6 +5526,7 @@ def _apply_tune(appid: int, data: dict):
             if e:
                 pr["files"].append(e)
         pairs = _second_places(pr.get("files"))
+        new |= {k for x in new & mine.keys() for k in (gt.get("mirrors") or {}).get(x) or []}  # raised as one, and the one that names them is the player's: what's new is the rest
         held = {c for c, group in pairs.items() if group["key"] in mine}  # the player set the group: its second place isn't moved from under it
         for f in pr.get("files") or []:
             if f["key"] in g and f["key"] not in mine and _gkey(f) not in held:
@@ -10235,8 +10236,11 @@ class Plugin:
                 continue
             moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)), generates)
             apart |= left
-            if by_the_game & _step_places([r["key"], *(r.get("also") or [])], files):
-                moves = tuple(n for n in moves if n != 1)  # Optimize doesn't write it: it'd be noted as raised, and it never would be
+            goes_to = [_tune_entry(spec, k, None) for k in [r["key"], *(r.get("also") or [])] if k not in written]  # (this priority doesn't write it yet)
+            if by_the_game & {*_step_places([r["key"], *(r.get("also") or [])], files), *(_gkey(e) for e in goes_to if e)}:
+                # Optimize doesn't write it: it'd be noted as raised, and it never would be. Nor does one of some that go together move without it, up or down
+                apart |= bool(r.get("also")) and -1 in moves and could(r)
+                moves = () if r.get("also") else tuple(n for n in moves if n != 1)
             if r["key"] in mine:
                 continue
             rows.append({"key": r["key"], "category": r["category"], "also": r.get("also") or [], "moves": moves,

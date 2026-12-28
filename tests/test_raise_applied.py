@@ -1,6 +1,7 @@
 """A graphics step up and its way back, with the player's own value on it or one the game writes itself (docs/design/b06/APPLIED.md, "A step up"). Each case as it was, for the fault to be seen, and as the plugin is. Made-up games in a folder of the run's own.
 Usage: python3 tests/test_raise_applied.py"""
 import contextlib
+import json
 import sys
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from test_session_ids import R, T  # noqa: E402
 TESTS, LOW = [], ((S, "0"), (R, "0"))  # both can go up to 1, where the Image column has them
 # As it was: the last one noted as raised, whoever has it by now; nothing for the rest of a group; and what the game writes raised like any other
 WAS = (('raised = [k for k in gt.get("raised") or [] if k in can_undo]', 'raised = gt.get("raised") or []'), ("if not by_the_game & _step_places([k, *can_undo", "if True or not by_the_game & _step_places([k, *can_undo"),
-       ('if r["key"] in mine and r["key"] in learned and any(', "if False and any("), ('if by_the_game & _step_places([r["key"], *(r.get("also") or [])], files):', "if False:"))
+       ('if r["key"] in mine and r["key"] in learned and any(', "if False and any("), ('if by_the_game & {*_step_places([r["key"], *(r.get("also") or [])], files), *(_gkey(e) for e in goes_to if e)}:', "if False:"))
 
 
 def was():
@@ -29,6 +30,12 @@ def test(f):
 def says(a) -> dict:
     e = (entries(a) or {}).get(HERE) or {}
     return {"gfx": e.get("gfx") or {}, "raised": e.get("raised") or [], "no_raise": e.get("no_raise") or [], "watts": e.get("watts"), "doesnt": bool(e.get("cpu_limited")), "check": (e.get("check") or {}).get("key")}
+
+
+def new_in_panel(a) -> list:
+    """The settings the panel would tell as new, that Optimize is still to write"""
+    f = {x["key"]: x for x in m._load_profile(a)["presets"][GOAL]["files"]}
+    return [k for k in (S, R, T) if (f.get(k) or {}).get("tuned_new")]
 
 
 def by_the_game(a, *keys):
@@ -117,11 +124,14 @@ def one_of_a_group():
                 go(a, "optimize", SPARE, SPARE)
                 eq(says(a)["gfx"], {S: "1", R: "1"})
                 own(a, theirs, v)
+                eq(new_in_panel(a), [other], "it's told as new, whichever is theirs")
                 go(a, "optimize")
                 eq(wrote(a), (v, "1") if theirs == S else ("1", v))
                 with was() if old else contextlib.nullcontext():
-                    go(a, SHORT, SHORT, "optimize")
+                    go(a, SHORT, SHORT)
                 stays = old and theirs == S
+                eq(new_in_panel(a), [T] if stays else [other], "and so is its way back")
+                go(a, "optimize")
                 x = says(a)
                 eq([wrote(a)[(S, R).index(other)], wrote(a)[(S, R).index(theirs)], x["raised"], x["no_raise"], x["gfx"].get(T), x["check"], x["watts"]],
                    ["1", v, [S], [], "2", T, None] if stays else ["0", v, [], [S], None, None, None], (theirs, v, old))
@@ -160,6 +170,25 @@ def one_the_game_writes():
     by_the_game(a, R)
     go(a, SPARE, SPARE)
     eq([says(a)["raised"], says(a)["watts"]], [[], 13], "the next one, by the rule there was: the watts")
+
+
+@test
+def one_of_a_group_that_another_priority_writes():
+    """The game sets R, noted as another priority wrote it, and this one doesn't list it: it goes with S, and neither is moved. AS IT WAS, both were learned, up or down, and only S was written"""
+    for low, kinds, was_at in (("0", (SPARE, SPARE), "1"), ("3", (SHORT, SHORT), "2")):
+        for old in (True, False):
+            a = two_and_one(((S, low), (R, low)))
+            by_the_game(a, R)
+            f = m.PROFILES_DIR / f"{a}.json"
+            d = json.loads(f.read_text())
+            d["presets"]["calidad"] = json.loads(json.dumps(d["presets"][GOAL]))
+            d["presets"][GOAL]["files"] = [x for x in d["presets"][GOAL]["files"] if x["key"] != R]
+            f.write_text(json.dumps(d))
+            with was() if old else contextlib.nullcontext():
+                go(a, *kinds, "optimize")
+            eq([says(a)["gfx"], wrote(a)], [{S: was_at, R: was_at}, (was_at, low)] if old else [{}, (low, low)], (low, old))
+            if not old:
+                eq(says(a)["watts"], 13 if low == "0" else None, "short, no more power is asked for in its place")
 
 
 @test
