@@ -115,7 +115,7 @@ If it reached its target instead, or gained 6 %, it was noted that the graphics 
 | 0 | 3 | 17 W, or with the watts at their most "it can't" and the lower FPS | nothing: it could go down |
 | 3 | 0 | the false word above | 17 W, or that it can't: there's nothing to lower |
 
-It's read by the same safe reading as the rest (`_own_text`: the game's own file, or none). **It isn't known, and so nothing is asked for,** if the file isn't there, can't be read or isn't this install's; if the setting isn't in it, or is there twice, whatever each says; or if its value isn't of a known scale. Each place counts:
+It's read by the same safe reading as the rest (`_own_text`: the game's own file, or none). **It isn't known, and so nothing is asked for,** if the file isn't there, can't be read or isn't this install's; if the setting isn't in it, or is there twice, whatever each says; or if its value isn't of a known scale. What the plugin's reading finds has to be all that the file really says of it (`discovery.only`): not one that's only in a comment, nor in a parent that's repeated, nor next to another written with other quotes, as CDATA or in another case. An XML file has to be whole and declare no DOCTYPE; no entity is resolved. How it's read elsewhere, and written, is as it was. Each place counts:
 
 - **A key in two files, and the game writes only one**: no step of it, though Optimize writes the other. Only with both at their lowest is there nothing left.
 - **Unreal's second place** of a group: the same.
@@ -130,5 +130,4 @@ It's read by the same safe reading as the rest (`_own_text`: the game's own file
 - **What was learned that way stays.** Nothing tells it from a check that was right: "it didn't help" and `checked` go with the game's next version, and the value of the step stays learned. Nothing is migrated. So a note from before, "it can't" or "the cause isn't known", goes on offering the lower FPS till a session reaches its target, another step is offered or the game's next version, though the setting could go down; and with that "it didn't help", so does a new one.
 - **The lower FPS can still come of another setting.** If reflections are lowered, it's checked, and it doesn't help, that's said, with the lower FPS: it's what those sessions showed, as with the player's own on shadows, and not a deduction from leaving them out.
 - That the game writes it is known only after it's put it back twice. Till then it's as nobody's.
-- A registry can't say a key twice, so there it isn't looked for.
 - `watching.py`, not connected, goes by the same rule with the values it's given: it doesn't see a key that's twice in a file, nor in two, nor one with no row, and of Optimize's own in a group with the game's it only looks at what the file has. `proposals.py`, not connected either, doesn't: it may still lower one by itself that the game writes, or go on to the watts.

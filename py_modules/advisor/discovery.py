@@ -355,27 +355,120 @@ def every_pair(fmt: str, text: str) -> list:
     return out
 
 
-def times(fmt: str, text: str, key: str) -> int:
-    """How many values a file has that may be the one a getter gives for a key, whatever its case: with more than one, which the game goes by isn't known. 0: there's none, or it isn't named as every_pair does (a kv key with spaces). Not for a registry."""
-    want = key.lower()
-    if fmt == "options":
-        repeated = []
+_XML_TAG = re.compile(r"""<([^\s<>/="'&!?]+)((?:\s+[^\s<>/="'&]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(/?)>""")
+_XML_ATTR = re.compile(r"""([^\s<>/="'&]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+_XML_END = re.compile(r"</([^\s<>/]+)\s*>")
 
-        def one(pairs):
-            repeated.extend(k for k, _ in pairs[1:] if [x for x, _ in pairs].count(k) > 1)
-            return dict(pairs)
-        groups = json.loads(text.lstrip("\ufeff"), object_pairs_hook=one)["data"]
-        return 2 if repeated else sum(f"{g['group_name']}|{o['name']}".lower() == want for g in groups for o in g["options"] if isinstance(o, dict) and "name" in o)
-    if fmt == "json":
-        def count(node, parts):
-            if not parts:
-                return 1
-            return sum(count(v, parts[1:]) for k, v in node[0] if k.lower() == parts[0]) if isinstance(node, tuple) else 0
-        return count(json.loads(text.lstrip("\ufeff"), object_pairs_hook=lambda pairs: (pairs,)), want.split("."))
-    named = [k.lower() for k, _ in every_pair(fmt, text)]
-    if fmt == "xml_attr" and "[id=" not in want:  # the getter takes the first tag of that name, whatever its id
-        named = [re.sub(r"\[id=.*\]@", "@", k) for k in named]
-    return named.count(want)
+
+def xml_elements(text: str) -> list:
+    """[(tag, [(attribute, value)], what it says itself)] of a whole XML file, in one go: comments say nothing, CDATA does, and values are as written (no entity is ever resolved,
+    from the file or from outside). ValueError if it isn't well formed, or declares a DOCTYPE, whose entities and defaults could say otherwise. Only to know what's really there: reading and writing are the getters'."""
+    text = text.lstrip("\ufeff")
+    out, open_, at, roots = [], [], 0, 0
+    while at < len(text):
+        lt = text.find("<", at)
+        said, at = text[at:lt if lt >= 0 else len(text)], lt if lt >= 0 else len(text)
+        if text.startswith("<![CDATA[", at) and open_:
+            end = text.index("]]>", at)
+            said, at = said + text[at + 9:end], end + 3
+        elif text.startswith("<!--", at):
+            at = text.index("-->", at + 4) + 3
+        elif text.startswith("<?", at):
+            at = text.index("?>", at) + 2
+        elif m := _XML_END.match(text, at):
+            if not open_ or out[open_[-1]][0] != m.group(1):
+                raise ValueError("a tag that closes another")
+            out[open_.pop()][2].append(said)
+            said, at = "", m.end()
+        elif m := _XML_TAG.match(text, at):
+            if open_:
+                out[open_[-1]][2].append(said)
+                said = ""
+            else:
+                roots += 1
+            attrs = [(a, v or w) for a, v, w in _XML_ATTR.findall(m.group(2))]
+            if len({a for a, _ in attrs}) != len(attrs):
+                raise ValueError("an attribute said twice")
+            out.append((m.group(1), attrs, []))
+            if not m.group(3):
+                open_.append(len(out) - 1)
+            at = m.end()
+        elif at < len(text):
+            raise ValueError("no XML, or one with a DOCTYPE")
+        if open_:
+            out[open_[-1]][2].append(said)
+        elif said.strip():
+            raise ValueError("something said outside")
+    if open_ or roots != 1:
+        raise ValueError("not one whole element")
+    return [(tag, attrs, "".join(says)) for tag, attrs, says in out]
+
+
+def _only_xml(fmt: str, text: str, key: str):
+    name = lambda x: x.rpartition(":")[2].lower()  # noqa: E731  (whatever its namespace)
+    every = xml_elements(text)
+    if fmt == "xml_elem":
+        its = [says for tag, _, says in every if name(tag) == name(key)]
+        return its[0] if len(its) == 1 else None
+    tag, _, attr = key.rpartition("@")
+    m = re.fullmatch(r"([^\[]+)\[([^=\]]+)=([^\]]*)\]", tag)
+    its = []
+    for t, attrs, _ in every:
+        if name(t) != name(m.group(1) if m else tag):
+            continue  # (without a filter, any tag of that name: the getter takes the first one)
+        if m and not any(name(a) == name(m.group(2)) and (v.strip().lower() == m.group(3).strip().lower() or "&" in v) for a, v in attrs):
+            continue
+        says = {name(a): v for a, v in attrs}
+        dynamic = "dynamicvalue" in says and says.get("isdynamic") == "1"  # then that's the one the game goes by
+        its += [v if dynamic == (name(attr) == "dynamicvalue") else None for a, v in attrs if name(a) == name(attr)]
+    return its[0] if len(its) == 1 else None
+
+
+def _only_named(node, name: str):
+    """What an object, as its pairs, says of a name, whatever its case. KeyError: nothing, or more than once."""
+    its = [v for k, v in node[0] if k.lower() == name] if isinstance(node, tuple) else []
+    if len(its) != 1:
+        raise KeyError(name)
+    return its[0]
+
+
+def only(fmt: str, text: str, key: str):
+    """The value of a key as its format really says it, if there's one way to it and one value: None if it's there more than once, whatever its case or in a parent that's repeated, if it's only in a comment, or it can't be told.
+    An error if the file isn't in the shape it should be. What a getter gives is looked for with less care: only if it's this too is it known. Each file is gone through once, whatever its size."""
+    want = key.lower()
+    if fmt in ("json", "options"):
+        node = json.loads(text.lstrip("\ufeff"), object_pairs_hook=lambda pairs: (pairs,))
+        if fmt == "json":
+            for part in want.split("."):
+                node = _only_named(node, part)
+            return None if isinstance(node, (tuple, list)) else node
+        its = []
+        for g in _only_named(node, "data"):
+            group = str(_only_named(g, "group_name")).lower()
+            its += [o for o in _only_named(g, "options") if isinstance(o, tuple) and any(k.lower() == "name" for k, _ in o[0]) and f"{group}|{_only_named(o, 'name')}".lower() == want]
+        value = _only_named(its[0], "value") if len(its) == 1 else None
+        return None if isinstance(value, (tuple, list)) else value
+    if fmt in ("xml_elem", "xml_attr"):
+        return _only_xml(fmt, text, key)
+    if fmt == "reg":
+        its, cur, goes_on = [], None, False
+        for line in text.split("\n"):
+            if not goes_on and line.startswith("["):
+                m = re.match(r"^\[(.+?)\](?:\s+\d+)?\s*$", line)
+                if not m:
+                    return None  # which section is what follows of isn't known
+                cur = m.group(1).lower()
+            elif not goes_on and (m := re.match(r'^"((?:[^"\\]|\\.)*)"=(.*)$', line)) and f"{cur}|{m.group(1).lower()}" == want:
+                its.append(m.group(2))
+            goes_on = line.endswith("\\")
+        return its[0] if len(its) == 1 else None
+    if fmt == "ini" and re.search(r"(?m)^[ \t]*\[[^\]\n]*\][ \t]*[^\s]", text) or fmt in ("kv", "vdf", "ini") and re.search(r"(?m)^[ \t]*/\*", text):
+        return None  # a section it wouldn't see, or a comment of several lines
+    if fmt == "vdf" and len(re.findall(rf'"{re.escape(key)}"[ \t]*"', text, re.I)) != 1:
+        return None  # another one that isn't by itself in its line
+    named = lambda k: re.sub(r"\s*/\s*", "/", k.strip().lower()) if fmt == "ini" else k.lower()  # noqa: E731
+    its = [v for k, v in every_pair(fmt, text) if named(k) == named(key)]
+    return its[0] if len(its) == 1 else None
 
 
 def key_name(fmt: str, key: str) -> str:

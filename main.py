@@ -4821,14 +4821,17 @@ def _as_a_whole(row: dict, files: list, scales: dict, mine: set, by_the_game: se
 
 def _all_least(appid: int, entries: list, scales: dict, by_the_game: set) -> bool:
     """Whether every one of these places, [(file entry, the key whose scale it goes by)], is known to be at its lowest: by what its file says now, for the ones the game writes hold what it put and
-    not what Optimize would; and the others by that and by what Optimize writes. One that isn't there, can't be read, is there twice or isn't of its scale isn't known to be. Never in the event loop."""
+    not what Optimize would; and the others by that and by what Optimize writes. One that isn't there, can't be read, isn't said just once (discovery.only) or isn't of its scale isn't known to be. Never in the event loop."""
     texts: dict = {}
     for e, of in entries:
         try:
             if (e["file"], e["format"]) not in texts:
                 texts[e["file"], e["format"]] = _own_text(appid, e["file"])
             text = texts[e["file"], e["format"]]
-            v = None if text is None or e["format"] != "reg" and discovery.times(e["format"], text, e["key"]) != 1 else GETTERS[e["format"]](text, e["key"])
+            v = None if text is None else GETTERS[e["format"]](text, e["key"])
+            real = None if v is None else discovery.only(e["format"], text, e["key"])
+            if real is None or str(real) != str(v):
+                return False  # what the getter finds isn't the only thing the file says of it
         except Exception:  # noqa: BLE001  (not its own, no permission, or not in the shape it should be)
             return False
         if not optimal.least(scales.get(e["key"], scales.get(of)), v) or _gkey(e) not in by_the_game and not optimal.least(scales.get(e["key"], scales.get(of)), e.get("value")):
