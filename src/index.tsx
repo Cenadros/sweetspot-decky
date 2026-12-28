@@ -734,12 +734,13 @@ function Content() {
         setGoal: (id, g) => orElse<boolean | "changed">(o<boolean>("set_game_goal")(id, g), "changed"),
         applyGraphics: (...a) => orElse<{ ok: boolean; code?: string; error?: string }>(o<{ ok: boolean; code?: string; error?: string }>("apply_graphics")(...a), { ok: false, code: "moved_on" }),
         queueGraphics: (...a) => orElse<boolean | "changed">(o<boolean | "changed">("queue_graphics")(...a), "changed"),
+        graphicsAsAsked: (...a) => orElse<{ ok: boolean; code?: string; error?: string }>(o<{ ok: boolean; code?: string; error?: string }>("graphics_as_asked")(...a), { ok: false, code: "moved_on" }),
         record: (...a) => orElse(o("record_apply")(...a), false),
         power: powerDeps(o, asked, still(preset, recFps)), still: still(preset, recFps),
         limit: (_id, fps, _running, pw) => doFpsCap(fps, o, { goal: preset, target: recFps }, autoTarget(pw, useAuto ? recFps : null)),
       }, {
         appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
-        graphics: !!info.can_apply_graphics && nChanged > 0,
+        graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !info.running && !!info.gfx_pending,
         power: powerOrder(power),
         fps: capOk ? recFps : null,
       });

@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -581,6 +582,357 @@ def one_put_back_by_somebody_else():
             await nothing_later(g, how)
     for how in ("started again", "the one ahead"):
         run(go(how))
+
+
+OTHER = "calidad"
+
+
+async def as_asked(theirs=GOAL, waits=True) -> Game:
+    """Optimize was pressed and written: shadows from 0 to 2, with a copy of what there was. Then one's queued for that priority, or for another, and it waits; and this one's on screen, with the file as it asks"""
+    g = Game()
+    f = m.PROFILES_DIR / f"{g.a}.json"
+    d = json.loads(f.read_text())
+    d["presets"][OTHER] = {**d["presets"][GOAL], "files": [{**x, "value": "3"} for x in d["presets"][GOAL]["files"]]}
+    f.write_text(json.dumps(d))
+    eq([(await g.press())["ok"], g.copies()], [True, 1])
+    if waits:
+        await g.p.set_game_goal(g.a, theirs)
+        assert await g.p.queue_graphics(g.a, theirs, m._proposal(m._load_profile(g.a), theirs), m._accepted_for(g.a)) is True
+        await g.p.set_game_goal(g.a, GOAL)
+    return g
+
+
+def held(g) -> list:
+    """All that there is of it: its file, untouched, its copies and its record"""
+    f = B.file_of(g.a)
+    return [f.read_bytes(), f.stat().st_mtime_ns, f.stat().st_ino, m._stamps(g.a), g.last()]
+
+
+def take_off(g, seen=None, asked=None):
+    return g.p.graphics_as_asked(g.a, GOAL, seen or g.seen(), asked or m._accepted_for(g.a))
+
+
+@test
+def as_asked_already():
+    """What waits goes, whatever its priority, and that's all: nothing's written of the game's, there's no copy more, and the rest of its record is as it was. What they change later stays, also if they go back to that priority.
+    CONTROL: without it, that one's written over what they changed"""
+    async def go():
+        for theirs in (GOAL, OTHER):
+            for pressed in (True, False):
+                g = await as_asked(theirs)
+                g.p._queue_stuck = {g.a}
+                was = held(g)
+                with g.counted():
+                    if pressed:
+                        eq([await take_off(g), g.request(), g.writes], [{"ok": True}, None, 0], theirs)
+                        eq(held(g), [*was[:4], {**was[4], **m.NO_QUEUE, "gfx_waits": None}], theirs)
+                        eq(g.a in g.p._queue_stuck, False)
+                        await g.p.set_game_goal(g.a, theirs)
+                        await nothing_later(g, theirs)
+                    else:
+                        set_by_hand(g)
+                        await g.p.set_game_goal(g.a, theirs)
+                        await g.looked_at(m.Plugin())
+                        eq([g.request(), g.values()["ShadowQuality"]], [None, "2" if theirs == GOAL else "3"], (theirs, "nobody asked"))
+        g = await as_asked(waits=False)  # none waits by now
+        was = held(g)
+        eq([await take_off(g), held(g)], [{"ok": True}, was])
+    run(go())
+
+
+@test
+def restored_in_one_step():
+    """"Restore my settings" right after: what there was before SweetSpot, at once. CONTROL: with it all written again there's a copy more, of the same, and the first time changes nothing"""
+    async def go():
+        for theirs in (GOAL, OTHER):
+            g = await as_asked(theirs)
+            eq([(await take_off(g))["ok"], (await g.p.restore_last(g.a))["ok"], g.values()["ShadowQuality"]], [True, True, "0"], theirs)
+        g = await as_asked()
+        eq([(await g.press())["ok"], g.copies(), (await g.p.restore_last(g.a))["ok"], g.values()["ShadowQuality"]], [True, 2, True, "2"], "written again")
+    run(go())
+
+
+@test
+def as_asked_and_something_else_by_then():
+    """Whatever's another by its turn, it's refused, what waits is the very same, and nothing's touched: a newer one, up to the last look; the file, or a setting; the priority, or what's proposed; the game open; its record or its file not to be read or written; somebody else with its files"""
+    async def go():
+        def at_the_last_look(g, do):
+            """Between the look at it all and the last one"""
+            n = []
+
+            def look(appid, *a):
+                n.append(1)
+                out = real(appid, *a)
+                if len(n) == 3:  # (as it's asked for, once the game's closed, once it has its turn: this is the one before the last)
+                    do()
+                return out
+            real = m._another_waits
+            return for_now(m, "_another_waits", look)
+
+        def after_it(g):
+            """By another process, that the records' lock here doesn't stop"""
+            done = []
+
+            def change(*a, **k):
+                if not done:
+                    done.append(1)
+                    another(g)
+                return real(*a, **k)
+            real = m._change_last
+            return for_now(m, "_change_last", change)
+
+        @contextlib.contextmanager
+        def no_room(g):
+            def write(path, *a, **k):
+                if path == m._last_file(g.a):
+                    raise OSError(28, "no room")
+                return real(path, *a, **k)
+            with for_now(m, "_write_own", write) as real:
+                yield
+
+        @contextlib.contextmanager
+        def taken(g):
+            def turn(*a, **k):
+                raise filesafe.Failed("busy", "another process")
+            with for_now(filesafe, "turn", turn), for_now(m, "_recover", lambda appid: None):  # (that has a turn of its own, before)
+                yield
+
+        @contextlib.contextmanager
+        def as_it_waits(g):
+            """What's recommended is another, by the time it gets its turn"""
+            def turn(*a, **k):
+                f = m.PROFILES_DIR / f"{g.a}.json"
+                f.write_text(f.read_text().replace('"value": "2"', '"value": "1"'))
+                return real(*a, **k)
+            with for_now(m, "_recover", lambda appid: None), for_now(filesafe, "turn", turn) as real:
+                yield
+
+        @contextlib.contextmanager
+        def right_after(g, do):
+            """They choose something once it's been looked at, right before the last look"""
+            n = []
+
+            def look(appid, *a):
+                n.append(1)
+                return real(appid, *a)
+
+            def screen():
+                if len(n) == 3:
+                    n.append(1)
+                    do()
+                return seen()
+            with for_now(m, "_another_waits", look) as real, for_now(m, "_screen_now", screen) as seen:
+                yield
+
+        async def still_open(self, appid):
+            return False
+
+        async def closed_by_then(self, appid):
+            return True
+
+        @contextlib.contextmanager
+        def opened(g):
+            with for_now(m.Plugin, "_wait_closed", closed_by_then), for_now(m, "_game_running", lambda a: True):
+                yield
+        now = contextlib.nullcontext
+        cases = {
+            "newer, by its turn": ("busy", lambda g: at_the_last_look_first(g), None),
+            "newer, at the last look": ("busy", lambda g: at_the_last_look(g, lambda: another(g)), None),
+            "newer, after the last look": ("busy", after_it, None),
+            "set by hand before": ("proposal_changed", lambda g: (set_by_hand(g), now())[1], None),
+            "set by hand at the last look": ("proposal_changed", lambda g: at_the_last_look(g, lambda: set_by_hand(g)), None),
+            "its file's gone": ("proposal_changed", lambda g: (B.file_of(g.a).unlink(), now())[1], None),
+            "another priority": ("moved_on", lambda g: at_the_last_look(g, lambda: m._set_last(g.a, goal_key=OTHER)), None),
+            "another priority, right before the last look": ("moved_on", lambda g: right_after(g, lambda: m._set_last(g.a, goal_key=OTHER)), None),
+            "another proposal, as it waits": ("proposal_changed", as_it_waits, None),
+            "another proposal": ("proposal_changed", lambda g: now(), "another"),
+            "open": ("running", lambda g: for_now(m.Plugin, "_wait_closed", still_open), None),
+            "opened as it got its turn": ("running", opened, None),
+            "it can't be told what waits": ("busy", lambda g: unread(g, {1}), None),
+            "nor written": ("busy", no_room, None),
+            "somebody has its files": ("busy", taken, None),
+        }
+
+        def at_the_last_look_first(g):
+            async def closing(self, appid):
+                another(g)
+                return await closed(self, appid)
+            cm = for_now(m.Plugin, "_wait_closed", closing)
+            closed = m.Plugin._wait_closed
+            return cm
+        for why, (code, how, seen) in cases.items():
+            for theirs in (GOAL, OTHER):
+                g = await as_asked(theirs)
+                rid, stamps = g.request(), m._stamps(g.a)
+                theirs_ = take_off(g, seen)
+                with g.counted():
+                    with how(g):
+                        r = await theirs_
+                    eq([r["ok"], r["code"], r["rolled_back"], g.request(), g.writes, m._stamps(g.a) == stamps], [False, code, True, "newer" if "newer" in why else rid, 0, True], (why, theirs))
+                if "hand" in why:
+                    eq(g.values()["ShadowQuality"], "1", why)
+                eq(m._op_get(g.a).get("graphics"), None, why)
+    run(go())
+
+
+@test
+def as_asked_with_the_records_taken():
+    """Another process has the games' records: it's waited for with nothing held (whoever else changes a record waits for that process, not for this), then refused. And if they're let go in time, it goes"""
+    async def go():
+        for let_go in (False, True):
+            g = await as_asked()
+            rid, since, held_long = g.request(), [], []
+
+            def turn(folder, *a, **k):
+                if folder != m.APPLIED_DIR or threading.get_ident() == loop_s:
+                    return real(folder, *a, **k)
+                since.append(time.monotonic())
+                if let_go and len(since) > 5:
+                    return real(folder, *a, **k)
+                raise filesafe.Failed("busy", "another process")
+            loop_s = threading.get_ident()
+            with for_now(m, "LAST_WAIT", 3), for_now(filesafe, "turn", turn) as real:
+                out = asyncio.create_task(take_off(g))
+                while not out.done():
+                    await asyncio.sleep(0.005)
+                    t0 = time.monotonic()
+                    with m._LAST_LOCK:
+                        held_long.append(time.monotonic() - t0)
+                r = await out
+            eq([r["ok"], r.get("code"), g.request()], [True, None, None] if let_go else [False, "busy", rid], let_go)
+            assert len(since) > 3 and max(held_long) < 1.5, (len(since), max(held_long))
+    run(go())
+
+
+@test
+def as_asked_and_a_write_cut_short():
+    """One that can't be undone: it's refused, and the game's left as incomplete, for it's told only once. One that somebody cuts short right before its turn: the files may go back, so what waits stays"""
+    async def go():
+        g = await as_asked()
+        rid = g.request()
+        with for_now(m, "_recover", lambda appid: {"rolled_back": False, "waiting": False}):
+            r = await take_off(g)
+        eq([r["ok"], r["code"], g.request(), m._op_get(g.a).get("graphics")], [False, "interrupted", rid, "interrupted"])
+        eq([await take_off(g), g.request(), m._op_get(g.a).get("graphics")], [{"ok": True}, None, "interrupted"], "the request goes; what was left halfway isn't known to be right for that")
+        g = await as_asked()
+        rid = g.request()
+
+        def cut(appid):
+            m._journal(appid).write_text("{}")
+        with for_now(m, "_recover", cut):
+            r = await take_off(g)
+        eq([r["ok"], r["code"], g.request(), m._op_get(g.a).get("graphics")], [False, "busy", rid, None])
+    run(go())
+
+
+@test
+def whats_incomplete_stays_noted():
+    """Taking a request off writes nothing, so it says nothing of what was left halfway before: why isn't looked at, nor whose. The other parts' neither"""
+    async def go():
+        for theirs in (GOAL, OTHER):
+            for why in ("interrupted", "partial", "queue_failed", "file_missing", "unexpected"):
+                g = await as_asked(theirs)
+                m._op_set(g.a, "graphics", why)
+                m._op_set(g.a, "power", "rejected")
+                eq([await take_off(g), g.request(), m._op_get(g.a)], [{"ok": True}, None, {"graphics": why, "power": "rejected"}], (theirs, why))
+    run(go())
+
+
+@test
+def another_ones_file_left_halfway():
+    """The one that waits is another priority's, with a file more. It's cut short as it's written, and as this one's pressed that file can't be put back. This priority's own are as asked, so the request goes; but the other file
+    isn't right, and nobody has looked at it: it goes on being told, after a restart too, till "Restore my settings" puts it back, in one step"""
+    async def go():
+        g = await as_asked(OTHER)
+        a, b = B.file_of(g.a), B.file_of(g.a).with_name("b.ini")
+        b.write_text("[Video]\nShadowQuality=0\n")
+        f = m.PROFILES_DIR / f"{g.a}.json"
+        d = json.loads(f.read_text())
+        its = d["presets"][OTHER]["files"]
+        its.append({**next(x for x in its if x["key"].endswith("ShadowQuality")), "file": its[0]["file"].replace("a.ini", "b.ini"), "label": "b"})
+        f.write_text(json.dumps(d))
+        await g.p.set_game_goal(g.a, OTHER)
+        m._set_last(g.a, gfx_want=m._proposal(m._load_profile(g.a), OTHER), gfx_for=m._accepted_for(g.a))
+        rid, was = g.request(), [a.read_bytes(), b.read_bytes()]
+        real = filesafe.IO.replace
+
+        def cut(src, dst):
+            out = real(src, dst)
+            if Path(dst).name == "b.ini":
+                raise Cut
+            return out
+
+        def stuck(src, dst):
+            if Path(dst).name == "b.ini":
+                raise OSError(5, "it can't be written")
+            return real(src, dst)
+        filesafe.IO.replace = cut
+        try:
+            with contextlib.suppress(Cut):
+                await g.looked_at()
+            eq([a.read_bytes() == was[0], b.read_bytes() == was[1], m._journal(g.a).exists(), g.request()], [False, False, True, rid], "cut short, with both written")
+            filesafe.IO.replace = stuck
+            g.p = m.Plugin()  # started again, and they pick this one
+            await g.p.set_game_goal(g.a, GOAL)
+            r = await take_off(g)
+        finally:
+            filesafe.IO.replace = real
+        half = b.read_bytes()
+        eq([r["ok"], r["code"], a.read_bytes() == was[0], half == was[1], g.request(), m._op_get(g.a)], [False, "interrupted", True, False, rid, {"graphics": "interrupted"}], "this one's file is back, the other isn't")
+        eq([await take_off(g), g.request(), b.read_bytes(), m._op_get(g.a)], [{"ok": True}, None, half, {"graphics": "interrupted"}], "the request goes, and it's still told")
+        g.p = m.Plugin()
+        await g.looked_at()
+        eq([(await take_off(g))["ok"], b.read_bytes(), m._op_get(g.a)], [True, half, {"graphics": "interrupted"}], "after a restart, and pressing again")
+        eq([(await g.p.restore_last(g.a))["ok"], a.read_bytes(), b.read_bytes(), m._op_get(g.a)], [True, *was, {}], "put back in one step: not incomplete any more")
+    run(go())
+
+
+@test
+def as_asked_by_whatever_it_has():
+    """Two files: both have to be as asked. What the game sets by itself doesn't count, as on screen. A priority with nothing to write: it's said so, and what waits stays"""
+    async def go():
+        for what, ok in (("both", True), ("the other isn't", False), ("the game's own", True), ("nothing", False)):
+            g = await as_asked()
+            if what in ("both", "the other isn't"):
+                other = B.file_of(g.a).with_name("b.ini")
+                other.write_text("[Video]\nShadowQuality=" + ("2" if ok else "0") + "\n")
+            f = m.PROFILES_DIR / f"{g.a}.json"
+            d = json.loads(f.read_text())
+            its = d["presets"][GOAL]["files"]
+            if what in ("both", "the other isn't"):
+                its.append({**its[0], "file": its[0]["file"].replace("a.ini", "b.ini"), "label": "b"})
+            if what == "nothing":
+                d["presets"][GOAL]["files"] = []
+            f.write_text(json.dumps(d))
+            if what == "the game's own":
+                set_by_hand(g)
+                m._set_last(g.a, game_sets=[m._gkey(its[0])])
+            rid = g.request()
+            m._set_last(g.a, gfx_want=g.seen())
+            r = await take_off(g)
+            eq([r["ok"], g.request()], [ok, None if ok else rid], (what, r))
+            eq(r.get("code"), "proposal_changed" if what == "the other isn't" else None, what)
+            if what == "nothing":
+                eq([r["error"], r["rolled_back"]], [m.tr("err.presetNoFiles"), True])
+    run(go())
+
+
+@test
+def one_put_back_before_its_turn():
+    """It's taken off, and a request that undoing brought back since isn't mistaken for it: refused, and there it is. Once more, and it goes"""
+    async def go():
+        g = await as_asked()
+        rid = g.request()
+        m._set_last(g.a, **m.NO_QUEUE)
+
+        async def closing(self, appid):
+            m._set_last(appid, gfx_pending=GOAL, gfx_want=g.seen(), gfx_for=m._accepted_for(appid), gfx_req=rid)
+            return await closed(self, appid)
+        with for_now(m.Plugin, "_wait_closed", closing) as closed:
+            r = await take_off(g)
+        eq([r["ok"], r["code"], g.request()], [False, "busy", rid])
+        eq([await take_off(g), g.request(), g.copies()], [{"ok": True}, None, 1])
+    run(go())
 
 
 @test

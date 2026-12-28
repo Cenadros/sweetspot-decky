@@ -32,6 +32,7 @@ function con(o: Partial<O.Deps> & { held?: (O.Held | "throw")[]; took?: boolean 
     setGoal: async (a, g) => (log.push(`goal ${a} ${g}`), true),
     applyGraphics: async (a, g, s) => (log.push(`gfx ${a} ${g} ${s}`), { ok: true }),
     queueGraphics: async (a, g, s) => (log.push(`queue ${a} ${g} ${s}`), true),
+    graphicsAsAsked: async (a, g, s) => (log.push(`as asked ${a} ${g} ${s}`), { ok: true }),
     power: {
       write: async (a, w, f) => (log.push(`power ${a} ${w} ${f}`), o.took ?? true),
       read: async () => { const h = held[Math.min(reads++, held.length - 1)]; if (h === "throw") throw new Error("read"); return h; },
@@ -579,6 +580,48 @@ await test("the FPS target without the console's data: the backend's own, or no 
     "for another priority, or it doesn't know either");
   const c = con(), rs = await O.runOptimize(c.deps, plan({ fps: null, target: null, parts: ["graphics", "fps_limit"] }));
   eq([states(rs), c.log.some((x) => x.startsWith("fps")), c.rec], [{ graphics: "applied", fps_limit: "unsupported" }, false, []], "and none is written");
+});
+
+await test("graphics already as asked, with an earlier Optimize still waiting: that one goes, and nothing's written", async () => {
+  const none = { graphics: false, parts: ["graphics", "power"] as O.Part[] };
+  // Quality's waits, and they pick Battery, whose values are there already: the button's parts are still Quality's (nothing's evaluated again while one waits)
+  const c = con(), rs = await O.runOptimize(c.deps, plan({ ...none, waiting: true }));
+  eq([states(rs), c.log], [{ graphics: "unchanged", power: "applied" }, ["goal 7 bateria", "as asked 7 bateria p1", "power 7 10 null"]]);
+  for (const p of [{ waiting: false }, {}]) {
+    const w = con(), r = await O.runOptimize(w.deps, plan({ ...none, ...p }));
+    eq([states(r), w.log.some((x) => x.startsWith("as asked"))], [{ graphics: "unchanged", power: "applied" }, false], "none waits");
+  }
+  const only = con();
+  await O.runOptimize(only.deps, plan({ graphics: false, waiting: true, parts: ["power"] }));
+  eq(only.log.some((x) => /^(as asked|gfx|queue)/.test(x)), false, "the button named only the power: nobody asked for the graphics");
+  const some = con();
+  await O.runOptimize(some.deps, plan({ waiting: true, parts: ["graphics"] }));
+  eq(some.log, ["goal 7 bateria", "gfx 7 bateria p1"], "there's something to write: as ever");
+});
+
+await test("it can't go: it's said, nothing else is written on what's out of date, and it's never written nor queued instead", async () => {
+  for (const [answer, state, reason, power] of [
+    [{ ok: false, code: "running", error: "close it" }, "failed", "running", "applied"],
+    [{ ok: false, code: "moved_on" }, "failed", "proposal_changed", "failed"],
+    [{ ok: false, code: "proposal_changed" }, "failed", "proposal_changed", "failed"],
+    [{ ok: false, code: "busy", error: "e" }, "failed", "busy", "applied"],
+    [{ ok: false }, "failed", "still_waiting", "applied"],
+    [null, "failed", "still_waiting", "applied"],
+    ["throw", "failed", "still_waiting", "applied"]] as any[]) {
+    const c = con({ graphicsAsAsked: async () => { if (answer === "throw") throw new Error("boom"); return answer; } });
+    const rs = await O.runOptimize(c.deps, plan({ graphics: false, waiting: true, parts: ["graphics", "power"] }));
+    eq([rs[0].state, rs[0].reason, rs[1].state, c.log.some((x) => /^(gfx|queue)/.test(x)), c.rec.some((r) => r.graphics)], [state, reason, power, false, false], JSON.stringify(answer));
+    if (answer?.code === "running") eq(O.say(rs), [{ key: "caps.result.applied", parts: ["power"] }, { key: "caps.line.notApplied", parts: ["graphics"], why: "close it" }], "opened since: the earlier one is still waiting, and it isn't passed over");
+  }
+});
+
+await test("the panel asks for it with what's on screen", () => {
+  const src = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
+  for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !info.running && !!info.gfx_pending,",
+    '("graphics_as_asked")(...a), { ok: false, code: "moved_on" }),',
+    'const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??',
+    "if (pdcLoaded === appid && !(info.gfx_pending && !info.running) &&"]) // (while one waits, nothing's evaluated again: that's how the parts can be another priority's)
+    eq(src.split(s).length, 2, s);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
