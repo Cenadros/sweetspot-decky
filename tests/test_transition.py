@@ -350,6 +350,194 @@ def a_damaged_row_shows_nothing():
         eq(transition.moved(*noted(free, None, [], at))["credited"], True, str(at))
 
 
+def down(values=((S, "3"), (R, "0")), games=(), theirs=None, old=False):
+    """S goes down, or doesn't, after two short ones, and Optimize is pressed → (the game, the notes). games: written by the game since before. theirs: (setting, value) the player puts then. old: the check is one of an earlier version's, that didn't say "rest\""""
+    a = game(values)
+    o = Through()
+    with o:
+        go(a, "optimize")
+        X2.by_the_game(a, *games)
+        go(a, SHORT, SHORT, "optimize")
+        if old:
+            d = json.loads(m.TUNE_FILE.read_text())
+            d[str(a)][HERE]["check"].pop("rest")
+            m.TUNE_FILE.write_text(json.dumps(d))
+        if theirs:
+            X2.own(a, *theirs)
+            go(a, "optimize")
+    return a, o
+
+
+def more(a, o, *kinds):
+    with o:
+        for k in kinds:
+            go(a, k, "optimize")
+    return said(o)
+
+
+@test
+def the_games_own_doesnt_go_down():
+    """S by itself, and the game writes it: main.py says it goes to 2, and Optimize leaves it at 3. It isn't signed, nor is what the check says of a step that never was. CONTROLS: nobody's, another one the game's, and not told, as before"""
+    for games, wrote_, credited in (((S,), "3", False), ((), "2", True), ((R,), "2", True)):
+        for kind, end, holds in ((SHORT, "undo", "cpu_limited"), (STEADY, "checked", "checked")):
+            a, o = down(games=games)
+            eq([X2.wrote(a), entries(a)[HERE]["gfx"], said(o)], [(wrote_, "0"), {S: "2"}, [("gfx", credited, None if credited else "said")]], games)
+            eq([known(o, a), "step" in (notes(o, a).get("support") or {})], [{"gfx": {S: credited}} if not credited else {"gfx": {S: True}}, True], games)
+            first = o.calls[-1]
+            told = more(a, o, kind, kind)
+            eq([told[1][:2], bool(entries(a)[HERE].get(holds)), known(o, a).get(holds)], [(end, credited), True, credited], (games, end))
+            # not told: the step is signed, as before
+            eq(transition.moved(*saved(first[:10]))["credited"], True)
+            # told of it only as the check ends, for the game took it over since: nor then
+            if credited:
+                x = saved(o.calls[-1])
+                eq([transition.moved(*x)["credited"], transition.moved(*x[:10])["credited"]], [True, True])
+                for whose in ({"fixed": [], "by_the_game": [f"{x[9][S][0][0]}::{S}"]}, {"fixed": [S], "by_the_game": []}, "x", {"fixed": []}, {"fixed": [""], "by_the_game": []}, {"fixed": [], "by_the_game": [S]}):
+                    one_by_one(x, [*x[:10], whose], (end, whose))
+
+
+@test
+def an_old_check_of_what_the_player_set_since():
+    """The check is from before they said "rest", and main.py goes on with it though S is the player's by now. At another value the looks aren't of the step; at the very same (2) all agrees, and it was signed. CONTROLS: the same check with nothing of theirs, with R theirs, and not told"""
+    for kind, end, holds in ((SHORT, "undo", "cpu_limited"), (STEADY, "checked", "checked")):
+        for theirs, why in (((S, "2"), "said"), ((S, "1"), "said"), ((S, "3"), "said"), (None, None), ((R, "0"), None)):
+            a, o = down(theirs=theirs, old=True)
+            told = more(a, o, kind, kind)
+            eq([told, bool(entries(a)[HERE].get(holds)), known(o, a).get(holds)], [[("gfx", True, None), (end, why is None, why)], True, why is None], (end, theirs))
+            if theirs == (S, "2"):
+                eq(transition.moved(*saved(o.calls[-1][:10]))["credited"], True, "as it was: nobody told it")
+        # one of today's is let go as soon as it's theirs: there's nothing to sign
+        a, o = down(theirs=(S, "2"))
+        eq([more(a, o, kind, kind)[1:], entries(a)[HERE].get("cpu_limited"), entries(a)[HERE].get("checked")], [[("power", True, None)] if kind == SHORT else [], None, None], "the same two sessions vote")
+
+
+@test
+def what_comes_after_a_step_that_never_was():
+    """What main.py does today with it, to be mended there or not (APPLIED.md, "A step down that Optimize doesn't write"). The power is only what's proposed: nothing's applied"""
+    low, other = ((S, "3"), (R, "0")), ((S, "3"), (R, "2"))
+    # it says that lowering didn't help, and there it stays: no more watts, and R isn't lowered either
+    for values in (low, other):
+        a, o = down(values, games=[S])
+        told = more(a, o, *[SHORT] * 8)
+        e = entries(a)[HERE]
+        eq([told, X2.wrote(a), e["gfx"], bool(e["cpu_limited"]), e.get("watts"), e["note"]["kind"]], [[("gfx", False, "said"), ("undo", False, "said")], ("3", values[1][1]), {S: "3"}, True, None, "cause_pending"])
+        eq([known(o, a)["cpu_limited"], known(o, a)["gfx"]], [False, {S: False}], "and none of it is said to be known")
+    # with it the player's since the start: R, if it can, and if not the watts, that are signed
+    a = game(other)
+    with Through() as o:
+        go(a, "optimize")
+        X2.own(a, S, "3")
+        go(a, SHORT, SHORT, "optimize")
+    eq([X2.wrote(a), said(o)], [("3", "1"), [("gfx", True, None)]])
+    a = game(low)
+    with Through() as o:
+        go(a, "optimize")
+        X2.own(a, S, "3")
+        go(a, SHORT, SHORT)
+    eq([entries(a)[HERE]["watts"], said(o)], [17, [("power", True, None)]])
+    # an old check, and S theirs since: the watts come with their own votes, and they're signed. One of today's: two sessions before
+    for old, n in ((True, 4), (False, 2)):
+        a, o = down(theirs=(S, "3"), old=old)
+        told = more(a, o, *[SHORT] * (n - 1))
+        eq([entries(a)[HERE].get("watts"), told[-1][0] != "power"], [None, True], (old, "not yet"))
+        told = more(a, o, SHORT)
+        eq([entries(a)[HERE]["watts"], told[-1], known(o, a)["watts"]], [17, ("power", True, None), True], old)
+        eq(known(o, a).get("cpu_limited"), False if old else None)
+
+
+# What APPLIED.md proposes for main.py, only in memory: one by itself that the game writes takes no step; its check is let go; and so is an earlier version's, of what's somebody else's by now
+MENDED = (('moves = () if r.get("also") else tuple(n for n in moves if n != 1)', "moves = ()"), ("and not (len({*keys, *there}) > 1 and by_the_game & places)", "and not by_the_game & places"),
+          ('if not alone and ("rest" in ck or len({*keys, *there}) > 1):', 'if not alone and ("rest" in ck or len({*keys, *there}) > 1 or mine & {*keys} or by_the_game & places):'))
+
+
+@test
+def what_the_proposal_would_do():
+    """The game's since before, the game's once the step is written, and the player's since with an old check: as it is, and with all or a part of what's proposed. CONTROL: nobody's is the same with it"""
+    def after(values, whose, n):
+        a, o = down(values, games=[S] if whose == "game" else (), theirs=(S, "3") if whose == "old" else None, old=whose == "old")
+        if whose == "taken":
+            X2.by_the_game(a, S)
+        told, e = more(a, o, *[SHORT] * n), entries(a)[HERE]
+        lie = any(k != "gfx" and k != "power" and not c for k, c, _ in told)  # something was concluded, of a check that wasn't Optimize's
+        return {"lie": lie, "R": (e.get("gfx") or {}).get(R), "lowered R": (e.get("check") or {}).get("key") == R, "watts": e.get("watts")}
+    low, other = ((S, "3"), (R, "0")), ((S, "3"), (R, "2"))
+    sessions, nothing = {"game": 0, "taken": 2, "old": 2}, {"R": None, "lowered R": False, "watts": None}
+    for whose, n in sessions.items():
+        for values in (low, other):  # as it is: a false word, and nothing comes of it, but the watts with an old check and nothing left to lower
+            eq(after(values, whose, 6), {"lie": True, **nothing, "watts": 19 if whose == "old" and values == low else None}, whose)
+        with X2.before(MENDED, as_a_whole=True):
+            eq(after(low, whose, n), {"lie": False, **nothing, "watts": 17}, whose)
+            eq(after(other, whose, n), {"lie": False, "R": "1", "lowered R": True, "watts": None}, whose)
+    with X2.before(MENDED[:1], as_a_whole=True):  # only the first: what's under way still ends so
+        eq([after(other, w, 2)["lie"] for w in sessions], [False, True, True])
+    with X2.before(MENDED[:2], as_a_whole=True):
+        eq([after(other, w, 2)["lie"] for w in sessions], [False, False, True])
+
+    def right(make, *kinds, old=False):  # what's Optimize's: all that's learned, written and signed
+        a = make()
+        with Through() as o:
+            go(a, "optimize", SHORT, SHORT, "optimize")
+            if old:
+                d = json.loads(m.TUNE_FILE.read_text())
+                d[str(a)][HERE]["check"].pop("rest")
+                m.TUNE_FILE.write_text(json.dumps(d))
+        more(a, o, *kinds)
+        e = entries(a)[HERE]
+        return [{k: e.get(k) for k in ("gfx", "raised", "no_raise", "checked", "cpu_limited", "watts")}, X2.wrote(a), said(o)]
+
+    def back():
+        a = game(X2.LOW)
+        with Through() as o:
+            go(a, "optimize", SPARE, SPARE, "optimize", SHORT, SHORT, "optimize")
+        return [entries(a)[HERE]["gfx"], entries(a)[HERE]["no_raise"], X2.wrote(a), said(o)]
+    lives = [lambda v=v, kind=kind, old=old: right(lambda: game(v), *[kind] * 4, old=old) for v in (low, other) for kind in (SHORT, STEADY) for old in (False, True)]
+    lives += [lambda kind=kind: right(lambda: X2.two_and_one(((S, "3"), (R, "3"))), *[kind] * 4) for kind in (SHORT, STEADY)] + [back]
+    now = [f() for f in lives]
+    assert {k for x in now for k, c, _ in x[-1] if c} >= {"gfx", "undo", "checked"}, now
+    with X2.before(MENDED, as_a_whole=True):
+        eq([f() for f in lives], now, "nobody's, today's check or an old one, passed or not, of a group too, and a way back")
+    # with the watts at their most, and nothing else to lower: it can't, and the lower FPS
+    kinds = []
+    for mended in (False, True):
+        with X2.before(MENDED, as_a_whole=True) if mended else X2.contextlib.nullcontext():
+            a = game(low)
+            limit_(a, 35)
+            go(a, "optimize")
+            X2.by_the_game(a, S)
+            go(a, *[SHORT] * 4)
+            kinds.append([entries(a)[HERE]["note"]["kind"], bool(entries(a)[HERE]["note"].get("fps"))])
+    eq(kinds, [["cause_pending", True], ["cant_reach", True]])
+    # and reaching it: S goes on being lowered, only in what's learned
+    a, o = down(games=[S])
+    told = more(a, o, STEADY, STEADY, *[SHORT] * 4)
+    eq([entries(a)[HERE]["gfx"], X2.wrote(a), entries(a)[HERE].get("watts"), {c for _, c, _ in told}], [{S: "0"}, ("3", "0"), None, {False}])
+
+
+@test
+def a_step_thats_partly_somebody_elses():
+    """Up or down, some that go together are moved all or none: with any of it the player's or the game's, or its second place, it isn't signed. CONTROLS: another one's, and with one that this priority doesn't write yet"""
+    every = decisions()
+    for name in ("gfx down", "gfx up", "undo", "checked"):
+        given = saved(every[name])
+        check = given[2].get("check") or {}
+        keys = [x["key"] for x in given[6]["moved"]] or [check["key"], *(check.get("also") or [])]
+        places = {**given[9], **{k: given[9].get(k) or [["f", k]] for k in keys}}
+        of = lambda fixed=(), games=(), at=places: transition.moved(*saved(given[:9]), at, {"fixed": list(fixed), "by_the_game": list(games)})  # noqa: E731, B023
+        eq([of()["credited"], of(["else"])["credited"], of((), ["f::else"])["credited"]], [True] * 3, name)
+        for k in keys:
+            eq([of([k])["why"], of((), [f"{places[k][0][0]}::{k}"])["why"], of((), [f"elsewhere::{k}"])["why"]], ["said"] * 3, (name, k))
+            second = {**places, k: [*places[k], ["f", "Second"]]}
+            if name.startswith("gfx"):  # (a check with a place more isn't proved: support.py's)
+                eq([of(["else"], (), second)["credited"], of(["Second"], (), second)["why"], of((), ["f::Second"], second)["why"]], [True, "said", "said"], (name, k))
+                without_ = {x: v for x, v in places.items() if x != k}
+                eq([of(["else"], ["f::else"], without_)["credited"], of([k], (), without_)["why"], of((), [f"f::{k}"], without_)["why"]], [True, "said", "said"], (name, k, "not written yet"))
+                for bad in ("x", [], [99], [["f"]], [["f", ""]]):
+                    eq([of((), (), {**places, k: bad})["credited"], of(["else"], (), {**places, k: bad})["why"], of((), ["f::else"], {**places, k: bad})["why"]], [True, "said", "said"], (name, k, bad))
+        if name.startswith("gfx"):
+            for bad in (None, "x", []):
+                eq([of((), (), bad)["credited"], of(["else"], (), bad)["why"], of((), ["f::else"], bad)["why"]], [True, "said", "said"], (name, bad))
+
+
 @test
 def undone():
     """A step that didn't help. What the entry had goes back to whose it was, known or not; what it said nothing of is of the session that puts it."""
