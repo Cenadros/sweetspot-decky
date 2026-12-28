@@ -15,7 +15,7 @@ from test_plan_exit import ASK, Player, says  # noqa: E402
 from test_raise_applied import by_the_game  # noqa: E402
 from watch_bench import GOAL, IO, R, S, T, m, tree  # noqa: E402
 
-from advisor import experiment, gains, identity, proposals  # noqa: E402
+from advisor import evidence, experiment, gains, identity, proposals  # noqa: E402
 
 TESTS, DAY = [], 24 * 3600
 
@@ -39,6 +39,105 @@ def apart(on=True):
         yield
     finally:
         watch_bench.as_written = real
+
+
+def kept(path: Path, none):
+    """What a file of the plugin's says. none: what it is not to be there. ValueError or OSError: it's there and can't be told now, that isn't the same as saying nothing (the plugin's own readers give both as empty)"""
+    if not path.exists():
+        return none
+    d = json.loads(path.read_text())
+    if not isinstance(d, dict):
+        raise ValueError(path.name)
+    return d
+
+
+def told(f):
+    """What it reads, or None: it can't be told now"""
+    try:
+        return f()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def whose(keys: list, a: int) -> str | None:
+    """Of any of them: "the player's", "the game's", "owner" (it can't be told now), or None: Optimize's. Each is read apart: what one says counts though the other can't be told"""
+    mine = told(lambda: {*(kept(m.OVERRIDES_DIR / f"{a}.json", {}).get(GOAL) or {})})
+    sets = told(lambda: {*(kept(m._last_file(a), None).get("game_sets") or ())})  # (it was optimized: there has to be one)
+    files = told(lambda: [(f["key"], m._gkey(f)) for f in m._load_profile(a)["presets"][GOAL]["files"]])
+    if mine and mine & {*keys}:
+        return "the player's"
+    if sets and files and any(k in keys and g in sets for k, g in files):
+        return "the game's"
+    return "owner" if None in (mine, sets, files) else None
+
+
+def another_way(x: dict, now: dict) -> bool:
+    """Whether something of how it'd be played is known to be another, though the rest can't be told. now: _session_ctx's. A limit that isn't there any more, with nothing pending, is known: it's another"""
+    was, w, fl, pw = dict(zip(experiment.FIELDS, x["context"])), now.get("where") or {}, now.get("fps_limit") or {}, now.get("power") or {}
+    there = {"goal": now.get("goal") and gains._goal(now["goal"]), "target": now.get("target"), "plugged": now.get("plugged"), "device": w.get("device"), "screen": w.get("screen"), "size": w.get("size")}
+    if any(v is not None and was[k] is not None and v != was[k] for k, v in there.items()):
+        return True
+    if fl.get("source") != "pending" and fl.get("value") != was["fps_limit"]:
+        return True
+    source = str(was["power_source"])
+    if pw.get("pending") or source.endswith(evidence.IN_FORCE):
+        return False  # (nobody's limit for the game: which one there is can't be asked with it closed)
+    limit = "auto" if pw.get("auto") else pw.get("limit")
+    seen = limit is not None or pw.get("source") in ("steam", "helper")  # (Power Control's, only if its panel has looked)
+    return pw.get("source") != source or seen and limit != was["power_limit"]
+
+
+def other_graphics(was: dict, now: dict | None) -> bool | None:
+    """Whether they're known to be others than the ones it was offered from. None: it can't be told now. One that can't be read hides nothing of the rest"""
+    if not now:
+        return None
+    if now.get("v") != was.get("v") or now.get("why") in ("twice", "split") or {*now["game"]} - {*was["game"]} or any(was["marks"].get(k, v) != v for k, v in now["marks"].items()):
+        return True
+    if now.get("why") or not now.get("print") or now.get("loose") is None:
+        return None
+    return identity.compared(was, now)[0] != "same"  # (read well, so one that isn't the game's any more is known too: what can't be compared won't be by waiting)
+
+
+def as_it_is(x: dict, a: int) -> tuple:
+    """A test, against how the game is right now, and not in its last session → ("same" | "other" | "unknown", what of it). other: it's known to be another, and what the test was made for is over. unknown: part of it can't be told now; nothing known is another.
+    build, whose its keys are, which go together, the graphics, and how it'd be played (limit, charger, screen, target…)."""
+    keys, dunno = x["exp"]["keys"], []
+    build = m._version_now(a)
+    if build is None:
+        dunno.append("build")
+    elif build != gains.build_of(x["context"]):
+        return "other", "build"
+    who = whose(keys, a)
+    if who == "owner":
+        dunno.append(who)
+    elif who:
+        return "other", who
+    # (its priority, its limits and which settings are the game's are said there: without it they'd pass for others)
+    record = told(lambda: kept(m._last_file(a), None)) is not None
+    others = other_graphics(x["whole"], m.Plugin._whole(a) if record else None)
+    if others:
+        return "other", "graphics"
+    if others is None:
+        dunno.append("graphics")
+    if not dunno:
+        with apart():
+            g = watch_bench.gather(B.plugin(), a, {})
+        row = next((q for q in g["rows"] if q["key"] == x["exp"]["key"]), None)
+        if g.get("blind") or not g["rows"]:
+            dunno.append("graphics")
+        elif row is None or {row["key"], *row["also"]} != {*keys}:
+            return "other", "together"
+    ctx = B.plugin()._session_ctx(a)
+    if not record:
+        ctx.update(goal=None, target=None, fps_limit={"source": "pending"}, power={"pending": True})
+    now = gains.context({"build": m._buildid(a), "ctx0": ctx})
+    if another_way(x, ctx):
+        return "other", "context"
+    if now != x["context"]:
+        if now is not None and (ctx["where"].get("size") is not None or x["context"][experiment.FIELDS.index("size")] is None):
+            return "other", "context"
+        dunno.append("context")  # (its resolution among it: it may not be read for once)
+    return ("unknown", dunno[0]) if dunno else ("same", None)
 
 
 class Desk(Player):
@@ -82,8 +181,12 @@ class Desk(Player):
         return experiment.offer("t", e, g["values"], [gains.print_of(now), g["prints"][gains.fingerprint(e["values"])][0]], g["whole"], g["files"], gains.context(now), self.rows, g["mark"])
 
     def accept(self, x: dict, place="the harbour") -> str | None:
-        """→ why not, if it isn't what'd be offered now: it's gone then, and nobody accepted another. It's asked of how it is, and not of whether something's waiting"""
+        """→ why not. "changed": it isn't what'd be offered now, and it's gone; nobody accepted another. "unknown": it can't be told now; nothing's reserved, and the offer is still there to be accepted. It's asked of how it is right now, and not only of the last session, nor of whether something's waiting"""
         e = x["exp"]
+        how, what = as_it_is(x, self.a)
+        if how != "same":
+            self.why = [what]
+            return "changed" if how == "other" else "unknown"
         y = self.ask({"kind": "gfx", "key": e["key"], "dir": e["dir"]})
         self.why = ["none"] if y is None else [k for k in ("reference", "prints", "whole", "moves", "context") if x[k] != y[k]] + [k for k in ("keys", "from", "to", "values") if e[k] != y["exp"][k]]  # (not why it came: what was asked for doesn't say it)
         if self.why:
@@ -97,12 +200,23 @@ class Desk(Player):
             self.x = saved(experiment.session(self.x, saved(self.play()), self.t, here=True))
             self.still()
 
-    def still(self) -> bool:
-        """Accepted and not written yet, the file is as it was offered. If it's another it's over: there's nothing left to compare with. If it can't be told (it couldn't be read, say), nothing's written, and it waits"""
-        now = identity.compared(self.x["whole"], m.Plugin._whole(self.a))[0]
-        if self.x["state"] == "accepted" and now == "other":
-            self.x = experiment.stop(self.x)
-        return self.x["state"] == "accepted" and now == "same"
+    def still(self, writing=False) -> bool:
+        """Accepted and not written yet, it's as it was offered. What's known to be another ends it: learning is free, and nothing was written. What can't be told ends nothing: nothing's written, and it waits.
+        Between sessions, played another way (another limit, on its charger) it only waits, as INTEGRATION has it. writing: right before it's written, that ends it too"""
+        if self.x["state"] != "accepted":
+            return False
+        how, what = as_it_is(self.x, self.a)
+        self.why = [what] if what else []
+        if how == "other" and (writing or what != "context"):
+            if what == "build":
+                c = [*self.x["context"]]
+                c[0] = c[gains.VERSION] = m._version_now(self.a)
+                self.x = experiment.seen_context(self.x, c, self.t)
+            elif what in ("the player's", "the game's"):
+                self.x = experiment.edited(self.x, self.x["exp"]["keys"])
+            else:
+                self.x = experiment.stop(self.x)
+        return how == "same"
 
     def only(self, moves: dict):
         """Those keys and no others, all or none"""
@@ -114,7 +228,8 @@ class Desk(Player):
         eq({k: self.values()[k] for k in moves}, moves)
 
     def apply(self) -> bool:
-        if not self.still() or not experiment.may_apply(self.x, self.t):
+        ready = experiment.may_apply(self.x, self.t)  # (asked for too soon it isn't written anyway: played another way for a moment is no reason to end it)
+        if not self.still(writing=ready) or not ready:
             return False
         self.before = {**self.values()}
         moves = {k: self.x["exp"]["to"] for k in self.x["exp"]["keys"]}
@@ -131,12 +246,16 @@ class Desk(Player):
                 self.session()
         return experiment.outcome(self.x, self.values())
 
-    def choice(self, do: str):
-        """What the player answers once it's over, in the entry of this way of playing and no other.
+    def choice(self, do: str) -> str | None:
+        """→ whose they are, if nothing was done for that. What the player answers once it's over, in the entry of this way of playing and no other.
         back: only its own keys. What was waiting is as it was; but the very step that was tried, if it's known for sure what it gives, that has been answered.
         keep, or mine (the player's own from then on): what was waiting came of sessions played with something else, so it's taken back, for learning to work it out again."""
         e = self.x["exp"]
         sure, keys, there = self.x["end"]["result"], e["keys"], self.values()
+        self.notes = saved(experiment.remember(self.notes, self.x))  # (what it gave is known, whoever's they are)
+        who = whose(self.x["exp"]["keys"], self.a)
+        if who and not (do == "mine" and who == "the player's"):
+            return who  # one of them is somebody else's by now, or nobody knows: it's left as they have it
         if do == "back":
             self.only(self.x["reference"])
         elif do == "mine":
@@ -163,7 +282,7 @@ class Desk(Player):
         if do != "back" and {ck.get("key"), *(ck.get("also") or [])} & set(keys):  # begun, and waiting for nobody: it can't go on with another step of its own setting
             gt.pop("check")
         m.TUNE_FILE.write_text(json.dumps(d))
-        self.notes = saved(experiment.remember(self.notes, self.x))
+        return None
 
 
 def take_back(gt: dict, there: dict, also: list, limit):
@@ -569,6 +688,217 @@ def some_that_go_together():
         assert p.o["passed"][0]["why"] in ("group_split", "the_games"), p.o["passed"]
 
 
+def limit(p, watts=17):
+    p.limit = watts
+    m._set_last(p.a, steam={"fps": m._game_fps(p.a, GOAL), "watts": watts})
+
+
+def no_limit(p):
+    m._set_last(p.a, steam={"fps": m._game_fps(p.a, GOAL)})
+
+
+CHANGES = {"its limit is gone": no_limit, "build": lambda p: updated(p.a), "limit": limit, "file": lambda p: p.only({T: "2"}), "theirs": lambda p: own(p.a, R, "3"), "the game's": lambda p: by_the_game(p.a, R), "another is the game's": lambda p: by_the_game(p.a, T)}
+WHY = {"its limit is gone": "context", "another is the game's": "graphics", "build": "build", "limit": "context", "file": "graphics", "theirs": "the player's", "the game's": "the game's"}
+
+
+def whats_there(p) -> list:
+    return [p.entry(), p.values()]
+
+
+@test
+def with_no_session_in_between():
+    """It changes, and nobody plays before accepting it, nor before writing it: what the last session said isn't how it is. Known to be another: nothing's written, learning is free at once, and what was waiting is as it was, whole"""
+    for name, change in CHANGES.items():
+        p = with_shadows_waiting("reserve")
+        x = p.ask()
+        change(p)
+        was = whats_there(p)
+        eq([p.accept(x), p.why, p.x, p.held, whats_there(p)], ["changed", [WHY[name]], None, False, was], name)
+        for ready in (1, 2):
+            p = with_shadows_waiting("reserve")
+            eq(p.accept(p.ask()), None)
+            p.session(ready)
+            eq(experiment.may_apply(p.x, p.t), ready == 2)
+            change(p)
+            was = whats_there(p)
+            if WHY[name] == "context" and ready == 1:
+                eq([p.apply(), p.why, p.x["state"], whats_there(p)], [False, ["context"], "accepted", was], "too soon to be written: it only waits")
+                continue
+            eq([p.apply(), p.why, p.held, whats_there(p)], [False, [WHY[name]], False, was], (name, ready))
+            eq([p.x["end"]["why"], p.x["end"]["applied"], p.x["end"]["result"], p.waiting()[S]], [{"build": "another_version", "theirs": "edited", "the game's": "edited"}.get(name, "stopped"), False, None, "2"], name)
+
+
+@test
+def half_of_some_that_go_together():
+    """The same with two that go together, and either of them the player's or the game's by now; or that don't go together any more. None is written, nor one of them"""
+    down = {"kind": "gfx", "key": S, "dir": "down"}
+
+    def loose(p):
+        f = m.PROFILES_DIR / f"{p.a}.json"
+        d = json.loads(f.read_text())
+        for e in d["presets"][GOAL]["files"]:
+            e["label"] = e["key"]
+        f.write_text(json.dumps(d))
+    for name, change in (("the player's", lambda p: own(p.a, S, "3")), ("the player's", lambda p: own(p.a, R, "3")), ("the game's", lambda p: by_the_game(p.a, S)), ("the game's", lambda p: by_the_game(p.a, R)), ("together", loose)):
+        p = grouped("reserve")
+        p.play(2)
+        x = p.ask(down)
+        eq(x["exp"]["keys"], [S, R])
+        eq(p.accept(x), None)
+        p.session(2)
+        q, x = p.x, saved(x)
+        change(p)
+        was = whats_there(p)
+        eq([p.apply(), p.why, p.held, whats_there(p)], [False, [name], False, was], name)
+        p.x = None
+        eq([p.accept(x), p.why, p.held, whats_there(p)], ["changed", [name], False, was], name)
+        eq(q["state"], "accepted")
+
+
+@test
+def each_part_by_itself():
+    """What's known and what isn't, one by one, with no game"""
+    p = with_shadows_waiting("reserve")
+    x, now, whole = p.ask(), B.plugin()._session_ctx(p.a), m.Plugin._whole(p.a)
+    pw = now["power"]
+    for change, known in (({}, False), ({"power": {**pw, "limit": 17}}, True), ({"power": {**pw, "limit": None}}, True), ({"power": {**pw, "limit": None, "pending": True}}, False),
+                          ({"power": {"source": "panel", "limit": None, "auto": None, "pending": False}}, True), ({"power": {**pw, "source": "helper"}}, True), ({"power": {"source": "none", "limit": None, "pending": False}}, True),
+                          ({"fps_limit": {"value": None, "source": "none"}}, True), ({"fps_limit": {"value": 40, "source": "confirmed"}}, True), ({"fps_limit": {"value": None, "source": "pending"}}, False),
+                          ({"plugged": True}, True), ({"plugged": None}, False), ({"target": 40}, True), ({"goal": "bateria"}, True), ({"where": {**now["where"], "screen": "tv"}}, True), ({"where": {**now["where"], "size": None}}, False),
+                          ({"plugged": True, "power": {**pw, "limit": None, "pending": True}}, True)):
+        eq(another_way(x, {**now, **change}), known, change)
+    panel = {**x, "context": [*x["context"][:5], "panel", *x["context"][6:]]}
+    eq([another_way(panel, {**now, "power": {"source": "panel", "limit": v, "auto": a, "pending": False}}) for v, a in ((None, None), (15, False), (17, False), (15, True))], [False, False, True, True], "its panel hasn't looked: it can't be told")
+    k = next(iter(whole["marks"]))
+    fewer = {q: v for q, v in whole["marks"].items() if q != k}
+    for change, known in (({}, False), ({"marks": {**whole["marks"], k: "another"}, "print": "z"}, True), ({"marks": {**fewer}, "why": "unread", "print": None}, None), ({"marks": {**fewer, next(iter(fewer)): "another"}, "why": "unread", "print": None}, True),
+                          ({"why": "split", "print": None}, True), ({"why": "twice", "print": None}, True), ({"game": ["one"]}, True), ({"game": ["one"], "why": "unread", "print": None}, True), ({"loose": None}, None), ({"loose": "another"}, True), ({"marks": {}, "why": "nothing", "print": None}, None)):
+        eq(other_graphics(x["whole"], {**whole, **change}), known, change)
+    eq(other_graphics(x["whole"], None), None)
+    had = {**whole, "game": ["one"]}
+    eq([other_graphics(had, {**had, "marks": {}, "game": g, "why": "unread", "print": None}) for g in ([], ["one"], ["one", "two"])], [None, None, True], "a file that isn't read says nothing of which are the game's")
+    eq(other_graphics(had, whole), True, "read well, it isn't the game's any more")
+
+
+@contextlib.contextmanager
+def unread(p, what):
+    """For once it can't be told: the build, whose its settings are (its file or the record damaged), its profile, the game's own file gone, the graphics or the limit"""
+    if what == "file":
+        f = B.file_of(p.a)
+        there = f.read_text()
+        f.unlink()
+        try:
+            yield
+        finally:
+            f.write_text(there)
+        return
+    f = {"profile": m.PROFILES_DIR / f"{p.a}.json", "build": m.STEAM / f"steamapps/appmanifest_{p.a}.acf", "owner": m.OVERRIDES_DIR / f"{p.a}.json", "record": m._last_file(p.a)}.get(what)
+    if f:
+        there = f.read_text() if f.exists() else None
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("{")
+        try:
+            yield
+        finally:
+            f.unlink() if there is None else f.write_text(there)
+        return
+    on, name = (m.Plugin, "_whole") if what == "graphics" else (m, "_power_now")
+    real = vars(on)[name]
+    setattr(on, name, staticmethod(lambda *_: None) if what == "graphics" else lambda *_: {"source": "steam", "pending": True})
+    try:
+        yield
+    finally:
+        setattr(on, name, real)
+
+
+@test
+def what_cant_be_told_for_once():
+    """It isn't known to be another: nothing's written nor reserved anew, and nothing's thrown away. Told again, the same offer is accepted, and the same test written. But what's known to be another ends it, though the rest can't be told"""
+    for what in ("build", "owner", "record", "profile", "file", "graphics", "power"):
+        p = with_shadows_waiting("reserve")
+        x, was = p.ask(), whats_there(p)
+        with unread(p, what):
+            eq([p.accept(x), p.x, p.held], ["unknown", None, False], what)
+        eq([p.accept(x), p.held], [None, True], what)
+        p.session(2)
+        with unread(p, what):
+            eq([p.apply(), p.x["state"], p.held], [False, "accepted", True], what)
+        eq(whats_there(p), was, what)
+        eq([p.apply(), p.values()[R], p.waiting()], [True, "2", {S: "2", R: "3"}], what)
+    # one was the game's already when it was offered
+    p = with_shadows_waiting("reserve")
+    by_the_game(p.a, T)
+    p.play(2)
+    x = p.ask()
+    eq(len(x["whole"]["game"]), 1)
+    for what in ("file", "record"):
+        with unread(p, what):
+            eq([p.accept(x), p.held], ["unknown", False], what)
+    eq(p.accept(x), None)
+    p.session(2)
+    for what in ("file", "record"):
+        with unread(p, what):
+            eq([p.apply(), p.held], [False, True], what)
+    eq([p.apply(), p.values()[R]], [True, "2"])
+    p = with_shadows_waiting("reserve")
+    eq(p.accept(p.ask()), None)
+    p.session(2)
+    updated(p.a)
+    with unread(p, "graphics"):
+        eq([p.apply(), p.x["end"]["why"], p.held], [False, "another_version", False])
+    # each by itself: what one says isn't hidden by another that can't be told
+    for what, change, why in (("record", lambda p: setattr(m, "_screen_now", lambda: "tv"), "context"), ("owner", lambda p: by_the_game(p.a, R), "the game's"), ("record", lambda p: own(p.a, R, "3"), "the player's"), ("power", lambda p: setattr(m, "_screen_now", lambda: "tv"), "context")):
+        real = m._screen_now
+        try:
+            p = with_shadows_waiting("reserve")
+            eq(p.accept(p.ask()), None)
+            p.session(2)
+            change(p)
+            with unread(p, what):
+                eq([p.apply(), p.why, p.held], [False, [why], False], what)
+        finally:
+            m._screen_now = real
+    # never told again: its 14 days, as any other
+    p = with_shadows_waiting("reserve")
+    eq(p.accept(p.ask()), None)
+    p.session(2)
+    p.t += 14 * DAY
+    with unread(p, "graphics"):
+        eq([p.apply(), experiment.tick(p.x, p.t)["end"]["why"]], [False, "idle"])
+
+
+@test
+def going_back_over_somebody_elses():
+    """It was written and it's over, and before going back one of its keys is the player's or the game's, or it can't be told, with another build besides or without: it's left as they have it, and so is what was waiting"""
+    for name, change in (("the player's", lambda p: own(p.a, R, "2")), ("the game's", lambda p: by_the_game(p.a, R)), ("both", lambda p: (own(p.a, R, "2"), updated(p.a))), ("unknown", None)):
+        p = with_shadows_waiting("reserve")
+        eq(p.accept(p.ask()), None)
+        p.run()
+        if change:
+            change(p)
+        was = whats_there(p)
+        for do in ("back", "keep"):
+            with unread(p, "owner") if not change else contextlib.nullcontext():
+                eq(p.choice(do), {"both": "the player's", "unknown": "owner"}.get(name, name))
+                eq([bool(p.notes), change is None and p.choice("mine")], [True, "owner" if change is None else False], "what it gave is known; and nor is it made theirs over a file that can't be read")
+            eq([whats_there(p), p.values()[R], p.waiting()[S]], [was, "2", "2"], (name, do))
+    p.choice("back")
+    eq([p.values()[R], p.waiting()], ["3", {S: "2"}], "told again, it goes back")
+
+
+@test
+def another_limit_between_sessions():
+    """Played once at another limit, with the test accepted: it waits, as INTEGRATION has it, and back at its own it goes on"""
+    p = with_shadows_waiting("reserve")
+    eq(p.accept(p.ask()), None)
+    limit(p)
+    p.session()
+    eq([p.x["state"], p.held, len(p.x["sides"][0])], ["accepted", True, 0])
+    limit(p, 15)
+    p.session(2)
+    eq([p.apply(), p.values()[R]], [True, "2"])
+
+
 @test
 def what_changes_before_its_accepted():
     """What's waiting doesn't change what's tried nor from where: with it there or come since, the offer is good. The file, the build, the limit or whose it is do change it: it's gone, nothing's accepted in its place, learning never waited and what was waiting is there"""
@@ -581,17 +911,16 @@ def what_changes_before_its_accepted():
     p.play(2)
     eq([p.waiting(), p.accept(x)], [{S: "2"}, None], "still good")
     eq([len(p.x["before"]), p.x["before"][-1]["id"]], [3, p.rows[-1]["id"]], "and it goes by the last ones played, not by those it was offered with")
-
-    def limit(p):
-        p.limit = 17
-        m._set_last(p.a, steam={"fps": m._game_fps(p.a, GOAL), "watts": 17})
-    for name, change, waits in (("build", lambda p: updated(p.a), {S: "2"}), ("limit", limit, {S: "2"}), ("file", lambda p: p.only({T: "2"}), {S: "2", T: "3"}), ("theirs", lambda p: own(p.a, R, "3"), {S: "2"}), ("the game's", lambda p: by_the_game(p.a, R), {S: "2"})):
+    for name, change in CHANGES.items():
+        if name == "its limit is gone":
+            continue  # (played with none of its own, what's in force is said in the session, and nobody's asked for a test there)
+        waits = {S: "2", T: "3"} if name == "file" else {S: "2"}
         p = with_shadows_waiting("reserve")
         x = p.ask()
         change(p)
         p.play(2)
         eq([p.accept(x), p.held, p.waiting()], ["changed", False, waits], name)
-        eq(p.why[0] if p.why[0] != "prints" else p.why[1], {"build": "context", "limit": "context", "file": "whole"}.get(name, "none"), (name, p.why))
+        eq(p.why, [WHY[name]], name)
 
 
 @test
