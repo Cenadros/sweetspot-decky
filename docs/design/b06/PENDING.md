@@ -70,6 +70,7 @@ Taken back is all that it noted, not only the value: a raise leaves `raised` and
 - **What's learned isn't set apart**, only the values. With a raise waiting that's in `raised` already, `choose` might take going back from it as today's step, though it never was.
 - **"Lowering the graphics doesn't help"** (`cpu_limited`) stays after a test that showed the opposite is kept.
 - **Unreal's second place**: a test names both, and learning only the group. The answer to the very step that was waiting wouldn't be recognised. By reading: only `ini` files with keys of a label were tried.
+- **What there was before what's waiting isn't noted anywhere**, but for what spends room. The limit that's left is the one in force: if the player set another by hand meanwhile, that one would be noted as learned. And if they make their own the very setting whose undo was waiting, the step that didn't help stays noted under it. It'd have to be noted as the step is recommended.
 - `_reconsider` goes on with a test accepted, and may take back what was waiting to spend room. It seems right; it's to be decided.
 
 ## Seen on the way, in the plugin as it is

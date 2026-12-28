@@ -147,7 +147,8 @@ class Desk(Player):
         same = bool(set(gt.get("new") or ()) & set(keys))
         undoes = gt.get("dir") in ("back", "undo")
         if do != "back" and (same or not undoes) or do == "back" and not undoes and sure and same and all(m._same_value(gt["gfx"].get(k), e["to"]) for k in keys):
-            also = [k for r in self.game["rows"] if r["key"] in (gt.get("new") or ()) for k in r["also"]]
+            # (the entry says it too: a row whose first key is the player's by now isn't there)
+            also = [k for r in self.game["rows"] if r["key"] in (gt.get("new") or ()) for k in r["also"]] + ((gt.get("check") or {}).get("also") or []) + [k for x in gt.get("new") or () for k in (gt.get("mirrors") or {}).get(x) or []]
             pr = m._load_profile(self.a)["presets"][GOAL]
             tdp = pr.get("tdp_profile", pr.get("tdp_w"))  # (the second is what's waiting, once it's learned)
             take_back(gt, {**there, **self.x["reference"]}, also, None if self.limit == tdp else self.limit)
@@ -446,7 +447,7 @@ def a_file_that_cant_be_told():
     p = with_shadows_waiting("reserve")
     eq(p.accept(p.ask()), None)
     p.session(2)
-    real, was = m.Plugin._whole, p.values()
+    real, was = m.Plugin.__dict__["_whole"], p.values()  # (as it's kept there: got by its name it would come back as another kind)
     m.Plugin._whole = staticmethod(lambda a: None)
     try:
         eq([p.apply(), p.x["state"], p.values()], [False, "accepted", was])
@@ -457,25 +458,49 @@ def a_file_that_cant_be_told():
 
 @test
 def some_raised_together():
-    """Kept, it's noted as learning would: one that's raised, with the one that goes with it. What's learned of another, that isn't waiting, isn't touched"""
+    """Kept, with nothing waiting: it's noted as learning would, one that's raised and the one that goes with it"""
     p = grouped("reserve", ("0", "0", "3"))
     p.share, p.gpu, p.watts = lambda: 1.0, 55, 9.0
-    p.play(2)
-    eq(p.waiting(), {S: "1", R: "1"})
-    key = p.entry()["new"][0]
+    p.play()
+    p.x = {"state": "accepted"}  # (one more, that learning doesn't get to see)
+    p.play()
+    p.x = None
+    eq([p.waiting(), "mirrors" in p.entry()], [{}, False])
+    eq(p.accept(p.ask({"kind": "gfx", "key": S, "dir": "up"})), None)
+    p.run()
+    p.choice("keep")
+    e = p.entry()
+    eq([e["gfx"][S], e["gfx"][R], e["raised"], e["mirrors"], e["spent"], p.waiting()], ["1", "1", [S], {S: [R]}, "gfx", {}])
+
+
+@test
+def whats_learned_of_the_rest():
+    """What's taken back is what was waiting and no more: what's learned of another, under the player's own, is as it was"""
+    p = with_shadows_waiting("reserve")
     d = json.loads(m.TUNE_FILE.read_text())
     d[str(p.a)][HERE]["gfx"][T] = "2"
     m.TUNE_FILE.write_text(json.dumps(d))
     own(p.a, T, "3")
-    was = p.entry()
-    eq(p.accept(p.ask({"kind": "gfx", "key": key, "dir": "up"})), None)
+    p.play(2)
+    eq([p.waiting(), p.values()[T]], [{S: "2"}, "3"])
+    eq(p.accept(p.ask()), None)
     p.run()
-    d = json.loads(m.TUNE_FILE.read_text())
-    d[str(p.a)][HERE]["unspent"]["was"].setdefault("gfx", {})[T] = "2"
-    m.TUNE_FILE.write_text(json.dumps(d))
     p.choice("keep")
-    e = p.entry()
-    eq([e["gfx"], e["raised"], e["mirrors"], p.waiting()], [{S: "1", R: "1", T: "2"}, [key], was["mirrors"], {}])
+    eq([p.entry()["gfx"], p.waiting()], [{S: "3", R: "2", T: "2"}, {}])
+
+
+@test
+def some_that_waited_and_one_is_the_players():
+    """The two waited, and one's the player's by now. Another's kept: neither is left waiting, nor half of them for Optimize to write"""
+    p = grouped("reserve")
+    p.play(2)
+    eq(p.waiting(), {S: "2", R: "2"})
+    own(p.a, S, "3")
+    p.play(2)
+    eq(p.accept(p.ask({"kind": "gfx", "key": T, "dir": "down"})), None)
+    p.run()
+    p.choice("keep")
+    eq([p.waiting(), p.entry()["gfx"][R], p.values()[T]], [{}, "3", "2"])
 
 
 @test
