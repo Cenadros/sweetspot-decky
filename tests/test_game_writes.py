@@ -12,7 +12,7 @@ from origin_bench import entries, m  # noqa: E402
 from test_group_step import THEN, before, two_and_one, wrote  # noqa: E402
 from test_origin_real import GOAL, HERE, POWER, S, SHORT, SPARE, STEADY, eq, game, go, limit as limit_  # noqa: E402
 from test_raise_applied import LOW, by_the_game, own  # noqa: E402
-from test_session_ids import R  # noqa: E402
+from test_session_ids import R, T  # noqa: E402
 
 from advisor import optimal  # noqa: E402
 
@@ -103,6 +103,24 @@ def its_at_its_lowest():
 
 
 @test
+def how_many_times():
+    """Each format by the names its getter goes by"""
+    opt = lambda *os: json.dumps({"data": [{"group_name": "/graphics", "options": [{"name": n, "value": v} for n, v in os]}]})  # noqa: E731
+    for fmt, key, once, more in (("ini", "V/S", ["[V]\nS=0\n", "[V]\nS=0\n[W]\nS=3\n", "[V]\nS=0\n;S=3\n"], ["[V]\nS=0\nS=3\n", "[V]\nS=0\n[W]\n[V]\ns=3\n"]),
+                                 ("kv", "S", ["S 0\nT 1\n", "S=0\n#S=3\n"], ["S 0\nS 3\n"]), ("vdf", "S", ['"S" "0"\n'], ['"S" "0"\n"s" "3"\n']), ("xml_elem", "S", ["<S>0</S>"], ["<S>0</S><A><S>3</S></A>"]),
+                                 ("json", "a.S", ['{"a": {"S": 0}, "S": 3}', '{"a": {"S": 0, "name": "x", "value": 3}}'], ['{"a": {"S": 0, "S": 3}}', '{"a": {"S": 0}, "a": {"S": 3}}', '{"a": {"S": 0, "s": 3}}']),
+                                 ("json", "a.value", ['{"a": {"name": "x", "value": 0}}'], ['{"a": {"name": "x", "value": 0, "value": 3}}']),
+                                 ("options", "/graphics|S", [opt(("S", 0), ("T", 1))], [opt(("S", 0), ("S", 3)), opt(("S", 0)).replace('"value": 0', '"value": 0, "value": 3')]),
+                                 ("xml_attr", "option@value", ['<option value="0"/>'], ['<option id="X" value="0"/><option value="3"/>', '<option value="0"/><option value="3"/>']),
+                                 ("xml_attr", "option[id=X]@value", ['<option id="X" value="0"/><option value="3"/>'], ['<option id="X" value="0"/><option id="X" value="3"/>'])):
+        for text in once:
+            eq([m.discovery.times(fmt, text, key), str(m.GETTERS[fmt](text, key))], [1, "0"], (fmt, text))
+        for text in more:
+            eq(m.discovery.times(fmt, text, key) > 1, True, (fmt, text))
+        eq(m.discovery.times(fmt, once[0], key + "x"), 0, fmt)
+
+
+@test
 def it_isnt_known():
     """Not there, twice, of no scale, with no file, a file that can't be read, or that isn't its own: no lowest, no watts, no FPS. The rest of the file is as it was"""
     line = "ShadowQuality=0\n"
@@ -135,6 +153,15 @@ def it_isnt_known():
             f.write_text(re.sub(r"(?m)^(ShadowQuality|Music)=.*\n" if whose != "Audio/Music" else r"(?m)^Music=.*\n", "", f.read_text()))
         go(a, SHORT, SHORT)
         eq(says(a)["watts"], watts, (there, whose))
+    a = its("0", "0")  # one the game's own file named, and nobody reads any more
+    m._set_last(a, game_sets=["{user}/Docs/a.ini::Video/FogQuality"])
+    go(a, *[SHORT] * 4)
+    eq(says(a), NOTHING)
+    a = its("0", "0")  # CONTROL: written, and of no kind that costs
+    profile(a, lambda files: files.append({**files[0], "key": "Video/Fullscreen", "value": "1", "label": "Fullscreen"}))
+    m._set_last(a, game_sets=["{user}/Docs/a.ini::Video/Fullscreen"])
+    go(a, SHORT, SHORT)
+    eq(says(a)["watts"], 17)
     entry = lambda a: next(f for f in m._load_profile(a)["presets"][GOAL]["files"] if f["key"] == S)  # noqa: E731
     a = its("0", "0")
     e = entry(a)
@@ -236,6 +263,13 @@ def some_that_go_together():
         put(a, there, R)
         go(a, SHORT, SHORT)
         eq([says(a)["gfx"], says(a)["watts"], wrote(a)], [None, None, (there, there)], (writes, there))
+        a = two_and_one(((S, writes), (R, writes), (T, "0")))  # both the game's, and another one Optimize's (with none, nobody knows what it was played with)
+        go(a, "optimize")
+        by_the_game(a, S, R)
+        put(a, there)
+        put(a, there, R)
+        go(a, SHORT, SHORT)
+        eq(says(a), {**NOTHING, "watts": 17 if there == "0" else None}, (writes, there, "both"))
 
 
 @test

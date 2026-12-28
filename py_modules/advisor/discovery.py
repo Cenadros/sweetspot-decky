@@ -355,6 +355,29 @@ def every_pair(fmt: str, text: str) -> list:
     return out
 
 
+def times(fmt: str, text: str, key: str) -> int:
+    """How many values a file has that may be the one a getter gives for a key, whatever its case: with more than one, which the game goes by isn't known. Not for a registry."""
+    want = key.lower()
+    if fmt == "options":
+        repeated = []
+
+        def one(pairs):
+            repeated.extend(k for k, _ in pairs[1:] if [x for x, _ in pairs].count(k) > 1)
+            return dict(pairs)
+        groups = json.loads(text.lstrip("\ufeff"), object_pairs_hook=one)["data"]
+        return 2 if repeated else sum(f"{g['group_name']}|{o['name']}".lower() == want for g in groups for o in g["options"] if isinstance(o, dict) and "name" in o)
+    if fmt == "json":
+        def count(node, parts):
+            if not parts:
+                return 1
+            return sum(count(v, parts[1:]) for k, v in node[0] if k.lower() == parts[0]) if isinstance(node, tuple) else 0
+        return count(json.loads(text.lstrip("\ufeff"), object_pairs_hook=lambda pairs: (pairs,)), want.split("."))
+    named = [k.lower() for k, _ in every_pair(fmt, text)]
+    if fmt == "xml_attr" and "[id=" not in want:  # the getter takes the first tag of that name, whatever its id
+        named = [re.sub(r"\[id=.*\]@", "@", k) for k in named]
+    return named.count(want)
+
+
 def key_name(fmt: str, key: str) -> str:
     """Readable key name (no section or syntax) for classifying it."""
     if fmt == "ini":

@@ -4826,10 +4826,9 @@ def _all_least(appid: int, entries: list, scales: dict, by_the_game: set) -> boo
     for e, of in entries:
         try:
             if (e["file"], e["format"]) not in texts:
-                text = _own_text(appid, e["file"])
-                texts[e["file"], e["format"]] = text, None if text is None or e["format"] == "reg" else [k.lower() for k, _ in discovery.every_pair(e["format"], text)]
-            text, named = texts[e["file"], e["format"]]
-            v = None if text is None or named is not None and named.count(str(e["key"]).lower()) != 1 else GETTERS[e["format"]](text, e["key"])
+                texts[e["file"], e["format"]] = _own_text(appid, e["file"])
+            text = texts[e["file"], e["format"]]
+            v = None if text is None or e["format"] != "reg" and discovery.times(e["format"], text, e["key"]) != 1 else GETTERS[e["format"]](text, e["key"])
         except Exception:  # noqa: BLE001  (not its own, no permission, or not in the shape it should be)
             return False
         if not optimal.least(scales.get(e["key"], scales.get(of)), v) or _gkey(e) not in by_the_game and not optimal.least(scales.get(e["key"], scales.get(of)), e.get("value")):
@@ -10247,22 +10246,23 @@ class Plugin:
             games = bool(by_the_game & places)
             if games:
                 theirs.append([(e, r["key"]) for e in [*(f for f in files if _gkey(f) in places), *goes_to] if e["key"] not in mine and r["key"] not in mine or r.get("also") and e["key"] not in mine])
+            # (whether what the game writes any of could still go down is told by its file, and not by what Optimize would write: _all_least)
             if r["key"] not in written and not _tune_entry(prof.get("capture"), r["key"], None):
-                apart |= could(r)
+                apart |= not games and could(r)
                 continue  # Optimize couldn't write it
             base = written.get(r["key"], in_file.get(r["key"]) if r.get("also") else r["optimal"])  # (some that go together: from what they have, that's what they'd go back to)
             down, up = (optimal.shift(sc, base, n) if base is not None else None for n in (-1, 1))
             if down is None or up is None:
-                apart |= could(r)
+                apart |= not games and could(r)
                 continue  # can't move along its scale: not a candidate
             if any(generates(r["key"], v) for v in (down, up)):
-                apart |= could(r)
+                apart |= not games and could(r)
                 continue  # a step of it would bring frame generation
             if told and r["key"] not in mine and any(k in learned and k not in mine and not (k in written and _same_value(written[k], learned[k])) for k in [r["key"], *(r.get("also") or [])]):
-                apart |= not _same_value(down, base) or could(r)  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
+                apart |= not games and (not _same_value(down, base) or could(r))  # it was learned, and it isn't what Optimize writes: asking for it again wouldn't put it there
                 continue
             moves, left = _as_a_whole(r, files, scales, mine, by_the_game, in_file, lambda k: bool(_tune_entry(prof.get("capture"), k, None)), generates)
-            apart |= left
+            apart |= left and not games
             if games:
                 moves = ()  # Optimize doesn't write it: it'd be noted as raised or lowered, and it never would be. Nor does one of some that go together move without it
             if r["key"] in mine:
@@ -10272,9 +10272,10 @@ class Plugin:
                          "label": r.get("label"), "optimal_text": optimal.text(sc, base)})
         # one with no row (its file doesn't have it, or it can't be told what its value is) isn't known to be at its lowest either
         for g in () if pr.get("captured_at") else by_the_game - looked:
-            e = next((f for f in files if _gkey(f) == g), None) or (_tune_entry(spec, g.partition("::")[2], None) if g.partition("::")[0] == spec.get("file") else None)
-            if e and e["key"] not in {*mine, *(prof.get("not_in_menu") or [])} and optimal.category(autoprofile._base_name(e["format"], e["key"]) or e["key"]):
-                theirs.append([(e, e["key"])])
+            f, _, k = g.partition("::")
+            e = next((x for x in files if _gkey(x) == g), None) or ({"file": f, "format": spec.get("format"), "key": k} if f == spec.get("file") else None)
+            if e and k not in {*mine, *(prof.get("not_in_menu") or [])} and optimal.category(autoprofile._base_name(e["format"], k) or k):
+                theirs.append([(e, k)])
         # What the game writes isn't out of the way because there's nothing left in it to lower, unless that's known: neither more watts nor fewer FPS for that
         apart = bool(apart or any(x and not known for x, known in [(x, await asyncio.to_thread(_all_least, appid, x, scales, by_the_game)) for x in theirs]))
         if goal == "equilibrado":  # Balanced raises graphics only up to the Image column's (Medium) values
