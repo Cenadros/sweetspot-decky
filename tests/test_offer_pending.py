@@ -8,13 +8,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
+import watch_bench  # noqa: E402
 from test_group_step import own  # noqa: E402
-from test_origin_real import eq, saved, updated  # noqa: E402
+from test_origin_real import HERE, eq, saved, updated  # noqa: E402
 from test_plan_exit import ASK, Player, says  # noqa: E402
 from test_raise_applied import by_the_game  # noqa: E402
-from watch_bench import GOAL, IO, R, S, T, m, observed, tree  # noqa: E402
+from watch_bench import GOAL, IO, R, S, T, m, tree  # noqa: E402
 
-from advisor import experiment, gains, proposals  # noqa: E402
+from advisor import experiment, gains, identity, proposals  # noqa: E402
 
 TESTS, DAY = [], 24 * 3600
 
@@ -24,20 +25,20 @@ def test(f):
     return f
 
 
-def alone(look: dict, values: dict) -> dict:
-    """What's waiting set apart, only to look: as if Optimize's own were what the file has. Nothing's written, nor taken from what's learned."""
-    return {**look, "entries": [{**e, "value": values[e["key"]]} if values.get(e["key"]) is not None and not m._same_value(e.get("value"), values[e["key"]]) else e for e in look["entries"]]}
+def as_the_file(entries: list, values: dict) -> list:
+    """What's waiting set apart, only to look: as if Optimize's own were what the file has, for all that's worked out of it (the prints, and also what can still go up). Nothing's written, nor taken from what's learned."""
+    return [{**e, "value": values[e["key"]]} if values.get(e["key"]) is not None and not m._same_value(e.get("value"), values[e["key"]]) else e for e in entries]
 
 
 @contextlib.contextmanager
 def apart(on=True):
-    real = observed.prints.steps
+    real = watch_bench.as_written
     if on:
-        observed.prints.steps = lambda look, io, rows, values: real(alone(look, values), io, rows, values)
+        watch_bench.as_written = as_the_file
     try:
         yield
     finally:
-        observed.prints.steps = real
+        watch_bench.as_written = real
 
 
 class Desk(Player):
@@ -84,7 +85,8 @@ class Desk(Player):
         """→ why not, if it isn't what'd be offered now: it's gone then, and nobody accepted another. It's asked of how it is, and not of whether something's waiting"""
         e = x["exp"]
         y = self.ask({"kind": "gfx", "key": e["key"], "dir": e["dir"]})
-        if y is None or any(x[k] != y[k] for k in ("exp", "reference", "prints", "whole", "moves", "context")):
+        self.why = ["none"] if y is None else [k for k in ("reference", "prints", "whole", "moves", "context") if x[k] != y[k]] + [k for k in ("keys", "from", "to", "values") if e[k] != y["exp"][k]]  # (not why it came: what was asked for doesn't say it)
+        if self.why:
             return "changed"
         self.x = experiment.accept(y, self.t, place)
         return None
@@ -93,6 +95,13 @@ class Desk(Player):
         for _ in range(n):
             self.t += 3600
             self.x = saved(experiment.session(self.x, saved(self.play()), self.t, here=True))
+            self.still()
+
+    def still(self) -> bool:
+        """Accepted and not written yet, the file is as it was offered. If not it's over: there's nothing left to compare with"""
+        if self.x["state"] == "accepted" and identity.compared(self.x["whole"], m.Plugin._whole(self.a))[0] != "same":
+            self.x = experiment.stop(self.x)
+        return self.x["state"] == "accepted"
 
     def only(self, moves: dict):
         """Those keys and no others, all or none"""
@@ -104,7 +113,7 @@ class Desk(Player):
         eq({k: self.values()[k] for k in moves}, moves)
 
     def apply(self) -> bool:
-        if not experiment.may_apply(self.x, self.t):
+        if not self.still() or not experiment.may_apply(self.x, self.t):
             return False
         self.before = {**self.values()}
         moves = {k: self.x["exp"]["to"] for k in self.x["exp"]["keys"]}
@@ -122,29 +131,47 @@ class Desk(Player):
         return experiment.outcome(self.x, self.values())
 
     def choice(self, do: str):
-        """What the player answers once it's over. Kept: it's learned, and what was waiting for those very keys, with its check, has been answered. Back: only its own keys, and if it was the very step that was waiting and it's known for sure what it gives, that's answered too"""
+        """What the player answers once it's over, in the entry of this way of playing and no other.
+        back: only its own keys. What was waiting is as it was; but the very step that was tried, if it's known for sure what it gives, that has been answered.
+        keep, or mine (the player's own from then on): what was waiting came of sessions played with something else, so it's taken back, for learning to work it out again."""
         e = self.x["exp"]
-        sure = self.x["end"]["result"]
+        sure, keys, there = self.x["end"]["result"], e["keys"], self.values()
         if do == "back":
             self.only(self.x["reference"])
-
-        def answered(gt):
-            g, same = gt.get("gfx") or {}, all(m._same_value((gt.get("gfx") or {}).get(k), e["to"]) for k in e["keys"])
-            if do == "keep":
-                gt["gfx"] = {**g, **{k: e["to"] for k in e["keys"]}}
-            elif sure and same:
-                gt["gfx"] = {k: v for k, v in g.items() if k not in e["keys"]}
-            else:
-                return
-            if set(gt.get("new") or ()) & set(e["keys"]):
-                gt.pop("new"), gt.pop("dir", None)
-            if (gt.get("check") or {}).get("key") in e["keys"]:
-                gt.pop("check")
+        elif do == "mine":
+            for k in keys:
+                own(self.a, k, e["to"])
         d = json.loads(m.TUNE_FILE.read_text())
-        for gt in d[str(self.a)].values():
-            answered(gt)
+        gt = d[str(self.a)][HERE]
+        same = set(gt.get("new") or ()) & set(keys)
+        if do != "back" or sure and same and all(m._same_value(gt["gfx"].get(k), e["to"]) for k in keys):
+            take_back(gt, {**there, **self.x["reference"]}, bool(same))
+        if do == "keep":  # as learning notes a step of its own
+            gt["gfx"] = {**(gt.get("gfx") or {}), **{k: e["to"] for k in keys}}
+            gt["raised"] = [k for k in gt.get("raised") or [] if k != e["key"]] + ([e["key"]] if e["dir"] == "up" else [])
+            if e["dir"] == "up":
+                gt["spent"] = "gfx"
         m.TUNE_FILE.write_text(json.dumps(d))
         self.notes = saved(experiment.remember(self.notes, self.x))
+
+
+def take_back(gt: dict, there: dict, same: bool):
+    """What was waiting, as if it hadn't been decided. there: what the file has, without the test's. What gives back a raise that didn't hold is left, unless it's of the test's own setting: what there was before it isn't noted."""
+    new = gt.get("new")
+    if not new or gt.get("dir") == "back" and not same:
+        return
+    if un := gt.get("unspent"):  # (it spent margin: it says what there was, as main.py's _withdraw_spend)
+        for k in m.SPENDS:
+            gt.pop(k, None)
+        gt.update(un.get("was") or {})
+    elif new == ["watts"]:
+        gt.pop("watts", None)
+    else:
+        gone = {k for k, v in gt["gfx"].items() if k in there and not m._same_value(v, there[k])}
+        gt["gfx"] = {k: there[k] if k in gone else v for k, v in gt["gfx"].items()}
+    for k in ("new", "unspent", "dir", "check"):
+        gt.pop(k, None)
+    gt["votes"] = []
 
 
 def with_shadows_waiting(how, **k) -> Desk:
@@ -194,32 +221,40 @@ def by_each_way():
     r = p.run()
     eq([{k for k in p.before if p.values()[k] != p.before[k]}, r["conclusion"]["state"], r["conclusion"]["confidence"], p.x["thrown"]], [{R}, "better", "strong", []])
     eq([p.entry(), p.waiting()[S]], [was, "2"], "it hasn't been moved, nor written")
-    p.choice("keep")
-    e = p.entry()
-    eq([e["gfx"], e["new"], p.waiting()], [{S: "2", R: "2"}, [S], {S: "2"}], "kept, and the shadows are still there to be accepted")
 
 
 @test
-def what_was_waiting_isnt_checked_by_two():
-    """After it, the shadows are accepted. Their check was begun with the reflections at another value: with these kept it's let go, by the plugin's own rule, and they aren't credited with the FPS of the others: what's checked next is another step, from its own sessions. Gone back, it goes on, and says what the shadows gave: nothing"""
-    for do in ("keep", "back"):
-        p = with_shadows_waiting("reserve")
-        eq(p.accept(p.ask()), None)
-        p.run()
-        p.choice(do)
-        eq(p.waiting(), {S: "2"})
-        p.optimize()
-        p.play(2)
-        e = p.entry()
-        ck = e.get("check")
-        eq([bool(e.get("checked")), bool(e.get("cpu_limited")), ck and [ck["key"], ck["before"], ck["after"], ck["base"]]], [False, do == "back", None if do == "back" else [S, "2", [], 48]], do)
+def once_its_over():
+    """Gone back, the shadows are still waiting, and their check goes on and says what they gave by themselves: nothing. Kept, they came of sessions with the reflections at another value: they're taken back, and learning asks for them again only if, as it is now, it still falls short"""
+    p = with_shadows_waiting("reserve")
+    eq(p.accept(p.ask()), None)
+    p.run()
+    p.choice("back")
+    eq(p.waiting(), {S: "2"})
+    p.optimize()
+    p.play(2)
+    e = p.entry()
+    eq([bool(e.get("checked")), bool(e.get("cpu_limited"))], [False, True])
+    for enough in (False, True):
+        for do in ("keep", "mine"):
+            p = with_shadows_waiting("reserve")
+            if enough:
+                p.share = lambda p=p: 0.76 if p.values()[R] == "3" else 1.0
+            eq(p.accept(p.ask()), None)
+            eq(p.run()["conclusion"]["state"], "better")
+            p.choice(do)
+            e = p.entry()
+            eq([p.waiting(), [k for k in ("new", "check", "unspent") if k in e], p.values()[R]], [{}, [], "2"], (enough, do))
+            p.play(2)
+            e = p.entry()
+            eq([p.waiting(), e["check"]["base"] if "check" in e else None], [{}, None] if enough else [{S: "2"}, 48], (enough, do))
 
 
 @test
 def the_very_same_setting():
-    """The step that's waiting is the one to try: the test is its answer. Nothing given, for sure: it goes back, and it isn't waiting any more. Kept, it's in place. Stopped half way, or with only a hint, nobody answered it, and it's there still"""
+    """The step that's waiting is the one to try: the test is its answer. Known for sure, it isn't waiting any more, gone back or the player's own. Stopped half way, or with only a hint, nobody answered it, and it's there still"""
     ask = {"kind": "gfx", "key": S, "dir": "down"}
-    for do, place, stop, left in (("back", "the harbour", False, {}), ("keep", "the harbour", False, {}), ("back", None, False, {S: "2"}), ("back", "the harbour", True, {S: "2"})):
+    for do, place, stop, left in (("back", "the harbour", False, {}), ("mine", "the harbour", False, {}), ("back", None, False, {S: "2"}), ("back", "the harbour", True, {S: "2"})):
         p = with_shadows_waiting("reserve")
         eq(p.accept(p.ask(ask), place), None)
         if stop:
@@ -232,24 +267,143 @@ def the_very_same_setting():
         eq(p.held, False)
         p.choice(do)
         e = p.entry()
-        eq([p.waiting(), "new" in e, "check" in e, p.values()[S]], [left, bool(left), bool(left), "2" if do == "keep" else "3"], (do, place, stop))
-        n = len(e["votes"])
-        p.play()
-        eq(len(p.entry()["votes"]) - n, 0 if left else 1, "with nothing waiting, learning goes on")
+        eq([p.waiting(), "new" in e, "check" in e, p.values()[S]], [left, bool(left), bool(left), "2" if do == "mine" else "3"], (do, place, stop))
+
+
+@test
+def learning_doesnt_know_what_was_answered():
+    """What isn't solved here: two sessions later, today's learning, as it is, has the very same step waiting again. Who doesn't offer it is choose, by its log or its notes, each by itself. CONTROL: with neither, it does"""
+    p = with_shadows_waiting("reserve")
+    eq(p.accept(p.ask({"kind": "gfx", "key": S, "dir": "down"})), None)
+    said = p.o["proposal"]
+    p.run()
+    p.choice("back")
+    eq(p.waiting(), {})
+    p.play(2)
+    eq(p.waiting(), {S: "2"})
+    log = saved(proposals.answer([], said, "ended")["log"])
+    for p.log, notes in ((log, {}), ([], p.notes)):
+        with apart():
+            eq(says(p.choose(notes)), ("test", {R: "2"}, "cost"))
 
 
 @test
 def another_step_of_the_same_setting():
-    """Very short of FPS, today's asks for two steps. One is tried: kept, it's the one there is, and the two aren't waiting, nor is their check left to be answered by one"""
-    p = Desk("reserve")
-    p.share = lambda: 0.70
+    """Very short of FPS, today's asks for two steps, and one is tried. Kept, it's the one there is: the two aren't waiting, nor is their check left to be answered by one. Gone back, the two are still there: nobody tried them"""
+    for do in ("keep", "back"):
+        p = Desk("reserve")
+        p.share = lambda p=p: 0.68 + 0.04 * (3 - int(p.values()[S]))
+        p.play(2)
+        eq([p.waiting(), p.entry()["check"]["steps"]], [{S: "1"}, -2])
+        eq(p.accept(p.ask({"kind": "gfx", "key": S, "dir": "down"})), None)
+        eq(p.run()["offers"][0]["do"], "keep")
+        p.choice(do)
+        e = p.entry()
+        eq([p.values()[S], p.waiting(), "check" in e, "new" in e], ["2", {}, False, False] if do == "keep" else ["3", {S: "1"}, True, True], do)
+
+
+def with_room(key=R) -> Desk:
+    """It holds its target with room to spare, and learning has a step up waiting: this one's"""
+    p = Desk("reserve", values=("0", "0" if key == R else "1", "3"))
+    p.share, p.gpu, p.watts = lambda: 1.0, 55, 9.0
     p.play(2)
-    eq([p.waiting(), p.entry()["check"]["steps"]], [{S: "1"}, -2])
-    eq(p.accept(p.ask({"kind": "gfx", "key": S, "dir": "down"})), None)
+    eq([p.waiting(), p.entry()["raised"], "unspent" in p.entry()], [{key: "1"}, [key], True])
+    return p
+
+
+def falls_short(p):
+    p.share, p.gpu, p.watts = lambda: 0.80, 97, 10.0
+
+
+@test
+def with_a_step_up_waiting():
+    """What a step up notes goes with it. Tried, worse, and gone back: it was never raised, so there's no raise to undo, that would leave it under where it was. Another one tried and kept: the one waiting is taken back, and what's undone if it falls short is the one that was kept, to where it was"""
+    up = {"kind": "gfx", "dir": "up"}
+    p = with_room(S)
+    eq(p.accept(p.ask({**up, "key": S})), None)
+    p.share = lambda: 1.0 if p.values()[S] == "0" else 0.8
+    eq(p.run()["conclusion"]["state"], "worse")
+    p.choice("back")
+    e = p.entry()
+    eq([p.values()[S], p.waiting(), e.get("raised") or [], e.get("spent"), "unspent" in e], ["0", {}, [], None, False])
+    falls_short(p)
+    p.play(2)
+    eq([p.entry().get("no_raise") or [], p.entry()["dir"]], [[], "down"], "a step as any other, from its own sessions")
+    p = with_room()
+    eq(p.accept(p.ask({**up, "key": S})), None)
+    eq(p.run()["offers"][0]["do"], "keep")
+    p.choice("keep")
+    e = p.entry()
+    eq([p.values()[S], p.waiting(), e["raised"], e["spent"], "unspent" in e], ["1", {}, [S], "gfx", False])
+    falls_short(p)
+    p.play(2)
+    eq([p.waiting(), p.entry()["dir"], p.entry()["raised"]], [{S: "0"}, "back", []])
+    # gone back, the one waiting is whole
+    p = with_room()
+    was = p.entry()
+    eq(p.accept(p.ask({**up, "key": S})), None)
+    p.run()
+    p.choice("back")
+    eq(p.entry(), was)
+
+
+@test
+def one_that_was_raised_and_a_test_lowers():
+    """Kept, it isn't a raise to undo any more, as when learning lowers it: nobody takes another step from it for that"""
+    p = with_room()
+    p.optimize()
+    eq(p.entry()["raised"], [R])
+    p.share, p.gpu, p.watts = lambda: 0.76 + 0.05 * (1 - int(p.values()[R])), 97, 10.0
+    p.play(2)
+    eq([p.waiting(), p.entry()["dir"]], [{R: "0"}, "back"])
+    eq(p.accept(p.ask()), None)
     p.run()
     p.choice("keep")
     e = p.entry()
-    eq([p.values()[S], e["gfx"], p.waiting(), "check" in e, "new" in e], ["2", {S: "2"}, {}, False, False])
+    eq([p.values()[R], e["raised"], p.waiting(), "new" in e], ["0", [], {}, False])
+
+
+@test
+def with_watts_waiting():
+    """The limit's too: a graphics test doesn't write it. Gone back it's there; kept, it's taken back, for what it was worked out from isn't how it's played now"""
+    for do in ("back", "keep"):
+        p = Desk("reserve")
+        p.share, p.gpu, p.watts = lambda p=p: 0.76 + 0.04 * (3 - int(p.values()[R])), 70, 14.9
+        p.play(2)
+        was = p.entry()
+        eq([was["new"], was["watts"], p.waiting()], [["watts"], 17, {}])
+        eq(p.accept(p.ask()), None)
+        p.run()
+        p.choice(do)
+        eq([(m._get_last(p.a) or {})["steam"]["watts"], p.entry().get("watts"), p.entry().get("new")], [15, 17, ["watts"]] if do == "back" else [15, None, None], do)
+
+
+@test
+def one_that_wasnt_asked_for():
+    """The one choose comes to by itself, for what's known of it, is as good to accept as one that's asked for"""
+    p = Desk("reserve")
+    p.play(2)
+    eq(p.accept(p.ask()), None)
+    p.run()
+    p.choice("keep")
+    p.play(2)
+    x = p.ask(None)
+    eq([x["exp"]["key"], x["exp"]["hypothesis"], p.waiting()], [R, "gave", {S: "2"}])
+    eq(p.accept(x), None)
+
+
+@test
+def only_its_own_way_of_playing():
+    """What's learned at another target, screen or charger isn't touched by what's answered here"""
+    p = with_shadows_waiting("reserve")
+    d = json.loads(m.TUNE_FILE.read_text())
+    there = HERE.replace("60", "40")
+    other = d[str(p.a)][there] = {**saved(d[str(p.a)][HERE]), "gfx": {S: "1"}}
+    m.TUNE_FILE.write_text(json.dumps(d))
+    eq(p.accept(p.ask()), None)
+    p.run()
+    p.choice("keep")
+    eq(json.loads(m.TUNE_FILE.read_text())[str(p.a)][there], other)
 
 
 def grouped(how) -> Desk:
@@ -306,12 +460,13 @@ def what_changes_before_its_accepted():
     def limit(p):
         p.limit = 17
         m._set_last(p.a, steam={"fps": m._game_fps(p.a, GOAL), "watts": 17})
-    for name, change, waits in (("build", lambda p: updated(p.a), {S: "2"}), ("limit", limit, {S: "2"}), ("file", lambda p: p.optimize(), {}), ("theirs", lambda p: own(p.a, R, "3"), {S: "2"}), ("the game's", lambda p: by_the_game(p.a, R), {S: "2"})):
+    for name, change, waits in (("build", lambda p: updated(p.a), {S: "2"}), ("limit", limit, {S: "2"}), ("file", lambda p: p.only({T: "2"}), {S: "2", T: "3"}), ("theirs", lambda p: own(p.a, R, "3"), {S: "2"}), ("the game's", lambda p: by_the_game(p.a, R), {S: "2"})):
         p = with_shadows_waiting("reserve")
         x = p.ask()
         change(p)
-        p.play()
+        p.play(2)
         eq([p.accept(x), p.held, p.waiting()], ["changed", False, waits], name)
+        eq(p.why[0] if p.why[0] != "prints" else p.why[1], {"build": "context", "limit": "context", "file": "whole"}.get(name, "none"), (name, p.why))
 
 
 @test
@@ -388,6 +543,19 @@ def optimize_in_the_middle():
 
 
 @test
+def optimize_before_its_written():
+    """Accepted, and the player presses it before the change is written: the file isn't what it was offered from. It's over there, with nothing written on top, and learning free; and not 14 days later"""
+    for ready in (False, True):
+        p = with_shadows_waiting("reserve")
+        eq(p.accept(p.ask()), None)
+        p.session(2 if ready else 1)
+        p.optimize()
+        if not ready:
+            p.session()
+        eq([p.apply(), p.x["end"]["why"], p.x["end"]["applied"], p.held, p.values()[S], p.values()[R]], [False, "stopped", False, False, "2", "3"], ready)
+
+
+@test
 def a_check_that_was_open():
     """The shadows are in place and being checked, with one session of the two, and the limit is another now: their check waits for the one it had, and meanwhile learning, as it is, learns nothing. Waiting for it before accepting a test would be waiting for ever. Not waiting: gone back, the check is as it was, and goes on at its limit; kept, it's let go"""
     for do in ("back", "keep"):
@@ -412,11 +580,11 @@ def a_check_that_was_open():
 
 
 @test
-def never_two_changes_and_nothing_lost():
-    """Every way out, from every moment, with the shadows waiting: what a test wrote is only its own, and what was waiting is waiting"""
+def left_from_either_moment():
+    """Before it's written or after, stopped, idle or with another build, and gone back: what a test wrote is only its own, and all that was waiting is as it was"""
     for applied, end in itertools.product((False, True), ("stop", "idle", "build")):
         p = with_shadows_waiting("reserve")
-        was, there = p.entry()["gfx"], p.values()
+        was, there = p.entry(), p.values()
         eq(p.accept(p.ask()), None)
         if applied:
             p.session(2)
@@ -429,7 +597,7 @@ def never_two_changes_and_nothing_lost():
         eq(p.held, False, (applied, end))
         if applied:
             p.choice("back")
-        eq([p.values(), p.entry()["gfx"], p.waiting()], [there, was, {S: "2"}], (applied, end))
+        eq([p.values(), p.entry(), p.waiting()], [there, was, {S: "2"}], (applied, end))
 
 
 def main():

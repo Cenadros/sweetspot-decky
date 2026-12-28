@@ -26,9 +26,9 @@ class Player:
     """Plays a game where each step of the reflections gives FPS and nothing else does, and accepts what's proposed. held: today's learning is stopped whole, its votes too, all along: more than INTEGRATION asks for, that only has it wait from when a test is accepted.
     What goes from one module to the next goes out as JSON and comes back."""
 
-    def __init__(self, held=True, limit=15):
-        self.a, self.notes, self.log, self.t, self.limit = game(((S, "3"), (R, "3"), (T, "3")), limit=limit), {}, [], 0, limit
-        self.held = held
+    def __init__(self, held=True, limit=15, values=("3", "3", "3")):
+        self.a, self.notes, self.log, self.t, self.limit = game(tuple(zip((S, R, T), values)), limit=limit), {}, [], 0, limit
+        self.held, self.gpu, self.watts = held, 97, 10.0
 
     def values(self) -> dict:
         return m._read_values(self.a, m._load_profile(self.a)["capture"])
@@ -46,7 +46,7 @@ class Player:
         m.Plugin._learn_from = waits if self.held else real
         try:
             for _ in range(n):
-                play(self.a, self.share())  # (from 46 to 53 of 60: nearer, nobody would know what it's short of; further, today's learning goes two steps, and that comes first)
+                play(self.a, self.share(), self.gpu, watts=self.watts)  # (from 46 to 53 of 60: nearer, nobody would know what it's short of; further, today's learning goes two steps, and that comes first)
         finally:
             m.Plugin._learn_from = real
         return m._sessions_all()[str(self.a)][-1]

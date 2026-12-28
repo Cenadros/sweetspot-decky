@@ -101,6 +101,11 @@ def gather(p, a, rec: dict, origins: dict | None = None) -> dict:
         return _gather(p, a, rec, origins)
 
 
+def as_written(entries: list, values: dict) -> list:
+    """What Optimize would write, as it says it. test_offer_pending.py has another"""
+    return entries
+
+
 def _gather(p, a, rec: dict, origins: dict | None) -> dict:
     goal = m._game_goal(a)
     profile = m._load_profile(a) or {}
@@ -125,6 +130,7 @@ def _gather(p, a, rec: dict, origins: dict | None) -> dict:
         look["mirrors"], values = (m._graphics_parts(a, spec, profile) or {}).get("mirrors") or {}, m._read_values(a, spec)
     except OSError:
         values = {}
+    entries = look["entries"] = as_written(entries, values)
     learned = entry(way(a, rec))
     try:
         table = m._optimal_table(a, goal)
