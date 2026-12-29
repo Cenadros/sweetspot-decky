@@ -474,6 +474,7 @@ function Content() {
   useEffect(dropFpsDraft, [appid]);
   // Another game, by its id or because the shortcut opens another one: what was chosen and shown belonged to the previous one
   const forgetGame = () => {
+    pdcSeq.current++; // and what's still being read of it is dropped, though you come back to it
     setNUnknown(0);
     setTdpDraft(null);
     setUserPicked(false); // the profile choice belonged to the previous game
@@ -487,7 +488,11 @@ function Content() {
     setCrashes(null);
   };
 
+  // Only the newest read shows: an older one of the same game may answer later, and it's dropped. (One that fails still
+  // answers, with nothing. If Power Control never answers the newest, there's nothing new till the next load)
+  const pdcSeq = useRef(0);
   const reloadPdc = async (id: number) => {
+    const seq = ++pdcSeq.current;
     setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
     const whose = shownWhose.current;
     // everything of the game's says whose view it's for: of another one by now, none of it is shown, and get_game's is asked for again
@@ -501,7 +506,7 @@ function Content() {
       read<Sessions>("get_sessions")(id).catch(none),
       read<Crashes>("get_crashes")(id).catch(none),
     ]);
-    if (currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: you are already on another game
+    if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
     setPdc(t);
     setPdcLoaded(id);

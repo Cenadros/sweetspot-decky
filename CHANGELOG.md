@@ -63,6 +63,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Optimize offers only what can be applied now, is named after it ("Apply power and FPS"), and afterwards says what
   was applied and what wasn't. A part that couldn't be applied stays shown until it is.
 - The panel, the game list, the label on the game's page and the notice when a game opens always show the same state.
+- If a game's data are read twice in a row, or you go to another game and back, a late answer from the first read no
+  longer puts older power, battery or session data back in the panel.
 - The Quality priority is called Quality everywhere (it was "Image" in places).
 - Sessions are kept even when the console doesn't report the processor's power use: their FPS still counts in
   Measure, and no watts or hours are shown for them instead of "0 W".
@@ -232,6 +234,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Optimizar ofrece solo lo que se puede aplicar ahora, se llama como lo que hace («Aplicar potencia y FPS») y después
   dice qué se aplicó y qué no. Lo que no se pudo aplicar sigue a la vista hasta que se aplique.
 - El panel, la lista de juegos, la etiqueta de la página del juego y el aviso al abrirlo dicen siempre el mismo estado.
+- Si los datos de un juego se leen dos veces seguidas, o pasas a otro juego y vuelves, una respuesta tardía de la
+  primera lectura ya no devuelve al panel datos anteriores de potencia, batería o sesiones.
 - La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).
 - Las partidas se guardan aunque la consola no informe del consumo del procesador: sus FPS siguen contando en Medir,
   y en vez de «0 W» no se muestran vatios ni horas.
