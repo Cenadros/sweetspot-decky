@@ -1,5 +1,5 @@
 // What the backend proposes and what the panel makes of it are one thing (plan blocks 04 and 08). The backend's answers are its own, written by
-// tests/test_same_proposal.py (fixtures/same_proposal.json): the player's own values, automatic and learned ones, by Steam's power, SweetSpot's helper, and a
+// tests/test_same_proposal.py (fixtures/same_proposal.json): with a graphics value the player edited, automatic ones and learned ones, by Steam's power, SweetSpot's helper, and a
 // Power Control with a fixed limit and with an Auto-TDP. They're read here with the panel's code as it is: src/pdc.ts, src/power.ts, src/optimize.ts and the
 // lines of src/index.tsx that put them together. Run: node --experimental-strip-types tests/frontend/same_proposal.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
@@ -30,6 +30,8 @@ const lines = (code: string, uses: string[], gives: string) =>
   new Function(...uses, ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText + `\nreturn ${gives};`) as (...a: any[]) => any;
 const observed = lines(piece("  const obs: Obs = {", "  // sent again when the backend's epoch moves"), ["pdc", "pdcInstalled", "measured"], "obs");
 const target = lines(piece("  const fpsUser: number | null", "  Object.assign(onScreen"), ["O", "info", "preset", "ev"], "recFps");
+
+const limit = lines(piece("  const capOk = ", "  // Accepted is not applied") + piece("  const capTodo = ", "\n"), ["info", "recFps"], "capTodo");
 
 const all = JSON.parse(readFileSync(new URL("./fixtures/same_proposal.json", import.meta.url), "utf8"));
 const GOAL = "equilibrado", GAME = 1000000;
@@ -86,7 +88,18 @@ await test("the panel has something to write when the backend offers it, and onl
 });
 
 await test("the limit there is the one the backend says there is", async () => {
-  await each((x, what, live) => { if (live.own && !x.pending && x.config?.current != null) eq(powerView(x.part, live, null).now, x.config.current, what); });
+  let n = 0;
+  await each((x, what, live) => { if (live.own && !x.pending && x.config?.current != null) { n++; eq(powerView(x.part, live, null).now, x.config.current, what); } });
+  if (!n) throw new Error("none looked at");
+});
+
+await test("the FPS limit is still to be written for both or for neither", () => {
+  const said = all.limits.map((x: any) => {
+    const info = { fps_target: x.user, auto_fps: x.auto, fps_cap: x.cap }, todo = limit(info, target(O, info, GOAL, null));
+    eq(todo, x.offered, x.name);
+    return todo;
+  });
+  eq([said.includes(true), said.includes(false)], [true, true], "it proves nothing");
 });
 
 await test("the FPS on screen are the ones proposed, on every console and wherever they come from", () => {

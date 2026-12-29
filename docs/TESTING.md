@@ -79,11 +79,12 @@ Nothing here has run on a device. Each row needs the owner's authorisation.
 
 `tests/test_recommendation.py` checks who decides, and writes the cases `tests/frontend/power.test.ts` shows and writes from;
 "block04" in `tests/clean_env.py` does the whole way in the backend, with a made-up Power Control and without it.
-`tests/test_same_proposal.py` takes manual, automatic and learned values through Steam's power, the helper, and Power Control with a fixed limit
-and with Auto-TDP, and keeps what the backend answered in `tests/frontend/fixtures/same_proposal.json` (made again with `SWEETSPOT_FIXTURES=1`);
-`tests/frontend/same_proposal.test.ts` reads it with the panel's own code. Two calculations of the panel's stay, both checked there against the
-backend's: whether the power limit is still to be written, from a look at Power Control fresher than the backend's, and what it tells the backend it saw.
-The FPS targets are only the backend's.
+`tests/test_same_proposal.py` takes a graphics value the player edited, automatic values and learned ones through Steam's power, the helper, and
+Power Control with a fixed limit and with Auto-TDP, with limits of SweetSpot's, of the player's and none, and keeps what the backend answered in
+`tests/frontend/fixtures/same_proposal.json` (made again with `SWEETSPOT_FIXTURES=1`); `tests/frontend/same_proposal.test.ts` reads it with the
+panel's own code. The panel still works out by itself whether the power limit and the FPS limit are to be written (Power Control's, from a look
+fresher than the backend's), and both are checked there against what the backend offers. The Automatic FPS are only the backend's. Not compared
+there: the state the panel falls back on when the backend doesn't answer, the refresh rate it announces, and a target kept above the screen's rate.
 
 ### Block 04: physical validation (pending)
 

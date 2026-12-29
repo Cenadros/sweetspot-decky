@@ -1,4 +1,4 @@
-"""What the backend proposes and what the panel makes of it are one thing (plan blocks 04 and 08): the player's own values, automatic and learned ones, by
+"""What the backend proposes and what the panel makes of it are one thing (plan blocks 04 and 08): with a graphics value the player edited, automatic ones and learned ones, by
 Steam's power, SweetSpot's helper, a Power Control with a fixed limit and one with an Auto-TDP. Made-up games, power and Power Control (test_session_ids.py's
 folder): no hardware, no Steam. tests/frontend/fixtures/same_proposal.json is the backend's own answers, for tests/frontend/same_proposal.test.ts to
 read with the panel's own code; made again with SWEETSPOT_FIXTURES=1.  Usage: python3 tests/test_same_proposal.py"""
@@ -12,7 +12,7 @@ import test_session_ids as h  # noqa: E402
 
 m, t, eq, run, GOAL = h.m, h.t, h.eq, h.run, h.GOAL
 FIXTURE = Path(__file__).parent / "frontend" / "fixtures" / "same_proposal.json"
-GLOBAL, WORDS = 20, "[Video]\nShadowQuality=High\nTextureQuality=High\nReflectionQuality=High\nEffectsQuality=High\nVSync=true\n"
+GLOBAL, WORDS = 24, "[Video]\nShadowQuality=High\nTextureQuality=High\nReflectionQuality=High\nEffectsQuality=High\nVSync=true\n"
 TESTS: list = []
 
 
@@ -27,6 +27,7 @@ def file_of(a) -> Path:
 
 
 def manual() -> int:
+    """A graphics value of the player's own. (Their own watts are a limit they set: "the player's", in ways())"""
     a = h.game()
     run(m.Plugin().set_override(a, GOAL, h.S, "0"))
     return a
@@ -77,10 +78,12 @@ class Console:
         """Power Control's two answers, as src/pdc.ts asks for them."""
         if not self.panel:
             return None
-        rows = [{"appid": "1000000", "tdp": {**self.game, "follows_global": False}}] if self.game else []
+        # it doesn't list one that's equal to everybody's; of the game that's open it says that it has its own (src/pdc.ts)
+        alike = bool(self.game) and not self.game["auto"] and self.by == "fixed" and self.game["pl1"] == self.everybodys
+        rows = [{"appid": "1000000", "tdp": {**self.game, "follows_global": False}}] if self.game and not alike else []
         return {"list_game_profiles": rows, "get_tdp_state": {
             "supported": True, "appid": "1000000" if self.running else None, "global_watts": self.everybodys, "global_auto_config": {"enabled": self.by == "auto"},
-            "limits": {"min": 7, "max": 25}, "manual_max_ac": 30, "tdp_control_enabled": True}}
+            "limits": {"min": 7, "max": 25}, "manual_max_ac": 30, "tdp_control_enabled": True, "has_game_profile": bool(self.game), "follows_global": not self.game}}
 
     def saw(self) -> dict | None:
         """What the panel tells the backend it saw there. The frontend's test works it out with the panel's code: it has to be this."""
@@ -170,6 +173,39 @@ def answers() -> dict:
     return _made
 
 
+def limits() -> list:
+    """The FPS limit in each way it may be: asked for as the panel does, and as Steam says it holds it."""
+    def steam(a, fps, by_player=False):
+        m._set_last(a, steam={"fps": fps}, steam_pending={}, steam_player={"fps": True} if by_player else {})
+    out, real = [], m._panel_active
+    try:
+        for running in (False, True):
+            for name in ("none", "waits", "another waits", "in place", "another in place", "the player's", "the player's, the same", "the player took it off", "taken off", "of an earlier version"):
+                c = Console(h.game(), "steamos-manager", running)
+                a, fps = c.a, c.fps
+                if name in ("waits", "in place", "taken off"):
+                    assert run(c.p.set_fps_cap(a, fps, {"goal": GOAL, "target": fps}))
+                elif name not in ("none", "of an earlier version"):
+                    assert run(c.p.set_fps_cap(a, fps - 7))
+                if name == "of an earlier version":
+                    m._set_last(a, fps_cap=fps, steam=None, steam_pending=None)
+                    m._change_last(a, lambda x: (x.pop("steam_pending", None), x.pop("steam", None)))
+                elif name in ("in place", "another in place"):
+                    steam(a, fps if name == "in place" else fps - 7)
+                elif name.startswith("the player"):
+                    steam(a, {"the player's": fps - 12, "the player's, the same": fps}.get(name, 0), True)
+                elif name == "taken off":
+                    steam(a, fps)
+                    assert run(c.p.set_fps_cap(a, None))
+                G = run(c.p.get_game(a))
+                ev = G["eval"]
+                out.append({"name": f"{'open' if running else 'closed'}: {name}", "user": G["fps_target"], "auto": G["auto_fps"], "cap": G["fps_cap"], "config": ev["config"]["fps_limit"],
+                            "offered": "fps_limit" in next((x["parts"] for x in ev["state"]["actions"] if x["id"] == "optimize"), [])})
+    finally:
+        m._panel_active = real
+    return out
+
+
 def ladders() -> list:
     """The FPS that the backend tells of each priority, on every console there's a made-up one of: the console's own, a documented reference's, one that was
     already in use and the player's number."""
@@ -199,10 +235,10 @@ def ladders() -> list:
 
 @test
 def what_the_frontend_reads_is_what_the_backend_says():
-    now = {"ladders": ladders(), "answers": answers()}
+    now = {"ladders": ladders(), "limits": limits(), "answers": answers()}
     if os.environ.get("SWEETSPOT_FIXTURES"):
         lines = lambda xs: "[\n" + ",\n".join(" " + json.dumps(x) for x in xs) + "\n]"  # noqa: E731
-        FIXTURE.write_text('{"ladders": ' + lines(now["ladders"]) + ',\n"answers": {' + ",\n".join(f"{json.dumps(k)}: {lines(v)}" for k, v in now["answers"].items()) + "}}\n")
+        FIXTURE.write_text('{"ladders": ' + lines(now["ladders"]) + ',\n"limits": ' + lines(now["limits"]) + ',\n"answers": {' + ",\n".join(f"{json.dumps(k)}: {lines(v)}" for k, v in now["answers"].items()) + "}}\n")
     eq(json.loads(FIXTURE.read_text()), json.loads(json.dumps(now)), "made again with SWEETSPOT_FIXTURES=1")
 
 
