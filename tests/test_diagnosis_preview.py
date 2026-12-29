@@ -68,6 +68,18 @@ def program(name: str) -> Path:
     return exe
 
 
+def anew(path: Path, data: bytes):
+    """Written as another file in its place: with the same contents and size only its times would tell, and two writes may have the same ones. Those before are kept, so
+    that none gets the inode of one there was."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.with_name(f"{path.name}.was-{len(list(path.parent.glob(path.name + '.was-*'))):04d}").hardlink_to(path)
+    new = path.with_name(f"{path.name}.new")
+    new.write_bytes(data)
+    assert new.stat().st_ino not in {f.stat().st_ino for f in path.parent.glob(f"{path.name}.was-*")}
+    new.replace(path)
+
+
 def opens(accounts=("1",), **what):
     """shortcuts.vdf as Steam writes it: what each made-up shortcut opens now, (its program, its options). None: it's gone."""
     PLACES.update({int(k[1:]): v for k, v in what.items()})
@@ -79,9 +91,7 @@ def opens(accounts=("1",), **what):
             b += b"\x01" + k.encode() + b"\0" + str(x).encode() + b"\0"
         b += b"\x08"
     for n in accounts:
-        f = m.STEAM / f"userdata/{n}/config/shortcuts.vdf"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(b + b"\x08\x08")
+        anew(m.STEAM / f"userdata/{n}/config/shortcuts.vdf", b + b"\x08\x08")
 
 
 def row(i: int, w: float) -> dict:
