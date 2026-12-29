@@ -34,6 +34,14 @@ doc.close();
 window.__doc = doc;
 
 const calls = (window.__calls = []);
+// A made-up clipboard (&cb=ok, no, hang or none), only in the dialog's own window: the panel's is never the one to use
+const CB = Q.get("cb");
+if (CB) {
+  const put = (w, clipboard) => Object.defineProperty(w.navigator, "clipboard", { configurable: true, value: clipboard });
+  window.__copied = [];
+  put(window, { writeText: async () => { calls.push("the panel's clipboard"); } });
+  put(frame.contentWindow, CB === "none" ? undefined : { writeText: (x) => { window.__copied.push(x); return CB === "ok" ? Promise.resolve() : CB === "no" ? Promise.reject(new Error("bench")) : new Promise(() => {}); } });
+}
 const PV = JSON.parse(Q.get("pv") || "null");
 // Advanced settings (V5): the research state answers fast, slowly, fails, never, or in a sequence (&adv=…); the
 // notice about the old test setting with &legacy=1

@@ -51,6 +51,128 @@
   "battery_pct_h",
   "minutes"
  ],
+ "cap_reasons": [
+  "no_file_yet",
+  "file_missing",
+  "binary",
+  "not_found",
+  "cloud",
+  "template",
+  "ambiguous",
+  "unknown_scale",
+  "profile_unchecked",
+  "write_failed",
+  "manual",
+  "no_backend",
+  "shortcut",
+  "panel_owns",
+  "panel_no_answer",
+  "player_owns",
+  "has_limit",
+  "in_profile",
+  "no_sensor",
+  "plugged_in",
+  "no_session_yet"
+ ],
+ "verdict_reasons": [
+  "median",
+  "readings",
+  "lows",
+  "one_dip",
+  "fps_limit",
+  "lows_unknown",
+  "few_readings",
+  "short_span",
+  "sources_disagree",
+  "no_target",
+  "mixed",
+  "changed",
+  "fg_on",
+  "fg_ambiguous"
+ ],
+ "session_reasons": [
+  "mixed",
+  "short",
+  "few_samples",
+  "no_fps",
+  "no_target",
+  "fg_on",
+  "fg_ambiguous",
+  "no_watts",
+  "coverage",
+  "charger_unknown",
+  "fps_limit_pending",
+  "limit_pending",
+  "auto_tdp",
+  "auto_unknown",
+  "limit_unknown",
+  "player_changed",
+  "graphics_unknown",
+  "changed",
+  "same_name_two_stories",
+  "in_doubt"
+ ],
+ "changes": [
+  "goal",
+  "target",
+  "fps_limit",
+  "plugged",
+  "power",
+  "gfx",
+  "where",
+  "version",
+  "unknown"
+ ],
+ "left": [
+  "unknown_codes",
+  "damaged",
+  "too_many",
+  "out_of_range",
+  "unsure_owner"
+ ],
+ "bounds": {
+  "fps_of_target_pct": [
+   0,
+   1000,
+   1
+  ],
+  "low_of_target_pct": [
+   0,
+   1000,
+   1
+  ],
+  "apu_w": [
+   0,
+   200,
+   0.5
+  ],
+  "temp_c": [
+   0,
+   150,
+   1
+  ],
+  "gpu_pct": [
+   0,
+   100,
+   1
+  ],
+  "battery_pct_h": [
+   0,
+   600,
+   1
+  ],
+  "minutes": [
+   0,
+   1440,
+   1
+  ]
+ },
+ "limits": [
+  16384,
+  9999,
+  5,
+  2
+ ],
  "consoles": {
   "rog_ally_x": "ROG Ally X",
   "rog_ally": "ROG Ally",
