@@ -405,7 +405,7 @@ function Content() {
   const panelSent = useRef("");
   const sendLook = useRef(looks()).current;
   const shownWhose = useRef<string | undefined>(undefined); // whose data are on screen
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number; attempt: number } | null>(null);
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState | null; obs: Obs; epoch: number; attempt: number } | null>(null);
   // Each pick of a priority or a target is an attempt: what's asked or loaded in an earlier one isn't shown (attempts.ts)
   const [, redraw] = useState(0);
   const tries = useRef(attempts(() => redraw((x) => x + 1))).current;
@@ -423,7 +423,7 @@ function Content() {
     const whose = panelToSend.whose;
     const attempt = panelToSend.attempt;
     // (an answer that comes late, or that's of the game the shortcut opened before, shows and announces nothing: looks.ts)
-    void sendLook({ appid: id, whose }, () => setPanelState(id, { ...panelToSend.s, whose }), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
+    void sendLook({ appid: id, whose }, async () => (panelToSend.s ? setPanelState(id, { ...panelToSend.s, whose }) : null), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
       current: currentAppId,
       shown: () => shownWhose.current,
       ev: (e) => { if (tries.is(attempt)) setEv(e); },
@@ -727,6 +727,10 @@ function Content() {
   // Only what the backend says can run now; the result names what was applied, what waits and what failed
   const doOptimize = () => oneAtATime(appid, async () => {
     if (fpsDraft !== undefined || unloaded) return; // a new FPS target is being saved, or its data are on their way: what's on screen isn't for it yet
+    // the evaluation is of another game, priority or target, or this was pressed on a drawing that isn't there any more: its parts aren't this one's
+    // (another game on screen too, or in Steam before the panel notices: `still` lets what had begun for the one before end, but nothing begins for it.
+    // With no game in Steam the panel stays on this one)
+    if (evStale || onScreen.appid !== appid || (currentAppId() ?? appid) !== appid || !still(preset, recFps)()) return;
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
@@ -1188,7 +1192,7 @@ function Content() {
     await reload(appid);
   };
   const tabMarks: Partial<Record<TabKey, boolean>> = {
-    perfil: ev ? !!optimizeLabel(ev) || ev.state.code === "incomplete" : !optimizedNow && nTodo > 0,
+    perfil: evStale ? false : ev ? !!optimizeLabel(ev) || ev.state.code === "incomplete" : !optimizedNow && nTodo > 0,
     // only a regression for the priority and FPS target shown in Measure (the backend abstains when unsure)
     medir: !!ses?.regress && (ses.regress as any).goal === preset && (ses.regress as any).target === recFps,
     juego: crashed || !!((p?.proton && !protonOk && !recMissing) || (recLaunch && !launchOk)),
@@ -1211,9 +1215,11 @@ function Content() {
   const epoch = ev?.obs_epoch ?? 0;
   // (not while a pick is being saved: it would still answer for the one before)
   const attempt = tries.now();
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && !tries.saving() &&
-      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch, attempt })))
-    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch, attempt }), 0);
+  // With graphics waiting and the game closed nothing's told of the game, but what's on screen still needs an evaluation of its own
+  const quiet = !!info.gfx_pending && !info.running;
+  const toSend = { appid, whose: info.whose, s: quiet ? null : panelState, obs, epoch, attempt };
+  if (pdcLoaded === appid && (!quiet || evStale) && !tries.saving() && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify(toSend)))
+    setTimeout(() => setPanelToSend(toSend), 0);
 
   return (
     <div className="aa-root">
@@ -1578,11 +1584,14 @@ function Content() {
               <div className="aa-status">{t("caps.recheckNote")}</div>
             </div>
           )}
+          {/* (with an evaluation of something else the button only keeps its place: not its parts, nor what's worked out here when there's none) */}
           {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || unloaded || (!ev && nTodo === 0)} onClick={doOptimize}>
+              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || unloaded || (!ev && nTodo === 0) || evStale} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
+                  : evStale
+                  ? t(late && !working ? "fs.unchecked" : "caps.state.analysing")
                   : ev
                   ? optimizeLabel(ev)
                   : improve
@@ -1592,7 +1601,9 @@ function Content() {
                   : t("v8.optimizePowerOnly")}
               </DialogButton>
               <div className="aa-status">
-                {gfxQueued
+                {evStale && !busy
+                  ? t(late && !working ? "fs.next.reopen" : "fs.why.checking")
+                  : gfxQueued
                   ? t("v8.pendingClose")
                   : improve
                   ? gTodo.length

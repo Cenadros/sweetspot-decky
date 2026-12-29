@@ -36,6 +36,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   halfway, and you see what went wrong.
 - SweetSpot only changes a game's graphics with a checked profile, your own capture, values it works out for that game or an AI
   proposal you asked for. Before, a profile's file could say it was one of those, and it was believed.
+- After picking another priority or FPS target, Optimize waits until SweetSpot has checked it. For a moment it could still be pressed with
+  what was left to do for the one before.
 - When two of a game's settings paths lead to the same file (a linked folder or file), SweetSpot changes nothing and tells you why. Before, one
   change could undo the other, or a link could be replaced.
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
@@ -227,6 +229,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   quedara a medias y ves qué ha fallado.
 - SweetSpot solo cambia los gráficos de un juego con un perfil comprobado, una captura tuya, valores que calcula para ese juego o una
   propuesta de la IA que pediste. Antes, el archivo de un perfil podía decir que era uno de esos, y se le creía.
+- Al elegir otra prioridad u otro objetivo de FPS, Optimizar espera a que SweetSpot lo haya comprobado. Por un momento aún se podía pulsar con
+  lo que quedaba por hacer para el anterior.
 - Si dos rutas de ajustes de un juego llevan al mismo archivo (una carpeta o un archivo enlazado), SweetSpot no cambia nada y te
   dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.

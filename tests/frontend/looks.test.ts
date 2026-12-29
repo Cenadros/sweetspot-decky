@@ -55,6 +55,17 @@ await test("as ever: both kept, the state's shown and the library looks again", 
   }
 });
 
+await test("with nothing to keep, only something to ask: the state's shown and nothing's announced, and another game's is loaded again", async () => {
+  let p = panel("A"), a = p.sent();
+  a.save.ok(null as any), a.look.ok(ev("A"));
+  await a.done;
+  eq(p.did, ["ev A"]);
+  p = panel("A"), a = p.sent();
+  a.save.ok(null as any), a.look.ok(ev("B"));
+  await a.done;
+  eq(p.did, ["again 7"]);
+});
+
 await test("A → B with the answers the other way round: B's stay, and A's late ones do nothing, whatever they say", async () => {
   for (const [kept, late] of [[true, ev("A")], [false, ev("B")], [true, null]] as [boolean, Ev | null][]) {
     const p = panel("A"), a = p.sent();
