@@ -419,20 +419,22 @@ function Content() {
   useEffect(() => tries.stop, []);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   // Each look keeps something: the panel's state, what it sees, and that an improvement is in place. With no game in Steam, what comes of the one still drawn
-  // is shown, but only the player's own picks are looked at there, once each. What's held back is never sent: once its page is open
-  // again (or the game is, that may have changed its limit) it's all read anew, and that's what is looked at
+  // is shown, but only the player's own picks are looked at there, once each. Once its page is open again (or the game is, that may have changed its limit),
+  // nothing's looked at with what was read or held back at Home: it's all read anew (readAnew, till it is)
   const atHome = steamAppId() === null;
-  const lookedAt = useRef<typeof panelToSend>(null), heldBack = useRef<typeof panelToSend>(null);
+  const lookedAt = useRef<typeof panelToSend>(null);
+  const readAnew = useRef<boolean | "asked">(false);
   useEffect(() => {
-    if (!panelToSend || panelToSend === lookedAt.current) return;
-    if (atHome && (!tries.picked(panelToSend.attempt) || lookedAt.current?.attempt === panelToSend.attempt)) return void (heldBack.current = panelToSend);
-    if (panelToSend === heldBack.current) {
-      if (appid !== panelToSend.appid || currentAppId() !== appid) return; // you're elsewhere by now
-      heldBack.current = null;
-      setPdcLoaded(null);
+    if (!atHome && readAnew.current) {
+      if (appid === null || currentAppId() !== appid) return; // you're elsewhere by now
       setPanelToSend(null);
+      if (readAnew.current === "asked") return;
+      readAnew.current = "asked";
+      setPdcLoaded(null);
       return void reload(appid);
     }
+    if (!panelToSend || panelToSend === lookedAt.current) return;
+    if (atHome && (!tries.picked(panelToSend.attempt) || lookedAt.current?.attempt === panelToSend.attempt)) return void (readAnew.current = true);
     lookedAt.current = panelToSend;
     const k = JSON.stringify(panelToSend);
     if (k === panelSent.current) return;
@@ -524,7 +526,7 @@ function Content() {
     ]);
     if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
-    if (fromHome && steamAppId() !== null) return void reload(id); // the game was opened meanwhile: its limit may be another one by now
+    readAnew.current = fromHome;
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);

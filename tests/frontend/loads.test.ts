@@ -174,6 +174,7 @@ function rest(whose?: string) {
   const asked: { id: number; say: string; other: boolean; at: string | null; go: () => void }[] = [];
   let next = { say: "", other: false, at: null as string | null }; // what the reads of the next load answer, and which of them waits
   const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, steamAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) }, tries: { game: () => { games++; } } };
+  env.readAnew = { current: false };
   let games = 0;
   for (const m of REST.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] = (v: any) => { const k = m[0].slice(3); seen[k] = typeof v === "function" ? v(seen[k]) : v; };
   let mine: any;
@@ -287,7 +288,7 @@ const PART = (from: string, to: string) => {
   return INDEX.slice(i, j);
 };
 const CONTENT = ts.transpileModule(PART("  const [appid, setAppid] = useState", "  if (!appid) return <GameList />;") + `
-  api.now = { reload, tries, setPresetIdx, shown: () => [appid, info && [info.whose, info.word], ev && ev.word] };
+  api.now = { reload, tries, setEv, setPresetIdx, shown: () => [appid, info && [info.whose, info.word], ev && ev.word] };
   if (!appid || !info || !details) return;
   const preset = PRESETS[presetIdx], evStale = !!ev && ev.goal !== preset;
   const panelState = { state: info.left ? "not_optimized" : "optimized", goal: preset }, obs = { power: { current: pdc ? pdc.watts : null } };
@@ -413,6 +414,66 @@ await test("the watts began to be read at Home and come once the game's open: th
   }
 });
 
+await test("read at Home, with something else changing as you come back: nothing goes with what was read there", async () => {
+  /** On the game again with the menu open or opened again, its watts another ones by now; what's still to be answered is; and only today's was seen */
+  const back = async (p: ReturnType<typeof content>, what: string, reopened: boolean, first: () => Promise<void> = async () => {}) => {
+    p.seen.length = 0;
+    if (reopened) p.o.visible = false, await p.draw();
+    p.steam.id = 1, p.o.watts = 15, p.o.visible = true;
+    await first();
+    await p.draw();
+    for (let i = 2; i < p.gets.length; i++) await p.answer(i, "now");
+    eq([[...new Set(p.seen)], p.shown().slice(0, 2)], [[15], [1, ["A", "now"]]], `${what}, ${reopened}`);
+  };
+  for (const reopened of [false, true]) {
+    for (const what of ["another epoch", "a pick"]) {
+      const { p } = await onGame();
+      p.steam.id = null, p.o.watts = 9;
+      void p.api().reload(1);
+      await p.answer(1, "second");
+      await p.pick("calidad"); // looked at there: nothing's held back
+      await back(p, what, reopened, async () => {
+        if (what === "a pick") await p.pick("bateria");
+        else p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 }));
+      });
+    }
+    const { p } = await onGame(); // on another game that the panel hasn't noticed, and back
+    p.steam.id = null, p.o.watts = 9;
+    void p.api().reload(1);
+    await p.answer(1, "second");
+    p.steam.id = 2, await p.draw();
+    await back(p, "another game between", reopened, async () => p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 })));
+  }
+});
+
+await test("read on its page, and held back at Home for something else that changed: it's read anew too", async () => {
+  const { p } = await onGame();
+  p.seen.length = 0;
+  p.steam.id = null;
+  p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 }));
+  await p.draw();
+  eq(p.orders, []);
+  p.steam.id = 1, p.o.watts = 9, await p.draw();
+  eq([p.orders, p.gets.length], [[], 2], "not with the watts of before it was closed");
+  await p.answer(1, "now");
+  eq([p.seen, p.orders.length], [[9], 2]);
+});
+
+await test("back from Home and its data can't be loaded: nothing's kept of what was read there, and the next load puts it right", async () => {
+  const { p } = await onGame();
+  p.seen.length = 0;
+  p.steam.id = null, p.o.watts = 9;
+  void p.api().reload(1);
+  await p.answer(1, "second");
+  p.steam.id = 1, p.o.watts = 15, await p.draw();
+  p.gets[2].go({ unsteady: true, error: "made up" }), await p.settled();
+  p.gets[3].go({ unsteady: true }), await p.settled(), p.gets[4].go({ unsteady: true }), await p.settled();
+  await p.pick("calidad");
+  eq([p.seen, p.gets.length, p.shown()[1]], [[], 5, ["A", "second"]], "what was on screen stays");
+  await p.reopen(), await p.answer(5, "now");
+  eq([p.seen, p.shown()[1]], [[15], ["A", "now"]]);
+});
+
 await test("loaded again on its page with nothing changed, then Home and back: it isn't looked at again", async () => {
   const { p, was } = await onGame();
   void p.api().reload(1);
@@ -464,6 +525,15 @@ await test("at Home, late: with the list there, another game, or another owner, 
     eq([p.shown()[0], p.orders, p.gets.slice(n).map((x) => x.id)], [2, [], [2]], "another game's page: nothing's told of the first one, nor asked");
     p.steam.id = null, await p.reopen(), p.steam.id = 1, await p.poll();
     eq([p.shown().slice(0, 2), p.orders], [[1, null], []], "and at its own again, not what was held back: its data are asked for");
+  }
+  { // another game, that's loaded and looked at as ever: once
+    const { p } = await onGame();
+    p.kept[2] = { goal: "bateria", isNew: true };
+    p.steam.id = null;
+    void p.api().reload(1);
+    await p.answer(1, "held");
+    p.steam.id = 2, await p.poll(), await p.answer(2, "its own");
+    eq([p.orders, p.gets.length, p.shown().slice(0, 2)], [["panel 2", "obs 2"], 3, [2, ["A", "its own"]]]);
   }
   { // another game, and that one's closed too
     const { p, was } = await onGame();
