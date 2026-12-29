@@ -360,7 +360,8 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
   80 Hz on the OLED; to be tested. It writes it only when it changes the FPS limit, and puts the screen back at its
   top when the limit is removed. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and
   which FPS run smoothly (owner decision 12). Screens with variable refresh rate (Ally X,
-  48–120 Hz) need nothing.
+  48–120 Hz) need nothing. The rate is only announced where SweetSpot sets it: not in games added by hand, that Steam has no FPS limit for.
+- **Another screen.** A target kept on a faster one counts, and shows, as the most this one can do. The one kept isn't changed: it's back on that screen.
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
   30). Below 30 there's no stop: the note shows without a button.
 

@@ -47,6 +47,7 @@ import { lang, locale, setDynamic, t, tx } from "./i18n";
 import { CAPS_CSS, CapsCard, Eval, heldParts, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome } from "./fpscap";
 import * as O from "./optimize";
+import { rateNote, topFps } from "./rate";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
 import { resetSteamTabs } from "./qamTabs";
 import * as M from "./measure";
@@ -127,6 +128,7 @@ interface Device {
   vendor: string;
   screen: [number, number];
   max_hz: number;
+  refresh_min?: number | null; // the least Steam can set it to, on a screen without variable refresh rate
   res_low: [number, number];
   res_native: [number, number];
   tdp_backend: "asus-armoury" | "steam" | "lenovo" | null;
@@ -1329,10 +1331,7 @@ function Content() {
             />
             {fpsShown != null && (() => {
               const v = fpsShown;
-              const hz = dev?.max_hz ?? 60;
-              const rmin = (dev as any)?.refresh_min as number | null | undefined;
-              // screens without variable refresh rate: a whole multiple of the FPS that Steam can set (as the backend)
-              const even = rmin ? [1, 2, 3, 4, 5, 6].map((k) => v * k).find((x) => x >= rmin && x <= hz) : undefined;
+              const rate = rateNote(v, dev, capOk, power.rec == null ? autoNow : null); // (power.rec: Optimize would write the target there too)
               const tn = (info.tune as any)?.[preset];
               const learnedAbove = fpsUser != null && !!tn?.inherited && !!(tn?.gfx || tn?.watts); // learning it starts from
               return (
@@ -1342,17 +1341,15 @@ function Content() {
                       label={t("v9.fps.target")}
                       value={v}
                       min={20}
-                      max={hz}
+                      max={topFps(dev, v)}
                       step={1}
                       showValue
                       valueSuffix=" FPS"
                       onChange={(x: number) => doFpsTarget(x)}
                     />
                   </div>
-                  {rmin && even && even < hz ? (
-                    <div className="aa-note">{t("v9.fps.deckHz", { n: even })}</div>
-                  ) : rmin && !even ? (
-                    <div className="aa-note">{t("v9.fps.deckStutter", { min: rmin })}</div>
+                  {rate ? (
+                    <div className="aa-note">{t(rate.key, rate.vars)}</div>
                   ) : learnedAbove && fpsDraft === undefined ? (
                     <div className="aa-note">{t("v9.fps.inherit")}</div>
                   ) : null}

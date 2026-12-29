@@ -5017,12 +5017,15 @@ def _even_refresh(fps, dev: dict) -> int | None:
     return next((int(fps) * k for k in range(1, 7) if lo <= int(fps) * k <= hi), None)
 
 
+def _fps_here(appid: int) -> int | None:
+    """The player's FPS target as it is on this screen: one kept on a faster one can't go over this one's rate. The one kept isn't changed. None: Automatic FPS."""
+    t = _fps_user(appid)
+    return max(FPS_MIN, min(int(t), device.detect()["max_hz"])) if t else None
+
+
 def _game_fps(appid: int, goal: str) -> int:
     """The game's FPS target: the player's number (one per game) or, with Automatic FPS, _auto_fps."""
-    t = _fps_user(appid)
-    if t:
-        return max(FPS_MIN, min(int(t), device.detect()["max_hz"]))
-    return _auto_fps(appid, goal)[0]
+    return _fps_here(appid) or _auto_fps(appid, goal)[0]
 
 
 def _auto_fps(appid: int, goal: str) -> tuple:
@@ -7551,7 +7554,7 @@ class Plugin:
             "tune": {g: outward.tune(_tune_get(appid, g)) for g in optimal.GOALS},  # at the game's FPS stop
             "can_capture": bool(profile and profile.get("capture")),
             "fps_cap": {"available": int(appid) < STEAM_SHORTCUT_MIN, "value": _fps_now(appid)},
-            "fps_target": _fps_user(appid),  # None: Automatic FPS
+            "fps_target": _fps_here(appid),  # the one everything else goes by. None: Automatic FPS
             "auto_fps": {g: dict(zip(("fps", "from"), _auto_fps(appid, g))) for g in optimal.GOALS},  # what it is, or would be
             "live": self._live_info_safe(appid),  # the in-game FPS warning of the session still open
             "research": {
