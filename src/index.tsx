@@ -1076,7 +1076,10 @@ function Content() {
   // Everything left to change was just learned from the player's sessions: an improvement, not a fault
   const improve =
     !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
-  const note = info.tune?.[preset]?.note;
+  // The target's kept, but the game's data (its graphics, what was learned) are still of the one before, though the backend's answer may not be: nothing's
+  // applied nor offered by them till they're loaded, now or as the menu is opened again
+  const unloaded = !!(info as any).unloaded;
+  const note = unloaded ? undefined : info.tune?.[preset]?.note;
   // it missed its target and why isn't known ("cpu_limited": the same note as kept by earlier versions)
   const pendingCause = note?.kind === "cause_pending" || note?.kind === "cpu_limited";
   const tuneDir = info.tune?.[preset]?.dir;
@@ -1084,9 +1087,6 @@ function Content() {
   const live = info.live?.kind === "fps" ? info.live : null;
   const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
-  // The target's kept, but the game's data are still of the one before. The answer for this one brings its watts and its FPS limit; the graphics (their table and
-  // the fingerprint they're accepted by) only come with the data: with those to be applied, or no answer, nothing is till they're loaded
-  const unloaded = !!(info as any).unloaded && (!ofThis(ev, info.whose, preset, recFps) || ev!.state.actions.some((a) => !!a.parts?.includes("graphics")));
   const evStale = !!ev && (fpsDraft !== undefined || unloaded || !ofThis(ev, info.whose, preset, recFps));
   const onView = [appid, info.whose, preset, recFps, fpsDraft].join("|");
   if (evStale) unanswered.current = onView;
