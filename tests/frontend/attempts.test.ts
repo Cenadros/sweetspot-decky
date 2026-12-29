@@ -865,6 +865,25 @@ await test("the priority changes while Optimize is on its way: what's left of it
   }
 });
 
+await test("Optimize pressed on the drawing of a game that isn't on screen any more: nothing's asked; begun before leaving it, it goes on for its own", async () => {
+  for (const evaluated of [true, false]) {
+    const p = panel();
+    await p.start();
+    p.s.ev = evaluated ? offering(p.s.ev, "power", "fps_limit") : null;
+    const left = p.button();
+    p.s.appid = 222;
+    await left.press();
+    eq([left.orders, p.s.busy, p.toasts], [[], false, []], `evaluated: ${evaluated}`);
+    p.s.appid = 1; // and back at it, it can be pressed
+    const b = p.button();
+    await b.press();
+    eq(b.orders, ["set_game_goal equilibrado"]);
+    p.s.appid = 222; // (already on its way: `still` lets it end)
+    await b.goalKept();
+    eq(b.orders.filter((x) => /watts|limit/.test(x)), evaluated ? ["watts 15", "limit 60"] : ["watts 15"], "what had begun is that game's");
+  }
+});
+
 await test("the panel is wired to it", () => { // (what this file's own panel stands for)
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
     "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "const quiet = !!info.gfx_pending && !info.running;", "s: quiet ? null : panelState,", "async () => (panelToSend.s ? setPanelState(id, { ...panelToSend.s, whose }) : null),", "(!quiet || evStale) && !tries.saving() &&", "    const hold = tries.hold();\n",
