@@ -419,13 +419,20 @@ function Content() {
   useEffect(() => tries.stop, []);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   // Each look keeps something: the panel's state, what it sees, and that an improvement is in place. With no game in Steam, what comes of the one still drawn
-  // is shown, but only the player's own picks are looked at there, once each. What's held back is for when its page is open again
+  // is shown, but only the player's own picks are looked at there, once each. What's held back is never sent: once its page is open
+  // again (or the game is, that may have changed its limit) it's all read anew, and that's what is looked at
   const atHome = steamAppId() === null;
   const lookedAt = useRef<typeof panelToSend>(null), heldBack = useRef<typeof panelToSend>(null);
   useEffect(() => {
     if (!panelToSend || panelToSend === lookedAt.current) return;
     if (atHome && (!tries.picked(panelToSend.attempt) || lookedAt.current?.attempt === panelToSend.attempt)) return void (heldBack.current = panelToSend);
-    if (panelToSend === heldBack.current && (appid !== panelToSend.appid || currentAppId() !== appid)) return; // you're elsewhere by now
+    if (panelToSend === heldBack.current) {
+      if (appid !== panelToSend.appid || currentAppId() !== appid) return; // you're elsewhere by now
+      heldBack.current = null;
+      setPdcLoaded(null);
+      setPanelToSend(null);
+      return void reload(appid);
+    }
     lookedAt.current = panelToSend;
     const k = JSON.stringify(panelToSend);
     if (k === panelSent.current) return;
@@ -501,7 +508,7 @@ function Content() {
   // answers, with nothing. If Power Control never answers the newest, there's nothing new till the next load)
   const pdcSeq = useRef(0);
   const reloadPdc = async (id: number) => {
-    const seq = ++pdcSeq.current;
+    const seq = ++pdcSeq.current, fromHome = steamAppId() === null;
     setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
     const whose = shownWhose.current;
     // everything of the game's says whose view it's for: of another one by now, none of it is shown, and get_game's is asked for again
@@ -517,6 +524,7 @@ function Content() {
     ]);
     if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
+    if (fromHome && steamAppId() !== null) return void reload(id); // the game was opened meanwhile: its limit may be another one by now
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);
