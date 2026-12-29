@@ -1084,9 +1084,10 @@ function Content() {
   const live = info.live?.kind === "fps" ? info.live : null;
   const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
-  const evStale = !!ev && (fpsDraft !== undefined || !ofThis(ev, info.whose, preset, recFps));
-  // The target's kept, but what there is to apply is still of the one before: nothing's applied till the answer or the data of this one come
-  const unloaded = !!(info as any).unloaded && !ofThis(ev, info.whose, preset, recFps);
+  // The target's kept, but the game's data are still of the one before. The answer for this one brings its watts and its FPS limit; the graphics (their table and
+  // the fingerprint they're accepted by) only come with the data: with those to be applied, or no answer, nothing is till they're loaded
+  const unloaded = !!(info as any).unloaded && (!ofThis(ev, info.whose, preset, recFps) || ev!.state.actions.some((a) => !!a.parts?.includes("graphics")));
+  const evStale = !!ev && (fpsDraft !== undefined || unloaded || !ofThis(ev, info.whose, preset, recFps));
   const onView = [appid, info.whose, preset, recFps, fpsDraft].join("|");
   if (evStale) unanswered.current = onView;
   const late = evStale && tries.late(onView);
@@ -1144,10 +1145,10 @@ function Content() {
         .join(" · ");
 
   // ===== The first screen's summary (src/firstscreen.ts, plan block 08): the goal, the state, what's next and why
-  const evNow = fpsDraft === undefined ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
+  const evNow = fpsDraft === undefined && !unloaded ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
   const lower = !live && optimizedNow && (pendingCause || note?.kind === "cant_reach") ? note?.fps ?? null : null;
   const first = firstScreen({
-    ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live: liveHere, only: oneTodo, lower, dec, late, working,
+    ev: unloaded ? null : ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live: liveHere, only: oneTodo, lower, dec, late, working,
     button: evNow && optimizeLabel(evNow), copies: info.backups.length > 0, running: !!info.running,
   });
   const saidOf = (x: Said) => t(x.key as any, x.vars);

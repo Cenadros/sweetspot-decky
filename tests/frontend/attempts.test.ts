@@ -61,8 +61,9 @@ function panel() {
   const once = O.once(), did: string[] = [];
   const send = looks(), loads = perGame();
   const onView = () => [s.appid, s.whose, PRESETS[s.idx], s.target, s.draft].join("|");
-  const stale = () => !!s.ev && (s.draft !== undefined || !ofThis(s.ev, s.whose, PRESETS[s.idx], s.target)); // (evStale: with no answer at all there's no summary)
-  const screen = () => firstScreen({ ev: s.ev, whose: s.whose, goal: PRESETS[s.idx], fps: s.target, saving: s.draft !== undefined, live: null, button: null, only: "", lower: null, copies: false, running: false, working: s.busy || once.busy(s.appid),
+  const unloaded = () => s.unloaded && (!ofThis(s.ev, s.whose, PRESETS[s.idx], s.target) || s.ev.state.actions.some((a: any) => a.parts?.includes("graphics")));
+  const stale = () => !!s.ev && (s.draft !== undefined || unloaded() || !ofThis(s.ev, s.whose, PRESETS[s.idx], s.target)); // (evStale: with no answer at all there's no summary)
+  const screen = () => firstScreen({ ev: unloaded() ? null : s.ev, whose: s.whose, goal: PRESETS[s.idx], fps: s.target, saving: s.draft !== undefined, live: null, button: null, only: "", lower: null, copies: false, running: false, working: s.busy || once.busy(s.appid),
     late: stale() && tries.late(onView()), dec: String }).why.at(-1)!.key;
   function draw() { // what Content does after each change: src/index.tsx, "unanswered" and "panelToSend"
     drawing = true;
@@ -123,7 +124,7 @@ function panel() {
   };
   return {
     /** Optimize can be pressed */
-    ready: () => !s.busy && !once.busy(s.appid) && s.draft === undefined && !(s.unloaded && !ofThis(s.ev, s.whose, PRESETS[s.idx], s.target)),
+    ready: () => !s.busy && !once.busy(s.appid) && s.draft === undefined && !unloaded(),
     shown: () => (s.draft !== undefined ? s.draft : s.target),
     lower, applied, did, time: () => now,
     /** The second game as Content comes to it: nothing of it is there till its data are loaded. waiting: it's closed and has graphics to be applied, so it isn't asked about */
@@ -316,15 +317,32 @@ await test("a kept target whose data take over 15 s: it stands, nothing old's ap
   eq([p.shown(), p.ready(), p.told.slice(at), p.toasts, p.saves.length], [40, true, [WAITING, LATE, HOLDS], [], 1], "and it's saved once");
 });
 
-await test("a kept target whose data never come: its own answer is enough for Optimize, and one for the target before isn't", async () => {
+await test("a kept target whose data never come: its own answer is enough for the limits, and one for the target before isn't", async () => {
   const p = await kept(), n = p.asked.length - 1;
   await p.say(n, p.answer(1, "equilibrado", 60));
   eq([p.shown(), p.ready(), p.told.at(-1)], [40, false, WAITING]);
   const q = await kept();
   await q.say(q.asked.length - 1, q.answer(1, "equilibrado", 40));
-  eq([q.shown(), q.ready(), q.screen()], [40, true, HOLDS]);
+  eq([q.shown(), q.ready(), q.screen()], [40, true, HOLDS], "nothing there comes from the game's data");
   await q.pass(LATE_MS * 4);
   eq([q.shown(), q.ready(), q.screen(), q.saves.length, q.toasts, q.timers.size], [40, true, HOLDS, 1, [], 0]);
+});
+
+await test("a kept target with graphics to be applied: those on screen are of the one before, so it waits for its data", async () => {
+  const p = await kept(), at = p.told.length - 1;
+  const e = p.answer(1, "equilibrado", 40), g = { ...e, state: { ...e.state, code: "not_optimized", actions: [{ id: "optimize", parts: ["graphics", "power"] }] }, perf: { ...e.perf, verdict: null, evidence: "no_session_yet", seen: null } };
+  await p.say(p.asked.length - 1, g);
+  eq([p.shown(), p.ready(), p.told.slice(at)], [40, false, [WAITING]], "nor is its button said to be next");
+  await p.pass(LATE_MS);
+  eq([p.ready(), p.screen()], [false, LATE], "and it isn't waited for in silence");
+  void p.reload(1); // (the menu, opened again)
+  await settle();
+  p.gets.at(-1)!.ok({ goal: "equilibrado", target: 40, eval: g });
+  await settle();
+  eq([p.shown(), p.ready(), p.screen() === LATE, p.saves.length], [40, true, false, 1]);
+  const q = await kept();
+  await q.say(q.asked.length - 1, { ...g, state: { ...g.state, actions: [{ id: "optimize", parts: ["power", "fps_limit"] }] } });
+  eq([q.shown(), q.ready()], [40, true], "the watts and the FPS limit do come with the answer");
 });
 
 await test("a kept target that nothing answers for: opening the menu again does put it right", async () => {
@@ -532,7 +550,8 @@ await test("the panel is wired to it", () => { // (what this file's own panel st
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
     "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n",
     "if (fpsDraft !== undefined || unloaded) return;", "const working = busy || (!!appid && oneAtATime.busy(appid));", "disabled={working || fpsDraft !== undefined || unloaded || (!ev",
-    "const unloaded = !!(info as any).unloaded && !ofThis(ev, info.whose, preset, recFps);", "    tries.game();\n"])
+    "const unloaded = !!(info as any).unloaded && (!ofThis(ev, info.whose, preset, recFps) || ev!.state.actions.some((a) => !!a.parts?.includes(\"graphics\")));",
+    "const evStale = !!ev && (fpsDraft !== undefined || unloaded ||", "const evNow = fpsDraft === undefined && !unloaded ?", "ev: unloaded ? null : ev, whose", "    tries.game();\n"])
     if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
 });
 
