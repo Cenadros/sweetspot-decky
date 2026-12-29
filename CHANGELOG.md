@@ -60,6 +60,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   until its performance is checked it says "Applied · not checked", and a new game says "Not optimized yet".
   A change that waits for the game to open or close, or for Steam to confirm it, says "Application pending" and
   when it will happen, instead of counting as applied.
+- When you change the priority, or a game's settings are read again, a late answer no longer brings back the list of
+  settings left as they are, or how learning the game was going, from before.
 - Optimize offers only what can be applied now, is named after it ("Apply power and FPS"), and afterwards says what
   was applied and what wasn't. A part that couldn't be applied stays shown until it is.
 - The panel, the game list, the label on the game's page and the notice when a game opens always show the same state.
@@ -233,6 +235,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   pendiente: hasta comprobar su rendimiento dice «Aplicado · sin comprobar», y un juego nuevo dice «Sin optimizar».
   Un cambio que espera a que abras o cierres el juego, o a que Steam lo confirme, dice «Aplicación pendiente» y
   cuándo se hará, en vez de contar como aplicado.
+- Al cambiar de prioridad, o al volver a leer los ajustes de un juego, una respuesta tardía ya no trae de vuelta la lista
+  de ajustes que se dejan como están, ni el estado de «aprender el juego», de antes.
 - Optimizar ofrece solo lo que se puede aplicar ahora, se llama como lo que hace («Aplicar potencia y FPS») y después
   dice qué se aplicó y qué no. Lo que no se pudo aplicar sigue a la vista hasta que se aplique.
 - El panel, la lista de juegos, la etiqueta de la página del juego y el aviso al abrirlo dicen siempre el mismo estado.
