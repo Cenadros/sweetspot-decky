@@ -1728,23 +1728,32 @@ const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
 function Editor({ appid, whose, onStray, cameBack, preset, onChange }: {
   appid: number; whose?: string; onStray: (appid: number, whose: string | undefined) => void; cameBack: number; preset: PresetKey; onChange: () => void;
 }) {
-  const [rows, setRows] = useState<EditorRow[] | null>(null);
-  // (another game's by now: the data are loaded again, and these rows with them if it's this one after all)
-  const load = () => readsOf(look, whose)<EditorRow[]>("get_editor")(appid, preset).then(setRows).catch((e) => {
-    if (!(e instanceof Another)) throw e;
-    onStray(appid, whose);
-  });
+  // What's on screen: another one each time the game or the priority changes, also on coming back to it. Rows are shown, and changed, only on their own
+  const view = useRef({ appid, preset });
+  if (view.current.appid !== appid || view.current.preset !== preset) view.current = { appid, preset };
+  const here = view.current;
+  const [got, setGot] = useState<{ of: typeof here; rows: EditorRow[] } | null>(null);
+  const rows = got?.of === here ? got.rows : null;
+  const reads = useRef(0); // only the newest read counts, whichever answers last
+  const load = () => {
+    const of = view.current, n = ++reads.current;
+    return readsOf(look, whose)<EditorRow[]>("get_editor")(of.appid, of.preset).then((r) => { if (n === reads.current) setGot({ of, rows: r }); }).catch((e) => {
+      if (!(e instanceof Another)) throw e;
+      if (n === reads.current) onStray(of.appid, whose); // (another game's by now: the data are loaded again, and these rows with them if it's this one after all)
+    });
+  };
   const edit = async (name: string, ...args: unknown[]) => {
+    if (view.current !== here) return; // a menu left open from before: what it was opened on isn't on screen
     const o = ordersOn(order, whose);
     await o(name)(appid, preset, ...args).catch((e) => { if (!(e instanceof Refused)) throw e; });
     if (o.refused() !== null) sayRefused(o); // these rows are another game's: onChange loads it
-    else await load();
+    else if (view.current.appid === appid && view.current.preset === preset) await load(); // (not of the priority there is now, if it's another)
     onChange();
   };
   useEffect(() => {
-    setRows(null);
+    setGot(null);
     load();
-  }, [appid, preset, cameBack]);
+  }, [here, cameBack]);
   if (!rows) return <Spinner style={{ width: "24px", margin: "8px auto" }} />;
   if (!rows.length) return <div className="aa-note">{t("editor.empty")}</div>;
   const anyChanged = rows.some((r) => r.changed);

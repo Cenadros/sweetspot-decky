@@ -68,6 +68,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - If a game's data are read twice in a row, or you go to another game and back, a late answer from the first read no
   longer puts older power, battery or session data back in the panel.
 - The Quality priority is called Quality everywhere (it was "Image" in places).
+- When you change the priority with the settings editor open, the other priority's settings can no longer stay in it,
+  nor can a change made on them be saved.
 - Sessions are kept even when the console doesn't report the processor's power use: their FPS still counts in
   Measure, and no watts or hours are shown for them instead of "0 W".
 - The hours of battery are told as what they are: an estimate for a full charge, from the whole console's average draw with the game open
@@ -243,6 +245,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Si los datos de un juego se leen dos veces seguidas, o pasas a otro juego y vuelves, una respuesta tardía de la
   primera lectura ya no devuelve al panel datos anteriores de potencia, batería o sesiones.
 - La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).
+- Al cambiar de prioridad con el editor de ajustes abierto, ya no pueden quedar en él los de la otra prioridad, ni
+  guardarse un cambio hecho sobre ellos.
 - Las partidas se guardan aunque la consola no informe del consumo del procesador: sus FPS siguen contando en Medir,
   y en vez de «0 W» no se muestran vatios ni horas.
 - Las horas de batería se cuentan como lo que son: una estimación con la carga completa, a partir del consumo medio de toda la consola con el
