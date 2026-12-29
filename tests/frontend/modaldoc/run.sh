@@ -5,6 +5,7 @@
 # driven with pad steps, real touch events and direct handler calls in headless Chrome.
 # Usage: sh tests/frontend/modaldoc/run.sh [outdir]   CHROME="google-chrome" by default (a launcher such as
 # "flatpak run --filesystem=/tmp com.google.Chrome" works too).
+# DRIVE=diagnosis.mjs runs, in the same way, the diagnosis' preview (its button and its dialog) instead of the U3 dialogs.
 #
 # The browser is this run's own, started, tracked and stopped by browser.mjs: its own session and process group, a new
 # temporary profile, a port Chrome picks (DevToolsActivePort). Every process of the run (the launcher's descendants,
@@ -16,12 +17,13 @@ REPO=$(cd "$HERE/../../.." && pwd)
 WORK=$(mktemp -d)
 OUT=${1:-$WORK/res}
 CHROME=${CHROME:-google-chrome}
+DRIVE=${DRIVE:-drive.mjs} # or diagnosis.mjs, the diagnosis' preview
 
-cp -r "$HERE/stubs" "$HERE/entry.js" "$HERE/drive.mjs" "$HERE/page.html" "$HERE/tsconfig.json" "$WORK/"
+cp -r "$HERE/stubs" "$HERE/entry.js" "$HERE/drive.mjs" "$HERE/diagnosis.mjs" "$REPO/tests/frontend/fixtures/diagnosis.json" "$HERE/page.html" "$HERE/tsconfig.json" "$WORK/"
 cp -r "$REPO/src" "$WORK/src" && echo 'export { CSS };' >> "$WORK/src/index.tsx"
 cd "$WORK"
 "$REPO/node_modules/.bin/tsc" -p tsconfig.json >/dev/null 2>&1 || true # the stubs are untyped; out/ is what matters
 test -f out/researchui.js
 node "$HERE/bundle.mjs" entry.js bench.js # rollup resolves from the repo; the stubs from here
 # drive.mjs's port comes from the supervisor (@PORT); its exit status is the run's, or 1 if cleanup is not verified
-exec node "$HERE/browser.mjs" --profile "$WORK/prof" --launch "$CHROME" -- node drive.mjs @PORT "$OUT"
+exec node "$HERE/browser.mjs" --profile "$WORK/prof" --launch "$CHROME" -- node "$DRIVE" @PORT "$OUT"

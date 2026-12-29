@@ -11,7 +11,8 @@ export const Focusable = (p) => { const gf = p.onGamepadFocus ? String((window._
 export const Spinner = () => h("div", { className: "spin" }, "⟳");
 export const PanelSection = (p) => h("div", {}, p.children);
 export const PanelSectionRow = (p) => h("div", {}, p.children);
-export const ModalRoot = (p) => h("div", {}, p.children);
+// B on a dialog is Steam's: it calls onCancel
+export const ModalRoot = (p) => { window.__cancel = p.onCancel; return h("div", {}, p.children); };
 export const SliderField = none;
 export const ToggleField = (p) => p.label == null ? null : h("div", { className: "bm-toggle", "data-nav": "1", tabindex: "-1" }, h("div", {}, h("div", { className: "bm-tl" }, p.label), p.description ? h("div", { className: "bm-td" }, p.description) : null), h("span", { className: "bm-sw" + (p.checked ? " on" : "") }));
 export const ModalRootX = null;

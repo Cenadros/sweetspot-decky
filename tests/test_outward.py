@@ -154,7 +154,7 @@ def it_knows_what_origin_does():
 
 A, WATTS = object(), 15
 # what the frontend may call, and with what. None: not here, for what it'd do; none of those answers with what's learned (nobody_else_hands_it_out)
-CALLS = {**dict.fromkeys("get_device get_install_info get_research_settings close_research_notice delete_research_results list_games get_tdp_pending list_custom_tools list_profiles steam_perf_ready update_info update_settings".split(), ()),
+CALLS = {**dict.fromkeys("get_device get_install_info get_research_settings close_research_notice delete_research_results list_games diagnosis_preview get_tdp_pending list_custom_tools list_profiles steam_perf_ready update_info update_settings".split(), ()),
          **dict.fromkeys("presets_status presets_cancel get_game trial_get trial_prepare trial_cancel trial_retry trial_keep cancel_research research_preview discard_research game_status keep_for_situation restore_last learn_start learn_finish "
                          "learn_cancel tdp_pending_entry tdp_pending_shown pop_launch_original has_launch_original get_crashes native_tdp_state dismiss_live get_lab get_battery".split(), (A,)),
          "set_lang": ("es",), "get_optimal": (A, GOAL), "game_state": (A, {}), "energy_evidence": (A, GOAL, 60), "controlled_trial": (A, "s", True), "steam_trial_check": (A, "{}"), "steam_trial_written": (A, "{}"), "record_apply": (A, {"power": {"ok": True}}),
@@ -382,9 +382,9 @@ def nobody_else_hands_it_out():
                   "_read_game"})  # (what get_game tells)
     src = (ROOT / "main.py").read_text()
     eq([len(re.findall(r'"tune": \{g: outward\.tune\(_tune_get\(', src)), len(re.findall(r"outward\.", src))], [1, 1], "at the one way out, and nowhere on the way in")
-    # the diagnosis is made of counts, and nobody calls it yet
+    # the diagnosis is made of counts, and looks at none of it
     d = (ROOT / "py_modules/advisor/diagnostics.py").read_text()
-    assert not re.search(r"""["'](tune|origin|support|fresh|unspent)["']""", d) and "diagnostics" not in src
+    assert not re.search(r"""["'](tune|origin|support|fresh|unspent)["']""", d)
 
 
 def main():

@@ -331,13 +331,16 @@ def random_facts_with_marks_never_let_one_out():
 
 
 @test
-def nobody_calls_it_and_it_writes_nothing():
+def only_the_preview_calls_it_and_it_writes_nothing():
     src = (ROOT / "py_modules" / "advisor" / "diagnostics.py").read_text()
     names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     eq(names, {"json", "re", "capabilities", "device", "evidence", "identity", "performance"})
     called = {n.func.id if isinstance(n.func, ast.Name) else n.func.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))}
     eq(called & {"open", "detect", "read_text", "write_text", "write", "print", "read_dmi"}, set())
-    assert not any("diagnostics" in p.read_text() for p in [ROOT / "main.py", *(ROOT / "py_modules" / "advisor").glob("*.py")] if p.name != "diagnostics.py")
+    assert not any("diagnostics" in p.read_text() for p in (ROOT / "py_modules" / "advisor").glob("*.py") if p.name != "diagnostics.py")
+    who = {f.name for f in ast.walk(ast.parse((ROOT / "main.py").read_text())) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+           for n in ast.walk(f) if isinstance(n, ast.Name) and n.id == "diagnostics"}
+    eq(who, {"diagnosis_preview", "look", "_diagnosis_facts"})
 
 
 def main():

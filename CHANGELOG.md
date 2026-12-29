@@ -181,6 +181,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   applied later, over whatever you had changed since. If another one is queued meanwhile, or SweetSpot can't tell
   for sure what was waiting, it changes nothing and asks you to try again. If the graphics are already as
   recommended, the one waiting is dropped, whatever its priority, with nothing written and no extra copy.
+- "See the diagnosis", at the end of "Your games": a summary of what SweetSpot can do with your games and what it has
+  measured, made of counts and middle values, with no game names, paths nor accounts. It's only shown on your screen: it isn't kept nor sent.
 
 ### Novedades
 
@@ -360,6 +362,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   aplicarse más tarde, encima de lo que hubieras cambiado después. Si entretanto se pone otro en espera, o SweetSpot no
   puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo. Si los gráficos ya
   están como se recomienda, el que esperaba se retira, sea cual sea su prioridad, sin escribir nada ni hacer otra copia.
+- «Ver diagnóstico», al final de «Tus juegos»: un resumen de lo que SweetSpot puede hacer con tus juegos y de lo que ha
+  medido, hecho de recuentos y valores centrales, sin nombres de juegos, rutas ni cuentas. Solo se muestra en tu pantalla: no se guarda ni se envía.
 
 ## [0.1.6] - 2026-12-20
 

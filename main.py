@@ -100,7 +100,7 @@ _migrate_old_name()
 _drop_root()
 
 sys.path.insert(0, str(Path(decky.DECKY_PLUGIN_DIR) / "py_modules"))
-from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, noted, optimal, outward, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
+from advisor import aiprovider, autoprofile, candidates, capabilities, custody, datastore, device, diagnostics, discovery, engines, evidence, filesafe, firstguess, identity, installs, keeper, learn, ludusavi, noted, optimal, outward, performance, prints, proofs, recommendation, rendering, research, sensors, trial, updater  # noqa: E402
 from advisor import i18n  # noqa: E402
 from advisor.i18n import tr  # noqa: E402
 
@@ -689,6 +689,9 @@ _INSTALLS_LOCK = threading.RLock()
 SHORTCUTS_WAIT = 5  # seconds given to a shortcuts file that isn't whole when a game opens or closes
 
 
+_ONLY_LOOKING = contextvars.ContextVar("only_looking", default=False)  # nothing that looking at a game would note is written (_diagnosis_facts)
+
+
 def _install_note(appid: int, **kw) -> dict:
     """What is remembered about an install: the program a shortcut opens, and that a game was played without Proton
     making a prefix. Writes only a change."""
@@ -703,6 +706,8 @@ def _install_note(appid: int, **kw) -> dict:
         mine = mine if isinstance(mine, dict) else {}
         if any(mine.get(k) != v for k, v in kw.items()):
             data[str(appid)] = mine = {**mine, **kw}
+            if _ONLY_LOOKING.get():
+                return mine
             INSTALLS.parent.mkdir(parents=True, exist_ok=True)
             _write_atomic(INSTALLS, json.dumps(data))
         return mine
@@ -715,6 +720,8 @@ _BAD: dict = {}  # {file: (which one it was, when it was first seen so)}
 def _damaged(path: Path, why) -> bool:
     """One that isn't as it's written may be read as it's being written: only if it's still the very same a while later is it a damaged one, and it's set aside whole.
     Raises OSError if that can't be."""
+    if _ONLY_LOOKING.get():
+        return False
     st = path.stat()
     which = (st.st_ino, st.st_size, st.st_mtime_ns)
     if _BAD.get(str(path), (None,))[0] != which:
@@ -1757,6 +1764,8 @@ def _seen_in_use(spec: dict) -> bool:
 def _set_aside_discovery(appid: int, why: str):
     """A discovery that's no longer believed: moved aside (kept for diagnosis), never deleted. The copies, the record
     of what was applied and the player's captures stay: Restore still goes back."""
+    if _ONLY_LOOKING.get():
+        return
     stamp = time.strftime("%Y%m%d-%H%M%S")
     aside = DISCOVERED_DIR / "superseded"
     aside.mkdir(parents=True, exist_ok=True)
@@ -2009,7 +2018,7 @@ def _baseline(appid: int, spec: dict) -> dict:
                 values[k] = None
         if _links_on(path) != links:
             continue  # it led somewhere else for all of the read, and doesn't any more
-        if not known or not sure:
+        if not known or not sure or _ONLY_LOOKING.get():
             return values
         with _if_free(_INSTALLS_LOCK) as free:
             if not free:
@@ -4991,7 +5000,7 @@ def _fps_user(appid: int) -> int | None:
     last = _get_last(appid) or {}
     if last.get("targets"):  # once: the target of the game's goal becomes the game's
         _targets_moved(last)  # (who only looks at it is told all the same)
-        if time.monotonic() >= _TARGETS_AGAIN.get(int(appid), 0):  # (asked for several times at each look: not waited for each of them)
+        if not _ONLY_LOOKING.get() and time.monotonic() >= _TARGETS_AGAIN.get(int(appid), 0):  # (asked for several times at each look: not waited for each of them)
             _TARGETS_AGAIN[int(appid)] = time.monotonic() + 60
             if _if_it_can(appid, _change_last, lambda x: (_targets_moved(x), True)[1]):
                 _TARGETS_AGAIN.pop(int(appid), None)
@@ -6970,6 +6979,30 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             "obs_epoch": int(last.get("obs_epoch") or 0)}
 
 
+def _game_ids(sessions_all: dict) -> set:
+    """The games applied or played. (Of some there may be nothing left to say: neither a record nor a profile.)"""
+    return {int(n) for f in APPLIED_DIR.glob("*.last.json") if (n := f.name.split(".")[0]).isdigit()} | {int(a) for a in sessions_all if str(a).isdigit()}
+
+
+def _diagnosis_facts(backend: str | None, running: set) -> dict:
+    """What diagnostics.build asks for, as it's on the console now. It writes nothing, not even what looking at a game notes on the way: whose a shortcut's data are isn't settled either."""
+    _ONLY_LOOKING.set(True)  # (this call's own: asyncio.to_thread gives it a copy of the context)
+    every = _sessions_all()
+    ids = sorted(_game_ids(every))
+    games: list = [None] * max(0, len(ids) - diagnostics.MAX_ROWS)  # (too many: it only counts these)
+    for a in ids[-diagnostics.MAX_ROWS:]:
+        try:
+            if not _get_last(a) and not _load_profile(a):
+                continue
+            ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
+            games.append({"state": ev["state"], "caps": ev["caps"]})
+        except Exception:  # noqa: BLE001
+            games.append(None)  # (counted as damaged)
+    rows = [r for rs in every.values() for r in (rs if isinstance(rs, list) else [None])]
+    rows.sort(key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "")  # the last ones of all the games
+    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": games, "sessions": rows}
+
+
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:
     """performance.goal() over the sessions played as the game is set up right now: its version, console, screen,
     resolution, charger, FPS and power limits and graphics. Any other way of playing it is history, not proof. rows: its sessions at this goal and target;
@@ -8055,17 +8088,8 @@ class Plugin:
         self._settle_installs()
 
         def run():
-            every = _sessions_all()
-            ids = set()
-            for f in APPLIED_DIR.glob("*.last.json"):
-                if f.name.split(".")[0].isdigit():
-                    ids.add(int(f.name.split(".")[0]))
-            try:
-                ids |= {int(a) for a in json.loads(SESSIONS.read_text()) if str(a).isdigit()}
-            except (OSError, ValueError):
-                pass
-            out = []
-            for a in ids:
+            every, out = _sessions_all(), []
+            for a in _game_ids(every):
                 last = _get_last(a) or {}
                 if not last and not _load_profile(a):
                     continue
@@ -8081,6 +8105,22 @@ class Plugin:
                             "goal": last.get("goal_key") or last.get("preset"), "eval": ev})
             return out
         return await asyncio.to_thread(run)
+
+    async def diagnosis_preview(self) -> dict:
+        """The diagnosis (advisor/diagnostics.py), for the player to see it, when they ask for it: {"ok": True, "text": the document itself}. It only reads. It isn't kept, written nor sent, and none of it goes to the log (what looking at a game says there, as for the list of games, does).
+        Asked again before it's done, it's the same one."""
+        if (job := self.__dict__.get("_diagnosing")) is None or job.done():
+            async def look():
+                backend = await asyncio.to_thread(self._power_backend)
+                return await asyncio.to_thread(lambda: diagnostics.text(diagnostics.build(_diagnosis_facts(backend, set(getattr(self, "_sessions", {}))))))
+            job = self._diagnosing = asyncio.ensure_future(look())
+            job.add_done_callback(lambda j: self.__dict__.pop("_diagnosing") if self.__dict__.get("_diagnosing") is j else None)
+        try:
+            text = await asyncio.shield(job)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.error(f"Diagnosis: {type(e).__name__}")  # (no more: the message may have a path)
+            text = None
+        return {"ok": True, "text": text} if text else {"ok": False}
 
     async def set_panel_state(self, appid: int, state: dict) -> bool:
         """The state the panel computed (optimized or not, for which goal): the library label, the game list and
