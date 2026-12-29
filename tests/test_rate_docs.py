@@ -42,8 +42,8 @@ SURE = re.compile(r"refresh rate follows|rate follows the FPS|stays smooth|sets?
 
 @test
 def the_readmes_say_whats_asked():
-    said = {"README.md": ("- **Power and FPS limits**", ("only asks Steam for along with that FPS limit", "when the screen has one", "can be smooth", "isn't guaranteed")),
-            "README.es.md": ("- **Límites de potencia y de FPS**", ("solo se la pide SweetSpot a Steam junto con ese límite de FPS", "cuando la pantalla lo tiene", "pueda ser fluido", "No está garantizado"))}
+    said = {"README.md": ("- **Power and FPS limits**", ("asked of Steam only along with that FPS limit", "when the screen has one", "can be smooth", "isn't guaranteed")),
+            "README.es.md": ("- **Límites de potencia y de FPS**", ("se le pide a Steam solo junto con ese límite de FPS", "cuando la pantalla lo tiene", "pueda ser fluido", "No está garantizado"))}
     figures = []
     for name, (start, has) in said.items():
         text = item(name, start)
