@@ -12,28 +12,31 @@ const tk = (k: string, v?: Record<string, string | number>) => t(k as any, v);
 const say = (x: Said) => (typeof x === "string" ? x : tk(x.k, x.v));
 const S_ROW = { display: "flex", justifyContent: "space-between", gap: "12px", fontSize: "13px" } as const;
 const S_RAW = { fontFamily: "monospace", fontSize: "11px", lineHeight: 1.4, wordBreak: "break-all" } as const;
+// The part the pad's on has a lighter background: its small grey text goes lighter too, to be read as well there (4.5:1 or more)
+const DG_CSS = ".aa-dg.gpfocus .aa-rs-sk,.aa-dg.gpfocus .aa-rs-small{color:#a4abb4}";
 
 export function DiagnosisModal({ v, closeModal }: { v: View; closeModal?: () => void }) {
   const e = useEnd();
   return (
     <ModalRoot closeModal={closeModal} onCancel={closeModal}>
       <ModalBody>
+        <style>{DG_CSS}</style>
         <div className="aa-rs-mt">{tk("diag.title")}</div>
         <Scroll e={e}>
-          <Stop first onFocus={e.later}><div className="aa-rs-lead">{tk("diag.lead")}</div></Stop>
+          <Stop className="aa-dg" first onFocus={e.later}><div className="aa-rs-lead">{tk("diag.lead")}</div></Stop>
           {v.sections.flatMap((s) => steps(s.rows).map((rows, n) => (
-            <Stop key={s.title + n} onFocus={e.later}>
+            <Stop className="aa-dg" key={s.title + n} onFocus={e.later}>
               {n === 0 && <span className="aa-rs-sk">{tk(s.title)}</span>}
               {rows.map(([k, x], i) => (
                 <div key={i} style={S_ROW}><span>{say(k)}</span><span style={{ textAlign: "right" }}>{say(x)}</span></div>
               ))}
             </Stop>
           )))}
-          <Stop onFocus={e.later}>
+          <Stop className="aa-dg" onFocus={e.later}>
             <span className="aa-rs-sk">{tk("diag.raw")}</span>
             <div className="aa-rs-small">{tk("diag.raw.desc")}</div>
           </Stop>
-          {v.raw.map((x, i) => <Stop key={"r" + i} onFocus={e.later}><div style={S_RAW}>{x}</div></Stop>)}
+          {v.raw.map((x, i) => <Stop className="aa-dg" key={"r" + i} onFocus={e.later}><div style={S_RAW}>{x}</div></Stop>)}
           <Btns><DialogButton className="aa-secondary" onClick={closeModal}>{tk("rs.consent.close")}</DialogButton></Btns>
         </Scroll>
       </ModalBody>

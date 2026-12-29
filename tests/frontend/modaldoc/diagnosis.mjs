@@ -8,7 +8,6 @@ const DIR = new URL(".", import.meta.url).pathname;
 const SIZES = [["small", 854, 508], ["800", 1280, 800], ["ally", 1920, 1080]];
 const BAR = 40; // Steam's bottom bar, as the bench draws it
 const MIN_PX = 11, MIN_CONTRAST = 4.5; // the least of the other dialogs; WCAG AA for small text
-const MIN_FOCUSED = 3; // the part the pad's on has a lighter background, in every dialog: its small grey headings lose some there
 const T = { es: { open: "Ver diagnóstico", loading: "Preparando", close: "Cerrar", title: "Diagnóstico", raw: "Contenido exacto" },
   en: { open: "See the diagnosis", loading: "Preparing", close: "Close", title: "Diagnosis", raw: "Exact content" } };
 
@@ -127,13 +126,13 @@ for (const [doc, text] of Object.entries(DOCS)) for (const lang of ["es", "en"])
     if (f.i !== was + 1 || !f.on || !f.ring) lost.push([was, f.i]);
     if (!f.whole) tall.push([f.i, f.h, m.boxH]);
     (await ev("L.seen()")).o.forEach((x) => read.add(x));
-    if (!f.button) dim.push(...await ev(`L.faint(${MIN_FOCUSED}, __doc.activeElement)`));
+    if (!f.button) dim.push(...await ev(`L.faint(${MIN_CONTRAST}, __doc.activeElement)`));
   }
   const all = (await ev("L.seen()")).n, unread = [];
   for (let k = 0; k < all; k++) if (!read.has(k)) unread.push(await ev(`L.line(${k})`));
   check(`${at}: down with the pad, one part at a time, none skipped and each with its mark`, lost.length === 0 && steps === f.n - 1, { lost, steps, n: f.n });
   check(`${at}: …each whole on screen as it's reached`, tall.length === 0, { "part, its height, the box's": tall });
-  check(`${at}: …and it can still be read with the pad on it (contrast of ${MIN_FOCUSED} or more)`, dim.length === 0, dim.slice(0, 6));
+  check(`${at}: …and with the pad on it, a contrast of ${MIN_CONTRAST} or more too`, dim.length === 0, dim.slice(0, 6));
   check(`${at}: …and no line of text is left without having been on screen`, unread.length === 0, { n: unread.length, of: all, unread: unread.slice(0, 5) });
   check(`${at}: the last one is Close, on screen, with the end of the document`, f.button === T[lang].close && f.whole, f);
   await sleep(700);
