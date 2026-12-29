@@ -7036,9 +7036,14 @@ def _diagnosis_facts(backend: str | None, running: set) -> dict:
     _ONLY_LOOKING.set(True)  # (this call's own: asyncio.to_thread gives it a copy of the context)
     games, sessions, unsure, nobodys = {}, {}, {}, None  # games: the ones looked at (None: it couldn't be)
     kept: dict = {}  # the ones of a sure owner with something to tell, looked at or not: whether it can be read
-    most = (READ_TRIES + 1) * diagnostics.MAX_ROWS  # looks: each reading of them all, and once more for the places left
+    room = diagnostics.MAX_ROWS
+    most = READ_TRIES * room  # looks at shortcuts. A Steam game's looked at once at most
     was, tries, looks = {}, {}, 0
     todo = _game_ids(_sessions_all())
+
+    def chosen() -> list:
+        """The ones to be told, as far as it's known. With no more looks, a shortcut that hasn't been looked at leaves its place to the games."""
+        return sorted(a for a in kept if a in games or a < STEAM_SHORTCUT_MIN or looks < most)[-room:]
     while True:
         was.update({a: _held(a) for a in todo if a >= STEAM_SHORTCUT_MIN})  # (before anything of theirs is read)
         every = _sessions_all()
@@ -7058,10 +7063,10 @@ def _diagnosis_facts(backend: str | None, running: set) -> dict:
                     kept[a] = True
             except Exception:  # noqa: BLE001
                 kept[a] = False
-        for a in sorted(kept)[-diagnostics.MAX_ROWS:]:
-            if a in games or looks >= most:
+        for a in chosen():
+            if a in games or a >= STEAM_SHORTCUT_MIN and looks >= most:
                 continue
-            looks += 1
+            looks += a >= STEAM_SHORTCUT_MIN
             todo.add(a)
             games[a] = None  # (counted as damaged)
             if kept[a]:
@@ -7077,10 +7082,9 @@ def _diagnosis_facts(backend: str | None, running: set) -> dict:
             else:  # it won't stay the same one
                 kept.pop(a, None)
                 unsure[a] = unsure.get(a) or 1 + len(sessions.pop(a, []))
-        last = sorted(kept)[-diagnostics.MAX_ROWS:]
-        if not todo and (looks >= most or all(a in games for a in last)):
+        if not todo and all(a in games for a in chosen()):
             break
-    told = [games[a] for a in last if a in games]  # (one looked at for a place that wasn't left in the end isn't told)
+    told = [games[a] for a in chosen()]  # (one looked at for a place that wasn't left in the end isn't told)
     rows = [r for rs in sessions.values() for r in rs]
     rows.sort(key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "")  # the last ones of all the games
     return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": told, "more_games": len(kept) - len(told),

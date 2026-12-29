@@ -405,8 +405,12 @@ def places_are_filled_with_an_end():
                 hands[a] = hands.get(a, 0) + 1
         with crowd(n, 9 * n, held=lambda a: hands.get(a, 0), look=touched) as looks:
             d = asked()
-        eq([sum(looks.values()), max(looks.values()), d["left_out"]["damaged"]], [(m.READ_TRIES + 1) * n, m.READ_TRIES, 0], "each changes as it's looked at")
+        eq([sum(looks.values()), max(looks.values()), d["games"]["total"], d["left_out"]["damaged"]], [(m.READ_TRIES + 1) * n, m.READ_TRIES, n, 0], "each changes as it's looked at")
         eq(d["games"]["total"] + d["left_out"]["too_many"] + d["left_out"]["unsure_owner"], 10 * n, "all are counted")
+        hands.clear()
+        with crowd(n, 9 * n, held=lambda a: hands.get(a, 0), look=lambda a: a % 7 and touched(a)) as looks:
+            d = asked()
+        eq([sum(k for a, k in looks.items() if a >= m.STEAM_SHORTCUT_MIN), max(looks.values()), d["games"]["total"], d["left_out"]["damaged"]], [m.READ_TRIES * n, m.READ_TRIES, n, 0], "some don't: the looks end halfway through")
 
 
 @test
