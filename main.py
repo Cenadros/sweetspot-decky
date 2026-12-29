@@ -6939,7 +6939,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
     rows = (_sessions_all() if sessions_all is None else sessions_all).get(str(appid))
     here = [r for r in (rows if isinstance(rows, list) else []) if whole_here(r)]
     sessions = len(here)
-    met, lacking = _goal_met(appid, goal, rec_fps, backend, here, profile)
+    met, lacking, seen = _goal_met(appid, goal, rec_fps, backend, here, profile)
     op = _op_get(appid)
     st = capabilities.evaluate(caps, cfg, op=op, improve=bool(tune.get("new")),
                                verdict=met, lacking=lacking, estimate=None if met == "meets" else _estimated(tune),
@@ -6965,23 +6965,33 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         every["proposal"][goal]["parts"]["power"]["confidence"] = "proven"
     return {"goal": goal, "caps": caps, "config": cfg, "state": st, "folded": capabilities.folded(caps), **every,
             "perf": {"sessions": sessions, "target": rec_fps, "verdict": met, "evidence": lacking,
-                     "proof": capabilities.evidence(met, lacking, sessions)},
+                     "proof": capabilities.evidence(met, lacking, sessions), "seen": seen},
             # the panel looks again when this changes (its last power observation went old)
             "obs_epoch": int(last.get("obs_epoch") or 0)}
+
+
+def _seen(judged: list, as_now: bool) -> dict | None:
+    """What a verdict (or the lack of one) goes by, to be told with it: the FPS each of its last two sessions was judged by, their minutes,
+    how many there are, and when the last one was. as_now: they're known to be played as the game is set up now."""
+    if not judged:
+        return None
+    last = judged[-2:]
+    return {"fps": [x if performance._num(x := performance.verdict(r).get("fps")) else r.get("fps") for r in last],
+            "min": sum(r["min"] for r in last if performance._num(r.get("min"))), "n": len(judged), "at": last[-1].get("at"), "as_now": as_now}
 
 
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:
     """performance.goal() over the sessions played as the game is set up right now: its version, console, screen,
     resolution, charger, FPS and power limits and graphics. Any other way of playing it is history, not proof. rows: its sessions at this goal and target;
-    evidence.json adds the ones played this way that the history no longer has."""
+    evidence.json adds the ones played this way that the history no longer has. → what performance.goal() says, and _seen()"""
     try:
         fg = _fg_now(appid, profile)
         if (why := evidence.generated({"ctx0": {"fg": fg}})):
-            return None, why  # as it's set up now, what's measured isn't what the game draws
+            return None, why, None  # as it's set up now, what's measured isn't what the game draws
         judged = [r for r in rows if performance.verdict(r)["state"] != "unknown"]
         kept = _proofs()
         if len(judged) < 2 and not kept.get(str(appid)):
-            return performance.goal([performance.verdict(r) for r in rows])  # nothing to decide: no need to look closer
+            return *performance.goal([performance.verdict(r) for r in rows]), _seen(judged, False)  # nothing to decide: no need to look closer
         # with no limit of its own that SweetSpot knows of, whatever watts it was last played with this way: read while it
         # ran, and not to be asked of the console now, that may have another game on
         power = _power_now(appid, backend)
@@ -6991,23 +7001,23 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, 
             "version": _version_now(appid), "fg": fg}})
         if now is not None and not evidence.certain(now):
             # how it did is shown; that two sessions were drawn at the same resolution isn't known, so nothing is proven
-            return None, "resolution_unknown" if judged or kept.get(str(appid)) else performance.goal([])[1]
+            return None, "resolution_unknown" if judged or kept.get(str(appid)) else performance.goal([])[1], _seen(judged, False)
         if now is None:  # its settings can't be read (or the file isn't there), or Power Control's limit hasn't been
             # looked at since the game was last closed
             if len(judged) < 2:
-                return performance.goal([performance.verdict(r) for r in rows])
-            return None, "graphics_unknown" if not _gfx_now(appid, goal).get("print") else "power_unknown"
+                return *performance.goal([performance.verdict(r) for r in rows]), _seen(judged, False)
+            return None, "graphics_unknown" if not _gfx_now(appid, goal).get("print") else "power_unknown", _seen(judged, False)
         free = [evidence.WATTS] if power.get("limit") is None and power.get("source") in ("steam", "helper") else []
         here = [(cfg, r) for r in judged if (cfg := evidence.same_config(r)) and proofs.alike(cfg, now, free)]
         listed = {evidence.sid(r) for r in rows}
         # (in the order they were played, whatever the clock said: what the history no longer has came before)
         same = [(cfg, s) for cfg, s in proofs.like(kept, appid, now, free) if s.get("sid") not in listed] + here
         # (other watts in force don't confirm each other: the ones it was last played with)
-        same = [performance.verdict(r) for cfg, r in same if cfg == same[-1][0]]
-        return performance.goal(same)
+        same = [r for cfg, r in same if cfg == same[-1][0]]
+        return *performance.goal([performance.verdict(r) for r in same]), _seen(same, True)
     except Exception as e:  # noqa: BLE001
         decky.logger.error(f"Goal evidence {appid}: {e}")
-        return None, None
+        return None, None, None
 
 
 def _same_value(a, b) -> bool:

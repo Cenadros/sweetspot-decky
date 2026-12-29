@@ -43,7 +43,7 @@ import * as launchMerge from "./launch";
 import { readFps } from "./lab";
 import { claim, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
-import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
+import { CAPS_CSS, CapsCard, Eval, heldParts, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome } from "./fpscap";
 import * as O from "./optimize";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
@@ -58,6 +58,7 @@ import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./
 import { order } from "./order";
 import { refusedText } from "./refused";
 import { improveCard } from "./improve";
+import { firstScreen, ofThis, wattsFrom, type Said } from "./firstscreen";
 import { lowerTo } from "./lower";
 import { ordersOn, orElse, Refused, type Orders } from "./orders";
 import { steamGameId } from "./gameid";
@@ -1033,7 +1034,11 @@ function Content() {
   const tuneDir = info.tune?.[preset]?.dir;
   const improving = improveCard({ only: tdpTodo && !gTodo.length, dir: tuneDir, note, fps: recFps, watts: recTdp, now: curW, dec });
   const live = info.live?.kind === "fps" ? info.live : null;
-  const stateChip: [string, Tone] = live && optimizedNow
+  // what the backend said of another priority or target isn't said of this one while its own answer comes
+  const evStale = !!ev && (fpsDraft !== undefined || !ofThis(ev, info.whose, preset, recFps));
+  const stateChip: [string, Tone] = evStale
+    ? [t("caps.state.analysing"), "muted"]
+    : live && optimizedNow
     ? [t("v10.live.chip", { fps: live.target }), "warn"]
     : ev
     ? [stateLabel(ev.state.code) + (ev.state.code === "optimized" ? ` · ${PRESET_LABEL[preset]} ${recFps ?? ""}`.trimEnd() : ""),
@@ -1083,6 +1088,16 @@ function Content() {
       ]
         .filter(Boolean)
         .join(" · ");
+
+  // ===== The first screen's summary (src/firstscreen.ts, plan block 08): the goal, the state, what's next and why
+  const evNow = fpsDraft === undefined ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
+  const lower = !live && optimizedNow && (pendingCause || note?.kind === "cant_reach") ? note?.fps ?? null : null;
+  const first = firstScreen({
+    ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live, only: oneTodo, lower, dec,
+    button: evNow && optimizeLabel(evNow), copies: info.backups.length > 0 && !info.running,
+  });
+  const saidOf = (x: Said) => t(x.key as any, x.vars);
+  const from = wattsFrom(((evNow as any)?.proposal)?.[preset]?.parts.power);
 
   const panelState: PanelState = {
     state: optimizedNow ? "optimized" : improve ? "improve" : gState === "learning" ? "learning" : gState === "learn" && !gManualOnly ? "to_learn" : "not_optimized",
@@ -1161,7 +1176,8 @@ function Content() {
         {tab === "medir" && tr.m?.line ? (
           <div className="aa-state-line">{tt(tr.m.line, appName(appid))}</div>
         ) : (
-          stateLine && <div className="aa-state-line">{stateLine}</div>
+          // (in Optimize, the summary says it)
+          stateLine && !(tab === "perfil" && ev) && <div className="aa-state-line">{stateLine}</div>
         )}
       </div>
 
@@ -1171,6 +1187,63 @@ function Content() {
 
       {tab === "perfil" && (
         <>
+          {ev && (
+            <div className="aa-card aa-pane aa-first">
+              <div className="aa-sub">{t("fs.title")}</div>
+              <div className="aa-first-kv">
+                <span>{t("fs.goal")}</span>
+                <span>{[PRESET_LABEL[preset], recFps ? t(fpsUser == null ? "fs.goal.auto" : "fs.goal.fps", { fps: recFps }) : ""].filter(Boolean).join(" · ")}</span>
+                <span>{t("fs.state")}</span>
+                <span>{first.checking ? t("caps.st.checking") : stateChip[0]}</span>
+                <span>{t("fs.next")}</span>
+                <b>{saidOf(first.next)}</b>
+                <span>{t("fs.why")}</span>
+                <span>{first.why.map(saidOf).join(" ")}</span>
+              </div>
+              <Fold id="datos" title={t("fs.details")} open={open} setOpen={setOpen}>
+                {first.checking || !evNow ? (
+                  <div className="aa-note">{t("fs.why.checking")}</div>
+                ) : (
+                  <div className="aa-first-kv">
+                    <span>{t("fs.measured")}</span>
+                    <span>{first.measured ? `${saidOf(first.measured)} ${t("fs.measured.how", { min: first.seen!.min })}` : t("fs.measured.none")}</span>
+                    {first.measured && (
+                      <>
+                        <span>{t("fs.source")}</span>
+                        <span>{t(first.seen!.as_now ? "fs.source.now" : "fs.source.unsure")}</span>
+                        <span>{t("fs.age")}</span>
+                        <span>{first.seen!.at ? sesDate(first.seen!.at) : t("fs.age.unknown")}</span>
+                      </>
+                    )}
+                    {from && (
+                      <>
+                        <span>{t("fs.watts")}</span>
+                        <span>{saidOf(from)}</span>
+                      </>
+                    )}
+                    {heldParts(evNow).map(([k, v]) => (
+                      <Fragment key={k}>
+                        <span>{t("fs.held", { part: k })}</span>
+                        <span>{v}</span>
+                      </Fragment>
+                    ))}
+                    {(gManual.length > 0 || !!pr?.overridden) && (
+                      <>
+                        <span>{t("fs.yours")}</span>
+                        <span>
+                          {[pr?.overridden ? t("editor.changedByYou", { n: pr.overridden }) : "",
+                            gManual.length ? t("fs.yours.manual", { list: gManual.map((r) => tx(r.label)).join(", ") }) : ""].filter(Boolean).join(". ")}
+                        </span>
+                      </>
+                    )}
+                    {[...stateLines(evNow, ["external", "read_only", "pending", "not_checked"]), knownText ? `${cap1(knownText)}.` : ""].filter(Boolean).map((s) => (
+                      <span key={s} className="aa-first-all">{s}</span>
+                    ))}
+                  </div>
+                )}
+              </Fold>
+            </div>
+          )}
           {ev && <CapsCard e={ev} open={open} setOpen={setOpen} />}
           <div className="aa-card aa-pane">
             <div className="aa-goal-h">
@@ -2792,6 +2865,9 @@ const CSS = UPDATE_CSS + `
 .aa-goalbtn span{font-size:10.5px;color:#8b929a}
 .aa-goalbtn.aa-on{border-color:#1a9fff;background:#1a2d40}
 .aa-goalbtn.gpfocus{border-color:#4cb4ff}
+.aa-first-kv{display:grid;grid-template-columns:minmax(0,76px) minmax(0,1fr);gap:5px 8px;font-size:13px;line-height:1.35;color:#d5d9df;overflow-wrap:anywhere}
+.aa-first-kv>span:nth-child(odd):not(.aa-first-all){font-size:12px;color:#a9b0b8}
+.aa-first-all{grid-column:1/-1;font-size:12px;color:#a9b0b8}
 .aa-fold{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #2f333c;font-size:12px;color:#b8bcbf}
 .aa-fold.gpfocus{background:#2a2f38}
 .aa-fold-body{padding-bottom:4px}
