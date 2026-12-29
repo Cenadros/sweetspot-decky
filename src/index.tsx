@@ -1814,20 +1814,35 @@ function OptimalExtras(props: {
 }) {
   const { appid, preset } = props;
   const read = readsOf(look, props.whose), getOptimal = read<Optimal>("get_optimal"), presetsStatus = read<LearnState>("presets_status");
-  const [opt, setOpt] = useState<Optimal | null>(null);
-  const [ls, setLs] = useState<LearnState | null>(null);
+  // Whose answers they are: the table's is of the game and the priority on screen, the learning's of the game. Another one each time you come to it,
+  // so what was read on an earlier visit is never shown
+  const game = useRef({ appid, whose: props.whose }), view = useRef({ game: game.current, preset });
+  if (game.current.appid !== appid || game.current.whose !== props.whose) game.current = { appid, whose: props.whose };
+  if (view.current.game !== game.current || view.current.preset !== preset) view.current = { game: game.current, preset };
+  const here = view.current;
+  const [gotOpt, setOpt] = useState<{ of: typeof here; r: Optimal | null } | null>(null);
+  const [gotLs, setLs] = useState<{ of: typeof here.game; r: LearnState | null } | null>(null);
+  const opt = gotOpt?.of === here ? gotOpt.r : null;
+  const ls = gotLs?.of === here.game ? gotLs.r : null;
   const [busy, setBusy] = useState(false);
-  // Answers for a game or goal no longer shown are dropped (a slow reply must not show another game's table)
-  const cur = useRef({ appid, preset });
-  cur.current = { appid, preset };
-  const load = () => {
-    const key = { appid, preset };
-    const fresh = () => cur.current.appid === key.appid && cur.current.preset === key.preset;
-    const lost = (e: unknown) => void (e instanceof Another && props.onStray(appid, props.whose));
-    getOptimal(appid, preset).then((r) => fresh() && setOpt(r)).catch((e) => fresh() && (setOpt(null), lost(e)));
-    presetsStatus(appid).then((r) => fresh() && setLs(r)).catch((e) => fresh() && (setLs(null), lost(e)));
+  const optAsked = useRef(0); // only the newest table asked for counts, whichever answers last
+  // The learning is also looked at every so often, maybe faster than it answers: each look counts if none asked later has answered, and it was
+  // asked for since the last time that something could have changed (from)
+  const lsAsked = useRef({ n: 0, from: 0, shown: 0 });
+  const askLs = (since: boolean, failed?: (e: unknown) => void) => { // failed: with none, one that fails takes nothing away
+    const of = view.current.game, q = lsAsked.current, n = ++q.n;
+    if (since) q.from = n;
+    const put = (r: LearnState | null) => (n < q.from || n < q.shown ? false : (q.shown = n, setLs({ of, r }), true));
+    presetsStatus(of.appid).then(put).catch((e) => { if (failed && put(null)) failed(e); });
   };
-  useEffect(load, [appid, props.whose, preset, props.rev]);
+  const load = () => {
+    const of = view.current, n = ++optAsked.current;
+    const lost = (e: unknown) => void (e instanceof Another && props.onStray(of.game.appid, props.whose));
+    const put = (r: Optimal | null) => n === optAsked.current && (setOpt({ of, r }), true);
+    getOptimal(of.game.appid, of.preset).then(put).catch((e) => { if (put(null)) lost(e); });
+    askLs(true, lost);
+  };
+  useEffect(load, [here, props.rev]);
   useEffect(() => {
     const load1 = (a: number) => {
       if (a === appid) load();
@@ -1847,10 +1862,7 @@ function OptimalExtras(props: {
   }, [appid, preset]);
   useEffect(() => {
     if (!ls?.active) return;
-    const id = setInterval(
-      () => presetsStatus(appid).then((r) => cur.current.appid === appid && setLs(r)).catch(() => {}),
-      2000
-    );
+    const id = setInterval(() => askLs(false), 2000);
     return () => clearInterval(id);
   }, [appid, ls?.active]);
 
@@ -1882,7 +1894,7 @@ function OptimalExtras(props: {
     setBusy(false);
     if (o.refused() !== null) return sayRefused(o), props.onDone();
     if (!r.ok) toaster.toast({ title: "SweetSpot", body: t(("learn.err." + (r.error || "error")) as any), duration: 6000 } as any);
-    presetsStatus(appid).then(setLs).catch(() => {});
+    askLs(true);
   };
 
   return (
