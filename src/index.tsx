@@ -725,6 +725,7 @@ function Content() {
   // Only what the backend says can run now; the result names what was applied, what waits and what failed
   const doOptimize = () => oneAtATime(appid, async () => {
     if (fpsDraft !== undefined || unloaded) return; // a new FPS target is being saved, or its data are on their way: what's on screen isn't for it yet
+    if (evStale || !still(preset, recFps)()) return; // the evaluation is of another game, priority or target, or this was pressed on a drawing that isn't there any more: its parts aren't this one's
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
@@ -1177,7 +1178,7 @@ function Content() {
     await reload(appid);
   };
   const tabMarks: Partial<Record<TabKey, boolean>> = {
-    perfil: ev ? !!optimizeLabel(ev) || ev.state.code === "incomplete" : !optimizedNow && nTodo > 0,
+    perfil: evStale ? false : ev ? !!optimizeLabel(ev) || ev.state.code === "incomplete" : !optimizedNow && nTodo > 0,
     // only a regression for the priority and FPS target shown in Measure (the backend abstains when unsure)
     medir: !!ses?.regress && (ses.regress as any).goal === preset && (ses.regress as any).target === recFps,
     juego: crashed || !!((p?.proton && !protonOk && !recMissing) || (recLaunch && !launchOk)),
@@ -1570,11 +1571,14 @@ function Content() {
               <div className="aa-status">{t("caps.recheckNote")}</div>
             </div>
           )}
+          {/* (with an evaluation of something else the button only keeps its place: not its parts, nor what's worked out here when there's none) */}
           {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || unloaded || (!ev && nTodo === 0)} onClick={doOptimize}>
+              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || unloaded || (!ev && nTodo === 0) || evStale} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
+                  : evStale
+                  ? t(late && !working ? "fs.unchecked" : "caps.state.analysing")
                   : ev
                   ? optimizeLabel(ev)
                   : improve
@@ -1584,7 +1588,9 @@ function Content() {
                   : t("v8.optimizePowerOnly")}
               </DialogButton>
               <div className="aa-status">
-                {gfxQueued
+                {evStale
+                  ? t(late && !working ? "fs.next.reopen" : "fs.why.checking")
+                  : gfxQueued
                   ? t("v8.pendingClose")
                   : improve
                   ? gTodo.length
