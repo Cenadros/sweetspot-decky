@@ -1045,6 +1045,18 @@ await test("the priority changes while Optimize is on its way: what's left of it
   }
 });
 
+await test("Optimize pressed on the drawing of what the shortcut opened before: nothing's asked, with an evaluation or with none", async () => {
+  for (const lang of ["es", "en"] as const) for (const evaluated of [true, false]) {
+    const p = panel();
+    await p.start();
+    p.s.ev = evaluated ? offering(p.s.ev, "power", "fps_limit") : null;
+    const left = p.button(lang);
+    await p.changesHands();
+    await left.press();
+    eq([left.orders, p.s.busy, p.toasts], [[], false, []], `${lang}, ${evaluated}`);
+  }
+});
+
 await test("the priority, the target or a move of the slider since that drawing: Optimize asks for nothing from it; and once it has begun, it writes no limits", async () => {
   for (const lang of ["es", "en"] as const) for (const [what, x] of Object.entries({ priority: { idx: 2 }, target: { target: 40 }, draft: { draft: 40 } })) for (const begun of [false, true]) {
     const p = panel(), was = { idx: 1, target: 60, draft: undefined };

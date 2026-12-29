@@ -488,6 +488,42 @@ await test("at Home again while it's being read anew: nothing's kept there, and 
   }
 });
 
+await test("the watts go by Home with nothing drawn there, or end there: they're read anew too", async () => {
+  for (const ends of [false, true]) {
+    const { p } = await onGame();
+    p.seen.length = 0;
+    p.o.watts = 15, p.o.holdPower = true;
+    void p.api().reload(1);
+    await p.answer(1, "second");
+    p.steam.id = null, p.o.holdPower = false;
+    if (ends) p.powers[0](), await tick(), await tick(); // (it's drawn only once it's back)
+    else await p.poll();
+    p.steam.id = 1, p.o.watts = 21;
+    if (!ends) p.powers[0]();
+    await p.draw();
+    for (let i = 2; i < p.gets.length; i++) await p.answer(i, "last");
+    eq([p.seen, p.shown()], [[21], [1, ["A", "last"], "looked"]], `ends there: ${ends}`);
+  }
+});
+
+await test("at Home with graphics waiting: a pick is asked for with nothing told of the game, and what isn't of a pick is held, and dropped once it's read anew", async () => {
+  for (const pick of [true, false]) {
+    const { p } = await onGame();
+    p.seen.length = 0;
+    p.steam.id = null;
+    void p.api().reload(1);
+    p.gets[1].go({ word: "waiting", left: 1, gfx_pending: "calidad" }), await p.settled();
+    eq(p.orders, [], "its evaluation is what's on screen's");
+    if (pick) await p.pick("calidad");
+    else p.api().setPresetIdx(2), await p.draw();
+    eq(p.orders, pick ? ["goal calidad", "obs 1"] : [], `pick: ${pick}`);
+    p.orders.length = 0;
+    p.steam.id = 1, p.o.watts = 9, await p.draw();
+    p.gets.slice(2).forEach((g) => g.go({ word: "now", left: 1, gfx_pending: "calidad" })), await p.settled();
+    eq([p.orders, p.shown()[1], p.kept[1].panel.state], [[], ["A", "now"], "not_optimized"], `pick: ${pick}, back`);
+  }
+});
+
 await test("another owner as it's being read anew: its own is what's shown and kept, and nothing of the one before", async () => {
   for (const at of ["data", "watts"] as const) for (const home of [false, true]) { // home: and at Home again in between
     const p = await readingAnew(at), what = `${at}, ${home}`;

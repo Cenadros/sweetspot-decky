@@ -528,7 +528,7 @@ function Content() {
     ]);
     if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
-    readAnew.current = began !== homes.current;
+    readAnew.current = began !== homes.current || steamAppId() === null;
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);
@@ -591,6 +591,7 @@ function Content() {
     const t = setInterval(() => {
       const id = steamAppId();
       if (id && id !== appidRef.current) setSwitchTick((x) => x + 1);
+      if (id === null) homes.current++; // (nothing may be drawn there)
     }, 1500);
     return () => clearInterval(t);
   }, []);
