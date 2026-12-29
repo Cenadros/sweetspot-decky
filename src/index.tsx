@@ -797,9 +797,12 @@ function Content() {
     const seq = ++fpsSeq.current;
     const id = appid;
     const was = fpsHold.current;
+    let saved = false;
+    const settled = () => { if (fpsSeq.current === seq) setFpsDraft(undefined); }; // a newer move keeps its own draft
     const hold = (fpsHold.current = tries.hold(() => {
       if (fpsSeq.current !== seq) return;
-      setFpsDraft(undefined); // it was never told whether it was kept: the one that is, once it's loaded
+      if (saved) return void reload(id).finally(settled); // kept: only its data are taking long
+      settled(); // it was never told whether it was kept: the one that is, once it's loaded
       toaster.toast({ title: "SweetSpot", body: t("common.error") });
       void reload(id);
     }));
@@ -808,13 +811,13 @@ function Content() {
     const o = ordersOn(order, info.whose);
     // the slider moves one FPS at a time: saved once it stops
     fpsTimer.current = setTimeout(async () => {
-      const saved = await o<boolean>("set_fps_target")(id, fps).catch(() => false);
+      saved = await o<boolean>("set_fps_target")(id, fps).catch(() => false);
       if (o.refused() !== null) sayRefused(o);
       else if (!saved) toaster.toast({ title: "SweetSpot", body: t("common.error") }); // the control goes back to the one kept
       try {
         await reload(id);
       } finally {
-        if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
+        settled();
         tries.release(hold);
       }
     }, fps == null ? 0 : 600);
@@ -850,6 +853,7 @@ function Content() {
       if (o.refused() !== null) sayRefused(o);
       else if (bad.length) sayResult(bad, appName(appid)); // what works shows by itself in the card
     } finally {
+      tries.begin(); // (its time is its answer's: applying it may have taken longer)
       setBusy(false);
       try {
         await reload(appid);

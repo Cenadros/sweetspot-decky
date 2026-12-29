@@ -243,6 +243,15 @@ await test("a target that's never told whether it was kept: the one that is, onc
   }
 });
 
+await test("a target that was kept, and whose data take long: no error's said, and it stays", async () => {
+  const p = panel();
+  await p.start();
+  await p.slide(40), await p.pass(600), await p.save(0, true), await p.pass(LATE_MS);
+  eq([p.s.draft, p.toasts, p.gets.length, p.screen()], [40, [], 2, LATE]);
+  await p.load(1, 1, "equilibrado", 40);
+  eq([p.s.draft, p.s.target, p.screen()], [undefined, 40, HOLDS], "the first load may never end");
+});
+
 await test("one that ran out doesn't touch a newer move, nor another game", async () => {
   const p = panel();
   await p.start();
@@ -314,7 +323,7 @@ await test("the panel closes: no time is left running", async () => {
 
 await test("the panel is wired to it", () => { // (what this file's own panel stands for)
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
-    "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n", "    tries.game();\n"])
+    "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n", "      tries.begin(); // (its time is its answer's: applying it may have taken longer)\n      setBusy(false);\n", "    tries.game();\n"])
     if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
 });
 
