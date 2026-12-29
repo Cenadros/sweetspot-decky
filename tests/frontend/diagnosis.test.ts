@@ -32,6 +32,9 @@ await test("what's told, in Spanish and in English", () => {
   for (const l of ["Versión | 0.1.6", "Modelo de consola | ROG Ally X", "Total | 2", "Optimizado | 1", "Límite de potencia | lo lleva otro: 2", "Objetivo cumplido | 6", "FPS respecto al objetivo | 103 % (de 103 a 104) · 6 partidas", "Batería por hora | Sin datos"]) assert.ok(a.includes(l), `${l}\n${a.join("\n")}`);
   for (const l of ["Version | 0.1.6", "Optimized | 1", "Target met | 6", "FPS against the target | 103 % (103 to 104) · 6 sessions", "Battery an hour | No data"]) assert.ok(b.includes(l), `${l}\n${b.join("\n")}`);
   assert.equal(a.length, b.length);
+  const o = JSON.parse(X.text);
+  o.left_out.unsure_owner = 7; // a shortcut that may be another game's by now, and its 6 sessions
+  assert.deepEqual(["es", "en"].map((l) => shown(JSON.stringify(o), l).lines.slice(-2)), [["Datos desconocidos o apartados", "Total | 7"], ["Unknown data, or left aside", "Total | 7"]]);
   const d = JSON.parse(X.text);
   d.sessions.total += 2;
   assert.ok(shown(JSON.stringify(d), "es").lines.includes("Con dudas, no se usan | 2") && !a.some((l) => l.startsWith("Con dudas")), "they add up");
@@ -58,7 +61,7 @@ await test("a new console: nothing made up, and few sessions have no middle valu
 
 await test("another version's, or one that's damaged, isn't told", () => {
   const d = JSON.parse(X.text);
-  for (const x of ["", "null", "[]", "{", JSON.stringify({ ...d, v: 2 }), JSON.stringify({ ...d, schema: "x" }), JSON.stringify({ ...d, games: null })]) assert.equal(view(x, (k) => k, String), null, x.slice(0, 30));
+  for (const x of ["", "null", "[]", "{", JSON.stringify({ ...d, v: 1 }), JSON.stringify({ ...d, v: 3 }), JSON.stringify({ ...d, schema: "x" }), JSON.stringify({ ...d, games: null })]) assert.equal(view(x, (k) => k, String), null, x.slice(0, 30));
 });
 
 await test("the button: asks only when pressed, once at a time; it fails, and it can be pressed again", async () => {

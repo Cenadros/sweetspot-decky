@@ -7018,23 +7018,60 @@ def _game_ids(sessions_all: dict) -> set:
     return {int(n) for f in APPLIED_DIR.glob("*.last.json") if (n := f.name.split(".")[0]).isdigit()} | {int(a) for a in sessions_all if str(a).isdigit()}
 
 
+def _surely_its_own(appid: int) -> bool:
+    """What's kept under this id is known to be of the game it opens now. Only looked at: nothing's noted, moved nor given to anybody (_ONLY_LOOKING has to be on).
+    A shortcut that's gone, whose options may open another game, or nobody's yet, isn't."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return True
+    try:
+        return not _not_its_turn(appid) and not _not_its_own(appid) and bool(_standing(appid, sure=True))
+    except OSError:
+        return False
+
+
 def _diagnosis_facts(backend: str | None, running: set) -> dict:
-    """What diagnostics.build asks for, as it's on the console now. It writes nothing, not even what looking at a game notes on the way: whose a shortcut's data are isn't settled either."""
+    """What diagnostics.build asks for, as it's on the console now. It writes nothing, not even what looking at a game notes on the way: whose a shortcut's data are isn't settled either.
+    So a shortcut whose data may be another game's isn't told, neither its state nor its sessions: only how many there were. One that changes while it's read is read again,
+    READ_TRIES times at most."""
     _ONLY_LOOKING.set(True)  # (this call's own: asyncio.to_thread gives it a copy of the context)
-    every = _sessions_all()
-    ids = sorted(_game_ids(every))
-    games: list = [None] * max(0, len(ids) - diagnostics.MAX_ROWS)  # (too many: it only counts these)
-    for a in ids[-diagnostics.MAX_ROWS:]:
-        try:
-            if not _get_last(a) and not _load_profile(a):
+    games, sessions, unsure, other = {}, {}, {}, []
+    left: list | None = None  # the shortcuts to be read again; None: the first time, all
+    for _ in range(READ_TRIES):
+        was = {a: _held(a) for a in (_game_ids(_sessions_all()) if left is None else left) if a >= STEAM_SHORTCUT_MIN}  # (before anything of theirs is read)
+        every = _sessions_all()
+        if left is None:
+            other = [r for a, rs in every.items() if not str(a).isdigit() for r in (rs if isinstance(rs, list) else [None])]
+        ids = sorted(_game_ids(every)) if left is None else left
+        for a in ids:
+            rows = every.get(str(a), [])
+            rows = rows if isinstance(rows, list) else [None]
+            games.pop(a, None), sessions.pop(a, None), unsure.pop(a, None)
+            if _surely_its_own(a):
+                sessions[a] = rows
+            else:
+                unsure[a] = 1 + len(rows)
+        own = [a for a in ids if a in sessions]
+        told = set(own[-diagnostics.MAX_ROWS:])
+        for a in own:
+            if a not in told:
+                games[a] = None  # (too many: it only counts these)
                 continue
-            ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
-            games.append({"state": ev["state"], "caps": ev["caps"]})
-        except Exception:  # noqa: BLE001
-            games.append(None)  # (counted as damaged)
-    rows = [r for rs in every.values() for r in (rs if isinstance(rs, list) else [None])]
+            try:
+                if not _get_last(a) and not _load_profile(a):
+                    continue
+                ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
+                games[a] = {"state": ev["state"], "caps": ev["caps"]}
+            except Exception:  # noqa: BLE001
+                games[a] = None  # (counted as damaged)
+        left = [a for a in ids if a >= STEAM_SHORTCUT_MIN and (a not in was or was[a] != _held(a))]
+        if not left:
+            break
+    for a in left:  # it won't stay the same one
+        games.pop(a, None)
+        unsure[a] = unsure.get(a) or 1 + len(sessions.pop(a, []))
+    rows = [*other, *(r for rs in sessions.values() for r in rs)]
     rows.sort(key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "")  # the last ones of all the games
-    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": games, "sessions": rows}
+    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": [games[a] for a in sorted(games)], "sessions": rows, "unsure_owner": sum(unsure.values())}
 
 
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:

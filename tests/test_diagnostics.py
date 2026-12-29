@@ -69,14 +69,16 @@ def strings(x):
 @test
 def what_it_says():
     d, _ = handed(facts())
-    eq([d["schema"], d["v"], d["plugin"], d["device"]], ["sweetspot.diagnostics", 1, [0, 1, 6], "rog_ally_x"])
+    eq([d["schema"], d["v"], d["plugin"], d["device"]], ["sweetspot.diagnostics", 2, [0, 1, 6], "rog_ally_x"])
     eq([d["games"]["total"], {k: v for k, v in d["games"]["states"].items() if v}], [2, {"applied": 1, "optimized": 1}])
     eq([{k: v for k, v in d["games"]["can"]["power"][x].items() if v} for x in ("status", "reason")], [{"external": 2}, {"panel_owns": 2}])
     eq([{k: v for k, v in d["games"]["can"]["gpu"][x].items() if v} for x in ("status", "reason")], [{"unavailable": 2}, {"no_sensor": 2}])
     eq([d["sessions"]["total"], {k: v for k, v in d["sessions"]["verdicts"].items() if v}, sum(d["sessions"]["no_proof"].values())], [6, {"met": 6}, 0])
     eq(d["metrics"]["fps_of_target_pct"], {"n": 6, "p25": 103, "p50": 103, "p75": 104})
     eq([d["metrics"]["apu_w"], d["metrics"]["battery_pct_h"]["n"]], [{"n": 6, "p25": 15, "p50": 15, "p75": 15}, 0])
-    eq(d["left_out"], {"unknown_codes": 0, "damaged": 0, "too_many": 0, "out_of_range": 0})
+    eq(d["left_out"], {"unknown_codes": 0, "damaged": 0, "too_many": 0, "out_of_range": 0, "unsure_owner": 0})
+    eq([{k: v for k, v in D.build(facts(unsure_owner=x))["left_out"].items() if v} for x in (7, 10 ** 9, -1, True, "7", None)],
+       [{"unsure_owner": 7}, {"unsure_owner": D.MAX_COUNT}, {"damaged": 1}, {"damaged": 1}, {"damaged": 1}, {}])
     before = facts()
     keep = copy.deepcopy(before)
     D.build(before)
@@ -160,7 +162,7 @@ def nothing_private_goes_out():
     eq(D.build(facts(device=PRIVATE["name"]))["left_out"]["unknown_codes"], 1)
     # a number that says who it is isn't a version
     for v in ("76561198000000000.1.2", "1234.0.0", "0.1", "0.1.6-dev", "0.1.6\n", " 0.1.6", "0.1.6.2", "a.b.c"):
-        eq([D.build(facts(plugin=v))[k] for k in ("plugin", "left_out")], [None, {"unknown_codes": 1, "damaged": 0, "too_many": 0, "out_of_range": 0}], v)
+        eq([D.build(facts(plugin=v))[k] for k in ("plugin", "left_out")], [None, {"unknown_codes": 1, "damaged": 0, "too_many": 0, "out_of_range": 0, "unsure_owner": 0}], v)
 
 
 @test
@@ -170,7 +172,7 @@ def every_word_of_it_is_one_of_ours():
         r["perf"] = {**r["perf"], "reasons": [MARK, "median"]}
     d, t = handed(f)
     ours = {D.SCHEMA, *D.DEVICES, *C.STATES, *C.STATUSES, *C.COMPONENTS, *C.METRICS, *performance.STATES, *D.CAP_REASONS, *D.SESSION_REASONS, *D.CHANGES, *D.VERDICT_REASONS, *D.METRICS, *D.PERCENTILES,
-            "schema", "v", "plugin", "device", "games", "sessions", "metrics", "left_out", "total", "states", "can", "status", "reason", "verdicts", "verdict_reasons", "no_proof", "changed", "n", "unknown_codes", "damaged", "too_many", "out_of_range"}
+            "schema", "v", "plugin", "device", "games", "sessions", "metrics", "left_out", "total", "states", "can", "status", "reason", "verdicts", "verdict_reasons", "no_proof", "changed", "n", "unknown_codes", "damaged", "too_many", "out_of_range", "unsure_owner"}
     eq(set(strings(d)) - ours, set())
     assert all(re.fullmatch(r"[a-z0-9_.]{1,32}", s) for s in strings(d)), "codes, and not sentences"
     eq(re.findall(r"\d{4}-\d\d-\d\d|\d\d:\d\d", t), [], "nor dates")
@@ -307,7 +309,7 @@ def only_this_schema_is_handed_over():
             n += 1
             eq([D.valid(x), D.text(x) is None], [fine, not fine], f"{p} {v!r}")
     assert n > 1000, n
-    for x in (None, [], "x", {}, 3, {**d, "v": 2}, {**d, "schema": "other"}, {**d, "plugin": [0, 1]}, {**d, "plugin": [0, 1, "6"]}, {**d, "metrics": {**d["metrics"], "apu_w": {"n": 6, "p25": 15, "p50": 14, "p75": 16}}},
+    for x in (None, [], "x", {}, 3, {**d, "v": 1}, {**d, "v": 3}, {**d, "schema": "other"}, {**d, "plugin": [0, 1]}, {**d, "plugin": [0, 1, "6"]}, {**d, "metrics": {**d["metrics"], "apu_w": {"n": 6, "p25": 15, "p50": 14, "p75": 16}}},
               {**d, "metrics": {**d["metrics"], "apu_w": {"n": 6, "p25": 15.3, "p50": 15.3, "p75": 15.3}}}, {**d, "metrics": {**d["metrics"], "apu_w": {"n": 2, "p25": 15, "p50": 15, "p75": 15}}}, {**d, "metrics": {**d["metrics"], "gpu_pct": {"n": 6, "p25": 1, "p50": 2, "p75": 101}}}):
         eq([D.valid(x), D.text(x)], [False, None], str(x)[:80])
 
