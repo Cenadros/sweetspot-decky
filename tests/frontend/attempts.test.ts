@@ -34,6 +34,8 @@ const REAL = JSON.parse(readFileSync(new URL("./fixtures/first_screen.json", imp
 
 const PRESETS = ["bateria", "equilibrado", "calidad"];
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+/** Which game the panel is on: src/index.tsx's own line. (steam: what Steam shows; appidRef: what the panel draws, null for the list) */
+const VIEW = index.includes("  const currentAppId = ") ? compiled(piece("  const currentAppId = ", "\n")) : "const currentAppId = steamAppId;";
 type Held<T> = { of: string; ok: (x: T) => void; no: () => void };
 
 /** The panel on a game: answers are held until the test lets them go, and time passes when it says so */
@@ -79,7 +81,7 @@ function panel() {
       if (!s.waiting && !tries.saving() && s.sent !== tries.now()) {
         const n = (s.sent = tries.now()), of = s.appid;
         void send({ appid: of, whose: s.whose }, async () => true, () => new Promise<any>((ok, no) => asked.push({ of: PRESETS[s.idx], ok, no: () => no(new Error("made up")) })), {
-          current: () => s.steam, shown: () => s.whose, saved: () => {}, again: async () => true, ev: (e) => { if (tries.is(n)) { s.ev = e; draw(); } } });
+          current: () => onGame(), shown: () => s.whose, saved: () => {}, again: async () => true, ev: (e) => { if (tries.is(n)) { s.ev = e; draw(); } } });
       }
     } while (again);
     drawing = false;
@@ -107,6 +109,8 @@ function panel() {
     getAppDetails: async () => null, listCustomTools: async () => [], hasLaunchOriginal: async () => false };
   const content = new Function(...Object.keys(names), "presetIdx", "userPicked", "info", "appid", `${LOAD}${PICK}; return { reload, doPickGoal, doFpsTarget };`);
   const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
+  const onGame = new Function("steamAppId", "appidRef", `${VIEW}; return currentAppId;`)(() => s.steam, { get current() { return s.appid; } }) as () => number | null;
+  names.currentAppId = onGame as () => number;
   let view = render();
   const reload = (a: number, fresh = false) => view.reload(a, fresh);
   const pick = async (goal: string) => {
@@ -157,7 +161,7 @@ function panel() {
     comes: (waiting = false) => comes(2, waiting),
     /** And back to the first one */
     back: () => comes(1),
-    s, saves, asked, gets, toasts, told, kept, tries, pass, answer, screen, timers, reload,
+    settle, s, saves, asked, gets, toasts, told, kept, tries, pass, answer, screen, timers, reload,
     /** The slider moves */
     slide: (n: number) => { view.doFpsTarget(n); draw(); return settle(); },
     pick: (g: string) => { void pick(g); return settle(); },
@@ -174,6 +178,10 @@ function panel() {
       draw();
       await settle();
     },
+    /** Steam shows no game (this one was closed, back at Home): the panel stays on it. list: it was opened again there, and shows the list */
+    home: async (list = false) => { Object.assign(s, { steam: null }, list ? { appid: null } : {}); },
+    /** The game's own data, whichever game it is by now (whose) */
+    loadAs: async (i: number, whose: string, goal: string, target: number) => { gets[i].ok({ goal, target, whose, eval: { ...answer(1, goal, target), whose } }); await settle(); },
     start: async () => { draw(); await settle(); asked[0].ok(answer(1, "equilibrado")); await settle(); },
   };
 }
@@ -668,6 +676,100 @@ await test("not kept, late, with another game on screen: that one's is untouched
     await p.pass(LATE_MS * 2);
     eq([PRESETS[p.s.idx], p.screen(), p.told.slice(at).includes(LATE)], ["equilibrado", HOLDS, false]);
   }
+});
+
+await test("at Home, with the panel still on the game: its data are shown when they come", async () => {
+  const p = panel();
+  await p.start(), await p.home();
+  const done = p.reload(1, true);
+  await p.load(0, 1, "calidad", 40);
+  eq([await done, p.goal(), p.shown()], [true, "calidad", 40]);
+  const old = p.reload(1), now = p.reload(1); // and only the newest
+  await p.load(2, 1, "calidad", 50), await p.load(1, 1, "calidad", 30);
+  eq([await old, await now, p.shown()], [false, true, 50]);
+});
+
+await test("at Home, after an action: what was kept is what's shown, and it's answered for it", async () => {
+  const p = panel();
+  await p.start(), await p.home();
+  await p.slide(40), await p.pass(600), await p.save(0, true);
+  eq([p.shown(), p.s.unloaded], [40, true], "it doesn't go back to the one before");
+  await p.load(0, 1, "equilibrado", 40);
+  eq([p.shown(), p.ready(), p.screen()], [40, true, HOLDS]);
+  await p.pick("bateria"), await p.save(1, true);
+  await p.say(p.asked.length - 1, p.answer(1, "bateria", 40));
+  eq([p.goal(), p.screen()], ["bateria", HOLDS], "the answer for the new priority is shown too");
+  await p.pick("calidad"), await p.save(2, false); // one that isn't kept is undone
+  await p.load(p.gets.length - 1, 1, "bateria", 40);
+  eq([p.goal(), p.toasts], ["bateria", ["error"]]);
+  const q = panel(); // and "Lower to N FPS", with what it writes as ever
+  await q.start(), await q.home();
+  await q.lower(40, SLOW), await q.applied(), await q.settle();
+  const wrote = [...q.did];
+  await q.load(q.gets.length - 1, 1, "equilibrado", 40), await q.pass(1000);
+  eq([q.shown(), q.did], [40, wrote], "nothing's written for its data having come");
+});
+
+await test("an answer that comes late, with no game in Steam, is only shown if the panel's still on that game", async () => {
+  // what's on screen when game 1's data come, that were asked for with it at Home
+  const p = panel(); // the list
+  await p.start(), await p.home();
+  let done = p.reload(1);
+  await p.home(true);
+  await p.load(0, 1, "calidad", 40);
+  eq([await done, p.s.idx, p.s.target], [false, 1, 60], "the list");
+  for (const home of [false, true]) { // another game, and that one closed too
+    const q = panel();
+    await q.start(), await q.home();
+    done = q.reload(1);
+    await q.other(), await q.noticed();
+    if (home) await q.home();
+    await q.load(0, 1, "calidad", 40);
+    eq([await done, q.s.appid, q.goal(), q.shown()], [false, 2, "equilibrado", 60], `another game, ${home}`);
+    if (!home) continue;
+    done = q.reload(2); // (and its own are shown)
+    await q.load(1, 2, "bateria", 30);
+    eq([await done, q.goal(), q.shown()], [true, "bateria", 30]);
+  }
+  const u = panel(); // Steam's on another one and the panel hasn't noticed
+  await u.start(), await u.home();
+  done = u.reload(1);
+  await u.other(), await u.load(0, 1, "calidad", 40);
+  eq([await done, u.goal(), u.shown()], [false, "equilibrado", 60], "not noticed");
+});
+
+await test("to another game and back, and closed: only the last visit's data are shown", async () => {
+  const p = panel();
+  await p.start(), await p.home();
+  const first = p.reload(1);
+  await p.comes(); // 2
+  await p.back(); // 1 again, and closed before its data come
+  await p.home();
+  await p.load(0, 1, "calidad", 40);
+  eq([await first, p.s.whose, p.s.target], [false, undefined, 60], "the first visit's");
+  await p.load(1, 2, "calidad", 50);
+  eq([p.s.whose, p.s.target], [undefined, 60], "the other one's");
+  await p.load(2, 1, "bateria", 30);
+  eq([p.s.whose, p.goal(), p.shown()], ["A", "bateria", 30], "it isn't left waiting for ever");
+});
+
+await test("at Home, a shortcut that opens another game by now: that one's data, and nothing left of the one before", async () => {
+  const p = panel();
+  await p.start(), await p.pick("bateria"), await p.save(0, true), await p.home();
+  await p.slide(40); // not saved yet
+  const done = p.reload(1);
+  await p.loadAs(p.gets.length - 1, "B", "calidad", 50);
+  eq([await done, p.s.whose, p.goal(), p.shown(), p.s.draft], [true, "B", "calidad", 50, undefined]);
+  const n = p.saves.length;
+  await p.pass(1000);
+  eq(p.saves.length, n, "nor is the move saved for it");
+});
+
+await test("the panel is on Steam's game, or with none there on the one it draws; which one to draw is Steam's word", () => {
+  for (const x of ["const [appid, setAppid] = useState<number | null>(steamAppId());", "  appidRef.current = appid;\n", "      const id = steamAppId();\n      if (id && id !== appidRef.current) setSwitchTick(",
+    "    const id = steamAppId();\n    setAppid((appidRef.current = id));\n    if (!id) return;", "      currentAppId, id, fresh,"])
+    if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
+  eq(index.split("steamAppId()").length - 1, 5, "and nowhere else"); // (its own line, and currentAppId's)
 });
 
 await test("not kept, late, after another pick: the last one stands", async () => {

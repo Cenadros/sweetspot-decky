@@ -304,7 +304,7 @@ const steamPerfReady = callable<[], boolean>("steam_perf_ready");
 declare const appStore: any;
 
 /** Target game: the running one or, if none, the game page open in the library. */
-function currentAppId(): number | null {
+function steamAppId(): number | null {
   const running = (Router as any)?.MainRunningApp?.appid;
   if (running) return Number(running);
   const path: string | undefined = (Router as any)?.WindowStore?.GamepadUIMainWindowInstance?.m_history?.location
@@ -392,7 +392,11 @@ const TIER_LABEL: Record<string, string> = {
 // ------------------------------------------------------------------- UI
 
 function Content() {
-  const [appid, setAppid] = useState<number | null>(currentAppId());
+  const [appid, setAppid] = useState<number | null>(steamAppId());
+  const appidRef = useRef<number | null>(null); // the game that's drawn; null: the list
+  appidRef.current = appid;
+  // The game the panel is on: Steam's, or with none there (it was closed, back at Home) the one that's still drawn. What's loaded or answered is for it
+  const currentAppId = () => steamAppId() ?? appidRef.current;
   const [info, setInfo] = useState<GameInfo | null>(null);
   const [details, setDetails] = useState<{ compat: string; launch: string } | null>(null);
   const [customTools, setCustomTools] = useState<string[]>([]);
@@ -564,11 +568,9 @@ function Content() {
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
-  const appidRef = useRef<number | null>(null);
-  appidRef.current = appid;
   useEffect(() => {
     const t = setInterval(() => {
-      const id = currentAppId();
+      const id = steamAppId();
       if (id && id !== appidRef.current) setSwitchTick((x) => x + 1);
     }, 1500);
     return () => clearInterval(t);
@@ -586,8 +588,8 @@ function Content() {
   }, [appid]);
   useEffect(() => {
     if (!qamVisible && info) return;
-    const id = currentAppId();
-    setAppid(id);
+    const id = steamAppId();
+    setAppid((appidRef.current = id));
     if (!id) return;
     if (id !== appid) {
       setInfo(null);
