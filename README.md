@@ -29,8 +29,7 @@ for the rest it reads the game's own settings file and learns its options on you
 > This page describes the code in `main`, which is ahead of what you can install. The latest published version is **0.1.6**: it
 > has neither the summary nor the diagnosis explained below, and it differs in other things, privacy included. For that version, read
 > [its own page](https://github.com/Cenadros/sweetspot-decky/blob/v0.1.6/README.md); what has changed since is under *Unreleased* in the
-> [changelog](CHANGELOG.md). The summary and the diagnosis have been tried with made-up games only: they still have to be
-> checked on a real handheld.
+> [changelog](CHANGELOG.md).
 
 > [!WARNING]
 > SweetSpot asks Decky to run as **root**, only so it can set the power limit on ASUS handhelds when SteamOS can't.
@@ -85,7 +84,7 @@ for the rest it reads the game's own settings file and learns its options on you
 
 ## Reading the first screen
 
-The "Optimize" tab opens with a summary of four lines:
+The "Optimize" tab opens with a summary of four lines. It has been tried with made-up games only: it still has to be checked on a real handheld.
 
 - **Goal**: the priority and the FPS you're after. "(automatic)" means that SweetSpot picks the FPS; without it, the number is yours.
 - **State**: how the game stands against that goal. The words are in the table [below](#your-games-and-the-label-on-their-page).
@@ -144,7 +143,7 @@ Shortcuts you added to Steam work too, with less:
 
 "See the diagnosis", at the end of "Your games", shows on your screen what SweetSpot knows as a whole: its version, the console's model, how many games
 are in each state, what can be set and measured, and the middle values of your sessions. "Exact content" is the same, as SweetSpot reads it. It's
-prepared only when you press it.
+prepared only when you press it. Like the summary, it still has to be checked on a real handheld.
 
 What to bear in mind when reading it:
 

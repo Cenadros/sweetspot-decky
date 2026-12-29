@@ -29,8 +29,7 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
 > Esta página describe el código de `main`, que va por delante de lo que puedes instalar. La última versión publicada es la **0.1.6**: no
 > tiene ni el resumen ni el diagnóstico que se explican más abajo, y cambia en otras cosas, también en privacidad. Para esa versión, lee
 > [su propia página](https://github.com/Cenadros/sweetspot-decky/blob/v0.1.6/README.es.md); lo que ha cambiado desde entonces está en
-> *Unreleased*, en el [registro de cambios](CHANGELOG.md). El resumen y el diagnóstico solo se han probado con juegos inventados:
-> falta comprobarlos en una consola real.
+> *Unreleased*, en el [registro de cambios](CHANGELOG.md).
 
 > [!WARNING]
 > SweetSpot pide a Decky ejecutarse como **root**, solo para poder fijar el límite de potencia en consolas ASUS cuando
@@ -86,7 +85,7 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
 
 ## Cómo leer la primera pantalla
 
-La pestaña «Optimizar» empieza con un resumen de cuatro líneas:
+La pestaña «Optimizar» empieza con un resumen de cuatro líneas. Solo se ha probado con juegos inventados: falta comprobarlo en una consola real.
 
 - **Objetivo**: la prioridad y los FPS que buscas. «(automático)» quiere decir que los FPS los elige SweetSpot; si no lo pone, el número es tuyo.
 - **Estado**: cómo está el juego respecto a ese objetivo. Las palabras están en la tabla de [más abajo](#tus-juegos-y-la-etiqueta-de-su-ficha).
@@ -146,7 +145,7 @@ Los accesos directos que añadiste a Steam también funcionan, con menos:
 
 «Ver diagnóstico», al final de «Tus juegos», muestra en tu pantalla lo que SweetSpot sabe en conjunto: su versión, el modelo de consola, cuántos
 juegos hay en cada estado, qué se puede ajustar y medir, y los valores centrales de tus partidas. «Contenido exacto» es lo mismo, tal como lo lee
-SweetSpot. Solo se prepara cuando lo pulsas.
+SweetSpot. Solo se prepara cuando lo pulsas. Como el resumen, falta comprobarlo en una consola real.
 
 Qué tener en cuenta al leerlo:
 

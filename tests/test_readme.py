@@ -146,6 +146,7 @@ def notes(k: str) -> str | None:
 def whats_published_is_told_from_whats_here():
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     published = re.search(r"^## \[(\d+\.\d+\.\d+)\]", log, re.M)[1]
+    # (these words are the changelog's: if they're put another way there, here too)
     waiting = "Optimize opens with a summary" in one_line(log[:re.search(r"^## \[\d", log, re.M).start()])
     eq([notes(k) is not None for k in TEXT], [waiting, waiting], "the note is there, in both, while the summary isn't published, and not after (docs/RELEASING.md)")
     if not waiting:
