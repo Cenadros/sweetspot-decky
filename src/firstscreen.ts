@@ -69,7 +69,7 @@ function proof(ev: Eval, target: number | null, dec: Facts["dec"]): { said: Said
 export function firstScreen(x: Facts): First {
   const ev = x.saving ? null : ofThis(x.ev, x.whose, x.goal, x.fps);
   if (!ev) // still looking (or it couldn't): nothing's said of a game or a target that aren't these
-    return x.late && !x.saving
+    return x.late
       ? { checking: true, next: { key: "fs.next.reopen" }, why: [{ key: "fs.why.failed" }], measured: null, seen: null }
       : { checking: true, next: { key: "fs.next.wait" }, why: [{ key: "fs.why.checking" }], measured: null, seen: null };
   const seen = ev.perf.seen ?? null, measured = figures(seen, x.fps, x.dec);

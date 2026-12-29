@@ -18,7 +18,8 @@ export type Pick = {
 
 /** One for each panel. redraw: what's told by late() or saving() may have changed. */
 export function attempts(redraw: () => void, clock: Clock = REAL) {
-  let n = 0, picks = 0, saving = false;
+  let n = 0, picks = 0, last = 0, ids = 0;
+  const held = new Map<number, unknown>(); // what's being saved, each with its own time
   let waits: string | null = null, late: string | null = null, h: unknown = null;
   const its = (key: string) => `${n}|${key}`;
   const drop = () => {
@@ -33,6 +34,22 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
     redraw();
     return n;
   };
+  const release = (id: number) => {
+    if (!held.has(id)) return;
+    clock.clear(held.get(id));
+    held.delete(id);
+    if (!held.size) redraw();
+  };
+  /** Something is being saved: nothing's asked till it's released, or till its time is over (it may never be told, and the answer says what's kept) */
+  const hold = (): number => {
+    const id = ++ids;
+    held.set(id, clock.set(() => release(id), LATE_MS));
+    return id;
+  };
+  const free = () => {
+    held.forEach((t) => clock.clear(t));
+    held.clear();
+  };
   return {
     now: () => n,
     is: (k: number) => k === n,
@@ -40,11 +57,13 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
     /** Another game: a pick still being saved was the previous one's */
     game: () => {
       picks++;
-      saving = false;
+      free();
       begin();
     },
-    /** A priority is being kept: the backend would still answer for the one before, so it isn't asked yet */
-    saving: () => saving,
+    /** A priority or a target is being kept: the backend would still answer for the one before, so it isn't asked yet */
+    saving: () => held.size > 0,
+    hold,
+    release,
     /** After each drawing. key: what's on screen with no answer of its own; null: it has it. The time runs from the first drawing that lacks it. */
     see: (key: string | null) => {
       const k = key === null ? null : its(key);
@@ -57,7 +76,6 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
         h = clock.set(() => {
           h = null;
           late = k;
-          saving = false; // (it isn't known to be kept, and may never be: asked anyway, the answer says which one is)
           redraw();
         }, LATE_MS);
       if (told) redraw();
@@ -65,19 +83,21 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
     late: (key: string) => late === its(key),
     /** One that can't be kept is undone in its own game, and only if nothing was picked since */
     pick: async (p: Pick): Promise<void> => {
-      const mine = ++picks;
-      saving = true;
+      const mine = ++picks, before = last, id = (last = hold());
+      release(before); // (only the last pick is waited for)
       begin();
       const kept = (await p.save().catch(() => false)) && !p.refused();
       if (!kept) p.say();
       if (picks !== mine) return;
       begin(); // (what was loaded while it was being kept may be of the one before)
       const undone = !kept && p.here() ? p.undo() : null;
-      saving = false; // (once it's back to the one there was: nothing's asked of the other)
-      redraw();
+      release(id); // (once it's back to the one there was: nothing's asked of the other)
       await undone;
     },
     /** The panel closes */
-    stop: drop,
+    stop: () => {
+      drop();
+      free();
+    },
   };
 }

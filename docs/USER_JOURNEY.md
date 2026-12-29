@@ -133,7 +133,7 @@ validated). Optimize opens with four lines: the goal, the state (the chip's own)
 ("54 and 55 FPS of 60 in the last two sessions measured with this setup. It misses the target."). What's next only names a button that's on the screen, or something the player does:
 it applies nothing. It says that the target is held only with the backend's verdict (two sessions that agree, played as the game is set up now), and while the
 answer for another game, priority or target comes it says it's being checked; if it doesn't come in 15 seconds, that it couldn't be. Each pick has its own 15 seconds, though it goes back to the one
-before, and an answer to an earlier pick doesn't count. "See the data" has the measurement, its source, when the last session was, where
+before, and what comes late for an earlier pick is dropped. "See the data" has the measurement, its source, when the last session was, where
 the recommended watts come from, and what SweetSpot doesn't change here, each with why.
 
 The panel saves the state it computed, so the library label, the game list and the launch notice say the same as the

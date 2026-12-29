@@ -476,6 +476,7 @@ function Content() {
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
+  const fpsHold = useRef(0); // the slider's, in attempts.ts
   const dropFpsDraft = () => {
     clearTimeout(fpsTimer.current); // another game: a draft of the previous one is dropped
     fpsSeq.current++;
@@ -792,6 +793,9 @@ function Content() {
   };
   const doFpsTarget = (fps: number | null) => {
     setFpsDraft(fps);
+    const was = fpsHold.current;
+    const hold = (fpsHold.current = tries.hold());
+    tries.release(was); // (a newer move is the one waited for)
     tries.begin();
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
@@ -802,8 +806,12 @@ function Content() {
       const saved = await o<boolean>("set_fps_target")(id, fps).catch(() => false);
       if (o.refused() !== null) sayRefused(o);
       else if (!saved) toaster.toast({ title: "SweetSpot", body: t("common.error") }); // the control goes back to the one kept
-      await reload(id);
-      if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
+      try {
+        await reload(id);
+      } finally {
+        if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
+        tries.release(hold);
+      }
     }, fps == null ? 0 : 600);
   };
   // "Lower to N FPS" from a card: target and the game's FPS limit at once, no debounce (no window where they differ).
@@ -814,6 +822,8 @@ function Content() {
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
+    tries.release(fpsHold.current); // (the slider's, dropped)
+    const hold = tries.hold();
     tries.begin();
     setBusy(true);
     try {
@@ -836,8 +846,12 @@ function Content() {
       else if (bad.length) sayResult(bad, appName(appid)); // what works shows by itself in the card
     } finally {
       setBusy(false);
-      await reload(appid);
-      if (fpsSeq.current === seq) setFpsDraft(undefined);
+      try {
+        await reload(appid);
+      } finally {
+        if (fpsSeq.current === seq) setFpsDraft(undefined);
+        tries.release(hold);
+      }
     }
   });
   // After a restore the FPS limit of SweetSpot's goes too: said if it couldn't be asked
@@ -1052,11 +1066,11 @@ function Content() {
   const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
   const evStale = !!ev && (fpsDraft !== undefined || !ofThis(ev, info.whose, preset, recFps));
-  const onView = [appid, info.whose, preset, recFps].join("|");
-  if (evStale && fpsDraft === undefined) unanswered.current = onView;
+  const onView = [appid, info.whose, preset, recFps, fpsDraft].join("|");
+  if (evStale) unanswered.current = onView;
   const late = evStale && tries.late(onView);
   const stateChip: [string, Tone] = evStale
-    ? [t(late && fpsDraft === undefined ? "fs.unchecked" : "caps.state.analysing"), "muted"]
+    ? [t(late ? "fs.unchecked" : "caps.state.analysing"), "muted"]
     : liveHere && optimizedNow
     ? [t("v10.live.chip", { fps: liveHere.target }), "warn"]
     : ev
@@ -1178,7 +1192,7 @@ function Content() {
   const epoch = ev?.obs_epoch ?? 0;
   // (not while a pick is being saved: it would still answer for the one before)
   const attempt = tries.now();
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && !tries.saving() && fpsDraft === undefined &&
+  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && !tries.saving() &&
       (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch, attempt })))
     setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch, attempt }), 0);
 
