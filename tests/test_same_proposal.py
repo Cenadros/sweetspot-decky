@@ -59,13 +59,14 @@ class Console:
     def __init__(self, a: int, by: str, running: bool = False):
         self.a, self.by, self.panel, self.running = a, by, by in ("fixed", "auto"), running
         self.fps = m._game_fps(a, GOAL)
+        self.everybodys = GLOBAL
         self.game = None  # Power Control's own profile of the game: {"pl1", "auto", "target_fps"}
         p = self.p = m.Plugin()
         p._sessions = {a: {"closing": False}} if running else {}
         m._panel_active = lambda: self.panel
         p._power_backend = lambda: None if self.panel else by
         p._native_ok = lambda: not self.panel
-        p._power_read = lambda: {"current": GLOBAL, "min": 7, "max": 35}
+        p._power_read = lambda: {"current": self.everybodys, "min": 7, "max": 35}
         p._steam_sync = lambda appid: None
         p._put_limit = lambda appid, ses, watts: bool(m._set_last(appid, native_asked=watts, native_written=watts)) or True  # a made-up helper, that takes what it's asked
         m._set_last(a, panel_left=None, obs={}, steam={}, steam_pending={}, steam_player={}, player_watts=None, limits_for={}, native_asked=None, native_written=None)
@@ -78,7 +79,7 @@ class Console:
             return None
         rows = [{"appid": "1000000", "tdp": {**self.game, "follows_global": False}}] if self.game else []
         return {"list_game_profiles": rows, "get_tdp_state": {
-            "supported": True, "appid": "1000000" if self.running else None, "global_watts": GLOBAL, "global_auto_config": {"enabled": self.by == "auto"},
+            "supported": True, "appid": "1000000" if self.running else None, "global_watts": self.everybodys, "global_auto_config": {"enabled": self.by == "auto"},
             "limits": {"min": 7, "max": 25}, "manual_max_ac": 30, "tdp_control_enabled": True}}
 
     def saw(self) -> dict | None:
@@ -87,7 +88,7 @@ class Console:
             return None
         g = self.game or {}
         auto = bool(g.get("auto")) if g else self.by == "auto"
-        return {"backend": "panel", "writable": True, "owner": None, "current": g.get("pl1", GLOBAL), "own": bool(g), "auto": auto, "fps": g.get("target_fps") if auto else None,
+        return {"backend": "panel", "writable": True, "owner": None, "current": g.get("pl1", self.everybodys), "own": bool(g), "auto": auto, "fps": g.get("target_fps") if auto else None,
                 "suggest": None}
 
     def has(self, watts, whose: str, fps=None):
@@ -113,7 +114,7 @@ class Console:
                "offered": "power" in next((x["parts"] for x in ev["state"]["actions"] if x["id"] == "optimize"), []),
                "fps": {"user": G["fps_target"], "auto": G["auto_fps"][GOAL], "proposed": said["fps_limit"]["value"], "compared": ev["config"]["fps_limit"]["recommended"]},
                "saw": self.saw(), "panel": self.panels(), "native": None if self.panel else await self.p.native_tdp_state(self.a),
-               "pending": await self.p.tdp_pending_entry(self.a) if self.panel else None}
+               "pending": {k: e.get(k) for k in ("watts", "fps", "tried")} if (e := await self.p.tdp_pending_entry(self.a) if self.panel else None) else None}
         return json.loads(json.dumps(out).replace(str(self.a), "1000000"))
 
     async def optimize(self, seen: dict):
@@ -124,7 +125,7 @@ class Console:
         elif not self.running:
             assert await self.p.set_tdp_pending(self.a, str(self.a), x["value"], x["fps"], asked) not in (False, "unknown")
         else:
-            assert await self.p.asked_stands(self.a, asked, {"own": bool(self.game), "current": (self.game or {}).get("pl1", GLOBAL), "auto": x["auto"],
+            assert await self.p.asked_stands(self.a, asked, {"own": bool(self.game), "current": (self.game or {}).get("pl1", self.everybodys), "auto": x["auto"],
                                                              "fps": (self.game or {}).get("target_fps")}) is True
             self.game = {"pl1": x["value"], "auto": x["auto"], "target_fps": x["fps"]}
             await self.p.panel_left(self.a, {"watts": x["value"], "fps": x["fps"]})
@@ -134,15 +135,18 @@ def ways(make, by: str) -> list:
     """Each way that one game may have its power, and the same once Optimize has written what was proposed."""
     out = []
     for running in (False, True):
-        for name in ("none", "another", "in place", "the player's", "the player's, the same", *(("the player's, from before", "the player's, from before, the same") if by == "steamos-manager" else ())):
+        for name in ("none", "another", "in place", "the player's", "the player's, the same", *(("the player's, from before", "the player's, from before, the same") if by == "steamos-manager" else ()),
+                     "everybody's, the same", *(("in place, moved by itself",) if by == "auto" else ())):
             c = Console(make(), by, running)
             want = run(c.look(""))["part"]["value"]
             fps = c.fps if by == "auto" else None
             if name.startswith("the player's") and by == "helper":
                 continue  # (the helper has only what SweetSpot asked it for)
-            if name != "none":
-                same = name == "in place" or name.endswith("the same")
-                c.has(want if same else want + 5, "before" if "before" in name else "player" if "player" in name else "sweetspot", fps if fps is None or same else fps - 7)
+            if name.startswith("everybody's"):
+                c.everybodys = want  # the console's limit is what's proposed, and the game has none of its own
+            elif name != "none":
+                same = name.startswith("in place") or name.endswith("the same")
+                c.has(want - 4 if "moved" in name else want if same else want + 5, "before" if "before" in name else "player" if "player" in name else "sweetspot", fps if fps is None or same else fps - 7)
             seen = run(c.look(f"{by}, {'open' if running else 'closed'}: {name}"))
             out.append(seen)
             if seen["offered"]:
@@ -227,6 +231,10 @@ def whats_compared_is_whats_proposed():
             if part["blocked"]:
                 assert c in (None, {"no_recommendation": True}) and not x["offered"], (what, c)
                 continue
+            if "moved by itself" in x["name"]:
+                eq([c["matches"], x["part"]["now"] != x["part"]["value"]], [True, True], what + ": it goes by its target")
+            if x["name"].endswith("everybody's, the same"):
+                eq([part["own"], x["offered"]], [False, True], what)
             eq([c["recommended"], c.get("fps")], [part["value"], part["fps"]], what)
             eq(x["offered"], not c["matches"] and "wait" not in c, what + ": it's offered while it isn't there nor on its way")
             if x["name"].endswith("then Optimize"):

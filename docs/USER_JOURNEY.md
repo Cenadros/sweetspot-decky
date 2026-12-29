@@ -609,7 +609,7 @@ measured again after each step:
    column in today's panel in the next PR (screens: page "Paso 2" of the design canvas). The "Yours / Optimal" rows
    shown today come from the profile being applied (what Optimize writes); the generic optimal is learning's reference
    (`_optimal_table`) and fills the "don't know yet" list. `get_optimal` answers with the same rows as the preview, since they
-   come from the same entries. Both become one table in PR 4.
+   come from the same entries. The panel draws the preview's; of `get_optimal` it takes what isn't known yet and what's left alone.
 3. **Power and FPS backends**: SteamOS Manager, the Steam notices. Done; the power and FPS limits moved into Steam's
    per-game profile in PR 4 (see "Watts").
 4. **The new panel**: goal, table, state, Optimize, the first-launch notice, the library label, the game list.

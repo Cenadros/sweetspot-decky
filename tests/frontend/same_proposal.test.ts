@@ -29,9 +29,7 @@ function piece(from: string, to: string) {
 const lines = (code: string, uses: string[], gives: string) =>
   new Function(...uses, ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText + `\nreturn ${gives};`) as (...a: any[]) => any;
 const observed = lines(piece("  const obs: Obs = {", "  // sent again when the backend's epoch moves"), ["pdc", "pdcInstalled", "measured"], "obs");
-const LADDER = piece("const goalFps = ", "type Backup = ");
-const target = lines(LADDER + piece("  const fpsUser: number | null", "  Object.assign(onScreen"), ["O", "info", "preset", "dev", "ev"], "recFps");
-const ladder = lines(LADDER, [], "goalFps");
+const target = lines(piece("  const fpsUser: number | null", "  Object.assign(onScreen"), ["O", "info", "preset", "ev"], "recFps");
 
 const all = JSON.parse(readFileSync(new URL("./fixtures/same_proposal.json", import.meta.url), "utf8"));
 const GOAL = "equilibrado", GAME = 1000000;
@@ -95,21 +93,20 @@ await test("the FPS on screen are the ones proposed, on every console and wherev
   for (const x of all.ladders)
     for (const goal of Object.keys(x.auto)) {
       const info = { fps_target: x.user, auto_fps: x.auto }, what = `${x.device}, ${x.kind}, ${goal}`;
-      for (const dev of [{ max_hz: x.max_hz }, null]) eq(target(O, info, goal, dev, null), x.proposed[goal], what);
+      eq(target(O, info, goal, null), x.proposed[goal], what);
     }
   for (const [source, xs] of Object.entries<any[]>(all.answers))
     for (const x of xs) {
-      const f = x.fps, said = target(O, { fps_target: f.user, auto_fps: { [GOAL]: f.auto } }, GOAL, null, null);
+      const f = x.fps, said = target(O, { fps_target: f.user, auto_fps: { [GOAL]: f.auto } }, GOAL, null);
       eq([said, said], [f.proposed, f.compared], `${source}, ${x.name}`);
     }
 });
 
-await test("the panel's own ladder is the backend's, and the backend always says it", () => {
-  const goals = ["bateria", "equilibrado", "calidad"];
-  for (const x of all.ladders) {
-    eq(Object.keys(x.auto).sort(), [...goals].sort(), x.device);
-    for (const g of goals) if (x.auto[g].from === "priority") eq(ladder()(g, { max_hz: x.max_hz }), x.auto[g].fps, `${x.device}, ${g}`);
-  }
+await test("the backend says the Automatic FPS of every priority, and the panel has none of its own", () => {
+  for (const x of all.ladders) eq(Object.keys(x.auto).sort(), ["bateria", "calidad", "equilibrado"], `${x.device}, ${x.kind}`);
+  eq(index.includes("goalFps"), false);
+  eq(target(O, { fps_target: null }, GOAL, null), null, "not said: nobody knows, and none is made up");
+  eq(target(O, { fps_target: null }, GOAL, { goal: GOAL, config: { fps_limit: { recommended: 45 } } }), 45, "or as it's compared");
 });
 
 console.log(`${passed} passed, ${failed} failed`);
