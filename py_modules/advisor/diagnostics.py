@@ -122,14 +122,16 @@ def build(facts) -> dict:
     """The diagnosis, from what's given → a document that valid() takes, always. facts: {"plugin": "1.2.3", "device": device.detect()["id"],
     "games": [{"state": capabilities.evaluate(), "caps": {"graphics" | "power" | "fps_limit": capabilities.cap(), "measure":
     capabilities.measures()}}], as main.py has them, "sessions": [as main.py notes them, oldest first],
-    "unsure_owner": how many games and sessions weren't given, for not knowing whose they are}. Whatever else comes with them isn't looked at."""
+    "unsure_owner": how many games and sessions weren't given, for not knowing whose they are,
+    "more_games": how many weren't, for being too many}. Whatever else comes with them isn't looked at."""
     left = dict.fromkeys(LEFT, 0)
     facts = _dict(facts, left)
-    n = facts.get("unsure_owner")
-    if type(n) is int and n >= 0:
-        left["unsure_owner"] = min(MAX_COUNT, n)
-    elif n is not None:
-        _left(left, "damaged")
+    for given, k in (("unsure_owner", "unsure_owner"), ("more_games", "too_many")):
+        n = facts.get(given)
+        if type(n) is int and n >= 0:
+            left[k] = min(MAX_COUNT, n)
+        elif n is not None:
+            _left(left, "damaged")
     plugin, dev = facts.get("plugin"), facts.get("device")
     version = [int(x) for x in plugin.split(".")] if isinstance(plugin, str) and re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", plugin) else None
     known = isinstance(dev, str) and dev in DEVICES

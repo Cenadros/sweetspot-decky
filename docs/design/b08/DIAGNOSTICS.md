@@ -24,6 +24,8 @@ it was.
 - **Only the fields that are used are looked at**, of each session and of how it was played. The rest isn't even read.
 - **Its size has an end.** Every list is fixed: at its fullest it's under 80 % of the 16 KiB it may take. It looks at the last 1000 games and
   sessions. One that didn't fit wouldn't be handed over, nor cut.
+- **The games told are the last 1000 with something to tell, and of a sure owner.** If one of them is left out in the end, the next one has its place. The rest are
+  `too_many`; `damaged` is only what couldn't be read. Looking for them has an end too: 4000 looks, which only shortcuts changing one after another would get to.
 - **It's checked twice.** `build` only puts in what's ours, and `text` asks `valid` again for exactly this schema before writing it.
 
 ## The preview

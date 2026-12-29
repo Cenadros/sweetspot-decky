@@ -79,6 +79,9 @@ def what_it_says():
     eq(d["left_out"], {"unknown_codes": 0, "damaged": 0, "too_many": 0, "out_of_range": 0, "unsure_owner": 0})
     eq([{k: v for k, v in D.build(facts(unsure_owner=x))["left_out"].items() if v} for x in (7, 10 ** 9, -1, True, "7", None)],
        [{"unsure_owner": 7}, {"unsure_owner": D.MAX_COUNT}, {"damaged": 1}, {"damaged": 1}, {"damaged": 1}, {}])
+    eq([{k: v for k, v in D.build(facts(more_games=x))["left_out"].items() if v} for x in (7, 10 ** 9, -1, True, "7", None)],
+       [{"too_many": 7}, {"too_many": D.MAX_COUNT}, {"damaged": 1}, {"damaged": 1}, {"damaged": 1}, {}])
+    eq(D.build(facts(more_games=7, games=[game()] * (D.MAX_ROWS + 2)))["left_out"]["too_many"], 9)
     before = facts()
     keep = copy.deepcopy(before)
     D.build(before)

@@ -2,6 +2,7 @@
 it says nothing private, that it only reads, and its size. Everything's in a folder of this run's own (tests/test_session_ids.py). Usage: python3 tests/test_diagnosis_preview.py"""
 import asyncio
 import contextlib
+import itertools
 import json
 import re
 import shutil
@@ -328,6 +329,84 @@ def one_that_cant_be_looked_at_doesnt_take_the_rest():
     assert d["left_out"]["damaged"] >= 1 and d["games"]["total"] + d["left_out"]["damaged"] == n - d["left_out"]["unsure_owner"], d
     with for_now(m, "_get_last", lambda a: None), for_now(m, "_load_profile", lambda a: 1 / 0):
         eq(sum(asked()["left_out"].values()), n, "nor its profile")
+
+
+@contextlib.contextmanager
+def crowd(games: int, shortcuts: int = 0, last=lambda a: {"preset": B.GOAL}, held=lambda a: 1, sure=lambda a: True, look=lambda a: None):
+    """That many made-up games and, after them (their ids are higher), shortcuts, with nothing on disk. Each is looked at → how many times, by its id."""
+    ids = [*range(5000, 5000 + games), *(m.STEAM_SHORTCUT_MIN + i for i in range(shortcuts))]
+    looks = {}
+
+    def seen(a, *x, **k):
+        looks[a] = looks.get(a, 0) + 1
+        look(a)
+        return ev
+    ev = {"state": {"code": "applied"}, "caps": {}}
+    with contextlib.ExitStack() as s:
+        for name, f in (("_sessions_all", lambda: {}), ("_game_ids", lambda every: set(ids)), ("_get_last", last), ("_load_profile", lambda a: None), ("_game_eval", seen),
+                        ("_held", lambda a: held(a) if a >= m.STEAM_SHORTCUT_MIN else None), ("_surely_its_own", lambda a: a < m.STEAM_SHORTCUT_MIN or sure(a))):
+            s.enter_context(for_now(m, name, f))
+        yield looks
+
+
+def places(d: dict) -> list:
+    """[games told, damaged, too many, of an uncertain owner]"""
+    return [d["games"]["total"], *(d["left_out"][k] for k in ("damaged", "too_many", "unsure_owner"))]
+
+
+@test
+def a_place_that_is_left_is_the_next_ones():
+    """1000 games fill the diagnosis: a shortcut after them that ends up not being told leaves its place to one that is, and it isn't taken for a damaged one."""
+    def answers(*xs):
+        it = iter(xs)
+        return lambda a: next(it)
+    n = D.MAX_ROWS
+    for why, k, want in (
+            ("its owner's sure, and it isn't once it's read again", {"held": answers(1, 2, 2, 2), "sure": answers(True, False)}, [n, 0, 0, 1]),
+            ("not sure from the start", {"sure": lambda a: False}, [n, 0, 0, 1]),
+            ("its own, with nothing to tell", {"last": lambda a: None if a >= m.STEAM_SHORTCUT_MIN else {"preset": B.GOAL}}, [n, 0, 0, 0]),
+            ("its own, with something to tell once it's read again", {"held": answers(1, 2, 2, 2), "last": lambda a, first=[1]: None if a >= m.STEAM_SHORTCUT_MIN and first and first.pop() else {"preset": B.GOAL}}, [n, 0, 1, 0]),
+            ("not sure, and it is once it's read again: the one looked at in its place isn't told", {"held": answers(1, 2, 2, 2), "sure": answers(False, True)}, [n, 0, 1, 0]),
+            ("never the same", {"held": lambda a, i=itertools.count(): next(i)}, [n, 0, 0, 1])):
+        with crowd(n, 1, **k):
+            eq(places(asked()), want, why)
+    with crowd(n + 3, 1, held=answers(1, 2, 2, 2), sure=answers(True, False)) as looks:
+        eq(places(asked()), [n, 0, 3, 1], "and there are more")
+        eq([max(looks), 5002 in looks, 5003 in looks, max(looks.values())], [m.STEAM_SHORTCUT_MIN, False, True, 1], "only the next one is looked at, and none twice")
+
+
+@test
+def a_damaged_one_is_damaged_and_no_more():
+    """One that can't be looked at has its place: it isn't one too many, nor the other way round."""
+    def bad(a):
+        if a == 5002:
+            raise ValueError("made up")
+    n = D.MAX_ROWS
+    with crowd(n + 2, 1, look=bad, sure=lambda a: False):
+        eq(places(asked()), [n - 1, 1, 2, 1])
+    with crowd(n + 2, 0, last=lambda a: bad(a) or {"preset": B.GOAL}) as looks:
+        eq([places(asked()), 5002 in looks], [[n - 1, 1, 2, 0], False], "nor its notes")
+    with crowd(n + 2, 0, look=lambda a: bad(a + 1)):
+        eq(places(asked()), [n, 0, 2, 0], "one that isn't among the last ones isn't looked at")
+
+
+@test
+def places_are_filled_with_an_end():
+    """Shortcuts that take each other's place and go one by one, or all at once: the games get to be told, and it doesn't go on for ever."""
+    n, turn = 20, itertools.count()
+    with for_now(D, "MAX_ROWS", n):
+        with crowd(n, 3 * n, held=lambda a: next(turn)) as looks:
+            eq(places(asked()), [n, 0, 0, 3 * n], "Steam's file, written at every look")
+            assert max(looks.values()) <= m.READ_TRIES and sum(looks.values()) == (m.READ_TRIES + 1) * n, looks
+        hands = {}
+
+        def touched(a):
+            if a >= m.STEAM_SHORTCUT_MIN:
+                hands[a] = hands.get(a, 0) + 1
+        with crowd(n, 9 * n, held=lambda a: hands.get(a, 0), look=touched) as looks:
+            d = asked()
+        eq([sum(looks.values()), max(looks.values()), d["left_out"]["damaged"]], [(m.READ_TRIES + 1) * n, m.READ_TRIES, 0], "each changes as it's looked at")
+        eq(d["games"]["total"] + d["left_out"]["too_many"] + d["left_out"]["unsure_owner"], 10 * n, "all are counted")
 
 
 @test
