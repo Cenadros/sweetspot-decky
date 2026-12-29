@@ -355,10 +355,12 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
   changes. Turning it on again goes back. Taking a "can't reach" or "processor" offer sets the number (it's the
   player's choice).
 - **Smoothness.** A screen without variable refresh rate (Steam Deck) shows a target that doesn't divide its refresh
-  rate unevenly. Where Steam lets SweetSpot set the screen's refresh rate (Deck LCD 40–60 Hz, OLED 45–90 Hz),
-  SweetSpot sets it to the lowest whole multiple of the target in that range: 47 FPS at 47 Hz, 25 at 50 Hz, 40 at
-  80 Hz on the OLED; to be tested. It writes it only when it changes the FPS limit, and puts the screen back at its
-  top when the limit is removed. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and
+  rate unevenly. Where Steam takes a refresh rate for the screen (Deck LCD 40–60 Hz, OLED 45–90 Hz), SweetSpot asks
+  for the lowest whole multiple of the target in that range: 47 FPS at 47 Hz, 25 at 50 Hz, 40 at 80 Hz on the OLED.
+  It's only asked for along with an FPS limit of SweetSpot's, so one the player set, or one that waits, may have another; and
+  Steam may use another one (20 FPS on the LCD, "Must be tested"). With the
+  limit removed, the screen's top is asked for if SweetSpot's power limit stays in the game's profile; if not, the game goes
+  back to the profile that every game shares. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and suggesting, with no promise,
   which FPS run smoothly (owner decision 12). Screens with variable refresh rate (Ally X,
   48–120 Hz) need nothing. The rate that suits the target is only said where SweetSpot may set it: not in games added by hand, that Steam has no FPS limit for.
 - **Another console.** A target kept on one with a faster screen counts, and shows, as the most this one's can do. The one kept isn't changed: it's back on that console.
@@ -496,8 +498,8 @@ If Steam's own framerate limit is also on (Deck), the panel says so, with a butt
 10. Screens follow Panel de Control's visual language (dark cards, its blue accent, green/amber states).
 11. (Dec 17) The FPS target is any number and separate from the priority (Battery · Balanced · Image), both per game;
     see [FPS target and priority](#fps-target-and-priority). Replaces "the player chooses only the goal".
-12. (Dec 17) On the Steam Deck the screen's refresh rate is set to the lowest whole multiple of the FPS target that
-    Steam allows (25 FPS → 50 Hz, OLED 40 FPS → 80 Hz) instead of warning about stutter; the warning stays only
+12. (Dec 17) On the Steam Deck, SweetSpot asks Steam, with the FPS limit, for the lowest whole multiple of the FPS target that
+    its screen allows (25 FPS → 50 Hz, OLED 40 FPS → 80 Hz) instead of warning about stutter; the warning stays only
     where no multiple fits (LCD 31–39 FPS). Found by the blind review of the code (the OLED's Battery 40 FPS ran at
     90 Hz).
 13. (Dec 18) An in-game warning must lead somewhere: its text says where to look, and the panel keeps its proposal

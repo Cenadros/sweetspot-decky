@@ -67,7 +67,8 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   Calidad (máxima imagen), con FPS automáticos (40 en Batería y 60 en las demás, o 30 y 40 en pantallas de menos de 90 Hz; algunos
   juegos parten de una cifra propia) o cualquier objetivo de 20 a la frecuencia de la pantalla.
 - **Límites de potencia y de FPS** guardados en los ajustes de rendimiento por juego de Steam. En la Steam Deck la
-  frecuencia de la pantalla sigue a los FPS (25 FPS → 50 Hz) para que el movimiento sea fluido.
+  frecuencia de la pantalla se le pide a Steam solo junto con ese límite de FPS: un múltiplo de los FPS, cuando la pantalla lo tiene (25 FPS → 50 Hz),
+  para que el movimiento pueda ser fluido. No está garantizado: la pantalla puede quedar en otra frecuencia.
 - **Aprende de tus partidas**: tras dos partidas parecidas te propone un cambio pequeño, como bajar un ajuste o
   subir los vatios. También avisa cuando lo que frena un juego es el procesador y no los gráficos, y ofrece un objetivo
   de FPS más bajo que sí alcanza.
