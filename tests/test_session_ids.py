@@ -3,9 +3,13 @@ own steps, and that nothing else changes. Made-up games in a folder of this run'
 processes, no real library.  Usage: python3 tests/test_session_ids.py"""
 import asyncio
 import atexit
+import hashlib
+import inspect
 import itertools
 import json
 import os
+import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -591,17 +595,128 @@ def the_mark_isnt_taken_anywhere():
         assert mark not in told and rows(a)[0]["id"]["install"] not in told
 
 
+HEX10, HEX16, HEX32 = (re.compile(f"[0-9a-f]{{{n}}}") for n in (10, 16, 32))
+
+
+# What each hash has to be is worked out here, not by the functions that are being looked at: a date in them would be in both
+def hashed(x, n: int) -> str:
+    return hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()[:n]
+
+
+def hashed_launch(started: int) -> str:
+    return hashed([BOOT[0], started], 16)
+
+
+def hashed_prints() -> dict:
+    """INI's: the shadows, the reflections, the textures and V-Sync are of the image, and Foo is what nobody knows."""
+    f, marks = "{user}/Docs/a.ini", {}
+    for key, says in ((S, "n:2"), (R, "n:3"), (T, "n:3"), ("Video/VSync", "s:true")):
+        name = hashed([1, "key", f, key], 10)
+        marks[name] = hashed([1, "value", name, says], 10)
+    return {"v": 1, "print": hashed(sorted(marks.items()), 16), "marks": marks, "loose": hashed([1, "loose", json.dumps([[f, "Player/Foo", "n:1"]])], 10), "game": [], "why": None}
+
+
+def not_its_own(kept: dict, sid: str, launch: str, prints: dict, offer: list) -> list:
+    """What a session keeps that isn't what it should → the fields. Random and hashed text may have any figures in it, the year's or a game's too, so those are
+    never looked for inside it: each field is of its kind, there are no others, and each hash is the very one there should be.
+    sid, launch: what it was given, and what its launch comes to. prints: the whole one of its graphics.
+    offer: the marks of what was recommended as it opened."""
+    bad = []
+
+    def look(where, d, fields):
+        if type(d) is not dict or set(d) != set(fields):
+            bad.append(f"{where}: its fields")
+        bad.extend(f"{where}.{k}" for k, fine in fields.items() if type(d) is dict and k in d and not fine(d[k]))
+
+    def of(form):
+        return lambda v: type(v) is str and form.fullmatch(v) is not None
+
+    def number(n):
+        return lambda v: type(v) is int and v == n
+    own = {"sid": lambda v: of(HEX16)(v) and v == sid, "launch": lambda v: of(HEX16)(v) and v == launch, "part": number(1), "doubt": lambda v: v is None}
+    short = {"v": number(1), "print": lambda v: of(HEX16)(v) and v == prints["print"], "loose": lambda v: of(HEX10)(v) and v == prints["loose"], "why": lambda v: v is None}
+    whole = {**short, "game": lambda v: v == [], "marks": lambda v: type(v) is dict and all(of(HEX10)(x) for x in (*v, *v.values())) and v == prints["marks"]}
+    note = {**{x: own[x] for x in ("sid", "launch", "part")}, "offer": lambda v: type(v) is list and all(of(HEX32)(x) for x in v) and v == offer}
+    for where, fields in (("id", own), ("note", note), ("ctx0", whole), ("ctx1", whole), ("sample_id", own), ("sample", short)):
+        look(where, kept.get(where), fields)
+    if set(kept) != {"id", "note", "ctx0", "ctx1", "sample_id", "sample", "open"}:
+        bad.append("others")
+    return bad + (["open"] if kept.get("open") != {} else [])
+
+
+def kept_with(sid: str, a: int) -> tuple:
+    """All that a session of that game leaves, its random name being that one. note: what's noted while it's open; open: what of it is left noted once it's over.
+    And the marks its note should have, with nothing recommended yet."""
+    noted = lambda: json.loads(m.OPEN_SESSIONS.read_text()) if m.OPEN_SESSIONS.exists() else {}  # noqa: E731
+    real, was, note, whose = m.identity.opened, noted(), {}, []
+    assert inspect.signature(real).parameters["token"].default is secrets.token_hex, "what's replaced here is the system's own chance"
+
+    def opened(*x, **k):
+        assert len(x) < 4 and "token" not in k, "and nobody gives it another"
+        return real(*x, **k, token=lambda n: sid)
+    m.identity.opened = opened
+    try:
+        run(play(plugin(), a, during=lambda ses: (note.update(noted()), whose.append(ses["who"]))))
+    finally:
+        m.identity.opened = real
+    assert {x: v for x, v in note.items() if x != str(a)} == was, "the other games' are as they were"
+    r, s = rows(a)[-1], samples(a)[-1]
+    return {"id": r["id"], "note": note[str(a)], "ctx0": r["ctx0"]["whole"], "ctx1": r["ctx1"]["whole"], "sample_id": s["id"], "sample": s["whole"],
+            "open": {x: v for x, v in noted().items() if was.get(x) != v}}, [hashed([[sid, *whose], {}], 32)] * 2
+
+
 @test
 def nothing_of_the_player_is_in_it():
-    a = game()
-    run(play(plugin(), a))
-    (r,), (s,) = rows(a), samples(a)
-    new = json.dumps([r["id"], r["ctx0"]["whole"], r["ctx1"]["whole"], s["id"], s["whole"], json.loads(m.OPEN_SESSIONS.read_text())])
-    for x in ("somebody", "Account", "Shadow", "Texture", "Docs", "steamuser", "{user}", "made-up boot", str(a), str(m.HOME), "2026"):
-        assert x not in new, x
-    import re
-    for v in (*r["ctx0"]["whole"]["marks"], *r["ctx0"]["whole"]["marks"].values()):
-        assert re.fullmatch("[0-9a-f]{10}", v), v
+    prints, a = hashed_prints(), game()
+    # a launch whose hash has the year in it, as a name may
+    LAUNCH[a] = next(n for n in itertools.count(1) if "2026" in hashed_launch(n))
+    launch = hashed_launch(LAUNCH[a])
+    for sid in ("abcdefababcdefab", "abcd2026abcdefab", f"abcd{a}abcde", "2026010200012026"):
+        k, offer = kept_with(sid, a)
+        eq([k["id"]["sid"], not_its_own(k, sid, launch, prints, offer)], [sid, []], "figures that are only a coincidence")
+        # and the words that no hash can have, anywhere
+        for x in ("somebody", "Account", "Shadow", "Texture", "Docs", "steamuser", "{user}", BOOT[0], str(m.HOME)):
+            assert x not in json.dumps(k) + m.OPEN_SESSIONS.read_text(), x
+    # nor in what's noted of other games, that were left open
+    for g, v in json.loads(m.OPEN_SESSIONS.read_text()).items():
+        assert g != str(a) and {"sid", "launch", "part"} <= set(v) <= {"sid", "launch", "part", "offer"}, v
+        assert HEX16.fullmatch(v["sid"]) and (v["launch"] is None or HEX16.fullmatch(v["launch"])) and type(v["part"]) is int and v["part"] < 10, v
+        assert "offer" not in v or [bool(HEX32.fullmatch(x)) for x in v["offer"]] == [True, True], v
+    # the graphics' marks may have them too (only their form is looked at here)
+    odd = {**prints, "print": "ab2026cdef201802", "loose": "2026abcdef", "marks": {"ab2026cdef": "cd20262026"}}
+    k = {**k, "ctx0": odd, "ctx1": odd, "sample": {x: odd[x] for x in ("v", "print", "loose", "why")}}
+    eq(not_its_own(k, sid, launch, odd, offer), [])
+
+
+@test
+def something_of_the_player_would_be_seen():
+    """The check above, with a leak in each field: as it's written, and passed off as a hash."""
+    prints, a, sid = hashed_prints(), game(), "abcd2026abcdefab"
+    launch, (k, offer) = hashed_launch(a), kept_with(sid, a)
+    eq(not_its_own(k, sid, launch, prints, offer), [])
+    minute, stamp, padded = rows(a)[0]["at"], "2026010200010000", f"{a:016d}"
+    assert minute.startswith("2026-")
+    mark = next(iter(prints["marks"]))
+    leaks = [(w, f, v) for w in ("id", "note", "sample_id") for f, vs in (("sid", (minute, stamp, padded, a, sid + "\n", sid.upper())), ("launch", (minute, stamp, padded, BOOT[0], a)),
+                                                                 ("part", (2026, "1", True, a)), ("doubt", ("somebody", minute, 2026)), ("at", (minute,)), ("name", (f"Game{a}",))) for v in vs]
+    leaks += [(w, f, v) for w in ("ctx0", "ctx1", "sample") for f, vs in (("v", (2026, True)), ("print", (minute, stamp, padded, None)), ("loose", (minute, "2026010200", f"{a:010d}", "Foo=1")),
+                                                                         ("why", ("somebody", "2026")), ("file", (str(file_of(a)),))) for v in vs]
+    leaks += [(w, f, v) for w in ("ctx0", "ctx1") for f, vs in (("game", ([S], ["2026010200"], [f"{a:010d}"])),
+                                                               ("marks", ({**prints["marks"], S: "2"}, {**prints["marks"], mark: "2"}, {**prints["marks"], mark: "2026010200"},
+                                                                          {**prints["marks"], f"{a:010d}": prints["marks"][mark]}))) for v in vs]
+    leaks += [("note", "offer", v) for v in ([], offer[:1], [offer[0], f"{a:032d}"], [offer[0], "somebody"], {"watts": 15})]
+    for where, field, v in leaks:
+        got = not_its_own({**k, where: {**k[where], field: v}}, sid, launch, prints, offer)
+        eq(got, [f"{where}.{field}" if field in k[where] else f"{where}: its fields"], f"{where}.{field} = {v!r}")
+    eq([not_its_own({**k, "open": {str(a): {"sid": sid}}}, sid, launch, prints, offer), not_its_own({**k, "account": "somebody"}, sid, launch, prints, offer)], [["open"], ["others"]])
+    # and through the backend's own steps: a name made of when it's played, or of the game, that looks like any other
+    for made in (stamp, padded):
+        real, m.identity.new_sid = m.identity.new_sid, lambda token=None: made
+        try:
+            k, offer = kept_with(sid, a)
+            eq(not_its_own(k, sid, launch, prints, offer), ["id.sid", "note.sid", "note.offer", "sample_id.sid"], made)
+        finally:
+            m.identity.new_sid = real
 
 
 @test
