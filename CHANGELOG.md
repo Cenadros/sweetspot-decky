@@ -33,7 +33,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   written, the console stopping halfway) your files stay as they were, the next change puts back anything left
   halfway, and you see what went wrong.
 - "Lower to N FPS", the priority and the FPS slider do nothing if Steam has just moved to another game and the menu still shows the one before. They
-  changed the game you had left. What was already on its way still ends, for its own game.
+  changed the game you had left. What had already been sent still ends, for its own game.
 - SweetSpot only changes a game's graphics with a checked profile, your own capture, values it works out for that game or an AI
   proposal you asked for. Before, a profile's file could say it was one of those, and it was believed.
 - When two of a game's settings paths lead to the same file (a linked folder or file), SweetSpot changes nothing and tells you why. Before, one
@@ -224,7 +224,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   escribir, la consola que se apaga a medias) tus archivos quedan como estaban, el siguiente cambio deshace lo que
   quedara a medias y ves qué ha fallado.
 - «Bajar a N FPS», la prioridad y el control de FPS no hacen nada si Steam acaba de pasar a otro juego y el menú aún muestra el anterior. Cambiaban el juego
-  que habías dejado. Lo que ya estaba en marcha termina igualmente, para su propio juego.
+  que habías dejado. Lo que ya se había enviado termina igualmente, para su propio juego.
 - SweetSpot solo cambia los gráficos de un juego con un perfil comprobado, una captura tuya, valores que calcula para ese juego o una
   propuesta de la IA que pediste. Antes, el archivo de un perfil podía decir que era uno de esos, y se le creía.
 - Si dos rutas de ajustes de un juego llevan al mismo archivo (una carpeta o un archivo enlazado), SweetSpot no cambia nada y te

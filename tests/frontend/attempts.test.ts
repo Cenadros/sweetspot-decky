@@ -133,9 +133,9 @@ function panel() {
       gameStatus: async () => ({ eval: { config: { fps_limit: there() ? { current: asks, applied: true } : { current: 60, applied: true, wait: "confirm" } } } }),
       sayRefused: () => toasts.push("refused"), sayResult: () => toasts.push("failed part"), appName: String, toaster: { toast: () => toasts.push("error") }, t: (k: string) => k };
     const doLowerNow = new Function(...Object.keys(env), `${BEGINS}${LOWER}; return doLowerNow;`)(...Object.values(env));
-    return async (n: number) => {
+    return async (n: number, card = false) => {
       at = now, asks = n;
-      void doLowerNow(n);
+      void doLowerNow(n, card);
       draw();
       await settle();
     };
@@ -174,7 +174,7 @@ function panel() {
     /** The controls as they're drawn now, to be used later */
     drawn: () => {
       const v = view, low = lowerer(SLOW), used = (f: () => unknown) => async () => { void f(); draw(); await settle(); };
-      return { lower: () => low(40), pick: used(() => v.doPickGoal("calidad")), slide: used(() => v.doFpsTarget(40)) };
+      return { lower: () => low(40), card: () => low(40, true), pick: used(() => v.doPickGoal("calidad")), slide: used(() => v.doFpsTarget(40)) };
     },
     save: async (i: number, x: unknown) => { saves[i].ok(x); await settle(); },
     say: async (i: number, e: any) => { asked[i].ok(e); await settle(); },
@@ -745,6 +745,19 @@ await test("one that had begun before Steam went to another game goes on, for it
   await p.start();
   await p.drawn().lower(), await p.other(), await p.noticed(), await p.pass(12000);
   eq([p.did.slice(0, 4), p.shown()], [BEGUN.lower, 60], "and the one there keeps its target");
+});
+
+await test("\"Lower to N FPS\" from the in-game card, and the panel goes to another game while the card's being taken off: that one's slider isn't touched", async () => {
+  const p = panel();
+  await p.start();
+  await p.drawn().card();
+  eq([p.did, p.s.draft, p.s.busy], [["dismiss_live"], 40, true]);
+  await p.other(), await p.noticed();
+  await p.slide(50); // the other one's own
+  await p.pass(700);
+  eq([p.s.draft, p.saves.map((x) => x.of)], [50, ["50"]], "its move is kept, and saved");
+  await p.pass(12000);
+  eq([p.did.slice(0, 5), p.s.draft], [["dismiss_live", ...BEGUN.lower], 50], "and what had begun ends");
 });
 
 await test("the panel closes: no time is left running", async () => {

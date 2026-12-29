@@ -831,7 +831,6 @@ function Content() {
   const doLowerNow = (fps: number, card = false) => oneAtATime(appid, async () => {
     if (!begins()) return;
     const o = ordersOn(order, info.whose);
-    if (card) await o("dismiss_live")(appid).catch(() => {}); // the in-game card goes once this is really on its way
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
@@ -841,6 +840,8 @@ function Content() {
     tries.begin();
     setBusy(true);
     try {
+      // the in-game card goes once this is really on its way (after the rest: the panel may be on another game when it's answered)
+      if (card) await o("dismiss_live")(appid).catch(() => {});
       // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
       const asked: O.Asked = { goal: preset, target: fps };
       // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again
