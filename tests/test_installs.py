@@ -5,6 +5,7 @@ Fictional games in temporary directories, the backend with a fake Decky; no netw
 Diablo IV and Forza appear only as regressions of their bundled profiles, with made-up files.
 """
 import asyncio
+import concurrent.futures
 import contextlib
 import json
 import os
@@ -14,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -1304,6 +1306,150 @@ def blind_stamps(on):
         yield
     finally:
         m.installs._stamp = real
+
+
+@contextlib.contextmanager
+def equal_times():
+    """Two writes of a file have the same times (a system with coarse ones): only which file it is and its size tell"""
+    real = m.installs._stamp
+    m.installs._stamp = lambda f: real(f)[:4]
+    try:
+        yield
+    finally:
+        m.installs._stamp = real
+
+
+@contextlib.contextmanager
+def two_alike(a, name):
+    """A shortcut that opens Alfa: (the file, what it has with Alfa, and with Bravo as long)"""
+    vdf = STEAM / "userdata/1/config/shortcuts.vdf"
+    alfa, bravo = (put(HOME / f"Juegos/{name}/{x}/{x}.exe", PE) for x in ("alfa1", "bravo"))
+    shortcuts([(a, "Atajo", bravo)])
+    b = vdf.read_bytes()
+    shortcuts([(a, "Atajo", alfa)])
+    look(a)
+    with equal_times():
+        yield vdf, vdf.read_bytes(), b
+
+
+def read_with(a, meanwhile, times=1):
+    """What's told of the program in a read during which that happens, the first times: ([each one looked at], how many reads it took)"""
+    n = []
+
+    async def read():
+        n.append(1)
+        got = [m._who(a)["real"]]
+        if len(n) <= times:
+            got += meanwhile() or []
+        return [*got, m._who(a)["real"]]
+    got = run(m.Plugin()._read_of_one(a, read))
+    return got and [Path(x).stem for x in got[0]], len(n)
+
+
+@test
+def another_game_and_back_with_the_same_file_size_and_times():
+    a = 3100018950
+    with two_alike(a, "mismas") as (vdf, alfa, bravo):
+        ino = vdf.stat().st_ino
+
+        def there_and_back(looked=True):
+            swap_unseen(vdf, bravo)
+            got = [m._who(a)["real"]] if looked else []
+            swap_unseen(vdf, alfa)
+            return got
+
+        def hidden():  # what's there meanwhile can't be read
+            vdf.chmod(0)
+            try:
+                eq(m._who(a), None)
+            finally:
+                vdf.chmod(0o644)
+        eq(read_with(a, there_and_back), (["alfa1"] * 2, 2), "Bravo was read halfway: again, whole")
+        eq(read_with(a, there_and_back, 99), (None, m.READ_TRIES), "every time: nothing's told")
+        eq(read_with(a, hidden), (["alfa1"] * 2, 2), "nor is it known what it was")
+        eq(read_with(a, lambda: there_and_back(False)), (["alfa1"] * 2, 1), "nobody read it: all that's told is Alfa's")
+        eq(read_with(a, lambda: None), (["alfa1"] * 2, 1), "and nothing changed")
+        eq(vdf.stat().st_ino, ino)
+
+
+@test
+def what_was_there_already_isnt_a_change():
+    """The first read of all, one after Steam wrote it with nobody looking, and an account's file that can't be read, or is cut, for good: read once each."""
+    a, i = 3100018960, m.installs
+    with two_alike(a, "ya") as (vdf, alfa, bravo):
+        i._parsed, i._seen = (None, [], i.Rows()), (None, object())
+        eq(read_with(a, lambda: None), (["alfa1"] * 2, 1), "cold")
+        swap_unseen(vdf, bravo)
+        look(a)
+        swap_unseen(vdf, alfa)
+        was = m._held(a)
+        eq([m._who(a)["real"] and m._held(a) == was for _ in range(20)], [True] * 20, "written before it was looked at")
+        for name in ("hidden", "cut"):
+            second = put(STEAM / "userdata/2/config/shortcuts.vdf", alfa[:-5])
+            second.chmod(0 if name == "hidden" else 0o644)
+            try:
+                was = m._held(a)
+                eq([(i.shortcuts(STEAM).sure, m._held(a) == was) for _ in range(20)], [(False, True)] * 20, name)
+            finally:
+                second.chmod(0o644)
+                shutil.rmtree(second.parents[1])
+        assert m._held(a) != was
+
+
+@test
+def many_reading_at_once():
+    """With the file going from one to the other: two marks that are the same have nothing else read in between, by whoever. And with it still, everybody has the same one."""
+    a, i = 3100018970, m.installs
+    with two_alike(a, "a la vez") as (vdf, alfa, bravo):
+        def still(_):
+            was = i.written(STEAM)
+            return [was, *(i.written(STEAM) for _ in range(20) if i.shortcuts(STEAM))]
+        for _ in range(10):
+            i._parsed, i._seen = (None, [], i.Rows()), (None, object())
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                all_of_them = [x for xs in pool.map(still, range(8)) for x in xs]
+            eq([x == all_of_them[0] for x in all_of_them], [True] * len(all_of_them), "cold, all at once")
+        both = threading.Barrier(2, timeout=0.3)
+
+        class Read(tuple):  # the first time it's read, by two at once: each compares it before the other one has noted it, if nothing stops it
+            def __ne__(self, other):
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    both.wait()
+                return tuple.__ne__(self, other)
+
+        i._seen, marks = (None, object()), []
+        i.object = lambda: marks.append(object()) or marks[-1]  # (each mark that's made)
+        try:
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda _: i._noted(Read(("one", "read"))), range(2)))
+        finally:
+            del i.object
+        eq([len(marks), i._seen[1] is marks[0]], [1, True], "one mark for what both read")
+        done, mixed = threading.Event(), []
+
+        def reads(_):
+            for n in range(20000):
+                if n >= 150 and mixed:  # (till it has changed while somebody read it)
+                    break
+                was = i.written(STEAM)
+                got = [(i.shortcuts(STEAM).get(a) or {}).get("exe") for _ in range(4)]
+                if len(set(got)) > 1:
+                    mixed.append(was == i.written(STEAM))
+
+        def writes():
+            with open(vdf, "r+b", buffering=0) as h:
+                while not done.is_set():
+                    for x in (bravo, alfa):
+                        os.pwrite(h.fileno(), x, 0)
+        with concurrent.futures.ThreadPoolExecutor(5) as pool:
+            w = pool.submit(writes)
+            try:
+                list(pool.map(reads, range(4)))
+            finally:
+                done.set()
+            w.result()
+        assert mixed, "it did change while it was read"
+        eq(any(mixed), False)
 
 
 @test
