@@ -477,6 +477,7 @@ function Content() {
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
   const fpsHold = useRef(0); // the slider's, in attempts.ts
+  const fpsKept = useRef(0); // the last move known to be kept, or that no older one may undo
   const dropFpsDraft = () => {
     clearTimeout(fpsTimer.current); // another game: a draft of the previous one is dropped
     fpsSeq.current++;
@@ -739,7 +740,7 @@ function Content() {
   // apply_graphics keeps a copy of the game's settings first.
   // Only what the backend says can run now; the result names what was applied, what waits and what failed
   const doOptimize = () => oneAtATime(appid, async () => {
-    if (fpsDraft !== undefined) return; // a new FPS target is being saved: what's on screen isn't for it yet
+    if (fpsDraft !== undefined || unloaded) return; // a new FPS target is being saved, or its data are on their way: what's on screen isn't for it yet
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
@@ -797,11 +798,10 @@ function Content() {
     const seq = ++fpsSeq.current;
     const id = appid;
     const was = fpsHold.current;
-    let saved = false;
+    const whose = info.whose;
     const settled = () => { if (fpsSeq.current === seq) setFpsDraft(undefined); }; // a newer move keeps its own draft
     const hold = (fpsHold.current = tries.hold(() => {
       if (fpsSeq.current !== seq) return;
-      if (saved) return void reload(id).finally(settled); // kept: only its data are taking long
       settled(); // it was never told whether it was kept: the one that is, once it's loaded
       toaster.toast({ title: "SweetSpot", body: t("common.error") });
       void reload(id);
@@ -811,9 +811,19 @@ function Content() {
     const o = ordersOn(order, info.whose);
     // the slider moves one FPS at a time: saved once it stops
     fpsTimer.current = setTimeout(async () => {
-      saved = await o<boolean>("set_fps_target")(id, fps).catch(() => false);
+      const saved = await o<boolean>("set_fps_target")(id, fps).catch(() => false);
       if (o.refused() !== null) sayRefused(o);
       else if (!saved) toaster.toast({ title: "SweetSpot", body: t("common.error") }); // the control goes back to the one kept
+      else if (seq > fpsKept.current) {
+        // Kept: it's the game's target from now on, and no longer a draft, however long its data take. What was known is of the one before (unloaded)
+        fpsKept.current = seq;
+        setInfo((i) => (i && currentAppId() === id && shownWhose.current === whose && i.whose === whose ? { ...i, fps_target: fps, unloaded: true } as GameInfo : i));
+        if (fpsSeq.current === seq) {
+          settled();
+          tries.begin();
+          tries.release(hold);
+        }
+      }
       try {
         await reload(id);
       } finally {
@@ -830,6 +840,7 @@ function Content() {
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
+    fpsKept.current = seq;
     const hold = tries.hold();
     tries.release(fpsHold.current); // (the slider's, dropped)
     tries.begin();
@@ -1074,6 +1085,8 @@ function Content() {
   const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
   const evStale = !!ev && (fpsDraft !== undefined || !ofThis(ev, info.whose, preset, recFps));
+  // The target's kept, but what there is to apply is still of the one before: nothing's applied till the answer or the data of this one come
+  const unloaded = !!(info as any).unloaded && !ofThis(ev, info.whose, preset, recFps);
   const onView = [appid, info.whose, preset, recFps, fpsDraft].join("|");
   if (evStale) unanswered.current = onView;
   const late = evStale && tries.late(onView);
@@ -1567,7 +1580,7 @@ function Content() {
           )}
           {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || (!ev && nTodo === 0)} onClick={doOptimize}>
+              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || unloaded || (!ev && nTodo === 0)} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
                   : ev

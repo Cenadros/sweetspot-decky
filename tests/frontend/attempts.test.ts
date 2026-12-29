@@ -53,7 +53,7 @@ function panel() {
   };
   const saves: Held<unknown>[] = [], asked: Held<any>[] = [], gets: Held<any>[] = [], toasts: string[] = [], told: string[] = [];
   const kept: Record<number, string> = { 1: "equilibrado", 2: "equilibrado" };
-  const s = { steam: 1, appid: 1, whose: "A", idx: 1, picked: false, ev: null as any, sent: -1, target: 60, draft: undefined as number | null | undefined, busy: false, waiting: false };
+  const s = { steam: 1, appid: 1, whose: "A", idx: 1, picked: false, ev: null as any, sent: -1, target: 60, draft: undefined as number | null | undefined, busy: false, waiting: false, unloaded: false };
   Object.assign(globalThis, { setTimeout: clock.set, clearTimeout: clock.clear }); // (the modules' own waits go by it too)
   const answer = (appid: number, goal: string, target = 60) => { const e = structuredClone(REAL); return { ...e, goal, whose: appid === 1 ? "A" : "B", perf: { ...e.perf, target } }; };
   let again = false, drawing = false;
@@ -83,14 +83,16 @@ function panel() {
     game: () => new Promise((ok, no) => gets.push({ of: String(appid), ok, no: () => no(new Error("made up")) })), details: async () => null, tools: async () => [], saved: async () => false }, () => s.steam, appid, fresh, ({ g }) => {
       if (tries.is(n)) s.ev = g.eval;
       if (g.target) s.target = g.target;
+      s.unloaded = false;
       if (!s.picked || fresh) s.idx = PRESETS.indexOf(g.goal);
       draw();
     });
   const order = (_a: number, _w: string | null, _n: string, args: unknown[]) => new Promise<any>((ok, no) => saves.push({ of: String(args[0]), ok: (out) => ok({ done: true, out }), no: () => no(new Error("made up")) }));
-  const fps = { timer: { current: undefined }, seq: { current: 0 }, hold: { current: 0 } };
-  const acts = () => new Function("tries", "presetIdx", "userPicked", "setUserPicked", "setPresetIdx", "PRESETS", "ordersOn", "order", "info", "appid", "currentAppId", "shownWhose", "sayRefused", "toaster", "t", "reload", "setFpsDraft", "fpsTimer", "fpsSeq", "fpsHold", "setTimeout", "clearTimeout", `${PICK}; return { doPickGoal, doFpsTarget };`)(
+  const fps = { timer: { current: undefined }, seq: { current: 0 }, hold: { current: 0 }, kept: { current: 0 } };
+  const setInfo = (f: (i: any) => any) => { const i = f({ whose: s.whose, fps_target: s.target, unloaded: s.unloaded }); s.target = i.fps_target ?? 60; s.unloaded = !!i.unloaded; draw(); }; // (60: the priority's own)
+  const acts = () => new Function("tries", "presetIdx", "userPicked", "setUserPicked", "setPresetIdx", "PRESETS", "ordersOn", "order", "info", "appid", "currentAppId", "shownWhose", "sayRefused", "toaster", "t", "reload", "setFpsDraft", "fpsTimer", "fpsSeq", "fpsHold", "fpsKept", "setInfo", "setTimeout", "clearTimeout", `${PICK}; return { doPickGoal, doFpsTarget };`)(
       tries, s.idx, s.picked, (x: boolean) => { s.picked = x; }, (i: number) => { s.idx = i; }, PRESETS, ordersOn, order, { whose: s.whose }, s.appid, () => s.steam, { get current() { return s.whose; } },
-      () => toasts.push("refused"), { toast: () => toasts.push("error") }, (k: string) => k, reload, (x: any) => { s.draft = x; draw(); }, fps.timer, fps.seq, fps.hold, clock.set, clock.clear);
+      () => toasts.push("refused"), { toast: () => toasts.push("error") }, (k: string) => k, reload, (x: any) => { s.draft = x; draw(); }, fps.timer, fps.seq, fps.hold, fps.kept, setInfo, clock.set, clock.clear);
   const pick = async (goal: string) => {
     const done = acts().doPickGoal(goal);
     draw();
@@ -103,7 +105,7 @@ function panel() {
   const lower = async (n: number, o: { ms: number; seen: number; kept?: boolean }) => {
     const at = now, id = s.appid, whose = s.whose, there = () => now - at > o.seen;
     const said = async (_a: number, _w: string | null, name: string) => (did.push(name), await wait(o.ms), { done: true, out: o.kept !== false || name !== "set_fps_target" });
-    const env: Record<string, unknown> = { oneAtATime: once, ordersOn, order: said, info: { whose, running: true }, appid: id, fpsTimer: fps.timer, fpsSeq: fps.seq, fpsHold: fps.hold, tries, preset: PRESETS[s.idx], lowerTo, O, reload, applyFpsCap,
+    const env: Record<string, unknown> = { oneAtATime: once, ordersOn, order: said, info: { whose, running: true }, appid: id, fpsTimer: fps.timer, fpsSeq: fps.seq, fpsHold: fps.hold, fpsKept: fps.kept, tries, preset: PRESETS[s.idx], lowerTo, O, reload, applyFpsCap,
       onScreen: { get appid() { return s.appid; }, get whose() { return s.whose; }, get preset() { return PRESETS[s.idx]; } },
       setFpsDraft: (x: any) => { s.draft = x; draw(); }, setBusy: (x: boolean) => { s.busy = x; draw(); },
       pdc: { own: true, auto: true, watts: 15 }, power: { known: true, mine: true }, liveLimit: () => null, capOk: true, autoNow: null, autoTarget: (_p: unknown, f: number) => f,
@@ -120,11 +122,14 @@ function panel() {
     if (s.busy) throw new Error("it never ended");
   };
   return {
+    /** Optimize can be pressed */
+    ready: () => !s.busy && !once.busy(s.appid) && s.draft === undefined && !(s.unloaded && !ofThis(s.ev, s.whose, PRESETS[s.idx], s.target)),
+    shown: () => (s.draft !== undefined ? s.draft : s.target),
     lower, applied, did, time: () => now,
     /** The second game as Content comes to it: nothing of it is there till its data are loaded. waiting: it's closed and has graphics to be applied, so it isn't asked about */
     comes: async (waiting = false) => {
       s.steam = 2;
-      Object.assign(s, { appid: 2, whose: "B", picked: false, idx: 1, ev: null, target: 60, draft: undefined, waiting });
+      Object.assign(s, { appid: 2, whose: "B", picked: false, idx: 1, ev: null, target: 60, draft: undefined, waiting, unloaded: false });
       fps.seq.current++;
       clock.clear(fps.timer.current as any);
       tries.game();
@@ -141,7 +146,14 @@ function panel() {
     load: async (i: number, appid: number, goal: string, target = 60) => { gets[i].ok({ goal, target, eval: answer(appid, goal, target) }); await settle(); },
     /** Steam shows the second game; the panel, once it notices */
     other: async () => { s.steam = 2; },
-    noticed: async () => { Object.assign(s, { appid: 2, whose: "B", picked: false, idx: 1, ev: answer(2, "equilibrado") }); tries.game(); draw(); await settle(); },
+    noticed: async () => {
+      Object.assign(s, { appid: 2, whose: "B", picked: false, idx: 1, ev: answer(2, "equilibrado"), target: 60, draft: undefined, unloaded: false });
+      fps.seq.current++;
+      clock.clear(fps.timer.current as any);
+      tries.game();
+      draw();
+      await settle();
+    },
     start: async () => { draw(); await settle(); asked[0].ok(answer(1, "equilibrado")); await settle(); },
   };
 }
@@ -284,13 +296,99 @@ await test("a target that's never told whether it was kept: the one that is, onc
   }
 });
 
-await test("a target that was kept, and whose data take long: no error's said, and it stays", async () => {
+/** The slider's at 40 and the backend has kept it; its data are being loaded */
+const kept = async () => {
   const p = panel();
   await p.start();
-  await p.slide(40), await p.pass(600), await p.save(0, true), await p.pass(LATE_MS);
-  eq([p.s.draft, p.toasts, p.gets.length, p.screen()], [40, [], 2, LATE]);
-  await p.load(1, 1, "equilibrado", 40);
-  eq([p.s.draft, p.s.target, p.screen()], [undefined, 40, HOLDS], "the first load may never end");
+  await p.slide(40), await p.pass(600);
+  eq([p.shown(), p.s.target, p.ready()], [40, 60, false], "a draft: it may not be kept");
+  await p.save(0, true);
+  eq([p.s.draft, p.s.target, p.shown()], [undefined, 40, 40], "kept: no longer a draft");
+  return p;
+};
+
+await test("a kept target whose data take over 15 s: it stands, nothing old's applied meanwhile, and its load isn't asked for twice", async () => {
+  const p = await kept(), at = p.told.length - 1;
+  eq([p.screen(), p.ready()], [WAITING, false], "what there was is of the one before");
+  await p.pass(16000);
+  eq([p.shown(), p.screen(), p.ready(), p.gets.length], [40, LATE, false, 1]);
+  await p.load(0, 1, "equilibrado", 40);
+  eq([p.shown(), p.ready(), p.told.slice(at), p.toasts, p.saves.length], [40, true, [WAITING, LATE, HOLDS], [], 1], "and it's saved once");
+});
+
+await test("a kept target whose data never come: its own answer is enough for Optimize, and one for the target before isn't", async () => {
+  const p = await kept(), n = p.asked.length - 1;
+  await p.say(n, p.answer(1, "equilibrado", 60));
+  eq([p.shown(), p.ready(), p.told.at(-1)], [40, false, WAITING]);
+  const q = await kept();
+  await q.say(q.asked.length - 1, q.answer(1, "equilibrado", 40));
+  eq([q.shown(), q.ready(), q.screen()], [40, true, HOLDS]);
+  await q.pass(LATE_MS * 4);
+  eq([q.shown(), q.ready(), q.screen(), q.saves.length, q.toasts, q.timers.size], [40, true, HOLDS, 1, [], 0]);
+});
+
+await test("a kept target that nothing answers for: opening the menu again does put it right", async () => {
+  const p = await kept();
+  await p.pass(LATE_MS * 4);
+  eq([p.shown(), p.screen(), p.ready()], [40, LATE, false]);
+  void p.reload(1);
+  await settle(), await p.load(1, 1, "equilibrado", 40);
+  eq([p.shown(), p.screen(), p.ready(), p.saves.length], [40, HOLDS, true, 1]);
+  await p.load(0, 1, "equilibrado", 60); // the lost one, at last
+  eq([p.shown(), p.ready()], [40, true]);
+});
+
+await test("a kept target and a newer move: the newer one's the draft, and the kept one's what it goes back to", async () => {
+  const p = panel();
+  await p.start();
+  await p.slide(50), await p.pass(600), await p.slide(40); // the first is being saved
+  await p.save(0, true);
+  eq([p.shown(), p.s.draft, p.s.target, p.ready()], [40, 40, 50, false]);
+  await p.pass(600), await p.save(1, false);
+  await p.load(p.gets.length - 1, 1, "equilibrado", 50);
+  eq([p.shown(), p.s.draft, p.toasts, p.screen(), p.ready()], [50, undefined, ["error"], HOLDS, true]);
+});
+
+await test("two moves whose saves are told the other way round: the last one stands", async () => {
+  const p = panel();
+  await p.start();
+  await p.slide(50), await p.pass(600), await p.slide(40), await p.pass(600);
+  await p.save(1, true), await p.save(0, true);
+  eq([p.shown(), p.s.draft, p.saves.map((x) => x.of)], [40, undefined, ["50", "40"]]);
+});
+
+await test("kept, and told late, with another game on screen: that one's target and draft aren't touched", async () => {
+  for (const seen of [true, false]) {
+    const p = panel();
+    await p.start();
+    await p.slide(40), await p.pass(600), await p.other();
+    if (seen) await p.noticed(), await p.slide(50);
+    await p.save(0, true);
+    eq([p.shown(), p.s.unloaded], [seen ? 50 : p.s.draft ?? 60, false], String(seen));
+    if (!seen) await p.noticed(), eq([p.shown(), p.ready(), p.screen()], [60, true, HOLDS]);
+  }
+});
+
+await test("told to be kept once its time was over: it's the target all the same, without saving it again", async () => {
+  const p = panel();
+  await p.start();
+  await p.slide(40), await p.pass(LATE_MS);
+  eq([p.shown(), p.toasts], [60, ["error"]]);
+  const n = p.asked.length;
+  await p.save(0, true);
+  eq(p.asked.length, n + 1, "what was asked meanwhile may be of the one before");
+  eq([p.shown(), p.ready(), p.saves.length], [40, false, 1]);
+  await p.load(p.gets.length - 1, 1, "equilibrado", 40);
+  eq([p.shown(), p.ready(), p.screen()], [40, true, HOLDS]);
+});
+
+await test("back to Automatic FPS, kept: it's the priority's, not a draft for ever", async () => {
+  const p = await kept();
+  await p.load(0, 1, "equilibrado", 40);
+  await p.slide(null as any), await p.pass(0), await p.save(1, true);
+  eq([p.s.draft, p.shown(), p.ready()], [undefined, 60, false]);
+  await p.say(p.asked.length - 1, p.answer(1, "equilibrado", 60));
+  eq([p.ready(), p.screen()], [true, HOLDS]);
 });
 
 await test("one that ran out doesn't touch a newer move, nor another game", async () => {
@@ -433,7 +531,8 @@ await test("the panel closes: no time is left running", async () => {
 await test("the panel is wired to it", () => { // (what this file's own panel stands for)
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
     "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n",
-    "const working = busy || (!!appid && oneAtATime.busy(appid));", "    tries.game();\n"])
+    "if (fpsDraft !== undefined || unloaded) return;", "const working = busy || (!!appid && oneAtATime.busy(appid));", "disabled={working || fpsDraft !== undefined || unloaded || (!ev",
+    "const unloaded = !!(info as any).unloaded && !ofThis(ev, info.whose, preset, recFps);", "    tries.game();\n"])
     if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
 });
 
