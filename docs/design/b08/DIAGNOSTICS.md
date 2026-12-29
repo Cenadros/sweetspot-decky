@@ -59,7 +59,8 @@ the end nor closing it. What it replaces is said beside the button, before it's 
   does, so that nothing can hide in it (a key said twice, spaces, something after it). One that isn't so isn't copied. The lists are the backend's: a test compares them.
 - No network, file nor log. It only writes to the clipboard, never reads it: what was there isn't looked at, and can't be put back.
 - **"Copied" is only said when the clipboard has said so**, within 5 seconds. With no clipboard, or if it says no, it's said that it isn't copied. If it doesn't answer, that it can't
-  be told: a copy on its way can't be called back, and may still land. Nor can it be told while an older copy, of another diagnosis, hasn't been answered.
+  be told: a copy on its way can't be called back, and may still land. Nor can it be told while an older copy, of another diagnosis, hasn't been answered: if it never is,
+  that's so until the plugin's loaded again.
 - What it answers later isn't told, nor once the dialog's closed.
 - The focus stays on the button, and what's said takes the notice's place without moving anything.
 - It's the clipboard of the window the dialog's in: the panel's code runs in another one, without the focus. **Whether Steam lets it be written is not known**: simulated only.

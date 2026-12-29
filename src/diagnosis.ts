@@ -125,8 +125,13 @@ export function copier(text: string, clip: () => Write | null | undefined, on: (
       flying.push(mine);
       const done = () => { flying.splice(flying.indexOf(mine), 1); };
       let p: Promise<void>;
-      try { p = Promise.resolve(write(text)); } catch (e) { p = Promise.reject(e); } // (at once: the press is what allows it)
-      p = p.then(done, (e) => { done(); no = true; throw e; });
+      const refused = (e: unknown) => { done(); no = true; throw e; };
+      try {
+        const r: any = write(text); // (at once: the press is what allows it)
+        p = typeof r?.then === "function" ? Promise.resolve(r).then(done, refused) : Promise.reject(done()); // (with no answer to wait for, it can't be told)
+      } catch (e) {
+        p = Promise.reject(e).catch(refused);
+      }
       try {
         await within(p);
         say(flying.some((x) => x.text !== text) ? "unsure" : "copied");

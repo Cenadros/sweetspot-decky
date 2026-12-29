@@ -20,7 +20,7 @@
 | Events (`notice`, `status`, `started`…) | the change that's told, that `step()` puts together by itself | nothing to take out |
 | The log | the same change, and a session's record as it's measured, with no name yet | nothing to take out |
 | Sessions (`get_sessions`, `energy_evidence`, the live one) | who each session is was already left out (`identity.bare`) | as it was |
-| The diagnosis (`diagnostics.py`) | counts, by its own lists, and nobody calls it | nothing to take out |
+| The diagnosis (`diagnostics.py`) | counts, by its own lists. It's shown to the player, who may copy it to the clipboard (docs/design/b08/DIAGNOSTICS.md) | nothing to take out |
 | The research's request | the settings of the file, not what's learned | nothing to take out |
 | Files | `tune.json`, a shortcut's that's put away (`custody`), one that was damaged and set aside, and the copy of the settings that's made before a migration (`datastore`): that's where it's kept, whole, and none of them leaves the console. The copy leaves this installation's mark out, and it'd have the seals | not a way out |
 

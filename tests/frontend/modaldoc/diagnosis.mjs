@@ -191,7 +191,7 @@ for (const lang of ["es", "en"]) for (const [size, w, h] of SIZES) for (const cb
   const said = await ev("L.said()"), f = await ev("L.focus()"), got = await ev("__copied"), other = await ev("__calls.filter((x) => x !== 'diagnosis_preview')");
   const wrote = cb === "none" || cb === "refused" ? [] : [text];
   check(`${at}: it says what happened, and only a copy that was made is told as one`, said.startsWith(T[lang][cb]) && (cb === "ok") === said.startsWith(T[lang].ok), said);
-  check(`${at}: the clipboard of the dialog's window gets the exact text, once, or nothing; and nothing else is asked for`, JSON.stringify([...new Set(got)]) === JSON.stringify(wrote) && got.length <= 2 && other.length === 0, { n: got.length, other });
+  check(`${at}: the clipboard of the dialog's window gets the exact text, or nothing, and no more while it hasn't answered; and nothing else is asked for`, JSON.stringify([...new Set(got)]) === JSON.stringify(wrote) && got.length <= (cb === "hang" ? 1 : 2) && other.length === 0, { n: got.length, other });
   check(`${at}: neither the focus, the scroll nor the buttons move, and it can all be read`, was.button === T[lang].copy && f.button === was.button && f.i === was.i && f.on && f.whole && Math.abs(f.st - was.st) <= 1 && f.h === was.h && (await ev("L.cut()")).length === 0 && (await ev(`L.faint(${MIN_CONTRAST})`)).length === 0, { was, f });
   const seen = await ev("(() => { const r = __doc.querySelector('[role=status]').getBoundingClientRect(), b = __doc.querySelector('.aa-rs-scroll').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 })()");
   check(`${at}: what's said is on screen with the button`, seen);

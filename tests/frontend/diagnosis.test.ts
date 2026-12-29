@@ -172,7 +172,8 @@ await test("the copy: only when pressed, that very text, once at a time, and cop
 });
 
 await test("no clipboard, one that can't be got to or that fails at once: never copied, and it can be pressed again", async () => {
-  for (const [clip, what] of [[() => undefined, "missing"], [() => null, "missing"], [() => { throw new Error("SecurityError"); }, "missing"], [() => () => { throw new Error("x"); }, "denied"], [() => () => Promise.reject(new Error("x")), "denied"]] as [() => any, Copy][]) {
+  for (const [clip, what] of [[() => undefined, "missing"], [() => null, "missing"], [() => { throw new Error("SecurityError"); }, "missing"], [() => () => { throw new Error("x"); }, "denied"], [() => () => Promise.reject(new Error("x")), "denied"],
+    [() => () => undefined, "unsure"], [() => () => true, "unsure"]] as [() => any, Copy][]) {
     const { b, c, said, given, answers } = board(), good = c.clip;
     c.clip = clip;
     await b.press();
