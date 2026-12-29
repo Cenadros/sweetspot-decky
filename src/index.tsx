@@ -58,6 +58,7 @@ import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./
 import { order } from "./order";
 import { refusedText } from "./refused";
 import { improveCard } from "./improve";
+import { attempts } from "./attempts";
 import { firstScreen, ofThis, wattsFrom, type Said } from "./firstscreen";
 import { lowerTo } from "./lower";
 import { ordersOn, orElse, Refused, type Orders } from "./orders";
@@ -419,7 +420,14 @@ function Content() {
   const panelSent = useRef("");
   const sendLook = useRef(looks()).current;
   const shownWhose = useRef<string | undefined>(undefined); // whose data are on screen
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number } | null>(null);
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number; attempt: number } | null>(null);
+  // Each pick of a priority or a target is an attempt: what's asked or loaded in an earlier one isn't shown (attempts.ts)
+  const [, redraw] = useState(0);
+  const tries = useRef(attempts(() => redraw((x) => x + 1))).current;
+  const unanswered = useRef<string | null>(null); // what this drawing has on screen with no answer of its own
+  unanswered.current = null;
+  useEffect(() => tries.see(unanswered.current));
+  useEffect(() => tries.stop, []);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   useEffect(() => {
     if (!panelToSend) return;
@@ -428,16 +436,16 @@ function Content() {
     panelSent.current = k;
     const id = panelToSend.appid;
     const whose = panelToSend.whose;
+    const attempt = panelToSend.attempt;
     // (an answer that comes late, or that's of the game the shortcut opened before, shows and announces nothing: looks.ts)
     void sendLook({ appid: id, whose }, () => setPanelState(id, { ...panelToSend.s, whose }), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
       current: currentAppId,
       shown: () => shownWhose.current,
-      ev: setEv,
+      ev: (e) => { if (tries.is(attempt)) setEv(e); },
       saved: (a) => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: a })),
       again: (a) => reload(a),
     });
   }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
-  const [lateFor, setLateFor] = useState<unknown[] | null>(null); // what was on screen when a good while went by with nothing new
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
@@ -466,12 +474,6 @@ function Content() {
   const [, setTdpDraft] = useState<number | null>(null);
   // The FPS target while it is being saved: a number, null (Automatic FPS) or undefined (nothing pending)
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
-  useEffect(() => {
-    const h = setTimeout(() => setLateFor([appid, ev, presetIdx, fpsDraft]), 15000); // only told if what there is by then isn't for what's on screen
-    return () => clearTimeout(h);
-  }, [appid, ev, presetIdx, fpsDraft]);
-  const late = !!lateFor && [appid, ev, presetIdx, fpsDraft].every((x, i) => x === lateFor[i]); // (not a moment longer once any of it changes)
-  const goalSeq = useRef(0);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
   const dropFpsDraft = () => {
@@ -486,6 +488,7 @@ function Content() {
     setNUnknown(0);
     setTdpDraft(null);
     setUserPicked(false); // the profile choice belonged to the previous game
+    tries.game();
     // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
     setPdc(null);
     setPdcLoaded(null);
@@ -530,10 +533,10 @@ function Content() {
   // proposal discarded, switching games and back) never brings back what was there before
   const loads = useRef(perGame()).current;
   const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is
-  const reload = (id: number, fresh = false) =>
+  const reload = (id: number, fresh = false, attempt = tries.now()) =>
     loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
-      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved))
+      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved, attempt))
       // (whoever asked goes on: what was on screen stays; with nothing on it, it's said instead of waiting for ever)
       .catch(orUnsteady((why) => currentAppId() === id && setUnsteady(why || t("common.error"))));
   const reloadRef = useRef(reload);
@@ -541,7 +544,7 @@ function Content() {
   const [cameBack, setCameBack] = useState(0); // loaded again because something was another game's: the rest is read again too
   const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose,
     () => setCameBack((n) => n + 1))).current;
-  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
+  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean, attempt: number) => {
     const other = another(shownWhose.current, g.whose); // the same id, and another game since
     if (other) {
       forgetGame();
@@ -552,7 +555,7 @@ function Content() {
     setDynamic(g.i18n);
     setInfo(g);
     shownWhose.current = g.whose;
-    setEv(g.eval ?? null);
+    if (other || tries.is(attempt)) setEv(g.eval ?? null); // (looked at before the last pick: that one's own answer is on its way)
     panelSent.current = ""; // the backend looks again with the panel's next observation
     if (!userPicked || fresh || other) {
       // The game's priority (remembered; the first time from the situation). An old "Performance" is Battery now.
@@ -770,24 +773,26 @@ function Content() {
   });
   const doPickGoal = async (k: PresetKey) => {
     const was = { idx: presetIdx, picked: userPicked };
-    const seq = ++goalSeq.current;
     setUserPicked(true);
     setPresetIdx(PRESETS.indexOf(k));
     const o = ordersOn(order, info.whose);
-    const kept = await o<boolean>("set_game_goal")(appid, k).catch(() => false);
-    if (o.refused() !== null || !kept) {
-      if (o.refused() !== null) sayRefused(o);
-      else toaster.toast({ title: "SweetSpot", body: t("common.error") });
-      if (goalSeq.current !== seq || onScreen.appid !== appid || onScreen.whose !== info.whose) return; // another game's, or a later pick: not this one's to undo
-      setPresetIdx(was.idx); // it wasn't kept: the one there was, or the game's own once its data come
-      setUserPicked(was.picked);
-      return void (await reload(appid, true));
-    }
+    await tries.pick({
+      save: () => o<boolean>("set_game_goal")(appid, k),
+      refused: () => o.refused() !== null,
+      here: () => currentAppId() === appid && shownWhose.current === info.whose,
+      say: () => (o.refused() !== null ? sayRefused(o) : void toaster.toast({ title: "SweetSpot", body: t("common.error") })),
+      undo: () => {
+        setPresetIdx(was.idx); // it wasn't kept: the one there was, or the game's own once its data come
+        setUserPicked(was.picked);
+        return reload(appid, true);
+      },
+    });
     // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
     // (the backend checks it when it writes them); Optimize accepts this one's
   };
   const doFpsTarget = (fps: number | null) => {
     setFpsDraft(fps);
+    tries.begin();
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     const id = appid;
@@ -809,6 +814,7 @@ function Content() {
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
+    tries.begin();
     setBusy(true);
     try {
       // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
@@ -1046,6 +1052,9 @@ function Content() {
   const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
   const evStale = !!ev && (fpsDraft !== undefined || !ofThis(ev, info.whose, preset, recFps));
+  const onView = [appid, info.whose, preset, recFps].join("|");
+  if (evStale && fpsDraft === undefined) unanswered.current = onView;
+  const late = evStale && tries.late(onView);
   const stateChip: [string, Tone] = evStale
     ? [t(late && fpsDraft === undefined ? "fs.unchecked" : "caps.state.analysing"), "muted"]
     : liveHere && optimizedNow
@@ -1167,9 +1176,11 @@ function Content() {
   };
   // sent again when the backend's epoch moves: what the panel saw before is old (the power limit may have changed)
   const epoch = ev?.obs_epoch ?? 0;
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) &&
-      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch })))
-    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch }), 0);
+  // (not while a pick is being saved: it would still answer for the one before)
+  const attempt = tries.now();
+  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && !tries.saving() && fpsDraft === undefined &&
+      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch, attempt })))
+    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch, attempt }), 0);
 
   return (
     <div className="aa-root">

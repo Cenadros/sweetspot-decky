@@ -292,7 +292,7 @@ await test("the panel reads nothing of a game's any other way", () => {
   eq(/if \(!info && unsteady !== null\) \{[^]*?\{unsteady\}[^]*?reload\(appid, true\)[^]*?m3\.retry[^]*?if \(!info \|\| !details\)/.test(all), true, "nor does it wait for ever: it's said, with a way to try again");
   for (const x of ["<Editor", "<MeasureTab", "<OptimalExtras"]) for (const at of all.split(new RegExp(`${x}(?=\\s)`)).slice(1)) eq(/onStray=\{strayed\.met\}[^]*?(cameBack=\{cameBack\}|rev=\{rev\})/.test(at.slice(0, 500)), true, x);
   eq((all.match(/, cameBack\]\)/g) || []).length, 3, "read again once it's loaded again");
-  eq(/const reload = [^]*?applyGame\(id, fresh, g, d, tools, saved\)\)[^]{0,300}?\.catch\(orUnsteady\(/.test(all), true, "every load, whoever asks for it");
+  eq(/const reload = [^]*?applyGame\(id, fresh, g, d, tools, saved, attempt\)\)[^]{0,300}?\.catch\(orUnsteady\(/.test(all), true, "every load, whoever asks for it");
   eq(/strayed\.came\(id\);\s*setDynamic\(g\.i18n\);\s*setInfo\(g\);/.test(all), true, "whichever load brings them");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(all), true, "nor another's trial");
 });
