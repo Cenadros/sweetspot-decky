@@ -7034,13 +7034,13 @@ def _diagnosis_facts(backend: str | None, running: set) -> dict:
     So a shortcut whose data may be another game's isn't told, neither its state nor its sessions: only how many there were. One that changes while it's read is read again,
     READ_TRIES times at most."""
     _ONLY_LOOKING.set(True)  # (this call's own: asyncio.to_thread gives it a copy of the context)
-    games, sessions, unsure, other = {}, {}, {}, []
+    games, sessions, unsure, nobodys = {}, {}, {}, 0
     left: list | None = None  # the shortcuts to be read again; None: the first time, all
     for _ in range(READ_TRIES):
         was = {a: _held(a) for a in (_game_ids(_sessions_all()) if left is None else left) if a >= STEAM_SHORTCUT_MIN}  # (before anything of theirs is read)
         every = _sessions_all()
         if left is None:
-            other = [r for a, rs in every.items() if not str(a).isdigit() for r in (rs if isinstance(rs, list) else [None])]
+            nobodys = sum(len(rs) if isinstance(rs, list) else 1 for a, rs in every.items() if not str(a).isdigit())  # (under no game's id: a damaged history)
         ids = sorted(_game_ids(every)) if left is None else left
         for a in ids:
             rows = every.get(str(a), [])
@@ -7069,9 +7069,9 @@ def _diagnosis_facts(backend: str | None, running: set) -> dict:
     for a in left:  # it won't stay the same one
         games.pop(a, None)
         unsure[a] = unsure.get(a) or 1 + len(sessions.pop(a, []))
-    rows = [*other, *(r for rs in sessions.values() for r in rs)]
+    rows = [r for rs in sessions.values() for r in rs]
     rows.sort(key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "")  # the last ones of all the games
-    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": [games[a] for a in sorted(games)], "sessions": rows, "unsure_owner": sum(unsure.values())}
+    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": [games[a] for a in sorted(games)], "sessions": rows, "unsure_owner": nobodys + sum(unsure.values())}
 
 
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:

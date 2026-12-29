@@ -207,7 +207,16 @@ def a_shortcut_that_changes_while_its_read():
             eq(during(what), (want, 1))
     with shortcuts_only(a3100400001=(25, alfa), a3100400002=(5, other)):
         got, n = during(there_and_back, 99)
-        eq([got[3] > 0, n <= m.READ_TRIES], [True, True], "it never stays: not told, nor looked at for ever")
+        eq([got, n], [[1, 6, 5, 7], m.READ_TRIES], "it never stays: not told, nor looked at for ever")
+
+
+@test
+def sessions_under_no_games_id_arent_counted():
+    with shortcuts_only(a3100400002=(5, program("Other"))):
+        m.SESSIONS.write_text(json.dumps({**json.loads(m.SESSIONS.read_text()), "ZQX": [row(i, 25) for i in range(6)], "": "damaged"}))
+        d = asked()
+        eq([told(d), d["left_out"]["damaged"]], [[1, 6, 5, 7], 0])
+        assert "ZQX" not in D.text(d)
 
 
 @test
