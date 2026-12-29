@@ -2169,7 +2169,8 @@ function GameList() {
           line: [goalName(e.goal), stateLines(e)[0] ?? ""].filter(Boolean).join(" · ") };
       }
       // Never looked at in the panel: only the graphics are known, so it isn't called optimized (power and FPS unchecked)
-      const st = p?.state === "optimized" ? "applied" : p?.state ?? "unchecked"; // (nor is it counted as optimized: nobody says it holds its target)
+      // (nor is one the panel's last look left with nothing to change: that says neither that it was applied nor that it's still there)
+      const st = p?.state === "optimized" ? "unchecked" : p?.state ?? "unchecked";
       const goal = goalName(p?.goal ?? x.gfx_optimized ?? x.goal);
       const line =
         st === "learning"
@@ -2180,11 +2181,9 @@ function GameList() {
           ? x.gfx_optimized
             ? t("list.gfxOnly", { goal: goalName(x.gfx_optimized) })
             : t("list.open")
-          : st === "applied"
-          ? [goal, p?.fps ? `${p.fps} FPS${p.auto ? " auto" : ""}` : "", p && p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
-          : [goal, p ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
+          : [goal, p?.todo ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
               .filter(Boolean)
-              .join(" · ");
+              .join(" · "); // (none left when it was looked at, and it isn't there any more: how many isn't known)
       return { ...x, st, line, tone: TONE[st], label: t(STATE_KEY[st] as any) };
     })
     .sort((a, b) => (ORDER[a.st] ?? 9) - (ORDER[b.st] ?? 9) || appName(a.appid).localeCompare(appName(b.appid)));
@@ -2245,14 +2244,12 @@ const TONE: Record<string, Tone> = {
   to_learn: "info",
   learning: "info",
   unchecked: "muted",
-  applied: "info", // without the backend's answer: never green without evidence
 };
 const STATE_KEY: Record<string, string> = {
   not_optimized: "v8.state.notOptimized",
   improve: "v8.state.improve",
   to_learn: "v8.state.toLearn",
   learning: "v8.state.learning",
-  applied: "caps.state.applied",
   unchecked: "list.unchecked",
 };
 
@@ -3442,8 +3439,8 @@ function LibraryButton({ appid }: { appid: number }) {
   // The backend's state, the same as the panel's
   const label = e
     ? stateLabel(e.state.code) + (e.state.code === "optimized" && judged ? ` · ${judged} FPS` : "")
-    : ps?.state === "optimized" // without the backend's answer: applied, never "optimized" without evidence
-      ? `${t("caps.state.applied")} · ${ps.fps ? `${ps.fps} FPS` : PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
+    : ps?.state === "optimized" // without the backend's answer: neither optimized nor applied, that only the evaluation says
+      ? t("list.unchecked")
       : ps?.state === "improve"
       ? t("v8.state.improve")
       : ps?.state === "learning"
