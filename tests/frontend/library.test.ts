@@ -1,5 +1,5 @@
 // The game list, the label on a game's page and the notice as a game opens: they say what the backend said of that very game, and nothing's
-// counted as optimized without it. GameList, LibraryButton and onAllyEvent are src/index.tsx's, compiled on the spot as they're written there,
+// told as optimized or applied without it. GameList, LibraryButton and onAllyEvent are src/index.tsx's, compiled on the spot as they're written there,
 // drawn by a React of the test's own (state, effects and what each drawing keeps) with made-up games, in both languages.
 // Run: node --experimental-strip-types tests/frontend/library.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
@@ -134,6 +134,65 @@ await test("a game that says it isn't checked is among the ones not checked", as
   }
 });
 
+/** What the backend tells of made-up games whose panel's last look left nothing to change, with the evaluation and with it failed (tests/test_library_state.py) */
+const TOLD: Record<string, Record<"evaluated" | "failed", { row: any; page: any }>> = JSON.parse(readFileSync(new URL("./fixtures/library_state.json", import.meta.url), "utf8"));
+const page = async (lang: "es" | "en", r: any) => {
+  const c = console_(lang), v = c.show(c.made.LibraryButton, { appid: 1 });
+  c.status[0].ok(r), await v.drawn();
+  return { c, v };
+};
+const SUCCESS = { es: /Aplicado|Optimizado|Ya configurado/, en: /Applied|Optimized|Already configured/ };
+
+await test("the panel's last look, with no evaluation, isn't told as applied: only measured, waiting, or the power limit another's by now", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], names = Object.keys(TOLD);
+    for (const n of names) {
+      const { row, page: at } = TOLD[n].failed, { chips, counts, v, rows } = await listed(lang, [row]), what = `${lang}, ${n}`;
+      eq([row.eval, row.panel.state], [null, "optimized"], what);
+      eq(chips, [[d["list.unchecked"], "aa-chip aa-muted"]], what);
+      eq(v.textOf(rows[0].children[0].children[1]), `${PRESET[lang].equilibrado} · 60 FPS auto`, `${what}: what it was looked at for`);
+      eq(counts, { [d["list.optimized"]]: 0, [d["list.attention"]]: 0, [d["list.notOptimized"]]: 0, [d["list.notChecked"]]: 1 }, what);
+      const { v: b } = await page(lang, at);
+      eq(b.text(), d["list.unchecked"], what);
+      eq([SUCCESS[lang].test(v.textOf(rows[0])), SUCCESS[lang].test(b.text())], [false, false], what);
+    }
+    const { counts } = await listed(lang, names.map((n) => TOLD[n].failed.row));
+    eq(counts[d["list.notChecked"]], names.length, "each one is counted once, where it says");
+  }
+});
+
+await test("with the evaluation, the list and the label say the backend's state, and each one's counted by it", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], states = { verified: "optimized", applied: "applied", waiting: "apply_pending", "another owner": "applied", "only measured": "measure_only" } as Record<string, string>;
+    eq(Object.keys(TOLD).sort(), Object.keys(states).sort());
+    for (const [n, code] of Object.entries(states)) {
+      const { row, page: at } = TOLD[n].evaluated, { chips, counts } = await listed(lang, [row]), what = `${lang}, ${n}`;
+      eq(chips.map(([x]) => x), [d[`caps.state.${code}`]], what);
+      eq([counts[d["list.optimized"]], counts[d["list.notChecked"]]], [+(code === "optimized"), +(code === "applied")], what);
+      eq((await page(lang, at)).v.text(), d[`caps.state.${code}`] + (code === "optimized" ? " · 60 FPS" : ""), what);
+    }
+  }
+});
+
+await test("the evaluation fails and comes back: the label goes with it, and what was applied isn't kept as said", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], { c, v } = await page(lang, TOLD.verified.evaluated.page);
+    eq(v.text(), `${d["caps.state.optimized"]} · 60 FPS`);
+    c.fire(c.made.PANEL_SAVED, 1), c.status[1].ok(TOLD.verified.failed.page), await v.drawn();
+    eq(v.text(), d["list.unchecked"]);
+    c.fire(c.made.PANEL_SAVED, 1), c.status[2].ok(TOLD["another owner"].evaluated.page), await v.drawn();
+    eq(v.text(), d["caps.state.applied"]);
+  }
+});
+
+await test("a shortcut that opens another game by now, with the panel's last look of the one before: nothing's told as applied", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], { chips, rows, v } = await listed(lang, [{ ...TOLD.verified.evaluated.row, eval: null, panel: null, gfx_optimized: null, has_goals: false, unsettled: true }, TOLD.verified.failed.row]);
+    eq(chips.map(([x]) => x), Array(2).fill(d["list.unchecked"]), lang);
+    eq(rows.some((x) => SUCCESS[lang].test(v.textOf(x))), false, lang);
+  }
+});
+
 await test("a game's label is never the one of the game before", async () => {
   for (const lang of LANGS) for (const how of ["waiting", "failed", "late"]) {
     const d = dict[lang], c = console_(lang), v = c.show(c.made.LibraryButton, { appid: 1 });
@@ -216,8 +275,8 @@ await test("with the gamepad: every game of the list can be gone to, and the lab
   for (const lang of LANGS) {
     const { c, v, rows } = await listed(lang, [{ eval: null, panel: { state: "optimized", goal: "calidad", fps: 60, todo: 0, known: 1, total: 1 } }, { eval: evalOf("incomplete", "warn") }, { gfx_optimized: "bateria" }]);
     eq(rows.map((n) => [n.type, v.textOf(n.children[0].children[0]), typeof n.props.onActivate, n.props.onActivate.toString() === n.props.onClick.toString()]),
-      [["Focusable", "Game 2", "function", true], ["Focusable", "Game 3", "function", true], ["Focusable", "Game 1", "function", true]], "what needs attention first");
-    rows[2].props.onActivate(), await c.pass(400);
+      [["Focusable", "Game 2", "function", true], ["Focusable", "Game 1", "function", true], ["Focusable", "Game 3", "function", true]], "what needs attention first, and the ones not checked together, by name");
+    rows[1].props.onActivate(), await c.pass(400);
     eq(c.went, ["/library/app/1", "panel"]);
     const b = console_(lang), l = b.show(b.made.LibraryButton, { appid: 1 });
     const button = () => l.nodes((n) => n.type === "DialogButton").map((n) => [n.props.key ?? null, n.props.disabled ?? false, typeof n.props.onClick]);

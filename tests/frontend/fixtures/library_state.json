@@ -1,0 +1,598 @@
+{
+ "another owner": {
+  "evaluated": {
+   "page": {
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "applied",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics",
+         "fps_limit"
+        ]
+       },
+       {
+        "code": "external",
+        "part": "power",
+        "reason": "panel_owns"
+       },
+       {
+        "code": "not_checked",
+        "fps": 60,
+        "sessions": 0
+       }
+      ],
+      "tone": "info"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "applied",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics",
+         "fps_limit"
+        ]
+       },
+       {
+        "code": "external",
+        "part": "power",
+        "reason": "panel_owns"
+       },
+       {
+        "code": "not_checked",
+        "fps": 60,
+        "sessions": 0
+       }
+      ],
+      "tone": "info"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  },
+  "failed": {
+   "page": {
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  }
+ },
+ "applied": {
+  "evaluated": {
+   "page": {
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "applied",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics",
+         "power",
+         "fps_limit"
+        ]
+       },
+       {
+        "code": "not_checked",
+        "fps": 60,
+        "sessions": 0
+       },
+       {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "code": "first",
+        "fps": 60,
+        "from": "no_device",
+        "watts": 15
+       }
+      ],
+      "tone": "info"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "applied",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics",
+         "power",
+         "fps_limit"
+        ]
+       },
+       {
+        "code": "not_checked",
+        "fps": 60,
+        "sessions": 0
+       },
+       {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "code": "first",
+        "fps": 60,
+        "from": "no_device",
+        "watts": 15
+       }
+      ],
+      "tone": "info"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  },
+  "failed": {
+   "page": {
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  }
+ },
+ "only measured": {
+  "evaluated": {
+   "page": {
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "measure_only",
+      "lines": [],
+      "tone": "muted"
+     }
+    },
+    "gfx_optimized": null,
+    "has_profile": false,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 0,
+     "state": "optimized",
+     "todo": 0,
+     "total": 0
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "measure_only",
+      "lines": [],
+      "tone": "muted"
+     }
+    },
+    "gfx_optimized": null,
+    "goal": "equilibrado",
+    "has_goals": false,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 0,
+     "state": "optimized",
+     "todo": 0,
+     "total": 0
+    }
+   }
+  },
+  "failed": {
+   "page": {
+    "eval": null,
+    "gfx_optimized": null,
+    "has_profile": false,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 0,
+     "state": "optimized",
+     "todo": 0,
+     "total": 0
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": null,
+    "gfx_optimized": null,
+    "goal": "equilibrado",
+    "has_goals": false,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 0,
+     "state": "optimized",
+     "todo": 0,
+     "total": 0
+    }
+   }
+  }
+ },
+ "verified": {
+  "evaluated": {
+   "page": {
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": "meets"
+     },
+     "state": {
+      "code": "optimized",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics",
+         "power",
+         "fps_limit"
+        ]
+       }
+      ],
+      "tone": "ok"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": "meets"
+     },
+     "state": {
+      "code": "optimized",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics",
+         "power",
+         "fps_limit"
+        ]
+       }
+      ],
+      "tone": "ok"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  },
+  "failed": {
+   "page": {
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  }
+ },
+ "waiting": {
+  "evaluated": {
+   "page": {
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "apply_pending",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics"
+        ]
+       },
+       {
+        "code": "waiting",
+        "parts": [
+         "power",
+         "fps_limit"
+        ],
+        "when": "open"
+       },
+       {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "code": "first",
+        "fps": 60,
+        "from": "no_device",
+        "watts": 15
+       }
+      ],
+      "tone": "info"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "apply_pending",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "graphics"
+        ]
+       },
+       {
+        "code": "waiting",
+        "parts": [
+         "power",
+         "fps_limit"
+        ],
+        "when": "open"
+       },
+       {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "code": "first",
+        "fps": 60,
+        "from": "no_device",
+        "watts": 15
+       }
+      ],
+      "tone": "info"
+     }
+    },
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  },
+  "failed": {
+   "page": {
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": null,
+    "gfx_optimized": "equilibrado",
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  }
+ }
+}
