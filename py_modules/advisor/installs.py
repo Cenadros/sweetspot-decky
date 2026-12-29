@@ -8,6 +8,7 @@ import re
 import shlex
 import struct
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -422,6 +423,19 @@ class Rows(dict):
 _parsed = (None, [], Rows())  # (stamps, bytes, rows) last worked out; replaced whole, as threads share it
 
 
+_seen = (None, object())  # (what was last read of them, whole or not, a mark of its own); replaced whole
+_SEEN_LOCK = threading.Lock()
+
+
+def _noted(read: tuple):
+    """What has just been read of the shortcuts. Another mark if it isn't what was read the last time, whoever read it: only the last one's kept, and as long as the same is read
+    (one that can't be is the same too) the mark is."""
+    global _seen
+    with _SEEN_LOCK:
+        if _seen[0] != read:
+            _seen = (read, object())
+
+
 def _stamp(f: Path) -> tuple:
     """What changes when a file does. Its change time can't be set back by whoever writes it, unlike its date."""
     st = f.stat()
@@ -429,7 +443,11 @@ def _stamp(f: Path) -> tuple:
 
 
 def written(steam) -> tuple:
-    """What changes whenever Steam writes any account's shortcuts.vdf, whatever it says: put as it was, it still has been written."""
+    """What changes whenever Steam writes any account's shortcuts.vdf, whatever it says: put as it was, it still has been written. By its stamps and, as two writes may have
+    the same ones, by the mark of what's been read: it's read here first, so that what was there already isn't taken for a change. (One put as it was with the same stamps
+    and that nobody read meanwhile isn't noticed: nothing was worked out from it.)"""
+    shortcuts(steam)
+    mark = _seen[1]
     files, sure = _shortcut_files(steam)
     out = [sure]
     for f in files:
@@ -437,7 +455,7 @@ def written(steam) -> tuple:
             out.append(_stamp(f))
         except OSError:
             out.append(str(f))
-    return tuple(out)
+    return (*out, mark)
 
 
 def _shortcut_files(steam) -> tuple:
@@ -478,12 +496,14 @@ def shortcuts(steam) -> Rows:
         try:
             raw.append(f.read_bytes())
         except OSError:
+            raw.append(None)
             failed = True
-    known = _parsed
+    known, names = _parsed, [str(f) for f in files]
     if key is not None and not failed and (key, raw) == known[:2]:
+        _noted((names, raw, True))
         return known[2]
     rows = Rows()
-    for data in raw:
+    for data in (x for x in raw if x is not None):
         top, whole = _vdf(data)
         sure = sure and whole
         top = top.get("shortcuts")
@@ -506,6 +526,7 @@ def shortcuts(steam) -> Rows:
         steady = key is not None and not failed and key == [_stamp(f) for f in files]  # not written while it was read
     except OSError:
         steady = False
+    _noted((names, raw, steady))
     rows.sure = sure and steady
     if not steady:
         return rows
