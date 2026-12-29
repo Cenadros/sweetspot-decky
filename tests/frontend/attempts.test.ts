@@ -40,6 +40,9 @@ const BUTTON = ts.transpileModule([
 const caps = readFileSync(new URL("../../src/caps.tsx", import.meta.url), "utf8"), from = caps.indexOf("const PARTS: Part[]"), to = caps.indexOf("function word(");
 if (from < 0 || to < from) throw new Error("caps.tsx has moved");
 const CAPS = compiled(caps.slice(from, to).replace(/^export /gm, ""));
+/** The panel's own lines that ask the backend: what they send, or null */
+const ASK = new Function("pdcLoaded", "appid", "info", "evStale", "tries", "panelToSend", "panelState", "obs", "epoch", "attempt", "setTimeout",
+  `let sent = null; const setPanelToSend = (x) => { sent = x; };\n${compiled(piece("  const quiet = ", "  return (\n    <div className=\"aa-root\">"))}\nreturn sent;`) as (...a: any[]) => any;
 const REAL = JSON.parse(readFileSync(new URL("./fixtures/first_screen.json", import.meta.url), "utf8")).meets;
 
 const PRESETS = ["bateria", "equilibrado", "calidad"];
@@ -86,7 +89,7 @@ function panel() {
       const x = screen();
       if (told.at(-1) !== x) told.push(x); // all that's been on screen, not only what's left
       tries.see(stale() ? onView() : null);
-      if (!s.waiting && !tries.saving() && s.sent !== tries.now()) {
+      if ((!s.waiting || stale()) && !tries.saving() && s.sent !== tries.now()) {
         const n = (s.sent = tries.now()), of = s.appid;
         void send({ appid: of, whose: s.whose }, async () => true, () => new Promise<any>((ok, no) => asked.push({ of: PRESETS[s.idx], ok, no: () => no(new Error("made up")) })), {
           current: () => s.steam, shown: () => s.whose, saved: () => {}, again: async () => true, ev: (e) => { if (tries.is(n)) { s.ev = e; draw(); } } });
@@ -116,7 +119,7 @@ function panel() {
     getGame: (a: number) => new Promise((ok, no) => gets.push({ of: String(a), ok: (g) => ok({ whose: a === 1 ? "A" : "B", fps_target: g.target, ...g }), no: () => no(new Error("made up")) })),
     getAppDetails: async () => null, listCustomTools: async () => [], hasLaunchOriginal: async () => false };
   const content = new Function(...Object.keys(names), "presetIdx", "userPicked", "info", "appid", `${LOAD}${PICK}; return { reload, doPickGoal, doFpsTarget };`);
-  const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose, gfx_pending: s.waiting ? "equilibrado" : null, running: false }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
+  const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
   let view = render();
   const reload = (a: number, fresh = false) => view.reload(a, fresh);
   const pick = async (goal: string) => {
@@ -784,30 +787,49 @@ await test("picking a priority: Optimize waits from the pick till its own answer
   }
 });
 
-await test("with the game closed and graphics waiting, nothing's asked by itself: once a priority's kept its evaluation is loaded, and Optimize comes back", async () => {
+await test("with the game closed and graphics waiting, nothing's asked but what's missing: once a priority's kept, its own evaluation, and never by a load, that would try to write them", async () => {
   for (const waiting of [true, false]) {
     const p = panel();
     await p.start();
     Object.assign(p.s, { waiting, ev: offering(p.s.ev, ...ALL3) }), p.draw();
-    await p.pick("calidad");
-    eq(p.gets.length, 0, "not while it's being kept: it would be the one before's");
     const asked = p.asked.length;
+    await p.pick("calidad");
+    eq(p.asked.length, asked, "not while it's being kept: it would be the one before's");
     await p.save(0, true);
-    eq([p.gets.length, p.asked.length - asked], waiting ? [1, 0] : [0, 1], "asked for once, one way or the other");
+    eq([p.asked.length - asked, p.gets.length], [1, 0]);
     eq(seenBy(p.button()), CHECKING("en"));
-    if (!waiting) continue;
-    p.gets[0].ok({ goal: "calidad", target: 60, eval: offering(p.answer(1, "calidad"), "power") });
-    await settle();
+    p.draw(), await p.pass(1000);
+    eq(p.asked.length - asked, 1, "once");
+    await p.say(asked, offering(p.answer(1, "calidad"), "power"));
     const b = p.button();
-    eq([p.goal(), b.shown, b.on, b.mark], ["calidad", "Apply power", true, true]);
+    eq([p.goal(), b.shown, b.on, b.mark, p.asked.length - asked], ["calidad", "Apply power", true, true, 1]);
   }
-  const p = panel(); // one that isn't kept is only put back, and another one picked meanwhile is the one that's asked for
+  const p = panel(); // the graphics begin to wait while it's being kept; and with an evaluation of what's on screen, or none, nothing's asked
   await p.start();
+  const asked = p.asked.length;
+  await p.pick("calidad");
   p.s.waiting = true, p.draw();
-  await p.pick("calidad"), await p.pick("bateria"), await p.save(0, true);
-  eq(p.gets.length, 0);
-  await p.save(1, true);
-  eq(p.gets.length, 1);
+  await p.save(0, true);
+  eq(p.asked.length - asked, 1);
+  for (const none of [false, true]) {
+    const q = panel();
+    await q.start();
+    q.s.waiting = true;
+    if (none) q.s.ev = null;
+    const n = q.asked.length;
+    q.tries.begin();
+    await q.pass(1000);
+    eq(q.asked.length, n, `no evaluation: ${none}`);
+  }
+});
+
+await test("what the panel's own lines ask: with graphics waiting, only for what has no evaluation of its own, and with nothing told of the game", () => {
+  const ask = (o: { waits?: boolean; running?: boolean; stale?: boolean; saving?: boolean; loaded?: number; was?: any } = {}) =>
+    ASK(o.loaded ?? 1, 1, { whose: "A", gfx_pending: o.waits ? "calidad" : null, running: !!o.running }, !!o.stale, { saving: () => !!o.saving }, o.was ?? null, { state: "improve" }, { power: 1 }, 3, 4, (f: () => void) => f());
+  const all = { appid: 1, whose: "A", s: { state: "improve" }, obs: { power: 1 }, epoch: 3, attempt: 4 }, only = { ...all, s: null };
+  eq([ask(), ask({ stale: true }), ask({ waits: true, running: true })], [all, all, all], "as ever");
+  eq([ask({ waits: true }), ask({ waits: true, stale: true })], [null, only]);
+  for (const o of [{ saving: true }, { loaded: 2 }, { was: only }]) eq(ask({ waits: true, stale: true, ...o }), null, JSON.stringify(o));
 });
 
 await test("a target that's kept: the same, and back once it's answered with nothing left", async () => {
@@ -835,8 +857,8 @@ await test("the priority changes while Optimize is on its way: what's left of it
     const again = p.button();
     await again.press();
     eq([again.on, again.orders], [false, []], "one at a time");
-    eq(again.note, en["v8.optimize.note"]);
     if (goes) p.s.idx = 2;
+    eq([p.button().shown, p.button().note], [en["profile.applying"], en["v8.optimize.note"]], "it's applying: not that it's being checked");
     await b.goalKept();
     eq(b.orders.filter((x) => /watts|limit/.test(x)), goes ? [] : ["watts 15", "limit 60"]);
     eq(p.s.busy, false, "and it can be pressed again once there's an answer");
@@ -845,7 +867,7 @@ await test("the priority changes while Optimize is on its way: what's left of it
 
 await test("the panel is wired to it", () => { // (what this file's own panel stands for)
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
-    "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n",
+    "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "const quiet = !!info.gfx_pending && !info.running;", "s: quiet ? null : panelState,", "async () => (panelToSend.s ? setPanelState(id, { ...panelToSend.s, whose }) : null),", "(!quiet || evStale) && !tries.saving() &&", "    const hold = tries.hold();\n",
     "if (fpsDraft !== undefined || unloaded) return;", "const working = busy || (!!appid && oneAtATime.busy(appid));", "disabled={working || fpsDraft !== undefined || unloaded || (!ev",
     "const unloaded = !!(info as any).unloaded;", "const note = unloaded ? undefined :", "{improve && !unloaded && (",
     "const evStale = !!ev && (fpsDraft !== undefined || unloaded ||", "const evNow = fpsDraft === undefined && !unloaded ?", "ev: unloaded ? null : ev, whose", "    tries.game();\n"])

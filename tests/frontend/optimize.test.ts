@@ -584,7 +584,7 @@ await test("the FPS target without the console's data: the backend's own, or no 
 
 await test("graphics already as asked, with an earlier Optimize still waiting: that one goes, and nothing's written", async () => {
   const none = { graphics: false, parts: ["graphics", "power"] as O.Part[] };
-  // Quality's waits, and they pick Battery, whose values are there already: the button's parts are still Quality's (nothing's evaluated again while one waits)
+  // Quality's waits, and they pick Battery, whose values are there already, with the button naming the graphics all the same (the table and the evaluation were read at different moments)
   const c = con(), rs = await O.runOptimize(c.deps, plan({ ...none, waiting: true }));
   eq([states(rs), c.log], [{ graphics: "unchanged", power: "applied" }, ["goal 7 bateria", "as asked 7 bateria p1", "power 7 10 null"]]);
   for (const p of [{ waiting: false }, {}]) {
@@ -620,7 +620,8 @@ await test("the panel asks for it with what's on screen", () => {
   for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !info.running && !!info.gfx_pending,",
     '("graphics_as_asked")(...a), { ok: false, code: "moved_on" }),',
     'const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??',
-    "if (pdcLoaded === appid && !(info.gfx_pending && !info.running) &&"]) // (while one waits, nothing's evaluated again: that's how the parts can be another priority's)
+    "if (evStale || !still(preset, recFps)()) return;", // (the parts are never another priority's: attempts.test.ts)
+    "if (pdcLoaded === appid && (!quiet || evStale) &&"]) // (while one waits, only what's on screen with no evaluation of its own is asked about)
     eq(src.split(s).length, 2, s);
 });
 

@@ -23,8 +23,9 @@ export function looks() {
   const answered = new Map<number, number>();
   const refused = new Map<number, string | undefined>();
   let n = 0;
-  return async function send<E extends Answered>(s: Sent, save: () => Promise<boolean>, look: () => Promise<E | null>, p: Panel<E>): Promise<void> {
+  return async function send<E extends Answered>(s: Sent, save: () => Promise<boolean | null>, look: () => Promise<E | null>, p: Panel<E>): Promise<void> {
     const k = ++n;
+    // (save: null, there's nothing to keep, only something to ask)
     // each by itself: one that fails takes nothing from the other, nor stands for it
     const [kept, ev] = await Promise.all([save().catch(() => null), look().catch(() => null)]);
     if ((kept === null && !ev) || k < (answered.get(s.appid) ?? 0)) return; // it says nothing, or a newer look of this id already did

@@ -403,7 +403,7 @@ function Content() {
   const panelSent = useRef("");
   const sendLook = useRef(looks()).current;
   const shownWhose = useRef<string | undefined>(undefined); // whose data are on screen
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number; attempt: number } | null>(null);
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState | null; obs: Obs; epoch: number; attempt: number } | null>(null);
   // Each pick of a priority or a target is an attempt: what's asked or loaded in an earlier one isn't shown (attempts.ts)
   const [, redraw] = useState(0);
   const tries = useRef(attempts(() => redraw((x) => x + 1))).current;
@@ -421,7 +421,7 @@ function Content() {
     const whose = panelToSend.whose;
     const attempt = panelToSend.attempt;
     // (an answer that comes late, or that's of the game the shortcut opened before, shows and announces nothing: looks.ts)
-    void sendLook({ appid: id, whose }, () => setPanelState(id, { ...panelToSend.s, whose }), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
+    void sendLook({ appid: id, whose }, async () => (panelToSend.s ? setPanelState(id, { ...panelToSend.s, whose }) : null), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
       current: currentAppId,
       shown: () => shownWhose.current,
       ev: (e) => { if (tries.is(attempt)) setEv(e); },
@@ -776,7 +776,6 @@ function Content() {
       },
       back: () => currentAppId() === appid && shownWhose.current === undefined,
       look: () => reload(appid, true),
-      unasked: () => !!info.gfx_pending && !info.running, // (as panelToSend: the graphics that wait are looked at by the load)
     });
     // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
     // (the backend checks it when it writes them); Optimize accepts this one's
@@ -1202,9 +1201,11 @@ function Content() {
   const epoch = ev?.obs_epoch ?? 0;
   // (not while a pick is being saved: it would still answer for the one before)
   const attempt = tries.now();
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && !tries.saving() &&
-      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch, attempt })))
-    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch, attempt }), 0);
+  // With graphics waiting and the game closed nothing's told of the game, but what's on screen still needs an evaluation of its own
+  const quiet = !!info.gfx_pending && !info.running;
+  const toSend = { appid, whose: info.whose, s: quiet ? null : panelState, obs, epoch, attempt };
+  if (pdcLoaded === appid && (!quiet || evStale) && !tries.saving() && (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify(toSend)))
+    setTimeout(() => setPanelToSend(toSend), 0);
 
   return (
     <div className="aa-root">
