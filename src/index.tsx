@@ -424,7 +424,9 @@ function Content() {
   const atHome = steamAppId() === null;
   const lookedAt = useRef<typeof panelToSend>(null);
   const readAnew = useRef<boolean | "asked">(false);
+  const homes = useRef(0); // moves while it's at Home: a reading that began before then may be of another moment, though it ends with a route
   useEffect(() => {
+    if (atHome) homes.current++;
     if (!atHome && readAnew.current) {
       if (appid === null || currentAppId() !== appid) return; // you're elsewhere by now
       setPanelToSend(null);
@@ -510,7 +512,7 @@ function Content() {
   // answers, with nothing. If Power Control never answers the newest, there's nothing new till the next load)
   const pdcSeq = useRef(0);
   const reloadPdc = async (id: number) => {
-    const seq = ++pdcSeq.current, fromHome = steamAppId() === null;
+    const seq = ++pdcSeq.current, began = steamAppId() === null ? -1 : homes.current;
     setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
     const whose = shownWhose.current;
     // everything of the game's says whose view it's for: of another one by now, none of it is shown, and get_game's is asked for again
@@ -526,7 +528,7 @@ function Content() {
     ]);
     if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
-    readAnew.current = fromHome;
+    readAnew.current = began !== homes.current;
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);
