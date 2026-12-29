@@ -1075,7 +1075,12 @@ function Content() {
   const live = info.live?.kind === "fps" ? info.live : null;
   const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
+  const evNow = fpsDraft === undefined && !unloaded ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
   const evStale = !!ev && (fpsDraft !== undefined || unloaded || !ofThis(ev, info.whose, preset, recFps));
+  /** A limit's row is ticked only if the backend says it's there: the figure here is of what was asked for, that may still be waiting */
+  const there = (part: "power" | "fps_limit") => evNow?.config?.[part]?.matches === true;
+  const waitsOpen = (part: "power" | "fps_limit") => evNow?.config?.[part]?.wait === "open" && <span className="aa-later"> · {t("caps.st.pending")}</span>;
+  const gfxOfThis = fpsDraft === undefined && !unloaded; // else the graphics' table is still another target's
   const onView = [appid, info.whose, preset, recFps, fpsDraft].join("|");
   if (evStale) unanswered.current = onView;
   const late = evStale && tries.late(onView);
@@ -1089,7 +1094,7 @@ function Content() {
     : gManualOnly && !improve
     ? [t("v13.manual.chip"), "muted"] // never "Optimized": its graphics are up to the player
     : optimizedNow
-    ? [t("caps.state.applied"), "info"] // the backend didn't answer: never "Optimized" without its evidence
+    ? [t("fs.unchecked"), "muted"] // the backend didn't answer: nothing left to change by what's known here isn't "Applied" (the power limit may be missing or waiting, or there may be nothing to apply)
     : improve
     ? [t("v8.state.improve"), "info"]
     : gState === "learning"
@@ -1109,16 +1114,21 @@ function Content() {
       : capTodo
       ? `${t("v8.fps.limit")}: ${(info as any).fps_cap?.value ?? "—"} → ${recFps}`
       : "";
-  // The target missed: what it does reach (the learning note's average, else the last sessions')
+  // The FPS of the sessions the backend judged at this target, the last two at most: a priority's average (sesNow) mixes every target it was played at
+  const seenFps = evNow?.perf?.seen?.fps;
+  const judged = seenFps?.length && seenFps.every((x) => typeof x === "number") ? (seenFps as number[]).reduce((a, b) => a + b, 0) / seenFps.length : null;
+  // The target missed: what it does reach (the learning note's average, else those sessions')
   const reachAvg = live
     ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
     : note && (pendingCause || note.kind === "cant_reach") && note.avg
       ? note.avg
-      : sesNow && recFps && sesNow.fps < recFps * 0.98 // performance.MEDIAN_PCT: what "Goal not reached" goes by
-      ? sesNow.fps
+      : judged != null && recFps && seenFps!.every((x) => x! < recFps * 0.98) // (one that got there: it isn't said to fall short) performance.MEDIAN_PCT: what "Goal not reached" goes by
+      ? judged
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
-  const stateLine = ev
+  const stateLine = evStale
+    ? [PRESET_LABEL[preset], recFps ? `${recFps} FPS` : ""].filter(Boolean).join(" · ") // (what was applied or reached was said of another one)
+    : ev
     ? [[PRESET_LABEL[preset], recFps ? `${recFps} FPS` : "", reachText].filter(Boolean).join(" · "), ...stateLines(ev)]
         .filter(Boolean).join(" · ")
     : optimizedNow
@@ -1133,7 +1143,6 @@ function Content() {
         .join(" · ");
 
   // ===== The first screen's summary (src/firstscreen.ts, plan block 08): the goal, the state, what's next and why
-  const evNow = fpsDraft === undefined && !unloaded ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
   const lower = !live && optimizedNow && (pendingCause || note?.kind === "cant_reach") ? note?.fps ?? null : null;
   const first = firstScreen({
     ev: unloaded ? null : ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live: liveHere, only: oneTodo, lower, dec, late, working,
@@ -1353,9 +1362,10 @@ function Content() {
                 </>
               );
             })()}
-            {optimizedNow && sesNow && (
+            {optimizedNow && sesNow && ((evNow?.perf?.verdict && judged != null) || sesNow.w != null || charge) && (
               <div className="aa-stats">
-                <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(sesNow.fps)} />
+                {/* (next to the target only once the backend has judged it) */}
+                {evNow?.perf?.verdict && judged != null && <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(judged)} />}
                 <Stat k={t("v8.stat.w")} v={sesNow.w != null ? `${dec(sesNow.w)} W` : "—"} />
                 {charge && <Stat k={t("v8.stat.hours")} v={`≈ ${hoursText(charge.hours)}`} />}
               </div>
@@ -1450,7 +1460,7 @@ function Content() {
                 {gState === "rows"
                   ? gTodo.length
                     ? t("v8.gfx.todo", { n: gTodo.length })
-                    : t("v8.gfx.allOk")
+                    : gfxOfThis ? t("v8.gfx.allOk") : ""
                   : gState === "learn" && !gManualOnly
                   ? t("v8.gfx.known", { k: 0, t: nUnknown })
                   : ""}
@@ -1488,7 +1498,7 @@ function Content() {
                     ))}
                   </>
                 )}
-                {gOk.length > 0 && (
+                {gOk.length > 0 && gfxOfThis && (
                   <Fold id="okrows" open={open} setOpen={setOpen}
                     title={t(gOk.length === 1 ? "v8.okCount.one" : "v8.okCount.other", { n: gOk.length })} ok>
                     {gOk.map((r) => (
@@ -1527,26 +1537,27 @@ function Content() {
               <span>{t("v8.col.optimal")}</span>
             </div>
             {(recTdp != null || power.theirs) && (
-              <div className={"aa-diff" + (pdc && !tdpTodo ? " aa-ok" : " aa-chg")}>
+              <div className={"aa-diff" + (!pdc || tdpTodo ? " aa-chg" : power.theirs || there("power") ? " aa-ok" : "")}>
                 <span className="aa-diff-k">
-                  {pdc && !tdpTodo ? <FaCheck size={11} className="aa-ico" /> : <span className="aa-ico aa-ico-bad" />}
+                  {!pdc || tdpTodo ? <span className="aa-ico aa-ico-bad" /> : (power.theirs || there("power")) && <FaCheck size={11} className="aa-ico" />}
                   {t("v8.power.limit")}
                 </span>
                 <span className="aa-diff-now">{curW != null ? `${curW} W` : "—"}</span>
                 <span className="aa-diff-new">
                   {power.theirs ? t("caps.st.yours") : useAuto ? `Auto · ${power.fps} FPS` : `${recTdp} W`}
                   {pr?.tdp_new && tdpTodo && <span className="aa-later"> · {t("v8.new")}</span>}
+                  {!!pdc && !tdpTodo && waitsOpen("power")}
                 </span>
               </div>
             )}
             {capOk && (
-              <div className={"aa-diff" + (capTodo ? " aa-chg" : " aa-ok")}>
+              <div className={"aa-diff" + (capTodo ? " aa-chg" : there("fps_limit") ? " aa-ok" : "")}>
                 <span className="aa-diff-k">
-                  {capTodo ? <span className="aa-ico aa-ico-bad" /> : <FaCheck size={11} className="aa-ico" />}
+                  {capTodo ? <span className="aa-ico aa-ico-bad" /> : there("fps_limit") && <FaCheck size={11} className="aa-ico" />}
                   {t("v8.fps.limit")}
                 </span>
                 <span className="aa-diff-now">{(info as any).fps_cap?.value ?? "—"}</span>
-                <span className="aa-diff-new">{recFps}</span>
+                <span className="aa-diff-new">{recFps}{!capTodo && waitsOpen("fps_limit")}</span>
               </div>
             )}
             {recTdp != null && !pdc && (
@@ -1558,7 +1569,7 @@ function Content() {
                   : t("energy.noPdc", { w: recTdp })}
               </div>
             )}
-            {recTdp == null && !power.theirs && <div className="aa-note">{t("v8.power.unknown")}</div>}
+            {recTdp == null && !power.theirs && <div className="aa-note">{power.known ? t("v8.power.unknown") : `${t("fs.unchecked")}.`}</div>}
           </div>
 
           {ev?.state.actions.some((a) => a.id === "recheck") && (

@@ -21,6 +21,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   applied like any other. SweetSpot works the same without it.
 - Built-in profiles say where they come from (made and checked on a test device), and none of them claims to have
   been checked on your console.
+- When SweetSpot couldn't work out how a game is, or is still checking another target, it no longer shows it as "Applied", nor its limits as already
+  there. A power or FPS limit that waits for the game to open says so in its row, and the average FPS only appear next to a target that has been checked.
 - Settings that go together are only lowered or raised as one if all of them have the same value, so that going back leaves each as it was. And
   the first step down is only said to help, or not to, if nothing else that Optimize writes changed meanwhile.
 - When better graphics turn out to be too much, what SweetSpot raised goes back also if you have set another of those settings yourself
@@ -210,6 +212,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   direcciones, identificadores ni texto libre. Su propuesta se comprueba y se aplica como cualquier otra. SweetSpot funciona igual sin ella.
 - Los perfiles incluidos dicen de dónde vienen (hechos y comprobados en una consola de pruebas), y ninguno afirma
   haberse comprobado en tu consola.
+- Cuando SweetSpot no ha podido averiguar cómo está un juego, o aún está comprobando otro objetivo, ya no lo da por «Aplicado» ni sus límites por
+  puestos. Un límite de potencia o de FPS que espera a que se abra el juego lo dice en su fila, y los FPS de media solo salen junto a un objetivo ya comprobado.
 - Los ajustes que van juntos solo bajan o suben a la vez si todos tienen el mismo valor, para que al volver atrás cada uno quede como estaba. Y
   solo se dice que la primera bajada ayudó, o que no, si mientras tanto no cambió nada más de lo que escribe Optimizar.
 - Cuando unos gráficos mejores resultan ser demasiado, lo que subió SweetSpot vuelve atrás también si mientras tanto has fijado tú otro de esos

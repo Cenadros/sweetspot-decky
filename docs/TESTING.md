@@ -84,8 +84,15 @@ Power Control with a fixed limit and with Auto-TDP, with limits of SweetSpot's, 
 `tests/frontend/fixtures/same_proposal.json` (made again with `SWEETSPOT_FIXTURES=1`); `tests/frontend/same_proposal.test.ts` reads it with the
 panel's own code. The panel still works out by itself whether the power limit and the FPS limit are to be written (Power Control's, from a look
 fresher than the backend's), and both are checked there against what the backend offers. The Automatic FPS are only the backend's. Not compared
-there: the state the panel works out by itself (what it falls back on when the backend
-doesn't answer, and what some of its cards go by), the refresh rate it announces, and a target kept above the screen's rate.
+there: the refresh rate the panel announces, and a target kept above the screen's rate.
+
+What the panel says of the state by itself, when the backend's evaluation isn't there or is of another game, priority or target, is
+`tests/frontend/panel_state.test.ts`'s: the header, the graphics' and the limits' cards and the figures, drawn with the panel's own lines in both
+languages, from the backend's answers `tests/test_panel_state.py` keeps in `tests/frontend/fixtures/panel_state.json` (verified, missed, missed
+after other sessions at another target, only applied, waiting for the game to open, something left to change, only measured), and the power limit's row with
+`same_proposal.json`'s (Power Control's, the helper's and the player's limits, the game open or closed). Without the evaluation of what's on screen no game is told there as applied or held, nor
+any limit as there but the player's own; the graphics' table does say what's optimal, as it's compared with the game's own file. Not covered: the tab's mark, the game list's and the library button's own fallback, which still says "Applied · not checked" by the panel's last look, and what Optimize offers while
+an answer's on its way.
 
 ### Block 04: physical validation (pending)
 
