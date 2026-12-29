@@ -2,7 +2,7 @@
 // Usage: node --experimental-strip-types tests/frontend/diagnosis.test.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { asker, view, CONSOLES, FIGURES, PARTS, STATUSES, VERDICTS, type Answer } from "../../src/diagnosis.ts";
+import { asker, steps, view, CONSOLES, FIGURES, PARTS, STATUSES, VERDICTS, type Answer } from "../../src/diagnosis.ts";
 import { withTimeout } from "../../src/research.ts";
 import { es } from "../../src/i18n/es.ts";
 import { en } from "../../src/i18n/en.ts";
@@ -35,6 +35,13 @@ await test("what's told, in Spanish and in English", () => {
   const d = JSON.parse(X.text);
   d.sessions.total += 2;
   assert.ok(shown(JSON.stringify(d), "es").lines.includes("Con dudas, no se usan | 2") && !a.some((l) => l.startsWith("Con dudas")), "they add up");
+});
+
+await test("a section with many rows is gone through in short steps, with all of them and in order", () => {
+  for (const n of [1, 4, 5, 6, 9, 13]) {
+    const rows = Array.from({ length: n }, (_, i) => i), s = steps(rows);
+    assert.deepEqual([s.flat(), s.every((x) => x.length > 0 && x.length <= 5)], [rows, true], String(n));
+  }
 });
 
 await test("the exact content is the whole document, and nothing else", () => {

@@ -4,7 +4,7 @@ import { DialogButton, ModalRoot, showModal } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import { locale, t } from "./i18n";
 import { Btns, ModalBody, Scroll, Stop, useEnd } from "./researchui";
-import { Answer, Phase, Said, View, WAIT_MS, asker, view } from "./diagnosis";
+import { Answer, Phase, Said, View, WAIT_MS, asker, steps, view } from "./diagnosis";
 import { withTimeout } from "./research";
 
 const preview = callable<[], Answer>("diagnosis_preview");
@@ -21,14 +21,14 @@ export function DiagnosisModal({ v, closeModal }: { v: View; closeModal?: () => 
         <div className="aa-rs-mt">{tk("diag.title")}</div>
         <Scroll e={e}>
           <Stop first onFocus={e.later}><div className="aa-rs-lead">{tk("diag.lead")}</div></Stop>
-          {v.sections.map((s) => (
-            <Stop key={s.title} onFocus={e.later}>
-              <span className="aa-rs-sk">{tk(s.title)}</span>
-              {s.rows.map(([k, x], i) => (
+          {v.sections.flatMap((s) => steps(s.rows).map((rows, n) => (
+            <Stop key={s.title + n} onFocus={e.later}>
+              {n === 0 && <span className="aa-rs-sk">{tk(s.title)}</span>}
+              {rows.map(([k, x], i) => (
                 <div key={i} style={S_ROW}><span>{say(k)}</span><span style={{ textAlign: "right" }}>{say(x)}</span></div>
               ))}
             </Stop>
-          ))}
+          )))}
           <Stop onFocus={e.later}>
             <span className="aa-rs-sk">{tk("diag.raw")}</span>
             <div className="aa-rs-small">{tk("diag.raw.desc")}</div>

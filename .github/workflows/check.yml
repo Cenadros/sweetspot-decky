@@ -46,6 +46,7 @@ jobs:
       # U3 dialogs in their own document, without the panel's CSS (V1 finding), in headless Chrome
       - run: node tests/frontend/modaldoc/browser.test.mjs
       - run: sh tests/frontend/modaldoc/run.sh
+      - run: DRIVE=diagnosis.mjs sh tests/frontend/modaldoc/run.sh
       - run: pnpm build
 
   backend:

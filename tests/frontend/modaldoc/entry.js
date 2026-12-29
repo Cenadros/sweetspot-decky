@@ -1,9 +1,10 @@
 // Separate-document regression for the U3 dialogs: the parent page holds the panel's CSS (CSS + RS_CSS) like the QAM;
 // the dialog is rendered into an iframe's own document with no panel stylesheet, like Steam's showModal in the main
 // window. The iframe has the viewport size under test.
-import { createElement as h, __begin, __effects } from "./stubs/react.js";
+import { createElement as h, __begin, __effects, __newTree } from "./stubs/react.js";
 import { ConsentModal, RevokeModal, PreviewModal, ConfirmDelete, AdvancedSettings, RS_CSS } from "./out/researchui.js";
 import * as RU from "./out/researchui.js"; // researchChanged, where it exists
+import * as DG from "./out/diagnosisui.js";
 import { DialogButton } from "./stubs/decky-ui.js";
 import { t } from "./out/i18n/index.js";
 import { CSS } from "./out/index.js";
@@ -59,7 +60,9 @@ const settings = (legacy, on = false) => ({ enabled: on, stale_consent: false, c
 const VIEW = { appid: 1999907, whose: "0123456789abcdef", game: "Lumen Drift" };
 const RESEARCH = () => [VIEW.appid, VIEW.whose, "research_game", [VIEW.game, PV.digest]];
 const later = (ms, v, fail) => new Promise((ok, no) => setTimeout(() => (fail ? no(new Error("bench")) : ok(v)), ms));
+// the diagnosis (kind=diagnosis): its button in the panel, and the dialog it opens; the backend answers with &dx= when the bench says so
 window.__api = (name, args) => {
+  if (name === "diagnosis_preview") { calls.push(name); return new Promise((ok) => { window.__answer = () => ok({ ok: true, text: Q.get("dx") }); }); }
   if (name === "order") {
     const right = JSON.stringify(args) === JSON.stringify(RESEARCH());
     calls.push(right ? "research_game" : `order ${JSON.stringify(args)}`);
@@ -125,7 +128,23 @@ function dom(node) {
   return el;
 }
 const root = doc.getElementById("root");
-const modal = () => kind === "consent" ? h(ConsentModal, { version: 1, readOnly: Q.get("ro") === "1" })
+let opened = null; // the dialog, once it's opened: as Steam's showModal, it's given closeModal
+window.__openLast = () => {
+  const m = window.__lastModal;
+  if (!m) return "no dialog";
+  window.__view = m.props.v;
+  opened = h(m.type, { ...m.props, closeModal: () => calls.push("closed") });
+  __newTree();
+  doc.querySelectorAll(".gpfocus").forEach((e) => e.classList.remove("gpfocus"));
+  root.replaceChildren();
+  window.__render();
+  const f = window.__steamFirst();
+  f?.classList.add("gpfocus");
+  f?.focus({ preventScroll: true });
+  return m.type === DG.DiagnosisModal ? "diagnosis" : "another";
+};
+window.__padB = () => window.__cancel?.();
+const modal = () => opened ? opened : kind === "diagnosis" ? h(DG.DiagnosisRow, {}) : kind === "consent" ? h(ConsentModal, { version: 1, readOnly: Q.get("ro") === "1" })
   : kind === "revoke" ? h(RevokeModal, { proposals: Q.has("props") ? +Q.get("props") : 2 })
   : kind === "delete" ? h(ConfirmDelete, { title: t("rs.delete.title"), body: t("rs.delete.body", { n: 2 }), onOK: async () => { calls.push("delete_research_results"); } })
   : kind === "advanced" ? h("div", {}, h(AdvancedSettings, {}), h(DialogButton, { className: "aa-secondary bench-next" }, "Check now"))

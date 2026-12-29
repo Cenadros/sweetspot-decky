@@ -11,6 +11,10 @@ export const SCHEMA = "sweetspot.diagnostics", V = 1;
 /** It looks at every game: longer than other reads */
 export const WAIT_MS = 30_000;
 const PIECE = 600; // characters of the document that the pad goes through at each step
+const ROWS = 5; // and rows of a section: more of them, at their longest, don't fit in a small window, and the pad would pass over what's in the middle
+
+/** A section's rows, in the steps the pad goes through them */
+export const steps = <T,>(rows: T[]): T[][] => Array.from({ length: Math.ceil(rows.length / ROWS) }, (_, i) => rows.slice(i * ROWS, (i + 1) * ROWS));
 
 export const PARTS: Record<string, string> = { graphics: "caps.name.graphics", power: "caps.name.power", fps_limit: "caps.name.fps_limit",
   fps: "diag.m.fps", stability: "diag.m.stability", apu_w: "diag.m.apu_w", battery: "diag.m.battery", temp: "diag.m.temp", gpu: "diag.m.gpu" };

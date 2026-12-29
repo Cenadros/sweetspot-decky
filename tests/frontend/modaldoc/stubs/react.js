@@ -7,6 +7,8 @@ export function __schedule() {
   scheduled = true;
   setTimeout(() => { scheduled = false; window.__render(); }, 0);
 }
+/** What's drawn from now on is another tree (a dialog opened from the panel): it has its own hooks */
+export function __newTree() { inst.hooks = []; inst.pending = []; }
 export function __begin() { inst.i = 0; }
 export function __effects() { const p = inst.pending; inst.pending = []; p.forEach((f) => f()); }
 export function createElement(type, props, ...children) {
