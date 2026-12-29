@@ -228,6 +228,83 @@ await test("closed before it answers: nothing's told, and an older text still on
   assert.equal(said.at(-1), "copied");
 });
 
+/** Two dialogs, one after the other, with a clipboard that keeps what lands last, in the order the test says, all in one turn */
+const crossed = async (first: string, second: string, order: ("a" | "b")[]) => {
+  const x = board(first), y = board(second), got: string[] = [];
+  const p = x.b.press();
+  x.b.gone();
+  const q = y.b.press();
+  for (const k of order) { const o = k === "a" ? x : y; got.push(o.given[0]); o.answers[0].ok(); }
+  await Promise.all([p, q]);
+  return { left: got.at(-1), said: y.said, before: x.said };
+};
+await test("an older copy that lands in the same turn as this one: it can't be told, whichever was last", async () => {
+  const a = await crossed(X.text, X.empty, ["b", "a"]);
+  assert.deepEqual([a.left === X.text, a.said, a.before], [true, ["copying", "unsure"], ["copying"]], "the older one is what's there");
+  assert.deepEqual((await crossed(X.text, X.empty, ["a", "b"])).said, ["copying", "unsure"]);
+  assert.deepEqual((await crossed(X.text, X.text, ["b", "a"])).said, ["copying", "copied"], "the same text: it's there either way");
+  const { b, said, answers } = board(X.empty), p = b.press();
+  answers[0].ok();
+  await p;
+  assert.deepEqual(said, ["copying", "copied"], "and with nothing on its way, as ever");
+});
+
+await test("another that starts and ends while this one's on its way puts it in doubt too; once it's answered, no more", async () => {
+  const x = board(X.text), y = board(X.empty), p = x.b.press(), q = y.b.press();
+  y.answers[0].ok();
+  await q;
+  x.answers[0].ok();
+  await p;
+  assert.deepEqual([x.said, y.said], [["copying", "unsure"], ["copying", "unsure"]]);
+  // the other one has been answered, this one's first copy never is: the same text again is told
+  const z = board(X.text), w = board(X.empty, 20), r = z.b.press();
+  const first = w.b.press();
+  z.answers[0].no();
+  await r;
+  await first;
+  const again = w.b.press();
+  w.answers[1].ok();
+  await again;
+  assert.deepEqual(w.said, ["copying", "unsure", "copying", "copied"]);
+  w.answers[0].ok();
+});
+
+await test("copies that are never answered aren't kept without an end, and are still in doubt", async () => {
+  const docs = Array.from({ length: 40 }, (_, i) => but((d) => { d.games.total = 100 + i; }));
+  const all = docs.map((x) => board(x, 5));
+  await Promise.all(all.map((x) => x.b.press()));
+  assert.ok(DG.unanswered().kept <= 8, JSON.stringify(DG.unanswered()));
+  assert.equal(DG.unanswered().all, 40);
+  const last = board(docs[39]), p = last.b.press();
+  last.answers[0].ok();
+  await p;
+  assert.equal(last.said.at(-1), "unsure");
+  all.slice(0, 8).forEach((x) => x.answers[0].ok()); // the ones whose text is kept
+  await new Promise((f) => setTimeout(f));
+  assert.deepEqual(DG.unanswered(), { kept: 0, all: 32 });
+  const o = last.b.press();
+  last.answers[1].ok();
+  await o;
+  assert.equal(last.said.at(-1), "unsure", "the others are still on their way");
+  all.slice(8).forEach((x, i) => (i % 2 ? x.answers[0].ok() : x.answers[0].no()));
+  await new Promise((f) => setTimeout(f));
+  assert.deepEqual(DG.unanswered(), { kept: 0, all: 0 });
+  const q = last.b.press();
+  last.answers[2].ok();
+  await q;
+  assert.equal(last.said.at(-1), "copied");
+  const twice = board(X.text, 5); // the same text twice, and one of them answered: there's still one
+  await twice.b.press();
+  await twice.b.press();
+  twice.answers[0].ok();
+  await new Promise((f) => setTimeout(f));
+  const v = last.b.press();
+  last.answers[3].ok();
+  await v;
+  assert.equal(last.said.at(-1), "unsure");
+  twice.answers[1].ok();
+});
+
 await test("every answer of the copy has its text, in both languages, and it's said what it replaces before pressing", () => {
   for (const [dict] of Object.values(langs)) for (const k of ["idle", "copying", "copied", "missing", "denied", "unsure", "refused"]) assert.ok(dict[`diag.copy.${k}`], k);
   assert.match(es["diag.copy.idle"], /sustituye.*portapapeles/);

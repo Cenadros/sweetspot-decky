@@ -105,7 +105,26 @@ export type Copy = "idle" | "copying" | "copied" | "missing" | "denied" | "unsur
 /** How long the clipboard has to answer */
 export const COPY_MS = 5_000;
 type Write = (text: string) => Promise<void>;
-const flying: { text: string }[] = []; // what the clipboard hasn't answered yet, of any dialog: it can't be called back
+// What the clipboard hasn't answered yet, of any dialog, as it can't be called back: how many copies of each text. It may never answer, so only
+// a few texts are kept; the copies of any other are only counted, and taken for different ones
+const MOST = 8;
+const flying = new Map<string, number>();
+let more = 0;
+let crossings = 0; // how many times a copy has started with one of another text on its way
+export const unanswered = () => ({ kept: flying.size, all: more + [...flying.values()].reduce((a, b) => a + b, 0) });
+/** A copy that starts → done, to be called once it's answered: whether one of another text has been on its way at the same time. Then it can't be told which is there,
+ * though that one's been answered too by now */
+function starts(text: string): () => boolean {
+  const alone = !more && [...flying.keys()].every((x) => x === text), kept = flying.has(text) || flying.size < MOST;
+  if (!alone) crossings++;
+  const then = crossings;
+  if (kept) flying.set(text, (flying.get(text) ?? 0) + 1); else more++;
+  return () => {
+    const n = flying.get(text)! - 1;
+    if (!kept) more--; else if (n) flying.set(text, n); else flying.delete(text);
+    return !alone || crossings !== then;
+  };
+}
 /** The copy button. It writes only when it's pressed, once at a time, that very text and nothing else. "copied" is only what the clipboard has said in time:
  * what it says later, or once the dialog's closed, isn't told. clip: the way to write there is at that moment, if any */
 export function copier(text: string, clip: () => Write | null | undefined, on: (c: Copy) => void, within: (p: Promise<void>) => Promise<void>) {
@@ -120,10 +139,8 @@ export function copier(text: string, clip: () => Write | null | undefined, on: (
       if (typeof write !== "function") return say("missing");
       busy = true;
       say("copying");
-      const mine = { text };
-      let no = false;
-      flying.push(mine);
-      const done = () => { flying.splice(flying.indexOf(mine), 1); };
+      let no = false, crossed = false;
+      const answered = starts(text), done = () => { crossed = answered(); };
       let p: Promise<void>;
       const refused = (e: unknown) => { done(); no = true; throw e; };
       try {
@@ -134,7 +151,7 @@ export function copier(text: string, clip: () => Write | null | undefined, on: (
       }
       try {
         await within(p);
-        say(flying.some((x) => x.text !== text) ? "unsure" : "copied");
+        say(crossed ? "unsure" : "copied");
       } catch {
         say(no ? "denied" : "unsure");
       }
