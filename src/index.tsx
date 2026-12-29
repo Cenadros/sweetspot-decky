@@ -3251,6 +3251,7 @@ function LibraryButton({ appid }: { appid: number }) {
   const [got, setGot] = useState<{ appid: number; r: Awaited<ReturnType<typeof gameStatus>> } | null>(null);
   const st = got?.appid === appid ? got.r : null; // (Steam may go from one game's page to another's with this same button)
   useEffect(() => {
+    setGot(null); // nor is it kept for when it comes back to that one: a shortcut may open another game by then
     let alive = true, asked = 0, told = 0;
     const load = () => {
       const k = ++asked;

@@ -76,22 +76,25 @@ function console_(lang: "es" | "en") {
   /** One of them on screen, drawn again as its state changes */
   const show = (C: (p: any) => Node, first: any = {}) => {
     const mine: any[] = [];
+    const drawings: string[] = [];
     let props = first, tree!: Node;
     const draw = () => {
       do {
         dirty = false, hooks = mine, at = 0;
         tree = C(props);
+        drawings.push(text(tree)); // (what's seen before the effects run)
         for (const x of mine) if (x?.go) { x.go = false; x.off?.(); x.off = x.f(); }
       } while (dirty);
     };
-    draw();
     const all = (n: any, out: Node[] = []): Node[] => {
       if (Array.isArray(n)) n.forEach((x) => all(x, out));
       else if (n && typeof n === "object") typeof n.type === "function" ? all(n.type({ ...n.props, children: n.children }), out) : (out.push(n), all(n.children, out));
       return out;
     };
     const text = (n: any): string => (Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" ? (typeof n.type === "function" ? text(n.type({ ...n.props, children: n.children })) : text(n.children)) : n == null || typeof n === "boolean" ? "" : String(n));
+    draw();
     return {
+      drawings,
       /** What has arrived is drawn */
       drawn: async () => { await settle(); if (dirty) draw(); return tree; },
       goes: async (next: any) => { props = next; draw(); await settle(); },
@@ -146,6 +149,39 @@ await test("a game's label is never the one of the game before", async () => {
       await v.drawn();
       eq(v.text(), d["caps.state.not_optimized"]);
     }
+  }
+});
+
+await test("back at a shortcut, its label isn't the one of the visit before: it may be another game's by now", async () => {
+  const A = 3000000001, B = 2;
+  for (const lang of LANGS) for (const how of ["waiting", "failed", "late", "answered"]) {
+    const d = dict[lang], c = console_(lang), v = c.show(c.made.LibraryButton, { appid: A }), what = `${lang} ${how}`;
+    c.status[0].ok({ eval: evalOf("optimized", "ok"), panel: { state: "optimized", goal: "equilibrado", fps: 60 } });
+    await v.drawn();
+    eq(v.text(), `${d["caps.state.optimized"]} · 60 FPS`);
+    c.fire(c.made.PANEL_SAVED, A); // a look of the first visit that's still on its way when it ends
+    const button = () => v.nodes((n) => n.type === "DialogButton").map((n) => [n.props.key ?? null, n.props.disabled ?? false]);
+    const first = button(), from = v.drawings.length;
+    await v.goes({ appid: B });
+    await v.goes({ appid: A });
+    eq(c.status.map((x) => x.of), [A, A, B, A], what);
+    if (how === "failed") c.status[3].no();
+    if (how === "late") c.status[2].ok({ eval: evalOf("incomplete", "warn"), panel: null }); // B's, once at A
+    c.status[1].ok({ eval: evalOf("optimized", "ok"), panel: null }); // and the first visit's
+    await v.drawn();
+    eq([...new Set(v.drawings.slice(from))], ["SweetSpot"], `${what}: not for a moment`);
+    eq(button(), first, `${what}: the same button, with the focus it had`);
+    if (how !== "answered") continue;
+    c.status[3].ok({ eval: evalOf("applied", "info"), panel: null });
+    await v.drawn();
+    eq(v.text(), d["caps.state.applied"], what);
+    const then = v.drawings.length;
+    c.fire(c.made.PANEL_SAVED, A), await v.goes({ appid: A }); // the same visit, asked again and drawn again
+    c.status[4].no(), await v.drawn();
+    c.fire(c.made.PANEL_SAVED, A), await v.drawn();
+    eq([c.status.length, v.text(), [...new Set(v.drawings.slice(then))]], [6, d["caps.state.applied"], [d["caps.state.applied"]]], `${what}: what's known of it stays meanwhile, and if that fails`);
+    c.status[5].ok({ eval: evalOf("optimized", "ok", "bateria", 40), panel: null }), await v.drawn();
+    eq(v.text(), `${d["caps.state.optimized"]} · 40 FPS`, what);
   }
 });
 
