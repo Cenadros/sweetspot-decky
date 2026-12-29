@@ -360,7 +360,8 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
   80 Hz on the OLED; to be tested. It writes it only when it changes the FPS limit, and puts the screen back at its
   top when the limit is removed. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and
   which FPS run smoothly (owner decision 12). Screens with variable refresh rate (Ally X,
-  48–120 Hz) need nothing.
+  48–120 Hz) need nothing. The rate that suits the target is only said where SweetSpot may set it: not in games added by hand, that Steam has no FPS limit for.
+- **Another console.** A target kept on one with a faster screen counts, and shows, as the most this one's can do. The one kept isn't changed: it's back on that console.
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →
   30). Below 30 there's no stop: the note shows without a button.
 
@@ -396,8 +397,8 @@ Balanced "good image, moderate use", Image "best image", and one line under them
 least; Image raises the graphics even if it uses more") and an **Automatic FPS** switch ("40 FPS, from the
 priority"). Turned off, one slider appears: "FPS target", 20 to the refresh rate, left/right by 1 (one focus stop on
 the gamepad, no tick marks). Changing anything recomputes "Optimal" at once. A note under the FPS says what follows
-from it: "the screen will run at 47 Hz" (Deck; 50 Hz for 25 FPS), or "may stutter on this screen: below 40 FPS it
-can't adjust its refresh rate; 30 or 40 FPS run smoothly" (Deck LCD at 31–39 FPS, where no multiple fits). The header says the state and, under it,
+from it: "at these FPS, the game can look smooth with the screen at 47 Hz" (Deck; 50 Hz for 25 FPS): which one suits them, never that it's set or will be, or "may stutter on this screen: none of its
+refresh rates is a multiple of these FPS; 30 or 40 FPS can look smooth" (Deck LCD at 31–39 FPS, where no multiple fits). The header says the state and, under it,
 "Balanced · 50 FPS", plus "reaches 46" when a processor-limited game misses its target; the processor note's button
 ("Lower to 45 FPS") says it turns Automatic FPS off; it sets the game's FPS limit right away (since Dec 18; with Power Control's Auto-TDP, its FPS target too), the power limit waits for Optimize. A session whose FPS limit changed while playing doesn't count for learning. Notices, the library label ("Optimized · 50 FPS"), the list and the
 Measure tab's sessions (columns Date, Goal, Average FPS, Use) always write "FPS".
