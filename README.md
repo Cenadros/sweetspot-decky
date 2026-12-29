@@ -56,7 +56,8 @@ for the rest it reads the game's own settings file and learns its options on you
 - **Priority and FPS target, per game**: Battery (fewest watts), Balanced (good image, moderate use) or Quality (best
   image), with Automatic FPS (40 for Battery, 60 for the others) or any target from 20 up to the screen's refresh rate.
 - **Power and FPS limits** saved in Steam's own per-game performance settings. On the Steam Deck the screen's refresh
-  rate follows the FPS (25 FPS → 50 Hz) so motion stays smooth.
+  rate is only asked for along with that FPS limit: a multiple of the FPS, when the screen has one (25 FPS → 50 Hz), so that motion can
+  be smooth. It isn't guaranteed: the screen may end up at another rate.
 - **Learns from your sessions**: after two similar sessions it suggests one small change, such as lowering a
   setting or adding watts. It also says when the processor, not the graphics, is what holds a game back, and offers a lower FPS
   target it does reach.
