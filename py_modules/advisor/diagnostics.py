@@ -1,5 +1,5 @@
 """A diagnosis that can be handed to somebody (plan block 08), worked out and nothing else. Pure: it reads and writes
-nothing. main.py's diagnosis_preview shows it when the player asks for it, and it isn't exported anywhere yet.
+nothing. main.py's diagnosis_preview shows it when the player asks for it; from there they can copy it (src/diagnosis.ts), and it isn't sent anywhere.
 
 It's made of counts and middle values, under names and codes written here, one by one. Whatever comes in, what goes out is only that: no
 free text, path, name, identifier, argument, place nor history. What isn't on the lists isn't copied, not even to say what it was: it's
@@ -9,7 +9,7 @@ import re
 
 from . import capabilities, device, evidence, identity, performance
 
-SCHEMA, V = "sweetspot.diagnostics", 1
+SCHEMA, V = "sweetspot.diagnostics", 2
 MAX_BYTES = 16 * 1024
 MAX_ROWS = 1000   # games, and sessions (the last ones), it looks at
 MAX_COUNT = 9999  # "that many, or more"
@@ -29,6 +29,7 @@ VERDICT_REASONS = ("median", "readings", "lows", "one_dip", "fps_limit", "lows_u
 # all that's looked at of a session, and of how it was played: the rest isn't even read
 FIELDS = ("id", "sid", *identity.SAID, "gpu", "bat", "v0")
 PLAYED = (*evidence.SAME_KEYS, "fg")
+LEFT = ("unknown_codes", "damaged", "too_many", "out_of_range", "unsure_owner")  # what isn't told, and why
 # each figure: the least and the most it can be, and how finely it's told
 METRICS = {"fps_of_target_pct": (0, 1000, 1), "low_of_target_pct": (0, 1000, 1), "apu_w": (0, 200, 0.5), "temp_c": (0, 150, 1), "gpu_pct": (0, 100, 1), "battery_pct_h": (0, 600, 1), "minutes": (0, 1440, 1)}
 PERCENTILES = {"p25": 0.25, "p50": 0.5, "p75": 0.75}
@@ -120,9 +121,17 @@ def _read(r: dict) -> tuple:
 def build(facts) -> dict:
     """The diagnosis, from what's given → a document that valid() takes, always. facts: {"plugin": "1.2.3", "device": device.detect()["id"],
     "games": [{"state": capabilities.evaluate(), "caps": {"graphics" | "power" | "fps_limit": capabilities.cap(), "measure":
-    capabilities.measures()}}], as main.py has them, "sessions": [as main.py notes them, oldest first]}. Whatever else comes with them isn't looked at."""
-    left = {"unknown_codes": 0, "damaged": 0, "too_many": 0, "out_of_range": 0}
+    capabilities.measures()}}], as main.py has them, "sessions": [as main.py notes them, oldest first],
+    "unsure_owner": how many games and sessions weren't given, for not knowing whose they are,
+    "more_games": how many weren't, for being too many}. Whatever else comes with them isn't looked at."""
+    left = dict.fromkeys(LEFT, 0)
     facts = _dict(facts, left)
+    for given, k in (("unsure_owner", "unsure_owner"), ("more_games", "too_many")):
+        n = facts.get(given)
+        if type(n) is int and n >= 0:
+            left[k] = min(MAX_COUNT, n)
+        elif n is not None:
+            _left(left, "damaged")
     plugin, dev = facts.get("plugin"), facts.get("device")
     version = [int(x) for x in plugin.split(".")] if isinstance(plugin, str) and re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", plugin) else None
     known = isinstance(dev, str) and dev in DEVICES
@@ -201,7 +210,7 @@ def valid(d) -> bool:
         and isinstance(s, dict) and set(s) == {"total", "verdicts", "verdict_reasons", "no_proof", "changed"} and _counts({"total": s["total"]}, ("total",)) and _counts(s["verdicts"], performance.STATES) \
         and _counts(s["verdict_reasons"], VERDICT_REASONS) and _counts(s["no_proof"], SESSION_REASONS) and _counts(s["changed"], CHANGES) \
         and isinstance(m, dict) and set(m) == set(METRICS) and all(_told(k, x) for k, x in m.items()) \
-        and _counts(d["left_out"], ("unknown_codes", "damaged", "too_many", "out_of_range"))
+        and _counts(d["left_out"], LEFT)
 
 
 def _told(name: str, x) -> bool:

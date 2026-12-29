@@ -7018,23 +7018,77 @@ def _game_ids(sessions_all: dict) -> set:
     return {int(n) for f in APPLIED_DIR.glob("*.last.json") if (n := f.name.split(".")[0]).isdigit()} | {int(a) for a in sessions_all if str(a).isdigit()}
 
 
+def _surely_its_own(appid: int) -> bool:
+    """What's kept under this id is known to be of the game it opens now. Only looked at: nothing's noted, moved nor given to anybody (_ONLY_LOOKING has to be on).
+    A shortcut that's gone, whose options may open another game, or nobody's yet, isn't."""
+    if int(appid) < STEAM_SHORTCUT_MIN:
+        return True
+    try:
+        return not _not_its_turn(appid) and not _not_its_own(appid) and bool(_standing(appid, sure=True))
+    except OSError:
+        return False
+
+
 def _diagnosis_facts(backend: str | None, running: set) -> dict:
-    """What diagnostics.build asks for, as it's on the console now. It writes nothing, not even what looking at a game notes on the way: whose a shortcut's data are isn't settled either."""
+    """What diagnostics.build asks for, as it's on the console now. It writes nothing, not even what looking at a game notes on the way: whose a shortcut's data are isn't settled either.
+    So a shortcut whose data may be another game's isn't told, neither its state nor its sessions: only how many there were. One that changes while it's read is read again,
+    READ_TRIES times at most. The games told are the last MAX_ROWS of those with something to tell: if one's left out in the end, the one before has its place."""
     _ONLY_LOOKING.set(True)  # (this call's own: asyncio.to_thread gives it a copy of the context)
-    every = _sessions_all()
-    ids = sorted(_game_ids(every))
-    games: list = [None] * max(0, len(ids) - diagnostics.MAX_ROWS)  # (too many: it only counts these)
-    for a in ids[-diagnostics.MAX_ROWS:]:
-        try:
-            if not _get_last(a) and not _load_profile(a):
+    games, sessions, unsure, nobodys = {}, {}, {}, None  # games: the ones looked at (None: it couldn't be)
+    kept: dict = {}  # the ones of a sure owner with something to tell, looked at or not: whether it can be read
+    room = diagnostics.MAX_ROWS
+    most = READ_TRIES * room  # looks at shortcuts. A Steam game's looked at once at most
+    was, tries, looks = {}, {}, 0
+    todo = _game_ids(_sessions_all())
+
+    def chosen() -> list:
+        """The ones to be told, as far as it's known. With no more looks, a shortcut that hasn't been looked at leaves its place to the games."""
+        return sorted(a for a in kept if a in games or a < STEAM_SHORTCUT_MIN or looks < most)[-room:]
+    while True:
+        was.update({a: _held(a) for a in todo if a >= STEAM_SHORTCUT_MIN})  # (before anything of theirs is read)
+        every = _sessions_all()
+        if nobodys is None:
+            nobodys = sum(len(rs) if isinstance(rs, list) else 1 for a, rs in every.items() if not str(a).isdigit())  # (under no game's id: a damaged history)
+            todo |= _game_ids(every)
+        for a in todo:
+            rows = every.get(str(a), [])
+            rows = rows if isinstance(rows, list) else [None]
+            games.pop(a, None), sessions.pop(a, None), unsure.pop(a, None), kept.pop(a, None)
+            if not _surely_its_own(a):
+                unsure[a] = 1 + len(rows)
                 continue
-            ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
-            games.append({"state": ev["state"], "caps": ev["caps"]})
-        except Exception:  # noqa: BLE001
-            games.append(None)  # (counted as damaged)
-    rows = [r for rs in every.values() for r in (rs if isinstance(rs, list) else [None])]
+            sessions[a] = rows
+            try:
+                if _get_last(a) or _load_profile(a):
+                    kept[a] = True
+            except Exception:  # noqa: BLE001
+                kept[a] = False
+        for a in chosen():
+            if a in games or a >= STEAM_SHORTCUT_MIN and looks >= most:
+                continue
+            looks += a >= STEAM_SHORTCUT_MIN
+            todo.add(a)
+            games[a] = None  # (counted as damaged)
+            if kept[a]:
+                with contextlib.suppress(Exception):
+                    ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
+                    games[a] = {"state": ev["state"], "caps": ev["caps"]}
+        changed = [a for a in todo if a >= STEAM_SHORTCUT_MIN and (a not in was or was[a] != _held(a))]
+        todo = set()
+        for a in changed:
+            tries[a] = tries.get(a, 0) + 1
+            if tries[a] < READ_TRIES:
+                todo.add(a)
+            else:  # it won't stay the same one
+                kept.pop(a, None)
+                unsure[a] = unsure.get(a) or 1 + len(sessions.pop(a, []))
+        if not todo and all(a in games for a in chosen()):
+            break
+    told = [games[a] for a in chosen()]  # (one looked at for a place that wasn't left in the end isn't told)
+    rows = [r for rs in sessions.values() for r in rs]
     rows.sort(key=lambda r: str(r.get("at") or "") if isinstance(r, dict) else "")  # the last ones of all the games
-    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": games, "sessions": rows}
+    return {"plugin": _plugin_version().partition("-")[0], "device": device.detect()["id"], "games": told, "more_games": len(kept) - len(told),
+            "sessions": rows, "unsure_owner": nobodys + sum(unsure.values())}
 
 
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:
