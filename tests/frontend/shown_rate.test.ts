@@ -26,7 +26,12 @@ test("the one that suits is what Steam would be asked for, at every target", () 
       // the backend asks for the screen's top when there's no multiple, or when that's the one: the panel only says the first
       if (n?.key === "v9.fps.deckHz") { hz++; eq(n.vars.n, asked, what); eq([asked! % +f, asked! < dev.max_hz], [0, true], what); }
       else eq(asked, dev.max_hz, what);
-      if (n?.key === "v9.fps.deckStutter") { stutters.push(what); eq([n.vars.min, asked! % +f !== 0], [dev.refresh_min, true], what); }
+      if (n?.key === "v9.fps.deckStutter") {
+        stutters.push(what);
+        let some = false; // (what it says: no rate of this screen's is a multiple)
+        for (let r = dev.refresh_min!; r <= dev.max_hz; r++) some ||= r % +f === 0;
+        eq([some, n.vars], [false, {}], what);
+      }
       if (!n) eq(asked! % +f, 0, what);
     }
   eq(hz > 60, true, "it looked at nothing");
@@ -73,9 +78,9 @@ function draw(words: Record<string, string>, o: { fps: number; dev: Screen | nul
 }
 
 test("drawn, in both languages: the note, the slider's ends, and nothing's kept by showing it", () => {
-  eq(draw(en, { fps: 25, dev: LCD }), { value: 25, min: 20, max: 60, notes: ["At these FPS, this screen can look smooth at 50 Hz."], moved: [] });
-  eq(draw(es, { fps: 40, dev: OLED }), { value: 40, min: 20, max: 90, notes: ["Con estos FPS, esta pantalla puede verse fluida a 80 Hz."], moved: [] });
-  eq(draw(en, { fps: 35, dev: LCD }).notes, [en["v9.fps.deckStutter"].replace("{min}", "40")]);
+  eq(draw(en, { fps: 25, dev: LCD }), { value: 25, min: 20, max: 60, notes: ["At these FPS, the game can look smooth with the screen at 50 Hz."], moved: [] });
+  eq(draw(es, { fps: 40, dev: OLED }), { value: 40, min: 20, max: 90, notes: ["Con estos FPS, el juego puede verse fluido con la pantalla a 80 Hz."], moved: [] });
+  eq(draw(en, { fps: 35, dev: LCD }).notes, ["It may stutter on this screen: none of its refresh rates is a multiple of these FPS. 30 or 40 FPS can look smooth."]);
   eq(draw(es, { fps: 60, dev: LCD }).notes, []);
   eq(draw(en, { fps: 60, dev: LCD, learned: true }).notes, [en["v9.fps.inherit"]], "what was learned is told when there's nothing of the rate");
   eq([draw(en, { fps: 25, dev: LCD, capOk: false }).notes, draw(en, { fps: 25, dev: all.rog_ally_x.dev }).notes, draw(en, { fps: 25, dev: null }).notes], [[], [], []]);

@@ -12,7 +12,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   has where that comes from, how old it is, and what SweetSpot doesn't change in that game. If there's no reliable evidence, it says so.
 - An FPS target that has been saved stays, however long the game's data take to load. The slider could stay "saving" and Optimize disabled.
 - An FPS target you chose on a console with a faster screen shows as the most this one can do, which is what SweetSpot already went by. The one you chose is kept. Before, Optimize
-  could say that it had changed. And the panel says which refresh rate suits your FPS, no longer that the screen will have it: a limit of yours, or one that's waiting, may leave it as it is.
+  could say that it had changed. And the panel says which refresh rate suits your FPS, and no longer promises that the screen will have it: a limit of yours, or one that's waiting, may leave it as it is.
 - AI research is now an experimental option, off by default, in Advanced settings at the end of "Your games". It
   never turns on by itself (not even with the hidden switch of development builds): you turn it on after a notice of
   what is sent, to whom and what it costs, and you can turn it off at any time, which stops a research in progress.
@@ -201,7 +201,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   datos» está de dónde sale, de cuándo es y qué no cambia SweetSpot en ese juego. Si no hay pruebas fiables, lo dice.
 - Un objetivo de FPS ya guardado se mantiene aunque los datos del juego tarden en cargar. El control podía quedarse «guardando» y Optimizar, desactivado.
 - Un objetivo de FPS que elegiste en una consola con una pantalla más rápida se muestra como el máximo de esta, que es con el que SweetSpot ya contaba. El que elegiste se conserva.
-  Antes, Optimizar podía decir que había cambiado. Y el panel dice qué Hz van bien con tus FPS, ya no que la pantalla irá a esos: un límite tuyo, o uno en espera, puede dejarla como está.
+  Antes, Optimizar podía decir que había cambiado. Y el panel dice qué Hz van bien con tus FPS, y ya no asegura que la pantalla vaya a usarlos: un límite tuyo, o uno en espera, puede dejarla como está.
 - La investigación con IA es ahora una opción experimental, desactivada de serie, en Ajustes avanzados al final de
   «Tus juegos». Nunca se activa sola (tampoco con el interruptor oculto de las versiones de desarrollo): la
   activas tras un aviso de qué se envía, a quién y qué cuesta, y puedes desactivarla cuando quieras, lo que detiene una

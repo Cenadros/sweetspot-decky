@@ -397,8 +397,8 @@ Balanced "good image, moderate use", Image "best image", and one line under them
 least; Image raises the graphics even if it uses more") and an **Automatic FPS** switch ("40 FPS, from the
 priority"). Turned off, one slider appears: "FPS target", 20 to the refresh rate, left/right by 1 (one focus stop on
 the gamepad, no tick marks). Changing anything recomputes "Optimal" at once. A note under the FPS says what follows
-from it: "at these FPS, this screen can look smooth at 47 Hz" (Deck; 50 Hz for 25 FPS): which one suits them, never that it's set or will be, or "may stutter on this screen: below 40 FPS it
-can't adjust its refresh rate; 30 or 40 FPS can look smooth" (Deck LCD at 31–39 FPS, where no multiple fits). The header says the state and, under it,
+from it: "at these FPS, the game can look smooth with the screen at 47 Hz" (Deck; 50 Hz for 25 FPS): which one suits them, never that it's set or will be, or "may stutter on this screen: none of its
+refresh rates is a multiple of these FPS; 30 or 40 FPS can look smooth" (Deck LCD at 31–39 FPS, where no multiple fits). The header says the state and, under it,
 "Balanced · 50 FPS", plus "reaches 46" when a processor-limited game misses its target; the processor note's button
 ("Lower to 45 FPS") says it turns Automatic FPS off; it sets the game's FPS limit right away (since Dec 18; with Power Control's Auto-TDP, its FPS target too), the power limit waits for Optimize. A session whose FPS limit changed while playing doesn't count for learning. Notices, the library label ("Optimized · 50 FPS"), the list and the
 Measure tab's sessions (columns Date, Goal, Average FPS, Use) always write "FPS".

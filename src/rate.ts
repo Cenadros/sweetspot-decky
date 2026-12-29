@@ -12,6 +12,6 @@ export function rateNote(fps: number, dev: Screen | null, limited: boolean, stay
   const min = dev?.refresh_min;
   if (!dev || !min || !limited || (stays != null && stays > fps)) return null;
   const hz = [1, 2, 3, 4, 5, 6].map((k) => fps * k).find((x) => x >= min && x <= dev.max_hz);
-  if (hz === undefined) return { key: "v9.fps.deckStutter", vars: { min } };
+  if (hz === undefined) return { key: "v9.fps.deckStutter", vars: {} };
   return hz < dev.max_hz ? { key: "v9.fps.deckHz", vars: { n: hz } } : null;
 }
