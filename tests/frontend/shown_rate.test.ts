@@ -61,11 +61,11 @@ const i = index.indexOf(from), j = index.indexOf(to, i);
 if (i < 0 || j < 0 || index.indexOf(from, i + 1) >= 0) throw new Error("the slider isn't found in src/index.tsx, or it's there twice");
 const made = ts.transpileModule(`const drawn = ${index.slice(i, j).trim().slice(1)}\n})();`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "all" } }).outputText;
-function draw(words: Record<string, string>, o: { fps: number; dev: Screen | null; capOk?: boolean; rec?: number | null; autoNow?: number | null; learned?: boolean }) {
+function draw(words: Record<string, string>, o: { fps: number; dev: Screen | null; capOk?: boolean; rec?: number | null; autoNow?: number | null; writable?: boolean; learned?: boolean }) {
   const moved: number[] = [], found: any[] = [];
   const h = (tag: any, props: any, ...kids: any[]) => { const x = { tag, props: props ?? {}, kids }; found.push(x); return x; };
   const t = (k: string, v: Record<string, unknown> = {}) => (words[k] ?? `no ${k}`).replace(/\{(\w+)\}/g, (_, x) => String(v[x]));
-  const uses = { h, all: "all", t, rateNote, topFps, SliderField: "slider", fpsShown: o.fps, dev: o.dev, capOk: o.capOk ?? true, power: { rec: o.rec ?? null }, autoNow: o.autoNow ?? null,
+  const uses = { h, all: "all", t, rateNote, topFps, SliderField: "slider", fpsShown: o.fps, dev: o.dev, capOk: o.capOk ?? true, power: { rec: o.rec ?? null }, pdc: o.autoNow ? { writable: o.writable ?? true } : null, autoNow: o.autoNow ?? null,
     info: { tune: o.learned ? { calidad: { inherited: true, watts: 9 } } : {} }, preset: "calidad", fpsUser: o.fps, fpsDraft: undefined, doFpsTarget: (x: number) => moved.push(x) };
   new Function(...Object.keys(uses), made)(...Object.values(uses));
   const slider = found.find((x) => x.tag === "slider").props;
@@ -82,6 +82,7 @@ test("drawn, in both languages: the note, the slider's ends, and nothing's kept 
   eq(draw(en, { fps: 90, dev: null }).max, 90);
   // an Auto-TDP the player has at 60: it stays unless Optimize has a limit to write
   eq([draw(en, { fps: 25, dev: LCD, autoNow: 60 }).notes, draw(en, { fps: 25, dev: LCD, autoNow: 60, rec: 9 }).notes.length], [[], 1]);
+  eq(draw(en, { fps: 25, dev: LCD, autoNow: 60, rec: 9, writable: false }).notes, [], "nor can it be moved if Power Control can't be written");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

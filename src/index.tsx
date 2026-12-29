@@ -1331,7 +1331,7 @@ function Content() {
             />
             {fpsShown != null && (() => {
               const v = fpsShown;
-              const rate = rateNote(v, dev, capOk, power.rec == null ? autoNow : null); // (power.rec: Optimize would write the target there too)
+              const rate = rateNote(v, dev, capOk, power.rec == null || !pdc?.writable ? autoNow : null); // (else Optimize writes the target there too)
               const tn = (info.tune as any)?.[preset];
               const learnedAbove = fpsUser != null && !!tn?.inherited && !!(tn?.gfx || tn?.watts); // learning it starts from
               return (
