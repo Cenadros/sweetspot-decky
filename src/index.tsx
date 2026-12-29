@@ -1379,7 +1379,7 @@ function Content() {
             )}
           </div>
 
-          {improve && (
+          {improve && !unloaded && (
             <div className="aa-card aa-pane aa-improve">
               <span className="aa-sub">{t(improving.title.key, improving.title.vars)}</span>
               <div className="aa-note">

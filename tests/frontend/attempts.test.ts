@@ -536,7 +536,7 @@ await test("the panel is wired to it", () => { // (what this file's own panel st
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
     "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n",
     "if (fpsDraft !== undefined || unloaded) return;", "const working = busy || (!!appid && oneAtATime.busy(appid));", "disabled={working || fpsDraft !== undefined || unloaded || (!ev",
-"const unloaded = !!(info as any).unloaded;", "const note = unloaded ? undefined :",
+    "const unloaded = !!(info as any).unloaded;", "const note = unloaded ? undefined :", "{improve && !unloaded && (",
     "const evStale = !!ev && (fpsDraft !== undefined || unloaded ||", "const evNow = fpsDraft === undefined && !unloaded ?", "ev: unloaded ? null : ev, whose", "    tries.game();\n"])
     if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
 });
