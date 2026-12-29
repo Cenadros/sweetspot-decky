@@ -51,6 +51,41 @@ export type Observed = {
   trace: { a: string; b: string; context: { graphics?: unknown } };
 };
 
+/** What's known of the power limits played as the game is set up now (powersearch.told). Told, never proposed. */
+export type Limits = {
+  state: string;
+  lowest_measured: number | null;
+  lowest_stable: number | null;
+  highest_failed: number | null;
+  tried: { limit: number; state: string; met: number; missed: number }[];
+  floor: boolean; // the lowest measured is the least the console takes
+  control: string | null; // whose the limit is, when it's in other hands
+};
+export type Line = { key: string; vars?: Record<string, string | number> };
+export type LimitsView = { tone: Tone; head: Line; why: Line | null; rows: { w: number; line: Line }[]; control: Line | null };
+
+const LIMIT_STATES = new Set(["unconfirmed", "short", "contradiction", "unverified", "nothing", "context_unknown", "generated", "fps_pending"]);
+const LIMIT_ROWS = new Set(["holds", "fails", "held_once", "failed_once", "mixed", "smoothness_unknown"]);
+const LIMIT_HANDS = new Set(["auto_tdp", "external", "manual", "limit_pending", "no_control"]);
+
+/** What Measure says of them. "Proven stable" only of the backend's lowest_stable; the lowest measured is told as that, and no more. A state
+ * this version doesn't know concludes nothing. */
+export function limitsView(l: Limits | null | undefined): LimitsView | null {
+  if (!l) return null;
+  const rows = l.tried.flatMap((x) => {
+    const s = x.state === "unclear" ? "mixed" : x.state;
+    return LIMIT_ROWS.has(s) ? [{ w: x.limit, line: { key: `m3.pl.r.${s}`, vars: { m: s === "fails" ? x.missed : x.met, n: x.met + x.missed } } }] : [];
+  });
+  const hands = l.control === "auto_unknown" ? "external" : l.control;
+  const rest = { rows, control: hands && LIMIT_HANDS.has(hands) ? { key: `m3.pl.c.${hands}` } : null };
+  if (l.state === "stable" && l.lowest_stable != null && l.highest_failed != null)
+    return { tone: "ok", head: { key: "m3.pl.stable", vars: { w: l.lowest_stable } }, why: { key: "m3.pl.stable.why", vars: { b: l.highest_failed } }, ...rest };
+  if ((l.state === "measured" || l.state === "stable") && l.lowest_measured != null)
+    return { tone: "no", head: { key: "m3.pl.measured", vars: { w: l.lowest_measured } }, why: { key: l.floor ? "m3.pl.measured.floor" : "m3.pl.measured.why" }, ...rest };
+  const s = l.state === "out_of_reach" ? "short" : LIMIT_STATES.has(l.state) ? l.state : "nothing";
+  return { tone: s === "short" || s === "contradiction" ? "warn" : "no", head: { key: `m3.pl.${s}` }, why: null, ...rest };
+}
+
 /** The view a response belongs to: the game, its priority and its FPS target. */
 export const viewKey = (appid: number, goal: string, fps: number | null) => `${appid}|${goal}|${fps ?? ""}`;
 

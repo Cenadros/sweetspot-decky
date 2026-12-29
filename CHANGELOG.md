@@ -86,6 +86,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   and comparisons, the differences observed between sessions played at two power limits, and a compact history.
   A opens a session or a comparison: what it is good for, why not, and what to do so the next one counts. A valid
   measurement and reaching the target are told apart. Nothing in Measure changes your settings or recommends a change.
+- Measure tells which power limits you've played have held your target, with the game as it's set up now. It says "lowest limit proven stable"
+  only if the one right below fell short too; if not, it's the "lowest measured". It's only information: it changes and proposes nothing.
 - Measure can compare two power limits in the same game: you play the same scene twice, once at your limit and once
   at a lower one (one step below by default, or the one you choose), and it shows the difference in APU power use,
   FPS and low FPS as an observation, with its confidence. SweetSpot changes that game's limit only during the second
@@ -265,6 +267,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   vatios y comparaciones, las diferencias observadas entre partidas jugadas con dos límites de potencia y un historial
   compacto. Con A abres una partida o una comparación: para qué sirve, por qué no y qué hacer para que la próxima
   cuente. Una medida válida y alcanzar el objetivo se distinguen. Nada en Medir cambia tus ajustes ni recomienda cambios.
+- Medir te dice qué límites de potencia de los que has jugado han mantenido tu objetivo, con el juego como está ahora. Solo dice «menor límite
+  estable probado» si el de justo debajo también se quedó corto; si no, es el «menor límite medido». Es solo información: no cambia ni propone nada.
 - Medir puede comparar dos límites de potencia en un mismo juego: juegas dos veces la misma escena, una con tu límite y
   otra con uno más bajo (un paso menos por defecto, o el que elijas), y te enseña la diferencia de consumo de la APU,
   FPS y FPS bajos como una observación, con su confianza. SweetSpot solo cambia el límite de ese juego durante la

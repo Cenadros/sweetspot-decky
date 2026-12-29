@@ -193,5 +193,67 @@ test("a missed target shows the exact reading, not a rounded one", () => {
   eq(M.rowWarn(ses({ fps: 58.1, tgt: 60, reached: false }))?.vars?.fps, 58.1);
 });
 
+// What the backend really gives (tests/test_power_view.py), told in both languages
+const LIM = JSON.parse(readFileSync(new URL("./fixtures/power_limits.json", import.meta.url), "utf8")) as Record<string, M.Limits>;
+const text = (f: string) => Object.fromEntries([...readFileSync(new URL(f, import.meta.url), "utf8").matchAll(/^\s*("[^"]+"): (".*"),$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]));
+const DICT = { es: text("../../src/i18n/es.ts"), en: text("../../src/i18n/en.ts") };
+const say = (lang: "es" | "en", l: M.Line | null) => {
+  if (!l) return null;
+  const s = (DICT[lang][l.key] as string).replace(/\{(\w+)\}/g, (_, k) => String(l.vars?.[k] ?? `{${k}}`));
+  if (s.includes("{")) throw new Error(`something's missing in ${l.key}: ${s}`);
+  return s;
+};
+
+test("15 W isn't enough and 17 W is: proven stable, and nowhere else", () => {
+  const v = M.limitsView(LIM.stable)!;
+  eq([v.tone, say("es", v.head), say("en", v.head)], ["ok", "Menor límite estable probado: 17 W", "Lowest limit proven stable: 17 W"]);
+  eq([say("es", v.why)!.includes("(15 W) se quedó corto"), say("en", v.why)!.includes("(15 W) fell short"), v.control], [true, true, null]);
+  eq(say("en", v.rows[0].line), "fell short (2 of 2)");
+  eq(v.rows.map((r) => [r.w, say("es", r.line)]), [[15, "se quedó corto (2 de 2)"], [17, "mantuvo el objetivo (2 de 2)"]]);
+  eq(Object.keys(LIM).filter((k) => M.limitsView(LIM[k])!.tone === "ok"), ["external_known", "manual", "stable"]);
+});
+
+test("with nothing that fell short below, or only once, it's the lowest measured and no more", () => {
+  for (const k of ["measured", "once"]) {
+    const v = M.limitsView(LIM[k])!;
+    eq([v.tone, say("es", v.head), say("en", v.head)], ["no", "Menor límite medido: 17 W", "Lowest limit measured: 17 W"], k);
+    eq(v.why!.key, "m3.pl.measured.why");
+  }
+  eq(M.limitsView({ ...LIM.measured, floor: true })!.why!.key, "m3.pl.measured.floor");
+  // "stable" without what proves it is never told as such
+  eq(M.limitsView({ ...LIM.stable, highest_failed: null })!.head.key, "m3.pl.measured");
+});
+
+test("without evidence, or in another context, no limit is named", () => {
+  for (const k of ["nothing", "changed", "unknown", "unconfirmed", "short", "external"]) {
+    const v = M.limitsView(LIM[k])!;
+    eq([v.head.vars, v.why], [undefined, null], k);
+  }
+  eq(["nothing", "changed", "unknown", "short"].map((k) => M.limitsView(LIM[k])!.head.key), ["m3.pl.nothing", "m3.pl.nothing", "m3.pl.context_unknown", "m3.pl.short"]);
+  eq([M.limitsView(null), M.limitsView(undefined)], [null, null], "an older backend, or it couldn't be worked out");
+  eq(M.limitsView({ ...LIM.nothing, state: "newer" })!.head.key, "m3.pl.nothing", "a state it doesn't know");
+});
+
+test("in other hands it says whose, and what's known stays", () => {
+  eq(["manual", "external", "external_known", "auto_tdp"].map((k) => M.limitsView(LIM[k])!.control!.key), ["m3.pl.c.manual", "m3.pl.c.external", "m3.pl.c.external", "m3.pl.c.auto_tdp"]);
+  eq(M.limitsView(LIM.manual)!.head, M.limitsView(LIM.stable)!.head);
+});
+
+test("a row's watts are never told apart from their unit, however long what's beside them", () => {
+  for (const lang of ["es", "en"] as const) eq(say(lang, { key: "m3.pl.row", vars: { w: 17 } }), "17\u00a0W", lang);
+});
+
+test("every text it can give is in both languages", () => {
+  const t0 = { limit: 9, met: 1, missed: 1 };
+  for (const state of ["stable", "measured", "unconfirmed", "short", "out_of_reach", "contradiction", "unverified", "nothing", "context_unknown", "generated", "fps_pending"])
+    for (const control of [null, "auto_tdp", "external", "auto_unknown", "manual", "limit_pending", "no_control"]) {
+      const tried = ["holds", "fails", "held_once", "failed_once", "mixed", "unclear", "smoothness_unknown", "newer"].map((s) => ({ ...t0, state: s }));
+      const v = M.limitsView({ ...LIM.stable, state, control, tried })!;
+      eq([v.rows.length, !v.control], [7, !control]);
+      for (const l of [v.head, v.why, v.control, ...v.rows.map((r) => r.line)]) for (const lang of ["es", "en"] as const) say(lang, l);
+    }
+  for (const k of ["title", "row", "foot", "stale", "err", "measured.floor"]) known(`m3.pl.${k}`);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);
