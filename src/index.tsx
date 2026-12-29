@@ -197,9 +197,6 @@ const getDevice = callable<[], Device>("get_device");
 let deviceCache: Device | null = null;
 /** The player's goals (docs/USER_JOURNEY.md, "Words"). */
 const GOALS: PresetKey[] = ["bateria", "equilibrado", "calidad"];
-/** Each priority's Automatic FPS, from one ladder for every device: under 90 Hz 30 · 40 · 40, faster screens 40 · 60 · 60. */
-const goalFps = (k: PresetKey, dev: Device | null) =>
-  (dev?.max_hz ?? 60) < 90 ? (k === "bateria" ? 30 : 40) : k === "bateria" ? 40 : 60;
 type Backup = { stamp: string; at: number | null; kind: "optimize" | "restore"; preset: string | null; original: boolean };
 type SesAgg = { min: number; n: number; fps: number; low: number; w: number };
 type HistItem = {
@@ -634,9 +631,9 @@ function Content() {
   const pr = p?.presets?.[preset];
   // The game's FPS target: the player's number, or with Automatic FPS the priority's
   const fpsUser: number | null = (info as any).fps_target ?? null;
-  // Automatic FPS, from the backend: the one in use, the game's reference or the priority's
+  // Automatic FPS, from the backend and nowhere else: the one in use, the game's reference or the priority's
   const autoOf = (info as any).auto_fps?.[preset] as { fps: number; from: string } | undefined;
-  const autoFps = autoOf?.fps ?? (dev ? goalFps(preset, dev) : null);
+  const autoFps = autoOf?.fps ?? null;
   const recFps = O.fpsTarget(fpsUser, autoFps, preset, ev && { goal: (ev as any).goal, fps: (ev as any).config?.fps_limit?.recommended });
   Object.assign(onScreen, { appid, whose: info.whose, preset, fps: recFps, draft: fpsDraft !== undefined });
   const fpsShown: number | null = fpsDraft !== undefined ? fpsDraft : fpsUser; // the switch and slider while saving
@@ -1322,10 +1319,10 @@ function Content() {
             <ToggleField
               label={t("v9.fps.auto")}
               description={
-                fpsShown == null ? t(autoOf?.from === "reference" ? "v9.fps.autoRef" : autoOf?.from === "held" ? "v9.fps.autoHeld" : "v9.fps.autoOn", { fps: autoFps ?? goalFps(preset, dev) }) : t("v9.fps.autoOff")
+                fpsShown == null ? t(autoOf?.from === "reference" ? "v9.fps.autoRef" : autoOf?.from === "held" ? "v9.fps.autoHeld" : "v9.fps.autoOn", { fps: autoFps ?? "—" }) : t("v9.fps.autoOff")
               }
               checked={fpsShown == null}
-              onChange={(v) => doFpsTarget(v ? null : recFps ?? autoFps ?? goalFps(preset, dev))}
+              onChange={(v) => doFpsTarget(v ? null : recFps)}
             />
             {fpsShown != null && (() => {
               const v = fpsShown;

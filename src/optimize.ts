@@ -401,7 +401,7 @@ export async function pushWaiting(d: PushDeps, appid: number, tries = 20): Promi
   return last;
 }
 
-/** The FPS target on screen: the player's number; else the priority's Automatic FPS (auto, null without the device's data);
+/** The FPS target on screen: the player's number; else the priority's Automatic FPS (auto, as the backend says it; null: it doesn't);
  * else the backend's own for this priority. null: nobody knows, and no FPS limit is asked for. */
 export const fpsTarget = (user: number | null, auto: number | null, goal: string, backend: { goal?: string; fps?: number | null } | null): number | null =>
   user ?? auto ?? (backend?.goal === goal ? backend.fps ?? null : null);
