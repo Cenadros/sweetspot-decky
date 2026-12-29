@@ -359,7 +359,8 @@ power and graphics-down rules (so they don't trade a raise for a cut elsewhere).
   for the lowest whole multiple of the target in that range: 47 FPS at 47 Hz, 25 at 50 Hz, 40 at 80 Hz on the OLED.
   It's only asked for along with an FPS limit of SweetSpot's, so one the player set, or one that waits, may have another; and
   Steam may use another one (20 FPS on the LCD, "Must be tested"). With the
-  limit removed, the screen's top is asked for. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and
+  limit removed, the screen's top is asked for if SweetSpot's power limit stays in the game's profile; if not, the game goes
+  back to the profile that every game shares. Where no multiple fits (LCD 31–39 FPS) the control shows one line saying so and suggesting, with no promise,
   which FPS run smoothly (owner decision 12). Screens with variable refresh rate (Ally X,
   48–120 Hz) need nothing.
 - **Lower offers** ("can't reach", "processor"): the next stop of the ladder below the target (60 → 45, 50 → 45, 40 →

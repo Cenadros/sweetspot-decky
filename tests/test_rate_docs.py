@@ -35,19 +35,20 @@ def asked(fps: int, dev: dict) -> int:
         m.device.detect = was
 
 
+PUT = "If it's only put another way, put it so here too"
 # Said as a fact: what the screen does, not what's asked of Steam
 SURE = re.compile(r"refresh rate follows|rate follows the FPS|stays smooth|sets? it to|rate is set to|sigue a los FPS|para que el movimiento sea|la pantalla irá|screen will run", re.I)
 
 
 @test
 def the_readmes_say_whats_asked():
-    said = {"README.md": ("- **Power and FPS limits**", ("only asked for along with that FPS limit", "when the screen has one", "can be smooth", "isn't guaranteed")),
-            "README.es.md": ("- **Límites de potencia y de FPS**", ("solo se pide junto con ese límite de FPS", "cuando la pantalla lo tiene", "pueda ser fluido", "No está garantizado"))}
+    said = {"README.md": ("- **Power and FPS limits**", ("only asks Steam for along with that FPS limit", "when the screen has one", "can be smooth", "isn't guaranteed")),
+            "README.es.md": ("- **Límites de potencia y de FPS**", ("solo se la pide SweetSpot a Steam junto con ese límite de FPS", "cuando la pantalla lo tiene", "pueda ser fluido", "No está garantizado"))}
     figures = []
     for name, (start, has) in said.items():
         text = item(name, start)
         for x in has:
-            assert x in text, f"{name}: it doesn't say {x!r}. If it's only put another way, put it so here too"
+            assert x in text, f"{name}: it doesn't say {x!r}. {PUT}"
         figures.append([(int(a), int(b)) for a, b in re.findall(r"(\d+) FPS → (\d+) Hz", text)])
     eq(figures[0], figures[1], "the same figures in both")
     assert figures[0], "no figures"
@@ -67,14 +68,15 @@ def nobody_promises_it():
 def the_journeys_figures_are_the_codes():
     text = item("docs/USER_JOURNEY.md", "- **Smoothness.**")
     for dev, name in ((LCD, "Deck LCD"), (OLED, "OLED")):
-        assert f"{name} {dev['refresh_min']}–{dev['max_hz']} Hz" in text, name
-    a, b, c = re.search(r"47 FPS at (\d+) Hz, 25 at (\d+) Hz, 40 at (\d+) Hz on the OLED", text).groups()
-    eq([asked(47, LCD), asked(25, LCD), asked(40, OLED)], [int(a), int(b), int(c)])
+        assert f"{name} {dev['refresh_min']}–{dev['max_hz']} Hz" in text, f"USER_JOURNEY.md, Smoothness: the {name}'s rates aren't {dev['refresh_min']}–{dev['max_hz']} Hz, or aren't found. {PUT}"
+    want = f"47 FPS at {asked(47, LCD)} Hz, 25 at {asked(25, LCD)} Hz, 40 at {asked(40, OLED)} Hz on the OLED"
+    assert want in text, f"USER_JOURNEY.md, Smoothness: what's asked for is {want!r}. {PUT}"
     none = [f for f in range(m.FPS_MIN, LCD["max_hz"] + 1) if m._even_refresh(f, LCD) is None]
-    assert f"(LCD {none[0]}–{none[-1]} FPS)" in text and none == list(range(none[0], none[-1] + 1)), none
+    eq(none, list(range(none[0], none[-1] + 1)), "all in a row")
+    assert f"(LCD {none[0]}–{none[-1]} FPS)" in text, f"USER_JOURNEY.md, Smoothness: the ones with no multiple are {none[0]}–{none[-1]}. {PUT}"
     eq([asked(f, LCD) for f in none], [LCD["max_hz"]] * len(none), "with none, the screen's top")
     twelve = item("docs/USER_JOURNEY.md", "12. (Dec 17)")
-    eq([(int(f), int(z)) for f, z in re.findall(r"(\d+) FPS → (\d+) Hz", twelve)], [(25, asked(25, LCD)), (40, asked(40, OLED))])
+    eq([(int(f), int(z)) for f, z in re.findall(r"(\d+) FPS → (\d+) Hz", twelve)], [(25, asked(25, LCD)), (40, asked(40, OLED))], f"USER_JOURNEY.md, decision 12. {PUT}")
 
 
 def main():
